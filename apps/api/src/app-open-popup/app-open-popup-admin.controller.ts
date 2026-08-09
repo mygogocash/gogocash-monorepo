@@ -47,6 +47,7 @@ export class AppOpenPopupAdminController {
   constructor(private readonly service: AppOpenPopupService) {}
 
   @Get()
+  @Roles('viewer')
   @ApiOperation({
     summary:
       'The whole popup set, including disabled and expired entries, ordered.',

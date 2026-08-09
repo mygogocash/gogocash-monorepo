@@ -12,9 +12,11 @@ import { InjectConnection } from '@nestjs/mongoose';
 import { Connection, Types } from 'mongoose';
 import { IS_PUBLIC_KEY } from './public.decorator';
 import { USER_ADMIN_COLLECTION } from './user-admin/schemas/user-admin.schema';
+import { ADMIN_REFRESH_TOKEN_TYPE } from './session/admin-session.service';
 
 type AdminTokenClaims = {
   sub?: unknown;
+  typ?: unknown;
   email?: unknown;
   username?: unknown;
   role?: unknown;
@@ -65,6 +67,22 @@ export class AuthAdminGuard implements CanActivate {
       );
       throw new UnauthorizedException(
         'Your admin session has expired. Please sign in again.',
+      );
+    }
+
+    // A REFRESH token must never authorize a request. It is signed with the
+    // same JWT_ADMIN_SECRET and carries the same subject and session_version as
+    // an access token, so without this check `Authorization: Bearer <refresh>`
+    // passes every gate below and authorizes every admin route for the refresh
+    // token's 7-30 DAY life — erasing the 15-minute access-token boundary the
+    // whole session design exists to create.
+    //
+    // Written as an EXCLUSION, not an allowlist: tokens issued by
+    // POST /admin/login carry no `typ` at all, and those must keep working
+    // until the SPA is the only caller.
+    if (decoded.typ === ADMIN_REFRESH_TOKEN_TYPE) {
+      throw new UnauthorizedException(
+        'Your admin session is no longer valid. Please sign in again.',
       );
     }
 

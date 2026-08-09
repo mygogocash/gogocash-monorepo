@@ -1,4 +1,11 @@
-import { createElement, Fragment, type ReactNode } from "react";
+import {
+  cloneElement,
+  createElement,
+  Fragment,
+  isValidElement,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 
 // Test stub for expo-router used ONLY by the render-test config
 // (vitest.render.config.ts aliases "expo-router" here). The real module ships a
@@ -14,6 +21,13 @@ function passthrough({ children }: StubProps) {
 }
 
 export function Link(props: StubProps) {
+  if (props.asChild && isValidElement(props.children)) {
+    return cloneElement(
+      props.children as ReactElement<Record<string, unknown>>,
+      { href: props.href },
+    );
+  }
+
   return passthrough(props);
 }
 

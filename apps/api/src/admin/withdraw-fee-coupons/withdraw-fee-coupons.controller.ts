@@ -29,6 +29,7 @@ import { requireAdminActor } from '../activity/admin-activity.actor';
 export class WithdrawFeeCouponsController {
   constructor(private readonly service: WithdrawFeeCouponsService) {}
 
+  @Roles('viewer')
   @Get()
   list(
     @Query('page') page?: string,

@@ -17,7 +17,6 @@ import {
   findNodeHandle,
   Image,
   Modal,
-  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -76,6 +75,7 @@ import {
   AccountWalletHeroCard,
 } from "@mobile/components/AccountPageShell";
 import { ContactSupportSection } from "@mobile/components/ContactSupportSection";
+import { CustomerSectionTabs } from "@mobile/components/CustomerSectionTabs";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -99,6 +99,13 @@ import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 // Widened to the live view shape so fixture rows and backend-mapped rows
 // share one metric card type (fixture literals are assignable to it).
 type WalletMetric = WalletMetricView;
+type WalletTransactionTabId = "all" | "earning" | "withdraw";
+
+const walletTransactionTabIds = [
+  "all",
+  "earning",
+  "withdraw",
+] as const satisfies readonly WalletTransactionTabId[];
 
 export function CustomerWalletScreen() {
   const tc = useCopy();
@@ -171,6 +178,13 @@ export function CustomerWalletScreen() {
   const walletShellWhileLoading =
     walletResource.status === "loading" ||
     (accountDataSource === "backend" && txResource.status === "loading");
+  const refreshWallet = useCallback(async () => {
+    await Promise.all([
+      profileResource.retry(),
+      walletResource.retry(),
+      txResource.retry(),
+    ]);
+  }, [profileResource, txResource, walletResource]);
 
   // wallet_viewed (PH-2.4): fire once per mount, only after metrics resolve —
   // banded amounts only, never the raw THB figures over the wire as event props.
@@ -196,7 +210,13 @@ export function CustomerWalletScreen() {
   if (walletSummaryBlocking) {
     const blockingWallet = isWalletResourceBlocking(walletResource.status);
     return (
-      <AccountPageShell activeRouteId="wallet" showProfileRail showTitle={false} title={tc("My Wallet")}>
+      <AccountPageShell
+        activeRouteId="wallet"
+        onRefresh={refreshWallet}
+        showProfileRail
+        showTitle={false}
+        title={tc("My Wallet")}
+      >
         {isDesktop ? null : <WalletHeader />}
         {walletShellWhileLoading ? <ContactSupportSection /> : null}
         <CustomerAccountResourceState
@@ -212,6 +232,7 @@ export function CustomerWalletScreen() {
   return (
     <AccountPageShell
       activeRouteId="wallet"
+      onRefresh={refreshWallet}
       scrollRef={pageScrollRef}
       showProfileRail
       showTitle={false}
@@ -232,14 +253,7 @@ export function CustomerWalletScreen() {
         />
       )}
       <WalletCashbackSummary compact={!isDesktop} liveMetrics={liveMetrics} />
-      <WalletTransactions
-        pageScrollRef={pageScrollRef}
-        rows={txRows}
-        onRefresh={() => {
-          walletResource.retry();
-          txResource.retry();
-        }}
-      />
+      <WalletTransactions pageScrollRef={pageScrollRef} rows={txRows} />
       {/* #1343 — support follows the self-service content instead of heading the
           page. It used to be the first thing above the cashback overview. */}
       <ContactSupportSection />
@@ -247,11 +261,6 @@ export function CustomerWalletScreen() {
   );
 }
 
-// Transactions list with pull-to-refresh. The wallet dashboard re-reads the same
-// fixture today (mock build), so onRefresh wires straight to the resource's existing
-// refetch (walletResource.retry) — the affordance + wiring is the deliverable. The
-// RefreshControl label reuses the existing catalog string `walletTransactionsLoading`
-// ("Loading transactions…" -> Thai via reverse-lookup), so no new copy is introduced.
 // Fixtures-mode transaction rows (fixtures/mock builds only — in backend mode
 // the list comes from POST /withdraw/list-check via mapListCheckToWalletTxRows).
 // WalletTxKind/WalletTxStatus/WalletTxRow now live in @mobile/api/walletTransactions.
@@ -322,18 +331,16 @@ function WalletTxIdentifierSlots({
 export function WalletTransactions({
   pageScrollRef,
   rows: allRows,
-  onRefresh,
 }: {
   /** The shell's page ScrollView — the native scroll-to-top target (#1420). */
   pageScrollRef?: RefObject<ScrollView | null>;
   rows: readonly WalletTxRow[];
-  onRefresh: () => void;
 }) {
   const styles = useThemedStyles(createWalletScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
   const listAnchorRef = useRef<View>(null);
-  const [activeTab, setActiveTab] = useState(0);
+  const [activeTab, setActiveTab] = useState<WalletTransactionTabId>("all");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | WalletTxStatus>("all");
   const [dateDays, setDateDays] = useState<number>(0);
@@ -345,8 +352,8 @@ export function WalletTransactions({
 
   // Tab → kind, plus the Search / Status / Date Range filters (web parity: substring + status + day window).
   const rows = allRows.filter((row) => {
-    if (activeTab === 1 && row.kind !== "earn") return false;
-    if (activeTab === 2 && row.kind !== "withdraw") return false;
+    if (activeTab === "earning" && row.kind !== "earn") return false;
+    if (activeTab === "withdraw" && row.kind !== "withdraw") return false;
     if (statusFilter !== "all" && row.status !== statusFilter) return false;
     if (dateDays > 0 && row.ts < maxTs - dateDays * WALLET_TX_DAY_MS) return false;
     if (search.trim()) {
@@ -429,29 +436,14 @@ export function WalletTransactions({
 
   return (
     <View style={styles.transactionArea}>
-      <View accessibilityRole="tablist" style={styles.tabStrip}>
-        {webWalletTransactionTabs.map((tab, index) => {
-          const selected = index === activeTab;
-          return (
-            <MotionPressable
-              accessibilityRole="tab"
-              accessibilityState={{ selected }}
-              hoverLift={false}
-              key={tab}
-              onPress={() => applyFilter(() => setActiveTab(index))}
-              pressScale={0.98}
-              style={[styles.tabButton, selected ? styles.tabButtonActive : null]}
-            >
-              <Text
-                numberOfLines={1}
-                style={[styles.tabButtonText, selected ? styles.tabButtonTextActive : null]}
-              >
-                {tc(tab)}
-              </Text>
-            </MotionPressable>
-          );
-        })}
-      </View>
+      <CustomerSectionTabs
+        items={webWalletTransactionTabs.map((label, index) => ({
+          id: walletTransactionTabIds[index],
+          label: tc(label),
+        }))}
+        onValueChange={(tabId) => applyFilter(() => setActiveTab(tabId))}
+        value={activeTab}
+      />
       <View style={styles.filterRow}>
         <View style={styles.searchPill}>
           <SearchIcon color={colors.muted} size={18} strokeWidth={typography.iconStrokeWidth} />
@@ -481,13 +473,6 @@ export function WalletTransactions({
       ) : null}
       <ScrollView
         contentContainerStyle={styles.tableScrollContent}
-        refreshControl={
-          <RefreshControl
-            onRefresh={onRefresh}
-            refreshing={false}
-            title={tc("Loading transactions…")}
-          />
-        }
         style={styles.tableShell}
       >
         {rows.length === 0 ? (
@@ -1258,44 +1243,6 @@ function createWalletScreenStyles(colors: ThemeColors) {
   transactionArea: {
     gap: spacing.md,
     width: "100%",
-  },
-  tabStrip: {
-    borderBottomColor: colors.border,
-    borderBottomWidth: 1,
-    flexDirection: "row",
-    gap: spacing.sm,
-  },
-  tabButton: {
-    alignItems: "center",
-    backgroundColor: colors.fieldMuted,
-    borderBottomColor: "transparent",
-    borderBottomWidth: 2,
-    borderTopLeftRadius: radii.md,
-    borderTopRightRadius: radii.md,
-    flex: 1,
-    justifyContent: "center",
-    minHeight: 44,
-    outlineColor: "transparent",
-    outlineWidth: 0,
-    overflow: "hidden",
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.md,
-  },
-  tabButtonActive: {
-    backgroundColor: colors.card,
-    borderBottomColor: colors.primary,
-  },
-  // Normal weight — the mint underline + color already mark the active tab
-  // (design feedback 2026-07-10, same treatment as the quest tab strip).
-  tabButtonText: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: typography.caption,
-    fontWeight: "400",
-    textAlign: "center",
-  },
-  tabButtonTextActive: {
-    color: colors.primaryDark,
   },
   filterRow: {
     flexDirection: "row",

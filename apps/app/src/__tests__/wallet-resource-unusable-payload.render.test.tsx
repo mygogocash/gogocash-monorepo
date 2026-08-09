@@ -88,4 +88,18 @@ describe("useCustomerAccountResource — wallet unusable payload (P0 false-insuf
     await waitFor(() => expect(result.current.status).toBe("error"));
     expect(result.current.data).toBeNull();
   });
+
+  it("given a manual refresh > exposes an awaitable retry that settles after the request", async () => {
+    postMock
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ data: [], netAmountTHB: 0, totalPayoutTHB: 0 });
+    const { result } = renderWallet();
+    await waitFor(() => expect(result.current.status).toBe("error"));
+
+    const retry = result.current.retry();
+
+    expect(retry).toBeInstanceOf(Promise);
+    await retry;
+    expect(postMock).toHaveBeenCalledTimes(2);
+  });
 });

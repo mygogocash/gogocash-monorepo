@@ -1,0 +1,50 @@
+# Protected bottom-nav taps must not stack duplicate login screens.
+#
+# The auth screen renders the bottom nav, and the tab you are signing in for
+# stays marked selected — so re-tapping it is a natural thing for a user to do.
+# router.push never dedupes, so before the fix every one of those taps pushed
+# another identical /login. Three extra taps meant four back presses to escape.
+#
+# The assertion that matters is the LAST one: a single back press has to leave
+# the login screen entirely, no matter how many times the tabs were tapped.
+# Android only — iOS has no hardware back button to measure stack depth with.
+#
+# Uses a bare `launchApp`, like home.yaml: `clearState: true` wipes the dev
+# client's saved Metro URL and strands the run on Expo's dev-launcher screen
+# before any app code executes. The logged-out precondition does not need
+# forcing — a signed-in user would never reach "Sign in" below, so the flow
+# fails loudly rather than passing for the wrong reason.
+appId: co.gogocash.app
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Hi!"
+    timeout: 60000
+- runFlow: ../subflows/dismiss-cookie-banner.yaml
+
+# Reach the login screen through the Wallet tab. Stack is now: Home -> login.
+- tapOn: "Wallet"
+- extendedWaitUntil:
+    visible: "Sign in"
+    timeout: 45000
+
+# Re-tap the same protected tab. This is the exact-reselect case: the guard
+# should absorb it entirely, leaving the stack at Home -> login.
+- tapOn: "Wallet"
+- assertVisible: "Sign in"
+
+# Tap the other protected tab. Switching which tab you are signing in for is a
+# real intent, so this still navigates — but via replace, so depth is unchanged.
+- tapOn: "Profile"
+- assertVisible: "Sign in"
+
+# And back again, to prove alternating taps cannot stack either.
+- tapOn: "Wallet"
+- assertVisible: "Sign in"
+
+# One press. Before the fix this needed four.
+- pressKey: Back
+- extendedWaitUntil:
+    visible: "Hi!"
+    timeout: 30000
+- assertVisible: "Hi!"

@@ -34,6 +34,19 @@ function consentRows() {
 }
 
 describe("Auth consent rows — alignment + focus ring", () => {
+  it("toggles legal consent when the member taps the privacy card", () => {
+    renderRegister();
+    const { privacy, privacyRow } = consentRows();
+
+    expect(privacy.getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.click(privacyRow);
+    expect(privacy.getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(privacyRow);
+    expect(privacy.getAttribute("aria-checked")).toBe("false");
+  });
+
   it("uses one checkbox to acknowledge both canonical legal documents", () => {
     renderRegister();
 
@@ -49,6 +62,8 @@ describe("Auth consent rows — alignment + focus ring", () => {
     const checkboxMark = screen.getByTestId("legal-consent-checkbox-mark");
     const uncheckedColor = getComputedStyle(checkboxMark).backgroundColor;
 
+    expect(privacyNoticeLink.getAttribute("href")).toBe("/privacy-notice");
+    expect(termsOfServiceLink.getAttribute("href")).toBe("/terms-of-service");
     expect(consent.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(privacyNoticeLink);
     fireEvent.click(termsOfServiceLink);

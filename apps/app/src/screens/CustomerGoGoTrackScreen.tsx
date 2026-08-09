@@ -45,6 +45,11 @@ import {
 } from "@mobile/gototrack/useGoGoTrackMerchants";
 import { useGoGoTrackSettings } from "@mobile/gototrack/useGoGoTrackSettings";
 import { useGoGoTrackBackgroundPrompts } from "@mobile/gototrack/useGoGoTrackBackgroundPrompts";
+import {
+  resolveGoGoTrackBackgroundPromptDisclosure,
+  resolveGoGoTrackSettingRows,
+  type GoGoTrackSettingRowField,
+} from "@mobile/gototrack/settingRows";
 
 export type GoGoTrackFlowMode =
   | "hub"
@@ -103,26 +108,9 @@ const setupRows = [
   "Run first supported merchant check",
 ] as const;
 
-const settingRows = [
-  {
-    title: "Show cashback prompt while shopping",
-    body:
-      Platform.OS === "ios"
-        ? "Shows a Dynamic Island / Live Activity prompt when cashback is available (requires iOS 17+)."
-        : "Shows a status notification with Accept while a supported store is open.",
-    field: "backgroundPromptsEnabled",
-  },
-  {
-    title: "Usage access detection",
-    body: "Use foreground app transitions for supported Android merchant sessions.",
-    field: "usageStatsEnabled",
-  },
-  {
-    title: "PII minimization",
-    body: "Redact receipt and screenshot data before upload.",
-    field: "screenshotRecoveryEnabled",
-  },
-] as const;
+// Platform-resolved: iOS drops the Usage Access row (no iOS analogue) and gets
+// honest background-prompt copy. See gototrack/settingRows.ts.
+const settingRows = resolveGoGoTrackSettingRows(Platform.OS);
 
 export function CustomerGoGoTrackScreen({
   merchantId,
@@ -235,10 +223,9 @@ function OnboardingContent() {
     "control",
     GOTOTRACK_EDUCATION_VARIANTS,
   );
-  const backgroundPromptCopy =
-    Platform.OS === "ios"
-      ? "Optional: enable Live Activity prompts in Settings after setup. GoGoCash only shows them when you opt in."
-      : "Optional: enable background cashback notifications in Settings. GoGoCash shows a low-priority status notification while tracking.";
+  const backgroundPromptCopy = resolveGoGoTrackBackgroundPromptDisclosure(
+    Platform.OS,
+  );
   return (
     <>
       <View style={styles.card}>
@@ -299,7 +286,7 @@ function SettingsContent({ detector }: { detector: GoGoTrackDetector }) {
   useGoGoTrackBackgroundPrompts(detector);
 
   async function handleSettingChange(
-    field: (typeof settingRows)[number]["field"],
+    field: GoGoTrackSettingRowField,
     value: boolean,
   ) {
     if (value && field === "backgroundPromptsEnabled") {
@@ -312,7 +299,11 @@ function SettingsContent({ detector }: { detector: GoGoTrackDetector }) {
       }
     }
 
-    if (value && field === "usageStatsEnabled") {
+    // Usage Access is an Android OS grant. Off Android the detector reports it
+    // as permanently denied and `openUsageAccessSettings` is a no-op, so running
+    // this gate there swallowed the write and the switch snapped back with no
+    // toast and no explanation. Gate it to the platform that owns the grant.
+    if (value && field === "usageStatsEnabled" && Platform.OS === "android") {
       const granted = await detector.hasUsageAccessPermission();
       if (!granted) {
         await detector.openUsageAccessSettings();

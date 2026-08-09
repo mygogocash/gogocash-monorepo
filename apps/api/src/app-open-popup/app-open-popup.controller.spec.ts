@@ -58,7 +58,11 @@ describe('AppOpenPopupAdminController wiring', () => {
   });
 
   it('leaves reads open to any authenticated admin', () => {
-    expect(rolesOf(AppOpenPopupAdminController.prototype, 'list')).toEqual([]);
+    // `viewer` is the lowest tier, so reads stay open to every authenticated
+    // admin — but declared, not left to RolesGuard's fail-open.
+    expect(rolesOf(AppOpenPopupAdminController.prototype, 'list')).toEqual([
+      'viewer',
+    ]);
   });
 
   it('exposes GET and PUT on the collection root', () => {

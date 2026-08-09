@@ -1,4 +1,74 @@
-vulnerabilities: []
+vulnerabilities:
+  - id: CVE-2025-71329
+    purls:
+      - "pkg:npm/image-size@1.2.1"
+    expired_at: 2026-09-08
+    statement: >-
+      Security/CTO reviewed exception for GHSA-5p2g-fcmc-qvqq: the JXL parser
+      can fail to advance on a zero-sized stream and exhaust a build worker.
+      There is no fixed image-size release; the advisory covers every
+      published version, the upstream repository is archived, and current
+      metro releases still depend on image-size ^1.0.2.
+
+      Reachability is bounded to trusted build input. This exact 1.2.1 copy is
+      reached through apps/app -> expo -> @expo/metro -> metro during Expo web
+      export. The deployed app-web runtime is nginx with no Node process, and
+      the copy is absent from the API and admin runtime dependency trees under
+      the repository's enforced legacy-peer-deps install policy. The
+      repository-owned image assets are guarded by
+      scripts/image-asset-magic-bytes.test.mjs before Metro parses them.
+
+      Residual risk accepted: a contributor with repository write access could
+      commit a crafted image that causes denial-of-service on a CI build worker. Member
+      traffic and money-path input cannot reach this parser. Re-review by
+      2026-09-08, or immediately if metro/image-size versions, the install
+      policy, or the asset guard change. Remove the entry when Metro replaces
+      the dependency; do not extend it without re-deriving reachability.
+
+  - id: CVE-2025-71330
+    purls:
+      - "pkg:npm/image-size@1.2.1"
+    expired_at: 2026-09-08
+    statement: >-
+      Security/CTO reviewed exception for GHSA-w3rx-r6r6-pgpr: the ICNS parser
+      can loop on a zero-length entry and exhaust a build worker. There is no
+      fixed image-size release; the advisory covers every published version,
+      the upstream repository is archived, and current metro releases still
+      depend on image-size ^1.0.2.
+
+      Reachability and controls are the same exact-version build-time boundary
+      as CVE-2025-71329 above: apps/app -> expo -> @expo/metro -> metro, trusted
+      repository assets guarded by scripts/image-asset-magic-bytes.test.mjs,
+      nginx-only app-web runtime, and no member or money-path input reaching
+      the parser.
+
+      Residual risk accepted: a contributor with repository write access could
+      commit a crafted image that causes denial-of-service on a CI build worker.
+      Re-review by 2026-09-08, or immediately if metro/image-size versions, the
+      install policy, or the asset guard change. Remove the entry when Metro
+      replaces the dependency; do not extend it without re-deriving
+      reachability.
+
+  - id: CVE-2026-67213
+    purls:
+      - "pkg:npm/nanoid@3.3.16"
+    expired_at: 2026-08-12
+    statement: >-
+      Security/CTO temporary exception for GHSA-2v37-7h3g-55p8: custom nanoid
+      generators can loop when explicitly invoked with size zero. The affected
+      3.3.16 copy is pulled by expo-router and postcss; neither path invokes the
+      vulnerable custom-generator API with a zero size.
+
+      The fix is 3.3.17, published 2026-08-03T10:39:22Z. The root .npmrc sets
+      min-release-age=7, a deliberate supply-chain control, so the fixed
+      version is not safely resolvable until 2026-08-10T10:39:22Z. Do not
+      weaken or bypass that control to pull a newer package early.
+
+      Residual risk accepted only for the hold window: application-owned call
+      paths do not supply the triggering arguments. Expires 2026-08-12. Replace
+      this entry with a lockfile/override bump to at least 3.3.17 as soon as the
+      release ages in; do not extend it.
+
 # Empty is the goal state.
 #
 # GHSA-5p4m-2wfm-xmqj (js-yaml 4.3.0, CVE-2026-59870) retired 2026-08-07. Its

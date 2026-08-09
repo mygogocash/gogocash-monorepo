@@ -29,11 +29,13 @@ import { requireAdminActor } from '../activity/admin-activity.actor';
 export class CreditScoresController {
   constructor(private readonly creditScoresService: CreditScoresService) {}
 
+  @Roles('viewer')
   @Get()
   findAll(@Query() query: CreditScoreQueryDto) {
     return this.creditScoresService.findAll(query);
   }
 
+  @Roles('viewer')
   @Get('config')
   getConfig() {
     return this.creditScoresService.getConfig();
@@ -45,11 +47,13 @@ export class CreditScoresController {
     return this.creditScoresService.updateConfig(dto, requireAdminActor(req));
   }
 
+  @Roles('viewer')
   @Get(':userId')
   getUserDetail(@Param('userId') userId: string) {
     return this.creditScoresService.getUserDetail(userId);
   }
 
+  @Roles('viewer')
   @Get(':userId/audit')
   getAudit(@Param('userId') userId: string) {
     return this.creditScoresService.getAudit(userId);

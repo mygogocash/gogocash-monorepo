@@ -72,7 +72,8 @@ export class PolicyController {
   }
 
   @Get('aggregate-capability')
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('viewer')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiOperation({

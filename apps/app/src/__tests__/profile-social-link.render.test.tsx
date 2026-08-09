@@ -15,7 +15,7 @@ vi.mock("expo-localization", () => ({
 
 const controller = vi.hoisted(() => ({
   busyProvider: null as string | null,
-  isSupported: true,
+  isProviderSupported: vi.fn(() => true),
   link: vi.fn(),
   state: {
     canUnlink: { facebook: false, google: false, line: false, telegram: false },
@@ -52,7 +52,7 @@ function renderPanel() {
 
 beforeEach(() => {
   controller.busyProvider = null;
-  controller.isSupported = true;
+  controller.isProviderSupported.mockReset().mockReturnValue(true);
   controller.state = {
     canUnlink: { facebook: false, google: false, line: false, telegram: false },
     links: { facebook: false, google: false, line: false, telegram: false },
@@ -180,7 +180,7 @@ describe("Profile social links — the Link buttons do something", () => {
   );
 
   it("given a build with no backend to link against > then the coming-soon toast is kept", async () => {
-    controller.isSupported = false;
+    controller.isProviderSupported.mockReturnValue(false);
     renderPanel();
 
     fireEvent.click(screen.getByRole("button", { name: "Link with Facebook" }));

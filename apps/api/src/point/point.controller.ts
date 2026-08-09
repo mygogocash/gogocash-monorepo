@@ -104,7 +104,8 @@ export class PointController {
   // per-conversion sale amounts. It has no first-party customer consumer (the
   // public leaderboard uses `check-points`), so it is admin-only like the other
   // cross-user analytics routes (get-quest-all, get-spacial-point-next-round).
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('viewer')
   @Get('quest-list/:startDate/:endDate')
   getQuestRankList(
     @Param('startDate') startDate: string,
@@ -242,17 +243,19 @@ export class PointController {
     return this.pointService.closeQuest(closeQuestDto);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
+  @Roles('viewer')
   @Get('admin-get-quest')
   getAdminQuestOpen() {
     return this.pointService.getQuestAdmin();
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('admin-quest-capabilities')
   getQuestManagementCapabilities() {
     return this.pointService.getQuestManagementCapabilities();
@@ -317,9 +320,10 @@ export class PointController {
     return this.pointService.updateQuestRewards(id, updateQuestRewardsDto);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('admin-quest/:id/leaderboard')
   getQuestAdminLeaderboard(@Param('id') id: string) {
     return this.pointService.getQuestAdminLeaderboard(id);
@@ -334,9 +338,10 @@ export class PointController {
     return this.pointService.getQuestProvisionalScoreStatus(id);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('admin-quest/:id/effective-tasks')
   getQuestAdminEffectiveTasks(@Param('id') id: string) {
     return this.questTaskCatalog.getAdminCatalog(id);
@@ -376,9 +381,10 @@ export class PointController {
     );
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('admin-quest/:id/task-deeplinks')
   getQuestTaskDeeplinkSummary(@Param('id') id: string) {
     return this.pointService.getQuestTaskDeeplinkSummary(id);
@@ -414,8 +420,9 @@ export class PointController {
 
   // Admin/internal round aggregation — returns user PII (email, aff_sub*);
   // must not be reachable unauthenticated.
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('get-quest-all/:startDate/:endDate')
   getQuestEndToRound(
     @Param('startDate') startDate: string,
@@ -463,8 +470,9 @@ export class PointController {
 
   // Admin/internal special-point round calculation — returns user PII
   // (email); must not be reachable unauthenticated.
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('get-spacial-point-next-round/:startDate/:endDate')
   getSpacialPointNextRound(
     @Param('startDate') startDate: string,

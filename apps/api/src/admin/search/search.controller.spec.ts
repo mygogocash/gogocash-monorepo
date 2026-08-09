@@ -53,10 +53,16 @@ describe('SearchController RBAC (#279)', () => {
     );
   });
 
+  // Still "readable by any authenticated admin" — `viewer` is the lowest tier
+  // and `roleHasAccess` is a rank comparison, so every role satisfies it. The
+  // tier is now DECLARED rather than absent: RolesGuard fails open on empty
+  // roles metadata, so "no @Roles" and "@Roles('viewer')" grant identical
+  // access, but only the latter survives the guard-tuple audit and stops a
+  // future write route on this controller inheriting the same silence.
   it.each(READ_HANDLERS)(
-    'GET handler %s > requires no role (readable by any authenticated admin)',
+    'GET handler %s > is viewer-readable (any authenticated admin)',
     (handler) => {
-      expect(effectiveRoles(SearchController, handler)).toBeUndefined();
+      expect(effectiveRoles(SearchController, handler)).toEqual(['viewer']);
     },
   );
 

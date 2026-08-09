@@ -71,6 +71,14 @@ export function validateManifest(manifest: PosthogManifest): string[] {
 
   for (const alert of manifest.alerts) {
     if (alert.syncTarget !== "posthog") continue;
+    // Checked before insightKey and without a `continue`: an alert missing both
+    // should report both in one run, not surface the second only after the
+    // first is fixed.
+    if (!alert.subscribers || alert.subscribers.length === 0) {
+      errors.push(
+        `alert "${alert.key}" has syncTarget "posthog" but no subscribers — it would fire and notify nobody`,
+      );
+    }
     if (!alert.insightKey) {
       errors.push(`alert "${alert.key}" has syncTarget "posthog" but no insightKey`);
       continue;

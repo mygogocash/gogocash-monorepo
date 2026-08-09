@@ -13,6 +13,8 @@ import {
   TextInput,
   useWindowDimensions,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -72,7 +74,10 @@ import { motion } from "@mobile/theme/motion";
 
 import { createHomeScreenStyles } from "./home/customerHomeStyles";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
-import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
+import {
+  bottomNavScrollProps,
+  resolveBottomNavReselectAction,
+} from "@mobile/components/bottomNavScrollCollapse";
 import { resolveGoLinkMode } from "@mobile/config/featureFlags";
 import { DesktopGoLinkBanner } from "./home/DesktopGoLinkBanner";
 import { homeGoLinkShopNowRoute, homeIconStrokeWidth, webSearchInputFocusReset } from "./home/homeAssets";
@@ -113,6 +118,7 @@ export function CustomerHomeScreen() {
   const goLinkToggleProgress = useRef(new Animated.Value(0)).current;
   const desktopScrollRef = useRef<ScrollView>(null);
   const mobileScrollRef = useRef<ScrollView>(null);
+  const mobileScrollOffsetRef = useRef(0);
   const topBrandsAnchorRef = useRef<View>(null);
   const tc = useCopy();
   const { show: showToast } = useToast();
@@ -160,6 +166,29 @@ export function CustomerHomeScreen() {
     resourceId: "landingRails",
   });
   const { onRefresh: onPullToRefresh, refreshing } = usePublicCatalogPullToRefresh();
+  const handleMobileScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const offsetY = event.nativeEvent?.contentOffset?.y ?? Number.NaN;
+      if (Number.isFinite(offsetY)) {
+        mobileScrollOffsetRef.current = offsetY;
+      }
+      bottomNavScrollProps.onScroll(event);
+    },
+    [],
+  );
+  const handleActiveTabPress = useCallback(() => {
+    const action = resolveBottomNavReselectAction({
+      canRefresh: true,
+      offsetY: mobileScrollOffsetRef.current,
+      refreshing,
+    });
+    if (action === "scroll-to-top") {
+      mobileScrollRef.current?.scrollTo({ animated: !reducedMotion, y: 0 });
+      mobileScrollOffsetRef.current = 0;
+    } else if (action === "refresh") {
+      void onPullToRefresh();
+    }
+  }, [onPullToRefresh, reducedMotion, refreshing]);
   const homeRefreshControl = (
     <RefreshControl
       onRefresh={onPullToRefresh}
@@ -469,7 +498,9 @@ export function CustomerHomeScreen() {
       <View style={styles.viewport}>
         <View style={[styles.phoneFrame, { maxWidth: homeLayout.contentMaxWidth }]}>
           <ScrollView
-            {...bottomNavScrollProps}
+            alwaysBounceVertical
+            onScroll={handleMobileScroll}
+            scrollEventThrottle={bottomNavScrollProps.scrollEventThrottle}
             style={styles.mobileTabletPageScroll}
             contentContainerStyle={styles.mobileTabletPageScrollContent}
             ref={mobileScrollRef}
@@ -552,6 +583,7 @@ export function CustomerHomeScreen() {
           {homeLayout.showBottomNav ? (
             <CustomerMobileBottomNav
               bottomInset={insets.bottom}
+              onActiveTabPress={handleActiveTabPress}
               onGoLinkPress={() => setGoLinkSheetOpen(true)}
             />
           ) : null}

@@ -47,10 +47,27 @@ import { safeHttpUrl } from "@mobile/api/safeHttpUrl";
  * navigation to clean up when a mint fails.
  */
 
+/**
+ * Why a navigation attempt did not happen.
+ *
+ * A missing navigable window is a build/environment fault affecting every web
+ * member, not a one-off browser refusal. Keep it out of the open failure bucket
+ * so observability does not collapse two different incident classes.
+ */
+export type OpenTrackedDestinationFailure =
+  | "invalid_url"
+  | "no_window"
+  | "open_url_failed";
+
 /** Outcome of one navigation attempt. Never throws; the caller must report. */
 export type OpenTrackedDestinationOutcome =
   | { ok: true; method: "external" | "web_same_tab" }
-  | { ok: false; reason: "invalid_url" | "open_url_failed" };
+  | {
+      ok: false;
+      reason: OpenTrackedDestinationFailure;
+      /** Original failure retained for error tracking while fingerprints stay stable. */
+      cause?: unknown;
+    };
 
 /**
  * Minimal shape of `window` this helper needs. Injected so unit tests exercise
@@ -88,22 +105,22 @@ export async function openTrackedDestination(
     try {
       await Linking.openURL(safe);
       return { ok: true, method: "external" };
-    } catch {
+    } catch (error) {
       // Not swallowed: the typed outcome obliges the caller to emit
       // affiliate_link_failed + a handled exception.
-      return { ok: false, reason: "open_url_failed" };
+      return { ok: false, reason: "open_url_failed", cause: error };
     }
   }
 
   const win = deps.win === undefined ? resolveWindow() : deps.win;
-  if (!win) return { ok: false, reason: "open_url_failed" };
+  if (!win) return { ok: false, reason: "no_window" };
   try {
     // Returns synchronously; the unload it schedules is asynchronous, so the
     // caller's telemetry capture still runs.
     win.location.assign(safe);
     return { ok: true, method: "web_same_tab" };
-  } catch {
+  } catch (error) {
     // e.g. SecurityError from a sandboxed/framed top-level navigation.
-    return { ok: false, reason: "open_url_failed" };
+    return { ok: false, reason: "open_url_failed", cause: error };
   }
 }

@@ -25,6 +25,7 @@ import { ReferralQueryDto, UpdateReferralConfigDto } from './dto/referral.dto';
 export class ReferralsController {
   constructor(private readonly referralsService: ReferralsService) {}
 
+  @Roles('viewer')
   @Get('referral/config')
   getConfig() {
     return this.referralsService.getConfig();
@@ -36,11 +37,13 @@ export class ReferralsController {
     return this.referralsService.updateConfig(dto);
   }
 
+  @Roles('viewer')
   @Get('referrals')
   findAll(@Query() query: ReferralQueryDto) {
     return this.referralsService.findAll(query);
   }
 
+  @Roles('viewer')
   @Get('referrals/:userId/tree')
   getTree(@Param('userId') userId: string) {
     return this.referralsService.getTree(userId);

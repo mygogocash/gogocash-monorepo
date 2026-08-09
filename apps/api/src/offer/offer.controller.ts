@@ -127,7 +127,8 @@ export class OfferController {
     return this.offerService.createAdminOffer(body, files);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('viewer')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('get-coupon')
@@ -152,7 +153,10 @@ export class OfferController {
     return this.offerService.getCouponId(offerId);
   }
 
-  @UseGuards(AuthAdminGuard)
+  // Editing a coupon must not be cheaper than deleting one: archiveCoupon
+  // (DELETE /offer/coupons/:id) below already requires approver.
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('approver')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiBody({ type: UpdateCouponDto })
@@ -266,7 +270,8 @@ export class OfferController {
     return this.offerService.listClaimBrandOptions(country);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('viewer')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Get('admin')
@@ -340,7 +345,8 @@ export class OfferController {
     );
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('viewer')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Get('admin/:id')

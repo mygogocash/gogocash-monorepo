@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   MAX_PROXY_BODY_BYTES,
+  PUBLIC_BACKEND_PATHS,
   assertProxyBodyWithinLimit,
   buildUpstreamUrl,
   filterOutgoingRequestHeaders,
+  isPublicBackendPath,
   proxyToBackend,
   resolveAdminApiBaseURL,
   resolveAdminRuntimeApiUrl,
@@ -399,5 +401,119 @@ describe("proxyToBackend", () => {
       "multipart/form-data; boundary=xyz",
     );
     expect(headers.get("Authorization")).toBe("Bearer server-jwt");
+  });
+});
+
+describe("isPublicBackendPath", () => {
+  it("accepts each declared public path exactly", () => {
+    expect(isPublicBackendPath(["admin", "forgot-password"])).toBe(true);
+    expect(isPublicBackendPath(["admin", "reset-password"])).toBe(true);
+    expect(isPublicBackendPath(["admin", "accept-invite"])).toBe(true);
+  });
+
+  it("covers every entry in PUBLIC_BACKEND_PATHS", () => {
+    for (const path of PUBLIC_BACKEND_PATHS) {
+      expect(isPublicBackendPath(path.split("/"))).toBe(true);
+    }
+  });
+
+  it("rejects a near-miss suffix rather than prefix-matching", () => {
+    expect(isPublicBackendPath(["admin", "forgot-password-x"])).toBe(false);
+    expect(isPublicBackendPath(["admin", "reset-passwords"])).toBe(false);
+  });
+
+  it("rejects partial and over-long paths", () => {
+    expect(isPublicBackendPath(["admin"])).toBe(false);
+    expect(isPublicBackendPath(["admin", "forgot-password", "extra"])).toBe(
+      false,
+    );
+    expect(isPublicBackendPath([])).toBe(false);
+  });
+
+  it("is case-sensitive", () => {
+    expect(isPublicBackendPath(["Admin", "Forgot-Password"])).toBe(false);
+    expect(isPublicBackendPath(["ADMIN", "FORGOT-PASSWORD"])).toBe(false);
+  });
+
+  it("rejects traversal, empty, and separator-bearing segments", () => {
+    expect(isPublicBackendPath(["admin", "..", "forgot-password"])).toBe(false);
+    expect(isPublicBackendPath(["admin", "", "forgot-password"])).toBe(false);
+    expect(isPublicBackendPath(["admin", "."])).toBe(false);
+    expect(isPublicBackendPath(["admin/forgot-password"])).toBe(false);
+    expect(isPublicBackendPath(["admin", "forgot-password/../users"])).toBe(
+      false,
+    );
+    expect(isPublicBackendPath(["admin", "forgot-password\\x"])).toBe(false);
+  });
+
+  it("rejects non-string segments", () => {
+    expect(
+      isPublicBackendPath(["admin", undefined as unknown as string]),
+    ).toBe(false);
+  });
+});
+
+describe("proxyToBackend — public paths", () => {
+  it("forwards without a token when allowUnauthenticated is set", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(new Response("{}", { status: 200 }));
+
+    const response = await proxyToBackend({
+      method: "POST",
+      pathSegments: ["admin", "forgot-password"],
+      search: "",
+      requestHeaders: new Headers({ "Content-Type": "application/json" }),
+      body: new TextEncoder().encode('{"email":"a@b.co"}')
+        .buffer as ArrayBuffer,
+      accessToken: null,
+      upstreamBase: "http://localhost:8080",
+      fetchImpl,
+      allowUnauthenticated: true,
+    });
+
+    expect(response.status).toBe(200);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(new Headers(init.headers).get("Authorization")).toBeNull();
+  });
+
+  it("strips a browser-supplied Authorization header on a public path", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(new Response("{}", { status: 200 }));
+
+    await proxyToBackend({
+      method: "POST",
+      pathSegments: ["admin", "forgot-password"],
+      search: "",
+      requestHeaders: new Headers({ Authorization: "Bearer forged" }),
+      body: null,
+      accessToken: null,
+      upstreamBase: "http://localhost:8080",
+      fetchImpl,
+      allowUnauthenticated: true,
+    });
+
+    const [, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(new Headers(init.headers).get("Authorization")).toBeNull();
+  });
+
+  it("still 401s a token-less request when allowUnauthenticated is absent", async () => {
+    const fetchImpl = vi.fn();
+
+    const response = await proxyToBackend({
+      method: "POST",
+      pathSegments: ["admin", "forgot-password"],
+      search: "",
+      requestHeaders: new Headers(),
+      body: null,
+      accessToken: null,
+      upstreamBase: "http://localhost:8080",
+      fetchImpl,
+    });
+
+    expect(response.status).toBe(401);
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });

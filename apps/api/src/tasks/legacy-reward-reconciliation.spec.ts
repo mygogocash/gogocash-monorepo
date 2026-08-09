@@ -814,3 +814,208 @@ describe('legacy reward reconciliation', () => {
     },
   );
 });
+
+/**
+ * MyCashback (TrueMoney) purchases are OUT OF SCOPE for GoGoQuest prizes —
+ * confirmed by the founder, 2026-08.
+ *
+ * They must be EXCLUDED, not quarantined. The distinction is the whole point of
+ * these tests. A MyCashback conversion records its owner as
+ * `aff_sub1 = "<partner>.<digits>"`, which is the full `buyerId` in
+ * `usermycashbacks` — a second attribution scheme this reconciler never knew
+ * about. It only understands `user_id` / `aff_sub1 = "user_id:<24hex>"`, so it
+ * read all 28,067 of them as `purchase_lineage_mismatch` and quarantined EVERY
+ * quest. That is why `quests_ready_planned` was 0 and no prize has ever paid.
+ *
+ * The data was never broken; the reconciler was reading the wrong field.
+ */
+describe('MyCashback purchases are out of scope for quest prizes', () => {
+  const withConversion = (
+    extra: Record<string, unknown>,
+  ): LegacyRewardReconciliationSnapshot => {
+    const snapshot = baseSnapshot();
+    snapshot.conversions.push({
+      _id: 'mycashback-conversion',
+      conversion_id: 909,
+      offer_name: 'merchant',
+      currency: 'THB',
+      sale_amount: 120,
+      payout: 5,
+      conversion_status: 'approved',
+      datetime_conversion: new Date('2026-01-12T00:00:00.000Z'),
+      ...extra,
+    } as never);
+    return snapshot;
+  };
+
+  it('excludes a MyCashback purchase instead of quarantining it as broken lineage', () => {
+    const plan = buildLegacyRewardReconciliationPlan(
+      withConversion({ aff_sub1: 'tmn.12345678901' }),
+    );
+
+    const lineageComplaints = plan.quarantine.filter(
+      (item) =>
+        item.reason === 'purchase_lineage_mismatch' &&
+        item.record_ids.includes('mycashback-conversion'),
+    );
+    expect(lineageComplaints).toEqual([]);
+  });
+
+  it('reports the exclusion in the counts, so it is visible rather than silent', () => {
+    const plan = buildLegacyRewardReconciliationPlan(
+      withConversion({ aff_sub1: 'tmn.12345678901' }),
+    );
+
+    expect(plan.counts.mycashback_conversions_excluded).toBe(1);
+  });
+
+  it('does not write any reconciliation state onto an excluded conversion', () => {
+    const plan = buildLegacyRewardReconciliationPlan(
+      withConversion({ aff_sub1: 'tmn.12345678901' }),
+    );
+
+    expect(
+      plan.operations.filter((op) => op.id === 'mycashback-conversion'),
+    ).toEqual([]);
+  });
+
+  /**
+   * FAIL CLOSED. Only known MyCashback partner prefixes are excluded. A
+   * buyer-id-shaped value from an unrecognised partner is still quarantined,
+   * because "looks a bit like MyCashback" is not evidence that a purchase is
+   * out of scope — and silently dropping it would hide a real attribution bug.
+   */
+  it('still quarantines a buyer-id-shaped value from an unknown partner', () => {
+    const plan = buildLegacyRewardReconciliationPlan(
+      withConversion({ aff_sub1: 'zzz.99999999999' }),
+    );
+
+    expect(plan.counts.mycashback_conversions_excluded).toBe(0);
+    expect(
+      plan.quarantine.some(
+        (item) =>
+          item.reason === 'purchase_lineage_mismatch' &&
+          item.record_ids.includes('mycashback-conversion'),
+      ),
+    ).toBe(true);
+  });
+
+  it('leaves ordinary main-app purchases fully in scope', () => {
+    const plan = buildLegacyRewardReconciliationPlan(baseSnapshot());
+
+    expect(plan.counts.mycashback_conversions_excluded).toBe(0);
+    // The main-app purchase conversion still earns a payout key.
+    expect(plan.counts.point_keys_planned).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * CORRECTION to the blanket exclusion. MyCashback purchases are out of scope
+ * for quest prizes ONLY when the buyer has no GoGoCash account. A buyer who has
+ * LINKED their MyCashback account keeps earning — confirmed by the founder,
+ * 2026-08.
+ *
+ * `aff_sub1` on these rows is the full `buyerId` (prefix included), which
+ * resolves through `usermycashbacks` to `users.mycashback_linked_ids`. That
+ * link is unique-indexed — one MyCashback account maps to at most one user — so
+ * credit is unambiguous. The reconciler is pure over a snapshot, so the
+ * resolved map arrives as `myCashbackLinks` rather than being queried here.
+ *
+ * Measured on production: 2,573 of 28,067 TrueMoney conversions belong to 236
+ * linked customers. Excluding them all would have dropped those silently, since
+ * exclusion by design emits no error.
+ */
+describe('MyCashback: linked buyers stay in scope, unlinked do not', () => {
+  const BUYER_LINKED = 'tmn.10000000001';
+  const BUYER_UNLINKED = 'tmn.20000000002';
+
+  const withBuyers = (
+    links: Array<{ buyer_id: string; user_id: string }>,
+  ): LegacyRewardReconciliationSnapshot => {
+    const snapshot = baseSnapshot();
+    for (const [i, buyer] of [BUYER_LINKED, BUYER_UNLINKED].entries()) {
+      snapshot.conversions.push({
+        _id: `mcb-${i}`,
+        conversion_id: 900 + i,
+        aff_sub1: buyer,
+        offer_name: 'merchant',
+        currency: 'THB',
+        sale_amount: 120,
+        payout: 5,
+        conversion_status: 'approved',
+        datetime_conversion: new Date('2026-01-12T00:00:00.000Z'),
+      } as never);
+    }
+    (
+      snapshot as LegacyRewardReconciliationSnapshot & {
+        myCashbackLinks?: unknown;
+      }
+    ).myCashbackLinks = links;
+    return snapshot;
+  };
+
+  const LINKS = [{ buyer_id: BUYER_LINKED, user_id: 'user-1' }];
+
+  it('excludes ONLY the unlinked buyer', () => {
+    const plan = buildLegacyRewardReconciliationPlan(withBuyers(LINKS));
+    expect(plan.counts.mycashback_conversions_excluded).toBe(1);
+  });
+
+  it('does not quarantine the linked buyer as broken lineage', () => {
+    const plan = buildLegacyRewardReconciliationPlan(withBuyers(LINKS));
+    expect(
+      plan.quarantine.filter(
+        (q) =>
+          q.reason === 'purchase_lineage_mismatch' &&
+          q.record_ids.includes('mcb-0'),
+      ),
+    ).toEqual([]);
+  });
+
+  it('leaves no trace on the excluded, unlinked conversion', () => {
+    const plan = buildLegacyRewardReconciliationPlan(withBuyers(LINKS));
+    expect(plan.operations.filter((op) => op.id === 'mcb-1')).toEqual([]);
+  });
+
+  /**
+   * Without any link data every MyCashback row is unlinked, which is the
+   * conservative default AND the previous behaviour — so an operator running
+   * against a store that does not yet supply links cannot accidentally credit
+   * someone unverified.
+   */
+  it('treats every buyer as unlinked when no link data is supplied', () => {
+    const snapshot = withBuyers([]);
+    delete (snapshot as unknown as Record<string, unknown>).myCashbackLinks;
+    expect(
+      buildLegacyRewardReconciliationPlan(snapshot).counts
+        .mycashback_conversions_excluded,
+    ).toBe(2);
+  });
+
+  /**
+   * The reviewer's P2 on #1598: the count must describe rows this change
+   * actually removed from quest scope. A rejected MyCashback row was never
+   * purchase-eligible, so counting it overstated the effect.
+   */
+  it('counts only rows that would otherwise have been in scope', () => {
+    const snapshot = withBuyers(LINKS);
+    snapshot.conversions.push({
+      _id: 'mcb-rejected',
+      conversion_id: 950,
+      aff_sub1: 'tmn.30000000003',
+      offer_name: 'merchant',
+      currency: 'THB',
+      sale_amount: 50,
+      payout: 1,
+      conversion_status: 'rejected',
+      datetime_conversion: new Date('2026-01-13T00:00:00.000Z'),
+    } as never);
+
+    // Still 1: the rejected row was never eligible, so excluding it removed
+    // nothing.
+    expect(
+      buildLegacyRewardReconciliationPlan(snapshot).counts
+        .mycashback_conversions_excluded,
+    ).toBe(1);
+  });
+});

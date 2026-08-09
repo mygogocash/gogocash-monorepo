@@ -15,6 +15,7 @@ import { haptics } from "@mobile/lib/haptics";
 type HapticsModule = {
   notificationAsync: (type: unknown) => Promise<void>;
   impactAsync: (style?: unknown) => Promise<void>;
+  selectionAsync: () => Promise<void>;
   NotificationFeedbackType: { Success: unknown; Error: unknown };
   ImpactFeedbackStyle: { Medium: unknown };
 };
@@ -23,6 +24,7 @@ function makeModule(overrides: Partial<HapticsModule> = {}): HapticsModule {
   return {
     notificationAsync: vi.fn(async () => {}),
     impactAsync: vi.fn(async () => {}),
+    selectionAsync: vi.fn(async () => {}),
     NotificationFeedbackType: { Success: "success", Error: "error" },
     ImpactFeedbackStyle: { Medium: "medium" },
     ...overrides,
@@ -30,11 +32,12 @@ function makeModule(overrides: Partial<HapticsModule> = {}): HapticsModule {
 }
 
 describe("haptics web/native guard", () => {
-  it("success/impact/error are no-ops on web (native module never loaded)", async () => {
+  it("success/impact/selection/error are no-ops on web (native module never loaded)", async () => {
     const loadModule = vi.fn(async () => makeModule());
 
     await haptics.success({ platformOS: "web", loadModule });
     await haptics.impact({ platformOS: "web", loadModule });
+    await haptics.selection({ platformOS: "web", loadModule });
     await haptics.error({ platformOS: "web", loadModule });
 
     expect(loadModule).not.toHaveBeenCalled();
@@ -43,7 +46,7 @@ describe("haptics web/native guard", () => {
   it("does not throw on web", async () => {
     const loadModule = vi.fn(async () => makeModule());
     await expect(
-      haptics.success({ platformOS: "web", loadModule })
+      haptics.success({ platformOS: "web", loadModule }),
     ).resolves.toBeUndefined();
   });
 
@@ -53,11 +56,19 @@ describe("haptics web/native guard", () => {
 
     await haptics.success({ platformOS: "ios", loadModule });
     await haptics.impact({ platformOS: "ios", loadModule });
+    await haptics.selection({ platformOS: "ios", loadModule });
     await haptics.error({ platformOS: "android", loadModule });
 
-    expect(mod.notificationAsync).toHaveBeenCalledWith(mod.NotificationFeedbackType.Success);
-    expect(mod.notificationAsync).toHaveBeenCalledWith(mod.NotificationFeedbackType.Error);
-    expect(mod.impactAsync).toHaveBeenCalledWith(mod.ImpactFeedbackStyle.Medium);
+    expect(mod.notificationAsync).toHaveBeenCalledWith(
+      mod.NotificationFeedbackType.Success,
+    );
+    expect(mod.notificationAsync).toHaveBeenCalledWith(
+      mod.NotificationFeedbackType.Error,
+    );
+    expect(mod.impactAsync).toHaveBeenCalledWith(
+      mod.ImpactFeedbackStyle.Medium,
+    );
+    expect(mod.selectionAsync).toHaveBeenCalledTimes(1);
   });
 
   it("swallows errors when the native module rejects (does not throw)", async () => {
@@ -69,12 +80,24 @@ describe("haptics web/native guard", () => {
         impactAsync: vi.fn(async () => {
           throw new Error("native haptics unavailable");
         }),
-      })
+        selectionAsync: vi.fn(async () => {
+          throw new Error("native haptics unavailable");
+        }),
+      }),
     );
 
-    await expect(haptics.success({ platformOS: "ios", loadModule })).resolves.toBeUndefined();
-    await expect(haptics.impact({ platformOS: "ios", loadModule })).resolves.toBeUndefined();
-    await expect(haptics.error({ platformOS: "ios", loadModule })).resolves.toBeUndefined();
+    await expect(
+      haptics.success({ platformOS: "ios", loadModule }),
+    ).resolves.toBeUndefined();
+    await expect(
+      haptics.impact({ platformOS: "ios", loadModule }),
+    ).resolves.toBeUndefined();
+    await expect(
+      haptics.selection({ platformOS: "ios", loadModule }),
+    ).resolves.toBeUndefined();
+    await expect(
+      haptics.error({ platformOS: "ios", loadModule }),
+    ).resolves.toBeUndefined();
   });
 
   it("swallows errors when the native module is absent (loader rejects)", async () => {
@@ -82,7 +105,9 @@ describe("haptics web/native guard", () => {
       throw new Error("Cannot find module 'expo-haptics'");
     });
 
-    await expect(haptics.success({ platformOS: "ios", loadModule })).resolves.toBeUndefined();
+    await expect(
+      haptics.success({ platformOS: "ios", loadModule }),
+    ).resolves.toBeUndefined();
   });
 });
 

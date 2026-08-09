@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 
 import {
@@ -13,6 +13,8 @@ import {
 import type { CustomerCart, CustomerCatalogHome, CustomerCatalogProduct, CustomerOrder } from "@mobile/catalog/types";
 import { toastErrorMessages, userErrorMessageFromUnknown } from "@mobile/i18n/toastMessages";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { useToast } from "@mobile/hooks/useToast";
+import { openTrackedDestination } from "@mobile/lib/openTrackedDestination";
 import { captureHandledException } from "@mobile/observability/client";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
@@ -208,18 +210,68 @@ export function CustomerCartScreen() {
   }, [ownerIdentity]);
   const { data: cart, error, loading, refresh } = useAsyncData<CustomerCart | null>(loadCart, null);
   const [checkingOut, setCheckingOut] = useState(false);
+  const { show: showToast } = useToast();
+  // #1517 — a checkout session survives a failed open so the retry reuses it
+  // instead of orphaning one server-side per attempt.
+  const pendingCheckoutTargetRef = useRef<string | null>(null);
 
+  /**
+   * #1517 — this used to end in `Linking.openURL(target)`, two awaits after the
+   * tap. On web that is a `window.open` outside the user gesture, so a popup
+   * blocker stops it — and it stopped it SILENTLY. Confirmed in
+   * react-native-web's `Linking`: its `open()` calls `window.open(...)` and
+   * discards the result, and `window.open` returns null when blocked rather
+   * than throwing, so `openURL` reaches `Promise.resolve()` and the catch below
+   * never ran. (RNW's own docblock claims the promise rejects when the URL does
+   * not open. It does not, for this case.) The member paid nothing, saw no
+   * error, and `finally` cleared the spinner — indistinguishable from a no-op
+   * tap, and invisible in Sentry too.
+   *
+   * `openTrackedDestination` navigates the CURRENT tab on web (`location.assign`)
+   * so there is no popup to block, and returns a typed outcome instead of
+   * throwing — which is the part that matters, since the old shape's whole
+   * defect was a catch that could not fire.
+   */
   async function checkout() {
     setCheckingOut(true);
     try {
       const requestIdentity = await assertActive();
-      const session = await createCommerceCheckoutSession(requestIdentity);
-      const target = toHttpCheckoutUrl(session.checkout_url);
-      if (target) {
-        await assertActive();
-        await Linking.openURL(target);
+      // #1517 — reuse the session a previous blocked open already created
+      // rather than minting a second one. A checkout session is created
+      // server-side BEFORE the open, so every failed open used to strand one
+      // with no corresponding payment; retrying re-opens the same target.
+      let target = pendingCheckoutTargetRef.current;
+      if (!target) {
+        const session = await createCommerceCheckoutSession(requestIdentity);
+        target = toHttpCheckoutUrl(session.checkout_url);
+        pendingCheckoutTargetRef.current = target;
       }
+      if (!target) {
+        pendingCheckoutTargetRef.current = null;
+        showToast(toastErrorMessages.checkoutOpenFailed, { durationMs: 6000 });
+        captureHandledException(
+          new Error("Commerce checkout URL failed validation"),
+          { scope: "commerce.checkout.open" },
+        );
+        return;
+      }
+      await assertActive();
+      const outcome = await openTrackedDestination(target);
+      if (!outcome.ok) {
+        // Keep the target: the member can retry into the same session.
+        showToast(toastErrorMessages.checkoutOpenFailed, { durationMs: 6000 });
+        captureHandledException(
+          new Error(`Commerce checkout open failed: ${outcome.reason}`),
+          { scope: "commerce.checkout.open" },
+        );
+        return;
+      }
+      pendingCheckoutTargetRef.current = null;
     } catch (err) {
+      // Still reachable: assertActive and createCommerceCheckoutSession throw.
+      // The open itself no longer can — that is the point of the typed outcome.
+      pendingCheckoutTargetRef.current = null;
+      showToast(toastErrorMessages.checkoutOpenFailed, { durationMs: 6000 });
       captureHandledException(err, { scope: "commerce.checkout.open" });
     } finally {
       setCheckingOut(false);
@@ -322,7 +374,20 @@ function StatePage({ label, actionLabel, onAction }: { label: string; actionLabe
 function followBanner(type?: string, value?: string) {
   if (!value || type === "none") return;
   if (type === "product") router.push(`/catalog/product/${value}`);
-  else if (type === "url") Linking.openURL(value);
+  // #1517 — swept in with the checkout for the same reason: a bare
+  // `Linking.openURL` here was a silently-blockable `window.open` on web. This
+  // is a plain function, not a component, so there is no toast to reach for —
+  // but the failure at least stops being invisible.
+  else if (type === "url") {
+    void openTrackedDestination(value).then((outcome) => {
+      if (!outcome.ok) {
+        captureHandledException(
+          new Error(`Catalog banner open failed: ${outcome.reason}`),
+          { scope: "commerce.banner.open" },
+        );
+      }
+    });
+  }
 }
 
 const styles = StyleSheet.create({

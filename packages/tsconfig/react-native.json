@@ -1,7 +1,10 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
-  // Single-extends chain (no extends array: admin's TS 5.9 must never be
-  // asked to parse one via a shared file). Expo's base provides the RN
+  // Single-extends chain, kept deliberately. The original reason was that
+  // admin ran TS 5.9 and must never be asked to parse an extends array via a
+  // shared file; admin moved to TS 7 on 2026-08-08, so that specific reason
+  // has lapsed — the shape is retained rather than churned, and any change
+  // needs its own justification. Expo's base provides the RN
   // bundler/module defaults; the three shared flags below mirror base.json —
   // keep them in sync with it.
   "extends": "expo/tsconfig.base",

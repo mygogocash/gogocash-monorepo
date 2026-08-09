@@ -6,8 +6,19 @@
 // guard that keeps .depot/workflows lean, Depot-sized, secret-safe, and the
 // sole active scheduler. Wired into .githooks/pre-push. Zero npm deps.
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
@@ -30,6 +41,80 @@ const jobBlock = (body, job) => {
   const rest = source.slice(start + 1);
   const next = rest.search(/^  [a-zA-Z0-9_-]+:\s*$/m);
   return source.slice(start, next === -1 ? undefined : start + 1 + next);
+};
+const workflowStepScript = (body, stepName) => {
+  const lines = body.split('\n');
+  const start = lines.indexOf(`      - name: ${stepName}`);
+  assert.notEqual(start, -1, `missing workflow step: ${stepName}`);
+  assert.equal(lines[start + 1], '        run: |', `${stepName} must be a shell run step`);
+  const script = [];
+  for (const line of lines.slice(start + 2)) {
+    if (line.startsWith('      - name: ') || /^  [a-zA-Z0-9_-]+:$/.test(line)) break;
+    assert.ok(line === '' || line.startsWith('          '), `unexpected ${stepName} indentation`);
+    script.push(line.slice(10));
+  }
+  return script.join('\n');
+};
+const parseCanonicalTrivyExceptions = (policy) => {
+  const lines = policy.trimEnd().split('\n');
+  const validateCommentTail = (start) => {
+    for (const line of lines.slice(start)) {
+      assert.ok(line === '' || line.startsWith('#'), `unexpected content after Trivy policy: ${line.trim()}`);
+    }
+  };
+
+  if (lines[0] === 'vulnerabilities: []') {
+    validateCommentTail(1);
+    return [];
+  }
+  assert.equal(lines[0], 'vulnerabilities:', 'Trivy policy must use the canonical vulnerabilities block');
+
+  const entries = [];
+  let index = 1;
+  while (index < lines.length) {
+    if (lines[index] === '') {
+      index += 1;
+      continue;
+    }
+    if (lines[index].startsWith('#')) {
+      validateCommentTail(index);
+      break;
+    }
+
+    const id = /^  - id:\s*(\S+)$/.exec(lines[index]);
+    assert.ok(id, `Trivy policy must use one canonical vulnerability entry per block, got: ${lines[index].trim()}`);
+    index += 1;
+    assert.equal(lines[index], '    purls:', `Trivy exception ${id[1]} must declare canonical purls`);
+    index += 1;
+
+    const purls = [];
+    while (index < lines.length && !/^\s{4}expired_at:/.test(lines[index])) {
+      const purl = /^\s{6}-\s+"([^"]+)"$/.exec(lines[index]);
+      assert.ok(purl, `Trivy purl must use one canonical quoted purl per line, got: ${lines[index].trim()}`);
+      purls.push(purl[1]);
+      index += 1;
+    }
+    assert.ok(purls.length > 0, `Trivy exception ${id[1]} must scope at least one purl`);
+
+    const expiry = /^\s{4}expired_at:\s*(\S+)$/.exec(lines[index] ?? '');
+    assert.ok(expiry, `Trivy exception ${id[1]} must declare canonical expired_at`);
+    index += 1;
+    assert.equal(lines[index], '    statement: >-', `Trivy exception ${id[1]} must carry a reviewed statement`);
+    index += 1;
+
+    let statementLines = 0;
+    while (index < lines.length && !/^  - id:/.test(lines[index]) && !lines[index].startsWith('#')) {
+      assert.ok(
+        lines[index] === '' || lines[index].startsWith('      '),
+        `Trivy policy must use one canonical vulnerability entry per block, got: ${lines[index].trim()}`,
+      );
+      if (lines[index] !== '') statementLines += 1;
+      index += 1;
+    }
+    assert.ok(statementLines > 0, `Trivy exception ${id[1]} must explain the accepted risk`);
+    entries.push({ id: id[1], purls, expiry: expiry[1] });
+  }
+  return entries;
 };
 const gateDependencies = (block) => {
   const match = /^\s+needs:\s*\[([^\]]+)\]\s*$/m.exec(block);
@@ -369,8 +454,8 @@ test('ci.yml stays lean — none of the heavy jobs that made CI too expensive', 
     /expo export/i,
     /eas build/i,
     /runs-on:\s*macos/i,
-    /trivy/i,
-    /semgrep/i,
+    /\btrivy\s+(?:fs|image|repo|config)\b/i,
+    /\bsemgrep\s+scan\b/i,
   ];
   for (const h of heavy) {
     assert.doesNotMatch(ci, h, `ci.yml must not contain a heavy step matching ${h}`);
@@ -739,7 +824,8 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * also adding it here fails the build, which is the point: a HIGH/CRITICAL
  * acceptance should cost a deliberate edit in two places, not one.
  *
- * Empty is the goal state — delete entries as the version pins land.
+ * Empty is the goal state — delete entries as fixes land or the dependency is
+ * removed.
  */
 /*
  * 2026-08-07: replaced both previous entries with one.
@@ -756,28 +842,43 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * block now pins the 4.x line to ^4.3.1, and the hoisted copy resolves to
  * 4.3.1. The waiver was replaced by the pin rather than extended.
  *
- * The list is empty again, which is the goal state. Keep it that way: a waiver
- * is a dated promise to land a version, not a place to park a finding.
+ * 2026-08-08: Trivy's fresh DB started reporting the two reviewed image-size
+ * advisories and the newly published nanoid advisory. The image-size entries
+ * are exact-version, build-time-only acceptances with a re-review deadline;
+ * the nanoid entry expires immediately after 3.3.17 clears min-release-age=7.
  */
-const ACCEPTED_TRIVY_EXCEPTIONS = [];
+const ACCEPTED_TRIVY_EXCEPTIONS = [
+  { id: 'CVE-2025-71329', purls: ['pkg:npm/image-size@1.2.1'] },
+  { id: 'CVE-2025-71330', purls: ['pkg:npm/image-size@1.2.1'] },
+  { id: 'CVE-2026-67213', purls: ['pkg:npm/nanoid@3.3.16'] },
+];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
   assert.ok(exists(TRIVY_EXCEPTIONS), 'Trivy exception policy must be reviewable');
   const policy = read(TRIVY_EXCEPTIONS);
   assert.doesNotMatch(policy, /paths:/, 'exception scope must be stable across source and image targets');
+  const parsed = parseCanonicalTrivyExceptions(policy);
 
-  const declared = [...policy.matchAll(/^\s*-\s+id:\s*(\S+)\s*$/gm)].map((m) => m[1]);
+  const declared = parsed.map(({ id }) => id);
   assert.deepEqual(
     declared,
-    ACCEPTED_TRIVY_EXCEPTIONS,
+    ACCEPTED_TRIVY_EXCEPTIONS.map(({ id }) => id),
     'adding or removing a Trivy exception requires an explicit contract change here',
   );
 
+  for (const [index, entry] of parsed.entries()) {
+    assert.deepEqual(
+      entry.purls,
+      ACCEPTED_TRIVY_EXCEPTIONS[index].purls,
+      `Trivy exception ${declared[index]} must stay scoped to the exact reviewed package versions`,
+    );
+  }
+
   // Each waiver must be time-boxed, and the box must still be open. Trivy
   // stops honouring an entry past expired_at and the scan then fails with a
-  // raw CVE dump; failing here first says why, and makes the "do not extend
-  // it" instruction in each statement mechanical rather than aspirational.
-  const expiries = [...policy.matchAll(/^\s*expired_at:\s*(\S+)\s*$/gm)].map((m) => m[1]);
+  // raw CVE dump; failing here first says why, and makes each statement's
+  // remove-or-re-review instruction mechanical rather than aspirational.
+  const expiries = parsed.map(({ expiry }) => expiry);
   assert.equal(
     expiries.length,
     declared.length,
@@ -788,9 +889,35 @@ test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
     assert.ok(Number.isFinite(at), `expired_at for ${declared[index]} must be a date, got ${raw}`);
     assert.ok(
       at > Date.now(),
-      `Trivy exception ${declared[index]} expired on ${raw} — land the version pin instead of extending it`,
+      `Trivy exception ${declared[index]} expired on ${raw} — resolve it or re-review the exception instead of silently extending it`,
     );
   }
+});
+
+test('Trivy exception parser rejects noncanonical purl entries instead of ignoring them', () => {
+  assert.throws(
+    () =>
+      parseCanonicalTrivyExceptions(`vulnerabilities:
+  - id: CVE-TEST
+    purls:
+      - "pkg:npm/reviewed@1.0.0"
+      - pkg:npm/unparsed@9.9.9
+    expired_at: 2099-01-01
+    statement: >-
+      Reviewed test entry.
+`),
+    /canonical quoted purl/,
+  );
+});
+
+test('Trivy exception parser rejects flow-style vulnerability entries instead of ignoring them', () => {
+  assert.throws(
+    () =>
+      parseCanonicalTrivyExceptions(`vulnerabilities:
+  - { id: CVE-TEST, purls: ["pkg:npm/unparsed@9.9.9"], expired_at: 2099-01-01, statement: "hidden" }
+`),
+    /canonical vulnerability entry/,
+  );
 });
 
 test('devsecops scanners are pinned, executable, blocking, and do not hide findings', () => {
@@ -834,12 +961,12 @@ test('trivy DB availability is a retried prerequisite, not a security verdict', 
     assert.match(w, /--download-db-only/, `${label} must warm the Trivy DB in its own step`);
     assert.match(
       w,
-      /--db-repository\s+mirror\.gcr\.io\/aquasec\/trivy-db:2/,
+      /mirror\.gcr\.io\/aquasec\/trivy-db:2/,
       `${label} must declare the primary Trivy DB repository rather than inherit it`,
     );
     assert.match(
       w,
-      /--db-repository\s+ghcr\.io\/aquasecurity\/trivy-db:2/,
+      /ghcr\.io\/aquasecurity\/trivy-db:2/,
       `${label} must declare the ghcr.io fallback Trivy DB repository`,
     );
     assert.match(w, /--cache-dir\s+\S+/, `${label} must pin an explicit cache dir so warm and scan share one cache`);
@@ -872,6 +999,105 @@ test('trivy DB availability is a retried prerequisite, not a security verdict', 
     'pinning checks must not silently drop the misconfig scanner',
   );
 });
+
+test('Trivy consumers validate exact exceptions and image inputs before scanning or baking', () => {
+  const devsecops = jobBlock(read(DEVSECOPS), 'trivy-fs');
+  const images = jobBlock(read(IMAGES), 'publish');
+  for (const [label, block, boundary] of [
+    ['devsecops', devsecops, '- name: Install Trivy'],
+    ['images', images, '- name: Bake immutable candidates'],
+  ]) {
+    const workflowContract = block.indexOf('node --test scripts/ci-workflows.test.mjs');
+    const assetGuard = block.indexOf('scripts/image-asset-magic-bytes.test.mjs');
+    const boundaryIndex = block.indexOf(boundary);
+    assert.ok(workflowContract >= 0, `${label} must validate the exact Trivy exception contract`);
+    assert.ok(assetGuard >= 0, `${label} must reject dangerous image magic bytes`);
+    assert.ok(boundaryIndex >= 0, `${label} must expose the guarded execution boundary`);
+    assert.ok(workflowContract < boundaryIndex, `${label} must validate exceptions before ${boundary}`);
+    assert.ok(assetGuard < boundaryIndex, `${label} must validate image inputs before ${boundary}`);
+  }
+
+  const dockerCache = read(DOCKER_CACHE);
+  const assetValidation = jobBlock(dockerCache, 'validate-assets');
+  const cacheWarm = jobBlock(dockerCache, 'bake');
+  assert.match(assetValidation, /scripts\/image-asset-magic-bytes\.test\.mjs/);
+  assert.match(assetValidation, /permissions:\s*\n\s+contents:\s*read/);
+  assert.doesNotMatch(assetValidation, /id-token:\s*write/, 'mutable PR validation must never receive OIDC authority');
+  assert.match(cacheWarm, /needs:\s*\[validate-assets\]/, 'OIDC bake must wait for asset validation');
+  assert.match(cacheWarm, /permissions:[\s\S]*?id-token:\s*write/, 'only the bake job receives Depot OIDC authority');
+  assert.doesNotMatch(
+    cacheWarm,
+    /scripts\/image-asset-magic-bytes\.test\.mjs/,
+    'OIDC-enabled bake job must not directly execute mutable PR validation code',
+  );
+});
+
+test('waiver and asset-guard changes always trigger their local and CI contracts', () => {
+  const ci = read(CI);
+  const prePush = read(resolve(repoRoot, '.githooks/pre-push'));
+  const dockerCache = read(DOCKER_CACHE);
+  assert.match(ci, /workflows:[\s\S]*?\.trivyignore\.yaml/, 'waiver-only PRs must run the workflow contract job');
+  assert.match(prePush, /touched '\^\\\.trivyignore\\\.yaml\$' && CI_WORKFLOWS=1/);
+  assert.match(prePush, /touched '\^scripts\/image-asset-magic-bytes\\\.test\\\.mjs\$' && SECURITY=1/);
+  assert.match(
+    dockerCache,
+    /paths:[\s\S]*?scripts\/image-asset-magic-bytes\.test\.mjs/,
+    'asset-guard changes must exercise the cache-warm build boundary',
+  );
+});
+
+for (const [label, workflow] of [
+  ['devsecops', DEVSECOPS],
+  ['images', IMAGES],
+]) {
+  test(`trivy DB warm step falls through after an unhandled primary-registry error (${label})`, () => {
+    const root = mkdtempSync(join(tmpdir(), `trivy-db-fallback-${label}-`));
+    const bin = join(root, 'bin');
+    const callLog = join(root, 'calls.log');
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, 'trivy'),
+      `#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$TRIVY_CALL_LOG"
+case "$*" in
+  *mirror.gcr.io/aquasec/trivy-db:2*) exit 22 ;;
+  *ghcr.io/aquasecurity/trivy-db:2*) exit 0 ;;
+  *) exit 64 ;;
+esac
+`,
+    );
+    writeFileSync(join(bin, 'sleep'), '#!/usr/bin/env bash\nexit 0\n');
+    chmodSync(join(bin, 'trivy'), 0o755);
+    chmodSync(join(bin, 'sleep'), 0o755);
+
+    try {
+      const result = spawnSync(
+        'bash',
+        ['-c', workflowStepScript(read(workflow), 'Warm Trivy vulnerability database')],
+        {
+          cwd: repoRoot,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            PATH: `${bin}:${process.env.PATH ?? ''}`,
+            TRIVY_CACHE_DIR: join(root, 'cache'),
+            TRIVY_CALL_LOG: callLog,
+          },
+        },
+      );
+
+      assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+      const calls = readFileSync(callLog, 'utf8').trim().split('\n');
+      assert.equal(calls.length, 2);
+      assert.match(calls[0], /--db-repository mirror\.gcr\.io\/aquasec\/trivy-db:2/);
+      assert.doesNotMatch(calls[0], /ghcr\.io/);
+      assert.match(calls[1], /--db-repository ghcr\.io\/aquasecurity\/trivy-db:2/);
+      assert.doesNotMatch(calls[1], /mirror\.gcr\.io/);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+}
 
 test('devsecops.yml exposes one fail-closed release-readiness aggregate', () => {
   const w = stripComments(read(DEVSECOPS));

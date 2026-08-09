@@ -6,11 +6,8 @@ import { describe, expect, it } from "vitest";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 
-// Wave B (B3) — the shared loading path can now render a content-shaped skeleton instead of the
-// generic centered spinner. `loadingSkeleton` is opt-in: when omitted, the existing spinner card is
-// preserved (backward compatible); when provided on the loading variant, it replaces the card so data
-// screens (Wallet, etc.) show a perceived-performance placeholder. CustomerAccountResourceState forwards
-// the prop on its loading status so screens delegate loading without losing the skeleton.
+// Route loading uses a premium generic skeleton by default. Screens can still provide a
+// content-shaped override (Wallet, Shop Detail, etc.), and account-resource guards forward it.
 
 describe("CustomerRouteState loading skeleton", () => {
   it("renders the provided loadingSkeleton instead of the spinner card on the loading variant", () => {
@@ -29,9 +26,39 @@ describe("CustomerRouteState loading skeleton", () => {
     expect(screen.queryByText("Loading GoGoCash")).toBeNull();
   });
 
-  it("falls back to the spinner card when no loadingSkeleton is provided (backward compatible)", () => {
+  it("renders an accessible generic skeleton when no loadingSkeleton is provided", () => {
     render(createElement(CustomerRouteState, { variant: "loading" }));
-    expect(screen.getByText("Loading GoGoCash")).toBeTruthy();
+    expect(screen.getByTestId("route-loading-skeleton")).toBeTruthy();
+    expect(
+      screen.getByRole("progressbar", { name: /Loading GoGoCash/ }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Loading GoGoCash")).toBeNull();
+  });
+
+  it("uses the compact generic skeleton for embedded route loading", () => {
+    render(createElement(CustomerRouteState, { embedded: true, variant: "loading" }));
+    expect(screen.getByTestId("route-loading-skeleton-embedded")).toBeTruthy();
+  });
+
+  it("keeps visible status copy for active authentication handoffs", () => {
+    render(
+      createElement(CustomerRouteState, {
+        body: "Completing your secure sign-in.",
+        loadingPresentation: "status",
+        title: "Signing you in",
+        variant: "loading",
+      })
+    );
+
+    expect(screen.getByText("Signing you in")).toBeTruthy();
+    expect(screen.getByText("Completing your secure sign-in.")).toBeTruthy();
+    expect(screen.getAllByRole("progressbar")).toHaveLength(1);
+    expect(
+      screen.getByRole("progressbar", {
+        name: /Signing you in.*Completing your secure sign-in/,
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByTestId("route-loading-skeleton")).toBeNull();
   });
 });
 
@@ -47,13 +74,13 @@ describe("CustomerAccountResourceState forwards the loading skeleton", () => {
     expect(screen.getByTestId("acct-skeleton")).toBeTruthy();
   });
 
-  it("still shows the spinner-card loading copy when no skeleton is passed", () => {
+  it("uses the generic skeleton when no content-specific skeleton is passed", () => {
     render(
       createElement(CustomerAccountResourceState, {
         resource: { status: "loading" } as never,
         resourceLabel: "wallet",
       })
     );
-    expect(screen.getByText(/Loading/)).toBeTruthy();
+    expect(screen.getByTestId("route-loading-skeleton")).toBeTruthy();
   });
 });

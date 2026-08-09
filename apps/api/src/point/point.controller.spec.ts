@@ -148,8 +148,12 @@ describe('PointController', () => {
 
     expect(Reflect.getMetadata(GUARDS_METADATA, method)).toEqual([
       AuthAdminGuard,
+      RolesGuard,
     ]);
-    expect(Reflect.getMetadata(ROLES_KEY, method)).toBeUndefined();
+    // Every authenticated admin still passes: `viewer` is the lowest tier and
+    // roleHasAccess is a rank comparison. Declaring it is what stops RolesGuard
+    // failing open here.
+    expect(Reflect.getMetadata(ROLES_KEY, method)).toEqual(['viewer']);
   });
 
   // prod-readiness F2: quest-list returns every user's email + per-conversion
@@ -160,7 +164,11 @@ describe('PointController', () => {
 
     expect(Reflect.getMetadata(GUARDS_METADATA, method)).toEqual([
       AuthAdminGuard,
+      RolesGuard,
     ]);
+    // Every authenticated admin still reads it — `viewer` is the lowest tier.
+    // The declaration is what closes RolesGuard's fail-open path.
+    expect(Reflect.getMetadata(ROLES_KEY, method)).toEqual(['viewer']);
   });
 
   it.each([

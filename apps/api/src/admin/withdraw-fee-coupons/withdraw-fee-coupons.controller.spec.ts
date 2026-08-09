@@ -43,7 +43,9 @@ describe('WithdrawFeeCouponsController RBAC wiring', () => {
   );
 
   it('keeps coupon listing available to authenticated read-only admins', () => {
-    expect(rolesOf('list')).toEqual([]);
+    // `viewer` is the lowest tier, so this stays readable by every
+    // authenticated admin — but declared, not left to RolesGuard's fail-open.
+    expect(rolesOf('list')).toEqual(['viewer']);
   });
 
   it('passes the guard-populated role to the service and ignores a body role', () => {

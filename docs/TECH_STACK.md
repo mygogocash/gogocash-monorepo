@@ -91,7 +91,7 @@ gogocash-monorepo/
 | Task runner     | **Turborepo ^2.10** — `build`, `lint`, `typecheck`, `test` |
 | Node            | **≥ 24 (LTS)**                                             |
 | Package manager | **npm 12.0.1**                                             |
-| Language        | **TypeScript 7** (API/app/MCP), **5.9** (admin)            |
+| Language        | **TypeScript 7** (every workspace, admin included)         |
 | Branch policy   | **`main`** canonical; staging-first deploys                |
 
 ---
@@ -530,7 +530,7 @@ See [`SECURITY_HARDENING.md`](../SECURITY_HARDENING.md) for full register.
 | ------------------------------ | --------------------- |
 | Node                           | ≥ 24 (LTS)            |
 | npm                            | 12.0.1                |
-| TypeScript                     | ^7.0.2 / ~5.9.3       |
+| TypeScript                     | ^7.0.2                |
 | React / React DOM              | 19.2.7                |
 | NestJS (`@nestjs/common` etc.) | ^11.1.28              |
 | Mongoose                       | ^9.7.4                |

@@ -20,7 +20,9 @@ describe("Protected route state parity", () => {
 
     expect(stateFile).toContain("CustomerRouteState");
     expect(stateFile).toContain("ActivityIndicator");
-    expect(stateFile).toContain("accessibilityRole={isAlertVariant ? \"alert\" : undefined}");
+    expect(stateFile).toContain('accessibilityRole={');
+    expect(stateFile).toContain('? "progressbar"');
+    expect(stateFile).toContain('? "alert"');
     expect(stateFile).toContain("MotionPressable");
     expect(stateFile).toContain("fontFamily: typography.family");
     expect(stateFile).toContain("fontWeight: typography.titleWeight");

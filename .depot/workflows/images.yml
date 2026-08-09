@@ -20,7 +20,10 @@ on:
       - "package.json"
       - "package-lock.json"
       - ".npmrc"
+      - ".trivyignore.yaml"
       - ".depot/workflows/images.yml"
+      - "scripts/ci-workflows.test.mjs"
+      - "scripts/image-asset-magic-bytes.test.mjs"
   workflow_dispatch:
     inputs:
       lane:
@@ -164,6 +167,12 @@ jobs:
           username: ${{ secrets.GHCR_USERNAME != '' && secrets.GHCR_USERNAME || github.actor }}
           password: ${{ secrets.GHCR_TOKEN }}
 
+      - name: Validate Trivy exceptions and image parser inputs
+        # This must stay immediately before the bake: Metro parses committed
+        # app assets while building app-web, before the resulting image exists
+        # for Trivy to scan.
+        run: node --test scripts/ci-workflows.test.mjs scripts/image-asset-magic-bytes.test.mjs
+
       - name: Bake immutable candidates
         uses: depot/bake-action@1d58c2668346981089b088b7ef36755b206b20e9 # v1.13.0
         env:
@@ -195,17 +204,23 @@ jobs:
           set -euo pipefail
           # Same failure mode as the DevSecOps filesystem lane: mirror.gcr.io's
           # artifact cache intermittently 404s a layer mid-download, and Trivy's
-          # repository fallback does not cover that error class. Retrying here —
-          # before any candidate is scanned — keeps a registry outage from
-          # blocking lane-tag promotion as if it were a CRITICAL image finding.
+          # repository fallback does not cover that error class. Invoke each
+          # repository independently before backing off so a registry outage
+          # cannot block lane-tag promotion as if it were an image finding.
+          repositories=(
+            mirror.gcr.io/aquasec/trivy-db:2
+            ghcr.io/aquasecurity/trivy-db:2
+          )
           for attempt in 1 2 3 4; do
-            if trivy image --download-db-only \
-              --cache-dir "$TRIVY_CACHE_DIR" \
-              --db-repository mirror.gcr.io/aquasec/trivy-db:2 \
-              --db-repository ghcr.io/aquasecurity/trivy-db:2; then
-              echo "trivy-db ready (attempt ${attempt})"
-              exit 0
-            fi
+            for repository in "${repositories[@]}"; do
+              if trivy image --download-db-only \
+                --cache-dir "$TRIVY_CACHE_DIR" \
+                --db-repository "$repository"; then
+                echo "trivy-db ready via ${repository} (attempt ${attempt})"
+                exit 0
+              fi
+              echo "trivy-db fetch failed via ${repository}"
+            done
             if [ "$attempt" -eq 4 ]; then
               break
             fi
@@ -253,9 +268,9 @@ jobs:
             printf '%s\t%s\t%s\n' "$image" "$candidate" "$digest" \
               >> release-evidence/candidate-digests.tsv
             echo "::group::trivy ${exact}"
-            # Every HIGH/CRITICAL finding blocks except the one exact,
-            # hash-pinned, expiring package/CVE risk acceptance shared with
-            # filesystem scanning.
+            # Every HIGH/CRITICAL finding blocks except exact, purl-scoped,
+            # expiring package/CVE risk acceptances shared with filesystem
+            # scanning.
             # --skip-db-update pins this to the DB warmed above, so a non-zero
             # exit is a finding and can never be a download failure.
             trivy image --severity CRITICAL,HIGH --exit-code 1 \

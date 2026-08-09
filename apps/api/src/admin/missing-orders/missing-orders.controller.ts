@@ -29,16 +29,19 @@ import {
 export class MissingOrdersController {
   constructor(private readonly missingOrdersService: MissingOrdersService) {}
 
+  @Roles('viewer')
   @Get('stats')
   getStats() {
     return this.missingOrdersService.getStats();
   }
 
+  @Roles('viewer')
   @Get()
   findAll(@Query() query: MissingOrderQueryDto) {
     return this.missingOrdersService.findAll(query);
   }
 
+  @Roles('viewer')
   @Get(':id')
   findOne(@Param('id') id: string) {
     return this.missingOrdersService.findOne(id);

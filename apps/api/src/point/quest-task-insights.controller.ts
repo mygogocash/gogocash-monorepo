@@ -16,6 +16,8 @@ import {
 } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { RolesGuard } from 'src/admin/roles.guard';
+import { Roles } from 'src/admin/roles.decorator';
 import { resolveAnalyticsActor } from 'src/analytics/actor-key';
 import { OptionalFirebaseAuthGuard } from 'src/auth/optional-firebase-auth.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
@@ -44,7 +46,8 @@ export class QuestTaskInsightsController {
   }
 
   @Get(':questId/insights')
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('viewer')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiOperation({

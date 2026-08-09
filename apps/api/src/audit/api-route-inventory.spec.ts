@@ -102,13 +102,52 @@ describe('API route inventory', () => {
     // +1 controller, +2 paths, +2 role_gated: stuck-reservation-admin controller
     // with GET /admin/affiliate/stuck-reservations and
     // POST /admin/affiliate/stuck-reservations/clear.
+    // -31 authenticated / +31 role_gated, total unchanged. Routes carrying
+    // AuthAdminGuard with no @Roles were reachable by any authenticated admin,
+    // because RolesGuard fails open on an empty requirement; declaring a tier
+    // moves them from `authenticated` to `role_gated`. No route was added or
+    // removed. The 31:
+    //   3  withdraw reward minting (add-reward-conversion, create-reward-list,
+    //      create-conversion-reward) -> superadmin
+    //   7  TasksController, class-level -> superadmin. GETs that mutate: the
+    //      monthly rank payout and conversion payment status.
+    //   7  GoogleDriveController, class-level -> superadmin (0 callers)
+    //   3  withdraw contact-change flow (send/verify OTP, update-withdraw-user)
+    //      -> approver, tiered as one unit
+    //   3  withdraw admin eligibility checks -> viewer (POSTs that only read)
+    //   2  AdminController read POSTs -> viewer
+    //   2  involve-xtra sync (campaigns, shops) -> superadmin
+    //   2  InvolveController update/remove -> superadmin
+    //   1  OfferController.updateCoupon -> approver, matching archiveCoupon
+    //   1  AuthController.loginAi -> viewer (existence oracle only)
+    //
+    // Then a further -62 authenticated / +62 role_gated: every remaining admin
+    // route carrying AuthAdminGuard without @Roles, all of them GET reads,
+    // declared `viewer`. That grants exactly the access they already had --
+    // `viewer` is the lowest tier and roleHasAccess is a rank comparison, so
+    // every admin role satisfies it. The point is not to restrict them, it is
+    // that a DECLARED tier cannot fail open, which is what lets the guard-tuple
+    // audit become CI-blocking.
+    //
+    // `authenticated` is now 90, and none of those 90 is admin-guarded: they
+    // are FirebaseAuthGuard customer routes. Zero admin routes remain ungated.
+    // +1 controller, +2 total, +2 paths, +2 PUBLIC: AdminSessionController with
+    // POST /admin/session/refresh and POST /admin/session/logout. `public` is
+    // the correct and intended bucket, not an oversight the audit should have
+    // caught: neither route carries an admin guard, because the httpOnly
+    // refresh cookie IS the credential and the caller's access token has
+    // usually just expired. Requiring a valid one would make refresh
+    // unreachable exactly when it is needed. Both are rate limited, and
+    // AdminSessionService re-reads the stored admin row and compares
+    // session_version on every call. If either ever gains an admin guard, this
+    // count moves and the change gets read.
     expect(inventory.counts).toEqual({
-      total: 399,
-      controllers: 54,
-      paths: 345,
-      public: 60,
-      authenticated: 183,
-      role_gated: 149,
+      total: 401,
+      controllers: 55,
+      paths: 347,
+      public: 62,
+      authenticated: 90,
+      role_gated: 242,
       partner_scoped: 1,
       internal: 6,
     });
@@ -263,6 +302,77 @@ describe('API route inventory', () => {
         code: 'CONFLICTING_GUARDS',
       }),
     );
+  });
+
+  /**
+   * The inverse of the two contracts below, and the one that was missing.
+   *
+   * `RolesGuard` fails OPEN — roles.guard.ts:33 returns true when no `@Roles()`
+   * metadata is present. So `AuthAdminGuard` on its own authenticates but does
+   * not authorize: every admin reaches the route, `viewer` included. The two
+   * existing assertions catch a declared role with the wrong guards; nothing
+   * caught an admin guard with no declared role at all, which classified as a
+   * benign 'authenticated' and read as safe in the inventory.
+   *
+   * This matters most once the admin panel becomes a static SPA and the
+   * client-side gate is editable by anyone holding the bundle — the API is then
+   * the only thing that refuses.
+   */
+  it('fails closed on an admin route that authenticates but never authorizes', () => {
+    expect(() =>
+      classifyRouteSecurity({
+        guardMetadata: [AuthAdminGuard],
+        rolesMetadata: undefined,
+        isPublic: false,
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: 'UNGATED_ADMIN_ROUTE',
+      }),
+    );
+
+    // RolesGuard present but no roles declared is the same hole at runtime --
+    // the guard short-circuits to true, so pairing it changes nothing on its
+    // own. It is reported as BROKEN_ROLE_CONTRACT rather than
+    // UNGATED_ADMIN_ROUTE because `normalizeRoles` rejects an explicitly empty
+    // array before classification: a bare `@Roles()` is a MALFORMED decorator,
+    // which is a different defect from an ABSENT one and was already covered.
+    // Both fail closed, which is what matters; asserting the specific code here
+    // pins which check owns the case.
+    expect(() =>
+      classifyRouteSecurity({
+        guardMetadata: [AuthAdminGuard, RolesGuard],
+        rolesMetadata: [],
+        isPublic: false,
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: 'BROKEN_ROLE_CONTRACT',
+      }),
+    );
+
+    // And the absent-metadata case -- the one this rule exists for -- is
+    // UNGATED_ADMIN_ROUTE even when RolesGuard is correctly paired.
+    expect(() =>
+      classifyRouteSecurity({
+        guardMetadata: [AuthAdminGuard, RolesGuard],
+        rolesMetadata: undefined,
+        isPublic: false,
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: 'UNGATED_ADMIN_ROUTE',
+      }),
+    );
+
+    // The correct shape still classifies, so the new rule cannot over-trigger.
+    expect(
+      classifyRouteSecurity({
+        guardMetadata: [AuthAdminGuard, RolesGuard],
+        rolesMetadata: ['approver'],
+        isPublic: false,
+      }),
+    ).toEqual(expect.objectContaining({ classification: 'role-gated' }));
   });
 
   it('fails closed on broken or contradictory role contracts', () => {

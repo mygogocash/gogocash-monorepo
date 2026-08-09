@@ -24,8 +24,8 @@ import { CustomerWalletScreen } from "@mobile/screens/CustomerWalletScreen";
 // it MOUNTS the screen (react-native -> react-native-web, happy-dom) to prove the
 // dashboard still renders after the additive changes, AND reads the screen source to
 // assert a behavior/source signal for each applied Wave A foundation. Applied here:
-// pull-to-refresh (RefreshControl on the transactions list, wired to the resource
-// refetch) + a hitSlop on the sub-44px back chevron + WalletSkeleton on the loading
+// pull-to-refresh (the AccountPageShell outer scroller, wired to every wallet
+// resource) + a hitSlop on the sub-44px back chevron + WalletSkeleton on the loading
 // state. The non-ready guard delegates to the shared CustomerAccountResourceState,
 // which now accepts an opt-in `loadingSkeleton` prop (central B3 enhancement) — the
 // wallet passes <WalletSkeleton /> so loading shows a content-shaped placeholder
@@ -33,6 +33,10 @@ import { CustomerWalletScreen } from "@mobile/screens/CustomerWalletScreen";
 const walletSource = readFileSync(
   resolve(dirname(fileURLToPath(import.meta.url)), "../screens/CustomerWalletScreen.tsx"),
   "utf8"
+);
+const sectionTabsSource = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), "../components/CustomerSectionTabs.tsx"),
+  "utf8",
 );
 
 /** Read any file under apps/app/src, for the cross-file #1419 guards below. */
@@ -45,7 +49,7 @@ const readMobileFile = (relativePath: string) =>
 // Mount inside QueryClientProvider: useCustomerAccountResource calls useQuery
 // unconditionally (same as the profile/offers screens). The default account data
 // source is "fixtures", so the resource resolves to status "ready" and the screen
-// renders its dashboard (with the RefreshControl-bearing transactions list) rather
+// renders its dashboard (inside the RefreshControl-bearing account shell) rather
 // than delegating to the shared resource state.
 function renderScreen() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -205,18 +209,12 @@ describe("CustomerWalletScreen (render)", () => {
 });
 
 describe("CustomerWalletScreen — Wave B foundations adopted (source signals)", () => {
-  it("adds pull-to-refresh (RefreshControl) wired to the resource refetch", () => {
-    // RefreshControl comes from react-native (aliased to react-native-web in the
-    // render harness). The affordance must be mounted on the transactions list and
-    // its onRefresh wired to the existing resource refetch (walletResource.retry).
-    expect(walletSource).toContain("RefreshControl");
-    expect(walletSource).toContain("<RefreshControl");
-    expect(walletSource).toContain("onRefresh=");
-    expect(walletSource).toContain(".retry");
-    // Reuse the existing catalog string (key walletTransactionsLoading -> Thai
-    // "กำลังโหลดธุรกรรม…") for the refresh affordance label so Thai resolves via
-    // reverse-lookup — no new mobile-only copy is invented here.
-    expect(walletSource).toContain('tc("Loading transactions…")');
+  it("adds one outer pull-to-refresh owner that waits for all Wallet data", () => {
+    expect(walletSource).not.toContain("<RefreshControl");
+    expect(walletSource).toContain("onRefresh={refreshWallet}");
+    expect(walletSource).toContain("profileResource.retry()");
+    expect(walletSource).toContain("walletResource.retry()");
+    expect(walletSource).toContain("txResource.retry()");
   });
 
   // #1226 — the summary cards were laid out from the VIEWPORT breakpoint
@@ -450,7 +448,7 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
   it("transaction tab labels read normal weight — the underline carries the emphasis", () => {
     // Design feedback 2026-07-10, same treatment as the quest tab strip.
     // Block-scoped ([^}]*) so the assertion cannot skip into a later style.
-    expect(walletSource).toMatch(/tabButtonText: \{[^}]*fontWeight: "400"/);
+    expect(sectionTabsSource).toMatch(/tabText: \{[^}]*fontWeight: "400"/);
   });
 
   it("keeps the support title on one line so the Thai label cannot wrap", () => {

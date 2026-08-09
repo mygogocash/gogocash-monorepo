@@ -9,13 +9,23 @@ import {
   LogOut as LogOutIcon,
   WalletCards as WalletCardsIcon,
 } from "@mobile/theme/icons";
-import { useState, type ReactNode, type RefObject } from "react";
 import {
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import {
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -38,7 +48,10 @@ import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
 import { GoGoPassBadge } from "@mobile/components/GoGoPassBadge";
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
-import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
+import {
+  bottomNavScrollProps,
+  resolveBottomNavReselectAction,
+} from "@mobile/components/bottomNavScrollCollapse";
 import { CustomerGoLinkScreen } from "@mobile/screens/CustomerGoLinkScreen";
 import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
 import {
@@ -51,13 +64,13 @@ import {
   webProfileWalletSummary,
   webWalletSummaryMetrics,
 } from "@mobile/design/webDesignParity";
-import { useMemo } from "react";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { getThemeSurfaces, type ThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useUiFontFamilyVersion } from "@mobile/theme/uiFontFamily";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import { useLegalProfileMenuItems } from "@mobile/legal/legalNavigation";
+import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 
 export type AccountRouteId = "wallet" | "quest" | "profile";
 type WalletMetric = (typeof webWalletSummaryMetrics)[number];
@@ -69,6 +82,7 @@ const walletHeroGlassGradientStyle = {
 export function AccountPageShell({
   activeRouteId,
   children,
+  onRefresh,
   overlay,
   scrollRef,
   showProfileRail = false,
@@ -78,6 +92,8 @@ export function AccountPageShell({
 }: {
   activeRouteId: AccountRouteId;
   children: ReactNode;
+  /** Refresh the data owned by this route. The shell keeps the native indicator controlled. */
+  onRefresh?: () => Promise<unknown> | unknown;
   /**
    * Full-screen layer (confirm dialogs, sheets) rendered as a SIBLING of the
    * ScrollView rather than inside it. react-native-web's ScrollView sets
@@ -106,8 +122,15 @@ export function AccountPageShell({
   title: string;
 }) {
   const styles = useAccountPageShellStyles();
+  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const reducedMotion = useReducedMotion();
+  const ownedScrollRef = useRef<ScrollView | null>(null);
+  const effectiveScrollRef = scrollRef ?? ownedScrollRef;
+  const scrollOffsetRef = useRef(0);
+  const refreshInFlightRef = useRef(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [goLinkSheetOpen, setGoLinkSheetOpen] = useState(false);
   // Owned here (not in DesktopProfileRail) so the confirm card can render in the
   // overlay slot below, outside the ScrollView. Only the boolean lives here —
@@ -136,6 +159,61 @@ export function AccountPageShell({
   // Rail and quest desktop pages use full-bleed scroll so the footer can break out to
   // the viewport edge; only mobile/tablet non-rail layouts keep the legacy padded frame.
   const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
+
+  const handleRefresh = useCallback(async () => {
+    if (!onRefresh || refreshInFlightRef.current) {
+      return;
+    }
+
+    refreshInFlightRef.current = true;
+    setRefreshing(true);
+    try {
+      await onRefresh();
+    } catch (error) {
+      // Route resources render their own retry/error state. Keep a rejected
+      // refresh from becoming an unhandled promise when native invokes this
+      // callback or when a shopper reselects the active tab.
+      console.warn("[AccountPageShell] refresh failed", error);
+    } finally {
+      refreshInFlightRef.current = false;
+      setRefreshing(false);
+    }
+  }, [onRefresh]);
+
+  const handleScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const offsetY = event.nativeEvent?.contentOffset?.y ?? Number.NaN;
+      if (Number.isFinite(offsetY)) {
+        scrollOffsetRef.current = offsetY;
+      }
+      bottomNavScrollProps.onScroll(event);
+    },
+    [],
+  );
+
+  const handleActiveTabPress = useCallback(
+    (routeId: string) => {
+      if (routeId !== activeRouteId) {
+        return;
+      }
+
+      const action = resolveBottomNavReselectAction({
+        canRefresh: Boolean(onRefresh),
+        offsetY: scrollOffsetRef.current,
+        refreshing,
+      });
+      if (action === "scroll-to-top") {
+        effectiveScrollRef.current?.scrollTo({
+          animated: !reducedMotion,
+          y: 0,
+        });
+        scrollOffsetRef.current = 0;
+      } else if (action === "refresh") {
+        void handleRefresh();
+      }
+    },
+    [activeRouteId, effectiveScrollRef, handleRefresh, onRefresh, reducedMotion, refreshing],
+  );
 
   const profileSurfaceBlock = (
     <View
@@ -169,9 +247,11 @@ export function AccountPageShell({
     <View style={styles.viewport}>
       <View style={[styles.frame, useDesktopFullBleedChrome ? null : { maxWidth: frameMetrics.maxWidth }]}>
         <ScrollView
+          alwaysBounceVertical={Boolean(onRefresh)}
           // Feeds scroll direction to the bottom nav so it shrinks to icons-only on
           // the way down. Harmless when the nav is hidden — nothing reads the value.
-          {...bottomNavScrollProps}
+          onScroll={handleScroll}
+          scrollEventThrottle={bottomNavScrollProps.scrollEventThrottle}
           contentContainerStyle={[
             styles.page,
             isDesktop ? null : styles.pageMinFill,
@@ -184,7 +264,16 @@ export function AccountPageShell({
               paddingTop: Math.max(spacing.md, insets.top + spacing.md),
             },
           ]}
-          ref={scrollRef}
+          ref={effectiveScrollRef}
+          refreshControl={
+            !isDesktop && onRefresh ? (
+              <RefreshControl
+                onRefresh={handleRefresh}
+                refreshing={refreshing}
+                tintColor={colors.primaryDark}
+              />
+            ) : undefined
+          }
           showsVerticalScrollIndicator={false}
         >
           {useProfileSurface ? (
@@ -247,6 +336,7 @@ export function AccountPageShell({
           <CustomerMobileBottomNav
             activeRouteId={activeRouteId}
             bottomInset={insets.bottom}
+            onActiveTabPress={handleActiveTabPress}
             onGoLinkPress={() => setGoLinkSheetOpen(true)}
           />
         ) : null}

@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
 import {
   assertProxyBodyWithinLimit,
+  isPublicBackendPath,
   proxyToBackend,
   resolveUpstreamBaseUrlDetailed,
   sessionExpiredResponse,
@@ -26,6 +27,10 @@ async function handle(
   const tooLargeBeforeRead = assertProxyBodyWithinLimit(request.headers, null);
   if (tooLargeBeforeRead) return tooLargeBeforeRead;
 
+  const { path } = await context.params;
+  const pathSegments = Array.isArray(path) ? path : [];
+  const search = request.nextUrl.search || "";
+
   const token = await getToken({
     req: request,
     secret: resolveNextAuthSecret(),
@@ -34,15 +39,15 @@ async function handle(
     token && typeof (token as { accessToken?: unknown }).accessToken === "string"
       ? (token as { accessToken: string }).accessToken
       : null;
+  // forgot-password / reset-password / accept-invite are `@Public()` upstream
+  // and are reached precisely because the operator cannot sign in. Gating them
+  // on a session deadlocks admin recovery and onboarding.
+  const isPublic = isPublicBackendPath(pathSegments);
   // No session (or a session without a Nest JWT): answer here — never read the
   // body or touch the upstream on behalf of an unauthenticated browser.
-  if (!accessToken || !accessToken.trim()) {
+  if ((!accessToken || !accessToken.trim()) && !isPublic) {
     return sessionExpiredResponse();
   }
-
-  const { path } = await context.params;
-  const pathSegments = Array.isArray(path) ? path : [];
-  const search = request.nextUrl.search || "";
 
   const method = request.method.toUpperCase();
   const body =
@@ -59,6 +64,7 @@ async function handle(
     body,
     accessToken,
     upstreamBase,
+    allowUnauthenticated: isPublic,
   });
 }
 

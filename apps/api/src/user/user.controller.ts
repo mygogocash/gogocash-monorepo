@@ -25,6 +25,8 @@ import { UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { Types } from 'mongoose';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { RolesGuard } from 'src/admin/roles.guard';
+import { Roles } from 'src/admin/roles.decorator';
 import { ApiBearerAuth, ApiSecurity } from '@nestjs/swagger';
 import { Request, Response } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
@@ -159,9 +161,10 @@ export class UserController {
     stream.pipe(res);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
+  @Roles('viewer')
   @Get()
   findAll(
     @Query('limit') limit?: number,
@@ -201,9 +204,10 @@ export class UserController {
 
   // V-4: admin-only. Was unguarded — leaked ANY user's cashback balance by
   // ObjectId and doubled as a user-existence oracle.
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('balance/me/mycashback/admin/:id')
   balanceMyCashbackAdmin(@Param('id') id: string) {
     return this.userService.getBalanceMyCashback(id);

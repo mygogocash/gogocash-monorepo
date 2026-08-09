@@ -37,6 +37,7 @@ export class SearchController {
   constructor(private readonly searchService: SearchService) {}
 
   // ── Persistent, offer-targeted rules ──
+  @Roles('viewer')
   @Get('rules')
   getRules() {
     return this.searchService.getRules();
@@ -61,6 +62,7 @@ export class SearchController {
   }
 
   // ── Featured Terms ──
+  @Roles('viewer')
   @Get('featured-terms')
   getFeaturedTerms() {
     return this.searchService.getFeaturedTerms();
@@ -94,6 +96,7 @@ export class SearchController {
   }
 
   // ── Boost Rules ──
+  @Roles('viewer')
   @Get('boost-rules')
   getBoostRules() {
     return this.searchService.getBoostRules();
@@ -118,6 +121,7 @@ export class SearchController {
   }
 
   // ── Blacklist ──
+  @Roles('viewer')
   @Get('blacklist')
   getBlacklist() {
     return this.searchService.getBlacklist();

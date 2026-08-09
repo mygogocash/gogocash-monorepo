@@ -13,7 +13,9 @@ const nav = readFileSync(
 );
 
 function styleBlock(key: string): string {
-  return nav.match(new RegExp(`${key}:\\s*\\{([\\s\\S]*?)\\n\\s*\\},`))?.[1] ?? "";
+  return (
+    nav.match(new RegExp(`${key}:\\s*\\{([\\s\\S]*?)\\n\\s*\\},`))?.[1] ?? ""
+  );
 }
 
 /**
@@ -69,7 +71,11 @@ describe("bottom nav wallet frame", () => {
 
     expect(active).not.toBe("");
     expect(active).toMatch(/inset 0 0 0 2px rgba\(255, 255, 255/);
-    expect(nav).toMatch(/emphasized && active \? styles\.bottomNavItemEmphasizedActive/);
+    // The rim stays mounted so its opacity can transition on the compositor.
+    expect(nav).toMatch(/testID="bottom-nav-wallet-active-rim"/);
+    expect(nav).toMatch(
+      /styles\.bottomNavItemEmphasizedActive, \{ opacity: selection \}/,
+    );
   });
 
   it("active > given the shrunk state > then the dot is visible against mint", () => {
@@ -86,7 +92,9 @@ describe("bottom nav wallet frame", () => {
    * white for both icon and title.
    */
   it("label > given the owner's explicit choice > then icon and title are both white", () => {
-    expect(styleBlock("bottomNavLabelEmphasized")).toMatch(/color: colors\.white/);
+    expect(styleBlock("bottomNavLabelEmphasized")).toMatch(
+      /color: colors\.white/,
+    );
     expect(nav).toMatch(/const color = emphasized\s*\?\s*colors\.white/);
   });
 

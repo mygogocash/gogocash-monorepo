@@ -1858,8 +1858,13 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     tc(webAuthPage.legalConsentJoiner),
     tc(webAuthPage.termsOfServiceLabel),
   ].join(" ");
+  const togglePrivacyAccepted = () =>
+    setPrivacyAccepted((accepted) => !accepted);
   const privacyConsentRow = (
-                    <View
+                    <Pressable
+                      accessible={false}
+                      focusable={false}
+                      onPress={togglePrivacyAccepted}
                       style={[
                         styles.privacyWrap,
                         usesMobileFormLayout ? styles.privacyWrapMobile : null,
@@ -1881,9 +1886,10 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                         hoverLift={false}
                         onBlur={() => setLegalConsentFocused(false)}
                         onFocus={() => setLegalConsentFocused(true)}
-                        onPress={() =>
-                          setPrivacyAccepted((accepted) => !accepted)
-                        }
+                        onPress={(event) => {
+                          event.stopPropagation();
+                          togglePrivacyAccepted();
+                        }}
                         pressScale={motion.scale.subtlePress}
                         style={styles.legalConsentCheckboxControl}
                       >
@@ -1913,7 +1919,10 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                           {tc(webAuthPage.privacyLead)}{" "}
                         </Text>
                         <Link asChild href="/privacy-notice">
-                          <Pressable accessibilityRole="link">
+                          <Pressable
+                            accessibilityRole="link"
+                            onPress={(event) => event.stopPropagation()}
+                          >
                             <Text style={styles.privacyLink}>
                               {tc(webAuthPage.privacyNoticeLabel)}
                             </Text>
@@ -1923,14 +1932,17 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                           {` ${tc(webAuthPage.legalConsentJoiner)} `}
                         </Text>
                         <Link asChild href="/terms-of-service">
-                          <Pressable accessibilityRole="link">
+                          <Pressable
+                            accessibilityRole="link"
+                            onPress={(event) => event.stopPropagation()}
+                          >
                             <Text style={styles.privacyLink}>
                               {tc(webAuthPage.termsOfServiceLabel)}
                             </Text>
                           </Pressable>
                         </Link>
                       </View>
-                    </View>
+                    </Pressable>
   );
 
   // Terms §3.1 Thai majority — required on create-account surfaces (login phone

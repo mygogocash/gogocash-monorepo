@@ -501,8 +501,8 @@ describe("Expo home design parity", () => {
 
     expect(webHomeSearchPlaceholder).toContain("brands, stores, products");
     expect(homeFile).toContain("webHomeSearchPlaceholder");
-    expect(homeFile).toContain(
-      'accessibilityLabel={tc("Search brands, stores, products, and cashback offers")}'
+    expect(homeFile).toMatch(
+      /accessibilityLabel=\{tc\(\s*"Search brands, stores, products, and cashback offers",?\s*\)\}/,
     );
     expect(homeFile).toContain('nativeID="home-search-input-hidden"');
     expect(homeFile).not.toContain("<View style={styles.mobileTabletHeaderSearchBox}>");
@@ -940,8 +940,12 @@ describe("Expo home design parity", () => {
   it("mobile/tablet GoLink header > given the home header renders > then it keeps search only and can cover the GoLink banner", () => {
     const homeScreenSource = readHomeFile();
 
-    expect(homeScreenSource).toContain("const headerActionIconSize = isTabletFrame ? 24 : 20");
-    expect(homeScreenSource).toContain("const [mobileTabletGoLinkCovered, setMobileTabletGoLinkCovered] = useState(false)");
+    expect(homeScreenSource).toMatch(
+      /const headerActionIconSize\s*=\s*isTabletFrame\s*\?\s*24\s*:\s*20/,
+    );
+    expect(homeScreenSource).toMatch(
+      /const \[mobileTabletGoLinkCovered,\s*setMobileTabletGoLinkCovered\]\s*=\s*useState\(false\)/,
+    );
     expect(homeScreenSource).toContain("isGoLinkCovered={mobileTabletGoLinkCovered}");
     expect(homeScreenSource).toContain("setMobileTabletGoLinkCovered((covered) => !covered)");
     expect(homeScreenSource).toContain("MobileTabletGoLinkBannerCollapse");
@@ -991,7 +995,9 @@ describe("Expo home design parity", () => {
     const toggleButtonStyle =
       homeSource.match(/mobileTabletSheetToggleButton:\s*\{[\s\S]*?\n  \}/)?.[0] ?? "";
 
-    expect(homeScreenSource).toContain("<ChevronUpIcon color={colors.ink}");
+    expect(homeScreenSource).toMatch(
+      /<ChevronUpIcon[\s\S]*?color=\{colors\.ink\}/,
+    );
     expect(homeScreenSource).toContain("goLinkToggleChevronRotate");
     expect(homeScreenSource).not.toContain("<ChevronDownIcon");
     expect(homeScreenSource).not.toContain('color="#111827"');

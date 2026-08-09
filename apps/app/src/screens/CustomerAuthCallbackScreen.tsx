@@ -120,6 +120,7 @@ export function CustomerAuthCallbackScreen() {
           : undefined
       }
       body={tc(getBody(state))}
+      loadingPresentation="status"
       title={tc(getTitle(state))}
       variant={getRouteStateVariant(state)}
     />

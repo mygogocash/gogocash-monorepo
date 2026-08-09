@@ -18,6 +18,17 @@ function readMobileFile(relativePath: string) {
 }
 
 describe("Account hub route parity", () => {
+  it("mobile refresh > given a page owned by the account shell > uses one outer refresh and active-tab reselect contract", () => {
+    const shellFile = readMobileFile("src/components/AccountPageShell.tsx");
+    const homeFile = readMobileFile("src/screens/CustomerHomeScreen.tsx");
+
+    expect(shellFile).toContain("RefreshControl");
+    expect(shellFile).toContain("resolveBottomNavReselectAction");
+    expect(shellFile).toContain("onActiveTabPress={handleActiveTabPress}");
+    expect(shellFile).toContain("alwaysBounceVertical={Boolean(onRefresh)}");
+    expect(homeFile).toContain("onActiveTabPress={handleActiveTabPress}");
+  });
+
   it("mobile bottom nav > given account hub routes > then Wallet Quest and Profile share the staging nav", () => {
     const bottomNavFile = readMobileFile("src/components/CustomerMobileBottomNav.tsx");
 
@@ -220,12 +231,12 @@ describe("Account hub route parity", () => {
     expect(questFile).not.toContain("USER 1");
     expect(questFile).not.toContain("1500 - index * 120");
 
-    // TrophyIcon used to be banned outright as a proxy for the mock podium
-    // leaderboard. It is now the Leaderboard tab's glyph, so ban the mock instead of
-    // the glyph: imported once, used once as that tab's icon, and nowhere near a rank
-    // row. A reintroduced podium would push the count past two and fail here.
-    expect(questFile).toContain("leaderboard: TrophyIcon");
-    expect(questFile.match(/TrophyIcon/g)?.length).toBe(2);
+    // The mobile leaderboard selector now shares Wallet's calm folder-tab
+    // treatment. Keep the real rank panel and reject the old trophy-glyph proxy
+    // that made this section read like a separate navigation system.
+    expect(questFile).toContain("CustomerSectionTabs");
+    expect(questFile).toContain("webQuestTabs.map");
+    expect(questFile).not.toContain("TrophyIcon");
   });
 
   it("quest tasks > given the Tasks tab is selected > then it matches the staging task rows", () => {

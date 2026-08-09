@@ -53,6 +53,8 @@ import { SendOtpDto, VerifyOtpDto as LegacyVerifyOtpDto } from './dto/otp.dto';
 import { RateLimitGuard } from './rate-limit.guard';
 import { RateLimit } from './rate-limit.decorator';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { RolesGuard } from 'src/admin/roles.guard';
+import { Roles } from 'src/admin/roles.decorator';
 import { EmailService } from '../email/email.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { extractAnalyticsContext } from 'src/analytics/analytics-context';
@@ -432,8 +434,9 @@ export class AuthController {
    * unauthenticated enumeration of which Telegram IDs have GoGoCash
    * accounts (which then feeds Telegram-login impersonation attacks).
    */
+  @Roles('viewer')
   @Get('check-account-telegram/:id')
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   async checkAccountTelegram(@Req() req: Request) {
@@ -656,7 +659,8 @@ export class AuthController {
    * email enumeration / record dump.
    */
   @Post('log-in/ai')
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('viewer')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiBody({ type: SignInAiDto })

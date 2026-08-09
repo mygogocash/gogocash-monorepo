@@ -10,17 +10,29 @@ const reducedMotion = vi.hoisted(() => ({ value: false }));
 const animatedMocks = vi.hoisted(() => {
   // Storage for capturing animation callbacks and instances
   const state = {
-    lastCallback: undefined as ((result: { finished: boolean }) => void) | undefined,
+    lastCallback: undefined as
+      ((result: { finished: boolean }) => void) | undefined,
     lastAnimation: undefined as MockCompositeAnimation | undefined,
   };
 
   class MockAnimatedValue {
     constructor(private value: number = 0) {}
-    setValue(v: number) { this.value = v; }
-    getValue() { return this.value; }
+    setValue(v: number) {
+      this.value = v;
+    }
+    getValue() {
+      return this.value;
+    }
+    stopAnimation() {}
     // Minimal linear interpolation — enough for WalletRevealOverlay's render
     // tests, which assert on presence/absence of the circle, not its scale.
-    interpolate({ inputRange, outputRange }: { inputRange: number[]; outputRange: number[] }) {
+    interpolate({
+      inputRange,
+      outputRange,
+    }: {
+      inputRange: number[];
+      outputRange: number[];
+    }) {
       const [inputStart, inputEnd] = inputRange;
       const [outputStart, outputEnd] = outputRange;
       if (inputEnd === inputStart) return outputStart;
@@ -85,7 +97,10 @@ vi.mock("react-native", async () => {
   };
 });
 
-import { useWalletReveal, WALLET_REVEAL_NAVIGATE_AT } from "@mobile/hooks/useWalletReveal";
+import {
+  useWalletReveal,
+  WALLET_REVEAL_NAVIGATE_AT,
+} from "@mobile/hooks/useWalletReveal";
 import { WalletRevealOverlay } from "@mobile/components/WalletRevealOverlay";
 import {
   measureWalletFabOrigin,
@@ -95,7 +110,8 @@ import {
 // Single source of truth for the reveal's 60% navigate point (minors fix):
 // tests below derive the millisecond value from the same constants the
 // production code uses instead of hardcoding 192 (or 191/+1).
-const WALLET_REVEAL_NAVIGATE_MS = motion.duration.emphasis * WALLET_REVEAL_NAVIGATE_AT;
+const WALLET_REVEAL_NAVIGATE_MS =
+  motion.duration.emphasis * WALLET_REVEAL_NAVIGATE_AT;
 
 // --- CustomerMobileBottomNav > Wallet FAB wiring mocks ---
 //
@@ -104,6 +120,7 @@ const WALLET_REVEAL_NAVIGATE_MS = motion.duration.emphasis * WALLET_REVEAL_NAVIG
 // shape, since the nav under test calls router.push.
 const routerPush = vi.hoisted(() => vi.fn());
 const hapticsImpact = vi.hoisted(() => vi.fn(async () => {}));
+const hapticsSelection = vi.hoisted(() => vi.fn(async () => {}));
 
 vi.mock("expo-router", () => ({
   useRouter: () => ({
@@ -117,7 +134,7 @@ vi.mock("expo-router", () => ({
 }));
 
 vi.mock("@mobile/lib/haptics", () => ({
-  haptics: { impact: hapticsImpact },
+  haptics: { impact: hapticsImpact, selection: hapticsSelection },
 }));
 
 // Controls what the Wallet branch's auth guard sees. Defaults to the "happy
@@ -172,12 +189,18 @@ describe("useWalletReveal", () => {
       reducedMotion.value = false;
       const onNavigate = vi.fn();
       const { result } = renderHook(() => useWalletReveal());
-      act(() => { result.current.start({ x: 1, y: 2 }, onNavigate); });
+      act(() => {
+        result.current.start({ x: 1, y: 2 }, onNavigate);
+      });
 
-      act(() => { vi.advanceTimersByTime(WALLET_REVEAL_NAVIGATE_MS - 1); });
+      act(() => {
+        vi.advanceTimersByTime(WALLET_REVEAL_NAVIGATE_MS - 1);
+      });
       expect(onNavigate).not.toHaveBeenCalled();
 
-      act(() => { vi.advanceTimersByTime(1); });
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
       expect(onNavigate).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
@@ -211,12 +234,18 @@ describe("useWalletReveal", () => {
       const secondOnNavigate = vi.fn();
       const { result } = renderHook(() => useWalletReveal());
 
-      act(() => { result.current.start({ x: 1, y: 2 }, firstOnNavigate); });
+      act(() => {
+        result.current.start({ x: 1, y: 2 }, firstOnNavigate);
+      });
       expect(result.current.active).toBe(true);
 
       // Re-tap partway through the first reveal, well before it completes.
-      act(() => { vi.advanceTimersByTime(50); });
-      act(() => { result.current.start({ x: 3, y: 4 }, secondOnNavigate); });
+      act(() => {
+        vi.advanceTimersByTime(50);
+      });
+      act(() => {
+        result.current.start({ x: 3, y: 4 }, secondOnNavigate);
+      });
 
       // The bug: stopping the first animation synchronously ran its
       // completion callback with finished:false, and that callback didn't
@@ -226,7 +255,9 @@ describe("useWalletReveal", () => {
       expect(result.current.active).toBe(true);
       expect(result.current.origin).toEqual({ x: 3, y: 4 });
 
-      act(() => { vi.advanceTimersByTime(WALLET_REVEAL_NAVIGATE_MS); });
+      act(() => {
+        vi.advanceTimersByTime(WALLET_REVEAL_NAVIGATE_MS);
+      });
 
       expect(secondOnNavigate).toHaveBeenCalledTimes(1);
       expect(firstOnNavigate).not.toHaveBeenCalled();
@@ -241,12 +272,18 @@ describe("useWalletReveal", () => {
       reducedMotion.value = false;
       const onNavigate = vi.fn();
       const { result, unmount } = renderHook(() => useWalletReveal());
-      act(() => { result.current.start({ x: 1, y: 2 }, onNavigate); });
+      act(() => {
+        result.current.start({ x: 1, y: 2 }, onNavigate);
+      });
 
-      act(() => { unmount(); });
+      act(() => {
+        unmount();
+      });
       expect(animatedMocks.state.lastAnimation?.stopped).toBe(true);
 
-      act(() => { vi.advanceTimersByTime(500); });
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
       expect(onNavigate).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
@@ -407,7 +444,9 @@ describe("measureWalletFabOrigin", () => {
   it("given measureInWindow resolves normally > then onSettled receives the measured centre", () => {
     const onSettled = vi.fn();
     const node = {
-      measureInWindow: (cb: (x: number, y: number, width: number, height: number) => void) => {
+      measureInWindow: (
+        cb: (x: number, y: number, width: number, height: number) => void,
+      ) => {
         cb(100, 200, 64, 64);
       },
     };
@@ -443,10 +482,13 @@ describe("measureWalletFabOrigin", () => {
     // any read after the call, which makes the later optional call below a
     // type error even though the reassignment does happen synchronously.
     const captured: {
-      callback: ((x: number, y: number, width: number, height: number) => void) | null;
+      callback:
+        ((x: number, y: number, width: number, height: number) => void) | null;
     } = { callback: null };
     const node = {
-      measureInWindow: (cb: (x: number, y: number, width: number, height: number) => void) => {
+      measureInWindow: (
+        cb: (x: number, y: number, width: number, height: number) => void,
+      ) => {
         captured.callback = cb;
       },
     };
@@ -480,6 +522,7 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
     vi.useFakeTimers();
     routerPush.mockClear();
     hapticsImpact.mockClear();
+    hapticsSelection.mockClear();
     authGuardState.isAuthed = true;
     authGuardState.ready = true;
   });
@@ -499,9 +542,21 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
 
     pressAndFlushWallet(getByLabelText);
 
-    expect(hapticsImpact).toHaveBeenCalledTimes(1);
+    expect(hapticsSelection).toHaveBeenCalledTimes(1);
+    expect(hapticsImpact).not.toHaveBeenCalled();
     expect(routerPush).toHaveBeenCalledWith("/wallet");
     expect(queryByTestId("wallet-reveal-circle")).toBeNull();
+  });
+
+  it("given Wallet is already selected > then reselecting it does not emit a false state-change cue", () => {
+    reducedMotion.value = true;
+    const { getByLabelText } = render(
+      <CustomerMobileBottomNav activeRouteId="wallet" bottomInset={0} />,
+    );
+
+    pressAndFlushWallet(getByLabelText);
+
+    expect(hapticsSelection).not.toHaveBeenCalled();
   });
 
   it("given authed and ready, motion allowed > then tapping Wallet starts the reveal with an origin derived from the measured FAB centre", () => {
@@ -531,7 +586,8 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
 
     pressAndFlushWallet(getByLabelText);
 
-    expect(hapticsImpact).toHaveBeenCalledTimes(1);
+    expect(hapticsSelection).toHaveBeenCalledTimes(1);
+    expect(hapticsImpact).not.toHaveBeenCalled();
 
     const circle = getByTestId("wallet-reveal-circle");
     const style = getComputedStyle(circle);
@@ -563,12 +619,13 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
     expect(routerPush).toHaveBeenCalledWith(expectedRedirect);
     expect(routerPush).not.toHaveBeenCalledWith("/wallet");
     expect(hapticsImpact).not.toHaveBeenCalled();
+    expect(hapticsSelection).not.toHaveBeenCalled();
     expect(queryByTestId("wallet-reveal-circle")).toBeNull();
   });
 
-  it("given an authed session that is still hydrating (not ready) > then the guard is consulted and the tap is queued through to the reveal, not bounced to login", () => {
+  it("given Wallet is tapped during logged-out session hydration > then navigation is queued without a false selection cue", () => {
     reducedMotion.value = true;
-    authGuardState.isAuthed = true;
+    authGuardState.isAuthed = false;
     authGuardState.ready = false;
     const guardSpy = vi.spyOn(
       protectedBottomNavPressModule,
@@ -582,16 +639,17 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
     pressAndFlushWallet(getByLabelText);
 
     expect(guardSpy).toHaveBeenCalledWith("/wallet", {
-      isAuthed: true,
+      isAuthed: false,
       ready: false,
     });
-    // Not ready resolves to the href itself (queued), so the tap proceeds
-    // exactly like the authed+ready case — it must not be bounced to login.
+    // Not ready resolves to the href itself so the route-level guard can finish
+    // hydration. It is not yet a confirmed Wallet selection.
     expect(routerPush).toHaveBeenCalledWith("/wallet");
     expect(routerPush).not.toHaveBeenCalledWith(
       expect.stringContaining("/login"),
     );
-    expect(hapticsImpact).toHaveBeenCalledTimes(1);
+    expect(hapticsSelection).not.toHaveBeenCalled();
+    expect(hapticsImpact).not.toHaveBeenCalled();
     expect(queryByTestId("wallet-reveal-circle")).toBeNull();
   });
 
@@ -683,7 +741,7 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
     expect(routerPush).not.toHaveBeenCalledWith("/wallet");
   });
 
-  it("given a tap on a non-Wallet tab (Quest) > then it navigates normally without haptics or the reveal", () => {
+  it("given a tap on a non-Wallet tab (Quest) > then it navigates with selection feedback and no reveal", () => {
     reducedMotion.value = true;
     const { getByLabelText, queryByTestId } = render(
       <CustomerMobileBottomNav bottomInset={0} />,
@@ -698,6 +756,7 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
 
     expect(routerPush).toHaveBeenCalledWith("/quest");
     expect(hapticsImpact).not.toHaveBeenCalled();
+    expect(hapticsSelection).toHaveBeenCalledTimes(1);
     expect(queryByTestId("wallet-reveal-circle")).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "react-native";
+import { useFocusEffect } from "expo-router";
 
 import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
@@ -25,6 +26,7 @@ import {
   toSocialLinkOutcome,
   type SocialLinkOutcome,
 } from "@mobile/account/socialLinkOutcome";
+import { resolveSocialLinkProviderSupport } from "@mobile/account/socialLinkPlatformSupport";
 import { getMobileEnv } from "@mobile/config/env";
 
 /**
@@ -53,16 +55,21 @@ const EMPTY_STATE: SocialLinkState = {
 
 export type SocialLinkController = {
   busyProvider: SocialLinkProvider | null;
-  /**
-   * False in fixtures builds and on native. The design-parity fixture build has
-   * no backend to link against, and all three credential flows are web-only —
-   * claiming otherwise would put a button in front of members that cannot work.
-   */
-  isSupported: boolean;
+  isProviderSupported: (provider: SocialLinkProvider) => boolean;
   link: (provider: SocialLinkProvider) => Promise<SocialLinkOutcome>;
   state: SocialLinkState;
   unlink: (provider: SocialLinkProvider) => Promise<SocialLinkOutcome>;
 };
+
+let webFirebaseSocialLinkAuthPromise: Promise<
+  typeof import("@mobile/auth/firebaseSocialLinkAuth")
+> | null = null;
+
+function loadWebFirebaseSocialLinkAuth() {
+  webFirebaseSocialLinkAuthPromise ??=
+    import("@mobile/auth/firebaseSocialLinkAuth");
+  return webFirebaseSocialLinkAuthPromise;
+}
 
 type BackendSocialLinkContext = {
   backendAccessToken: string;
@@ -94,7 +101,9 @@ async function assertBackendSessionOwner(
   store: MobileSessionStore,
   expectedIdentity: MobileSessionIdentity,
 ): Promise<void> {
-  if (!mobileSessionMatchesIdentity(await store.getSession(), expectedIdentity)) {
+  if (
+    !mobileSessionMatchesIdentity(await store.getSession(), expectedIdentity)
+  ) {
     throw new SocialLinkError("SESSION_REAUTH_REQUIRED");
   }
 }
@@ -104,24 +113,36 @@ async function acquireCredentialAndLink(
   args: { apiUrl: string; expectedIdentity: MobileSessionIdentity },
 ): Promise<SocialLinkState> {
   if (provider === "google" || provider === "facebook") {
-    const { requestFirebaseSocialLinkToken } = await import(
-      "@mobile/auth/firebaseSocialLinkAuth"
-    );
-    const idToken = await requestFirebaseSocialLinkToken(provider);
+    let idToken: string;
+    if (Platform.OS === "web") {
+      const { requestFirebaseSocialLinkToken } =
+        await loadWebFirebaseSocialLinkAuth();
+      idToken = await requestFirebaseSocialLinkToken(provider);
+    } else if (provider === "google") {
+      const { signInWithNativeGoogle } =
+        await import("@mobile/auth/nativeGoogleAuth");
+      ({ idToken } = await signInWithNativeGoogle());
+    } else {
+      const { signInWithNativeOAuth } =
+        await import("@mobile/auth/nativeOAuthSignIn");
+      ({ idToken } = await signInWithNativeOAuth("facebook"));
+    }
     const context = await requireBackendSession(args.expectedIdentity);
     const next = await linkFirebaseSocialAccount({
       apiUrl: args.apiUrl,
       backendAccessToken: context.backendAccessToken,
       idToken,
     });
-    await assertBackendSessionOwner(context.sessionStore, args.expectedIdentity);
+    await assertBackendSessionOwner(
+      context.sessionStore,
+      args.expectedIdentity,
+    );
     return next;
   }
 
   if (provider === "telegram") {
-    const { getTelegramBotUsername, requestTelegramLogin } = await import(
-      "@mobile/auth/telegramLogin"
-    );
+    const { getTelegramBotUsername, requestTelegramLogin } =
+      await import("@mobile/auth/telegramLogin");
     const botUsername = getTelegramBotUsername();
     if (!botUsername) {
       throw new SocialLinkError("PROVIDER_UNAVAILABLE");
@@ -133,7 +154,10 @@ async function acquireCredentialAndLink(
       backendAccessToken: context.backendAccessToken,
       payload,
     });
-    await assertBackendSessionOwner(context.sessionStore, args.expectedIdentity);
+    await assertBackendSessionOwner(
+      context.sessionStore,
+      args.expectedIdentity,
+    );
     return next;
   }
 
@@ -162,7 +186,10 @@ async function acquireCredentialAndLink(
       idLine: profile.userId,
       lineAccessToken: accessToken,
     });
-    await assertBackendSessionOwner(context.sessionStore, args.expectedIdentity);
+    await assertBackendSessionOwner(
+      context.sessionStore,
+      args.expectedIdentity,
+    );
     clearPendingLineLinkOwnerScope();
     return next;
   } catch (error) {
@@ -175,18 +202,25 @@ async function acquireCredentialAndLink(
 
 export function useSocialLinks(): SocialLinkController {
   const env = getMobileEnv();
-  const isSupported = Platform.OS === "web" && env.accountDataSource === "backend";
+  const backendSupported = env.accountDataSource === "backend";
   const sessionSnapshot = useMobileSessionSnapshot();
   const snapshotIdentity = resolveMobileSessionIdentity(sessionSnapshot);
+  const snapshotOwnerScope = resolveMobileSessionAccountScope(snapshotIdentity);
   const controllerOwnerRef = useRef(snapshotIdentity);
-  if (!controllerOwnerRef.current && snapshotIdentity) {
+  const controllerOwnerScopeRef = useRef(snapshotOwnerScope);
+  if (controllerOwnerScopeRef.current !== snapshotOwnerScope) {
+    controllerOwnerScopeRef.current = snapshotOwnerScope;
+    controllerOwnerRef.current = snapshotIdentity;
+  } else if (snapshotIdentity) {
+    // Keep the current token after a same-account session refresh while the
+    // stable, non-secret account scope continues to guard cross-account races.
     controllerOwnerRef.current = snapshotIdentity;
   }
-  const controllerOwnerScope = resolveMobileSessionAccountScope(
-    controllerOwnerRef.current,
-  );
+  const controllerOwnerScope = controllerOwnerScopeRef.current;
   const [state, setState] = useState<SocialLinkState>(EMPTY_STATE);
-  const [busyProvider, setBusyProvider] = useState<SocialLinkProvider | null>(null);
+  const [busyProvider, setBusyProvider] = useState<SocialLinkProvider | null>(
+    null,
+  );
   // Guards a setState after unmount — a popup flow can outlive the screen.
   const mountedRef = useRef(true);
 
@@ -198,35 +232,64 @@ export function useSocialLinks(): SocialLinkController {
   }, []);
 
   useEffect(() => {
-    if (!isSupported) {
-      return;
+    // Profile can survive an auth transition in the navigation tree. Never
+    // carry one member's provider status or pending row into another account.
+    setState(EMPTY_STATE);
+    setBusyProvider(null);
+  }, [controllerOwnerScope]);
+
+  // Warm the web-only auth chunk while the profile is visible. The eventual
+  // button press can then open Firebase's popup within the same user gesture.
+  useEffect(() => {
+    if (backendSupported && Platform.OS === "web") {
+      void loadWebFirebaseSocialLinkAuth();
     }
-    let cancelled = false;
-    void (async () => {
-      try {
-        const ownerIdentity = controllerOwnerRef.current;
-        if (!ownerIdentity || !controllerOwnerScope) {
-          return;
-        }
-        const context = await requireBackendSession(ownerIdentity);
-        const next = await fetchSocialLinkState({
-          apiUrl: env.apiUrl,
-          backendAccessToken: context.backendAccessToken,
-        });
-        await assertBackendSessionOwner(context.sessionStore, ownerIdentity);
-        if (!cancelled && mountedRef.current) {
-          setState(next);
-        }
-      } catch {
-        // A failed status read must not blank the section: the rows stay
-        // unlinked (their pre-#810-style honest default) and any action the
-        // member takes surfaces the real error then.
+  }, [backendSupported]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!backendSupported) {
+        return;
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [controllerOwnerScope, env.apiUrl, isSupported]);
+      let cancelled = false;
+      void (async () => {
+        try {
+          const ownerIdentity = controllerOwnerRef.current;
+          if (!ownerIdentity || !controllerOwnerScope) {
+            return;
+          }
+          const context = await requireBackendSession(ownerIdentity);
+          const next = await fetchSocialLinkState({
+            apiUrl: env.apiUrl,
+            backendAccessToken: context.backendAccessToken,
+          });
+          await assertBackendSessionOwner(context.sessionStore, ownerIdentity);
+          if (!cancelled && mountedRef.current) {
+            setState(next);
+          }
+        } catch {
+          // A failed status read must not blank the section: the rows retain
+          // the last trustworthy state and a later focus retries server truth.
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }, [backendSupported, controllerOwnerScope, env.apiUrl]),
+  );
+
+  const isProviderSupported = useCallback(
+    (provider: SocialLinkProvider) =>
+      resolveSocialLinkProviderSupport(provider, {
+        accountDataSource: env.accountDataSource,
+        googleWebClientId:
+          process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() ?? "",
+        nativeOAuthProviders:
+          process.env.EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS ?? "",
+        platform: Platform.OS,
+      }),
+    [env.accountDataSource],
+  );
 
   const run = useCallback(
     async (
@@ -237,7 +300,7 @@ export function useSocialLinks(): SocialLinkController {
       }) => Promise<SocialLinkState>,
       success: SocialLinkOutcome,
     ): Promise<SocialLinkOutcome> => {
-      if (!isSupported) {
+      if (!backendSupported) {
         return { status: "failed", code: "UNSUPPORTED_PLATFORM" };
       }
       const ownerIdentity = controllerOwnerRef.current;
@@ -262,15 +325,22 @@ export function useSocialLinks(): SocialLinkController {
         }
       }
     },
-    [env.apiUrl, isSupported],
+    [backendSupported, env.apiUrl],
   );
 
   const link = useCallback(
-    (provider: SocialLinkProvider) =>
-      run(provider, (args) => acquireCredentialAndLink(provider, args), {
+    (provider: SocialLinkProvider) => {
+      if (!isProviderSupported(provider)) {
+        return Promise.resolve({
+          status: "failed",
+          code: "UNSUPPORTED_PLATFORM",
+        } as const);
+      }
+      return run(provider, (args) => acquireCredentialAndLink(provider, args), {
         status: "linked",
-      }),
-    [run],
+      });
+    },
+    [isProviderSupported, run],
   );
 
   const unlink = useCallback(
@@ -296,7 +366,7 @@ export function useSocialLinks(): SocialLinkController {
   );
 
   return useMemo(
-    () => ({ busyProvider, isSupported, link, state, unlink }),
-    [busyProvider, isSupported, link, state, unlink],
+    () => ({ busyProvider, isProviderSupported, link, state, unlink }),
+    [busyProvider, isProviderSupported, link, state, unlink],
   );
 }

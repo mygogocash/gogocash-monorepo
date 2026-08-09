@@ -8,7 +8,13 @@ import {
   Lock as LockIcon,
   WifiOff as OfflineIcon,
 } from "@mobile/theme/icons";
-import { ActivityIndicator, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import {
+  ActivityIndicator,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 
 import {
   trackEmptyStateShown,
@@ -17,6 +23,7 @@ import {
 import { getMobilePageType } from "@mobile/analytics/pageTracking";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { RouteLoadingSkeleton } from "@mobile/components/Skeleton";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
@@ -38,6 +45,8 @@ export type CustomerRouteStateAction = {
   label: string;
   onPress?: () => void;
 };
+
+export type CustomerRouteLoadingPresentation = "skeleton" | "status";
 
 // Resolve a message via react-intl when an IntlProvider is mounted (the real app: LocaleProvider),
 // else fall back to the descriptor's English `defaultMessage`. Reading IntlContext directly (rather
@@ -94,6 +103,7 @@ export function CustomerRouteState({
   action,
   body,
   embedded = false,
+  loadingPresentation = "skeleton",
   loadingSkeleton,
   secondaryAction,
   testID,
@@ -103,6 +113,7 @@ export function CustomerRouteState({
   action?: CustomerRouteStateAction;
   body?: string;
   embedded?: boolean;
+  loadingPresentation?: CustomerRouteLoadingPresentation;
   loadingSkeleton?: ReactNode;
   secondaryAction?: CustomerRouteStateAction;
   testID?: string;
@@ -119,6 +130,8 @@ export function CustomerRouteState({
   const pathname = usePathname() ?? "/";
   const pageType = getMobilePageType(pathname);
   const isRetryable = Boolean(action?.onPress || action?.href);
+  const resolvedTitle = title ?? formatMessage(copy.title);
+  const resolvedBody = body ?? formatMessage(copy.body);
 
   // D9 friction: empty / error surfaces (never loading).
   useEffect(() => {
@@ -146,13 +159,28 @@ export function CustomerRouteState({
     }
   }, [variant, pageType, isRetryable]);
 
-  // Wave B (B3): when a loading skeleton is supplied, render it in place of the spinner card so data
-  // screens show a content-shaped placeholder. Opt-in — without it the spinner card is unchanged.
-  if (variant === "loading" && loadingSkeleton) {
+  // Passive route hydration is content-shaped by default. A screen can still
+  // supply a closer skeleton (Wallet, Shop Detail, etc.), while the surrounding
+  // progressbar keeps the loading state available to assistive technology.
+  if (variant === "loading" && loadingPresentation === "skeleton") {
+    const skeleton = loadingSkeleton ?? (
+      <RouteLoadingSkeleton embedded={embedded} />
+    );
+    const loadingState = (
+      <View
+        accessibilityLabel={`${resolvedTitle}. ${resolvedBody}`}
+        accessibilityLiveRegion="polite"
+        accessibilityRole="progressbar"
+        style={styles.loadingState}
+      >
+        {skeleton}
+      </View>
+    );
+
     if (embedded) {
       return (
         <View style={styles.embeddedRoot} testID={testID}>
-          {loadingSkeleton}
+          {loadingState}
         </View>
       );
     }
@@ -160,7 +188,7 @@ export function CustomerRouteState({
     return (
       <View style={styles.viewport} testID={testID}>
         <View style={[styles.phoneFrame, isDesktop ? styles.phoneFrameDesktop : null]}>
-          {loadingSkeleton}
+          {loadingState}
         </View>
         <CustomerDesktopFooterSlot
           style={[styles.desktopFooter, isDesktop ? styles.desktopFooterPinned : null]}
@@ -170,16 +198,36 @@ export function CustomerRouteState({
   }
 
   const stateCard = (
-    <View accessibilityRole={isAlertVariant ? "alert" : undefined} style={styles.card}>
+    <View
+      accessibilityLabel={
+        variant === "loading" ? `${resolvedTitle}. ${resolvedBody}` : undefined
+      }
+      accessibilityLiveRegion={variant === "loading" ? "polite" : undefined}
+      accessibilityRole={
+        variant === "loading"
+          ? "progressbar"
+          : isAlertVariant
+            ? "alert"
+            : undefined
+      }
+      style={styles.card}
+    >
       <View style={[styles.iconShell, styles[`${variant}IconShell`]]}>
         {variant === "loading" ? (
-          <ActivityIndicator color={colors.primaryDark} size="large" />
+          <ActivityIndicator
+            accessibilityElementsHidden
+            accessible={false}
+            aria-hidden
+            color={colors.primaryDark}
+            importantForAccessibility="no-hide-descendants"
+            size="large"
+          />
         ) : (
           renderStateIcon(variant, colors)
         )}
       </View>
-      <Text style={styles.title}>{title ?? formatMessage(copy.title)}</Text>
-      <Text style={styles.body}>{body ?? formatMessage(copy.body)}</Text>
+      <Text style={styles.title}>{resolvedTitle}</Text>
+      <Text style={styles.body}>{resolvedBody}</Text>
       {action || secondaryAction ? (
         <View style={styles.actionStack}>
           {action ? <RouteStateAction action={action} emphasis="primary" /> : null}
@@ -335,6 +383,9 @@ function createRouteStateStyles(colors: ThemeColors) {
   loadingIconShell: {
     backgroundColor: colors.primarySoft,
   },
+  loadingState: {
+    width: "100%",
+  },
   offlineIconShell: {
     backgroundColor: colors.warningSoft,
   },
@@ -391,4 +442,3 @@ function createRouteStateStyles(colors: ThemeColors) {
   },
 });
 }
-

@@ -30,6 +30,8 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { RolesGuard } from 'src/admin/roles.guard';
+import { Roles } from 'src/admin/roles.decorator';
 import { Request } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
@@ -142,10 +144,11 @@ export class InvolveController {
     private readonly conversionIngestService: ConversionIngestService,
   ) {}
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @ApiResponse({ status: 201, description: 'User login successfully' })
+  @Roles('viewer')
   @Get()
   findAll() {
     return this.involveService.findAll();
@@ -153,7 +156,8 @@ export class InvolveController {
 
   // V-5/stubs: admin-only. Per-method guards (this controller has no class-level
   // guard), so each previously-open route must be locked individually.
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('viewer')
   @Get('checkOfferDuplicate')
   checkOfferDuplicate() {
     return this.involveService.checkOfferDuplicate();
@@ -172,13 +176,18 @@ export class InvolveController {
     return 'OK';
   }
 
-  @UseGuards(AuthAdminGuard)
+  // Affiliate records drive commission attribution, so editing or deleting one
+  // is a money-config change — the same tier BrandController already requires
+  // of its affiliate integration routes.
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('superadmin')
   @Patch(':id')
   update(@Param('id') id: string, @Body() updateInvolveDto: UpdateInvolveDto) {
     return this.involveService.update(+id, updateInvolveDto);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('superadmin')
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.involveService.remove(+id);

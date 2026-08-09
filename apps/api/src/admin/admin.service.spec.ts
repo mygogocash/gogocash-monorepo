@@ -527,6 +527,7 @@ describe('AdminService', () => {
       expect(withdrawModel.find).toHaveBeenCalledWith({
         status: 'approved',
         method: 'bank_transfer',
+        parent_withdraw_id: null,
       });
     });
 
@@ -541,6 +542,7 @@ describe('AdminService', () => {
 
       expect(withdrawModel.find).toHaveBeenCalledWith({
         status: 'pending',
+        parent_withdraw_id: null,
         $or: [
           { method: { $regex: 'abc', $options: 'i' } },
           { status: { $regex: 'abc', $options: 'i' } },
@@ -549,14 +551,73 @@ describe('AdminService', () => {
       });
     });
 
-    it('getWithdrawAll > given no filters > then it queries with an empty filter', async () => {
+    it('getWithdrawAll > given no filters > then it lists only parent rows', async () => {
       const findQuery = makeQuery([]);
       withdrawModel.find.mockReturnValue(findQuery);
       withdrawModel.countDocuments.mockReturnValue(makeQuery(0));
 
       await service.getWithdrawAll();
 
-      expect(withdrawModel.find).toHaveBeenCalledWith({});
+      expect(withdrawModel.find).toHaveBeenCalledWith({
+        parent_withdraw_id: null,
+      });
+    });
+
+    // A MyCashback companion is a SEPARATE withdraw row. Listing it top-level
+    // showed the operator two requests for one payout, and pagination could put
+    // the pair on different pages. It is folded into its parent instead, so one
+    // row states the whole request. `parent_withdraw_id: null` matches both null
+    // and a missing field, so pre-companion rows still list normally.
+    it('getWithdrawAll > given a companion row > then it is folded into its parent instead of listed', async () => {
+      const parentId = new Types.ObjectId();
+      const parent = {
+        _id: parentId,
+        amount_total: 2233.94,
+        toObject() {
+          return { _id: parentId, amount_total: 2233.94 };
+        },
+      };
+      const companion = {
+        _id: new Types.ObjectId(),
+        parent_withdraw_id: parentId,
+        amount_total: 58.29,
+      };
+
+      withdrawModel.find
+        .mockReturnValueOnce(makeQuery([parent]))
+        .mockReturnValueOnce(makeQuery([companion]));
+      withdrawModel.countDocuments.mockReturnValue(makeQuery(1));
+
+      const result = await service.getWithdrawAll();
+
+      expect(withdrawModel.find).toHaveBeenNthCalledWith(2, {
+        parent_withdraw_id: { $in: [parentId] },
+      });
+      expect(result.data).toHaveLength(1);
+      expect(result.data[0]).toMatchObject({
+        amount_total: 2233.94,
+        mycashback_companion: { amount_total: 58.29 },
+      });
+    });
+
+    it('getWithdrawAll > given a parent with no companion > then no companion field is attached', async () => {
+      const parentId = new Types.ObjectId();
+      const parent = {
+        _id: parentId,
+        amount_total: 500,
+        toObject() {
+          return { _id: parentId, amount_total: 500 };
+        },
+      };
+
+      withdrawModel.find
+        .mockReturnValueOnce(makeQuery([parent]))
+        .mockReturnValueOnce(makeQuery([]));
+      withdrawModel.countDocuments.mockReturnValue(makeQuery(1));
+
+      const result = await service.getWithdrawAll();
+
+      expect(result.data[0]).not.toHaveProperty('mycashback_companion');
     });
   });
 

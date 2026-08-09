@@ -224,6 +224,7 @@ export function CustomerLineAuthCallbackScreen() {
             : undefined
       }
       body={tc(copy.body)}
+      loadingPresentation="status"
       secondaryAction={
         retryable
           ? isLinkIntent

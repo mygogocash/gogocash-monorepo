@@ -1,10 +1,11 @@
 import { BadRequestException } from '@nestjs/common';
-import { Request } from 'express';
+import { Request, Response } from 'express';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
 import { UserAdminService } from './user-admin/user-admin-service';
 import { AdminInviteService } from './admin-invite.service';
 import { ClosedBetaInviteService } from './closed-beta-invite.service';
+import { AdminSessionService } from './session/admin-session.service';
 import { ListMyCashbackUsersDto } from './dto/update-admin.dto';
 
 /**
@@ -27,6 +28,7 @@ describe('AdminController', () => {
   let userAdminService: Record<string, jest.Mock>;
   let adminInviteService: Record<string, jest.Mock>;
   let closedBetaInviteService: Record<string, jest.Mock>;
+  let adminSessions: Record<string, jest.Mock>;
 
   const RETURN = Symbol('service-return');
   const adminRequest = (user?: Record<string, unknown>) =>
@@ -94,11 +96,18 @@ describe('AdminController', () => {
       sendInvites: stub(),
     };
 
+    adminSessions = {
+      issueTokens: jest
+        .fn()
+        .mockReturnValue({ accessToken: 'a', refreshToken: 'r' }),
+    };
+
     controller = new AdminController(
       adminService as unknown as AdminService,
       userAdminService as unknown as UserAdminService,
       adminInviteService as unknown as AdminInviteService,
       closedBetaInviteService as unknown as ClosedBetaInviteService,
+      adminSessions as unknown as AdminSessionService,
     );
   });
 
@@ -109,12 +118,62 @@ describe('AdminController', () => {
   // ─── Auth / invite delegation ───────────────────────────────────────────
 
   describe('login', () => {
-    it('login > given credentials > then it delegates to UserAdminService.login and returns its result', () => {
+    const responseSpy = () =>
+      ({ cookie: jest.fn() }) as unknown as Response & {
+        cookie: jest.Mock;
+      };
+
+    it('login > given credentials > then it delegates to UserAdminService.login and returns its result', async () => {
       const dto = { email: 'admin@gogocash.co', password: 'secret' };
-      const result = controller.login(dto as never);
+      const result = await controller.login(dto as never, responseSpy());
 
       expect(userAdminService.login).toHaveBeenCalledWith(dto);
+      // The RESPONSE BODY is unchanged. The current Next.js admin stores this
+      // token through NextAuth for 7-30 days and knows nothing about
+      // /admin/session/refresh, so reshaping or shortening it here would sign
+      // every operator out mid-session.
       expect(result).toBe(RETURN);
+    });
+
+    it('login > then it also sets the httpOnly refresh cookie the SPA will use', async () => {
+      const response = responseSpy();
+      await controller.login(
+        { email: 'admin@gogocash.co', password: 'secret' } as never,
+        response,
+      );
+
+      expect(adminSessions.issueTokens).toHaveBeenCalled();
+      const [name, value, options] = response.cookie.mock.calls[0] as [
+        string,
+        string,
+        Record<string, unknown>,
+      ];
+      expect(name).toBe('admin_refresh_token');
+      expect(value).toBe('r');
+      expect(options.httpOnly).toBe(true);
+      expect(options.sameSite).toBe('strict');
+      expect(options.path).toBe('/admin/session');
+    });
+
+    it('login > then the refresh token never appears in the response body', async () => {
+      // A real object here, not the Symbol sentinel: the point of this test is
+      // to inspect the SERIALISED body, and JSON.stringify(Symbol) is undefined,
+      // which would make the assertion vacuously pass.
+      const body = { _id: 'admin-1', email: 'a@b.co', token: 'long-lived' };
+      userAdminService.login.mockReturnValue(body);
+      const response = responseSpy();
+
+      const result = await controller.login(
+        { email: 'admin@gogocash.co', password: 'secret' } as never,
+        response,
+      );
+
+      // The whole point of the cookie is that page scripts cannot read the
+      // refresh token. Echoing it in the body would hand it straight back and
+      // undo the design.
+      expect(JSON.stringify(result)).not.toContain('refresh');
+      expect(result).not.toHaveProperty('refreshToken');
+      expect(result).toBe(body);
     });
   });
 

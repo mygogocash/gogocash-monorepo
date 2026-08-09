@@ -832,6 +832,7 @@ const alerts: PosthogManifest["alerts"] = [
     description:
       "The enforce-mode consent gate is dropping events. Money-path analytics denied at volume means a zero in conversion_recorded is a BLACKOUT, not a quiet week — check deny_reason before reading any funnel.",
     syncTarget: "posthog",
+    subscribers: ["founder"],
     insightKey: "consent_suppressed_daily",
     condition: { type: "absolute_threshold", threshold: 100 },
     calculationInterval: "daily",
@@ -844,6 +845,7 @@ const alerts: PosthogManifest["alerts"] = [
     description:
       "conversion_recorded weekly volume jumped +200% or more vs the prior period (i.e. > 3x baseline) — likely a fraud burst, duplicate postbacks, or a backfill re-run.",
     syncTarget: "posthog",
+    subscribers: ["founder"],
     insightKey: "conversion_volume_weekly",
     condition: { type: "relative_increase", threshold: 200 },
     calculationInterval: "weekly",
@@ -856,6 +858,7 @@ const alerts: PosthogManifest["alerts"] = [
     description:
       "affiliate_link_opened minus affiliate_deeplink_generated exceeds 50 in a day — opens are outrunning server-side deeplink generation.",
     syncTarget: "posthog",
+    subscribers: ["founder"],
     insightKey: "activation_without_deeplink_daily",
     condition: { type: "absolute_threshold", threshold: 50 },
     calculationInterval: "daily",
@@ -867,6 +870,7 @@ const alerts: PosthogManifest["alerts"] = [
     owner: "finance",
     description: "conversion_recorded weekly volume dropped 30% or more vs the prior period.",
     syncTarget: "posthog",
+    subscribers: ["founder"],
     insightKey: "conversion_volume_weekly",
     condition: { type: "relative_decrease", threshold: 30 },
     calculationInterval: "weekly",
@@ -878,6 +882,7 @@ const alerts: PosthogManifest["alerts"] = [
     owner: "finance",
     description: "withdraw_failed weekly volume doubled (+100%) or more vs the prior period.",
     syncTarget: "posthog",
+    subscribers: ["founder"],
     insightKey: "withdraw_failed_weekly",
     condition: { type: "relative_increase", threshold: 100 },
     calculationInterval: "weekly",
@@ -889,6 +894,7 @@ const alerts: PosthogManifest["alerts"] = [
     owner: "core",
     description: "$exception weekly volume (any app_version breakdown) increased 50% or more vs the prior period.",
     syncTarget: "posthog",
+    subscribers: ["founder"],
     insightKey: "exception_weekly_by_release",
     condition: { type: "relative_increase", threshold: 50 },
     calculationInterval: "weekly",

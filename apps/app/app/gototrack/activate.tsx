@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
-import { router, useLocalSearchParams } from "expo-router";
+import { Redirect, router, useLocalSearchParams } from "expo-router";
 
+import { isGoGoTrackEnabled } from "@mobile/config/featureFlags";
 import {
   ensureGoGoTrackPromptCoordinator,
   merchantMatchToPromptPayload,
@@ -22,9 +23,14 @@ export default function GoGoTrackActivateRoute() {
     merchantName?: string;
   }>();
   const startedRef = useRef(false);
+  // Every other gototrack route renders CustomerGoGoTrackScreen and inherits its
+  // rollout guard; this one does not, so it was reachable by deeplink even where
+  // the surface is hidden. Read once so the effect below cannot activate against
+  // a flag the render path already rejected.
+  const enabled = isGoGoTrackEnabled();
 
   useEffect(() => {
-    if (!api?.activate || startedRef.current) {
+    if (!enabled || !api?.activate || startedRef.current) {
       return;
     }
 
@@ -51,7 +57,14 @@ export default function GoGoTrackActivateRoute() {
     void coordinator.activateFromNative(payload).finally(() => {
       router.replace("/gototrack");
     });
-  }, [api, params]);
+  }, [api, enabled, params]);
+
+  // Guard sits below the hooks so hook order stays unconditional (same shape as
+  // CustomerGoGoTrackScreen). Bounce to the profile hub rather than rendering an
+  // inert screen, so a stale native notification cannot strand the customer.
+  if (!enabled) {
+    return <Redirect href="/profile" />;
+  }
 
   return null;
 }

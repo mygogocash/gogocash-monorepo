@@ -50,7 +50,7 @@ function renderList(rows: readonly WalletTxRow[] = ROWS) {
     createElement(
       ToastProvider,
       null,
-      createElement(WalletTransactions, { onRefresh: () => {}, rows }),
+      createElement(WalletTransactions, { rows }),
     ),
   );
 }

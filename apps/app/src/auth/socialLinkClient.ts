@@ -81,7 +81,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * reworded or translated.
  */
 function toSocialLinkError(status: number, payload: unknown): SocialLinkError {
-  const code = isRecord(payload) && typeof payload.code === "string" ? payload.code : "";
+  const code =
+    isRecord(payload) && typeof payload.code === "string" ? payload.code : "";
 
   switch (code) {
     case "SOCIAL_LINK_IDENTITY_TAKEN":
@@ -153,27 +154,51 @@ async function requestSocialLink({
   return payload;
 }
 
-function readFlags(value: unknown): SocialLinkFlags {
-  const source = isRecord(value) ? value : {};
+function readFlags(value: unknown): SocialLinkFlags | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const source = value;
+  if (
+    typeof source.facebook !== "boolean" ||
+    typeof source.google !== "boolean" ||
+    typeof source.line !== "boolean" ||
+    typeof source.telegram !== "boolean"
+  ) {
+    return null;
+  }
   return {
-    facebook: source.facebook === true,
-    google: source.google === true,
-    line: source.line === true,
-    telegram: source.telegram === true,
+    facebook: source.facebook,
+    google: source.google,
+    line: source.line,
+    telegram: source.telegram,
   };
 }
 
 function toSocialLinkState(payload: unknown): SocialLinkState {
-  const source = isRecord(payload) ? payload : {};
-  return {
-    canUnlink: readFlags(source.can_unlink),
-    links: readFlags(source.links),
-  };
+  if (!isRecord(payload)) {
+    throw new SocialLinkError("PROVIDER_UNAVAILABLE");
+  }
+  const canUnlink = readFlags(payload.can_unlink);
+  const links = readFlags(payload.links);
+  if (!canUnlink || !links) {
+    // A partial 200 used to render every missing flag as "not linked", which
+    // made a real provider connection look stale. Treat contract drift as a
+    // retryable service failure and retain the last trustworthy UI state.
+    throw new SocialLinkError("PROVIDER_UNAVAILABLE");
+  }
+  return { canUnlink, links };
 }
 
-export async function fetchSocialLinkState(args: BaseArgs): Promise<SocialLinkState> {
+export async function fetchSocialLinkState(
+  args: BaseArgs,
+): Promise<SocialLinkState> {
   return toSocialLinkState(
-    await requestSocialLink({ ...args, method: "GET", path: "/auth/social-links" })
+    await requestSocialLink({
+      ...args,
+      method: "GET",
+      path: "/auth/social-links",
+    }),
   );
 }
 
@@ -188,7 +213,7 @@ export async function linkFirebaseSocialAccount({
       body: { idToken },
       method: "POST",
       path: "/auth/link/social",
-    })
+    }),
   );
 }
 
@@ -200,7 +225,10 @@ export async function linkLineAccount({
   idLine,
   lineAccessToken,
   ...args
-}: BaseArgs & { idLine: string; lineAccessToken: string }): Promise<SocialLinkState> {
+}: BaseArgs & {
+  idLine: string;
+  lineAccessToken: string;
+}): Promise<SocialLinkState> {
   return toSocialLinkState(
     await requestSocialLink({
       ...args,
@@ -208,7 +236,7 @@ export async function linkLineAccount({
       extraHeaders: { "x-line-access-token": lineAccessToken },
       method: "POST",
       path: "/auth/link/line",
-    })
+    }),
   );
 }
 
@@ -223,7 +251,7 @@ export async function linkTelegramAccount({
       body: payload,
       method: "POST",
       path: "/auth/link/telegram",
-    })
+    }),
   );
 }
 
@@ -236,6 +264,6 @@ export async function unlinkSocialAccount({
       ...args,
       method: "DELETE",
       path: `/auth/link/${provider}`,
-    })
+    }),
   );
 }

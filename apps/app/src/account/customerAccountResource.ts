@@ -62,7 +62,7 @@ export type CustomerAccountResourceResult<TData> = {
   error: Error | null;
   /** Account identity that the backend response was requested for. */
   requestIdentity?: MobileSessionIdentity;
-  retry: () => void;
+  retry: () => Promise<void> | void;
   source: AccountDataSource;
   status: CustomerAccountResourceStatus;
 };
@@ -154,9 +154,9 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
     retry: false,
   });
 
-  const retry = () => {
+  const retry = async () => {
     if (shouldFetch) {
-      void query.refetch();
+      await query.refetch();
     }
   };
 

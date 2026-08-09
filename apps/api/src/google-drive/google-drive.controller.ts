@@ -17,13 +17,21 @@ import { UpdateGoogleDriveDto } from './dto/update-google-drive.dto';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
+import { RolesGuard } from '../admin/roles.guard';
+import { Roles } from '../admin/roles.decorator';
 
 // Every route here writes to or reads from Google Drive. Upload was live and
 // UNAUTHENTICATED, letting anyone push bytes to Drive outside R2 + Image
 // Resizing; the rest were open too. Fail-closed behind an admin JWT — no
 // customer/admin frontend calls these endpoints (verified: 0 references), so
 // gating the whole controller is safe.
-@UseGuards(AuthAdminGuard)
+//
+// An admin JWT alone was not enough: `RolesGuard` fails open where no `@Roles`
+// is declared, so every authenticated admin down to `viewer` could push bytes
+// to Drive. Because nothing calls this controller, the strictest tier costs
+// nothing here.
+@UseGuards(AuthAdminGuard, RolesGuard)
+@Roles('superadmin')
 @Controller('google-drive')
 export class GoogleDriveController {
   constructor(private readonly googleDriveService: GoogleDriveService) {}

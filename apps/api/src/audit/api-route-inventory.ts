@@ -181,6 +181,7 @@ export type RouteInventoryErrorCode =
   | 'PREVIEW_RESPONSE_TOO_LARGE'
   | 'RUNTIME_ROUTE_SET_MISMATCH'
   | 'SOURCE_ROUTE_SET_MISMATCH'
+  | 'UNGATED_ADMIN_ROUTE'
   | 'UNKNOWN_GUARD'
   | 'UNSUPPORTED_ROUTE_METADATA';
 
@@ -199,6 +200,8 @@ const ERROR_MESSAGES: Record<RouteInventoryErrorCode, string> = {
   PREVIEW_RESPONSE_TOO_LARGE: 'Preview audit response exceeded the limit.',
   RUNTIME_ROUTE_SET_MISMATCH: 'Runtime and source route sets differ.',
   SOURCE_ROUTE_SET_MISMATCH: 'Swagger and Nest metadata route sets differ.',
+  UNGATED_ADMIN_ROUTE:
+    'Admin route authenticates but declares no role to authorize against.',
   UNKNOWN_GUARD: 'Route uses an unclassified guard.',
   UNSUPPORTED_ROUTE_METADATA: 'Route metadata shape is unsupported.',
 };
@@ -275,6 +278,19 @@ export function classifyRouteSecurity(input: {
   }
   if (hasRolesGuard && !hasAdminAuth) {
     return fail('BROKEN_ROLE_CONTRACT');
+  }
+
+  // An admin guard authenticates; it does not authorize. `RolesGuard` fails
+  // OPEN (roles.guard.ts:33 returns true when no `@Roles()` metadata exists),
+  // so `AuthAdminGuard` with no declared role lets EVERY admin through —
+  // `viewer` included — while classifying as a benign 'authenticated' below.
+  //
+  // The two checks above catch a declared role with the wrong guards. This
+  // catches the inverse, which is the one that reads as safe in the inventory.
+  // `@Public()` admin routes are exempt: they are unauthenticated by design and
+  // are already constrained by the isPublic branch that follows.
+  if (hasAdminAuth && !input.isPublic && roles.length === 0) {
+    return fail('UNGATED_ADMIN_ROUTE');
   }
 
   const primaryKinds = new Set(

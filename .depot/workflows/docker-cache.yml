@@ -11,6 +11,14 @@ on:
     paths:
       - "apps/api/Dockerfile"
       - "apps/admin/Dockerfile"
+      # The two halves of admin's TypeScript 7 build contract. `next build` runs
+      # ONLY here (ci.yml is deliberately lean and scripts/ci-workflows.test.mjs
+      # forbids `next build` in it), so without these a change to either half is
+      # never compiled anywhere before merge — and the compat test guarding them
+      # only regex-matches file text, which a commented-out flag still satisfies.
+      # First failure would otherwise be the Railway image build, post-merge.
+      - "apps/admin/next.config.ts"
+      - "apps/admin/package.json"
       - "apps/app/Dockerfile.web.railway"
       - "apps/app/Dockerfile.web.depot"
       - "scripts/backup/Dockerfile"
@@ -21,6 +29,7 @@ on:
       - "package-lock.json"
       - ".npmrc"
       - ".depot/workflows/docker-cache.yml"
+      - "scripts/image-asset-magic-bytes.test.mjs"
   push:
     # preview/production image publish lives in images.yml — keep this lane
     # cache-warm only on main + PRs so we do not double-bake deploy tags.
@@ -28,6 +37,14 @@ on:
     paths:
       - "apps/api/Dockerfile"
       - "apps/admin/Dockerfile"
+      # The two halves of admin's TypeScript 7 build contract. `next build` runs
+      # ONLY here (ci.yml is deliberately lean and scripts/ci-workflows.test.mjs
+      # forbids `next build` in it), so without these a change to either half is
+      # never compiled anywhere before merge — and the compat test guarding them
+      # only regex-matches file text, which a commented-out flag still satisfies.
+      # First failure would otherwise be the Railway image build, post-merge.
+      - "apps/admin/next.config.ts"
+      - "apps/admin/package.json"
       - "apps/app/Dockerfile.web.railway"
       - "apps/app/Dockerfile.web.depot"
       - "scripts/backup/Dockerfile"
@@ -38,6 +55,7 @@ on:
       - "package-lock.json"
       - ".npmrc"
       - ".depot/workflows/docker-cache.yml"
+      - "scripts/image-asset-magic-bytes.test.mjs"
   workflow_dispatch:
 
 concurrency:
@@ -46,13 +64,32 @@ concurrency:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
+  validate-assets:
+    name: Validate Metro image inputs
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # PR-controlled JavaScript runs here, isolated from the OIDC authority
+      # required by the downstream Depot bake.
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+      - name: Validate image parser inputs
+        run: node --test scripts/image-asset-magic-bytes.test.mjs
+
   bake:
     name: Bake Railway images on Depot
+    needs: [validate-assets]
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: depot/setup-action@15c09a5f77a0840ad4bce955686522a257853461 # v1.7.1

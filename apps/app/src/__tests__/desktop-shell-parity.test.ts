@@ -101,8 +101,11 @@ describe("desktop route shell parity", () => {
     expect(shell, "shell should distinguish rail vs quest desktop layouts").toContain(
       "const useDesktopHomepageFooter = isDesktop && !showDesktopRail"
     );
-    expect(shell, "shell should full-bleed desktop chrome for rail and quest pages").toContain(
-      "const useDesktopFullBleedChrome = isDesktop && (useDesktopHomepageFooter || showDesktopRail)"
+    expect(
+      shell,
+      "shell should full-bleed desktop chrome for rail and quest pages",
+    ).toMatch(
+      /const useDesktopFullBleedChrome\s*=\s*isDesktop\s*&&\s*\(useDesktopHomepageFooter\s*\|\|\s*showDesktopRail\)/,
     );
     expect(shell, "shell should cap rail content inside a centered column").toContain(
       "styles.desktopContentCap"

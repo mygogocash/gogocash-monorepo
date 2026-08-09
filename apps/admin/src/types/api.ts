@@ -1001,6 +1001,21 @@ export interface DataWithdrawsList {
   method: string;
   tx_hash: string;
   conversion_id: number[];
+  /**
+   * Linked MyCashback account ids. Non-empty ONLY on the MyCashback companion
+   * row — the API itself selects GoGoCash withdrawals with `mycashback_id: []`,
+   * so this is the canonical GGC-vs-MCB discriminator. `conversion_id` is not:
+   * a GoGoCash row may legitimately carry no conversion ids.
+   * Optional: legacy API builds that predate the field omit it.
+   */
+  mycashback_id?: string[];
+  /** Set on the MyCashback companion row, pointing at its GoGoCash parent. */
+  parent_withdraw_id?: string;
+  /**
+   * The MyCashback leg of THIS request, folded in by `getWithdrawAll` so one
+   * table row states the whole payout. Absent when the request had no MCB leg.
+   */
+  mycashback_companion?: { amount_total?: number } | null;
   currency: string;
   createdAt: Date;
   updatedAt: Date;

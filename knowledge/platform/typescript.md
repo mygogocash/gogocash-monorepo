@@ -14,12 +14,29 @@ TypeScript versions are **split across the monorepo**:
 | --- | --- |
 | `apps/api` | `^7.0.2` |
 | `apps/app` | `^7.0.2` |
-| `apps/admin` | `~5.9.3` |
+| `apps/admin` | `^7.0.2` |
 
-Check the workspace before assuming a language feature or tool is available.
+Every workspace is now on typescript@7. The root still carries a deliberate
+alias pair — see below.
 
 > **Correction, 2026-07-26 / updated 2026-07-27.** Not every workspace is on
 > typescript@7 — admin stays on 5.9.x. Learn CMS (`apps/cms`) was retired.
+>
+> **Superseded, 2026-08-08.** Admin is now on `^7.0.2` too. The blocker was
+> never `@typescript-eslint`: those packages are hoisted at the REPO ROOT only,
+> so the parser resolves `typescript` through the root alias (TS 6) and never
+> through the workspace. The real blocker was Next.js 16.2.x probing
+> `typescript/lib/typescript.js`, which the native Go port does not ship, so
+> `next build` reported "TypeScript not installed". Next 16.2.12 ships
+> `experimental.useTypeScriptCli`, which runs the project-local `tsc` instead —
+> set in `apps/admin/next.config.ts`. The flag and the version are COUPLED, and
+> `apps/admin/src/lib/next-typescript-compat.test.ts` fails if either drifts:
+> TS 7 without the flag is the broken build the old pin existed to prevent.
+>
+> Admin therefore keeps its ESLint config. oxlint 1.75.0 does not implement
+> `react-hooks/purity`, `/refs`, `/set-state-in-effect` or
+> `/static-components`, so removing it would lose four working checks for no
+> gain.
 
 ## Consequence
 

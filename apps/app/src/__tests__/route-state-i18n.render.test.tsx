@@ -57,8 +57,11 @@ describe("CustomerRouteState i18n (render, th)", () => {
   it("renders the specific Thai loading copy", () => {
     renderTh(createElement(CustomerRouteState, { variant: "loading" }));
     // th of "Loading GoGoCash" / "Preparing your GoGoCash experience."
-    expect(screen.getByText("กำลังโหลด GoGoCash")).toBeTruthy();
-    expect(screen.getByText("กำลังเตรียมประสบการณ์ GoGoCash ของคุณ")).toBeTruthy();
+    expect(
+      screen.getByRole("progressbar", {
+        name: /กำลังโหลด GoGoCash.*กำลังเตรียมประสบการณ์ GoGoCash ของคุณ/,
+      }),
+    ).toBeTruthy();
   });
 
   it("still honours an explicit title/body override (not localized)", () => {
@@ -89,9 +92,11 @@ describe("CustomerAccountResourceState i18n (render, th)", () => {
         resourceLabel: "wallet",
       }),
     );
-    // th label for "wallet" is "กระเป๋าเงิน"; it appears in both the localized loading
-    // title and body, and the raw English template must NOT.
-    expect(screen.getAllByText(/กระเป๋าเงิน/).length).toBeGreaterThanOrEqual(1);
+    // th label for "wallet" is "กระเป๋าเงิน"; it appears in the localized
+    // progress announcement, and the raw English template must NOT.
+    expect(
+      screen.getByRole("progressbar", { name: /กระเป๋าเงิน/ }),
+    ).toBeTruthy();
     expect(screen.queryByText("Loading wallet")).toBeNull();
     expect(screen.queryByText("Fetching the latest wallet from GoGoCash.")).toBeNull();
   });

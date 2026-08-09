@@ -66,9 +66,7 @@ describe("Quest desktop two-column layout parity", () => {
     // Asserts the desktop gate and that it wraps the tab strip specifically, while
     // tolerating props on that View — pinning the exact prop list made this fail on
     // an accessibilityRole addition that changed nothing about the gate.
-    expect(normalized).toMatch(
-      /\{isDesktop \? null : \( <View [^>]*style=\{styles\.tabStrip\}/,
-    );
+    expect(normalized).toMatch(/\{isDesktop \? null : \( <CustomerSectionTabs/);
   });
 
   it("mobile quest tabs > given the mock layout > then How to score is sub-only and Task owns the list", () => {

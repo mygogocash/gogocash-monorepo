@@ -990,6 +990,14 @@ export class AdminService {
       ];
     }
 
+    // A MyCashback companion is a SEPARATE withdraw row linked by
+    // `parent_withdraw_id`. Listing it top-level showed one payout as two
+    // requests, and pagination could put the pair on different pages — so the
+    // list returns parents only and folds the companion in below. `null` matches
+    // a MISSING field too, so every row written before companions existed (and
+    // any legacy MyCashback row that never got a parent) still lists normally.
+    query.parent_withdraw_id = null;
+
     const [data, total] = await Promise.all([
       this.withdrawModel
         .find(query)
@@ -1001,10 +1009,30 @@ export class AdminService {
       this.withdrawModel.countDocuments(query).exec(),
     ]);
 
+    const parentIds = (data ?? []).map((row) => row?._id).filter(Boolean);
+    const companions = parentIds.length
+      ? await this.withdrawModel
+          .find({ parent_withdraw_id: { $in: parentIds } })
+          .lean()
+          .exec()
+      : [];
+    const companionByParent = new Map(
+      companions.map((row) => [String(row.parent_withdraw_id), row]),
+    );
+
+    const rows = (data ?? []).map((row) => {
+      const plain: Record<string, unknown> =
+        typeof row?.toObject === 'function'
+          ? (row.toObject() as unknown as Record<string, unknown>)
+          : { ...(row as unknown as Record<string, unknown>) };
+      const companion = companionByParent.get(String(plain._id));
+      return companion ? { ...plain, mycashback_companion: companion } : plain;
+    });
+
     const totalPages = Math.ceil(total / limit);
 
     return {
-      data,
+      data: rows,
       pagination: {
         page,
         limit,

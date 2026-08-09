@@ -143,6 +143,15 @@ describe('social-link-policy', () => {
       ).toEqual({ allowed: false, reason: 'not-linked' });
     });
 
+    it('given Google is primary without a mirror field > then it reports primary-method, not not-linked', () => {
+      expect(
+        evaluateSocialUnlink(
+          { id_firebase: 'real-uid', provider: 'google.com' },
+          'google',
+        ),
+      ).toEqual({ allowed: false, reason: 'primary-method' });
+    });
+
     // The lockout case this rule exists for: LINE is the ONLY way in, and
     // `id_firebase` is the synthetic `line_*` filler, not a credential.
     it('given LINE is the only sign-in method > then unlink is refused', () => {

@@ -61,6 +61,7 @@ import {
   firebaseSocialIdentityField,
   firebaseSocialProviderFromSignInProvider,
   isMiniPayPrimaryAccount,
+  isPrimarySignInProvider,
   listUsableSignInMethods,
   SOCIAL_IDENTITY_FIELDS,
   type LinkableSocialProvider,
@@ -956,8 +957,11 @@ export class AuthService {
       // Booleans only: the app needs "is this linked", never the provider id of
       // an account it is not currently authenticating with.
       links: {
-        google: Boolean(user.id_google),
-        facebook: Boolean(user.id_facebook),
+        google:
+          Boolean(user.id_google) || isPrimarySignInProvider(user, 'google'),
+        facebook:
+          Boolean(user.id_facebook) ||
+          isPrimarySignInProvider(user, 'facebook'),
         line: Boolean(user.id_line),
         telegram: Boolean(user.id_telegram),
       },
@@ -999,6 +1003,24 @@ export class AuthService {
     const user = await this.requireLinkableUser(userId);
     const field = SOCIAL_IDENTITY_FIELDS[provider];
     const current = (user as unknown as Record<string, unknown>)[field];
+
+    // A Google/Facebook-primary account is already linked through id_firebase,
+    // even when the legacy mirror field was never written. Treat the same uid as
+    // idempotent and refuse a different identity rather than giving one provider
+    // two independent sign-in identities on the same member.
+    if (isPrimarySignInProvider(user, provider)) {
+      if (user.id_firebase?.trim() === trimmedIdentity) {
+        return {
+          provider,
+          already_linked: true,
+          ...this.socialLinkSummary(user),
+        };
+      }
+      throw new ConflictException({
+        code: 'SOCIAL_LINK_DIFFERENT_ACCOUNT_LINKED',
+        message: `A different ${provider} account is already linked to your profile.`,
+      });
+    }
 
     // Idempotent: re-tapping Link after a slow response must not 409.
     if (current === trimmedIdentity) {

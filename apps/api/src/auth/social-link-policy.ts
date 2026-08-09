@@ -183,11 +183,11 @@ export function evaluateSocialUnlink(
   user: SignInMethodSnapshot,
   provider: LinkableSocialProvider,
 ): UnlinkDecision {
-  if (!hasValue(user[SOCIAL_IDENTITY_FIELDS[provider]])) {
-    return { allowed: false, reason: 'not-linked' };
-  }
   if (isPrimarySignInProvider(user, provider)) {
     return { allowed: false, reason: 'primary-method' };
+  }
+  if (!hasValue(user[SOCIAL_IDENTITY_FIELDS[provider]])) {
+    return { allowed: false, reason: 'not-linked' };
   }
   const remaining = listUsableSignInMethods(user).filter(
     (method) => method !== provider,

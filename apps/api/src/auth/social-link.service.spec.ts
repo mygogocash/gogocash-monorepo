@@ -255,6 +255,53 @@ describe('AuthService social linking', () => {
       expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
     });
 
+    it('given Google is the primary credential with no mirror field > then linking the same uid is idempotent', async () => {
+      const { service, userService } = makeService();
+      userService.findOne.mockResolvedValue(
+        makeUser({
+          id_firebase: 'g-uid',
+          provider: 'google.com',
+          id_google: undefined,
+          id_line: undefined,
+        }),
+      );
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'g-uid',
+        firebase: { sign_in_provider: 'google.com' },
+      });
+
+      await expect(
+        service.linkFirebaseSocialIdentity('tok', USER_ID),
+      ).resolves.toMatchObject({
+        already_linked: true,
+        links: { google: true },
+      });
+      expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+    });
+
+    it('given Google is the primary credential > then a different Google uid cannot be added as a second identity', async () => {
+      const { service, userService } = makeService();
+      userService.findOne.mockResolvedValue(
+        makeUser({
+          id_firebase: 'primary-google-uid',
+          provider: 'google.com',
+          id_google: undefined,
+          id_line: undefined,
+        }),
+      );
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'different-google-uid',
+        firebase: { sign_in_provider: 'google.com' },
+      });
+
+      await expect(
+        service.linkFirebaseSocialIdentity('tok', USER_ID),
+      ).rejects.toMatchObject({
+        response: { code: 'SOCIAL_LINK_DIFFERENT_ACCOUNT_LINKED' },
+      });
+      expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
+    });
+
     it('given a DIFFERENT google account is already linked > then it refuses with 409', async () => {
       const { service, userService } = makeService();
       userService.findOne.mockResolvedValue(makeUser({ id_google: 'old-uid' }));
@@ -536,6 +583,29 @@ describe('AuthService social linking', () => {
         sign_in_methods: ['line', 'telegram'],
       });
     });
+
+    it.each([
+      ['google', 'google.com', 'id_google'],
+      ['facebook', 'facebook.com', 'id_facebook'],
+    ] as const)(
+      'given %s is the primary Firebase provider without a mirror field > then it reports Linked and cannot unlink',
+      async (provider, providerString, mirrorField) => {
+        const { service, userService } = makeService();
+        userService.findOne.mockResolvedValue(
+          makeUser({
+            id_firebase: `${provider}-primary-uid`,
+            provider: providerString,
+            id_line: undefined,
+            [mirrorField]: undefined,
+          }),
+        );
+
+        const result = await service.getSocialLinks(USER_ID);
+
+        expect(result.links[provider]).toBe(true);
+        expect(result.can_unlink[provider]).toBe(false);
+      },
+    );
   });
 
   describe('signInFirebase resolution by a linked identity', () => {

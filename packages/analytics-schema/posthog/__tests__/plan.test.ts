@@ -3,6 +3,9 @@ import { buildPlan, formatPlanReport } from "../plan.ts";
 import { PostHogClient } from "../posthog-client.ts";
 import type { PosthogManifest } from "../types.ts";
 
+/** Every fixture manifest here uses operational-only or empty alerts, so no label needs resolving. */
+const SUBSCRIBER_IDS = new Map<string, number>([["founder", 7]]);
+
 function emptyManifest(): PosthogManifest {
   return { version: 1, actions: [], cohorts: [], insights: [], dashboards: [], alerts: [] };
 }
@@ -36,7 +39,7 @@ describe("buildPlan", () => {
       }),
     });
 
-    const plan = await buildPlan(emptyManifest(), client);
+    const plan = await buildPlan(emptyManifest(), client, SUBSCRIBER_IDS);
 
     expect(plan).toEqual({
       actions: [],
@@ -70,7 +73,7 @@ describe("buildPlan", () => {
       }),
     });
 
-    const plan = await buildPlan(manifest, client);
+    const plan = await buildPlan(manifest, client, SUBSCRIBER_IDS);
 
     expect(plan.actions).toEqual([
       { kind: "action", key: "activated_shopper", name: "Activated Shopper", action: "create", changes: [] },
@@ -133,7 +136,7 @@ describe("buildPlan", () => {
       }),
     });
 
-    const plan = await buildPlan(manifest, client);
+    const plan = await buildPlan(manifest, client, SUBSCRIBER_IDS);
 
     expect(plan.actions[0].action).toBe("noop");
     expect(plan.insights[0].action).toBe("noop");
@@ -169,7 +172,7 @@ describe("buildPlan", () => {
       }),
     });
 
-    const plan = await buildPlan(manifest, client);
+    const plan = await buildPlan(manifest, client, SUBSCRIBER_IDS);
 
     expect(plan.actions[0].action).toBe("create");
     expect(plan.insights[0].action).toBe("create");
@@ -200,7 +203,7 @@ describe("buildPlan", () => {
       }),
     });
 
-    const plan = await buildPlan(manifest, client);
+    const plan = await buildPlan(manifest, client, SUBSCRIBER_IDS);
     expect(plan.alerts).toEqual([]);
   });
 
@@ -226,7 +229,7 @@ describe("buildPlan", () => {
       }),
     });
 
-    const plan = await buildPlan(manifest, client);
+    const plan = await buildPlan(manifest, client, SUBSCRIBER_IDS);
     expect(JSON.stringify(plan)).not.toContain("super-secret-do-not-leak");
   });
 });
@@ -331,7 +334,7 @@ describe("buildPlan > cohorts that reference actions", () => {
       }),
     });
 
-    const plan = await buildPlan(manifest, client);
+    const plan = await buildPlan(manifest, client, SUBSCRIBER_IDS);
 
     expect(plan.actions[0]).toMatchObject({ key: "engaged_user", action: "create" });
     expect(plan.cohorts[0]).toMatchObject({ key: "power_user", action: "create" });
@@ -381,7 +384,7 @@ describe("buildPlan > cohorts that reference actions", () => {
       }),
     });
 
-    const plan = await buildPlan(manifest, client);
+    const plan = await buildPlan(manifest, client, SUBSCRIBER_IDS);
     expect(plan.cohorts[0]).toMatchObject({ key: "power_user", action: "create" });
   });
 });
@@ -434,7 +437,7 @@ describe("buildPlan > insights that filter on cohorts", () => {
       }),
     });
 
-    const plan = await buildPlan(manifest, client);
+    const plan = await buildPlan(manifest, client, SUBSCRIBER_IDS);
 
     expect(plan.cohorts[0]).toMatchObject({ key: "power_user", action: "create" });
     expect(plan.insights[0]).toMatchObject({ key: "power_users_weekly", action: "create" });

@@ -98,6 +98,11 @@ jobs:
       TRIVY_CACHE_DIR: /tmp/trivy-cache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate Trivy exceptions and image parser inputs
+        # Both scripts are zero-dependency node:test suites. Keep them in the
+        # job that consumes .trivyignore.yaml so no path filter can bypass the
+        # exact purl/expiry contract or its compensating asset-input control.
+        run: node --test scripts/ci-workflows.test.mjs scripts/image-asset-magic-bytes.test.mjs
       - name: Install Trivy
         run: |
           set -euo pipefail
@@ -150,7 +155,8 @@ jobs:
           # trivy-db is served from mirror.gcr.io, whose artifact cache
           # intermittently 404s a *layer* mid-download. Trivy's built-in
           # repository fallback does not cover that error class — it aborts on
-          # the first repository — so retry explicitly here.
+          # the first repository. Invoke each repository independently so any
+          # failure class falls through before the next backoff cycle.
           #
           # Fetching the DB in its own step is the point: it keeps a registry
           # outage from being reported as a HIGH/CRITICAL security finding.
@@ -164,14 +170,20 @@ jobs:
           # took main red along with every open PR. The backoff is capped so the
           # extra attempts add patience without unbounded job time —
           # 5/20/45/60/60 = 190s worst case before failing.
+          repositories=(
+            mirror.gcr.io/aquasec/trivy-db:2
+            ghcr.io/aquasecurity/trivy-db:2
+          )
           for attempt in 1 2 3 4 5 6; do
-            if trivy image --download-db-only \
-              --cache-dir "$TRIVY_CACHE_DIR" \
-              --db-repository mirror.gcr.io/aquasec/trivy-db:2 \
-              --db-repository ghcr.io/aquasecurity/trivy-db:2; then
-              echo "trivy-db ready (attempt ${attempt})"
-              exit 0
-            fi
+            for repository in "${repositories[@]}"; do
+              if trivy image --download-db-only \
+                --cache-dir "$TRIVY_CACHE_DIR" \
+                --db-repository "$repository"; then
+                echo "trivy-db ready via ${repository} (attempt ${attempt})"
+                exit 0
+              fi
+              echo "trivy-db fetch failed via ${repository}"
+            done
             if [ "$attempt" -eq 6 ]; then
               break
             fi
@@ -185,22 +197,19 @@ jobs:
       - name: Trivy filesystem scan
         run: |
           set -euo pipefail
-          # THIS GATE IS A FLOOR, NOT A CEILING. Green here does not mean zero
-          # known HIGH advisories in production dependencies. Measured on
-          # e4fcc4e7 (2026-08-08): Dependabot reported three runtime HIGHs
-          # (image-size x2, nanoid) that this scan does not report at ANY
-          # severity, because Trivy's DB does not carry those GHSAs yet — it
-          # covers the packages, just not the newer advisories. Trivy also rates
-          # some of what it does know lower than GitHub does, so a CRITICAL,HIGH
-          # gate can miss a GitHub HIGH even after ingestion.
+          # THIS GATE IS A FLOOR, NOT A CEILING. Trivy DB coverage changes over
+          # time: an early 2026-08-08 DB missed image-size x2 and nanoid, while
+          # a fresh DB later that day reported all three as HIGH. Trivy can also
+          # rate the same advisory differently from GitHub, so a CRITICAL,HIGH
+          # gate is not a substitute for reviewing Dependabot.
           #
           # Before claiming a release is free of known dependency advisories,
           # check Dependabot too. Full measurement and the reachability analysis:
-          # knowledge/practice/security-baseline.md — "The Trivy gate is not a
-          # complete dependency scanner".
+          # knowledge/practice/security-baseline.md — "Trivy advisory coverage
+          # changes over time".
           #
-          # Block every HIGH/CRITICAL finding except the one exact, expiring
-          # package/version/CVE acceptance shared with immutable image scans.
+          # Block every HIGH/CRITICAL finding except exact, expiring
+          # package-version/CVE acceptances shared with immutable image scans.
           #
           # --skip-db-update pins this to the DB warmed above, so a non-zero
           # exit is a finding and can never be a download failure.

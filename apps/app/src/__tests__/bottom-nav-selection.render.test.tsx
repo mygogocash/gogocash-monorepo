@@ -1,16 +1,23 @@
 import { createElement } from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const pathnameState = vi.hoisted(() => ({
   pathname: "/",
   callbackUrl: undefined as string | undefined,
 }));
+const routerPush = vi.hoisted(() => vi.fn());
+const routerReplace = vi.hoisted(() => vi.fn());
+const hapticsSelection = vi.hoisted(() => vi.fn(async () => {}));
+const authGuardState = vi.hoisted(() => ({
+  isAuthed: true,
+  ready: true,
+}));
 
 vi.mock("expo-router", () => ({
   useRouter: () => ({
-    push: vi.fn(),
-    replace: vi.fn(),
+    push: routerPush,
+    replace: routerReplace,
     back: vi.fn(),
     navigate: vi.fn(),
   }),
@@ -20,10 +27,23 @@ vi.mock("expo-router", () => ({
   }),
 }));
 
+vi.mock("@mobile/lib/haptics", () => ({
+  haptics: {
+    impact: vi.fn(async () => {}),
+    selection: hapticsSelection,
+  },
+}));
+
+vi.mock("@mobile/auth/useAuthGuardSession", () => ({
+  useAuthGuardSession: () => authGuardState,
+}));
+
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 
 function findTab(label: string): HTMLElement {
-  const text = screen.getByText(label);
+  // The selected-state treatment crossfades two visual label layers. Both are
+  // hidden from accessibility; the pressable remains the single semantic tab.
+  const text = screen.getAllByText(label)[0];
   const button = text.closest('[role="button"]') as HTMLElement | null;
   if (!button) {
     throw new Error(`No button for tab ${label}`);
@@ -35,6 +55,11 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
   beforeEach(() => {
     pathnameState.pathname = "/";
     pathnameState.callbackUrl = undefined;
+    routerPush.mockClear();
+    routerReplace.mockClear();
+    hapticsSelection.mockClear();
+    authGuardState.isAuthed = true;
+    authGuardState.ready = true;
     delete process.env.EXPO_PUBLIC_ENABLE_GOLINK;
     delete process.env.EXPO_PUBLIC_GOLINK_COMING_SOON;
   });
@@ -114,5 +139,156 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
     );
 
     expect(findTab("Home").getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("feedback > given a different enabled destination > registers one selection cue and navigates", () => {
+    render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
+
+    fireEvent.click(findTab("Quest"));
+
+    expect(hapticsSelection).toHaveBeenCalledTimes(1);
+    expect(routerPush).toHaveBeenCalledWith("/quest");
+  });
+
+  it("feedback > given the current destination is reselected > does not emit a false state-change cue", () => {
+    const onActiveTabPress = vi.fn();
+    render(
+      createElement(CustomerMobileBottomNav, {
+        bottomInset: 0,
+        onActiveTabPress,
+      }),
+    );
+
+    fireEvent.click(findTab("Home"));
+
+    expect(hapticsSelection).not.toHaveBeenCalled();
+    expect(onActiveTabPress).toHaveBeenCalledTimes(1);
+    expect(onActiveTabPress).toHaveBeenCalledWith("home");
+    expect(routerPush).not.toHaveBeenCalled();
+  });
+
+  it("reselect > given Wallet itself is already open > skips the reveal and delegates to the page", () => {
+    pathnameState.pathname = "/wallet";
+    const onActiveTabPress = vi.fn();
+
+    render(
+      createElement(CustomerMobileBottomNav, {
+        bottomInset: 0,
+        onActiveTabPress,
+      }),
+    );
+
+    fireEvent.click(findTab("Wallet"));
+
+    expect(onActiveTabPress).toHaveBeenCalledWith("wallet");
+    expect(routerPush).not.toHaveBeenCalled();
+    expect(hapticsSelection).not.toHaveBeenCalled();
+  });
+
+  it("reselect > given a Quest subpage is open > navigates to the Quest root instead of refreshing the subpage", () => {
+    pathnameState.pathname = "/quest/history";
+    const onActiveTabPress = vi.fn();
+
+    render(
+      createElement(CustomerMobileBottomNav, {
+        bottomInset: 0,
+        onActiveTabPress,
+      }),
+    );
+
+    fireEvent.click(findTab("Quest"));
+
+    expect(onActiveTabPress).not.toHaveBeenCalled();
+    expect(routerPush).toHaveBeenCalledWith("/quest");
+    expect(hapticsSelection).not.toHaveBeenCalled();
+  });
+
+  /*
+   * The auth screen renders this nav too, and resolveBottomNavActiveRouteId
+   * reads the callbackUrl there — so the tab you are signing in for renders as
+   * selected, which invites a re-tap. router.push never dedupes, so without a
+   * guard each re-tap stacks another identical /login behind the current one.
+   */
+  it("login > given the tab already being signed in for is re-tapped > does not stack another login", () => {
+    pathnameState.pathname = "/login";
+    pathnameState.callbackUrl = "/wallet";
+    authGuardState.isAuthed = false;
+
+    render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
+
+    fireEvent.click(findTab("Wallet"));
+
+    expect(routerPush).not.toHaveBeenCalled();
+    expect(routerReplace).not.toHaveBeenCalled();
+  });
+
+  /*
+   * Swallowing every protected tap on /login would fix the stacking by making
+   * the other tab dead. Switching which tab you are signing in for is a real
+   * intent — it has to still work, just without deepening the stack.
+   */
+  it("login > given a different protected tab is tapped > swaps the callback in place instead of stacking", () => {
+    pathnameState.pathname = "/login";
+    pathnameState.callbackUrl = "/wallet";
+    authGuardState.isAuthed = false;
+
+    render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
+
+    fireEvent.click(findTab("Profile"));
+
+    expect(routerPush).not.toHaveBeenCalled();
+    expect(routerReplace).toHaveBeenCalledWith("/login?callbackUrl=%2Fprofile");
+  });
+
+  /*
+   * Guards the `protectedTarget !== href` half of the stacking check. While the
+   * session is still hydrating the guard resolves to the tab itself, not a
+   * login redirect, so the tap must still navigate — broadening the check to
+   * "any protected target" would strand a hydrating user on /login.
+   */
+  it("login > given the session is still hydrating > still navigates instead of absorbing the tap", () => {
+    pathnameState.pathname = "/login";
+    pathnameState.callbackUrl = "/wallet";
+    authGuardState.isAuthed = false;
+    authGuardState.ready = false;
+
+    render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
+
+    fireEvent.click(findTab("Profile"));
+
+    expect(routerPush).toHaveBeenCalledWith("/profile");
+    expect(routerReplace).not.toHaveBeenCalled();
+  });
+
+  it("feedback > given an authenticated Profile destination > emits one selection cue and navigates", () => {
+    render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
+
+    fireEvent.click(findTab("Profile"));
+
+    expect(hapticsSelection).toHaveBeenCalledTimes(1);
+    expect(routerPush).toHaveBeenCalledWith("/profile");
+  });
+
+  it("feedback > given a logged-out Profile destination > redirects without a false selection cue", () => {
+    authGuardState.isAuthed = false;
+
+    render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
+
+    fireEvent.click(findTab("Profile"));
+
+    expect(hapticsSelection).not.toHaveBeenCalled();
+    expect(routerPush).toHaveBeenCalledWith("/login?callbackUrl=%2Fprofile");
+  });
+
+  it("feedback > given Profile is tapped during logged-out session hydration > queues navigation without a false selection cue", () => {
+    authGuardState.isAuthed = false;
+    authGuardState.ready = false;
+
+    render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
+
+    fireEvent.click(findTab("Profile"));
+
+    expect(hapticsSelection).not.toHaveBeenCalled();
+    expect(routerPush).toHaveBeenCalledWith("/profile");
   });
 });

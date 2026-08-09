@@ -1,5 +1,9 @@
 import { useEffect } from "react";
-import { Animated, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import {
+  Animated,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from "react-native";
 
 import { motion } from "@mobile/theme/motion";
 
@@ -113,6 +117,37 @@ export function resolveCollapsedNavInset({
 
 export type NavCollapseIntent = "collapse" | "expand" | "hold";
 
+export type BottomNavReselectAction = "scroll-to-top" | "refresh" | "hold";
+
+/**
+ * Resolve a repeated press on the route that is already open.
+ *
+ * The first press while scrolled restores context by returning to the page top.
+ * Once the page is already at the top, the same gesture asks the owning screen for
+ * fresh data. Keeping this pure makes iOS rubber-banding and rapid-repeat guards
+ * deterministic instead of spreading threshold checks across every screen.
+ */
+export function resolveBottomNavReselectAction({
+  canRefresh,
+  offsetY,
+  refreshing,
+}: {
+  readonly canRefresh: boolean;
+  readonly offsetY: number;
+  readonly refreshing: boolean;
+}): BottomNavReselectAction {
+  if (!Number.isFinite(offsetY)) {
+    return "hold";
+  }
+  if (offsetY > NAV_COLLAPSE_NEAR_TOP) {
+    return "scroll-to-top";
+  }
+  if (!canRefresh || refreshing) {
+    return "hold";
+  }
+  return "refresh";
+}
+
 export type NavCollapseInput = {
   readonly collapsed: boolean;
   readonly lastOffsetY: number;
@@ -189,7 +224,9 @@ function applyIntent(intent: NavCollapseIntent): void {
 }
 
 /** Read side, for the nav itself. */
-export function useBottomNavCollapseProgress(reducedMotion: boolean): Animated.Value {
+export function useBottomNavCollapseProgress(
+  reducedMotion: boolean,
+): Animated.Value {
   useEffect(() => {
     reduceMotion = reducedMotion;
   }, [reducedMotion]);

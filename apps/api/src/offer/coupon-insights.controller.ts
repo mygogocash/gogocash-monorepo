@@ -76,7 +76,8 @@ export class CouponInsightsController {
   }
 
   @Get(':couponId/insights')
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('viewer')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiOperation({

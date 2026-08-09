@@ -47,15 +47,12 @@ describe("socialLinkClient", () => {
     expect(init.headers.Authorization).toBe(`Bearer ${TOKEN}`);
   });
 
-  it("fetchSocialLinkState > given a payload missing fields > then flags default to false", async () => {
+  it("fetchSocialLinkState > given a payload missing fields > then it rejects stale false status", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({}));
 
     await expect(
       fetchSocialLinkState({ apiUrl: API_URL, backendAccessToken: TOKEN, fetchImpl }),
-    ).resolves.toEqual({
-      canUnlink: { facebook: false, google: false, line: false, telegram: false },
-      links: { facebook: false, google: false, line: false, telegram: false },
-    });
+    ).rejects.toMatchObject({ code: "PROVIDER_UNAVAILABLE" });
   });
 
   it("linkFirebaseSocialAccount > given an id token > then it posts to /auth/link/social", async () => {

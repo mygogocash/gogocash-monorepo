@@ -42,10 +42,31 @@ describe("isGoGoTrackEnabled", () => {
   it.each(["production", "production-closed"])(
     "forces GoGoTrack off on %s OTA even when the build-time flag is missing/on",
     (channel) => {
-      expect(resolveGoGoTrackEnabled(undefined, channel)).toBe(false);
-      expect(resolveGoGoTrackEnabled("1", channel)).toBe(false);
+      expect(resolveGoGoTrackEnabled(undefined, channel, "android")).toBe(false);
+      expect(resolveGoGoTrackEnabled("1", channel, "android")).toBe(false);
     },
   );
+
+  // Hidden on iOS until Apple approves DeviceActivity + Family Controls. Until
+  // then iOS has no detection and no activation entry point, so the surface can
+  // only collect permissions for cashback it can never detect.
+  it("forces GoGoTrack off on iOS regardless of channel or build-time flag", () => {
+    for (const channel of ["development", "preview", "staging", undefined]) {
+      expect(resolveGoGoTrackEnabled(undefined, channel, "ios")).toBe(false);
+      expect(resolveGoGoTrackEnabled("1", channel, "ios")).toBe(false);
+    }
+  });
+
+  it("keeps GoGoTrack available on android and web off the production channel", () => {
+    for (const platformOS of ["android", "web"]) {
+      expect(resolveGoGoTrackEnabled(undefined, "preview", platformOS)).toBe(
+        true,
+      );
+      expect(resolveGoGoTrackEnabled("1", "preview", platformOS)).toBe(true);
+      // The "only the literal 0 hides it" contract still applies per platform.
+      expect(resolveGoGoTrackEnabled("0", "preview", platformOS)).toBe(false);
+    }
+  });
 });
 
 describe("isGoLinkEnabled (3-state coming-soon rollout)", () => {

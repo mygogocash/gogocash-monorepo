@@ -71,6 +71,11 @@ const webDesignParitySource = readFileSync(
   "utf8",
 );
 
+const settingRowsSource = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), "../gototrack/settingRows.ts"),
+  "utf8",
+);
+
 const MODES: GoGoTrackFlowMode[] = [
   "hub",
   "merchant",
@@ -221,8 +226,18 @@ describe("CustomerGoGoTrackScreen — Wave B (B5) foundations adopted (source si
 
   it("onboarding > discloses optional background prompt opt-in per platform", () => {
     expect(gogoSenseSource).toContain("backgroundPromptCopy");
-    expect(gogoSenseSource).toContain("enable background cashback notifications");
-    expect(gogoSenseSource).toContain("enable Live Activity prompts");
+    // The per-platform strings moved into gototrack/settingRows.ts so the iOS
+    // branch is assertable without pinning Platform.OS in a render. The screen
+    // keeps the resolver call; settingRows.ts owns the wording.
+    expect(gogoSenseSource).toContain(
+      "resolveGoGoTrackBackgroundPromptDisclosure",
+    );
+    expect(settingRowsSource).toContain(
+      "enable background cashback notifications",
+    );
+    // iOS no longer advertises a Live Activity the build cannot render — see
+    // gototrack-ios-branch.test.ts for the behavioural assertion.
+    expect(settingRowsSource).not.toContain("enable Live Activity prompts");
   });
 });
 

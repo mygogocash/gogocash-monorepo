@@ -174,7 +174,7 @@ describe("wallet pagination screen wiring (#1340, #1420)", () => {
     expect(walletCode).toMatch(
       /const applyFilter = \(mutate: \(\) => void\) => \{[\s\S]*?setPage\(1\)/,
     );
-    expect(walletCode).toContain("applyFilter(() => setActiveTab(index))");
+    expect(walletCode).toContain("applyFilter(() => setActiveTab(tabId))");
     expect(walletCode).toContain("applyFilter(() => setSearch(next))");
     expect(walletCode).toContain("applyFilter(() => setStatusFilter(opt.value))");
     expect(walletCode).toContain("applyFilter(() => setDateDays(opt.value))");

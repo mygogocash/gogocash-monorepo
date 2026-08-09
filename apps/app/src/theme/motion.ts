@@ -1,5 +1,7 @@
 function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
-  const sampleValues = Array.from({ length: 11 }, (_, index) => calcBezier(index * 0.1, x1, x2));
+  const sampleValues = Array.from({ length: 11 }, (_, index) =>
+    calcBezier(index * 0.1, x1, x2),
+  );
 
   function a(a1: number, a2: number) {
     return 1 - 3 * a2 + 3 * a1;
@@ -69,7 +71,8 @@ function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
 }
 
 const isWebRuntime =
-  typeof (globalThis as typeof globalThis & { document?: unknown }).document !== "undefined";
+  typeof (globalThis as typeof globalThis & { document?: unknown }).document !==
+  "undefined";
 
 /**
  * High-refresh motion contract (60 / 90 / 120 Hz displays):
@@ -88,6 +91,7 @@ export const motion = {
   duration: {
     fast: 140,
     base: 220,
+    bottomNavSelection: 220,
     emphasis: 320,
     heroAutoplayDelay: 3000,
     accordionChevron: 280,
@@ -107,6 +111,11 @@ export const motion = {
     imageHover: 1.03,
     press: 0.97,
     subtlePress: 0.98,
+  },
+  bottomNavSelection: {
+    inactiveIconOffsetY: 1,
+    inactiveIconScale: 0.96,
+    inactiveDotScale: 0.5,
   },
   staggerStep: 50,
 } as const;
@@ -138,6 +147,9 @@ export function getInteractionTransformStyle({
   return { transform };
 }
 
-export function getPressedScaleStyle(pressed: boolean, scale: number = motion.scale.press) {
+export function getPressedScaleStyle(
+  pressed: boolean,
+  scale: number = motion.scale.press,
+) {
   return getInteractionTransformStyle({ pressed, pressScale: scale });
 }

@@ -58,6 +58,8 @@ import { WithdrawFeeCouponsService } from './withdraw-fee-coupons/withdraw-fee-c
 import { AdminActivityModule } from './activity/admin-activity.module';
 import { AdminNotificationModule } from './notifications/admin-notification.module';
 import { StuckReservationAdminController } from './stuck-reservations/stuck-reservation-admin.controller';
+import { AdminSessionController } from './session/admin-session.controller';
+import { AdminSessionService } from './session/admin-session.service';
 import { StuckReservationAdminService } from './stuck-reservations/stuck-reservation-admin.service';
 import { StuckReservationAutoClearCron } from './stuck-reservations/stuck-reservation-autoclear.cron';
 import {
@@ -298,10 +300,12 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     CommissionManagementController,
     WithdrawFeeCouponsController,
     StuckReservationAdminController,
+    AdminSessionController,
   ],
   providers: [
     AdminService,
     UserAdminService,
+    AdminSessionService,
     AdminInviteService,
     ClosedBetaInviteService,
     DashboardService,

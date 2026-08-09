@@ -62,6 +62,8 @@ import {
   resolveProductTypeUpdate,
 } from 'src/offer/product-type.util';
 import { AuthAdminGuard } from './jwt-auth-admin.guard';
+import { AdminSessionService } from './session/admin-session.service';
+import { buildAdminRefreshCookie } from './session/admin-session-cookie';
 import { RolesGuard } from './roles.guard';
 import { Roles } from './roles.decorator';
 import { requireAdminActor } from './activity/admin-activity.actor';
@@ -315,15 +317,42 @@ export class AdminController {
     private readonly userAdminService: UserAdminService,
     private readonly adminInviteService: AdminInviteService,
     private readonly closedBetaInviteService: ClosedBetaInviteService,
+    private readonly adminSessions: AdminSessionService,
   ) {}
 
+  /**
+   * ADDITIVE ONLY. The response body is unchanged — same long-lived `token` the
+   * current Next.js admin stores server-side through NextAuth. Shortening it
+   * here would sign every operator out mid-session, because that client knows
+   * nothing about /admin/session/refresh.
+   *
+   * What is new is a Set-Cookie carrying an httpOnly refresh token, ignored by
+   * the existing client and consumed by the static SPA that replaces it. The
+   * body token gets shortened in Phase 1, once the SPA is the only caller.
+   */
   @Public()
   @UseGuards(RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 5 })
   @ApiBody({ type: LoginAdminDto })
   @Post('login')
-  login(@Body() createAdminDto: LoginAdminDto) {
-    return this.userAdminService.login(createAdminDto);
+  async login(
+    @Body() createAdminDto: LoginAdminDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.userAdminService.login(createAdminDto);
+
+    const { refreshToken } = this.adminSessions.issueTokens(
+      result as unknown as { _id: unknown; session_version?: number },
+      { rememberMe: createAdminDto.rememberMe },
+    );
+    const cookie = buildAdminRefreshCookie(refreshToken, {
+      // Server configuration only — never a request header, which the caller
+      // controls and could use to downgrade the cookie to plaintext.
+      secure: process.env.NODE_ENV === 'production',
+    });
+    response.cookie(cookie.name, cookie.value, cookie.options);
+
+    return result;
   }
 
   // ─── Admin invite + password reset (Resend-backed) ───
@@ -389,18 +418,20 @@ export class AdminController {
     return this.adminInviteService.resetPassword(body);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('profile')
   getProfile(@Req() req: Request) {
     const user = req['user'] as any;
     return this.userAdminService.findById(user?.sub);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('roles')
   getRoles() {
     return {
@@ -411,9 +442,10 @@ export class AdminController {
     };
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('created-conversions')
   getCreatedConversions(
     @Query('limit') limit?: number,
@@ -425,9 +457,10 @@ export class AdminController {
     );
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('top-brands')
   getTopBrands() {
     return this.adminService.getTopBrands();
@@ -444,9 +477,10 @@ export class AdminController {
     return this.adminService.saveTopBrands(body);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('landing-rails')
   getLandingRails() {
     return this.adminService.getLandingRails();
@@ -499,9 +533,10 @@ export class AdminController {
     return this.adminService.create(createAdminDto);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
+  @Roles('viewer')
   @Get('withdraw-all')
   withdrawAll(
     @Query('limit') limit?: number,
@@ -520,9 +555,10 @@ export class AdminController {
     );
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
+  @Roles('viewer')
   @Get('conversion-all')
   getConversionAll(
     @Query('page') page?: string,
@@ -543,7 +579,10 @@ export class AdminController {
     );
   }
 
-  @UseGuards(AuthAdminGuard)
+  // POST that only reads. The class carries RolesGuard but no class-level
+  // @Roles, so a route without its own tier is one RolesGuard fails open on.
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('viewer')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('getConversionInWithdraw')
@@ -551,9 +590,10 @@ export class AdminController {
     return this.adminService.getConversionInWithdraw(body.data);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
+  @Roles('viewer')
   @Get('get-fee-rate')
   getFeeRate() {
     return this.adminService.getFeeRate();
@@ -626,9 +666,10 @@ export class AdminController {
     return this.adminService.remove(id, requireAdminActor(req));
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
+  @Roles('viewer')
   @Get()
   findAll(
     @Query('limit') limit?: number,
@@ -854,10 +895,11 @@ export class AdminController {
     return this.adminService.updateUser(id, updateUserDto?.mobile);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @ApiBody({ type: UpdateUserDto })
+  @Roles('viewer')
   @Get('get-mycashback-user/:id')
   viewMyCahsback(@Param('id') id: string) {
     return this.adminService.getMyCashBackUser(id);
@@ -867,6 +909,7 @@ export class AdminController {
   // Class-level AuthAdminGuard + RolesGuard already apply; no @Roles so any
   // authenticated admin (including viewer) may read — matches RBAC contract.
   // POST kept for the current UI client; GET is the preferred list shape.
+  @Roles('viewer')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiBody({ type: ListMyCashbackUsersDto })
@@ -877,6 +920,7 @@ export class AdminController {
 
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('list-mycashback-users')
   listMyCashbackUsersGet(
     @Query(adminAuthValidation) query: ListMyCashbackUsersDto,
@@ -909,9 +953,10 @@ export class AdminController {
     );
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('banner-home')
   getBannerHome() {
     return this.adminService.getBannerHome();
@@ -941,9 +986,10 @@ export class AdminController {
     );
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('banner-specific-page/:target')
   getSpecificPageBanner(@Param('target') target: string) {
     return this.adminService.getSpecificPageBanner(target);
@@ -973,17 +1019,19 @@ export class AdminController {
     );
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('banner-all-brand-page')
   getAllBrandBanner() {
     return this.adminService.getAllBrandBanner();
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('stored-media/stream')
   async streamStoredMedia(@Query('ref') ref: string, @Res() res: Response) {
     const { stream, contentType } =
@@ -1002,9 +1050,10 @@ export class AdminController {
     return this.adminService.updateConversionDataByConversionId(id);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('get-deep-link-list')
   getDeepLinkList() {
     // console.log('Updating conversion data for ID:', id);

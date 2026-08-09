@@ -93,6 +93,8 @@ export class MongoLegacyRewardReconciliationStore implements LegacyRewardReconci
       this.db.collection('legacyrewardresolutioncommands').find({}).toArray(),
     ]);
 
+    const myCashbackLinks = await this.readMyCashbackLinks(conversions);
+
     return toEvidence({
       quests,
       points,
@@ -101,7 +103,74 @@ export class MongoLegacyRewardReconciliationStore implements LegacyRewardReconci
       rewardLists,
       manifests,
       resolutionCommands,
+      myCashbackLinks,
     }) as LegacyRewardReconciliationSnapshot;
+  }
+
+  /**
+   * Resolve MyCashback buyers to the GoGoCash users who linked them.
+   *
+   * `conversions.aff_sub1` on a MyCashback purchase is the FULL `buyerId`
+   * ("tmn.12345678901" — the prefix is part of the key, and stripping it
+   * matches nothing). That resolves to a `usermycashbacks` document, whose
+   * `_id` appears in `users.mycashback_linked_ids`.
+   *
+   * The planner is pure over its snapshot, so this join lives here. It is
+   * derived from the conversions ALREADY loaded rather than a fresh `distinct`,
+   * so the link set cannot describe a different population than the rows being
+   * reconciled.
+   *
+   * A RELEASED link grants nothing: `mycashback_link_released_at` names a link
+   * that once authorised and no longer does, so those users are excluded.
+   */
+  private async readMyCashbackLinks(
+    conversions: Array<Record<string, unknown>>,
+  ): Promise<Array<{ buyer_id: string; user_id: string }>> {
+    const buyerIds = [
+      ...new Set(
+        conversions
+          .map((row) => row.aff_sub1)
+          .filter(
+            (value): value is string =>
+              typeof value === 'string' && /^[a-z]+\.\d+$/.test(value.trim()),
+          )
+          .map((value) => value.trim()),
+      ),
+    ];
+    if (buyerIds.length === 0) return [];
+
+    const accounts = await this.db
+      .collection('usermycashbacks')
+      .find({ buyerId: { $in: buyerIds } }, { projection: { buyerId: 1 } })
+      .toArray();
+    if (accounts.length === 0) return [];
+
+    const buyerByAccountId = new Map(
+      accounts.map((doc) => [String(doc._id), String(doc.buyerId)]),
+    );
+    const users = await this.db
+      .collection('users')
+      .find(
+        {
+          mycashback_linked_ids: { $in: accounts.map((doc) => doc._id) },
+          $or: [
+            { mycashback_link_released_at: { $exists: false } },
+            { mycashback_link_released_at: null },
+          ],
+        },
+        { projection: { mycashback_linked_ids: 1 } },
+      )
+      .toArray();
+
+    const links: Array<{ buyer_id: string; user_id: string }> = [];
+    for (const user of users) {
+      const ids = (user.mycashback_linked_ids ?? []) as unknown[];
+      for (const id of ids) {
+        const buyer = buyerByAccountId.get(String(id));
+        if (buyer) links.push({ buyer_id: buyer, user_id: String(user._id) });
+      }
+    }
+    return links;
   }
 
   async compareAndSet(operation: LegacyRewardBackfillOperation) {

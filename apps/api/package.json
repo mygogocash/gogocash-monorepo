@@ -14,6 +14,7 @@
     "audit:user-cashback-963": "node scripts/audit-user-cashback-963.mjs",
     "backfill:brand-category-enabled": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-brand-category-enabled.ts",
     "backfill:brand-category-enabled:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-brand-category-enabled.ts --dry-run",
+    "backfill:admin-roles": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-admin-roles.ts",
     "backfill:conversion-userid": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-conversion-userid.ts",
     "backfill:conversion-userid:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-conversion-userid.ts --dry-run",
     "backfill:gototrack-detection-retention:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-gototrack-detection-retention.ts --dry-run",

@@ -27,6 +27,7 @@ import {
 export class TransactionsController {
   constructor(private readonly transactionsService: TransactionsService) {}
 
+  @Roles('viewer')
   @Get()
   findAll(@Query() query: TransactionQueryDto) {
     return this.transactionsService.findAll(query);
@@ -45,6 +46,7 @@ export class TransactionsController {
     res.send(csv);
   }
 
+  @Roles('viewer')
   @Get(':id')
   findOne(@Param('id') id: string) {
     return this.transactionsService.findOne(id);

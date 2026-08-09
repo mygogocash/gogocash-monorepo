@@ -156,6 +156,45 @@ export function assertProxyBodyWithinLimit(
 }
 
 /**
+ * Admin API routes that are `@Public()` upstream and MUST reach the backend
+ * without a NextAuth session. Every one of these is a flow you can only be in
+ * *because* you cannot sign in, so gating them on a session is a deadlock.
+ *
+ * Upstream definitions: `apps/api/src/admin/admin.controller.ts` — each is
+ * `@Public()` and rate-limited to 5 requests/minute by `RateLimitGuard`.
+ */
+export const PUBLIC_BACKEND_PATHS: readonly string[] = [
+  "admin/forgot-password",
+  "admin/reset-password",
+  "admin/accept-invite",
+];
+
+/**
+ * Whether this proxied request may skip the session check.
+ *
+ * `pathSegments` is the catch-all split from `/api/backend/<...>` — e.g.
+ * `["admin", "forgot-password"]`. Matching is EXACT and case-sensitive against
+ * PUBLIC_BACKEND_PATHS: a prefix test would also open `admin/reset-password-x`
+ * if such a route ever landed, and case-folding would let `Admin/Forgot-Password`
+ * through a gate the upstream router may treat differently.
+ *
+ * Fails closed. Anything unrecognized, malformed, or containing a separator
+ * returns false and is answered with a 401 by the caller.
+ */
+export function isPublicBackendPath(pathSegments: string[]): boolean {
+  if (!Array.isArray(pathSegments) || pathSegments.length === 0) return false;
+  for (const segment of pathSegments) {
+    // Next decodes catch-all segments, so a `%2F` or `..` arrives here intact.
+    // Reject before joining — otherwise the join could re-target the upstream
+    // URL at a path that is not public.
+    if (typeof segment !== "string") return false;
+    if (segment === "" || segment === "." || segment === "..") return false;
+    if (segment.includes("/") || segment.includes("\\")) return false;
+  }
+  return PUBLIC_BACKEND_PATHS.includes(pathSegments.join("/"));
+}
+
+/**
  * 401 for a missing/expired NextAuth session (or one without a Nest JWT).
  * Answered by the BFF itself — the request must never be forwarded upstream
  * unauthenticated. The axios client keys its sign-in redirect off this 401.
@@ -176,6 +215,12 @@ export type ProxyToBackendArgs = {
   accessToken: string | null | undefined;
   upstreamBase: string;
   fetchImpl?: typeof fetch;
+  /**
+   * Set only for `isPublicBackendPath()` routes. Permits a token-less forward
+   * of an endpoint that is `@Public()` upstream; every other path still 401s
+   * here rather than reaching the backend unauthenticated.
+   */
+  allowUnauthenticated?: boolean;
 };
 
 export async function proxyToBackend(
@@ -183,12 +228,18 @@ export async function proxyToBackend(
 ): Promise<Response> {
   const accessToken =
     typeof args.accessToken === "string" ? args.accessToken.trim() : "";
-  if (!accessToken) {
+  if (!accessToken && !args.allowUnauthenticated) {
     return sessionExpiredResponse();
   }
 
   const headers = filterOutgoingRequestHeaders(args.requestHeaders);
-  headers.set("Authorization", `Bearer ${accessToken}`);
+  if (accessToken) {
+    headers.set("Authorization", `Bearer ${accessToken}`);
+  } else {
+    // Public path: never let a browser-supplied Authorization header ride
+    // along to the backend.
+    headers.delete("Authorization");
+  }
 
   const method = args.method.toUpperCase();
   const upstreamUrl = buildUpstreamUrl(

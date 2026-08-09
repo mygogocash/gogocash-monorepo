@@ -17,6 +17,7 @@
 type ExpoHapticsModule = {
   notificationAsync: (type: unknown) => Promise<void>;
   impactAsync: (style?: unknown) => Promise<void>;
+  selectionAsync: () => Promise<void>;
   NotificationFeedbackType: { Success: unknown; Error: unknown };
   ImpactFeedbackStyle: { Medium: unknown };
 };
@@ -51,7 +52,7 @@ async function defaultLoadModule(): Promise<ExpoHapticsModule> {
 
 async function runHaptic(
   options: HapticsCallOptions,
-  invoke: (mod: ExpoHapticsModule) => Promise<void>
+  invoke: (mod: ExpoHapticsModule) => Promise<void>,
 ): Promise<void> {
   try {
     const platformOS = options.platformOS ?? (await defaultPlatformOS());
@@ -70,17 +71,23 @@ export const haptics = {
   /** Success notification haptic (e.g. OTP verified, withdraw confirmed). */
   success(options: HapticsCallOptions = {}): Promise<void> {
     return runHaptic(options, (mod) =>
-      mod.notificationAsync(mod.NotificationFeedbackType.Success)
+      mod.notificationAsync(mod.NotificationFeedbackType.Success),
     );
   },
   /** Medium impact haptic (e.g. button press / selection confirm). */
   impact(options: HapticsCallOptions = {}): Promise<void> {
-    return runHaptic(options, (mod) => mod.impactAsync(mod.ImpactFeedbackStyle.Medium));
+    return runHaptic(options, (mod) =>
+      mod.impactAsync(mod.ImpactFeedbackStyle.Medium),
+    );
+  },
+  /** Selection-change haptic (e.g. switching primary navigation destinations). */
+  selection(options: HapticsCallOptions = {}): Promise<void> {
+    return runHaptic(options, (mod) => mod.selectionAsync());
   },
   /** Error notification haptic (e.g. failed action). */
   error(options: HapticsCallOptions = {}): Promise<void> {
     return runHaptic(options, (mod) =>
-      mod.notificationAsync(mod.NotificationFeedbackType.Error)
+      mod.notificationAsync(mod.NotificationFeedbackType.Error),
     );
   },
 };

@@ -275,10 +275,10 @@ function ProfileSocialLinkSection() {
   const toast = useToast();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-  const { busyProvider, isSupported, link, state, unlink } = useSocialLinks();
+  const { busyProvider, isProviderSupported, link, state, unlink } = useSocialLinks();
 
   const handlePress = async (provider: SocialLinkProvider) => {
-    if (!isSupported) {
+    if (!state.links[provider] && !isProviderSupported(provider)) {
       toast.show(
         `${tc("This sign-in method is not available yet.")} ${tc("Try another option or check back later.")}`,
       );

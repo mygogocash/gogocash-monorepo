@@ -384,6 +384,44 @@ const statuses: Array<"approved" | "pending" | "rejected"> = [
   "rejected",
 ];
 
+/**
+ * A GoGoCash + MyCashback request, in the shape `getWithdrawAll` actually
+ * returns it: the MCB leg is NOT a second top-level row — it is folded into its
+ * parent as `mycashback_companion`, so one table row states the whole payout.
+ *
+ * This row shape was missing from the fixture entirely, which is why two bugs
+ * stayed invisible in dev: the ORDER label read "MCB" on a GoGoCash row with no
+ * conversion ids, and the AMOUNT cell showed a percentage fee that is always 0
+ * on bank transfers. Keep a pair here so both stay reproducible.
+ *
+ * Declared as a const (not an inline literal) so the extra fields survive the
+ * `concat` below without widening the generated row type.
+ */
+const mcbPairWithdraw = {
+  _id: "w-mcb-pair",
+  user_id: userRefs[1],
+  address: userRefs[1].address,
+  account_number: "437-0-16102-7",
+  account_name: "Pholchavate",
+  bank_name: "Siam Commercial Bank",
+  amount_total: 2233.94,
+  amount_net: 2233.94,
+  percent_fee: 0,
+  withdraw_fee_final: 20,
+  status: "pending" as const,
+  method: "bank_transfer" as const,
+  tx_hash: "",
+  // Deliberately empty: a GoGoCash row may carry no conversion ids at all.
+  conversion_id: [] as number[],
+  currency: "THB" as const,
+  mycashback_id: [] as string[],
+  mycashback_companion: { amount_total: 58.29 },
+  createdAt: now,
+  updatedAt: now,
+  __v: 0,
+  slip_file: "",
+};
+
 export const mockWithdraws = Array.from({ length: 550 }, (_, i) => {
   const u = userRefs[i % userRefs.length];
   const amountTotal = 500 + (i % 50) * 200;
@@ -447,6 +485,7 @@ export const mockWithdraws = Array.from({ length: 550 }, (_, i) => {
     __v: 0,
     slip_file: "slips/withdraw-u1-bank.jpg",
   },
+  mcbPairWithdraw,
 ]);
 const conversionOffers = [
   {

@@ -1,3 +1,6 @@
+import { JwtService } from '@nestjs/jwt';
+import { Types } from 'mongoose';
+import { ADMIN_REFRESH_TOKEN_TYPE } from './session/admin-session.service';
 import { UnauthorizedException } from '@nestjs/common';
 import { AuthAdminGuard } from './jwt-auth-admin.guard';
 
@@ -157,5 +160,90 @@ describe('AuthAdminGuard', () => {
     await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
+  });
+});
+
+/**
+ * The refresh token and the access token are signed with the SAME
+ * JWT_ADMIN_SECRET and carry the same subject and session_version — only `typ`
+ * separates them. AdminSessionService enforces that boundary in one direction
+ * (an access token cannot be redeemed at /admin/session/refresh); this enforces
+ * the other, which is the direction that actually grants access.
+ *
+ * Without it, `Authorization: Bearer <refresh>` authorizes every admin route
+ * for the refresh token's 7-30 DAY life, and the 15-minute access-token
+ * boundary the session design exists to create is worth nothing.
+ */
+describe('AuthAdminGuard rejects refresh tokens presented as access tokens', () => {
+  const SECRET = 'test-only-admin-secret-not-a-real-credential';
+  const ADMIN_ID = '507f1f77bcf86cd799439011';
+
+  const harness = () => {
+    const jwt = new JwtService({});
+    const connection = {
+      collection: () => ({
+        findOne: () =>
+          Promise.resolve({
+            _id: new Types.ObjectId(ADMIN_ID),
+            email: 'root@example.test',
+            role: 'superadmin',
+            session_version: 0,
+          }),
+      }),
+    };
+    const guard = new AuthAdminGuard(
+      jwt,
+      { getAllAndOverride: () => false } as never,
+      connection as never,
+    );
+    return { guard, jwt };
+  };
+
+  const contextFor = (token: string) =>
+    ({
+      switchToHttp: () => ({
+        getRequest: () => ({ headers: { authorization: `Bearer ${token}` } }),
+      }),
+      getHandler: () => undefined,
+      getClass: () => undefined,
+    }) as never;
+
+  let previous: string | undefined;
+  beforeAll(() => {
+    previous = process.env.JWT_ADMIN_SECRET;
+    process.env.JWT_ADMIN_SECRET = SECRET;
+  });
+  afterAll(() => {
+    if (previous === undefined) delete process.env.JWT_ADMIN_SECRET;
+    else process.env.JWT_ADMIN_SECRET = previous;
+  });
+
+  it('refuses a genuine refresh token', async () => {
+    const { guard, jwt } = harness();
+    // Minted the same way AdminSessionService.issueTokens does, so this cannot
+    // pass by testing a hand-rolled shape the real issuer never produces.
+    const refresh = jwt.sign(
+      {
+        sub: ADMIN_ID,
+        typ: ADMIN_REFRESH_TOKEN_TYPE,
+        session_version: 0,
+        jti: 'abc',
+      },
+      { secret: SECRET, expiresIn: '30d' },
+    );
+
+    await expect(guard.canActivate(contextFor(refresh))).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+  });
+
+  it('still accepts an untyped token, so today’s login tokens keep working', async () => {
+    const { guard, jwt } = harness();
+    const legacy = jwt.sign(
+      { sub: ADMIN_ID, session_version: 0 },
+      { secret: SECRET, expiresIn: '7d' },
+    );
+
+    await expect(guard.canActivate(contextFor(legacy))).resolves.toBe(true);
   });
 });

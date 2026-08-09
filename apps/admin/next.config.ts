@@ -22,6 +22,13 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     optimizePackageImports: ["@mui/material", "@mui/x-data-grid"],
+    // Run the project-local `tsc` binary instead of loading the TypeScript JS
+    // Compiler API. REQUIRED by our typescript@7 pin: TS 7 is the native Go
+    // port and ships no `lib/typescript.js`, so without this flag `next build`
+    // probes for that file, fails to find it, and falsely reports "TypeScript
+    // not installed". Coupled to the version — see
+    // src/lib/next-typescript-compat.test.ts, which fails if either drifts.
+    useTypeScriptCli: true,
     // #487 — default Next proxy buffer is 10MB; truncated multipart bodies
     // surface as Nest "Multipart: Unexpected end of form". Keep in sync with
     // MAX_PROXY_BODY_BYTES in apps/admin/src/lib/backendProxy.ts (32 MiB).

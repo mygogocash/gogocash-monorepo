@@ -14,7 +14,9 @@ vi.mock("@mobile/hooks/useReducedMotion", () => ({
   useReducedMotion: () => reduceMotionFlag,
 }));
 
-const { Skeleton, SkeletonText, WalletSkeleton } = await import("@mobile/components/Skeleton");
+const { RouteLoadingSkeleton, Skeleton, SkeletonText, WalletSkeleton } = await import(
+  "@mobile/components/Skeleton"
+);
 
 let loopSpy: ReturnType<typeof vi.spyOn>;
 
@@ -73,5 +75,13 @@ describe("WalletSkeleton (render)", () => {
   it("mounts the composite placeholder", () => {
     render(createElement(WalletSkeleton, { testID: "wallet-skeleton" }));
     expect(screen.getByTestId("wallet-skeleton")).toBeTruthy();
+  });
+});
+
+describe("RouteLoadingSkeleton (render)", () => {
+  it("uses one shared pulse loop for the complete placeholder", () => {
+    render(createElement(RouteLoadingSkeleton));
+
+    expect(loopSpy).toHaveBeenCalledTimes(1);
   });
 });

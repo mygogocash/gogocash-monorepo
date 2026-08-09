@@ -54,7 +54,15 @@ export class WithdrawController {
   ) {}
 
   // #424 — admin withdraw-detail contact OTP (was mock-only → Cannot POST on beta).
-  @UseGuards(AuthAdminGuard, RateLimitGuard)
+  //
+  // These three are ONE flow: send OTP → verify OTP → rewrite the customer's
+  // email/mobile. The OTP is delivered to the *new* address, so it does not
+  // constrain an admin who supplied that address — the flow is an
+  // account-takeover primitive, and takeover leads straight to the withdraw
+  // path. They therefore share one tier: splitting them would leave a role that
+  // can start the flow but not finish it, which is worse than either bound.
+  @UseGuards(AuthAdminGuard, RolesGuard, RateLimitGuard)
+  @Roles('approver')
   @RateLimit({ windowMs: 60_000, max: 5 })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -64,7 +72,8 @@ export class WithdrawController {
     return this.userContactOtpService.sendOtp(body);
   }
 
-  @UseGuards(AuthAdminGuard, RateLimitGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard, RateLimitGuard)
+  @Roles('approver')
   @RateLimit({ windowMs: 60_000, max: 10 })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -74,7 +83,8 @@ export class WithdrawController {
     return this.userContactOtpService.verifyOtp(body);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('approver')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiBody({ type: UpdateWithdrawUserDto })
@@ -103,7 +113,11 @@ export class WithdrawController {
     return this.withdrawService.checkWithdraw(id);
   }
 
-  @UseGuards(AuthAdminGuard)
+  // POST that only reads: a body-carrying lookup of one user's withdraw
+  // eligibility. `viewer` is the honest tier — declaring it is what stops
+  // RolesGuard failing open, not a restriction change.
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('viewer')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('check-admin/:userId')
@@ -121,7 +135,8 @@ export class WithdrawController {
     return this.withdrawService.listCheckWithdrawNew(id);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('viewer')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('list-check-admin/:userId')
@@ -139,7 +154,8 @@ export class WithdrawController {
     return this.withdrawService.checkWithdrawMyCashback(id);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('viewer')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('check-my-cashback-admin/:userId')
@@ -382,20 +398,26 @@ export class WithdrawController {
     return this.withdrawService.updateMethodData(id, userId, body);
   }
 
-  @UseGuards(AuthAdminGuard)
+  // Reward minting is superadmin-only. `AuthAdminGuard` alone authenticates but
+  // never authorizes, and `RolesGuard` fails open without `@Roles`, so omitting
+  // either line here reopens all three routes to every admin down to `viewer`.
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('superadmin')
   @Patch('admin/add-reward-conversion')
   async adminAddRewardConversion() {
     return this.withdrawService.adminAddRewardConversionForQuest();
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('superadmin')
   @ApiBody({ type: RequestCreateRewardList })
   @Post('create-reward-list')
   async createRewardList(@Body() body: RequestCreateRewardList) {
     return this.withdrawService.createRewardList(body);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('superadmin')
   @Post('create-conversion-reward')
   @ApiBody({ type: RequestCreateConversionReward })
   async createConversionReward(@Body() body: RequestCreateConversionReward) {

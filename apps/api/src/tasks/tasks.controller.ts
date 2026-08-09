@@ -6,6 +6,8 @@ import { OfferPendingReviewAlertService } from 'src/ops-alert/offer-pending-revi
 import { JobService } from 'src/withdraw/cronjob/job.service';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { RolesGuard } from 'src/admin/roles.guard';
+import { Roles } from 'src/admin/roles.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 
@@ -18,7 +20,15 @@ function isFirebaseCronSecret(id: string): boolean {
 // are admin break-glass only — the previous `id == FIREBASE_API_KEY` gate was
 // a PUBLIC client key (effectively unauthenticated money mutation), so the
 // whole controller is now behind a real admin JWT + rate limit.
-@UseGuards(AuthAdminGuard, RateLimitGuard)
+//
+// The JWT was the ONLY real control, and it was not enough: RolesGuard fails
+// open where no @Roles is declared, so every tier down to `viewer` could fire
+// these jobs — including the monthly rank payout (update-conversions-reward)
+// and conversion payment status (update-conversions-paid-to-approved). These
+// are GETs that mutate money. Break-glass is a superadmin capability, matching
+// CommissionsXtraSyncController.
+@UseGuards(AuthAdminGuard, RolesGuard, RateLimitGuard)
+@Roles('superadmin')
 @RateLimit({ windowMs: 60_000, max: 10 })
 @Controller('tasks')
 export class TasksController {

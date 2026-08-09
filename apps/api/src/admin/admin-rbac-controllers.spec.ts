@@ -17,6 +17,7 @@ import { OfferController } from 'src/offer/offer.controller';
 import { BrandController } from 'src/brand/brand.controller';
 import { PolicyController } from 'src/policy/policy.controller';
 import { AdminNotificationController } from './notifications/admin-notification.controller';
+import { WithdrawController } from 'src/withdraw/withdraw.controller';
 import { AuthAdminGuard } from './jwt-auth-admin.guard';
 
 const GUARDS = '__guards__';
@@ -290,6 +291,51 @@ describe('Admin notification inbox role split', () => {
     (method) => {
       const roles = rolesOnMethod(AdminNotificationController, method);
       expect(roles).toContain('support');
+      expect(roles).not.toContain('viewer');
+    },
+  );
+});
+
+/**
+ * These three routes carried `@UseGuards(AuthAdminGuard)` with no `@Roles(...)`.
+ * That combination is not "unrestricted by oversight" — it is actively open:
+ * `RolesGuard` fails OPEN on an empty requirement (roles.guard.ts:33), and
+ * `AuthAdminGuard` authenticates without ever authorizing. Any authenticated
+ * admin down to `viewer` could therefore reach all three.
+ *
+ * They are the platform's reward-minting surface:
+ *   - createRewardList        DELETES and recreates the `quest` reward list,
+ *                             i.e. rewrites what every quest winner is paid.
+ *   - createConversionReward  mints a conversion (money) for a user.
+ *   - adminAddRewardConversion  fires the monthly rank payout run.
+ *
+ * `superadmin` matches the tier already required of the comparable minting
+ * routes — PointController.savePoint (manual point award) and
+ * WalletsController.adjust — rather than the `approver` tier used by
+ * withdraw approve/mark-paid, which only settles an amount a user already
+ * earned. Minting is strictly more powerful than approving.
+ */
+describe('Withdraw reward-minting routes require superadmin', () => {
+  const mintingRoutes = [
+    'adminAddRewardConversion',
+    'createRewardList',
+    'createConversionReward',
+  ];
+
+  it.each(mintingRoutes.map((m) => [m]))(
+    '%s attaches RolesGuard alongside AuthAdminGuard',
+    (method) => {
+      expect(methodGuards(WithdrawController, method)).toEqual(
+        expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+      );
+    },
+  );
+
+  it.each(mintingRoutes.map((m) => [m]))(
+    '%s declares a tier, so RolesGuard cannot fail open',
+    (method) => {
+      const roles = rolesOnMethod(WithdrawController, method);
+      expect(roles).toContain('superadmin');
       expect(roles).not.toContain('viewer');
     },
   );

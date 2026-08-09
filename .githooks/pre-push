@@ -129,6 +129,7 @@ SECURITY=0
 touched '^\.gitleaks' && SECURITY=1
 touched '^scripts/gitleaks-baseline' && SECURITY=1
 touched '^scripts/security-issue-1058' && SECURITY=1
+touched '^scripts/image-asset-magic-bytes\.test\.mjs$' && SECURITY=1
 touched '^scripts/railway-apply-secrets\.sh$' && SECURITY=1
 touched '^docs/secret-rotation-539\.md$' && SECURITY=1
 touched '^\.env\.railway\.production\.example$' && SECURITY=1
@@ -141,6 +142,7 @@ touched '^\.github/' && CI_WORKFLOWS=1
 touched '^docker-bake\.hcl$' && CI_WORKFLOWS=1
 touched '^depot\.json$' && CI_WORKFLOWS=1
 touched '^scripts/ci-workflows' && CI_WORKFLOWS=1
+touched '^\.trivyignore\.yaml$' && CI_WORKFLOWS=1
 
 if touched "$ROOT_CONFIG" || touched '^cloudbuild/'; then
   say 'root/build config changed — gating every workspace'

@@ -53,9 +53,9 @@ const { CustomerProfileScreen } = await import("@mobile/screens/CustomerProfileS
 // behavior/source signal for each applied Wave A foundation (haptics.success on the
 // confirmed logout, a useToast copy confirmation reusing an existing translated
 // string, and a hitSlop on the sub-44px Copy-Link button). KeyboardAwareScreen and
-// Skeleton/RefreshControl are intentionally NOT adopted here — the hub has no text
-// inputs, and its loading state is already delegated to the shared
-// CustomerAccountResourceState rather than an in-screen pull-to-refresh list.
+// Skeleton stays delegated to CustomerAccountResourceState. Pull-to-refresh is
+// owned by AccountPageShell so the same outer scroller handles both the gesture
+// and active-Profile-tab reselect refresh.
 const profileSource = readFileSync(
   resolve(dirname(fileURLToPath(import.meta.url)), "../screens/CustomerProfileScreen.tsx"),
   "utf8"
@@ -88,6 +88,10 @@ beforeEach(() => {
 });
 
 describe("CustomerProfileScreen (render)", () => {
+  it("wires the profile resource into the shell refresh contract", () => {
+    expect(profileSource).toContain("onRefresh={profileResource.retry}");
+  });
+
   it("mounts the account hub without throwing inside a QueryClientProvider", () => {
     expect(() => renderScreen()).not.toThrow();
   });

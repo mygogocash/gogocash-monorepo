@@ -651,10 +651,19 @@ test("lockfile > re2 > every copy is >= 1.26.1 (Dependabot #87)", () => {
 // lint — that config sets no `project`/`projectService`; merely importing the
 // parser is enough to throw. `gogocash-api`'s `lint:ci` is oxlint + prettier and
 // is unaffected, which is part of what makes the breakage confusing: every
-// per-workspace `tsc --noEmit` also keeps working, since api/app/contracts pin
-// their own TS 7 and admin pins 5.9.3 (see
-// apps/admin/src/lib/next-typescript-compat.test.ts). One task in the graph
-// fails, with an error that reads like an unrelated ESLint bug.
+// per-workspace `tsc --noEmit` also keeps working, since api/app/contracts and
+// (since 2026-08-08) admin all pin their own TS 7. One task in the graph fails,
+// with an error that reads like an unrelated ESLint bug.
+//
+// UPDATED 2026-08-08: admin moved from ~5.9.3 to ^7.0.2 and KEPT its ESLint
+// config. That is not a contradiction of the paragraph above — the alias is
+// still load-bearing for exactly the reason given. @typescript-eslint is
+// hoisted at the ROOT, so it resolves `typescript` through the root alias (TS 6)
+// regardless of what any workspace declares; admin's own declaration was never
+// what fed the parser. Admin's real blocker was Next.js probing
+// `typescript/lib/typescript.js`, lifted by `experimental.useTypeScriptCli` in
+// apps/admin/next.config.ts. See apps/admin/src/lib/next-typescript-compat.test.ts,
+// which pins the flag and the version together, and knowledge/platform/typescript.md.
 //
 // The pair arrived undocumented in 6b4e5c68a alongside an `apps/cms` workspace
 // that no longer exists in the tree. These tests are its documentation.

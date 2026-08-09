@@ -6,7 +6,7 @@
  * without spawning a process or touching `process.env`/stdout directly.
  */
 
-import { loadPostHogCredentials, type EnvLike } from "../env.ts";
+import { loadPostHogCredentials, resolveAlertSubscriberIds, type EnvLike } from "../env.ts";
 import { PostHogClient } from "../posthog-client.ts";
 import { buildPlan, formatPlanReport } from "../plan.ts";
 import { MANIFEST } from "../manifest.ts";
@@ -27,6 +27,15 @@ export async function runPlan(env: EnvLike, options: RunPlanOptions = {}): Promi
     throw new Error(`Manifest is invalid:\n${validationErrors.join("\n")}`);
   }
 
+  // Resolved before credentials and before any I/O: a missing subscriber id is
+  // a config error, and failing on it here keeps plan and apply symmetrical.
+  const subscriberIdsByLabel = resolveAlertSubscriberIds(
+    env,
+    manifest.alerts
+      .filter((alert) => alert.syncTarget === "posthog")
+      .flatMap((alert) => alert.subscribers ?? []),
+  );
+
   const credentials = loadPostHogCredentials(env);
   const client = new PostHogClient({
     apiKey: credentials.apiKey,
@@ -35,6 +44,6 @@ export async function runPlan(env: EnvLike, options: RunPlanOptions = {}): Promi
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
   });
 
-  const plan = await buildPlan(manifest, client);
+  const plan = await buildPlan(manifest, client, subscriberIdsByLabel);
   return formatPlanReport(plan);
 }

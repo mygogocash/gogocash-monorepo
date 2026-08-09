@@ -14,7 +14,7 @@
 | Admin           | Next.js 16.2.10, React 19.2.7, MUI 9, Tailwind CSS 4 |
 | Customer app    | Expo SDK 57, React Native 0.86, React 19.2.7         |
 | Shared tooling  | Turbo 2.10.5, Jest 30, Vitest 4                      |
-| TypeScript      | 7.0.2 for API/app/MCP; 5.9.3 for Next.js admin       |
+| TypeScript      | 7.0.2 everywhere, admin included (since 2026-08-08)  |
 
 ## Implemented locally
 

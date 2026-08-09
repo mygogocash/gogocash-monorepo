@@ -1,5 +1,11 @@
 import { useLocalSearchParams, usePathname, useRouter } from "expo-router";
-import { type ComponentType, useEffect, useRef, useState } from "react";
+import {
+  type ComponentType,
+  useEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import {
   Animated,
   type LayoutChangeEvent,
@@ -47,6 +53,7 @@ import {
 import { useWalletReveal } from "@mobile/hooks/useWalletReveal";
 import { haptics } from "@mobile/lib/haptics";
 import { measureWalletFabOrigin } from "@mobile/lib/measureWalletFabOrigin";
+import { normalizePathname } from "@mobile/auth/routeGuard";
 import { resolveProfileInitials } from "@mobile/account/profileIdentity";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -124,11 +131,14 @@ const bottomNavIcons: Record<string, BottomNavIconComponent> = {
 export function CustomerMobileBottomNav({
   activeRouteId: activeRouteIdOverride,
   bottomInset,
+  onActiveTabPress,
   onGoLinkPress,
   webScrollContainerChild = false,
 }: {
   activeRouteId?: BottomNavRouteId;
   bottomInset: number;
+  /** Re-select the route root that is already visible (scroll-to-top / refresh). */
+  onActiveTabPress?: (routeId: BottomNavRouteId) => void;
   /** When set, GoGoLink opens as a sheet overlay instead of navigating to `/golink`. */
   onGoLinkPress?: () => void;
   /**
@@ -141,7 +151,9 @@ export function CustomerMobileBottomNav({
   const tc = useCopy();
   const router = useRouter();
   const pathname = usePathname();
-  const { callbackUrl } = useLocalSearchParams<{ callbackUrl?: string | string[] }>();
+  const { callbackUrl } = useLocalSearchParams<{
+    callbackUrl?: string | string[];
+  }>();
   const session = useMobileSessionSnapshot();
   const { isAuthed, ready } = useAuthGuardSession();
   const [goLinkSheetOpen, setGoLinkSheetOpen] = useState(false);
@@ -213,7 +225,10 @@ export function CustomerMobileBottomNav({
   const labelHeight =
     labelBox === null
       ? undefined
-      : collapse.interpolate({ inputRange: [0, 1], outputRange: [labelBox, 0] });
+      : collapse.interpolate({
+          inputRange: [0, 1],
+          outputRange: [labelBox, 0],
+        });
   // Holds the strip the pill gave up, so a scroll-and-tap cannot reach the offer
   // underneath it — the exact mis-tap Instagram users report on their own collapse.
   const deadZoneHeight = collapse.interpolate({
@@ -264,24 +279,50 @@ export function CustomerMobileBottomNav({
       return;
     }
 
+    const protectedTarget = queueProtectedBottomNavWhileSessionHydrates(href, {
+      isAuthed,
+      ready,
+    });
+    const isExactRouteReselect = normalizePathname(pathname) === href;
+    const canUseProtectedRoute =
+      !protectedTarget || (ready && isAuthed && protectedTarget === href);
+    if (isExactRouteReselect && canUseProtectedRoute && onActiveTabPress) {
+      onActiveTabPress(bottomNavRouteIdFromHref(href));
+      return;
+    }
+
+    // The auth screen renders this nav, and a login redirect keeps the tab you
+    // are signing in for marked selected — so re-tapping it is expected. A
+    // push() never dedupes, so without this the stack would grow one identical
+    // /login per tap. `protectedTarget !== href` isolates the resolved login
+    // redirect from the hydrating case, where the target is still the tab.
+    const isRedirectingToLogin =
+      Boolean(protectedTarget) && protectedTarget !== href;
+    if (isRedirectingToLogin && normalizePathname(pathname) === "/login") {
+      // Switching which tab you are signing in for is a real intent, so it
+      // still navigates — replace, not push, so the depth stays at one login.
+      if (bottomNavRouteIdFromHref(href) !== activeRouteId) {
+        router.replace(protectedTarget as never);
+      }
+      return;
+    }
+
     if (href === "/wallet") {
       // The reveal must never bypass the auth guard: an unauthed tap has to
       // land wherever the guard actually sends it (login), not on a wallet
       // reveal it's about to be redirected away from. A not-ready (hydrating)
       // session resolves to "/wallet" here too (queued), so it falls through
       // to the reveal below exactly like the authed case.
-      const protectedTarget = queueProtectedBottomNavWhileSessionHydrates(href, {
-        isAuthed,
-        ready,
-      });
       if (protectedTarget && protectedTarget !== "/wallet") {
         router.push(protectedTarget as never);
         return;
       }
 
-      // Fire-and-forget: haptics never throws (src/lib/haptics.ts) and must not
-      // delay navigation.
-      void haptics.impact();
+      // Fire-and-forget: selection feedback confirms the destination change and
+      // never delays the reveal or navigation.
+      if (ready && isAuthed && activeRouteId !== "wallet") {
+        void haptics.selection();
+      }
 
       // Cancel any measurement still in flight from a previous tap before
       // starting a new one, so a stale callback can't fire the wrong reveal.
@@ -296,15 +337,18 @@ export function CustomerMobileBottomNav({
       return;
     }
 
-    const protectedTarget = queueProtectedBottomNavWhileSessionHydrates(href, {
-      isAuthed,
-      ready,
-    });
+    const routeChanged = bottomNavRouteIdFromHref(href) !== activeRouteId;
     if (protectedTarget) {
+      if (ready && isAuthed && protectedTarget === href && routeChanged) {
+        void haptics.selection();
+      }
       router.push(protectedTarget as never);
       return;
     }
 
+    if (routeChanged) {
+      void haptics.selection();
+    }
     router.push(href as never);
   }
 
@@ -320,7 +364,9 @@ export function CustomerMobileBottomNav({
         {/* Inert filler for the height the pill gave up. It must sit OUTSIDE the
             pill: once the pill is short, this is the only thing standing between a
             mid-scroll tap and the offer card underneath. */}
-        <Animated.View style={[styles.bottomNavDeadZone, { height: deadZoneHeight }]} />
+        <Animated.View
+          style={[styles.bottomNavDeadZone, { height: deadZoneHeight }]}
+        />
         <Animated.View
           style={[
             styles.bottomNav,
@@ -366,7 +412,9 @@ export function CustomerMobileBottomNav({
               // the approved 0.52 tint and buries the blur it just produced.
               // A bare backdrop-filter gives the exact blur with no scrim, so
               // bottomNavBackground stays the single tint.
-              <View style={[StyleSheet.absoluteFill, styles.bottomNavBlurWeb]} />
+              <View
+                style={[StyleSheet.absoluteFill, styles.bottomNavBlurWeb]}
+              />
             ) : (
               <BlurView
                 experimentalBlurMethod="dimezisBlurView"
@@ -381,15 +429,11 @@ export function CustomerMobileBottomNav({
             const active = routeId === activeRouteId;
             const emphasized = "emphasized" in item && item.emphasized;
             const comingSoon = isGoLinkComingSoonTab(item.href);
-            // Soft rect wash is for flat tabs only — Wallet FAB uses a circular ring (#992).
-            // Wallet used to be excluded from every active cue, so being ON the
-            // wallet page looked identical to being anywhere else. A filled mint
-            // frame reads as selected already, so it needs the second cue MORE
-            // than the flat tabs do, not less.
-            const showActivePill = active;
             const label = tc(item.label);
             const webSelectedProps =
-              Platform.OS === "web" ? ({ "aria-selected": active } as const) : null;
+              Platform.OS === "web"
+                ? ({ "aria-selected": active } as const)
+                : null;
 
             return (
               <MotionPressable
@@ -403,78 +447,38 @@ export function CustomerMobileBottomNav({
                 disabled={comingSoon}
                 key={item.label}
                 onPress={
-                  comingSoon
-                    ? undefined
-                    : () => handleBottomNavPress(item.href)
+                  comingSoon ? undefined : () => handleBottomNavPress(item.href)
                 }
                 pressScale={motion.scale.subtlePress}
                 style={StyleSheet.flatten([
                   styles.bottomNavItem,
                   emphasized ? styles.bottomNavItemEmphasized : null,
-                  showActivePill && !emphasized ? styles.bottomNavItemActive : null,
-                  emphasized && active ? styles.bottomNavItemEmphasizedActive : null,
                 ])}
               >
-                <Animated.View
-                  ref={emphasized ? walletFabRef : undefined}
-                  style={styles.bottomNavIcon}
-                >
-                  {/* The fade sits HERE, not on the pressable: opacity applies
-                      to the whole subtree and a child can never be more opaque
-                      than its parent, so a dimmed container dragged the "Soon"
-                      badge down with it. */}
-                  <View style={comingSoon ? styles.bottomNavComingSoonIcon : null}>
-                    <BottomNavIcon
-                      active={active}
-                      avatarUrl={
-                        typeof session?.avatar_url === "string" &&
-                        session.avatar_url.trim()
-                          ? session.avatar_url.trim()
-                          : null
-                      }
-                      emphasized={emphasized}
-                      initials={profileInitials}
-                      name={item.icon}
-                      profileMode={profileMode}
-                    />
-                  </View>
-                  {comingSoon ? <GoLinkSoonBadge /> : null}
-                </Animated.View>
-                {/* Once the labels are gone, colour is the ONLY thing left marking
-                    the active tab — and it sits over a blurred photo. This dot is
-                    the non-colour cue, fading in exactly as the label fades out.
-                    Absolutely positioned so it needs none of the height the label
-                    just surrendered. */}
-                {showActivePill ? (
-                  <Animated.View
-                    style={[
-                      styles.bottomNavActiveDot,
-                      // A mint dot on the mint frame is invisible.
-                      emphasized ? styles.bottomNavActiveDotEmphasized : null,
-                      { opacity: collapse },
-                    ]}
-                  />
-                ) : null}
-                <Animated.View
-                  onLayout={labelBox === null ? onLabelLayout : undefined}
-                  style={[
-                    styles.bottomNavLabelBox,
-                    { opacity: labelOpacity },
-                    labelHeight === undefined ? null : { height: labelHeight },
-                  ]}
-                >
-                  <Text
-                    numberOfLines={2}
-                    style={[
-                      styles.bottomNavLabel,
-                      active ? styles.bottomNavTextActive : null,
-                      emphasized ? styles.bottomNavLabelEmphasized : null,
-                      comingSoon ? styles.bottomNavComingSoonLabel : null,
-                    ]}
-                  >
-                    {label}
-                  </Text>
-                </Animated.View>
+                <BottomNavSelectionVisual
+                  active={active}
+                  avatarUrl={
+                    typeof session?.avatar_url === "string" &&
+                    session.avatar_url.trim()
+                      ? session.avatar_url.trim()
+                      : null
+                  }
+                  collapse={collapse}
+                  comingSoon={comingSoon}
+                  emphasized={emphasized}
+                  initials={profileInitials}
+                  label={label}
+                  labelBox={labelBox}
+                  labelHeight={labelHeight}
+                  labelOpacity={labelOpacity}
+                  name={item.icon}
+                  onLabelLayout={onLabelLayout}
+                  profileMode={profileMode}
+                  reducedMotion={reducedMotion}
+                  routeId={routeId}
+                  styles={styles}
+                  walletFabRef={walletFabRef}
+                />
               </MotionPressable>
             );
           })}
@@ -501,6 +505,237 @@ const webFixedBottomNavStyle = {
   position: "fixed",
   zIndex: 20,
 } as unknown as ViewStyle;
+
+type BottomNavStyles = ReturnType<typeof createBottomNavStyles>;
+
+function useBottomNavSelectionProgress(
+  active: boolean,
+  reducedMotion: boolean,
+): Animated.Value {
+  const progress = useRef(
+    new Animated.Value(reducedMotion && active ? 1 : 0),
+  ).current;
+  const lastTarget = useRef<number | null>(null);
+
+  useEffect(() => {
+    const toValue = active ? 1 : 0;
+
+    if (reducedMotion) {
+      progress.stopAnimation();
+      progress.setValue(toValue);
+      lastTarget.current = toValue;
+      return;
+    }
+
+    // Inactive tabs mount at their final state. The selected destination still
+    // enters from zero so route-level remounts get the same polished settle as an
+    // in-place active-route update.
+    if (lastTarget.current === null && !active) {
+      progress.setValue(0);
+      lastTarget.current = 0;
+      return;
+    }
+
+    if (lastTarget.current === toValue) {
+      return;
+    }
+
+    const animation = Animated.timing(progress, {
+      duration: motion.duration.bottomNavSelection,
+      easing: motion.easing.out,
+      toValue,
+      useNativeDriver: motion.useNativeDriver,
+    });
+    lastTarget.current = toValue;
+    animation.start();
+
+    return () => {
+      animation.stop();
+    };
+  }, [active, progress, reducedMotion]);
+
+  return progress;
+}
+
+function BottomNavSelectionVisual({
+  active,
+  avatarUrl,
+  collapse,
+  comingSoon,
+  emphasized,
+  initials,
+  label,
+  labelBox,
+  labelHeight,
+  labelOpacity,
+  name,
+  onLabelLayout,
+  profileMode,
+  reducedMotion,
+  routeId,
+  styles,
+  walletFabRef,
+}: {
+  active: boolean;
+  avatarUrl: string | null;
+  collapse: Animated.Value;
+  comingSoon: boolean;
+  emphasized: boolean;
+  initials: string | null;
+  label: string;
+  labelBox: number | null;
+  labelHeight: Animated.AnimatedInterpolation<number> | undefined;
+  labelOpacity: Animated.AnimatedInterpolation<number>;
+  name: string;
+  onLabelLayout: (event: LayoutChangeEvent) => void;
+  profileMode: "pending" | "signedIn" | "signedOut";
+  reducedMotion: boolean;
+  routeId: BottomNavRouteId;
+  styles: BottomNavStyles;
+  walletFabRef: RefObject<View | null>;
+}) {
+  const selection = useBottomNavSelectionProgress(active, reducedMotion);
+  const inactiveOpacity = selection.interpolate({
+    extrapolate: "clamp",
+    inputRange: [0, 1],
+    outputRange: [1, 0],
+  });
+  const iconScale = selection.interpolate({
+    extrapolate: "clamp",
+    inputRange: [0, 1],
+    outputRange: [motion.bottomNavSelection.inactiveIconScale, 1],
+  });
+  const iconTranslateY = selection.interpolate({
+    extrapolate: "clamp",
+    inputRange: [0, 1],
+    outputRange: [motion.bottomNavSelection.inactiveIconOffsetY, 0],
+  });
+  const dotScale = selection.interpolate({
+    extrapolate: "clamp",
+    inputRange: [0, 1],
+    outputRange: [motion.bottomNavSelection.inactiveDotScale, 1],
+  });
+  const crossfadeIcon = name !== "profile" || profileMode === "signedOut";
+  const iconProps = {
+    avatarUrl,
+    emphasized,
+    initials,
+    name,
+    profileMode,
+  } as const;
+
+  return (
+    <>
+      {emphasized ? (
+        <Animated.View
+          style={[styles.bottomNavItemEmphasizedActive, { opacity: selection }]}
+          testID="bottom-nav-wallet-active-rim"
+        />
+      ) : null}
+      <Animated.View
+        ref={emphasized ? walletFabRef : undefined}
+        style={[
+          styles.bottomNavIcon,
+          { transform: [{ translateY: iconTranslateY }, { scale: iconScale }] },
+        ]}
+      >
+        {!crossfadeIcon ? (
+          <View style={comingSoon ? styles.bottomNavComingSoonIcon : null}>
+            <BottomNavIcon active={active} {...iconProps} />
+          </View>
+        ) : (
+          <>
+            <Animated.View
+              style={{ opacity: inactiveOpacity }}
+              testID={`bottom-nav-icon-${routeId}-inactive`}
+            >
+              <View style={comingSoon ? styles.bottomNavComingSoonIcon : null}>
+                <BottomNavIcon active={false} {...iconProps} />
+              </View>
+            </Animated.View>
+            <Animated.View
+              style={[
+                StyleSheet.absoluteFill,
+                styles.bottomNavIconLayerActive,
+                { opacity: selection },
+              ]}
+              testID={`bottom-nav-icon-${routeId}-active`}
+            >
+              <View style={comingSoon ? styles.bottomNavComingSoonIcon : null}>
+                <BottomNavIcon active {...iconProps} />
+              </View>
+            </Animated.View>
+          </>
+        )}
+        {comingSoon ? <GoLinkSoonBadge /> : null}
+      </Animated.View>
+      {/* The dot is rendered for every item so deselection can fade out rather
+          than disappearing for a frame. Collapse still owns whether dots are
+          visible at all; selection only owns which one is visible. */}
+      <Animated.View
+        style={[styles.bottomNavActiveDot, { opacity: collapse }]}
+        testID={`bottom-nav-active-dot-${routeId}`}
+      >
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFill,
+            styles.bottomNavActiveDotFill,
+            emphasized ? styles.bottomNavActiveDotEmphasized : null,
+            { opacity: selection, transform: [{ scale: dotScale }] },
+          ]}
+        />
+      </Animated.View>
+      <Animated.View
+        onLayout={labelBox === null ? onLabelLayout : undefined}
+        style={[
+          styles.bottomNavLabelBox,
+          { opacity: labelOpacity },
+          labelHeight === undefined ? null : { height: labelHeight },
+        ]}
+      >
+        <Animated.View
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={{ opacity: inactiveOpacity }}
+          testID={`bottom-nav-label-${routeId}-inactive`}
+        >
+          <Text
+            numberOfLines={2}
+            style={[
+              styles.bottomNavLabel,
+              emphasized ? styles.bottomNavLabelEmphasized : null,
+              comingSoon ? styles.bottomNavComingSoonLabel : null,
+            ]}
+          >
+            {label}
+          </Text>
+        </Animated.View>
+        <Animated.View
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={[
+            StyleSheet.absoluteFill,
+            styles.bottomNavLabelLayerActive,
+            { opacity: selection },
+          ]}
+          testID={`bottom-nav-label-${routeId}-active`}
+        >
+          <Text
+            numberOfLines={2}
+            style={[
+              styles.bottomNavLabel,
+              styles.bottomNavTextActive,
+              emphasized ? styles.bottomNavLabelEmphasized : null,
+              comingSoon ? styles.bottomNavComingSoonLabel : null,
+            ]}
+          >
+            {label}
+          </Text>
+        </Animated.View>
+      </Animated.View>
+    </>
+  );
+}
 
 function BottomNavIcon({
   active,
@@ -571,7 +806,10 @@ function BottomNavIcon({
     // Signed in, no photo, but we know their name — initials in the brand circle.
     if (initials) {
       return (
-        <View accessibilityLabel="Profile initials" style={styles.bottomNavProfileInitials}>
+        <View
+          accessibilityLabel="Profile initials"
+          style={styles.bottomNavProfileInitials}
+        >
           <Text style={styles.bottomNavProfileInitialsText}>{initials}</Text>
         </View>
       );
@@ -592,11 +830,7 @@ function BottomNavIcon({
   }
 
   return (
-    <Icon
-      color={color}
-      size={21}
-      strokeWidth={typography.iconStrokeWidth}
-    />
+    <Icon color={color} size={21} strokeWidth={typography.iconStrokeWidth} />
   );
 }
 
@@ -661,7 +895,6 @@ function createBottomNavStyles(colors: ThemeColors) {
     },
     // The approved design marks the active tab with colour alone — no filled
     // pill behind it. A wash would fight the frosted panel it sits on.
-    bottomNavItemActive: {},
     /**
      * The Wallet frame. No `marginTop` — it does not overhang any more.
      *
@@ -682,19 +915,31 @@ function createBottomNavStyles(colors: ThemeColors) {
       paddingHorizontal: BOTTOM_NAV_WALLET_FRAME_PAD_X,
     },
     /**
-     * On the Wallet page. A filled mint frame already looks selected, so selection
-     * needs a cue the resting state does not already spend: a light inner rim, plus
-     * the same dot the flat tabs use.
+     * The Wallet selection cue lives on a persistent child layer. Its expensive
+     * paint is static; only the layer opacity animates, keeping every transition on
+     * the compositor while preserving the approved inner rim and soft light.
      */
     bottomNavItemEmphasizedActive: {
+      bottom: 0,
+      borderRadius: radii.chip,
       boxShadow:
-        "inset 0 0 0 2px rgba(255, 255, 255, 0.9), 0 0 14px rgba(0, 204, 153, 0.4)",
+        "inset 0 0 0 2px rgba(255, 255, 255, 0.9), inset 0 0 12px rgba(255, 255, 255, 0.28)",
+      left: 0,
+      pointerEvents: "none",
+      position: "absolute",
+      right: 0,
+      top: 0,
     },
     bottomNavIcon: {
       alignItems: "center",
       height: 21,
       justifyContent: "center",
       minWidth: 21,
+    },
+    bottomNavIconLayerActive: {
+      alignItems: "center",
+      justifyContent: "center",
+      pointerEvents: "none",
     },
     // Auth not yet resolved: a neutral disc that matches neither final state.
     bottomNavProfilePending: {
@@ -739,16 +984,22 @@ function createBottomNavStyles(colors: ThemeColors) {
       overflow: "hidden",
       width: "100%",
     },
+    bottomNavLabelLayerActive: {
+      pointerEvents: "none",
+    },
     // Non-colour marker for the shrunk state, where the label is gone. 3pt is
     // deliberately small: at rest the labels already say where you are, so this
     // must not read as a second selection style in the open state.
     bottomNavActiveDot: {
-      backgroundColor: colors.primaryDark,
-      borderRadius: radii.chip,
       bottom: 3,
       height: 3,
       position: "absolute",
+      pointerEvents: "none",
       width: 3,
+    },
+    bottomNavActiveDotFill: {
+      backgroundColor: colors.primaryDark,
+      borderRadius: radii.chip,
     },
     // Absorbs taps in the strip the shrunk pill no longer covers.
     bottomNavDeadZone: {

@@ -244,6 +244,13 @@ const questSource = readFileSync(
   ),
   "utf8",
 );
+const sectionTabsSource = readFileSync(
+  resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../components/CustomerSectionTabs.tsx",
+  ),
+  "utf8",
+);
 
 function renderQuest(props?: { history?: boolean }) {
   const queryClient = new QueryClient({
@@ -264,6 +271,11 @@ beforeEach(() => {
 });
 
 describe("CustomerQuestScreen (render)", () => {
+  it("wires Quest and catalog refresh into the outer account scroller", () => {
+    expect(questSource).toContain("useQuestPullToRefresh()");
+    expect(questSource).toContain("onRefresh={refreshQuest}");
+  });
+
   it("mounts the quest hub without throwing", () => {
     expect(() => renderQuest()).not.toThrow();
   });
@@ -355,7 +367,7 @@ describe("CustomerQuestScreen — Wave B (B5) foundations adopted (source signal
     // Design feedback 2026-07-10: วิธีชนะ!/ภารกิจ/ตารางอันดับ carried a 600
     // weight on every tab; the mint underline + color already mark the active
     // one.
-    expect(questSource).toMatch(/tabText:[\s\S]*?fontWeight: "400"/);
+    expect(sectionTabsSource).toMatch(/tabText:[\s\S]*?fontWeight: "400"/);
   });
 
   // #1227 — the task pill trailed a dollar-circle icon (imported under the alias
@@ -386,9 +398,9 @@ describe("CustomerQuestScreen — Wave B (B5) foundations adopted (source signal
 
   it("fires the impact() haptic from the tab-strip selection handler", () => {
     // The tab MotionPressable onPress must both switch the tab and fire the haptic.
-    expect(questSource).toMatch(/setActiveTab\(tab\.id\)/);
+    expect(questSource).toMatch(/setActiveTab\(tabId\)/);
     expect(questSource).toMatch(
-      /onPress=\{\(\) => \{[\s\S]*?haptics\.impact\(\)[\s\S]*?\}\}/,
+      /onValueChange=\{\(tabId\) => \{[\s\S]*?haptics\.impact\(\)[\s\S]*?\}\}/,
     );
   });
 

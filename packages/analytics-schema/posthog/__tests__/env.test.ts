@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { assertApplyConfirmed, loadPostHogCredentials } from "../env.ts";
+import {
+  assertApplyConfirmed,
+  loadPostHogCredentials,
+  resolveAlertSubscriberIds,
+} from "../env.ts";
 
 describe("loadPostHogCredentials", () => {
   it("given both required vars set > then returns them plus the optional host", () => {
@@ -81,5 +85,59 @@ describe("assertApplyConfirmed", () => {
         CONFIRM_POSTHOG_PROJECT_ID: "999999",
       }),
     ).toThrow(/CONFIRM_POSTHOG_PROJECT_ID/);
+  });
+});
+
+describe("resolveAlertSubscriberIds", () => {
+  it("given labels and a matching map > then resolves each to its numeric id", () => {
+    expect(
+      resolveAlertSubscriberIds(
+        { POSTHOG_ALERT_SUBSCRIBER_IDS: "founder=12345, oncall=7" },
+        ["founder", "oncall"],
+      ),
+    ).toEqual(new Map([["founder", 12345], ["oncall", 7]]));
+  });
+
+  it("given no labels > then returns an empty map without reading the variable", () => {
+    // A manifest with no posthog-synced alerts must not require the var at all.
+    expect(resolveAlertSubscriberIds({}, [])).toEqual(new Map());
+  });
+
+  it("given a repeated label > then resolves it once", () => {
+    expect(
+      resolveAlertSubscriberIds({ POSTHOG_ALERT_SUBSCRIBER_IDS: "founder=1" }, [
+        "founder",
+        "founder",
+      ]),
+    ).toEqual(new Map([["founder", 1]]));
+  });
+
+  it("given labels but no variable > then names the variable and the labels", () => {
+    expect(() => resolveAlertSubscriberIds({}, ["founder"])).toThrow(
+      /POSTHOG_ALERT_SUBSCRIBER_IDS.*founder/s,
+    );
+  });
+
+  it("given a label with no entry > then throws rather than creating an alert with no recipients", () => {
+    expect(() =>
+      resolveAlertSubscriberIds({ POSTHOG_ALERT_SUBSCRIBER_IDS: "founder=1" }, ["oncall"]),
+    ).toThrow(/missing an id for alert subscriber label\(s\): oncall/);
+  });
+
+  it("given a non-integer id > then rejects it instead of resolving to NaN", () => {
+    // A NaN id would serialize to null and silently produce the exact
+    // no-recipient alert this field exists to prevent (#1501).
+    expect(() =>
+      resolveAlertSubscriberIds({ POSTHOG_ALERT_SUBSCRIBER_IDS: "founder=abc" }, ["founder"]),
+    ).toThrow(/malformed entries for: founder/);
+  });
+
+  it("never echoes an id back in an error message", () => {
+    try {
+      resolveAlertSubscriberIds({ POSTHOG_ALERT_SUBSCRIBER_IDS: "other=99999" }, ["founder"]);
+      throw new Error("expected a throw");
+    } catch (error) {
+      expect((error as Error).message).not.toContain("99999");
+    }
   });
 });

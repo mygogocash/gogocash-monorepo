@@ -8,11 +8,15 @@ import {
   decideNavCollapse,
   NAV_COLLAPSE_DEADZONE,
   NAV_COLLAPSE_NEAR_TOP,
+  resolveBottomNavReselectAction,
 } from "@mobile/components/bottomNavScrollCollapse";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const nav = readFileSync(resolve(root, "components/CustomerMobileBottomNav.tsx"), "utf8");
+const nav = readFileSync(
+  resolve(root, "components/CustomerMobileBottomNav.tsx"),
+  "utf8",
+);
 const store = readFileSync(
   resolve(root, "components/bottomNavScrollCollapse.ts"),
   "utf8",
@@ -100,9 +104,70 @@ describe("nav collapse direction", () => {
   });
 });
 
+describe("active bottom-nav tab reselect", () => {
+  it("scrolls to the top before refreshing a page that is away from the top", () => {
+    expect(
+      resolveBottomNavReselectAction({
+        canRefresh: true,
+        offsetY: NAV_COLLAPSE_NEAR_TOP + 1,
+        refreshing: false,
+      }),
+    ).toBe("scroll-to-top");
+  });
+
+  it("refreshes when the page is already at the top", () => {
+    expect(
+      resolveBottomNavReselectAction({
+        canRefresh: true,
+        offsetY: 0,
+        refreshing: false,
+      }),
+    ).toBe("refresh");
+  });
+
+  it("holds repeated reselects while a refresh is already running", () => {
+    expect(
+      resolveBottomNavReselectAction({
+        canRefresh: true,
+        offsetY: 0,
+        refreshing: true,
+      }),
+    ).toBe("hold");
+  });
+
+  it("holds at the top when the current page has no refresh contract", () => {
+    expect(
+      resolveBottomNavReselectAction({
+        canRefresh: false,
+        offsetY: 0,
+        refreshing: false,
+      }),
+    ).toBe("hold");
+  });
+
+  it("treats iOS rubber-band offsets as top and ignores invalid offsets", () => {
+    expect(
+      resolveBottomNavReselectAction({
+        canRefresh: true,
+        offsetY: -12,
+        refreshing: false,
+      }),
+    ).toBe("refresh");
+    expect(
+      resolveBottomNavReselectAction({
+        canRefresh: true,
+        offsetY: Number.NaN,
+        refreshing: false,
+      }),
+    ).toBe("hold");
+  });
+});
+
 describe("shrunk-state geometry", () => {
   it("bar > given the shrunk state > then it is shorter than the open bar", () => {
-    const collapsed = Number(nav.match(/BOTTOM_NAV_COLLAPSED_MIN_HEIGHT = (\d+)/)?.[1]);
+    const collapsed = Number(
+      nav.match(/BOTTOM_NAV_COLLAPSED_MIN_HEIGHT = (\d+)/)?.[1],
+    );
 
     expect(collapsed).toBeGreaterThan(0);
     expect(collapsed).toBeLessThan(mobileShellLayout.bottomNavMinHeight);
@@ -119,7 +184,9 @@ describe("shrunk-state geometry", () => {
   it("wallet > given the shrunk state > then the frame tightens without its own animation", () => {
     expect(nav).not.toMatch(/walletDiscSize/);
     expect(nav).toMatch(/bottomNavItemEmphasized:[\s\S]*?overflow: "hidden"/);
-    expect(nav).toMatch(/bottomNavItemEmphasized:[\s\S]*?flex: WALLET_TAB_FLEX/);
+    expect(nav).toMatch(
+      /bottomNavItemEmphasized:[\s\S]*?flex: WALLET_TAB_FLEX/,
+    );
   });
 
   it("labels > given the shrunk state > then the box surrenders its height", () => {
@@ -134,8 +201,12 @@ describe("shrunk-state geometry", () => {
    * measured once and why `height: auto` has to survive until it is known.
    */
   it("labels > given a locale that wraps > then the open height is measured, not assumed", () => {
-    expect(nav).toMatch(/onLayout=\{labelBox === null \? onLabelLayout : undefined\}/);
-    expect(nav).toMatch(/labelHeight === undefined \? null : \{ height: labelHeight \}/);
+    expect(nav).toMatch(
+      /onLayout=\{labelBox === null \? onLabelLayout : undefined\}/,
+    );
+    expect(nav).toMatch(
+      /labelHeight === undefined \? null : \{ height: labelHeight \}/,
+    );
   });
 
   /**
@@ -166,13 +237,19 @@ describe("shrunk-state geometry", () => {
   it("active tab > given the labels are hidden > then a non-colour marker fades in", () => {
     expect(nav).toMatch(/bottomNavActiveDot/);
     expect(nav).toMatch(/styles\.bottomNavActiveDot,/);
-    expect(nav).toMatch(/\{ opacity: collapse \}/);
+    // Nesting keeps the JS-driven collapse value out of the native selection graph.
+    expect(nav).toMatch(/styles\.bottomNavActiveDot, \{ opacity: collapse \}/);
+    expect(nav).toMatch(
+      /opacity: selection, transform: \[\{ scale: dotScale \}\]/,
+    );
     expect(nav).toMatch(/bottomNavActiveDot:[\s\S]*?position: "absolute"/);
   });
 
   it("motion > given reduce motion > then the state still changes, without animating", () => {
     // Reduce motion must not mean a nav that stops responding.
-    expect(store).toMatch(/if \(reduceMotion\)[\s\S]{0,200}setValue\(toValue\)/);
+    expect(store).toMatch(
+      /if \(reduceMotion\)[\s\S]{0,200}setValue\(toValue\)/,
+    );
     expect(store).toMatch(/useNativeDriver: false/);
   });
 
@@ -181,7 +258,10 @@ describe("shrunk-state geometry", () => {
    * would let a toast sit under the nav the moment it re-expands.
    */
   it("toasts > given the shrink > then their clearance still derives from the open height", () => {
-    const parity = readFileSync(resolve(root, "design/webDesignParity.ts"), "utf8");
+    const parity = readFileSync(
+      resolve(root, "design/webDesignParity.ts"),
+      "utf8",
+    );
 
     expect(parity).toMatch(/bottomNavMinHeight: 62/);
     expect(parity).not.toMatch(/BOTTOM_NAV_COLLAPSED/);
@@ -205,11 +285,15 @@ describe("liquid glass is additive, never the only path", () => {
   it("glass > given the real material > then our tint is dropped, not stacked on it", () => {
     // Two translucent layers is the "glass sandwich": the tint wins and the glass
     // is paid for but hidden.
-    expect(nav).toMatch(/usesLiquidGlass[\s\S]{0,120}"transparent"[\s\S]{0,200}bottomNavBackground/);
+    expect(nav).toMatch(
+      /usesLiquidGlass[\s\S]{0,120}"transparent"[\s\S]{0,200}bottomNavBackground/,
+    );
   });
 
   it("glass > given availability cannot change mid-session > then it is resolved once", () => {
     // Not per render: this would be a native bridge hop on every collapse frame.
-    expect(nav).toMatch(/^const usesLiquidGlass = isLiquidGlassAvailable\(\);$/m);
+    expect(nav).toMatch(
+      /^const usesLiquidGlass = isLiquidGlassAvailable\(\);$/m,
+    );
   });
 });

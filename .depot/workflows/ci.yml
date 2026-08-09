@@ -124,6 +124,7 @@ jobs:
             workflows:
               - 'package.json'
               - '.githooks/pre-push'
+              - '.trivyignore.yaml'
               - '.github/**'
               - '.depot/**'
               - 'scripts/ci-workflows.test.mjs'

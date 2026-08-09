@@ -126,6 +126,17 @@ export interface LegacyRewardReconciliationSnapshot {
   rewardLists: LegacyRewardListEvidence[];
   manifests: LegacyRewardManifest[];
   resolutionCommands?: LegacyRewardResolutionCommandEvidence[];
+  /**
+   * MyCashback buyer -> GoGoCash user, already resolved by the store. The
+   * planner is pure over this snapshot, so the join
+   * (aff_sub1 -> usermycashbacks.buyerId -> _id -> users.mycashback_linked_ids)
+   * happens in MongoLegacyRewardReconciliationStore, never here.
+   *
+   * ABSENT means "no buyer is linked" — the conservative reading, and the prior
+   * behaviour, so a store that does not supply links cannot accidentally credit
+   * an unverified buyer.
+   */
+  myCashbackLinks?: Array<{ buyer_id: string; user_id: string }>;
 }
 
 export type LegacyRewardCollection =
@@ -179,6 +190,11 @@ export interface LegacyRewardReconciliationCounts {
   unknown_model_quests: number;
   points_scanned: number;
   conversions_scanned: number;
+  /**
+   * MyCashback purchases removed from quest scope. Reported so the exclusion is
+   * auditable: a silent drop and a correct drop look identical in a total.
+   */
+  mycashback_conversions_excluded: number;
   social_rewards_scanned: number;
   reward_lists_scanned: number;
   manifests_scanned: number;
@@ -254,6 +270,38 @@ function conversionUserIdentityConflicts(
   const direct = stringId(conversion.user_id);
   const affiliate = affSub1UserId(conversion);
   return Boolean(direct && affiliate && direct !== affiliate);
+}
+
+/**
+ * MyCashback partner prefixes. `aff_sub1` on a MyCashback purchase is the FULL
+ * `buyerId` from `usermycashbacks` — prefix included — so `tmn.12345678901` is
+ * a complete, valid owner reference, just in a scheme this reconciler was never
+ * taught. Verified 2026-08: 4,942 of 4,967 distinct `tmn.` ids in `conversions`
+ * resolve to a real MyCashback member.
+ *
+ * EXPLICIT ALLOWLIST, ON PURPOSE. Matching the *shape* `<letters>.<digits>`
+ * would be less code and worse: an unrecognised partner would be silently
+ * dropped from quest scope, which is exactly how a real attribution bug hides.
+ * An unknown prefix keeps quarantining, so a human has to look at it.
+ */
+const MYCASHBACK_BUYER_PREFIXES = new Set(['tmn']);
+
+/**
+ * MyCashback purchases are OUT OF SCOPE for GoGoQuest prizes (founder decision,
+ * 2026-08). They are a separate product surface with its own cashback, and a
+ * quest prize is not payable against them.
+ *
+ * They must be EXCLUDED rather than quarantined. Quarantining treats valid data
+ * as damaged, and because any quarantined purchase holds its quest back, 28,067
+ * in-scope-looking MyCashback rows were enough to block EVERY quest payout —
+ * `quests_ready_planned: 0`. Excluding them removes them from consideration
+ * without asserting that anything is wrong.
+ */
+function isMyCashbackConversion(conversion: LegacyConversionEvidence): boolean {
+  const affSub1 = (conversion as { aff_sub1?: unknown }).aff_sub1;
+  if (typeof affSub1 !== 'string') return false;
+  const match = /^([a-z]+)\.\d+$/.exec(affSub1.trim());
+  return match !== null && MYCASHBACK_BUYER_PREFIXES.has(match[1]);
 }
 
 function stableValue(value: unknown): unknown {
@@ -554,24 +602,63 @@ export function buildLegacyRewardReconciliationPlan(
   const purchasePoints = snapshot.points.filter(
     (candidate) => candidate.type === 'add' && candidate.action === 'purchase',
   );
-  const purchaseConversions = snapshot.conversions.filter(
-    (conversion) =>
-      conversion.offer_name !== 'reward_conversion_quest' &&
-      conversion.quest_synthetic_reward !== true &&
-      conversion.conversion_id !== undefined &&
-      // The `undefined` arm stays SEPARATE and first: canonicalising a missing
-      // status yields '' (never 'approved'), so status-less legacy rows that
-      // are accepted today keep being accepted. The canonical comparison then
-      // additionally catches `paid` and casing variants like 'Approved'.
-      (conversion.conversion_status === undefined ||
-        canonicalConversionStatus(conversion.conversion_status) ===
-          'approved' ||
-        conversion.add_point === true ||
-        purchasePoints.some(
-          (point) =>
-            String(point.conversion_id) === String(conversion.conversion_id),
-        )),
+  // A MyCashback purchase leaves quest scope ONLY when its buyer has no
+  // GoGoCash account. A buyer who LINKED their MyCashback account keeps
+  // earning: `aff_sub1` is the full buyerId, and the store resolves it to a
+  // user through the unique-indexed `users.mycashback_linked_ids`, so credit is
+  // unambiguous.
+  //
+  // The first version of this excluded every MyCashback row. On production that
+  // would have silently dropped 2,573 purchases belonging to 236 linked
+  // customers — silently because exclusion, by design, raises nothing.
+  const linkedUserByBuyer = new Map<string, string>(
+    (snapshot.myCashbackLinks ?? [])
+      .filter((link) => link?.buyer_id && link?.user_id)
+      .map((link) => [String(link.buyer_id), String(link.user_id)]),
   );
+  const myCashbackBuyerId = (conversion: LegacyConversionEvidence): string =>
+    isMyCashbackConversion(conversion)
+      ? String(conversion.aff_sub1).trim()
+      : '';
+
+  // Named so the exclusion count can be derived from rows that would OTHERWISE
+  // have been selected. Counting every MyCashback row overstated the effect: a
+  // rejected one was never eligible, so excluding it removed nothing.
+  const isPurchaseCandidate = (conversion: LegacyConversionEvidence): boolean =>
+    conversion.offer_name !== 'reward_conversion_quest' &&
+    conversion.quest_synthetic_reward !== true &&
+    conversion.conversion_id !== undefined &&
+    // The `undefined` arm stays SEPARATE and first: canonicalising a missing
+    // status yields '' (never 'approved'), so status-less legacy rows that are
+    // accepted today keep being accepted. The canonical comparison then
+    // additionally catches `paid` and casing variants like 'Approved'.
+    (conversion.conversion_status === undefined ||
+      canonicalConversionStatus(conversion.conversion_status) === 'approved' ||
+      conversion.add_point === true ||
+      purchasePoints.some(
+        (point) =>
+          String(point.conversion_id) === String(conversion.conversion_id),
+      ));
+
+  const eligibleConversions = snapshot.conversions.filter(isPurchaseCandidate);
+  const excludedMyCashback = eligibleConversions.filter((conversion) => {
+    const buyer = myCashbackBuyerId(conversion);
+    return buyer !== '' && !linkedUserByBuyer.has(buyer);
+  });
+  const purchaseConversions = eligibleConversions
+    .filter((conversion) => {
+      const buyer = myCashbackBuyerId(conversion);
+      return buyer === '' || linkedUserByBuyer.has(buyer);
+    })
+    // A linked MyCashback purchase carries its owner in `aff_sub1`, a scheme no
+    // downstream lineage check understands. Resolve it onto `user_id` here, on
+    // a COPY, so every later step treats it as an ordinary attributed purchase
+    // and nothing writes back to the stored row.
+    .map((conversion) => {
+      const buyer = myCashbackBuyerId(conversion);
+      if (!buyer) return conversion;
+      return { ...conversion, user_id: linkedUserByBuyer.get(buyer) as string };
+    });
   const purchaseConversionGroups = new Map<
     string,
     LegacyConversionEvidence[]
@@ -1432,6 +1519,7 @@ export function buildLegacyRewardReconciliationPlan(
     unknown_model_quests: unknownModelQuests.length,
     points_scanned: snapshot.points.length,
     conversions_scanned: snapshot.conversions.length,
+    mycashback_conversions_excluded: excludedMyCashback.length,
     social_rewards_scanned: snapshot.socialRewards.length,
     reward_lists_scanned: snapshot.rewardLists.length,
     manifests_scanned: snapshot.manifests.length,

@@ -32,7 +32,13 @@ describe("CustomerRouteState (render)", () => {
       const { unmount } = render(
         createElement(CustomerRouteState, { variant: testCase.variant })
       );
-      expect(screen.getByText(testCase.title)).toBeTruthy();
+      if (testCase.variant === "loading") {
+        expect(
+          screen.getByRole("progressbar", { name: new RegExp(testCase.title) }),
+        ).toBeTruthy();
+      } else {
+        expect(screen.getByText(testCase.title)).toBeTruthy();
+      }
       unmount();
     }
   });

@@ -195,7 +195,11 @@ describe("CustomerMissingOrdersScreen (render)", () => {
     // The select stays disabled until the brand list resolves, so a click before
     // that is a no-op.
     await waitFor(() => {
-      expect(screen.queryByText("Loading merchant catalog")).toBeNull();
+      expect(
+        screen.queryByRole("progressbar", {
+          name: /Loading merchant catalog/,
+        }),
+      ).toBeNull();
     });
     fireEvent.click(screen.getByText(/^Store or marketplace/));
     // A claim is filed against a PAST purchase, so a disabled brand must remain
@@ -261,8 +265,16 @@ describe("CustomerMissingOrdersScreen (render)", () => {
 
     renderMissingOrders();
 
-    expect(await screen.findByText("Loading merchant catalog")).toBeTruthy();
-    expect(await screen.findByText("Loading missing conversions")).toBeTruthy();
+    expect(
+      await screen.findByRole("progressbar", {
+        name: /Loading merchant catalog/,
+      }),
+    ).toBeTruthy();
+    expect(
+      await screen.findByRole("progressbar", {
+        name: /Loading missing conversions/,
+      }),
+    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Lazada" })).toBeNull();
   });
 

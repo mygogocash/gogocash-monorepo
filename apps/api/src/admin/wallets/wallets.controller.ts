@@ -27,16 +27,19 @@ import { requireAdminActor } from '../activity/admin-activity.actor';
 export class WalletsController {
   constructor(private readonly walletsService: WalletsService) {}
 
+  @Roles('viewer')
   @Get()
   findAll(@Query() query: WalletQueryDto) {
     return this.walletsService.findAll(query);
   }
 
+  @Roles('viewer')
   @Get(':userId')
   findOne(@Param('userId') userId: string) {
     return this.walletsService.findOne(userId);
   }
 
+  @Roles('viewer')
   @Get(':userId/adjustments')
   getAdjustments(@Param('userId') userId: string) {
     return this.walletsService.getAdjustments(userId);

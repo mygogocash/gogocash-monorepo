@@ -1,9 +1,18 @@
 import { deleteApp, getApps, initializeApp } from "firebase/app";
-import { getAuth, inMemoryPersistence, setPersistence, signInWithPopup, signOut } from "firebase/auth";
+import {
+  getAuth,
+  initializeAuth,
+  inMemoryPersistence,
+  signInWithPopup,
+  signOut,
+} from "firebase/auth";
 import { Platform } from "react-native";
 
 import { FIREBASE_NOT_CONFIGURED_CODE } from "@mobile/auth/authSendErrorKind";
-import { getFirebaseClientConfig, isFirebaseConfigured } from "@mobile/auth/firebaseClient";
+import {
+  getFirebaseClientConfig,
+  isFirebaseConfigured,
+} from "@mobile/auth/firebaseClient";
 import { createSocialAuthProvider } from "@mobile/auth/firebaseSocialAuth";
 
 /**
@@ -27,10 +36,12 @@ const LINK_APP_NAME = "gogocash-social-link";
 export type FirebaseLinkProvider = "facebook" | "google";
 
 export async function requestFirebaseSocialLinkToken(
-  provider: FirebaseLinkProvider
+  provider: FirebaseLinkProvider,
 ): Promise<string> {
   if (Platform.OS !== "web" || typeof window === "undefined") {
-    throw new Error("Firebase social linking currently supports Expo web only.");
+    throw new Error(
+      "Firebase social linking currently supports Expo web only.",
+    );
   }
   if (!isFirebaseConfigured()) {
     throw Object.assign(new Error("Firebase is not configured"), {
@@ -41,12 +52,17 @@ export async function requestFirebaseSocialLinkToken(
   // A previous attempt that threw between initialize and teardown leaves the
   // named app behind; reuse it rather than failing on a duplicate name.
   const existing = getApps().find((app) => app.name === LINK_APP_NAME);
-  const linkApp = existing ?? initializeApp(getFirebaseClientConfig(), LINK_APP_NAME);
+  const linkApp =
+    existing ?? initializeApp(getFirebaseClientConfig(), LINK_APP_NAME);
+  const auth = existing
+    ? getAuth(linkApp)
+    : initializeAuth(linkApp, { persistence: inMemoryPersistence });
 
   try {
-    const auth = getAuth(linkApp);
-    await setPersistence(auth, inMemoryPersistence);
-    const result = await signInWithPopup(auth, createSocialAuthProvider(provider));
+    const result = await signInWithPopup(
+      auth,
+      createSocialAuthProvider(provider),
+    );
     const idToken = await result.user.getIdToken();
     await signOut(auth).catch(() => {
       // Teardown is best-effort; the app is deleted below either way.

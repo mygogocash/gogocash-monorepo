@@ -81,9 +81,10 @@ export class BrandController {
 
   // ─── Admin-only routes ─────────────────────────────────────────────────────
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiBearerAuth()
   @ApiSecurity('access-token')
+  @Roles('viewer')
   @Get()
   list(@Query() query: ListBrandsDto) {
     return this.brandService.list(query);
@@ -101,9 +102,10 @@ export class BrandController {
     return this.brandService.listIntegrationCandidates(source, search);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiBearerAuth()
   @ApiSecurity('access-token')
+  @Roles('viewer')
   @Get(':id')
   findOne(@Param('id') id: string) {
     return this.brandService.findOne(id);
@@ -222,9 +224,10 @@ export class BrandController {
     return this.brandService.upsertRoute(id, dto, mutationActor(req));
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiBearerAuth()
   @ApiSecurity('access-token')
+  @Roles('viewer')
   @Get(':id/product-imports')
   listProductImports(
     @Param('id') id: string,

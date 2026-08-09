@@ -7,7 +7,12 @@
  * gate is exercised as plain logic rather than a process-exit-code test.
  */
 
-import { assertApplyConfirmed, loadPostHogCredentials, type EnvLike } from "../env.ts";
+import {
+  assertApplyConfirmed,
+  loadPostHogCredentials,
+  resolveAlertSubscriberIds,
+  type EnvLike,
+} from "../env.ts";
 import { PostHogClient } from "../posthog-client.ts";
 import { applyManifest, type ApplyResult, type EntityApplyResult } from "../apply.ts";
 import { MANIFEST } from "../manifest.ts";
@@ -44,6 +49,16 @@ export async function runApply(env: EnvLike, options: RunApplyOptions = {}): Pro
   assertApplyConfirmed(env);
 
   const manifest = options.manifest ?? MANIFEST;
+
+  // Resolved up front, before credentials and before the first write: a
+  // mid-loop throw would leave some alerts created and the rest untouched.
+  const subscriberIdsByLabel = resolveAlertSubscriberIds(
+    env,
+    manifest.alerts
+      .filter((alert) => alert.syncTarget === "posthog")
+      .flatMap((alert) => alert.subscribers ?? []),
+  );
+
   const credentials = loadPostHogCredentials(env);
   const client = new PostHogClient({
     apiKey: credentials.apiKey,
@@ -52,6 +67,6 @@ export async function runApply(env: EnvLike, options: RunApplyOptions = {}): Pro
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
   });
 
-  const result = await applyManifest(manifest, client);
+  const result = await applyManifest(manifest, client, subscriberIdsByLabel);
   return formatApplyReport(result);
 }

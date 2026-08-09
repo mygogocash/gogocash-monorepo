@@ -67,7 +67,11 @@ function diffProjectConfigKeys(desired: unknown, remote: unknown): string[] {
   return changed;
 }
 
-export async function buildPlan(manifest: PosthogManifest, client: PostHogClient): Promise<Plan> {
+export async function buildPlan(
+  manifest: PosthogManifest,
+  client: PostHogClient,
+  subscriberIdsByLabel: ReadonlyMap<string, number>,
+): Promise<Plan> {
   const [remoteActions, remoteCohorts, remoteInsights, remoteDashboards, remoteAlerts] = await Promise.all([
     client.listActions(),
     client.listCohorts(),
@@ -133,6 +137,7 @@ export async function buildPlan(manifest: PosthogManifest, client: PostHogClient
     payload: alertToPayload(
       alert,
       insightIdsByKey.get(alert.insightKey as string) ?? UNRESOLVED_DEPENDENCY_ID,
+      subscriberIdsByLabel,
     ) as unknown as Record<string, unknown>,
   }));
   const alertPlan = diffEntities("alert", desiredAlerts, remoteAlerts);

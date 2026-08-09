@@ -54,35 +54,47 @@ banner only marks itself dismissed after the server confirms the write. Data
 export goes through the session-bound `POST /pdpa/data-export`, never a fake
 success toast. Details in [data-rights](../compliance/data-rights.md).
 
-## The Trivy gate is not a complete dependency scanner
+## Trivy advisory coverage changes over time
 
 A green `DevSecOps / trivy · filesystem` does **not** mean zero known HIGH
 advisories in production dependencies. Measured on `main` at `e4fcc4e7`
 (2026-08-08), with a Trivy DB built 2026-08-07T19:08Z:
 
-| Advisory | Package (installed) | GitHub | Trivy at ANY severity |
+| Advisory | Package (installed) | GitHub | Trivy at ANY severity in that DB snapshot |
 | --- | --- | --- | --- |
 | GHSA-w3rx-r6r6-pgpr | image-size 1.2.1 | HIGH, CVSS 7.5 | **not reported** |
 | GHSA-5p2g-fcmc-qvqq | image-size 1.2.1 | HIGH, CVSS 7.5 | **not reported** |
 | GHSA-2v37-7h3g-55p8 | nanoid 3.3.16 | HIGH, CVSS 5.9 | **not reported** |
 | GHSA-55q2-fjhq-7xh7 | dompurify 3.4.12 | MEDIUM | MEDIUM (below the gate's `--severity CRITICAL,HIGH`) |
 
-Trivy found exactly **one** vulnerability in the whole tree at every severity
-including UNKNOWN and LOW. All four packages are `scope=runtime`.
+**Coverage update, 2026-08-08 07:27Z.** A fresh Depot scan later the same day
+downloaded a newer DB and reported the first three rows as HIGH under
+`CVE-2025-71329`, `CVE-2025-71330`, and `CVE-2026-67213`. The table above is
+retained as measured evidence that scanner coverage is time-dependent, not as
+current suppression guidance. The exact-version exceptions are now recorded in
+`.trivyignore.yaml`: nanoid expires immediately after its patch clears the
+seven-day release hold, while the two no-fix image-size entries force a monthly
+reachability and upstream re-review.
 
-It is a missing-advisory problem, not a threshold or a skipped path. Verified by
-scanning a synthetic lockfile pinning `nanoid@3.1.20`: Trivy reported
+In that DB snapshot, Trivy found exactly **one** vulnerability in the whole tree
+at every severity including UNKNOWN and LOW. All four packages are
+`scope=runtime`.
+
+At that DB snapshot it was a missing-advisory problem, not a threshold or a
+skipped path. Verified by scanning a synthetic lockfile pinning
+`nanoid@3.1.20`: Trivy reported
 CVE-2021-23566 and CVE-2024-55565 against it, so its DB covers the *package* and
 the npm ecosystem is being parsed — it simply does not carry the newer GHSA. The
 same synthetic scan reported nothing at all for `image-size`.
 
-Note also that Trivy rated both nanoid CVEs it *does* know as MEDIUM, and
-GitHub rates the missing one HIGH off a CVSS of 5.9. So even once Trivy ingests
-it, the `CRITICAL,HIGH` gate may still not fire. Severity is not portable
-between sources; do not treat one scanner's rating as the rating.
+At that snapshot Trivy rated both older nanoid CVEs it knew as MEDIUM, while
+GitHub rated the then-missing advisory HIGH off a CVSS of 5.9. The later DB did
+rate it HIGH, but that outcome is not guaranteed: severity is not portable
+between sources, so do not treat one scanner's rating as the rating.
 
 **How to actually check.** Trivy is the blocking gate and stays that way, but it
-is the floor, not the ceiling. For an authoritative view of known advisories:
+is the floor, not the ceiling: the same-day coverage change above proves its DB
+can lag an authoritative advisory source. For the current GitHub view:
 
 ```bash
 gh api "repos/mygogocash/gogocash-monorepo/dependabot/alerts?state=open" \
@@ -101,8 +113,13 @@ is `npm audit fix --force`, i.e. a breaking change to `metro`, not a patch.
 Making `npm audit` blocking today would create a gate that no action can satisfy,
 which is the failure mode retired in #1563: a permanently red check teaches
 everyone to ignore it, and then it hides the finding it was added to surface.
-Revisit when image-size ships a patch, or when the step can be filtered to
-advisories that actually have one.
+Revisit when the step can be filtered to advisories that actually have a fix.
+Not "when image-size ships a patch": `image-size/image-size` is **archived** on
+GitHub with issues disabled and its last code commit in 2025-04-02, so no patch
+is coming from that maintainer. The realistic trigger is `metro` dropping or
+replacing the dependency — `npm view metro@<version> dependencies.image-size` is
+the one-command check. Every metro release from 0.76.9 to 0.87.0, and `main`,
+still declares `image-size: ^1.0.2`.
 
 Also note `min-release-age=7` in the root `.npmrc` interacts with this: npm can
 report "fix available" for a version that the hold makes uninstallable, so
@@ -112,13 +129,72 @@ weaken the hold to get under it — an earlier attempt made npm drop the package
 from the lockfile entirely rather than resolve the held version.
 
 **Reachability of the three open items**, so the next reader does not re-derive
-it. `image-size` is pulled by `metro`, the React Native bundler: it measures our
-own committed assets at build time, and the advisory needs an attacker-supplied
-malformed ICNS/JXL/HEIF. `nanoid` is pulled by `expo-router` and `postcss`; the
-advisory needs a *custom generator invoked with size 0*, which neither does.
-`dompurify` is pulled by `posthog-js` and is genuinely browser-side, which is why
-it is the one worth landing promptly — it is also the only one with an available
-patch.
+it. `nanoid` is pulled by `expo-router` and `postcss`; the advisory needs a
+*custom generator invoked with size 0*, which neither does. `dompurify` is pulled
+by `posthog-js` and is genuinely browser-side, which is why it is the one worth
+landing promptly — it is also the only one with an available patch.
+
+### image-size: reviewed 2026-08-08, not exploitable, accepted
+
+Reviewed against `image-size@1.2.1` / `metro@0.84.4` / `next@16.2.12`. Dependabot
+dismissals never expire, so treat this dated line as the expiry: re-derive if any
+of those three versions move.
+
+**Not reachable from any deployed runtime.** `image-size` is reachable from
+exactly one workspace — `apps/app > expo > @expo/metro > metro > image-size` —
+and from neither `apps/api`, `apps/admin`, nor any `packages/*`. Neither
+`apps/api/Dockerfile` nor `apps/admin/Dockerfile` copies `apps/app/package.json`
+into the build context before `npm ci`, and `apps/app`'s own web runtime is
+`nginx:alpine` (`Dockerfile.web.railway`) with no Node at all.
+
+⚠️ **That absence is contingent on `--legacy-peer-deps`, not absolute.** Root
+`package.json` declares `react-native-screens` as a dev dependency with
+non-optional `react` / `react-native` peers, which opens a workspace-independent
+route `react-native > @react-native/community-cli-plugin > metro > image-size`
+into the api and admin *build* stages. It stays closed only because `.npmrc` sets
+`legacy-peer-deps=true` **and** both Dockerfiles pass `--legacy-peer-deps`
+explicitly. Drop that flag, or lose `.npmrc` from a build context, and
+`apps/api/Dockerfile`'s `COPY --from=build /app/node_modules` carries image-size
+into the API production image.
+
+**Where it does execute: build time only.** `.depot/workflows/docker-cache.yml`
+fires on `pull_request` and bakes the `cache-warm` group, which includes
+`app-web` → `expo export --platform web` → metro. So a crafted asset committed to
+the tree is a CI/deploy-build denial of service, gated behind repo write access.
+That is a build-queue problem, not customer traffic — but it is not nothing.
+
+**The justification is "no untrusted input reaches the parser" — NOT "we do not
+ship those file types."** `image-size` dispatches on magic bytes, not on the
+extension, so a `.png` carrying crafted ICNS bytes reaches the vulnerable parser.
+Content confusion is already the status quo here: several tracked `.png` files
+begin `ff d8 ff e0` (JPEG). `scripts/image-asset-magic-bytes.test.mjs` is the
+control that closes this. Trivy's earlier DB did not carry these advisories;
+the fresh 2026-08-08 DB does, so the control is also the basis for the narrow
+build-time exceptions rather than a substitute for reporting them.
+
+**Precise status inside 1.2.1**, because the advisory titles overstate it:
+
+| Parser | Advisory | Reachable in 1.2.1 |
+| --- | --- | --- |
+| ICNS | GHSA-w3rx-r6r6-pgpr | **yes** — zero-length entry loops; OOM-crashes rather than hanging quietly |
+| JXL | GHSA-5p2g-fcmc-qvqq | **yes** — `extractPartialStreams` advances by an unguarded `size` |
+| HEIF | GHSA-5p2g-fcmc-qvqq | **no** — `findBox` already guards with `offset += box.size > 0 ? box.size : 8` |
+
+**A second copy exists that the lockfile cannot see.**
+`apps/admin/node_modules/next/dist/compiled/image-size` is vendored by Next with
+**no `version` field**, which is exactly why SCA tooling skips it, and it ships
+inside `.next/standalone`. It is not exploitable: the `/_next/image` request path
+reaches only `detector() → validate()`, which terminates, and the full
+`imageSize()` call is gated on `opts.isDev` — false in the deployed server. Worth
+knowing it is there before concluding "one copy, one dependent".
+
+**Trivy exception policy changed with the DB evidence.** The fresh 2026-08-08 DB
+now reports both CVEs, so `.trivyignore.yaml` contains exact
+`pkg:npm/image-size@1.2.1` entries expiring 2026-09-08. Expiry means re-run this
+reachability review and check whether Metro replaced the dependency; there is
+no version pin to land while every published image-size release remains
+affected. The contract in `scripts/ci-workflows.test.mjs` pins both CVE IDs and
+their exact purl scope so a waiver cannot silently widen.
 
 ## Related
 

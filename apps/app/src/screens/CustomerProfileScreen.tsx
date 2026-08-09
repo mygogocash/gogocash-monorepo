@@ -103,6 +103,7 @@ export function CustomerProfileScreen() {
   return (
     <AccountPageShell
       activeRouteId="profile"
+      onRefresh={profileResource.retry}
       // Sibling of the ScrollView, not scroll content: RNW's ScrollView sets
       // transform: translateZ(0), which would anchor the dialog's position:fixed
       // overlay to the scroll content box (invisible until the user scrolls up).

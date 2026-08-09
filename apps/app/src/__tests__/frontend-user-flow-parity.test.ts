@@ -688,7 +688,13 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     ],
     routeId: "gototrackSettings",
     routeMarkers: ["CustomerGoGoTrackScreen", 'mode="settings"'],
-    screenFiles: ["src/screens/CustomerGoGoTrackScreen.tsx"],
+    screenFiles: [
+      "src/screens/CustomerGoGoTrackScreen.tsx",
+      // The row titles/bodies are platform-resolved (iOS drops Usage Access and
+      // gets different background-prompt copy), so the wording lives here while
+      // the screen keeps the layout — same split as the permissions flow above.
+      "src/gototrack/settingRows.ts",
+    ],
     userFlow:
       "Customer opens GoGoTrack settings, reviews privacy toggles, and can return to permissions.",
   },
