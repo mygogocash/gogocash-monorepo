@@ -276,9 +276,18 @@ export class TelegramBotService {
     );
   }
 
+  /**
+   * Send the "open the app" button.
+   *
+   * Deliberately a `url` button rather than a `webApp` one. A `webApp` button
+   * opens Telegram's Mini App webview, which is an isolated browser container:
+   * anything it stores — a captured referral, a session — is invisible to the
+   * device's real browser, and sign-in and payments are less reliable inside
+   * it. A `url` button hands the link to the browser the user actually uses.
+   */
   async openWebApp(chatId: number, url: string): Promise<void> {
     const keyboard = Markup.inlineKeyboard([
-      [Markup.button.webApp('🚀 Open GogoCash App', url)],
+      [Markup.button.url('🚀 Open GogoCash App', url)],
     ]);
 
     await this.bot.telegram.sendMessage(
@@ -305,7 +314,9 @@ export class TelegramBotService {
     const loginUrl = `${webAppUrl}/auth/callback?token=${token}`;
 
     const keyboard = Markup.inlineKeyboard([
-      [Markup.button.webApp('🚀 Open GogoCash App', loginUrl)],
+      // `url`, not `webApp`: open the device browser rather than Telegram's
+      // Mini App webview. See openWebApp for why.
+      [Markup.button.url('🚀 Open GogoCash App', loginUrl)],
     ]);
 
     const message =
@@ -436,7 +447,9 @@ export class TelegramBotService {
     const loginUrl = `${webAppUrl}/auth/callback?token=${token}`;
 
     const keyboard = Markup.inlineKeyboard([
-      [Markup.button.webApp('🚀 Open GogoCash App', loginUrl)],
+      // `url`, not `webApp`: open the device browser rather than Telegram's
+      // Mini App webview. See openWebApp for why.
+      [Markup.button.url('🚀 Open GogoCash App', loginUrl)],
     ]);
 
     const identifier = email || mobile || '';
