@@ -143,6 +143,21 @@ default (enabled), the other sets `CRON_ENABLED=false`. Quest task-v2 jobs are
 governed solely by `QUEST_TASK_V2_ENABLED` (above) and ignore this gate; the
 `legacy-cron-gate.sweep` spec enforces both sides of that split.
 
+### Quest auto-close gate (RUNTIME-LAZY)
+
+```bash
+railway variables --set 'QUEST_AUTO_CLOSE_ENABLED=false' --service gogocash-api
+```
+
+Default ENABLED — only the literal string `false` disables. The every-minute
+sweep in `point/quest-auto-close.cron.ts` writes the stored `status: 'close'`
+that the 7th-of-month rank-payout cron matches on. Without it a finished quest
+reads "Closed" on every screen (status is derived from the dates) while the
+database still says `open`, and that month's prizes are never distributed with
+no error anywhere. Doubly gated: it also respects `CRON_ENABLED`, so it stays
+single-owned across the two stacks. Turning it off re-strands every month-end
+until someone closes the quest by hand.
+
 Optional / feature-gated (set only if used): `CORS_EXTRA_ORIGINS` (comma-separated exact-match
 origins merged into the API CORS allow-list at runtime — use for Railway preview hosts
 `*.up.railway.app` or new custom domains without a code deploy; no wildcards), e.g.
@@ -174,6 +189,14 @@ railway variables --set 'NEXT_PUBLIC_ENABLE_CREDIT_SCORE=0' --service gogocash-a
 # (unset/enabled). Hide again with literal "0". Web: rebuild after var change.
 # railway variables --set 'EXPO_PUBLIC_ENABLE_CREDIT_SCORE=0' --service gogocash-app
 railway variables --set 'NEXT_PUBLIC_ENABLE_GOGOPASS=0' --service gogocash-admin
+# Quest editor layout kill switch — three-step editor (General → Rewards → Tasks).
+# Default ON. NOTE the contract differs from the two flags above: it is disabled by
+# the literal string "false", NOT "0". Setting "false" restores the old single-page
+# quest editor. See apps/admin/src/components/quest/questStepperFlag.ts.
+# Requires the matching `ARG`/`ENV` pair in apps/admin/Dockerfile (present since
+# the flag shipped) — Next inlines NEXT_PUBLIC_* at build time, so without it the
+# Railway variable is accepted and silently dropped.
+# railway variables --set 'NEXT_PUBLIC_QUEST_STEPPER_ENABLED=false' --service gogocash-admin
 # RUNTIME BFF upstream (server-only). Prefer the private Railway service hostname so
 # /api/backend/* does not hairpin through the public edge (Cloudflare header spoof /
 # wrong host). Same value on staging and production:
