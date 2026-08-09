@@ -159,14 +159,27 @@ describe("blocked screens", () => {
 });
 
 describe("backlog after the mobile-mutation decision", () => {
-  it("has one blocked entry, and it is not blocked on a decision", () => {
+  it("blocks only for reasons that are not the mobile-mutation decision", () => {
     // Founder answered "yes, both" on 2026-08-09, so nothing waits on that
     // question any more. /conversion/add is blocked for an unrelated and
     // concrete reason: the WEB screen posts to a mock and reports success
     // without creating anything, so there is nothing correct to port against.
     const blocked = SCREEN_REGISTRY.filter((e) => e.status === "blocked");
-    expect(blocked.map((e) => e.route)).toEqual(["/conversion/add"]);
-    expect(blocked[0]?.blockedReason).toMatch(/mock/i);
+    expect(blocked.map((e) => e.route).sort()).toEqual([
+      "/brands/create-brand",
+      "/conversion/add",
+      "/quest/[questId]/edit",
+      "/quest/create",
+    ]);
+    // Two distinct causes, neither of them the mobile-mutation decision:
+    // /conversion/add has no working surface to port from, and the three
+    // creation forms hard-require a media picker the app does not have.
+    expect(
+      blocked.filter((e) => /media picker/i.test(e.blockedReason ?? "")),
+    ).toHaveLength(3);
+    expect(
+      blocked.filter((e) => /mock/i.test(e.blockedReason ?? "")),
+    ).toHaveLength(1);
   });
 
   it("says how to clear every blocked entry", () => {
@@ -185,7 +198,7 @@ describe("backlog after the mobile-mutation decision", () => {
     // be ported must have a screen behind it, so this number only falls when a
     // screen is actually written.
     expect(SCREEN_REGISTRY.filter((e) => e.status === "pending")).toHaveLength(
-      5,
+      2,
     );
   });
 

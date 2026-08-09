@@ -80,7 +80,9 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   {
     route: "/brands/create-brand",
     band: "catalog",
-    status: "pending",
+    status: "blocked",
+    blockedReason:
+      "Hard-requires image upload, so a port without a media picker is a form that always fails its own validation. BrandFirstCreateForm refuses without a canonical square logo ('Upload the canonical square logo. It will be stored in R2.'); QuestTable refuses without all four Quest banner assets (QUEST_REVISION_MEDIA_REQUIRED). Both upload multipart to R2. This is NOT the mobile-mutation decision, which is settled — it is a separate call about adding expo-image-picker to the admin app: a native module, camera and photo-library permissions on an operator device, and a native-change boundary that ends OTA delivery for this app. Unblock by deciding whether the admin app may pick and upload media.",
   },
   { route: "/brands/pending/[id]", band: "catalog", status: "ported" },
   { route: "/catalog", band: "catalog", status: "ported" },
@@ -116,12 +118,16 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   {
     route: "/quest/create",
     band: "catalog",
-    status: "pending",
+    status: "blocked",
+    blockedReason:
+      "Hard-requires image upload, so a port without a media picker is a form that always fails its own validation. BrandFirstCreateForm refuses without a canonical square logo ('Upload the canonical square logo. It will be stored in R2.'); QuestTable refuses without all four Quest banner assets (QUEST_REVISION_MEDIA_REQUIRED). Both upload multipart to R2. This is NOT the mobile-mutation decision, which is settled — it is a separate call about adding expo-image-picker to the admin app: a native module, camera and photo-library permissions on an operator device, and a native-change boundary that ends OTA delivery for this app. Unblock by deciding whether the admin app may pick and upload media.",
   },
   {
     route: "/quest/[questId]/edit",
     band: "catalog",
-    status: "pending",
+    status: "blocked",
+    blockedReason:
+      "Hard-requires image upload, so a port without a media picker is a form that always fails its own validation. BrandFirstCreateForm refuses without a canonical square logo ('Upload the canonical square logo. It will be stored in R2.'); QuestTable refuses without all four Quest banner assets (QUEST_REVISION_MEDIA_REQUIRED). Both upload multipart to R2. This is NOT the mobile-mutation decision, which is settled — it is a separate call about adding expo-image-picker to the admin app: a native module, camera and photo-library permissions on an operator device, and a native-change boundary that ends OTA delivery for this app. Unblock by deciding whether the admin app may pick and upload media.",
   },
   { route: "/discover", band: "catalog", status: "ported" },
   { route: "/search-config", band: "catalog", status: "ported" },
