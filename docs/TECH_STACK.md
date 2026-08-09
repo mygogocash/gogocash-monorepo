@@ -322,6 +322,13 @@ Guards: **AuthAdminGuard** (`jwt-auth-admin.guard.ts`), **RolesGuard**, **RateLi
 ### 6.4 Background jobs
 
 - **In-process cron** via `@nestjs/schedule` in `withdraw/cronjob/` (conversion sync, points, offer updates)
+- **Quest auto-close cron** (`point/quest-auto-close.cron.ts`) — runs every
+  minute and stores `status: 'close'` on quests whose end date has passed,
+  applying the same date-derived rule (`deriveQuestStatus`) the admin renders
+  from, so the stored field can lag the screen by a minute but never disagree
+  with it. Gated by `QUEST_AUTO_CLOSE_ENABLED` (only the literal string `false`
+  disables) on top of the `CRON_ENABLED` legacy-cron gate. Disabling it
+  re-strands every month-end until an operator closes the quest by hand.
 - **HTTP triggers** via `TasksController` for admin break-glass (protected by admin auth)
 - **Quest task-v2 outbox consumer** — drains `affiliate_conversion` outbox
   rows and credits quests transactionally (requires replica-set Mongo); gated

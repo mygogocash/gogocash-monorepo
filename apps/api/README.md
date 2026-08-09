@@ -616,6 +616,7 @@ Core behavior:
 | `withdraw/tasksService.ts` | Every 12 hours     | Sync recent conversions from Involve into local `conversions` |
 | `point/tasksService.ts`    | Daily midnight     | Convert approved conversions to point ledger entries          |
 | `offer/tasksService.ts`    | 1st day each month | Trigger full offer sync via Involve                           |
+| `point/quest-auto-close.cron.ts` | Every minute | Store `status: 'close'` on quests past their end date (gated by `QUEST_AUTO_CLOSE_ENABLED` on top of `CRON_ENABLED`) |
 
 ## 10. Business Flows
 

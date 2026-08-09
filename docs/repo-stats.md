@@ -62,7 +62,7 @@ for a in api app admin; do
 done
 ```
 
-`apps/api` 465 · `apps/app` 518 · `apps/admin` 222 → **1,205 files**.
+`apps/api` 466 · `apps/app` 518 · `apps/admin` 229 → **1,213 files**.
 
 ## API surface
 

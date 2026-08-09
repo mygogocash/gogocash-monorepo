@@ -46,9 +46,35 @@ need a separate reviewed change that adds their row to exact-image evidence:
    [`.depot/workflows/pre-deploy-verify.yml`](../.depot/workflows/pre-deploy-verify.yml)
    from `main` with the exact release `expected_sha` and the same
    `app_image_ref`. The workflow requires Railway `SUCCESS`, an exact digest
-   match, the runtime release marker, and preview acceptance. A preview push
-   touching app-web fails this gate until the publish → repin → dispatch
-   sequence is completed.
+   match, the runtime release marker, `/legal-documents/readiness` reporting
+   `ready: true`, and preview acceptance. A preview push touching app-web fails
+   this gate until the publish → repin → dispatch sequence is completed.
+
+   **Fresh preview database trap:** a newly provisioned preview database has no
+   legal documents, so `/legal-documents/readiness` returns 503 and the
+   "Verify legal availability readiness" step fails after 20 tries with no code
+   fault. `/health` stays 200 because it is deliberately DB-free, so nothing
+   upstream catches it, and nothing in CI seeds them. Re-running the
+   publish → repin → dispatch sequence will never clear this — seed first.
+
+   Seeding is not a one-liner. `apps/api/scripts/seed-legal-documents.ts`
+   cannot run from a laptop (preview's `MONGO_URI` is a Railway private host
+   with no public TCP proxy) and cannot run as shipped inside the API container
+   either: it imports `apps/app/src/legal/*`, which `apps/api/Dockerfile` never
+   copies. Stream those legal markdown modules into the preview container over
+   `railway ssh` (pipe via stdin; they exceed the argv limit), then run from
+   `/app/apps/api` with both guards set — preview's Mongo database is `test`:
+
+   ```bash
+   LEGAL_SEED_TARGET=test LEGAL_SEED_ENVIRONMENT=preview \
+     npm run seed:legal-documents            # dry run
+   LEGAL_SEED_TARGET=test LEGAL_SEED_ENVIRONMENT=preview \
+     npm run seed:legal-documents:apply -- \
+     --confirm-target=test --confirm-environment=preview
+   ```
+
+   Delete the streamed files, confirm `/legal-documents/readiness` returns
+   `ready: true`, then re-dispatch the workflow.
 9. Confirm the served entry bundle contains `//# chunkId=...`, the adjacent
    `.map` URL returns 404, and PostHog Symbol Sets contains the release SHA.
 10. Run the lane guard with the same authorized digest:

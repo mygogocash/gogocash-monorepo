@@ -9,7 +9,7 @@
 ![release](https://img.shields.io/badge/release-v0.4.0-00B14F?style=for-the-badge)
 ![node](https://img.shields.io/badge/node-%E2%89%A524-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
 ![typescript](https://img.shields.io/badge/TypeScript-strict-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
-![tests](https://img.shields.io/badge/tests-1%2C205_files-success?style=for-the-badge)
+![tests](https://img.shields.io/badge/tests-1%2C213_files-success?style=for-the-badge)
 ![CI](https://img.shields.io/badge/CI-Depot-FF6B35?style=for-the-badge)
 
 ![nestjs](https://img.shields.io/badge/NestJS-11-E0234E?logo=nestjs&logoColor=white)
@@ -30,7 +30,7 @@
 **Cloudflare → Railway → nginx**. This is the thing that actually pays people.
 
 ```
-Node ≥24 · npm 12.0.1 workspaces · Turborepo · TypeScript · 1,205 test files
+Node ≥24 · npm 12.0.1 workspaces · Turborepo · TypeScript · 1,213 test files
 ```
 
 ---
@@ -251,7 +251,7 @@ opens PRs — gated by Depot CI + git hooks. See
 
 ## 🧪 Testing — the gates are real
 
-**1,205 test files**: `apps/api` 465 · `apps/app` 518 · `apps/admin` 222.
+**1,213 test files**: `apps/api` 466 · `apps/app` 518 · `apps/admin` 229.
 
 ```bash
 npm install          # all workspaces
