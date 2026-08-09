@@ -15,35 +15,35 @@ Moving `apps/admin` from Next.js to Expo. Recorded objections, accepted:
 
 ## Corrections to the first assessment
 
-| Claim | Reality |
-| ----- | ------- |
-| "Replaces every data grid" | **MUI X Data Grid is used in 2 files**, both `components/withdraw/`. One screen. |
-| "Auth must be rebuilt" | **For WEB, the API side is already complete.** `POST /admin/login` issues the httpOnly refresh cookie today; `/admin/session/refresh` and `/admin/session/logout` exist. Phase 0 is client-side only. **This does NOT extend to native — see Amendment 2.** |
+| Claim                      | Reality                                                                                                                                                                                                                                                     |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Replaces every data grid" | **MUI X Data Grid is used in 2 files**, both `components/withdraw/`. One screen.                                                                                                                                                                            |
+| "Auth must be rebuilt"     | **For WEB, the API side is already complete.** `POST /admin/login` issues the httpOnly refresh cookie today; `/admin/session/refresh` and `/admin/session/logout` exist. Phase 0 is client-side only. **This does NOT extend to native — see Amendment 2.** |
 
 ## Measured scope (2026-08-09)
 
-| Metric | Count |
-| ------ | ----- |
-| Files (`.ts` / `.tsx`) | 707 |
-| Lines | 116,632 |
-| App Router pages | 76 |
-| Server route handlers | 3 |
-| Files importing `next/*` | 149 |
-| `"use client"` directives | 179 |
-| `next-auth` files | 21 |
-| `document.` / `window.` / `localStorage` | 46 / 36 / 14 |
-| MUI X Data Grid | **2** |
-| ApexCharts / Recharts | 9 (5 real, 4 template/test) |
-| FullCalendar | 1 (template demo) |
+| Metric                                   | Count                       |
+| ---------------------------------------- | --------------------------- |
+| Files (`.ts` / `.tsx`)                   | 707                         |
+| Lines                                    | 116,632                     |
+| App Router pages                         | 76                          |
+| Server route handlers                    | 3                           |
+| Files importing `next/*`                 | 149                         |
+| `"use client"` directives                | 179                         |
+| `next-auth` files                        | 21                          |
+| `document.` / `window.` / `localStorage` | 46 / 36 / 14                |
+| MUI X Data Grid                          | **2**                       |
+| ApexCharts / Recharts                    | 9 (5 real, 4 template/test) |
+| FullCalendar                             | 1 (template demo)           |
 
 ### Route inventory — 76 pages, but not 76 to migrate
 
-| Group | Count | Action |
-| ----- | ----- | ------ |
+| Group                                                                                                                                                          | Count  | Action                                                 |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------ |
 | TailAdmin template demos — `(ui-elements)/*`, `(chart)/bar-chart`, `(chart)/line-chart`, `(tables)/basic-tables`, `(forms)/form-elements`, `blank`, `calendar` | **13** | **Delete, do not migrate.** Dead template scaffolding. |
-| Auth — `signin`, `signup`, `forgot-password`, `reset-password`, `accept-invite` | 5 | Rebuild in Phase 0/2 |
-| Error — `error-404`, `403` | 2 | Trivial |
-| Product screens | **56** | Migrate, ordered by risk |
+| Auth — `signin`, `signup`, `forgot-password`, `reset-password`, `accept-invite`                                                                                | 5      | Rebuild in Phase 0/2                                   |
+| Error — `error-404`, `403`                                                                                                                                     | 2      | Trivial                                                |
+| Product screens                                                                                                                                                | **56** | Migrate, ordered by risk                               |
 
 Deleting the 13 template routes is worth doing immediately and independently of
 this migration.
@@ -92,14 +92,14 @@ the BFF provides, with no web server needed.
 
 ## Component replacement matrix
 
-| Current | Files | Replacement | Risk |
-| ------- | ----- | ----------- | ---- |
-| MUI X Data Grid | 2 (`WithdrawDetail.tsx`, `WithdrawDetailLazyGrids.tsx`) | Headless core + adapter, built — see Amendment 1 | **High, not medium** — a correctness problem, not a rendering one |
-| ApexCharts / Recharts | 5 real | `victory-native` + `react-native-svg` | Low |
-| FullCalendar | 1 (template) | Delete with the template routes | None |
-| MUI Material | 11 | RN component set or bespoke | Medium |
-| Tailwind classes | pervasive | RN `StyleSheet` + `src/theme/` tokens — **NOT NativeWind**, see Amendment 3 | **High** — pervasive, mechanical, high volume |
-| `document`/`window`/`localStorage` | 96 | RN equivalents / `expo-secure-store` | High volume |
+| Current                            | Files                                                   | Replacement                                                                 | Risk                                                              |
+| ---------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| MUI X Data Grid                    | 2 (`WithdrawDetail.tsx`, `WithdrawDetailLazyGrids.tsx`) | Headless core + adapter, built — see Amendment 1                            | **High, not medium** — a correctness problem, not a rendering one |
+| ApexCharts / Recharts              | 5 real                                                  | `victory-native` + `react-native-svg`                                       | Low                                                               |
+| FullCalendar                       | 1 (template)                                            | Delete with the template routes                                             | None                                                              |
+| MUI Material                       | 11                                                      | RN component set or bespoke                                                 | Medium                                                            |
+| Tailwind classes                   | pervasive                                               | RN `StyleSheet` + `src/theme/` tokens — **NOT NativeWind**, see Amendment 3 | **High** — pervasive, mechanical, high volume                     |
+| `document`/`window`/`localStorage` | 96                                                      | RN equivalents / `expo-secure-store`                                        | High volume                                                       |
 
 ## Amendments (2026-08-09, after building Phase 0 and Phase 1)
 
@@ -127,7 +127,7 @@ silent:
 2. An adapter handing `row[field]` to `renderCell` renders `0.00 THB` on every
    row while looking entirely correct.
 
-Both are wrong *numbers on a payout screen*, not layout bugs. Resolved by
+Both are wrong _numbers on a payout screen_, not layout bugs. Resolved by
 `ValueAccessors` in `lib/grid/gridCore` and `fromMuiColumns()` in
 `lib/grid/muiColumnAdapter`, whose tests assert equivalence against the real
 `lib/conversionFormat` implementations rather than restating the formulas — so
@@ -138,8 +138,8 @@ explicitly; it would have been lost by reimplementing the formula in a test.
 
 Phase 2 says "port the auth flow from Phase 0". It cannot be a port.
 
-Phase 0's security property is *the refresh token is httpOnly, so JavaScript
-cannot read it*. React Native has no browser cookie jar and no httpOnly
+Phase 0's security property is _the refresh token is httpOnly, so JavaScript
+cannot read it_. React Native has no browser cookie jar and no httpOnly
 semantics — JS owns the network stack. The guarantee does not weaken there; it
 **ceases to exist**.
 
@@ -162,6 +162,39 @@ Consequences:
 **Phase 2 cannot begin until this is designed and reviewed.** It is a gate of
 the same weight as the Data Grid prototype, and it was not in the original plan.
 
+### Amendment 5 — `/withdraw/[id]` is not a read screen, and "9 money-path reads" was wrong
+
+The plan counted nine money-path routes as read-only and therefore portable
+ahead of the parallel-run window. Eight of them are. `/withdraw/[id]` is not.
+
+The web detail is 1928 lines whose core is `handleCashbackAction`
+(approve/reject, crediting a wallet), `updateWithdrawUserProfile`, and manual
+mark-paid. Its data does not even come from a GET — it reads through
+`POST /withdraw/list-check-admin/:id` and
+`POST /withdraw/check-my-cashback-admin/:id`.
+
+A read-only port would render something that looks like the web screen and
+refuses the action operators open it for. That is worse than not porting it:
+an absent screen sends someone to the web admin, whereas a crippled one wastes
+the parallel-run window discovering the gap.
+
+Reclassified `blocked`, requiring **both** the mobile-mutation decision and a
+parallel run. The other eight shipped dark and are covered by tests.
+
+Consequence for Phase 5: the money-path band can never fully port on the
+current decisions alone. Five of thirteen money-path routes — four creation
+forms plus this detail — are mutation surfaces.
+
+### Amendment 6 — the backlog is now entirely decisions
+
+With the eight read screens shipped, **zero** registry entries are `pending`.
+All 13 unported routes are `blocked` with a stated reason. A test asserts this
+(`screen-registry.test.ts`, "has NO pending work left").
+
+This matters because "13 screens left" and "13 decisions left" are different
+statements and only one of them is fixable by writing code. Porting cannot
+resume until the mobile-mutation decision lands.
+
 ## Phases
 
 Each phase stands alone. The project can stop at any boundary without stranding
@@ -178,6 +211,7 @@ change. No UI change.**
 - Proves the session model in production before any Expo work.
 
 **Exit criteria**
+
 - Sign in / refresh / sign out work against `/admin/session`
 - No admin token in `localStorage`, `sessionStorage`, or any JS-readable store
 - 401 → single refresh attempt → retry → signin redirect, verified
@@ -225,6 +259,7 @@ apps remain addressable throughout.
 ### Phase 4 — Money path, last
 
 `withdraw`, `transactions`, `commission-management` and siblings. Requires:
+
 - Phase 1 grid prototype proven at parity
 - Parallel run: both implementations available, admin can fall back per screen
 - No cutover during a payout window
@@ -309,13 +344,13 @@ Written 2026-08-09 after porting 27 routes. Two corrections and one pattern.
 screens at all, each found by opening the file rather than trusting the route
 name:
 
-| Route | What it actually is |
-| ----- | ------------------- |
-| `/users-admin` | TailAdmin demo — title "Next.js Basic Table", fixture rows. **Deleted** from apps/admin along with ComponentCard, BasicTableOne, SearchTable. |
-| `/deeplink` | `redirect("/brands?tab=deeplink")` |
-| `/policy` | `redirect("/brands?tab=policy")` |
-| `/coupon/history` | `redirect("/coupon")` |
-| `/commission-management` | `redirect("/brands?tab=commission")` |
+| Route                    | What it actually is                                                                                                                           |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/users-admin`           | TailAdmin demo — title "Next.js Basic Table", fixture rows. **Deleted** from apps/admin along with ComponentCard, BasicTableOne, SearchTable. |
+| `/deeplink`              | `redirect("/brands?tab=deeplink")`                                                                                                            |
+| `/policy`                | `redirect("/brands?tab=policy")`                                                                                                              |
+| `/coupon/history`        | `redirect("/coupon")`                                                                                                                         |
+| `/commission-management` | `redirect("/brands?tab=commission")`                                                                                                          |
 
 55 → 50. The plan's original 56 came from subtraction rather than enumeration;
 the registry is now the enumerated truth and a test pins its length.
@@ -341,13 +376,13 @@ mistake in the other direction.
 
 Code work is nearly exhausted. What is left needs a decision:
 
-| Blocker | Unblocks | Who |
-| ------- | -------- | --- |
-| Two preview flags (`NEXT_PUBLIC_ADMIN_DIRECT_API`, `NEXT_PUBLIC_ADMIN_GRID_V2`) | Phase 0 cookie round-trip, Phase 1 grid benchmark | founder |
-| Mobile-mutation decision — may an admin phone alter catalogue state? | 8 catalog editors | founder, product |
-| Same decision + a payout-free parallel-run window | 4 value-minting forms (`/points`, `/reward`, `/conversion/add`, `/fee`) | founder |
-| A parallel-run window alone | 9 money-path read screens | founder |
-| Real endpoints replacing 284 lines of fixtures | `/executive` | engineering |
+| Blocker                                                                         | Unblocks                                                                | Who              |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------- |
+| Two preview flags (`NEXT_PUBLIC_ADMIN_DIRECT_API`, `NEXT_PUBLIC_ADMIN_GRID_V2`) | Phase 0 cookie round-trip, Phase 1 grid benchmark                       | founder          |
+| Mobile-mutation decision — may an admin phone alter catalogue state?            | 8 catalog editors                                                       | founder, product |
+| Same decision + a payout-free parallel-run window                               | 4 value-minting forms (`/points`, `/reward`, `/conversion/add`, `/fee`) | founder          |
+| A parallel-run window alone                                                     | 9 money-path read screens                                               | founder          |
+| Real endpoints replacing 284 lines of fixtures                                  | `/executive`                                                            | engineering      |
 
 If the answer to the mutation question is "mobile admin is read-only", the
 migration finishes at roughly 36 of 50 and the remaining 14 are marked blocked

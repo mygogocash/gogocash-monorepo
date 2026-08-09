@@ -33,7 +33,7 @@ describe("Phase 3 progress", () => {
     const progress = migrationProgress();
     expect(progress["read-only"].ported).toBe(14);
     expect(progress.catalog.ported).toBe(15);
-    expect(progress["money-path"].ported).toBe(0);
+    expect(progress["money-path"].ported).toBe(8);
   });
 });
 
@@ -58,16 +58,27 @@ describe("Phase 4 parallel run", () => {
     });
   });
 
-  it("REFUSES a money-path screen without explicit parallel-run approval", () => {
-    // Even if /withdraw were marked ported, being ported is not sufficient —
-    // the plan's hard requirement is that money screens stay fallback-able.
-    const registry = SCREEN_REGISTRY.map((e) =>
-      e.route === "/withdraw" ? { ...e, status: "ported" as const } : e,
-    );
-    // Re-resolve against a doctored copy by checking the rule directly:
-    const withdraw = registry.find((e) => e.route === "/withdraw");
+  it("REFUSES a money-path screen even though it is fully ported", () => {
+    // /withdraw is genuinely ported now — the screen exists and is tested.
+    // Being ported is still not sufficient: money screens stay fallback-able
+    // until a parallel run has been exercised against real data.
+    const withdraw = SCREEN_REGISTRY.find((e) => e.route === "/withdraw");
     expect(withdraw?.status).toBe("ported");
     expect(resolveScreenTarget("/withdraw")).toMatchObject({ target: "web" });
+  });
+
+  it("refuses EVERY ported money-path screen, not just withdrawals", () => {
+    // Eight screens shipped dark in one change. A gate that happened to cover
+    // only the one named in a test would be worse than no gate.
+    const ported = SCREEN_REGISTRY.filter(
+      (e) => e.band === "money-path" && e.status === "ported",
+    );
+    expect(ported).toHaveLength(8);
+    for (const entry of ported) {
+      expect(resolveScreenTarget(entry.route), entry.route).toMatchObject({
+        target: "web",
+      });
+    }
   });
 
   it("allows a money-path screen only with an explicit approval entry", () => {
@@ -85,9 +96,9 @@ describe("Phase 5 decommission gate", () => {
     const verdict = canDecommissionWebAdmin();
     expect(verdict.canDecommission).toBe(false);
     if (!verdict.canDecommission) {
-      expect(verdict.blockedBy).toContain("/withdraw");
-      // 55 total minus the 6 ported so far.
-      expect(verdict.blockedBy.length).toBe(21);
+      expect(verdict.blockedBy).toContain("/withdraw/[id]");
+      // 50 total minus the 37 ported so far.
+      expect(verdict.blockedBy.length).toBe(13);
     }
   });
 
@@ -134,7 +145,7 @@ describe("blocked screens", () => {
     const verdict = canDecommissionWebAdmin();
     expect(verdict.canDecommission).toBe(false);
     if (!verdict.canDecommission) {
-      expect(verdict.blockedBy).toContain("/withdraw");
+      expect(verdict.blockedBy).toContain("/withdraw/[id]");
     }
   });
 
@@ -153,10 +164,24 @@ describe("backlog is decision-ready", () => {
     const blocked = SCREEN_REGISTRY.filter((e) => e.status === "blocked");
     // A bare "N screens left" hides that some of those need a product call
     // rather than an afternoon. Keep the two countable separately.
-    expect(pending.length).toBeGreaterThan(0);
     expect(blocked.length).toBeGreaterThan(0);
     expect(pending.length + blocked.length).toBe(
       SCREEN_REGISTRY.filter((e) => e.status !== "ported").length,
+    );
+  });
+
+  it("has NO pending work left — the backlog is entirely decisions", () => {
+    // This is the state change worth asserting, not a milestone to celebrate:
+    // every remaining screen is blocked on the mobile-mutation decision or a
+    // parallel-run window. Writing more screens cannot move this number.
+    //
+    // If this fails because something became pending, that is a NEW screen or
+    // a reclassification, and it is real work again.
+    expect(SCREEN_REGISTRY.filter((e) => e.status === "pending")).toHaveLength(
+      0,
+    );
+    expect(SCREEN_REGISTRY.filter((e) => e.status === "blocked")).toHaveLength(
+      13,
     );
   });
 

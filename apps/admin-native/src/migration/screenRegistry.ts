@@ -158,14 +158,20 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   { route: "/legal", band: "catalog", status: "ported" },
 
   // ── money path (Phase 4) — migrate last, never without parallel run ───────
-  { route: "/withdraw", band: "money-path", status: "pending" },
-  { route: "/withdraw/[id]", band: "money-path", status: "pending" },
-  { route: "/coupon/withdraw-fee", band: "money-path", status: "pending" },
-  { route: "/transactions", band: "money-path", status: "pending" },
+  { route: "/withdraw", band: "money-path", status: "ported" },
+  {
+    route: "/withdraw/[id]",
+    band: "money-path",
+    status: "blocked",
+    blockedReason:
+      "NOT a read screen, despite sitting under a read route. The web detail is 1928 lines whose core is approve/reject cashback, payout mark-paid and user-profile edits; its data comes from POST /withdraw/list-check-admin/:id and POST /withdraw/check-my-cashback-admin/:id. A read-only port would look like the web screen and refuse the thing operators open it for, which is worse than not porting it. Requires the mobile-mutation decision AND a parallel run.",
+  },
+  { route: "/coupon/withdraw-fee", band: "money-path", status: "ported" },
+  { route: "/transactions", band: "money-path", status: "ported" },
   // /commission-management was REMOVED on 2026-08-09, not ported: its page.tsx
   // is a bare redirect("/brands?tab=commission"). Fifth redirect stub found in
   // this inventory, after /users-admin, /deeplink, /policy and /coupon/history.
-  { route: "/conversion", band: "money-path", status: "pending" },
+  { route: "/conversion", band: "money-path", status: "ported" },
   {
     route: "/conversion/add",
     band: "money-path",
@@ -194,10 +200,10 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
     blockedReason:
       "Creation form on the MONEY PATH. The web screen renders FeeForm — this does not display value, it mints it. A wrong read here shows a bad number; a wrong write credits real balances. Requires the mobile-mutation decision AND a parallel run, not either one alone.",
   },
-  { route: "/membership", band: "money-path", status: "pending" },
-  { route: "/subscription", band: "money-path", status: "pending" },
-  { route: "/missing-orders", band: "money-path", status: "pending" },
-  { route: "/stuck-reservations", band: "money-path", status: "pending" },
+  { route: "/membership", band: "money-path", status: "ported" },
+  { route: "/subscription", band: "money-path", status: "ported" },
+  { route: "/missing-orders", band: "money-path", status: "ported" },
+  { route: "/stuck-reservations", band: "money-path", status: "ported" },
 ];
 
 export function screensInBand(band: RiskBand): readonly ScreenEntry[] {

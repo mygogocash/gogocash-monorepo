@@ -72,12 +72,28 @@ describe("approvedRoutes", () => {
   });
 
   it("still refuses a route that is approved but not ported", () => {
-    // Approval is necessary, not sufficient. /withdraw has a dark read path
-    // and no screen, so it must stay on web even when approved.
+    // Approval is necessary, not sufficient. /points is a money-path creation
+    // form with no native screen, so an approval entry for it must not make it
+    // servable — an approval cannot conjure a screen that does not exist.
+    const approvedButUnbuilt = approvedRoutes([
+      { ...complete, route: "/points" },
+    ]);
+    expect(
+      resolveScreenTarget("/points", {
+        parallelRunApproved: approvedButUnbuilt,
+      }),
+    ).toMatchObject({ target: "web", reason: "screen is not ported yet" });
+  });
+
+  it("serves a ported money-path screen once approved", () => {
+    // The other half of the same rule: /withdraw IS ported now, so a complete
+    // approval is what stands between it and being served natively. This is
+    // the exact effect a founder authorises by adding an entry — asserted so
+    // that authority is visible in a test, not just in a comment.
     expect(
       resolveScreenTarget("/withdraw", {
         parallelRunApproved: approvedRoutes([complete]),
       }),
-    ).toMatchObject({ target: "web", reason: "screen is not ported yet" });
+    ).toEqual({ target: "native" });
   });
 });
