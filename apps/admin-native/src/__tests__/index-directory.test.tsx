@@ -64,4 +64,18 @@ describe("the app directory", () => {
     // it as the native app being broken.
     expect(screen.getByText(/open the web admin/)).toBeTruthy();
   });
+
+  it("annotates exactly the routes the migration gate would send to web", () => {
+    render(<IndexScreen />);
+    // Derived from resolveScreenTarget, not hand-written: when a parallel-run
+    // approval lands, its label disappears with no second place to edit.
+    // While approvals are empty that is every ported money-path route.
+    const moneyPath = SCREEN_REGISTRY.filter(
+      (e) => e.band === "money-path" && e.status === "ported",
+    );
+    expect(moneyPath.length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/opens web admin/)).toHaveLength(
+      moneyPath.length,
+    );
+  });
 });

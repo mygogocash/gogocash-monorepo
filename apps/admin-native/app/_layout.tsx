@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Redirect, Stack, usePathname } from "expo-router";
+import { Redirect, Stack, usePathname, useSegments } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 
@@ -8,6 +8,8 @@ import {
   useSharedAdminSession,
 } from "@admin/auth/AdminSessionProvider";
 import { resolveRouteAccess } from "@admin/auth/routeAccess";
+import { resolveMigrationGate } from "@admin/migration/migrationGate";
+import { WebFallbackScreen } from "@admin/screens/WebFallbackScreen";
 
 /**
  * Session gate for the whole app. Reads the SHARED session — a second
@@ -32,13 +34,39 @@ function SessionGate({ children }: { children: React.ReactNode }) {
   return <Redirect href={access.redirectTo} />;
 }
 
+/**
+ * Migration gate for the whole app — the production caller of
+ * resolveScreenTarget(). Lives in the layout, not in route files, so every
+ * route (including future ones) passes it by construction; a per-screen hook
+ * would fail open the day someone forgets it.
+ *
+ * Sits INSIDE SessionGate: the web-fallback screen must never render to a
+ * signed-out operator, and the session gate already owns /sign-in routing.
+ */
+function MigrationGate({ children }: { children: React.ReactNode }) {
+  const segments = useSegments();
+  const pathname = usePathname();
+  const verdict = resolveMigrationGate(segments);
+
+  if (verdict.kind === "native") return <>{children}</>;
+  return (
+    <WebFallbackScreen
+      pathname={pathname}
+      pattern={verdict.pattern}
+      reason={verdict.reason}
+    />
+  );
+}
+
 export default function RootLayout() {
   const [queryClient] = useState(() => new QueryClient());
   return (
     <QueryClientProvider client={queryClient}>
       <AdminSessionProvider>
         <SessionGate>
-          <Stack screenOptions={{ headerShown: true }} />
+          <MigrationGate>
+            <Stack screenOptions={{ headerShown: true }} />
+          </MigrationGate>
         </SessionGate>
       </AdminSessionProvider>
     </QueryClientProvider>

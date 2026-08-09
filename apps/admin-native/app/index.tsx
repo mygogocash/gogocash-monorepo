@@ -13,9 +13,11 @@
 import { Link } from "expo-router";
 import { FlatList, StyleSheet, Text, View } from "react-native";
 
+import { approvedRoutes } from "@admin/migration/parallelRunApprovals";
 import {
   type RiskBand,
   SCREEN_REGISTRY,
+  resolveScreenTarget,
 } from "@admin/migration/screenRegistry";
 
 const BAND_ORDER: readonly RiskBand[] = ["read-only", "catalog", "money-path"];
@@ -28,13 +30,18 @@ const BAND_LABEL: Record<RiskBand, string> = {
 
 type Row =
   | { kind: "band"; band: RiskBand; count: number }
-  | { kind: "route"; route: string };
+  | { kind: "route"; route: string; opensWeb: boolean };
 
 /**
  * Ported routes only. A link to an unported screen is a link to a blank page,
  * and several unported routes here are money-path creation forms.
+ *
+ * `opensWeb` is derived from the same resolver the migration gate uses, so
+ * when a parallel-run approval lands the label disappears with no second
+ * place to edit.
  */
 function directory(): Row[] {
+  const approved = approvedRoutes();
   return BAND_ORDER.flatMap((band) => {
     const routes = SCREEN_REGISTRY.filter(
       (entry) => entry.band === band && entry.status === "ported",
@@ -42,7 +49,13 @@ function directory(): Row[] {
     if (routes.length === 0) return [];
     return [
       { kind: "band" as const, band, count: routes.length },
-      ...routes.map((route) => ({ kind: "route" as const, route })),
+      ...routes.map((route) => ({
+        kind: "route" as const,
+        route,
+        opensWeb:
+          resolveScreenTarget(route, { parallelRunApproved: approved })
+            .target === "web",
+      })),
     ];
   });
 }
@@ -79,6 +92,9 @@ export default function IndexScreen() {
               ) : (
                 <Link href={item.route as never}>{item.route}</Link>
               )}
+              {item.opensWeb ? (
+                <Text style={styles.webNote}> · opens web admin</Text>
+              ) : null}
             </Text>
           )
         }
@@ -94,4 +110,5 @@ const styles = StyleSheet.create({
   band: { fontSize: 12, fontWeight: "700", paddingTop: 14 },
   link: { fontSize: 15, paddingVertical: 6 },
   dynamic: { fontSize: 15 },
+  webNote: { fontSize: 12 },
 });
