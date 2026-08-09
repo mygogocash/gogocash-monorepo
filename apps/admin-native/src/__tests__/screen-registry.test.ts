@@ -158,85 +158,41 @@ describe("blocked screens", () => {
   });
 });
 
-describe("backlog is decision-ready", () => {
-  it("separates work-remaining from decision-remaining", () => {
-    const pending = SCREEN_REGISTRY.filter((e) => e.status === "pending");
-    const blocked = SCREEN_REGISTRY.filter((e) => e.status === "blocked");
-    // A bare "N screens left" hides that some of those need a product call
-    // rather than an afternoon. Keep the two countable separately.
-    expect(blocked.length).toBeGreaterThan(0);
-    expect(pending.length + blocked.length).toBe(
-      SCREEN_REGISTRY.filter((e) => e.status !== "ported").length,
-    );
+describe("backlog after the mobile-mutation decision", () => {
+  it("has NO blocked entries — the decision was made on 2026-08-09", () => {
+    // Founder answered "yes, both": an admin may write from a phone, money path
+    // included. Every entry that was blocked on that question is now queued
+    // work, not a deferred decision.
+    //
+    // `blocked` remains a valid PortStatus on purpose. Nothing is blocked TODAY;
+    // that is different from nothing ever being blockable again.
+    expect(SCREEN_REGISTRY.filter((e) => e.status === "blocked")).toEqual([]);
   });
 
-  it("has NO pending work left — the backlog is entirely decisions", () => {
-    // This is the state change worth asserting, not a milestone to celebrate:
-    // every remaining screen is blocked on the mobile-mutation decision or a
-    // parallel-run window. Writing more screens cannot move this number.
-    //
-    // If this fails because something became pending, that is a NEW screen or
-    // a reclassification, and it is real work again.
+  it("turned all 12 into pending rather than quietly porting them", () => {
+    // A decision unblocks work; it does not perform it. Anything that claims to
+    // be ported must have a screen behind it.
     expect(SCREEN_REGISTRY.filter((e) => e.status === "pending")).toHaveLength(
-      0,
-    );
-    expect(SCREEN_REGISTRY.filter((e) => e.status === "blocked")).toHaveLength(
       12,
     );
   });
 
-  it("names the unblocking decision on EVERY blocked entry", () => {
-    // Asserted over the derived set, not a hand-written list. A literal list
-    // only checks the routes someone remembered to add — which is exactly how
-    // /banner/popup-history sat misclassified behind a passing test.
-    //
-    // The invariant is that a reader can tell what each blocked screen is
-    // waiting for without asking anyone. All 12 currently wait on the same
-    // decision; if that ever stops being true, this failing is the prompt to
-    // widen it deliberately rather than by accident.
-    const blocked = SCREEN_REGISTRY.filter((e) => e.status === "blocked");
-    expect(blocked.length).toBeGreaterThan(0);
-
-    const silent = blocked
-      .filter((e) => !/mobile-mutation decision/i.test(e.blockedReason ?? ""))
-      .map((e) => e.route);
-    expect(silent).toEqual([]);
-  });
-
-  it("blocks the banner EDITORS as slot-config, not as lists", () => {
-    // /banner/popup-history is deliberately absent. It used to be in this list,
-    // and that is how a false reason survived: the assertion was written from
-    // the same assumption as the classification, so it confirmed the mistake
-    // instead of catching it. The route is a status page — its only buttons
-    // refetch — and it is now ported.
-    //
-    // A route belongs here only if its WEB surface is an editor. Do not re-add
-    // one because it shares a URL prefix with these.
-    // Only /banner and /banner/all-brand-page are slot-keyed BannerData
-    // editors. /banner/modal-popups is a replace-set AppOpenPopup form and is
-    // asserted separately — the old shared regex forced the slot-keyed wording
-    // onto it, which is how a second false reason survived alongside the
-    // popup-history one.
-    for (const route of ["/banner", "/banner/all-brand-page"]) {
-      const entry = SCREEN_REGISTRY.find((e) => e.route === route);
-      expect(entry?.status, route).toBe("blocked");
-      expect(entry?.blockedReason, route).toMatch(/slot-keyed|not a list/i);
+  it("keeps every blocked entry explained, if one ever returns", () => {
+    // Vacuous today and deliberately kept: the invariant is what stops the next
+    // blocked entry from being a bare status with no stated cause.
+    for (const entry of SCREEN_REGISTRY.filter((e) => e.status === "blocked")) {
+      expect(entry.blockedReason, entry.route).toBeTruthy();
     }
-
-    const modal = SCREEN_REGISTRY.find(
-      (e) => e.route === "/banner/modal-popups",
-    );
-    expect(modal?.status).toBe("blocked");
-    // The danger is the replace-set write, not the field shape.
-    expect(modal?.blockedReason).toMatch(/replace-set/i);
   });
 
-  it("still counts every blocked screen against decommissioning", () => {
+  it("still counts pending screens against decommissioning", () => {
+    // Phase 5 can now complete in principle. It must not complete YET — twelve
+    // mutation surfaces exist only in the web admin.
     const verdict = canDecommissionWebAdmin();
     expect(verdict.canDecommission).toBe(false);
     if (!verdict.canDecommission) {
-      expect(verdict.blockedBy).toContain("/banner");
-      expect(verdict.blockedBy).toContain("/quest/create");
+      expect(verdict.blockedBy).toHaveLength(12);
+      expect(verdict.blockedBy).toContain("/withdraw/[id]");
     }
   });
 });

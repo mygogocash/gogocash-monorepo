@@ -80,16 +80,12 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   {
     route: "/brands/create-brand",
     band: "catalog",
-    status: "blocked",
-    blockedReason:
-      "A catalogue MUTATION surface, not a list. Porting it means an admin phone can create or alter what customers see. That is a product decision about mobile authority, not an engineering one, and it is the same reasoning that already deferred seedMiniPay and the partner credential flows. Needs the mobile-mutation decision.",
+    status: "pending",
   },
   {
     route: "/brands/pending/[id]",
     band: "catalog",
-    status: "blocked",
-    blockedReason:
-      "Offer approval queue. PendingOfferReviewRouteClient calls POST /admin/offer/:id/approve and /reject — this decides what customers see, from a phone, with no undo in the UI. A catalogue MUTATION surface, so it needs the mobile-mutation decision, same reasoning that deferred seedMiniPay and the partner credential flows.",
+    status: "pending",
   },
   { route: "/catalog", band: "catalog", status: "ported" },
   { route: "/catalog/banners", band: "catalog", status: "ported" },
@@ -105,23 +101,17 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   {
     route: "/banner",
     band: "catalog",
-    status: "blocked",
-    blockedReason:
-      "Slot-keyed config editor, not a list. BannerData is a single object with per-slot suffixed fields (image_1, enabled_1, start_date_1, ...), so there is no row shape to render. The web surface is an editor, so this also carries the mobile-mutation decision above.",
+    status: "pending",
   },
   {
     route: "/banner/all-brand-page",
     band: "catalog",
-    status: "blocked",
-    blockedReason:
-      "Slot-keyed config editor, not a list. BannerData is a single object with per-slot suffixed fields (image_1, enabled_1, start_date_1, ...), so there is no row shape to render. The web surface is an editor, so this also carries the mobile-mutation decision above.",
+    status: "pending",
   },
   {
     route: "/banner/modal-popups",
     band: "catalog",
-    status: "blocked",
-    blockedReason:
-      "Replace-set editor for app-open popups. NOT slot-keyed BannerData — an earlier reason here said that and was wrong; the surface is AppOpenPopupSettingsForm over the AppOpenPopup[] contract, saved through saveAdminAppOpenPopups, which rewrites the WHOLE set in one call. A partial or stale write therefore deletes popups rather than editing one, which is why this needs the mobile-mutation decision rather than just a form. Its read half is already ported at /banner/popup-history.",
+    status: "pending",
   },
   {
     route: "/banner/popup-history",
@@ -142,16 +132,12 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   {
     route: "/quest/create",
     band: "catalog",
-    status: "blocked",
-    blockedReason:
-      "A catalogue MUTATION surface, not a list. Porting it means an admin phone can create or alter what customers see. That is a product decision about mobile authority, not an engineering one, and it is the same reasoning that already deferred seedMiniPay and the partner credential flows. Needs the mobile-mutation decision.",
+    status: "pending",
   },
   {
     route: "/quest/[questId]/edit",
     band: "catalog",
-    status: "blocked",
-    blockedReason:
-      "A catalogue MUTATION surface, not a list. Porting it means an admin phone can create or alter what customers see. That is a product decision about mobile authority, not an engineering one, and it is the same reasoning that already deferred seedMiniPay and the partner credential flows. Needs the mobile-mutation decision.",
+    status: "pending",
   },
   { route: "/discover", band: "catalog", status: "ported" },
   { route: "/search-config", band: "catalog", status: "ported" },
@@ -170,9 +156,7 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   {
     route: "/withdraw/[id]",
     band: "money-path",
-    status: "blocked",
-    blockedReason:
-      "NOT a read screen, despite sitting under a read route. The web detail is 1928 lines whose core is approve/reject cashback, payout mark-paid and user-profile edits; its data comes from POST /withdraw/list-check-admin/:id and POST /withdraw/check-my-cashback-admin/:id. A read-only port would look like the web screen and refuse the thing operators open it for, which is worse than not porting it. Requires the mobile-mutation decision AND a parallel run.",
+    status: "pending",
   },
   { route: "/coupon/withdraw-fee", band: "money-path", status: "ported" },
   { route: "/transactions", band: "money-path", status: "ported" },
@@ -183,30 +167,22 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   {
     route: "/conversion/add",
     band: "money-path",
-    status: "blocked",
-    blockedReason:
-      "Creation form on the MONEY PATH. The web screen renders AddConversionForm — this does not display value, it mints it. A wrong read here shows a bad number; a wrong write credits real balances. Requires the mobile-mutation decision AND a parallel run, not either one alone.",
+    status: "pending",
   },
   {
     route: "/points",
     band: "money-path",
-    status: "blocked",
-    blockedReason:
-      "Creation form on the MONEY PATH. The web screen renders CreatePointsForm — this does not display value, it mints it. A wrong read here shows a bad number; a wrong write credits real balances. Requires the mobile-mutation decision AND a parallel run, not either one alone.",
+    status: "pending",
   },
   {
     route: "/reward",
     band: "money-path",
-    status: "blocked",
-    blockedReason:
-      "Creation form on the MONEY PATH. The web screen renders CreateRewardForm — this does not display value, it mints it. A wrong read here shows a bad number; a wrong write credits real balances. Requires the mobile-mutation decision AND a parallel run, not either one alone.",
+    status: "pending",
   },
   {
     route: "/fee",
     band: "money-path",
-    status: "blocked",
-    blockedReason:
-      "Creation form on the MONEY PATH. The web screen renders FeeForm — this does not display value, it mints it. A wrong read here shows a bad number; a wrong write credits real balances. Requires the mobile-mutation decision AND a parallel run, not either one alone.",
+    status: "pending",
   },
   { route: "/membership", band: "money-path", status: "ported" },
   { route: "/subscription", band: "money-path", status: "ported" },

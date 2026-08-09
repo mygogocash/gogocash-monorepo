@@ -58,8 +58,10 @@ describe("registry correction", () => {
     });
   });
 
-  it("leaves the actual banner EDITORS blocked", () => {
-    // The correction must not spill onto the routes whose reason is true.
+  it("did not port the banner EDITORS along with it", () => {
+    // The correction was about ONE route. The editors were unblocked later by
+    // the mobile-mutation decision, but unblocked is not ported — each still
+    // needs a screen written.
     for (const route of [
       "/banner",
       "/banner/all-brand-page",
@@ -68,7 +70,7 @@ describe("registry correction", () => {
       expect(
         SCREEN_REGISTRY.find((e) => e.route === route)?.status,
         route,
-      ).toBe("blocked");
+      ).toBe("pending");
     }
   });
 });

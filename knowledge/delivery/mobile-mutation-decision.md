@@ -8,7 +8,18 @@ timestamp: 2026-08-09T00:00:00Z
 
 # Decision brief — may an admin write from a phone?
 
-This is the only decision blocking the admin → Expo migration. 38 of 50 routes
+> **DECIDED 2026-08-09: yes, both classes.** The founder chose "yes, both" over
+> the split this brief recommended, after the tradeoffs below were stated. All 12
+> routes moved from `blocked` to `pending`; Phase 5 (deleting the Next.js admin)
+> can complete. The brief is kept as the record of what was weighed, not as an
+> open question.
+>
+> **What that authorises:** ledger-moving writes from a phone, including
+> `/withdraw/[id]` approve/reject cashback and manual mark-paid, and
+> points/reward minting. The safeguards below are no longer optional extras —
+> see "Because the answer was yes, both".
+
+This was the only decision blocking the admin → Expo migration. 38 of 50 routes
 are ported; the remaining 12 are all mutation surfaces.
 
 **I have been framing this as one yes/no question. That framing is wrong, and it
@@ -62,7 +73,28 @@ forever. Either of the bottom two answers is a legitimate end state — they jus
 need to be chosen, because right now the migration is stalled by an unanswered
 question rather than by an answer.
 
-## My recommendation
+## Because the answer was "yes, both"
+
+The recommendation below was **not** taken, which is the founder's call to make
+and was made with the money-path risk stated. Two safeguards were conditional on
+a split; with the wider answer they are now required, not suggested:
+
+1. **Confirmation before every write, showing what will change.** Not a generic
+   "are you sure" — the specific effect, because a phone is used while walking
+   and distracted. Mandatory on the money path.
+2. **`ADMIN_REFRESH_REUSE_DETECTION_ENABLED=true`** (built, off by default, PR
+   #1624). A device that can move balances is a device whose stolen refresh
+   token must be detectable.
+
+And two more that only matter under "yes, both":
+
+3. **No optimistic updates on money-path writes.** Show the server's answer.
+   An optimistic balance that later reverts is a number an operator already
+   acted on.
+4. **`/banner/modal-popups` must state the deletion count** before saving, since
+   `saveAdminAppOpenPopups` is a replace-set write.
+
+## The recommendation that was not taken
 
 **Split.** Catalogue yes, money path no.
 

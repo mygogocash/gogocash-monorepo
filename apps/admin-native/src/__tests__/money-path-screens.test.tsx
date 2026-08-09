@@ -58,12 +58,14 @@ describe("the money-path screen module", () => {
   });
 
   it("does NOT export a screen for /withdraw/[id]", () => {
-    // It is not a read screen. The web detail's core is approve/reject,
-    // mark-paid and profile edits, so a read-only port would look like the web
-    // screen and refuse what operators open it for.
+    // This module is the READ-ONLY set. /withdraw/[id] is a write surface —
+    // approve/reject cashback, mark-paid, profile edits — and the
+    // mobile-mutation decision unblocked it, so it will be built. It must land
+    // somewhere with confirmation, not here, where a test asserts no module
+    // member mutates.
     expect(moneyPathScreens).not.toHaveProperty("WithdrawDetailScreen");
     const entry = SCREEN_REGISTRY.find((e) => e.route === "/withdraw/[id]");
-    expect(entry?.status).toBe("blocked");
+    expect(entry?.status).toBe("pending");
   });
 });
 
