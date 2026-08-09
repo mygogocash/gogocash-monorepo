@@ -1,0 +1,137 @@
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import path from 'node:path';
+
+/**
+ * Drift guard: every kill switch the API reads must appear in the runbook.
+ *
+ * WHY THIS EXISTS
+ *
+ * `knowledge/delivery/kill-switches.md` is what an operator opens during an
+ * incident. A switch that is not in that table is not reachable under pressure —
+ * it exists only for whoever wrote it, and only while they remember it.
+ *
+ * This was not hypothetical. `ADMIN_NATIVE_SESSION_ENABLED` gates two admin
+ * auth endpoints and was absent from the table for its entire life;
+ * `REFERRAL_BONUS_ENABLED` and `STUCK_RESERVATION_AUTOCLEAR_ENABLED` both
+ * describe themselves as "kill switch" in their own doc comments and were
+ * absent too. Nothing caught it, because nothing was looking.
+ *
+ * The allowlist below is the other half of the guard. A flag is either
+ * documented or explicitly declared not-a-kill-switch WITH A REASON — silence
+ * is not an available answer.
+ */
+
+const API_SRC = path.resolve(__dirname, '..');
+const RUNBOOK = path.resolve(
+  __dirname,
+  '../../../../knowledge/delivery/kill-switches.md',
+);
+
+/**
+ * Flags that toggle observability only. Turning one off loses telemetry and
+ * changes no product behaviour, so an operator reaching for the runbook mid
+ * incident does not need them — listing them would be noise in the table that
+ * matters.
+ */
+const NOT_A_KILL_SWITCH: Readonly<Record<string, string>> = {
+  POSTHOG_ENABLED: 'Vendor analytics client. No product behaviour.',
+  GA4_MEASUREMENT_PROTOCOL_ENABLED:
+    'One analytics destination. No product behaviour.',
+  GOTOTRACK_ENABLED:
+    'Legacy typo alias; documented in the table under GOGOTRACK_ENABLED.',
+  POSTHOG_LOGS_ENABLED:
+    'Dual-writes Nest logs to PostHog. Losing it loses log shipping, not behaviour.',
+  POSTHOG_TRACING_ENABLED:
+    'OTLP trace export. Losing it loses traces, not behaviour.',
+};
+
+/**
+ * Matches how a flag is actually READ, not merely mentioned.
+ *
+ * A bare /[A-Z_]+_ENABLED/ scan looked simpler and was wrong: it matched
+ * `PARTNER_SOME_PARTNER_V2_ENABLED` out of a comment illustrating a naming
+ * pattern, and `MYCASHBACK_ACCOUNT_LINKING_ENABLED` out of a plain
+ * `const ... = false` that is not an environment variable at all. Documenting
+ * either would put fiction in an incident runbook.
+ */
+const FLAG_PATTERNS: readonly RegExp[] = [
+  // process.env.X / env.X / this.environment.X
+  /(?:process\.env|\benv|\benvironment)\.([A-Z][A-Z0-9_]*_ENABLED)\b/g,
+  // env['X'] / env[SOME_CONST] is covered by the literal form below
+  /(?:process\.env|\benv)\[\s*['"`]([A-Z][A-Z0-9_]*_ENABLED)['"`]\s*\]/g,
+  // readEnv('X') / enabled('X') and similar single-argument accessors
+  /\b\w+\(\s*['"`]([A-Z][A-Z0-9_]*_ENABLED)['"`]\s*\)/g,
+  // const FLAG = 'X' — the name held in a constant, then read via env[FLAG]
+  /=\s*['"`]([A-Z][A-Z0-9_]*_ENABLED)['"`]/g,
+];
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((entry) => {
+    const full = path.join(dir, entry);
+    if (statSync(full).isDirectory()) return sourceFiles(full);
+    // Specs are excluded: a flag named only in a test is not a flag the
+    // running API reads, and including them would let a test document itself.
+    if (!full.endsWith('.ts') || full.endsWith('.spec.ts')) return [];
+    return [full];
+  });
+}
+
+function flagsReadByApi(): string[] {
+  const found = new Set<string>();
+  for (const file of sourceFiles(API_SRC)) {
+    const source = readFileSync(file, 'utf8');
+    for (const pattern of FLAG_PATTERNS) {
+      for (const match of source.matchAll(pattern)) found.add(match[1]);
+    }
+  }
+  return [...found].sort();
+}
+
+describe('kill-switch inventory', () => {
+  const runbook = readFileSync(RUNBOOK, 'utf8');
+  const flags = flagsReadByApi();
+
+  it('finds the flags at all, so a broken scan cannot pass vacuously', () => {
+    // A regex that matches nothing would make every assertion below trivially
+    // true. Anchor on switches that must always exist.
+    expect(flags).toContain('WITHDRAWALS_ENABLED');
+    expect(flags).toContain('ADMIN_NATIVE_SESSION_ENABLED');
+    expect(flags.length).toBeGreaterThan(10);
+  });
+
+  it('documents every kill switch the API reads', () => {
+    // Reported as a list rather than per-flag: adding a subsystem usually adds
+    // several at once, and failing on all of them names the whole job.
+    const undocumented = flags.filter(
+      (flag) => !(flag in NOT_A_KILL_SWITCH) && !runbook.includes(flag),
+    );
+    expect({
+      undocumented,
+      fix: 'Add a row to knowledge/delivery/kill-switches.md saying what setting it does, or add it to NOT_A_KILL_SWITCH with a reason.',
+    }).toEqual({ undocumented: [], fix: expect.any(String) });
+  });
+
+  it('requires a stated reason for every excluded flag', () => {
+    const unexplained = Object.entries(NOT_A_KILL_SWITCH)
+      .filter(([, reason]) => reason.trim().length <= 20)
+      .map(([flag]) => flag);
+    expect(unexplained).toEqual([]);
+  });
+
+  it('does not carry allowlist entries for flags the API no longer reads', () => {
+    // A stale exemption is how a re-introduced flag slips through silently.
+    const stale = Object.keys(NOT_A_KILL_SWITCH).filter(
+      (flag) => !flags.includes(flag),
+    );
+    expect(stale).toEqual([]);
+  });
+
+  it('keeps the mock-auth flag documented as never-on-in-production', () => {
+    // TELEGRAM_MOCK_AUTH_ENABLED mints a JWT_SECRET-signed token from an
+    // unvalidated, attacker-controlled sessionId, accepted platform-wide by
+    // FirebaseAuthGuard. It is correctly default-deny in code; the runbook must
+    // say so, because the failure mode is someone setting it, not forgetting to.
+    expect(runbook).toContain('TELEGRAM_MOCK_AUTH_ENABLED');
+    expect(runbook).toMatch(/TELEGRAM_MOCK_AUTH_ENABLED[^|]*\|[^|]*never/i);
+  });
+});
