@@ -47,16 +47,26 @@ describe("ported means REACHABLE", () => {
     }).toEqual({ unreachable: [], fix: expect.any(String) });
   });
 
-  it("does not route anything that is NOT ported", () => {
-    // The other direction. A route file for an unported screen is a link to a
-    // blank page, and on this app several unported routes are money-path
-    // creation forms.
-    const known = new Set(SCREEN_REGISTRY.map((e) => e.route));
+  it("does not route anything that is NOT ported, INCLUDING orphans", () => {
+    // Two ways a stray route file happens, and the first version of this test
+    // caught only one:
+    //
+    //   unported  a file for a registry route not yet built — a link to a blank
+    //             page, and several unported routes here are money-path
+    //             creation forms.
+    //   orphan    a file for a route the registry does not know at all. This
+    //             existed: /mycashback survived as a stale duplicate of
+    //             /users/mycashback and passed, because the check skipped any
+    //             route it could not find in the registry — the exact case an
+    //             orphan is.
+    //
+    // `/` is the directory itself and `/sign-in` is auth, not a product screen.
+    const NOT_PRODUCT_SCREENS = new Set(["/", "/sign-in"]);
     const ported = new Set(
       SCREEN_REGISTRY.filter((e) => e.status === "ported").map((e) => e.route),
     );
     const stray = [...ROUTES].filter(
-      (route) => known.has(route) && !ported.has(route),
+      (route) => !NOT_PRODUCT_SCREENS.has(route) && !ported.has(route),
     );
     expect(stray).toEqual([]);
   });
