@@ -3,19 +3,19 @@ import { Redirect, Stack, usePathname } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 
+import {
+  AdminSessionProvider,
+  useSharedAdminSession,
+} from "@admin/auth/AdminSessionProvider";
 import { resolveRouteAccess } from "@admin/auth/routeAccess";
-import { useAdminSession } from "@admin/auth/useAdminSession";
 
 /**
- * Session gate for the whole app.
- *
- * Until this existed every route rendered signed out. The api client failed
- * closed so nothing leaked, but a fee editor still drew itself and its
- * confirmation would have read "from unset to 25" because the load had failed —
- * and "unset" is a plausible current value.
+ * Session gate for the whole app. Reads the SHARED session — a second
+ * useAdminSession instance here would not see a sign-in that happened on the
+ * sign-in screen.
  */
 function SessionGate({ children }: { children: React.ReactNode }) {
-  const { state } = useAdminSession();
+  const { state } = useSharedAdminSession();
   const pathname = usePathname();
   const access = resolveRouteAccess(state.status, pathname);
 
@@ -36,9 +36,11 @@ export default function RootLayout() {
   const [queryClient] = useState(() => new QueryClient());
   return (
     <QueryClientProvider client={queryClient}>
-      <SessionGate>
-        <Stack screenOptions={{ headerShown: true }} />
-      </SessionGate>
+      <AdminSessionProvider>
+        <SessionGate>
+          <Stack screenOptions={{ headerShown: true }} />
+        </SessionGate>
+      </AdminSessionProvider>
     </QueryClientProvider>
   );
 }

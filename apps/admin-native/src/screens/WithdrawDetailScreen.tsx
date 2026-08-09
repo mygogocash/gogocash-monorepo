@@ -23,7 +23,7 @@ import {
 } from "@admin/api/cashbackRequestApi";
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
 import { canApprove } from "@admin/auth/adminRole";
-import { useAdminSession } from "@admin/auth/useAdminSession";
+import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
 import { formatAmount, formatStatus } from "@admin/money-path/formatMoney";
 import { ConfirmWriteSheet } from "@admin/mutations/ConfirmWriteSheet";
 import { useConfirmedMutation } from "@admin/mutations/useConfirmedMutation";
@@ -37,7 +37,7 @@ export function WithdrawDetailScreen({
 }) {
   const [rows, setRows] = useState<readonly CashbackRequest[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const { state } = useAdminSession();
+  const { state } = useSharedAdminSession();
   // Approving credits a wallet. A viewer gets 403 from the server; showing them
   // the button anyway is how a refusal starts reading as a broken app.
   const mayApprove =

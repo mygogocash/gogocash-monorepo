@@ -21,7 +21,7 @@ import {
 } from "@admin/api/pendingOfferApi";
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
 import { canApprove } from "@admin/auth/adminRole";
-import { useAdminSession } from "@admin/auth/useAdminSession";
+import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
 import { useListQuery } from "@admin/lists/useListQuery";
 import { ConfirmWriteSheet } from "@admin/mutations/ConfirmWriteSheet";
 import {
@@ -39,7 +39,7 @@ export function PendingOfferReviewScreen() {
   );
   const list = useListQuery<PendingOffer>(fetcher);
   const [decision, setDecision] = useState<Decision | null>(null);
-  const { state } = useAdminSession();
+  const { state } = useSharedAdminSession();
   // Both routes are @Roles('approver'). The server refuses a viewer anyway;
   // this stops the UI offering the button in the first place.
   const mayApprove =

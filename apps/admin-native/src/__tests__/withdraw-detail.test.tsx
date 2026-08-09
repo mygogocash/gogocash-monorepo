@@ -7,8 +7,8 @@ vi.mock("@admin/api/sharedClient", () => ({
   getSharedAdminApiClient: async () => ({ request }),
 }));
 let role = "approver";
-vi.mock("@admin/auth/useAdminSession", () => ({
-  useAdminSession: () => ({
+vi.mock("@admin/auth/AdminSessionProvider", () => ({
+  useSharedAdminSession: () => ({
     state: { status: "signed-in", identity: { _id: "a1", role } },
     signIn: vi.fn(),
     signOut: vi.fn(),
