@@ -16,6 +16,8 @@ describe('AccountRegistrationService', () => {
     options: {
       existing?: Record<string, unknown> | null;
       referrer?: Record<string, unknown> | null;
+      /** Owner of a looked-up short referral code; default none. */
+      codeOwner?: Record<string, unknown> | null;
       topologyError?: Error;
       pointWriteError?: Error;
       acceptanceWriteError?: Error;
@@ -33,6 +35,7 @@ describe('AccountRegistrationService', () => {
     const userModel = {
       findOne: jest.fn().mockImplementation(async (filter) => {
         if (filter.id_firebase) return options.existing ?? null;
+        if (filter.referral_code) return options.codeOwner ?? null;
         return options.referrer === undefined
           ? { _id: referrerId, disabled: false }
           : options.referrer;
@@ -48,6 +51,7 @@ describe('AccountRegistrationService', () => {
         _id: refereeId,
         id_firebase: 'firebase-new',
       }),
+      updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
     };
     const pointModel = {
       countDocuments: jest.fn().mockResolvedValue(0),
@@ -534,6 +538,89 @@ describe('AccountRegistrationService', () => {
       expect(mocks.outboxModel.create).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('resolves a short referral code to the referrer and attributes normally', async () => {
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+    const mocks = makeService({ codeOwner: { _id: referrerId } });
+
+    await expect(
+      mocks.service.registerVerified({ ...input(), referral_id: 'K7M2QX' }),
+    ).resolves.toMatchObject({ created: true });
+
+    // The code lookup uses the canonical stored form.
+    expect(mocks.userModel.findOne).toHaveBeenCalledWith(
+      { referral_code: 'K7M2QX' },
+      null,
+      expect.anything(),
+    );
+    expect(mocks.userModel.create).toHaveBeenCalledWith(
+      [expect.objectContaining({ referred_by: referrerId.toHexString() })],
+      expect.anything(),
+    );
+    expect(mocks.pointModel.updateOne).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores an unknown short code without blocking account creation', async () => {
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+    const mocks = makeService();
+
+    await expect(
+      mocks.service.registerVerified({ ...input(), referral_id: 'ZZZZZZ' }),
+    ).resolves.toMatchObject({ created: true });
+
+    expect(mocks.userModel.create).toHaveBeenCalledWith(
+      [expect.not.objectContaining({ referred_by: expect.anything() })],
+      expect.anything(),
+    );
+    expect(mocks.pointModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('allocates a referral code for the new account after the transaction commits', async () => {
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+    const mocks = makeService();
+
+    await expect(
+      mocks.service.registerVerified(input()),
+    ).resolves.toMatchObject({ created: true });
+
+    const call = mocks.userModel.updateOne.mock.calls.find(([, update]) =>
+      Boolean(
+        (update as { $set?: { referral_code?: string } })?.$set?.referral_code,
+      ),
+    );
+    expect(call).toBeDefined();
+    const [filter, update, updateOptions] = call as [
+      Record<string, unknown>,
+      { $set: { referral_code: string } },
+      { session?: unknown },
+    ];
+    expect(filter._id).toEqual(refereeId);
+    // Guarded: only a user with no code yet may receive one.
+    expect(JSON.stringify(filter)).toContain('referral_code');
+    expect(update.$set.referral_code).toHaveLength(6);
+    // Post-commit on purpose: a freak duplicate-key inside the registration
+    // transaction would abort the whole sign-up. Outside it, a collision is
+    // just a retry and a missing code is backfillable.
+    expect(updateOptions?.session).toBeUndefined();
+  });
+
+  it('allocates a referral code on the legacy-compatible path too', async () => {
+    // No QUEST_TASK_V2_ENABLED → durable journal off → legacy path.
+    process.env = { ...originalEnv };
+    delete process.env.QUEST_TASK_V2_ENABLED;
+    const mocks = makeService();
+
+    await expect(
+      mocks.service.registerVerified(input()),
+    ).resolves.toMatchObject({ created: true });
+
+    const call = mocks.userModel.updateOne.mock.calls.find(([, update]) =>
+      Boolean(
+        (update as { $set?: { referral_code?: string } })?.$set?.referral_code,
+      ),
+    );
+    expect(call).toBeDefined();
+  });
 
   it('ignores a missing referrer and still emits canonical account-created', async () => {
     process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };

@@ -1,0 +1,146 @@
+import { Types } from 'mongoose';
+import {
+  ensureUserReferralCode,
+  resolveReferralCodeToUserId,
+} from './referral-code.util';
+import { REFERRAL_CODE_FORMAT } from 'src/common/referral-code';
+
+describe('ensureUserReferralCode', () => {
+  const userId = new Types.ObjectId();
+
+  it('given a user without a code > then writes one in the configured format and reports it', async () => {
+    const updateOne = jest.fn().mockResolvedValue({ modifiedCount: 1 });
+
+    const code = await ensureUserReferralCode({ updateOne } as never, userId);
+
+    expect(code).toHaveLength(REFERRAL_CODE_FORMAT.length);
+    const [filter, update] = updateOne.mock.calls[0] as [
+      Record<string, unknown>,
+      { $set: { referral_code: string } },
+    ];
+    // The filter must only match a user who still has no code, so a
+    // concurrent allocation (or an already-coded user) is never overwritten.
+    expect(filter._id).toBe(userId);
+    expect(JSON.stringify(filter)).toContain('referral_code');
+    expect(update.$set.referral_code).toBe(code);
+  });
+
+  it('given the user already has a code > then nothing is modified and empty is returned', async () => {
+    const updateOne = jest.fn().mockResolvedValue({ modifiedCount: 0 });
+
+    const code = await ensureUserReferralCode({ updateOne } as never, userId);
+
+    expect(code).toBe('');
+    expect(updateOne).toHaveBeenCalledTimes(1);
+  });
+
+  it('given a duplicate-key collision > then it retries with a fresh candidate', async () => {
+    const dup = Object.assign(new Error('E11000'), { code: 11000 });
+    const updateOne = jest
+      .fn()
+      .mockRejectedValueOnce(dup)
+      .mockResolvedValueOnce({ modifiedCount: 1 });
+
+    const code = await ensureUserReferralCode({ updateOne } as never, userId);
+
+    expect(code).toHaveLength(REFERRAL_CODE_FORMAT.length);
+    expect(updateOne).toHaveBeenCalledTimes(2);
+    const first = (
+      updateOne.mock.calls[0][1] as { $set: { referral_code: string } }
+    ).$set.referral_code;
+    const second = (
+      updateOne.mock.calls[1][1] as { $set: { referral_code: string } }
+    ).$set.referral_code;
+    expect(first).not.toBe(second);
+  });
+
+  it('given persistent failures > then it gives up quietly — account creation must never break', async () => {
+    const updateOne = jest.fn().mockRejectedValue(new Error('mongo down'));
+
+    await expect(
+      ensureUserReferralCode({ updateOne } as never, userId),
+    ).resolves.toBe('');
+  });
+
+  it('given a session > then every write stays inside it', async () => {
+    const updateOne = jest.fn().mockResolvedValue({ modifiedCount: 1 });
+    const session = { id: 'txn' };
+
+    await ensureUserReferralCode(
+      { updateOne } as never,
+      userId,
+      session as never,
+    );
+
+    expect(updateOne.mock.calls[0][2]).toEqual({ session });
+  });
+});
+
+describe('resolveReferralCodeToUserId', () => {
+  const owner = new Types.ObjectId();
+
+  function findOneReturning(result: unknown) {
+    return jest.fn().mockResolvedValue(result);
+  }
+
+  it('given a known code > then returns the owning user id', async () => {
+    const findOne = findOneReturning({ _id: owner });
+
+    const resolved = await resolveReferralCodeToUserId(
+      { findOne } as never,
+      'K7M2QX',
+    );
+
+    expect(resolved?.equals(owner)).toBe(true);
+    expect(findOne.mock.calls[0][0]).toEqual({ referral_code: 'K7M2QX' });
+  });
+
+  it('given a lowercase or look-alike typed code > then looks up the canonical form', async () => {
+    const findOne = findOneReturning({ _id: owner });
+
+    await resolveReferralCodeToUserId({ findOne } as never, ' ok7m2i ');
+
+    expect(findOne.mock.calls[0][0]).toEqual({ referral_code: '0K7M21' });
+  });
+
+  it('given an unknown code > then returns null', async () => {
+    const findOne = findOneReturning(null);
+
+    await expect(
+      resolveReferralCodeToUserId({ findOne } as never, 'ZZZZZZ'),
+    ).resolves.toBeNull();
+  });
+
+  it('given empty or junk input > then returns null without querying', async () => {
+    const findOne = findOneReturning(null);
+
+    await expect(
+      resolveReferralCodeToUserId({ findOne } as never, ''),
+    ).resolves.toBeNull();
+    await expect(
+      resolveReferralCodeToUserId({ findOne } as never, undefined),
+    ).resolves.toBeNull();
+    expect(findOne).not.toHaveBeenCalled();
+  });
+
+  it('given a database failure > then returns null instead of breaking sign-up', async () => {
+    const findOne = jest.fn().mockRejectedValue(new Error('mongo down'));
+
+    await expect(
+      resolveReferralCodeToUserId({ findOne } as never, 'K7M2QX'),
+    ).resolves.toBeNull();
+  });
+
+  it('given a session > then the lookup stays inside it', async () => {
+    const findOne = findOneReturning({ _id: owner });
+    const session = { id: 'txn' };
+
+    await resolveReferralCodeToUserId(
+      { findOne } as never,
+      'K7M2QX',
+      session as never,
+    );
+
+    expect(findOne.mock.calls[0][2]).toEqual({ session });
+  });
+});

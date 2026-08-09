@@ -17,6 +17,10 @@ import {
 import { Point } from 'src/point/schemas/point.schema';
 import { assertSamePointLedgerEffect } from 'src/point/point-ledger-idempotency';
 import { User, UserDocument } from 'src/user/schemas/user.schema';
+import {
+  ensureUserReferralCode,
+  resolveReferralCodeToUserId,
+} from 'src/user/referral-code.util';
 import { toIso2Server } from 'src/utils/country';
 import { toMarket } from 'src/utils/market';
 import { TermsAcceptance } from 'src/legal-documents/schemas/terms-acceptance.schema';
@@ -136,7 +140,12 @@ export class AccountRegistrationService {
     }
 
     if (!(await this.transactions.durableJournalRequired())) {
-      return this.registerLegacyCompatible(canonicalInput, source);
+      const legacyResult = await this.registerLegacyCompatible(
+        canonicalInput,
+        source,
+      );
+      await this.allocateReferralCodeBestEffort(legacyResult);
+      return legacyResult;
     }
 
     // Deliberately before startSession and every source mutation. After the
@@ -317,7 +326,30 @@ export class AccountRegistrationService {
     if (!result) {
       throw new Error('Registration transaction completed without an outcome.');
     }
+
+    await this.allocateReferralCodeBestEffort(result);
     return result;
+  }
+
+  /**
+   * Give a freshly created account its referral code.
+   *
+   * Runs AFTER the registration write (and outside any transaction) on
+   * purpose: a duplicate-key error inside a Mongo transaction aborts the whole
+   * registration, whereas out here a freak candidate collision is just a retry
+   * and a still-missing code is backfillable (npm run backfill:referral-codes).
+   * Guarded + idempotent, never throws.
+   */
+  private async allocateReferralCodeBestEffort(
+    result: VerifiedRegistrationResult,
+  ): Promise<void> {
+    const createdUserId = (result.user as { _id?: unknown })?._id;
+    if (result.created && createdUserId) {
+      await ensureUserReferralCode(
+        this.userModel,
+        new Types.ObjectId(String(createdUserId)),
+      );
+    }
   }
 
   private async resolveEligibleReferral(
@@ -328,7 +360,19 @@ export class AccountRegistrationService {
     if (!referralId || referralId === 'undefined' || referralId === 'null') {
       return undefined;
     }
-    if (!isValidObjectId(referralId)) return undefined;
+    // Not a raw user id → try it as a short referral code (?ref=K7M2QX links
+    // and typed codes). Codes are 6 chars so they can never collide with the
+    // 24-hex ObjectId form; unknown/junk values resolve to null and are
+    // ignored exactly like an invalid id — never blocking the sign-up.
+    if (!isValidObjectId(referralId)) {
+      const codeOwnerId = await resolveReferralCodeToUserId(
+        this.userModel,
+        referralId,
+        session,
+      );
+      if (!codeOwnerId || codeOwnerId.equals(userId)) return undefined;
+      return codeOwnerId;
+    }
     const referrerId = new Types.ObjectId(referralId);
     if (referrerId.equals(userId)) return undefined;
     const referrer = await this.userModel.findOne({ _id: referrerId }, null, {

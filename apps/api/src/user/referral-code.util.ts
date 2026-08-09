@@ -1,0 +1,92 @@
+import { ClientSession, Model, Types } from 'mongoose';
+import {
+  generateReferralCode,
+  normalizeReferralCode,
+} from 'src/common/referral-code';
+import { User } from './schemas/user.schema';
+
+/** Random candidates to try before giving up on allocating a free code. */
+const ALLOCATION_ATTEMPTS = 5;
+
+/** Only match a user who has no code yet — never overwrite an existing one. */
+const NO_CODE_FILTER = {
+  $or: [
+    { referral_code: { $exists: false } },
+    { referral_code: null },
+    { referral_code: '' },
+  ],
+};
+
+function isDuplicateKeyError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: number }).code === 11000
+  );
+}
+
+/**
+ * Give `userId` a referral code if they don't have one yet.
+ *
+ * Deliberately a separate guarded update rather than part of the create/upsert
+ * document: it composes with every registration path (engine transaction,
+ * legacy upsert, Telegram bot) without touching their write shapes, and the
+ * "no code yet" filter + unique index make it race-safe — a concurrent
+ * allocation simply wins and this one becomes a no-op.
+ *
+ * Returns the allocated code, or '' when the user already had one or
+ * allocation failed. Never throws: a missing code is backfillable, a failed
+ * registration is not.
+ */
+export async function ensureUserReferralCode(
+  userModel: Pick<Model<User>, 'updateOne'>,
+  userId: Types.ObjectId,
+  session?: ClientSession,
+): Promise<string> {
+  for (let attempt = 0; attempt < ALLOCATION_ATTEMPTS; attempt += 1) {
+    const candidate = generateReferralCode();
+    try {
+      const result = await userModel.updateOne(
+        { _id: userId, ...NO_CODE_FILTER },
+        { $set: { referral_code: candidate } },
+        { session },
+      );
+      return (result?.modifiedCount ?? 0) > 0 ? candidate : '';
+    } catch (error) {
+      // E11000 = another user got this exact candidate between generate and
+      // write (astronomically rare). Retry with a fresh one; anything else
+      // is not worth failing a registration over.
+      if (!isDuplicateKeyError(error)) {
+        return '';
+      }
+    }
+  }
+  return '';
+}
+
+/**
+ * Resolve a typed or link-carried referral code to its owner's user id.
+ * Folds typos (lowercase, separators, O→0, I/L→1) before lookup. Returns null
+ * for unknown/junk codes and on database errors — a referral that cannot be
+ * resolved must degrade to "no referral", never fail the sign-up.
+ */
+export async function resolveReferralCodeToUserId(
+  userModel: Pick<Model<User>, 'findOne'>,
+  value?: string | null,
+  session?: ClientSession,
+): Promise<Types.ObjectId | null> {
+  const code = normalizeReferralCode(value);
+  if (!code) {
+    return null;
+  }
+
+  try {
+    const owner = await userModel.findOne({ referral_code: code }, null, {
+      session,
+    });
+    const id = (owner as { _id?: unknown } | null)?._id;
+    return id ? new Types.ObjectId(String(id)) : null;
+  } catch {
+    return null;
+  }
+}

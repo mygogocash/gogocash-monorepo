@@ -374,3 +374,18 @@ for (const field of ['id_line', 'id_google', 'id_facebook'] as const) {
     },
   );
 }
+// A referral code identifies exactly one referrer: sign-up resolves the code to
+// an account and credits it, so two users holding one code makes the payout
+// target a coin flip. The partial filter is load-bearing — codes are allocated
+// after account creation (and backfilled for legacy users), so most documents
+// start with the field absent/empty and a plain `unique: true` would admit the
+// first of those and reject every one after it. Allocation relies on this index
+// to arbitrate concurrent candidates (see user/referral-code.util.ts).
+UserSchema.index(
+  { referral_code: 1 },
+  {
+    name: 'uniq_user_referral_code',
+    partialFilterExpression: { referral_code: { $type: 'string', $gt: '' } },
+    unique: true,
+  },
+);
