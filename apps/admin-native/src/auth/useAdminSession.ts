@@ -11,6 +11,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
 import type { AdminApiClient } from "@admin/api/client";
+import { resolveAdminSessionStore } from "@admin/auth/adminSessionStore";
+import { Platform } from "react-native";
 
 export type AdminIdentity = { _id: string; role: string };
 
@@ -28,9 +30,28 @@ export type UseAdminSession = {
 type Deps = {
   /** Injected in tests; production resolves the memoised shared client. */
   getClient?: () => Promise<AdminApiClient>;
-  /** Reads any persisted session on mount. */
+  /** Reads any persisted session on mount. Defaults to the secure store. */
   readIdentity?: () => Promise<AdminIdentity | null>;
 };
+
+/**
+ * Restore a stored session on launch.
+ *
+ * This had NO production default: `deps.readIdentity ? … : null` meant nothing
+ * ever read the store outside tests, so an operator signed in, closed the app,
+ * and reopened it signed out — with a perfectly valid refresh token sitting in
+ * the keychain. The hook reported the truth about what it had read, which was
+ * nothing.
+ */
+async function readStoredIdentity(): Promise<AdminIdentity | null> {
+  const store = await resolveAdminSessionStore({
+    platformOS: Platform.OS,
+    loadSecureStore: () => import("expo-secure-store"),
+  });
+  const session = await store.read();
+  if (!session?._id) return null;
+  return { _id: session._id, role: session.role };
+}
 
 export function useAdminSession(deps: Deps = {}): UseAdminSession {
   const getClient = deps.getClient ?? getSharedAdminApiClient;
@@ -40,7 +61,7 @@ export function useAdminSession(deps: Deps = {}): UseAdminSession {
     let cancelled = false;
     void (async () => {
       try {
-        const identity = deps.readIdentity ? await deps.readIdentity() : null;
+        const identity = await (deps.readIdentity ?? readStoredIdentity)();
         if (cancelled) return;
         setState(
           identity
