@@ -163,7 +163,9 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   {
     route: "/conversion/add",
     band: "money-path",
-    status: "pending",
+    status: "blocked",
+    blockedReason:
+      "The WEB screen is wired to a mock and reports success without creating anything. AddConversionForm POSTs to /api/mock/admin/add-conversion — the Next route handler in apps/admin/src/app/api/mock/[...path]/route.ts — which builds a fake conversion object and returns ok, after which the form alerts 'Conversion added successfully.' The path is hardcoded, not conditional on a mock-mode flag, and the handler has no environment gate, so this is the behaviour in production. There is no POST /admin/add-conversion on the API to port against; the nearest real routes are involve's conversion/:offer_id and conversion-all, which are a different operation. Porting this would replicate a money-path screen that lies. Unblock by deciding what the real endpoint is, or by deleting the screen.",
   },
   { route: "/points", band: "money-path", status: "ported" },
   { route: "/reward", band: "money-path", status: "ported" },

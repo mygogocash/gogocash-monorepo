@@ -159,22 +159,33 @@ describe("blocked screens", () => {
 });
 
 describe("backlog after the mobile-mutation decision", () => {
-  it("has NO blocked entries — the decision was made on 2026-08-09", () => {
-    // Founder answered "yes, both": an admin may write from a phone, money path
-    // included. Every entry that was blocked on that question is now queued
-    // work, not a deferred decision.
-    //
-    // `blocked` remains a valid PortStatus on purpose. Nothing is blocked TODAY;
-    // that is different from nothing ever being blockable again.
-    expect(SCREEN_REGISTRY.filter((e) => e.status === "blocked")).toEqual([]);
+  it("has one blocked entry, and it is not blocked on a decision", () => {
+    // Founder answered "yes, both" on 2026-08-09, so nothing waits on that
+    // question any more. /conversion/add is blocked for an unrelated and
+    // concrete reason: the WEB screen posts to a mock and reports success
+    // without creating anything, so there is nothing correct to port against.
+    const blocked = SCREEN_REGISTRY.filter((e) => e.status === "blocked");
+    expect(blocked.map((e) => e.route)).toEqual(["/conversion/add"]);
+    expect(blocked[0]?.blockedReason).toMatch(/mock/i);
   });
 
-  it("is working through the 12 the decision unblocked", () => {
+  it("says how to clear every blocked entry", () => {
+    // The wording is no longer pinned to one decision — /conversion/add waits
+    // on an endpoint existing, not on a policy call — so the invariant is that
+    // the reason states how to clear it, whatever the cause.
+    const silent = SCREEN_REGISTRY.filter(
+      (e) =>
+        e.status === "blocked" && !/unblock by/i.test(e.blockedReason ?? ""),
+    );
+    expect(silent.map((e) => e.route)).toEqual([]);
+  });
+
+  it("is working through the routes the decision unblocked", () => {
     // A decision unblocks work; it does not perform it. Anything that claims to
     // be ported must have a screen behind it, so this number only falls when a
     // screen is actually written.
     expect(SCREEN_REGISTRY.filter((e) => e.status === "pending")).toHaveLength(
-      9,
+      8,
     );
   });
 
