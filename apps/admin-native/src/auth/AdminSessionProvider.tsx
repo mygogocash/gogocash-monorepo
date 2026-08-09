@@ -12,7 +12,8 @@
  * The hook is unchanged and still the state engine. This puts exactly one
  * instance of it above the router so every consumer sees the same session.
  */
-import { createContext, useContext } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { createContext, useContext, useCallback, useMemo } from "react";
 
 import {
   type UseAdminSession,
@@ -27,8 +28,31 @@ export function AdminSessionProvider({
   children: React.ReactNode;
 }) {
   const session = useAdminSession();
+  const queryClient = useQueryClient();
+
+  /**
+   * Sign-out must forget the data too, not just the token.
+   *
+   * Five screens read through React Query — dashboard, executive, partners,
+   * partner detail, catalogue overview. Clearing the store stops NEW requests
+   * succeeding, but cached entries render straight from memory without one. On
+   * a shared ops device the next operator would open the dashboard and see the
+   * previous operator's figures, fetched under a session that no longer exists.
+   */
+  const signOut = useCallback(async () => {
+    try {
+      await session.signOut();
+    } finally {
+      // In the finally: a sign-out that failed to reach the store is exactly
+      // when stale data must not survive on screen.
+      queryClient.clear();
+    }
+  }, [session, queryClient]);
+
+  const value = useMemo(() => ({ ...session, signOut }), [session, signOut]);
+
   return (
-    <AdminSessionContext.Provider value={session}>
+    <AdminSessionContext.Provider value={value}>
       {children}
     </AdminSessionContext.Provider>
   );
