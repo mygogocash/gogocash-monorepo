@@ -484,7 +484,8 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     expect(screen.getByText("42.00")).toBeTruthy();
     expect(screen.getByText("25.00 THB")).toBeTruthy();
     expect(screen.getByText("975.00 THB")).toBeTruthy();
-    expect(screen.getByText("2,100.00 THB")).toBeTruthy();
+    // 2,100.00 was the remaining-cashback row, which the summary no longer shows.
+    expect(screen.queryByText("2,100.00 THB")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Select your bank" }));
     fireEvent.click(screen.getByRole("button", { name: "Bangkok Bank" }));
