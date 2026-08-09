@@ -17,6 +17,8 @@ module.exports = ({ config }) => ({
   ...config,
   name: appIdentity.displayName,
   slug: appIdentity.slug,
+  // Same org as the customer app (@gogocash/gogocash-mobile), distinct project.
+  owner: "gogocash",
   scheme: appIdentity.scheme,
   version: "0.1.0",
   orientation: "portrait",
@@ -29,5 +31,11 @@ module.exports = ({ config }) => ({
   extra: {
     apiUrl: process.env.EXPO_PUBLIC_API_URL,
     appEnv: process.env.EXPO_PUBLIC_APP_ENV,
+    eas: {
+      // @gogocash/gogocash-admin-native — created 2026-08-09 via `eas init`.
+      // Distinct from the customer app's 0039c25f… project on purpose: sharing
+      // it would mix admin builds into the customer channel namespace.
+      projectId: "abaa52fb-b5f7-4927-8d6b-d9f92f1e4c2b",
+    },
   },
 });
