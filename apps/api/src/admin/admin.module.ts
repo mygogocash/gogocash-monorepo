@@ -75,6 +75,10 @@ import {
   UserAdmin,
   UserAdminSchema,
 } from './user-admin/schemas/user-admin.schema';
+import {
+  AdminRefreshChain,
+  AdminRefreshChainSchema,
+} from './session/schemas/admin-refresh-chain.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
@@ -221,6 +225,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     OpsAlertModule,
     MongooseModule.forFeature([
       { name: UserAdmin.name, schema: UserAdminSchema },
+      { name: AdminRefreshChain.name, schema: AdminRefreshChainSchema },
       { name: AdminToken.name, schema: AdminTokenSchema },
       { name: AdminInviteState.name, schema: AdminInviteStateSchema },
       { name: User.name, schema: UserSchema },

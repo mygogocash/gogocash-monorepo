@@ -103,9 +103,18 @@ exfiltration takes more than XSS. **On native the token sits on hardware that
 gets lost, stolen, backed up, and sometimes rooted.** That is the risk delta of
 this change, and it is the finding I would raise if reviewing someone else's PR.
 
-Available mitigation today: bump `session_version` to sign out everywhere. It
-works, but only once you already know about the compromise — which is precisely
-what reuse detection would have told you.
+**Status: a fix exists, off by default.**
+`ADMIN_REFRESH_REUSE_DETECTION_ENABLED=true` tracks each session as a chain and
+revokes it when an already-rotated token is presented. It is **not** enabled
+anywhere, and enabling it is a separate decision from this one — it puts a
+database read in the auth path, so it wants preview and someone watching.
+Tokens minted while it is off are adopted on their next rotation, so flipping it
+signs nobody out; if the chain store is unreachable the API answers 503, never
+401, so a Mongo wobble cannot force a fleet-wide sign-in.
+
+Without it, the only mitigation is bumping `session_version` to sign out
+everywhere — which works, but only once you already know about the compromise,
+and knowing is exactly what detection provides.
 
 ### F2 — Revocation is all-or-nothing
 
