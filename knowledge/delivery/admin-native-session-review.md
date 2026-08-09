@@ -1,7 +1,7 @@
 ---
 type: Policy
 title: Security review packet — native admin session
-description: What POST /admin/session/native/login and /native/refresh do, what changes versus the web flow, and the findings a reviewer should decide on before ADMIN_NATIVE_SESSION_ENABLED is ever set.
+description: What the native admin session does, what enabling it now exposes (eight write screens including wallet credits), and the findings a reviewer should decide on before ADMIN_NATIVE_SESSION_ENABLED is ever set.
 tags: [audience:internal, delivery, security]
 timestamp: 2026-08-09T00:00:00Z
 ---
@@ -12,9 +12,14 @@ timestamp: 2026-08-09T00:00:00Z
 preview? Nothing here asks about production.
 
 **Disclosure:** both endpoints were written and merged by Claude on 2026-08-09
-with no second reviewer. This packet is the input to that missing review, not a
-substitute for it. The reasoning below is the author's own and is exactly what
-needs checking.
+with no second reviewer — and so was everything in "What else shipped
+unreviewed" below, on the same day. This packet is the input to that missing
+review, not a substitute for it. The reasoning here is the author's own and is
+exactly what needs checking.
+
+**Read this alongside the diff, not instead of it.** The packet was written
+mid-day and the surface grew after it; the corrected blast-radius section says
+where.
 
 Kill switch: [kill-switches](./kill-switches.md). Both routes return **404**
 unless the variable equals the literal `true`.
@@ -133,12 +138,56 @@ change introduced.
 
 ## If the answer is yes
 
-Setting `ADMIN_NATIVE_SESSION_ENABLED=true` on preview enables sign-in for an
-Expo app that **cannot reach any money-path screen**: `resolveScreenTarget`
-routes every money-path route to web unless `PARALLEL_RUN_APPROVALS` names it,
-and that list is empty. The exposure is read-only admin screens.
+> **CORRECTED 2026-08-09.** This section previously read "the exposure is
+> read-only admin screens". That was true when written and is now **false**. The
+> mobile-mutation decision landed the same day and eight write screens shipped
+> behind this flag. A decision document that understates its own blast radius is
+> worse than no document, so the original wording is recorded here rather than
+> quietly replaced.
 
-Accepting the flag means accepting F1 for a preview-sized blast radius.
+Setting `ADMIN_NATIVE_SESSION_ENABLED=true` on preview enables sign-in to an app
+that can, on preview data:
+
+| screen                              | what a signed-in operator can do                  |
+| ----------------------------------- | ------------------------------------------------- |
+| `/withdraw/[id]`                    | approve or reject cashback — **credits a wallet** |
+| `/points`, `/reward`                | mint balance for a named user                     |
+| `/fee`                              | change withdrawal fees **for every user**         |
+| `/brands/pending/[id]`              | publish an offer to customers                     |
+| `/banner`, `/banner/all-brand-page` | take banner slots up or down                      |
+| `/banner/modal-popups`              | replace-set save that deletes popups              |
+
+Approval actions require `approver` or above, enforced server-side and now also
+reflected in the UI. The eight money-path READ screens remain unreachable —
+`resolveScreenTarget` sends them to web while `PARALLEL_RUN_APPROVALS` is empty —
+but that list never governed the write screens above.
+
+Accepting the flag means accepting F1 for a preview-sized blast radius **that now
+includes ledger-moving writes**.
+
+## What else shipped unreviewed on 2026-08-09
+
+Everything below was written and merged by Claude in one day with no second
+reviewer. It is listed so a review covers what exists rather than what this
+packet originally described:
+
+- **Confirmed-write substrate** — no write runs without a confirmation naming a
+  specific effect; generic prompts are refused at request time; double-tap is
+  guarded by a ref; no optimistic state on the money path.
+- **Refresh-token reuse detection** — built, **off by default**
+  (`ADMIN_REFRESH_REUSE_DETECTION_ENABLED`), closes F1 when enabled.
+- **Route gate + shared session** — every product route requires a session;
+  sessions restore from the keychain on launch; one session instance is shared,
+  after a bug where sign-in updated a different copy than the gate read.
+- **Role gating** — approve/reject render only for `approver` and above.
+- **Sign-out clears the React Query cache** — previously the next operator on a
+  shared device saw the previous one's cached figures.
+- **Write-failure certainty** — a failed write now states whether it definitely
+  did not happen or _may_ have been applied, because the previous generic
+  message invited a retry that double-credits.
+
+A reviewer should treat this list, not this packet's original scope, as the
+surface under review.
 
 ## What would change the answer
 
