@@ -7,10 +7,11 @@
  * its only buttons are refetch, and its only navigation points at a different
  * route. It is a read screen and always was.
  *
- * Ported without the inactive-slots section. That half derives from
- * `apps/admin/src/lib/bannerSlotStatus.ts` (221 lines, admin-local), and
- * copying it here would fork the derivation that decides whether a slot counts
- * as live. Sharing it is its own change; see the registry note.
+ * The inactive-slots section is ported against the SHARED derivation in
+ * `@gogocash/contracts` (banner-slot-status.ts) — moved out of the web admin
+ * so the two apps cannot disagree about whether a slot counts as live. It
+ * covers the natively-ported surfaces (home, all-brands); the remaining web
+ * surfaces stay reviewed on the web admin until they are ported.
  */
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -25,10 +26,19 @@ import {
 import {
   type AppOpenPopup,
   getAppOpenPopupUiStatus,
+  listInactiveBannerSlots,
 } from "@gogocash/contracts";
 
 import { fetchAdminAppOpenPopups } from "@admin/api/appOpenPopupApi";
+import {
+  BANNER_SURFACES,
+  type BannerData,
+  type BannerSurfaceId,
+  fetchBannerSurfaceData,
+} from "@admin/api/bannerSlotApi";
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+
+const SURFACE_ORDER = Object.keys(BANNER_SURFACES) as BannerSurfaceId[];
 
 export function summarizeAppOpenPopupStatuses(
   popups: readonly AppOpenPopup[],
@@ -54,6 +64,10 @@ export function AppOpenPopupStatusScreen({
   const [popups, setPopups] = useState<readonly AppOpenPopup[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [surfaceData, setSurfaceData] = useState<Partial<
+    Record<BannerSurfaceId, BannerData>
+  > | null>(null);
+  const [slotsError, setSlotsError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setIsLoading(true);
@@ -69,12 +83,49 @@ export function AppOpenPopupStatusScreen({
     }
   }, []);
 
+  // Raw data in state, derivation at render: the inactive list depends on
+  // `now`, and putting `now` in a fetch callback would refetch every render.
+  const loadSlots = useCallback(async () => {
+    try {
+      const client = await getSharedAdminApiClient();
+      const entries = await Promise.all(
+        SURFACE_ORDER.map(async (surface) => {
+          const data = await fetchBannerSurfaceData(client, surface);
+          return [surface, data] as const;
+        }),
+      );
+      setSurfaceData(Object.fromEntries(entries));
+      setSlotsError(null);
+    } catch (caught) {
+      // Same rule as popups: a load failure must not read as "no inactive
+      // slots" — that is a healthy statement this screen cannot make.
+      setSlotsError(
+        caught instanceof Error ? caught.message : "Could not load.",
+      );
+    }
+  }, []);
+
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadSlots();
+  }, [load, loadSlots]);
 
   const at = now();
   const summary = summarizeAppOpenPopupStatuses(popups, at);
+  const inactiveSections = SURFACE_ORDER.map((surface) => {
+    const { title, managedSlots } = BANNER_SURFACES[surface];
+    const rows = surfaceData?.[surface]
+      ? listInactiveBannerSlots(surfaceData[surface], at)
+          .filter((row) => managedSlots.some((m) => m.slot === row.slot))
+          .map((row) => ({
+            ...row,
+            label:
+              managedSlots.find((m) => m.slot === row.slot)?.label ??
+              `Slot ${row.slot}`,
+          }))
+      : null;
+    return { surface, title, rows };
+  });
 
   return (
     <View style={styles.container}>
@@ -117,7 +168,49 @@ export function AppOpenPopupStatusScreen({
         )}
       />
 
-      <Pressable accessibilityRole="button" onPress={() => void load()}>
+      <Text style={styles.heading}>Inactive banner slots · read only</Text>
+      {slotsError ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {slotsError}
+        </Text>
+      ) : null}
+      {inactiveSections.map(({ surface, title, rows }) => (
+        <View key={surface} style={styles.section}>
+          <Text style={styles.sectionTitle}>{title}</Text>
+          {rows === null ? (
+            slotsError ? null : (
+              <Text style={styles.empty}>Loading…</Text>
+            )
+          ) : rows.length === 0 ? (
+            <Text style={styles.empty}>
+              No inactive slots (empty, incomplete, disabled, or past end
+              date).
+            </Text>
+          ) : (
+            rows.map((row) => (
+              <View key={row.slot} style={styles.slotRow}>
+                <Text style={styles.slotLabel}>{row.label}</Text>
+                <Text style={styles.status}>
+                  Inactive · {row.reason} · image {row.hasImageId ? "yes" : "no"}
+                  {row.link.trim() ? ` · ${row.link.trim()}` : ""}
+                </Text>
+              </View>
+            ))
+          )}
+        </View>
+      ))}
+      <Text style={styles.footnote}>
+        Edit slots on /banner and /banner/all-brand-page. Other web surfaces
+        are reviewed on the web admin.
+      </Text>
+
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => {
+          void load();
+          void loadSlots();
+        }}
+      >
         <Text style={styles.refresh}>Refresh</Text>
       </Pressable>
     </View>
@@ -139,4 +232,9 @@ const styles = StyleSheet.create({
   empty: { fontSize: 14, paddingVertical: 12 },
   error: { fontSize: 13 },
   refresh: { fontSize: 14, fontWeight: "500", paddingVertical: 8 },
+  section: { gap: 2, paddingTop: 4 },
+  sectionTitle: { fontSize: 13, fontWeight: "600" },
+  slotRow: { gap: 2, paddingVertical: 4 },
+  slotLabel: { fontSize: 14, fontWeight: "500" },
+  footnote: { fontSize: 12, paddingTop: 4 },
 });

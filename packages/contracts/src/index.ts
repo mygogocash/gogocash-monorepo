@@ -151,3 +151,15 @@ export type {
   BannerAppParamDestinationKey,
   BannerLinkKind,
 } from "./banner-destination";
+export {
+  getBannerSlotRowFields,
+  getBannerSlotUiStatus,
+  listInactiveBannerSlots,
+} from "./banner-slot-status";
+export type {
+  BannerSlotScheduleInput,
+  BannerSlotSource,
+  BannerSlotUiStatus,
+  InactiveBannerSlotInfo,
+  InactiveBannerSlotReason,
+} from "./banner-slot-status";

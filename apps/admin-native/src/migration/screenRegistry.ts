@@ -110,10 +110,12 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
     // different route. Found by auditing the classifications rather than
     // trusting them.
     //
-    // Ported WITHOUT the inactive-slots section: that half derives from
-    // apps/admin/src/lib/bannerSlotStatus.ts (221 lines, admin-local) and
-    // copying it would fork the derivation that decides whether a slot is live.
-    // Sharing it is a separate change.
+    // The inactive-slots section is ported too, against the shared derivation
+    // in @gogocash/contracts (banner-slot-status.ts) — moved out of the web
+    // admin precisely so the two apps cannot disagree about whether a slot is
+    // live. It covers the two natively-ported surfaces (home, all-brands);
+    // all-shops and product-discovery review stays on the web admin until
+    // those surfaces are ported.
   },
   { route: "/quest", band: "catalog", status: "ported" },
   {

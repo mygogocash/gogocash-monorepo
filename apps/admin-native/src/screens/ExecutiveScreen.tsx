@@ -3,6 +3,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text } from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
 import {
+  getDashboardInsights,
   getDashboardStats,
   getDashboardSummary,
 } from "@admin/api/dashboardApi";
@@ -20,28 +21,31 @@ import { BarChart } from "@admin/charts/BarChart";
  * So this is not a port of that screen. It is the subset of its KPIs that a
  * real endpoint can answer, sourced from endpoints already ported and tested:
  *
- *   users          /admin/dashboard/stats
- *   conversions    /admin/dashboard/summary
- *   withdrawals    /admin/dashboard/summary
- *   partners       /admin/partners
+ *   users            /admin/dashboard/stats
+ *   conversions      /admin/dashboard/summary
+ *   withdrawals      /admin/dashboard/summary
+ *   partners         /admin/partners
+ *   period KPIs      /admin/dashboard/insights (sale amount, points issued,
+ *                    registrations trend, top offers)
  *
- * Everything the mock also showed — monthly active users, GMV, net revenue,
- * cashback issued, the funnel, the cohort grid, the revenue waterfall, the
- * merchant leaderboard — has NO backing endpoint. Those are named at the bottom
- * of the screen rather than omitted silently, because an executive screen that
- * quietly drops metrics is worse than one that says which are missing.
+ * The insights figures are labelled as what they are — sale amount of tracked
+ * conversions, points issued — not as the fixture metrics they approximate.
+ * What still has NO backing data is named at the bottom of the screen rather
+ * than omitted silently, because an executive screen that quietly drops
+ * metrics is worse than one that says which are missing.
  */
 
 const UNSOURCED = [
-  "Monthly active users",
-  "GMV",
+  "Monthly / daily active users",
   "Net revenue",
-  "Cashback issued",
   "Acquisition funnel",
   "Retention cohorts",
   "Revenue waterfall",
-  "Merchant leaderboard",
 ];
+
+/** Bars get unreadable past ~two weeks of dailies on a phone. */
+const REGISTRATION_TREND_DAYS = 14;
+const TOP_OFFER_ROWS = 5;
 
 export function ExecutiveScreen() {
   const client = () => getSharedAdminApiClient();
@@ -57,20 +61,37 @@ export function ExecutiveScreen() {
     queryKey: ["partners", "list"],
     queryFn: async () => listPartners(await client()),
   });
+  const insights = useQuery({
+    queryKey: ["dashboard", "insights"],
+    queryFn: async () => getDashboardInsights(await client()),
+  });
 
-  if (stats.isPending && summary.isPending && partners.isPending) {
+  if (
+    stats.isPending &&
+    summary.isPending &&
+    partners.isPending &&
+    insights.isPending
+  ) {
     return <ActivityIndicator accessibilityLabel="Loading executive summary" />;
   }
 
-  const failed = [stats, summary, partners].filter((q) => q.error).length;
+  const failed = [stats, summary, partners, insights].filter(
+    (q) => q.error,
+  ).length;
   const withdraw = summary.data?.withdrawByStatus;
   const currency = summary.data?.currency ?? "";
+  const trend = (insights.data?.registrations ?? []).slice(
+    -REGISTRATION_TREND_DAYS,
+  );
+  const topOffers = [...(insights.data?.topOffers ?? [])]
+    .sort((a, b) => b.conversions - a.conversions)
+    .slice(0, TOP_OFFER_ROWS);
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
       {failed > 0 ? (
         <Text accessibilityRole="alert" style={styles.error}>
-          {failed} of 3 sources failed. Figures below exclude them.
+          {failed} of 4 sources failed. Figures below exclude them.
         </Text>
       ) : null}
 
@@ -98,6 +119,44 @@ export function ExecutiveScreen() {
         Total payout: {summary.data?.conversionTotalPayout ?? 0} {currency}
       </Text>
       <Text style={styles.kpi}>Partners: {partners.data?.length ?? 0}</Text>
+
+      {insights.data ? (
+        <>
+          {/* Labelled as what they are, not the fixture metrics they
+              approximate: sale amount of TRACKED conversions, points issued. */}
+          <Text style={styles.kpi}>
+            Sale amount ({insights.data.range || "period"}):{" "}
+            {insights.data.saleAmount} {insights.data.currency}
+          </Text>
+          <Text style={styles.kpi}>
+            Points issued ({insights.data.range || "period"}):{" "}
+            {insights.data.pointsIssued}
+          </Text>
+
+          {trend.length > 0 ? (
+            <BarChart
+              data={trend.map((row) => ({
+                // "2026-08-09" → "08-09"; a phone-width axis has no room for years.
+                label: row.date.slice(5),
+                value: row.users,
+              }))}
+              title="New registrations by day"
+            />
+          ) : null}
+
+          {topOffers.length > 0 ? (
+            <>
+              <Text style={styles.heading}>Top offers by conversions</Text>
+              {topOffers.map((offer) => (
+                <Text key={offer.offerName} style={styles.kpi}>
+                  {offer.offerName}: {offer.conversions} conv · payout{" "}
+                  {offer.payout} {insights.data.currency}
+                </Text>
+              ))}
+            </>
+          ) : null}
+        </>
+      ) : null}
 
       <Text style={styles.heading}>Not shown — no data source</Text>
       {UNSOURCED.map((metric) => (
