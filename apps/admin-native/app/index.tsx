@@ -62,7 +62,7 @@ function directory(): Row[] {
 
 export default function IndexScreen() {
   return (
-    <View style={styles.container}>
+    <View style={styles.container} testID="directory-screen">
       <Text style={styles.title}>GoGoCash Admin</Text>
       <Text style={styles.body}>
         Dark build. Native sign-in requires ADMIN_NATIVE_SESSION_ENABLED on the

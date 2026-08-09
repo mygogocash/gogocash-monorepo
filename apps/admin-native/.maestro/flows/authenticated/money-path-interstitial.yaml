@@ -1,0 +1,25 @@
+appId: co.gogocash.admin
+---
+# THE end-to-end receipt for the migration gate.
+#
+# Unit tests cover resolveMigrationGate as a pure function, but nothing proves
+# the gate is actually mounted in app/_layout.tsx — and an unmounted gate is
+# exactly the state this repo was in before it was wired: money-path screens
+# rendering natively while every document said they resolved to web.
+#
+# This must keep passing while PARALLEL_RUN_APPROVALS is empty. When a route
+# is approved for a parallel run, the approving PR updates this flow.
+- launchApp:
+    clearState: true
+- runFlow: ../../subflows/sign-in.yaml
+- openLink: gogocash-admin://withdraw
+- extendedWaitUntil:
+    visible:
+      id: "web-fallback-screen"
+    timeout: 30000
+- assertVisible: "This screen opens in the web admin"
+- assertVisible: ".*parallel-run approval.*"
+# The withdraw list itself must NOT be behind the interstitial.
+- assertNotVisible: "Pending withdrawals"
+- assertVisible:
+    id: "web-fallback-open"

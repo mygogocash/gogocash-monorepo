@@ -1,0 +1,15 @@
+appId: co.gogocash.admin
+---
+# The directory is deliberately public — it is how an operator reaches
+# sign-in. Its money-path rows must still be labelled as opening the web
+# admin, because that label is derived from the same resolver the gate uses.
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: "directory-screen"
+    timeout: 30000
+- assertVisible:
+    id: "directory-screen"
+- assertVisible: "Money path"
+- assertVisible: ".*opens web admin.*"

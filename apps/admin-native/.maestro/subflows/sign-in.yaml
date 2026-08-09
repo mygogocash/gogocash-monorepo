@@ -1,0 +1,24 @@
+appId: co.gogocash.admin
+---
+# Signs in with the dedicated preview e2e admin. Credentials come from the
+# environment (see scripts/maestro-authenticated.mjs) and are never committed.
+#
+# Requires ADMIN_NATIVE_SESSION_ENABLED=true on the target API — without it
+# POST /admin/session/native/login 404s and this stalls on the sign-in screen.
+- extendedWaitUntil:
+    visible:
+      id: "sign-in-screen"
+    timeout: 30000
+- tapOn:
+    id: "sign-in-email"
+- inputText: ${ADMIN_EMAIL}
+- tapOn:
+    id: "sign-in-password"
+- inputText: ${ADMIN_PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: "sign-in-submit"
+- extendedWaitUntil:
+    visible:
+      id: "directory-screen"
+    timeout: 30000

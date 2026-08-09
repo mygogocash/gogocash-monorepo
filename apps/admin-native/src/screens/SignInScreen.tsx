@@ -22,7 +22,7 @@ export function SignInScreen({ state, onSubmit }: SignInScreenProps) {
   const error = state.status === "signed-out" ? state.error : undefined;
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} testID="sign-in-screen">
       <Text style={styles.title}>GoGoCash Admin</Text>
 
       {error ? (
@@ -40,6 +40,7 @@ export function SignInScreen({ state, onSubmit }: SignInScreenProps) {
         onChangeText={setEmail}
         placeholder="you@gogocash.co"
         style={styles.input}
+        testID="sign-in-email"
         value={email}
       />
       <TextInput
@@ -50,6 +51,7 @@ export function SignInScreen({ state, onSubmit }: SignInScreenProps) {
         placeholder="Password"
         secureTextEntry
         style={styles.input}
+        testID="sign-in-password"
         value={password}
       />
 
@@ -59,6 +61,7 @@ export function SignInScreen({ state, onSubmit }: SignInScreenProps) {
         disabled={busy || !email.trim() || !password}
         onPress={() => onSubmit(email.trim(), password)}
         style={styles.button}
+        testID="sign-in-submit"
       >
         {busy ? (
           <ActivityIndicator />

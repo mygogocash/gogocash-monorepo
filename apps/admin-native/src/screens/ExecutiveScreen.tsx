@@ -88,7 +88,7 @@ export function ExecutiveScreen() {
     .slice(0, TOP_OFFER_ROWS);
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView contentContainerStyle={styles.container} testID="executive-screen">
       {failed > 0 ? (
         <Text accessibilityRole="alert" style={styles.error}>
           {failed} of 4 sources failed. Figures below exclude them.

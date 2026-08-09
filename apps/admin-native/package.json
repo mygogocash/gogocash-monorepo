@@ -8,6 +8,10 @@
   },
   "scripts": {
     "start": "expo start",
+    "ios": "expo run:ios",
+    "android": "expo run:android",
+    "test:maestro": "maestro test .maestro/flows/auth-guard.yaml .maestro/flows/directory-signed-out.yaml",
+    "test:maestro:authenticated": "node scripts/maestro-authenticated.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --config vitest.config.ts",
     "test:coverage": "vitest run --config vitest.coverage.config.ts --coverage"

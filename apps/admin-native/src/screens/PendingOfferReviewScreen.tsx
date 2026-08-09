@@ -79,7 +79,7 @@ export function PendingOfferReviewScreen() {
   };
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} testID="pending-offer-screen">
       <Text style={styles.heading}>Offers awaiting review</Text>
 
       {list.error ? (
@@ -103,7 +103,7 @@ export function PendingOfferReviewScreen() {
               {item.brand_name ? ` · ${item.brand_name}` : ""}
             </Text>
             {!mayApprove ? (
-              <Text style={styles.readOnly}>
+              <Text style={styles.readOnly} testID="pending-offer-readonly">
                 Your role cannot approve offers.
               </Text>
             ) : (
@@ -113,12 +113,14 @@ export function PendingOfferReviewScreen() {
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => ask(item, "reject")}
+                  testID="pending-offer-reject"
                 >
                   <Text style={styles.reject}>Reject</Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => ask(item, "approve")}
+                  testID="pending-offer-approve"
                 >
                   <Text style={styles.approve}>Approve</Text>
                 </Pressable>

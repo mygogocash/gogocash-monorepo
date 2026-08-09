@@ -128,7 +128,7 @@ export function AppOpenPopupStatusScreen({
   });
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} testID="popup-status-screen">
       <Text style={styles.heading}>Popup status · read only</Text>
       <Text style={styles.summary}>
         {summary.active} active · {summary.scheduled} scheduled ·{" "}

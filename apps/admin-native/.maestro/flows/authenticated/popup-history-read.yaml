@@ -1,0 +1,16 @@
+appId: co.gogocash.admin
+---
+# Covers the inactive-slots section, which derives from the SHARED
+# banner-slot-status rules in @gogocash/contracts. Asserting the section
+# heading proves the extra banner fetches resolved; asserting Refresh proves
+# this stayed a read screen.
+- launchApp:
+    clearState: true
+- runFlow: ../../subflows/sign-in.yaml
+- openLink: gogocash-admin://banner/popup-history
+- extendedWaitUntil:
+    visible:
+      id: "popup-status-screen"
+    timeout: 30000
+- assertVisible: "Inactive banner slots · read only"
+- assertVisible: "Refresh"

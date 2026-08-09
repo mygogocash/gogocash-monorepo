@@ -29,7 +29,7 @@ export function WebFallbackScreen({
   const url = webAdminUrl(pathname);
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView contentContainerStyle={styles.container} testID="web-fallback-screen">
       <Text accessibilityRole="header" style={styles.title}>
         This screen opens in the web admin
       </Text>
@@ -42,6 +42,7 @@ export function WebFallbackScreen({
           Linking.openURL(url).catch(() => setOpenFailed(true));
         }}
         style={styles.button}
+        testID="web-fallback-open"
       >
         <Text style={styles.buttonLabel}>Open in web admin</Text>
       </Pressable>
