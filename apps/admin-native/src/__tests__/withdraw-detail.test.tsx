@@ -6,6 +6,14 @@ const request = vi.fn();
 vi.mock("@admin/api/sharedClient", () => ({
   getSharedAdminApiClient: async () => ({ request }),
 }));
+let role = "approver";
+vi.mock("@admin/auth/useAdminSession", () => ({
+  useAdminSession: () => ({
+    state: { status: "signed-in", identity: { _id: "a1", role } },
+    signIn: vi.fn(),
+    signOut: vi.fn(),
+  }),
+}));
 
 import {
   type CashbackRequest,
@@ -174,5 +182,17 @@ describe("WithdrawDetailScreen", () => {
     expect(
       screen.getAllByRole("button").map((b) => b.textContent),
     ).not.toContain("Approve all");
+  });
+
+  it("hides approval from a role that cannot use it", async () => {
+    role = "support";
+    request.mockResolvedValueOnce({ data: [REQ] });
+    render(<WithdrawDetailScreen userId="u1" />);
+    await waitFor(() =>
+      expect(screen.getByText(/cannot resolve cashback/)).toBeTruthy(),
+    );
+    // Approving credits a wallet; support is below approver on the server too.
+    expect(screen.queryByText("Approve")).toBeNull();
+    role = "approver";
   });
 });

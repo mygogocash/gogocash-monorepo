@@ -22,6 +22,8 @@ import {
   resolveCashbackRequest,
 } from "@admin/api/cashbackRequestApi";
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import { canApprove } from "@admin/auth/adminRole";
+import { useAdminSession } from "@admin/auth/useAdminSession";
 import { formatAmount, formatStatus } from "@admin/money-path/formatMoney";
 import { ConfirmWriteSheet } from "@admin/mutations/ConfirmWriteSheet";
 import { useConfirmedMutation } from "@admin/mutations/useConfirmedMutation";
@@ -35,6 +37,11 @@ export function WithdrawDetailScreen({
 }) {
   const [rows, setRows] = useState<readonly CashbackRequest[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const { state } = useAdminSession();
+  // Approving credits a wallet. A viewer gets 403 from the server; showing them
+  // the button anyway is how a refusal starts reading as a broken app.
+  const mayApprove =
+    state.status === "signed-in" && canApprove(state.identity.role);
   const [decision, setDecision] = useState<{
     request: CashbackRequest;
     action: "approve" | "reject";
@@ -104,24 +111,30 @@ export function WithdrawDetailScreen({
             <Text style={styles.meta}>
               {item.offer_name ?? "—"} · {formatStatus(item.status)}
             </Text>
-            <View style={styles.actions}>
-              {/* Reject first: a mistap should land on the action that does not
+            {!mayApprove ? (
+              <Text style={styles.readOnly}>
+                Your role cannot resolve cashback requests.
+              </Text>
+            ) : (
+              <View style={styles.actions}>
+                {/* Reject first: a mistap should land on the action that does not
                   move money. */}
-              <Pressable
-                accessibilityLabel={`Reject request ${item.conversion_id}`}
-                accessibilityRole="button"
-                onPress={() => ask(item, "reject")}
-              >
-                <Text style={styles.reject}>Reject</Text>
-              </Pressable>
-              <Pressable
-                accessibilityLabel={`Approve request ${item.conversion_id}`}
-                accessibilityRole="button"
-                onPress={() => ask(item, "approve")}
-              >
-                <Text style={styles.approve}>Approve</Text>
-              </Pressable>
-            </View>
+                <Pressable
+                  accessibilityLabel={`Reject request ${item.conversion_id}`}
+                  accessibilityRole="button"
+                  onPress={() => ask(item, "reject")}
+                >
+                  <Text style={styles.reject}>Reject</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityLabel={`Approve request ${item.conversion_id}`}
+                  accessibilityRole="button"
+                  onPress={() => ask(item, "approve")}
+                >
+                  <Text style={styles.approve}>Approve</Text>
+                </Pressable>
+              </View>
+            )}
           </View>
         )}
       />
@@ -149,6 +162,7 @@ const styles = StyleSheet.create({
   actions: { flexDirection: "row", gap: 20 },
   reject: { fontSize: 14, paddingVertical: 6 },
   approve: { fontSize: 14, fontWeight: "600", paddingVertical: 6 },
+  readOnly: { fontSize: 13, paddingVertical: 6 },
   empty: { fontSize: 14, paddingVertical: 12 },
   error: { fontSize: 13 },
 });

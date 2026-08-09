@@ -4,14 +4,21 @@
  */
 const STAGING_API = "https://api-staging.gogocash.co";
 
-export const ADMIN_NATIVE_ENABLED_FLAG = "EXPO_PUBLIC_ADMIN_NATIVE_ENABLED";
-
-/** Exact-string "true" only, matching the API's isAdminNativeSessionEnabled. */
-export function isAdminNativeEnabled(
-  env: Record<string, string | undefined> = process.env,
-): boolean {
-  return env[ADMIN_NATIVE_ENABLED_FLAG] === "true";
-}
+/*
+ * EXPO_PUBLIC_ADMIN_NATIVE_ENABLED USED TO LIVE HERE, AND WAS REMOVED.
+ *
+ * It read like a second kill switch beside the API's
+ * ADMIN_NATIVE_SESSION_ENABLED, and it was never called by anything. Wiring it
+ * up would not have helped: EXPO_PUBLIC_* is inlined by Metro at BUILD time, so
+ * on a native binary the value cannot be changed without shipping a new build.
+ * A switch that needs an EAS build and a store review is not a switch you can
+ * throw during an incident.
+ *
+ * The API flag is the real one — server-side, exact-string "true", and it 404s
+ * both native session routes the moment it is unset. Keeping a decorative
+ * second layer is worse than having one, because it reads as defence in depth
+ * in a security review.
+ */
 
 export function resolveApiBaseUrl(
   env: Record<string, string | undefined> = process.env,

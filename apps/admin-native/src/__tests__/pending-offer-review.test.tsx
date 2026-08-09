@@ -6,6 +6,14 @@ const request = vi.fn();
 vi.mock("@admin/api/sharedClient", () => ({
   getSharedAdminApiClient: async () => ({ request }),
 }));
+let role = "approver";
+vi.mock("@admin/auth/useAdminSession", () => ({
+  useAdminSession: () => ({
+    state: { status: "signed-in", identity: { _id: "a1", role } },
+    signIn: vi.fn(),
+    signOut: vi.fn(),
+  }),
+}));
 
 import {
   approveOffer,
@@ -160,5 +168,18 @@ describe("PendingOfferReviewScreen", () => {
       "Reject",
       "Approve",
     ]);
+  });
+
+  it("hides approval from a role that cannot use it", async () => {
+    role = "viewer";
+    request.mockResolvedValueOnce({ data: [OFFER], total: 1 });
+    render(<PendingOfferReviewScreen />);
+    await waitFor(() =>
+      expect(screen.getByText(/cannot approve offers/)).toBeTruthy(),
+    );
+    // The server refuses a viewer too. Offering the button anyway is how a 403
+    // starts reading as a broken app.
+    expect(screen.queryByText("Approve")).toBeNull();
+    role = "approver";
   });
 });

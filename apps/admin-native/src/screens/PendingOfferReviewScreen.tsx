@@ -20,6 +20,8 @@ import {
   rejectOffer,
 } from "@admin/api/pendingOfferApi";
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import { canApprove } from "@admin/auth/adminRole";
+import { useAdminSession } from "@admin/auth/useAdminSession";
 import { useListQuery } from "@admin/lists/useListQuery";
 import { ConfirmWriteSheet } from "@admin/mutations/ConfirmWriteSheet";
 import {
@@ -37,6 +39,11 @@ export function PendingOfferReviewScreen() {
   );
   const list = useListQuery<PendingOffer>(fetcher);
   const [decision, setDecision] = useState<Decision | null>(null);
+  const { state } = useAdminSession();
+  // Both routes are @Roles('approver'). The server refuses a viewer anyway;
+  // this stops the UI offering the button in the first place.
+  const mayApprove =
+    state.status === "signed-in" && canApprove(state.identity.role);
 
   const run = useCallback(async () => {
     if (!decision) return;
@@ -89,22 +96,28 @@ export function PendingOfferReviewScreen() {
               {item.name?.trim() || item._id}
               {item.brand_name ? ` · ${item.brand_name}` : ""}
             </Text>
-            <View style={styles.actions}>
-              {/* Reject first: the reversible-by-resubmission action sits where
+            {!mayApprove ? (
+              <Text style={styles.readOnly}>
+                Your role cannot approve offers.
+              </Text>
+            ) : (
+              <View style={styles.actions}>
+                {/* Reject first: the reversible-by-resubmission action sits where
                   a mistap is cheapest, and approve is what publishes. */}
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => ask(item, "reject")}
-              >
-                <Text style={styles.reject}>Reject</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => ask(item, "approve")}
-              >
-                <Text style={styles.approve}>Approve</Text>
-              </Pressable>
-            </View>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => ask(item, "reject")}
+                >
+                  <Text style={styles.reject}>Reject</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => ask(item, "approve")}
+                >
+                  <Text style={styles.approve}>Approve</Text>
+                </Pressable>
+              </View>
+            )}
           </View>
         )}
       />
@@ -131,6 +144,7 @@ const styles = StyleSheet.create({
   actions: { flexDirection: "row", gap: 20 },
   reject: { fontSize: 14, paddingVertical: 6 },
   approve: { fontSize: 14, fontWeight: "600", paddingVertical: 6 },
+  readOnly: { fontSize: 13, paddingVertical: 6 },
   empty: { fontSize: 14, paddingVertical: 12 },
   error: { fontSize: 13 },
 });
