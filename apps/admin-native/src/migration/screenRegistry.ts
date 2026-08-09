@@ -94,16 +94,8 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   // its page.tsx is a bare redirect("/coupon") with no UI. Fourth such entry
   // after /users-admin, /deeplink and /policy.
   { route: "/coupon/[couponId]/insight", band: "catalog", status: "ported" },
-  {
-    route: "/banner",
-    band: "catalog",
-    status: "pending",
-  },
-  {
-    route: "/banner/all-brand-page",
-    band: "catalog",
-    status: "pending",
-  },
+  { route: "/banner", band: "catalog", status: "ported" },
+  { route: "/banner/all-brand-page", band: "catalog", status: "ported" },
   { route: "/banner/modal-popups", band: "catalog", status: "ported" },
   {
     route: "/banner/popup-history",
