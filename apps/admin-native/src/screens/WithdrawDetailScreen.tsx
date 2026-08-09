@@ -37,11 +37,12 @@ export function WithdrawDetailScreen({
 }) {
   const [rows, setRows] = useState<readonly CashbackRequest[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const { state } = useSharedAdminSession();
+  const { state: sessionState } = useSharedAdminSession();
   // Approving credits a wallet. A viewer gets 403 from the server; showing them
   // the button anyway is how a refusal starts reading as a broken app.
   const mayApprove =
-    state.status === "signed-in" && canApprove(state.identity.role);
+    sessionState.status === "signed-in" &&
+    canApprove(sessionState.identity.role);
   const [decision, setDecision] = useState<{
     request: CashbackRequest;
     action: "approve" | "reject";
@@ -75,7 +76,12 @@ export function WithdrawDetailScreen({
     await load();
   }, [decision, load]);
 
-  const mutation = useConfirmedMutation(run);
+  // Default deny: the server has to say yes, and it re-says it every refresh.
+
+  const writesEnabled =
+    sessionState.status === "signed-in" && sessionState.identity.writesEnabled;
+
+  const mutation = useConfirmedMutation(run, { writesEnabled });
 
   const ask = (request: CashbackRequest, action: "approve" | "reject") => {
     setDecision({ request, action });

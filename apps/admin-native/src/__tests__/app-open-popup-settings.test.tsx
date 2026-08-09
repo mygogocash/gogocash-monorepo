@@ -8,6 +8,17 @@ const request = vi.fn();
 vi.mock("@admin/api/sharedClient", () => ({
   getSharedAdminApiClient: async () => ({ request }),
 }));
+let writesEnabled = true;
+vi.mock("@admin/auth/AdminSessionProvider", () => ({
+  useSharedAdminSession: () => ({
+    state: {
+      status: "signed-in",
+      identity: { _id: "a1", role: "superadmin", writesEnabled },
+    },
+    signIn: vi.fn(),
+    signOut: vi.fn(),
+  }),
+}));
 
 import {
   describePopupSetSave,

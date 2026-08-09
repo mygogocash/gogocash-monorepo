@@ -28,6 +28,7 @@ import {
   saveAdminAppOpenPopups,
 } from "@admin/api/appOpenPopupApi";
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
 import { ConfirmWriteSheet } from "@admin/mutations/ConfirmWriteSheet";
 import { useConfirmedMutation } from "@admin/mutations/useConfirmedMutation";
 
@@ -75,7 +76,14 @@ export function AppOpenPopupSettingsScreen({
     setDraft(rows);
   }, [draft]);
 
-  const mutation = useConfirmedMutation(run);
+  const { state: sessionState } = useSharedAdminSession();
+
+  // Default deny: the server has to say yes, and it re-says it every refresh.
+
+  const writesEnabled =
+    sessionState.status === "signed-in" && sessionState.identity.writesEnabled;
+
+  const mutation = useConfirmedMutation(run, { writesEnabled });
 
   const ask = () => {
     const { effect, consequences } = describePopupSetSave(

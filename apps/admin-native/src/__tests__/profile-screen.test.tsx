@@ -10,7 +10,7 @@ describe("ProfileScreen", () => {
       <ProfileScreen
         state={{
           status: "signed-in",
-          identity: { _id: "admin-1", role: "support" },
+          identity: { _id: "admin-1", role: "support", writesEnabled: false },
         }}
         onSignOut={vi.fn()}
       />,
@@ -24,7 +24,7 @@ describe("ProfileScreen", () => {
       <ProfileScreen
         state={{
           status: "signed-in",
-          identity: { _id: "admin-1", role: "support" },
+          identity: { _id: "admin-1", role: "support", writesEnabled: false },
         }}
         onSignOut={vi.fn()}
       />,
@@ -36,7 +36,10 @@ describe("ProfileScreen", () => {
   it("falls back to an em dash rather than rendering empty identity fields", () => {
     render(
       <ProfileScreen
-        state={{ status: "signed-in", identity: { _id: "", role: "" } }}
+        state={{
+          status: "signed-in",
+          identity: { _id: "", role: "", writesEnabled: false },
+        }}
         onSignOut={vi.fn()}
       />,
     );
@@ -54,7 +57,10 @@ describe("ProfileScreen", () => {
     const onSignOut = vi.fn();
     render(
       <ProfileScreen
-        state={{ status: "signed-in", identity: { _id: "a", role: "support" } }}
+        state={{
+          status: "signed-in",
+          identity: { _id: "a", role: "support", writesEnabled: false },
+        }}
         onSignOut={onSignOut}
       />,
     );

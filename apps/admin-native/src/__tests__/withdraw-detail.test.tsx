@@ -7,9 +7,13 @@ vi.mock("@admin/api/sharedClient", () => ({
   getSharedAdminApiClient: async () => ({ request }),
 }));
 let role = "approver";
+let writesEnabled = true;
 vi.mock("@admin/auth/AdminSessionProvider", () => ({
   useSharedAdminSession: () => ({
-    state: { status: "signed-in", identity: { _id: "a1", role } },
+    state: {
+      status: "signed-in",
+      identity: { _id: "a1", role, writesEnabled },
+    },
     signIn: vi.fn(),
     signOut: vi.fn(),
   }),

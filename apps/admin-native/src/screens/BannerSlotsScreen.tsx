@@ -22,6 +22,7 @@ import {
   saveBannerSlot,
 } from "@admin/api/bannerSlotApi";
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
 import { ConfirmWriteSheet } from "@admin/mutations/ConfirmWriteSheet";
 import { useConfirmedMutation } from "@admin/mutations/useConfirmedMutation";
 
@@ -52,7 +53,14 @@ export function BannerSlotsScreen({ surface }: { surface: BannerSurfaceId }) {
     await load();
   }, [target, surface, load]);
 
-  const mutation = useConfirmedMutation(run);
+  const { state: sessionState } = useSharedAdminSession();
+
+  // Default deny: the server has to say yes, and it re-says it every refresh.
+
+  const writesEnabled =
+    sessionState.status === "signed-in" && sessionState.identity.writesEnabled;
+
+  const mutation = useConfirmedMutation(run, { writesEnabled });
 
   const askToggle = (slot: BannerSlot) => {
     const next = { ...slot, enabled: !slot.enabled };

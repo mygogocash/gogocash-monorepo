@@ -103,9 +103,23 @@ export type UseConfirmedMutation<TResult> = {
   cancel(): void;
 };
 
+export class WritesDisabledError extends Error {
+  constructor() {
+    super(
+      "Writing is switched off for native admin clients. Nothing was changed.",
+    );
+    this.name = "WritesDisabledError";
+  }
+}
+
 export function useConfirmedMutation<TResult>(
   run: (intent: MutationIntent) => Promise<TResult>,
+  options: { writesEnabled?: boolean } = {},
 ): UseConfirmedMutation<TResult> {
+  // Default DENY. A caller that does not pass the server's answer does not get
+  // to write — the flag has to arrive as an explicit yes, from the API, every
+  // refresh.
+  const writesEnabled = options.writesEnabled === true;
   const [status, setStatus] = useState<ConfirmedMutationStatus>("idle");
   const [result, setResult] = useState<TResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -134,6 +148,22 @@ export function useConfirmedMutation<TResult>(
 
   const confirm = useCallback(async () => {
     if (!pendingIntent || inFlight.current) return;
+    if (!writesEnabled) {
+      // Refused HERE rather than at the screen, because this is the one choke
+      // point every write passes through. A screen that forgets to check cannot
+      // become a way around the switch.
+      //
+      // Built directly rather than through describeWriteFailure: that maps a
+      // THROWN error, and a synthetic one lands in its unknown branch, which on
+      // the money path attaches "check whether it went through". Nothing left,
+      // so there is nothing to check — and a message that says both is worse
+      // than either.
+      const refused = new WritesDisabledError();
+      setFailure({ certainty: "did-not-happen", message: refused.message });
+      setError(refused.message);
+      setStatus("error");
+      return;
+    }
     inFlight.current = true;
     setStatus("running");
     try {
@@ -155,7 +185,7 @@ export function useConfirmedMutation<TResult>(
     } finally {
       inFlight.current = false;
     }
-  }, [pendingIntent, run]);
+  }, [pendingIntent, run, writesEnabled]);
 
   return useMemo(
     () => ({

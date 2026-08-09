@@ -62,6 +62,7 @@ type TokenResponse = {
   token?: unknown;
   refresh_token?: unknown;
   expires_in?: unknown;
+  writes_enabled?: unknown;
   admin?: { _id?: unknown; role?: unknown };
 };
 
@@ -76,6 +77,9 @@ function toSession(body: TokenResponse, now: number): AdminSession | null {
     access_expires_at: now + Math.max(0, ttl * 1000 - RENEW_SKEW_MS),
     _id: String(body.admin?._id ?? ""),
     role: String(body.admin?.role ?? ""),
+    // Strictly `=== true`. Absent, "true", or 1 all mean NO: a client that
+    // never heard an explicit yes does not write.
+    writes_enabled: body.writes_enabled === true,
   };
 }
 
@@ -121,6 +125,11 @@ export function createAdminApiClient(deps: Deps): AdminApiClient {
         const next = toSession((await response.json()) as TokenResponse, now());
         if (!next) return null;
         // Preserve identity: refresh does not re-send it.
+        // writes_enabled comes from the REFRESH response, not the old session:
+        // revoking the flag must take effect within one token lifetime.
+        // writes_enabled comes from `next` — the REFRESH response — not from
+        // the old session. Revoking the flag then takes effect within one
+        // access-token lifetime instead of at the next sign-in.
         const merged = { ...next, _id: failed._id, role: failed.role };
         const committed = await deps.store.replaceIfAccessTokenMatches(
           failed.access_token,

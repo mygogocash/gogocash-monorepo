@@ -39,11 +39,12 @@ export function PendingOfferReviewScreen() {
   );
   const list = useListQuery<PendingOffer>(fetcher);
   const [decision, setDecision] = useState<Decision | null>(null);
-  const { state } = useSharedAdminSession();
+  const { state: sessionState } = useSharedAdminSession();
   // Both routes are @Roles('approver'). The server refuses a viewer anyway;
   // this stops the UI offering the button in the first place.
   const mayApprove =
-    state.status === "signed-in" && canApprove(state.identity.role);
+    sessionState.status === "signed-in" &&
+    canApprove(sessionState.identity.role);
 
   const run = useCallback(async () => {
     if (!decision) return;
@@ -57,7 +58,12 @@ export function PendingOfferReviewScreen() {
     list.refetch();
   }, [decision, list]);
 
-  const mutation = useConfirmedMutation(run);
+  // Default deny: the server has to say yes, and it re-says it every refresh.
+
+  const writesEnabled =
+    sessionState.status === "signed-in" && sessionState.identity.writesEnabled;
+
+  const mutation = useConfirmedMutation(run, { writesEnabled });
 
   const ask = (offer: PendingOffer, action: "approve" | "reject") => {
     setDecision({ offer, action });

@@ -14,7 +14,15 @@ import type { AdminApiClient } from "@admin/api/client";
 import { resolveAdminSessionStore } from "@admin/auth/adminSessionStore";
 import { Platform } from "react-native";
 
-export type AdminIdentity = { _id: string; role: string };
+export type AdminIdentity = {
+  _id: string;
+  role: string;
+  /**
+   * Server-reported, re-read on every refresh. Absent MEANS NO — a client that
+   * never heard an explicit yes does not write.
+   */
+  writesEnabled: boolean;
+};
 
 export type AdminSessionState =
   | { status: "loading" }
@@ -50,7 +58,11 @@ async function readStoredIdentity(): Promise<AdminIdentity | null> {
   });
   const session = await store.read();
   if (!session?._id) return null;
-  return { _id: session._id, role: session.role };
+  return {
+    _id: session._id,
+    role: session.role,
+    writesEnabled: session.writes_enabled === true,
+  };
 }
 
 export function useAdminSession(deps: Deps = {}): UseAdminSession {
@@ -89,7 +101,11 @@ export function useAdminSession(deps: Deps = {}): UseAdminSession {
         const session = await client.login(email, password);
         setState({
           status: "signed-in",
-          identity: { _id: session._id, role: session.role },
+          identity: {
+            _id: session._id,
+            role: session.role,
+            writesEnabled: session.writes_enabled === true,
+          },
         });
       } catch (error) {
         setState({

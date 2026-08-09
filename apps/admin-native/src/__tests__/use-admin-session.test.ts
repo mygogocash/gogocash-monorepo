@@ -30,12 +30,16 @@ describe("initial resolution", () => {
     const { result } = renderHook(() =>
       useAdminSession({
         getClient: async () => client(),
-        readIdentity: async () => ({ _id: "admin-1", role: "support" }),
+        readIdentity: async () => ({
+          _id: "admin-1",
+          role: "support",
+          writesEnabled: false,
+        }),
       }),
     );
     await waitFor(() => expect(result.current.state.status).toBe("signed-in"));
     expect(result.current.state).toMatchObject({
-      identity: { _id: "admin-1", role: "support" },
+      identity: { _id: "admin-1", role: "support", writesEnabled: false },
     });
   });
 
@@ -77,7 +81,7 @@ describe("signIn", () => {
 
     expect(result.current.state).toEqual({
       status: "signed-in",
-      identity: { _id: "admin-1", role: "support" },
+      identity: { _id: "admin-1", role: "support", writesEnabled: false },
     });
     // The token must not be reachable from the hook's surface at all.
     expect(JSON.stringify(result.current.state)).not.toContain("secret-access");
@@ -132,7 +136,11 @@ describe("signOut", () => {
     const { result } = renderHook(() =>
       useAdminSession({
         getClient: async () => client({ logout }),
-        readIdentity: async () => ({ _id: "admin-1", role: "support" }),
+        readIdentity: async () => ({
+          _id: "admin-1",
+          role: "support",
+          writesEnabled: false,
+        }),
       }),
     );
     await waitFor(() => expect(result.current.state.status).toBe("signed-in"));
@@ -150,7 +158,11 @@ describe("signOut", () => {
         getClient: async () => {
           throw new Error("store unavailable");
         },
-        readIdentity: async () => ({ _id: "admin-1", role: "support" }),
+        readIdentity: async () => ({
+          _id: "admin-1",
+          role: "support",
+          writesEnabled: false,
+        }),
       }),
     );
     await waitFor(() => expect(result.current.state.status).toBe("signed-in"));

@@ -24,6 +24,7 @@ import {
   AdminNativeLoginDto,
   AdminNativeRefreshDto,
   isAdminNativeSessionEnabled,
+  isAdminNativeWritesEnabled,
 } from './admin-native-session';
 import { ADMIN_ACCESS_TTL, AdminSessionService } from './admin-session.service';
 import { UserAdminService } from '../user-admin/user-admin-service';
@@ -172,6 +173,9 @@ export class AdminSessionController {
       refresh_token: tokens.refreshToken,
       expires_in: ADMIN_ACCESS_TTL,
       refresh_expires_in: tokens.refreshTtlSeconds,
+      // Reported, not assumed. A client that never hears `true` does not write,
+      // and this is server-controlled so it can be revoked without a rebuild.
+      writes_enabled: isAdminNativeWritesEnabled(),
       admin: {
         _id: String((admin as { _id?: unknown })._id ?? ''),
         email: (admin as { email?: string }).email,
@@ -213,6 +217,9 @@ export class AdminSessionController {
       refresh_token: tokens.refreshToken,
       expires_in: ADMIN_ACCESS_TTL,
       refresh_expires_in: tokens.refreshTtlSeconds,
+      // Re-reported on every refresh, so revoking the flag takes effect within
+      // one access-token lifetime rather than at the next sign-in.
+      writes_enabled: isAdminNativeWritesEnabled(),
     };
   }
 

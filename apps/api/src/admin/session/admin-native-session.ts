@@ -46,6 +46,29 @@ import {
 
 export const ADMIN_NATIVE_SESSION_FLAG = 'ADMIN_NATIVE_SESSION_ENABLED';
 
+/**
+ * Whether a signed-in native client may WRITE.
+ *
+ * Separate from the session flag on purpose. Without it the only choice is
+ * all-or-nothing: enabling sign-in to review the auth flow also exposes
+ * approving cashback, minting points and changing withdrawal fees, because
+ * every write screen sits behind the same door.
+ *
+ * Server-side, so it can be thrown without a rebuild — unlike an EXPO_PUBLIC_*
+ * value, which Metro inlines at build time and which therefore cannot be a kill
+ * switch on a native binary at all.
+ *
+ * Default OFF. A native client that never hears otherwise does not write.
+ */
+export const ADMIN_NATIVE_WRITES_FLAG = 'ADMIN_NATIVE_WRITES_ENABLED';
+
+/** Exact-string 'true' only, matching every other gate in this stack. */
+export function isAdminNativeWritesEnabled(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return env[ADMIN_NATIVE_WRITES_FLAG] === 'true';
+}
+
 /** Only the exact string "true" enables it. Anything else fails closed. */
 export function isAdminNativeSessionEnabled(
   env: Record<string, string | undefined> = process.env,

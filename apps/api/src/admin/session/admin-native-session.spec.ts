@@ -4,6 +4,8 @@ import { AdminSessionController } from './admin-session.controller';
 import {
   ADMIN_NATIVE_SESSION_FLAG,
   isAdminNativeSessionEnabled,
+  ADMIN_NATIVE_WRITES_FLAG,
+  isAdminNativeWritesEnabled,
 } from './admin-native-session';
 import { ADMIN_ACCESS_TTL } from './admin-session.service';
 
@@ -92,6 +94,9 @@ describe('AdminSessionController.nativeRefresh', () => {
       refresh_token: 'refresh-2',
       expires_in: ADMIN_ACCESS_TTL,
       refresh_expires_in: 604800,
+      // Re-reported on every refresh, so revoking the write flag takes effect
+      // within one access-token lifetime rather than at the next sign-in.
+      writes_enabled: false,
     });
     expect(refresh).toHaveBeenCalledWith('refresh-1');
   });
@@ -276,5 +281,36 @@ describe('AdminSessionController.nativeLogin', () => {
     await expect(
       controller.nativeLogin({ email: 'ops@gogocash.co', password: 'wrong' }),
     ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+});
+
+describe('isAdminNativeWritesEnabled', () => {
+  const FLAG = ADMIN_NATIVE_WRITES_FLAG;
+
+  it('is OFF by default', () => {
+    // A native client that never hears an explicit yes does not write. This is
+    // what lets sign-in be enabled for review without exposing wallet credits.
+    expect(isAdminNativeWritesEnabled({})).toBe(false);
+  });
+
+  it('enables only on the exact string "true"', () => {
+    expect(isAdminNativeWritesEnabled({ [FLAG]: 'true' })).toBe(true);
+    // jest's expect takes ONE argument — the per-case label goes in the
+    // asserted value instead.
+    const accepted = ['TRUE', 'True', '1', 'yes', 'false', ''].filter((value) =>
+      isAdminNativeWritesEnabled({ [FLAG]: value }),
+    );
+    expect(accepted).toEqual([]);
+  });
+
+  it('is INDEPENDENT of the session flag', () => {
+    // The two switches answer different questions: may they sign in, and may
+    // they write. Collapsing them is the all-or-nothing this exists to remove.
+    expect(
+      isAdminNativeWritesEnabled({ ADMIN_NATIVE_SESSION_ENABLED: 'true' }),
+    ).toBe(false);
+    expect(
+      isAdminNativeSessionEnabled({ [FLAG]: 'true' } as NodeJS.ProcessEnv),
+    ).toBe(false);
   });
 });

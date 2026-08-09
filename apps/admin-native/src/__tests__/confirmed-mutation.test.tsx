@@ -46,10 +46,61 @@ describe("assertSpecificEffect", () => {
   });
 });
 
+describe("write kill switch", () => {
+  it("DEFAULT DENIES when the caller passes no answer", async () => {
+    // The flag must arrive as an explicit yes from the server. A screen that
+    // forgets to ask does not get to write.
+    const run = vi.fn().mockResolvedValue("ok");
+    const { result } = renderHook(() => useConfirmedMutation(run));
+
+    act(() => result.current.request(APPROVE));
+    await act(async () => result.current.confirm());
+
+    expect(run).not.toHaveBeenCalled();
+    expect(result.current.status).toBe("error");
+    expect(result.current.error).toMatch(/switched off/i);
+  });
+
+  it("reports the refusal as DID-NOT-HAPPEN, never unknown", async () => {
+    // Refused before the request leaves. There is nothing to double-apply, so
+    // the operator must not be told to go and check.
+    const run = vi.fn();
+    const { result } = renderHook(() =>
+      useConfirmedMutation(run, { writesEnabled: false }),
+    );
+
+    act(() => result.current.request(APPROVE));
+    await act(async () => result.current.confirm());
+
+    expect(result.current.failure).toMatchObject({
+      certainty: "did-not-happen",
+    });
+    expect(result.current.failure?.retryWarning).toBeUndefined();
+  });
+
+  it("refuses at the substrate, not per screen", async () => {
+    // Six write screens go through this one choke point. Enforcing it here
+    // means a screen cannot become a way around the switch.
+    const run = vi.fn();
+    for (const band of ["catalog", "money-path"] as const) {
+      const { result } = renderHook(() =>
+        useConfirmedMutation(run, { writesEnabled: false }),
+      );
+      act(() =>
+        result.current.request({ ...APPROVE, band, effect: APPROVE.effect }),
+      );
+      await act(async () => result.current.confirm());
+      expect(run, band).not.toHaveBeenCalled();
+    }
+  });
+});
+
 describe("useConfirmedMutation", () => {
   it("does NOT run the write on request", async () => {
     const run = vi.fn().mockResolvedValue("ok");
-    const { result } = renderHook(() => useConfirmedMutation(run));
+    const { result } = renderHook(() =>
+      useConfirmedMutation(run, { writesEnabled: true }),
+    );
 
     act(() => result.current.request(APPROVE));
 
@@ -59,7 +110,9 @@ describe("useConfirmedMutation", () => {
 
   it("runs only after confirm", async () => {
     const run = vi.fn().mockResolvedValue("ok");
-    const { result } = renderHook(() => useConfirmedMutation(run));
+    const { result } = renderHook(() =>
+      useConfirmedMutation(run, { writesEnabled: true }),
+    );
 
     act(() => result.current.request(APPROVE));
     await act(async () => result.current.confirm());
@@ -70,7 +123,9 @@ describe("useConfirmedMutation", () => {
 
   it("ignores confirm when nothing is staged", async () => {
     const run = vi.fn();
-    const { result } = renderHook(() => useConfirmedMutation(run));
+    const { result } = renderHook(() =>
+      useConfirmedMutation(run, { writesEnabled: true }),
+    );
 
     await act(async () => result.current.confirm());
 
@@ -78,7 +133,9 @@ describe("useConfirmedMutation", () => {
   });
 
   it("refuses to stage a vague write at REQUEST time", () => {
-    const { result } = renderHook(() => useConfirmedMutation(vi.fn()));
+    const { result } = renderHook(() =>
+      useConfirmedMutation(vi.fn(), { writesEnabled: true }),
+    );
     // Thrown when the button is pressed, not when it is confirmed, so a vague
     // prompt fails the first time it is exercised in development.
     expect(() =>
@@ -89,7 +146,9 @@ describe("useConfirmedMutation", () => {
   it("runs ONCE for a double-tapped confirm", async () => {
     let resolve!: (v: string) => void;
     const run = vi.fn(() => new Promise<string>((r) => (resolve = r)));
-    const { result } = renderHook(() => useConfirmedMutation(run));
+    const { result } = renderHook(() =>
+      useConfirmedMutation(run, { writesEnabled: true }),
+    );
 
     act(() => result.current.request(APPROVE));
     await act(async () => {
@@ -105,7 +164,9 @@ describe("useConfirmedMutation", () => {
 
   it("shows ONLY what the server returned", async () => {
     const run = vi.fn().mockResolvedValue({ balance: 940 });
-    const { result } = renderHook(() => useConfirmedMutation(run));
+    const { result } = renderHook(() =>
+      useConfirmedMutation(run, { writesEnabled: true }),
+    );
 
     expect(result.current.result).toBeNull();
     act(() => result.current.request(APPROVE));
@@ -119,7 +180,9 @@ describe("useConfirmedMutation", () => {
 
   it("KEEPS the intent after a failure so the write can be retried", async () => {
     const run = vi.fn().mockRejectedValue(new Error("gateway timeout"));
-    const { result } = renderHook(() => useConfirmedMutation(run));
+    const { result } = renderHook(() =>
+      useConfirmedMutation(run, { writesEnabled: true }),
+    );
 
     act(() => result.current.request(APPROVE));
     await act(async () => result.current.confirm());
@@ -138,7 +201,9 @@ describe("useConfirmedMutation", () => {
 
   it("clears the intent on cancel without running", async () => {
     const run = vi.fn();
-    const { result } = renderHook(() => useConfirmedMutation(run));
+    const { result } = renderHook(() =>
+      useConfirmedMutation(run, { writesEnabled: true }),
+    );
 
     act(() => result.current.request(APPROVE));
     act(() => result.current.cancel());

@@ -50,6 +50,11 @@ export type AdminSession = {
   access_expires_at: number;
   _id: string;
   role: string;
+  /**
+   * Server-reported. Absent on a session stored before the flag existed, and
+   * absent MEANS NO — a client that never heard `true` does not write.
+   */
+  writes_enabled?: boolean;
 };
 
 export type AdminSessionStore = {
