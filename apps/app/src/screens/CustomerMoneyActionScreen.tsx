@@ -279,7 +279,7 @@ const withdrawCopy = {
   manageMethod: "Manage Method",
   totalLabel: "Total Withdrawal Amount",
   activeBalanceLabel: "Active Balance",
-  feeLabel: "Withdraw Fee",
+  feeLabel: "Withdraw fee",
   couponLabel: "Discount code",
   couponPlaceholder: "Enter discount code",
   couponApply: "Apply",
@@ -288,7 +288,7 @@ const withdrawCopy = {
   remainingLabel: "Remaining cashback",
   receiveLabel: "You will receive",
   myCashbackToggleLabel: "Withdraw from MyCashback",
-  myCashbackSummaryLabel: "MyCashback included",
+  myCashbackSummaryLabel: "MyCashback amount",
   myCashbackEarnHint:
     "Earn available GoGoCash cashback first (min 50 THB available, withdraw at least 25 THB GGC + 25 THB MyCashback).",
   gogocashAmountLabel: "GoGoCash amount",
@@ -663,7 +663,6 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           gogocashYouWillReceive,
           myCashbackIncludedTHB,
         );
-  const remainingCashback = feePreview?.remaining_cashback ?? null;
   const displayFee = feePreview?.final_fee ?? withdrawFee;
   const displayBaseFee = feePreview?.base_fee ?? withdrawFee;
   // number | null — stays null while the wallet balance is unknown/unusable so
@@ -1809,16 +1808,6 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                 <Text style={styles.fieldLabel}>
                   {tc(withdrawCopy.totalLabel)}
                 </Text>
-                <View style={styles.totalRow}>
-                  <Text style={styles.totalRowLabel}>
-                    {tc(withdrawCopy.activeBalanceLabel)}
-                  </Text>
-                  <Text style={styles.totalRowValue}>
-                    {displayBalance === null
-                      ? "—"
-                      : `${formatThb(displayBalance)} THB`}
-                  </Text>
-                </View>
                 {Number.isFinite(parsedWithdrawAmount) &&
                 parsedWithdrawAmount > 0 ? (
                   <View style={styles.totalRow}>
@@ -1892,16 +1881,6 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                     {youWillReceive === null
                       ? "—"
                       : `${formatThb(youWillReceive)} THB`}
-                  </Text>
-                </View>
-                <View style={styles.totalRow}>
-                  <Text style={styles.totalRowLabel}>
-                    {tc(withdrawCopy.remainingLabel)}
-                  </Text>
-                  <Text style={styles.totalRowValue}>
-                    {remainingCashback === null
-                      ? "—"
-                      : `${formatThb(remainingCashback)} THB`}
                   </Text>
                 </View>
               </View>
