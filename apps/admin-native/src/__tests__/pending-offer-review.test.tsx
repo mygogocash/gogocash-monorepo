@@ -1,0 +1,164 @@
+// @vitest-environment happy-dom
+import { render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const request = vi.fn();
+vi.mock("@admin/api/sharedClient", () => ({
+  getSharedAdminApiClient: async () => ({ request }),
+}));
+
+import {
+  approveOffer,
+  describeOfferDecision,
+  listPendingOffers,
+  rejectOffer,
+} from "@admin/api/pendingOfferApi";
+import { PendingOfferReviewScreen } from "@admin/screens/PendingOfferReviewScreen";
+import { SCREEN_REGISTRY } from "@admin/migration/screenRegistry";
+
+const OFFER = { _id: "o1", name: "Songkran 10%", brand_name: "Starbucks" };
+const client = { request } as never;
+
+// The mock is module-level and shared; without this, call indices in one test
+// point at calls made by an earlier one.
+beforeEach(() => request.mockReset());
+
+describe("pendingOfferApi", () => {
+  it("reads the pending queue from the LIST route filtered by status", async () => {
+    request.mockResolvedValueOnce({ data: [OFFER], total: 1 });
+    await listPendingOffers(client, { page: 0, pageSize: 20, search: "" });
+
+    // There is no GET /admin/offer/pending. Same as the web admin.
+    const url = request.mock.calls[0][0] as string;
+    expect(url).toContain("/offer/admin?");
+    expect(url).toContain("status=pending_review");
+    // useListQuery is 0-indexed; the endpoint is 1-indexed.
+    expect(url).toContain("page=1");
+  });
+
+  it("POSTs to the approve route", async () => {
+    request.mockResolvedValueOnce({});
+    await approveOffer(client, "o 1/x");
+
+    expect(request).toHaveBeenCalledWith(
+      "/admin/offer/o%201%2Fx/approve",
+      expect.objectContaining({ method: "POST" }),
+    );
+  });
+
+  it("omits the reason entirely when none is given", async () => {
+    request.mockResolvedValueOnce({});
+    await rejectOffer(client, "o1");
+    expect(JSON.parse(request.mock.calls[0][1].body as string)).toEqual({});
+
+    request.mockResolvedValueOnce({});
+    await rejectOffer(client, "o1", "  ");
+    // Whitespace is not a reason.
+    expect(JSON.parse(request.mock.calls[1][1].body as string)).toEqual({});
+
+    request.mockResolvedValueOnce({});
+    await rejectOffer(client, "o1", " duplicate ");
+    expect(JSON.parse(request.mock.calls[2][1].body as string)).toEqual({
+      reason: "duplicate",
+    });
+  });
+});
+
+describe("describeOfferDecision", () => {
+  it("names the offer and brand, never asks 'are you sure'", () => {
+    expect(describeOfferDecision("approve", OFFER)).toBe(
+      "Publish Songkran 10% (Starbucks) to customers",
+    );
+    expect(describeOfferDecision("reject", OFFER)).toBe(
+      "Reject Songkran 10% (Starbucks)",
+    );
+  });
+
+  it("falls back to the id rather than rendering 'undefined'", () => {
+    expect(describeOfferDecision("approve", { _id: "o1" })).toBe(
+      "Publish o1 to customers",
+    );
+  });
+});
+
+describe("PendingOfferReviewScreen", () => {
+  it("is ported", () => {
+    expect(
+      SCREEN_REGISTRY.find((e) => e.route === "/brands/pending/[id]")?.status,
+    ).toBe("ported");
+  });
+
+  it("does NOT publish on a single tap", async () => {
+    request.mockResolvedValueOnce({ data: [OFFER], total: 1 });
+    render(<PendingOfferReviewScreen />);
+    await waitFor(() => expect(screen.getByText(/Songkran/)).toBeTruthy());
+
+    const approve = screen
+      .getAllByRole("button")
+      .find((b) => b.textContent === "Approve")!;
+    request.mockClear();
+    approve.click();
+
+    // The confirmation appears; nothing is sent.
+    await waitFor(() =>
+      expect(screen.getByText(/Publish Songkran/)).toBeTruthy(),
+    );
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("publishes only after the confirmation is accepted", async () => {
+    request.mockResolvedValueOnce({ data: [OFFER], total: 1 });
+    render(<PendingOfferReviewScreen />);
+    await waitFor(() => expect(screen.getByText(/Songkran/)).toBeTruthy());
+
+    screen
+      .getAllByRole("button")
+      .find((b) => b.textContent === "Approve")!
+      .click();
+    await waitFor(() =>
+      expect(screen.getByText(/Publish Songkran/)).toBeTruthy(),
+    );
+
+    request.mockClear();
+    request.mockResolvedValue({ data: [], total: 0 });
+    screen
+      .getAllByRole("button")
+      .find((b) => b.textContent === "Save")!
+      .click();
+
+    await waitFor(() =>
+      expect(
+        request.mock.calls.some(
+          ([url, init]) =>
+            String(url).includes("/approve") && init?.method === "POST",
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it("warns that customers see it immediately", async () => {
+    request.mockResolvedValueOnce({ data: [OFFER], total: 1 });
+    render(<PendingOfferReviewScreen />);
+    await waitFor(() => expect(screen.getByText(/Songkran/)).toBeTruthy());
+
+    screen
+      .getAllByRole("button")
+      .find((b) => b.textContent === "Approve")!
+      .click();
+    // The consequence a reviewer would not infer from "Publish X".
+    await waitFor(() =>
+      expect(screen.getByText(/see this offer immediately/)).toBeTruthy(),
+    );
+  });
+
+  it("puts Reject before Approve, so a mistap is the cheaper one", async () => {
+    request.mockResolvedValueOnce({ data: [OFFER], total: 1 });
+    render(<PendingOfferReviewScreen />);
+    await waitFor(() => expect(screen.getByText(/Songkran/)).toBeTruthy());
+
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Reject",
+      "Approve",
+    ]);
+  });
+});

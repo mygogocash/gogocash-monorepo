@@ -32,7 +32,7 @@ describe("Phase 3 progress", () => {
   it("is countable rather than asserted", () => {
     const progress = migrationProgress();
     expect(progress["read-only"].ported).toBe(14);
-    expect(progress.catalog.ported).toBe(16);
+    expect(progress.catalog.ported).toBe(17);
     expect(progress["money-path"].ported).toBe(8);
   });
 });
@@ -97,8 +97,8 @@ describe("Phase 5 decommission gate", () => {
     expect(verdict.canDecommission).toBe(false);
     if (!verdict.canDecommission) {
       expect(verdict.blockedBy).toContain("/withdraw/[id]");
-      // 50 total minus the 38 ported so far.
-      expect(verdict.blockedBy.length).toBe(12);
+      // 50 total minus the 39 ported so far.
+      expect(verdict.blockedBy.length).toBe(11);
     }
   });
 
@@ -153,7 +153,7 @@ describe("blocked screens", () => {
     // read-only is fully ported now, so assert against catalog, which still
     // carries 7 blocked entries against 16 ported.
     const catalog = migrationProgress().catalog;
-    expect(catalog.ported).toBe(16);
+    expect(catalog.ported).toBe(17);
     expect(catalog.total).toBe(23);
   });
 });
@@ -169,11 +169,12 @@ describe("backlog after the mobile-mutation decision", () => {
     expect(SCREEN_REGISTRY.filter((e) => e.status === "blocked")).toEqual([]);
   });
 
-  it("turned all 12 into pending rather than quietly porting them", () => {
+  it("is working through the 12 the decision unblocked", () => {
     // A decision unblocks work; it does not perform it. Anything that claims to
-    // be ported must have a screen behind it.
+    // be ported must have a screen behind it, so this number only falls when a
+    // screen is actually written.
     expect(SCREEN_REGISTRY.filter((e) => e.status === "pending")).toHaveLength(
-      12,
+      11,
     );
   });
 
@@ -191,7 +192,7 @@ describe("backlog after the mobile-mutation decision", () => {
     const verdict = canDecommissionWebAdmin();
     expect(verdict.canDecommission).toBe(false);
     if (!verdict.canDecommission) {
-      expect(verdict.blockedBy).toHaveLength(12);
+      expect(verdict.blockedBy).toHaveLength(11);
       expect(verdict.blockedBy).toContain("/withdraw/[id]");
     }
   });

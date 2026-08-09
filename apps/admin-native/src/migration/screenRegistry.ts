@@ -82,11 +82,7 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
     band: "catalog",
     status: "pending",
   },
-  {
-    route: "/brands/pending/[id]",
-    band: "catalog",
-    status: "pending",
-  },
+  { route: "/brands/pending/[id]", band: "catalog", status: "ported" },
   { route: "/catalog", band: "catalog", status: "ported" },
   { route: "/catalog/banners", band: "catalog", status: "ported" },
   { route: "/catalog/inventory", band: "catalog", status: "ported" },
