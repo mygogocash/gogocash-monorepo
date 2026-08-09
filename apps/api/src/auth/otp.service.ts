@@ -10,8 +10,9 @@ import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { InjectModel } from '@nestjs/mongoose';
 import { UserOtp } from 'src/user/schemas/user-otp.schema';
 import { Model } from 'mongoose';
-import { createHash, randomInt, timingSafeEqual } from 'crypto';
+import { randomInt } from 'crypto';
 import * as bcrypt from 'bcrypt';
+import { hashOtp, verifyOtpHash } from 'src/common/otp-hash';
 import {
   EmailOtpVerification,
   EmailOtpVerificationDocument,
@@ -29,24 +30,6 @@ const LOCKOUT_MS = 30 * 60_000;
  * outlive the sign-in attempt that asked for it.
  */
 const USER_OTP_TTL_MS = 5 * 60_000;
-
-/**
- * Hash OTPs at rest. SHA-256 (no salt) is sufficient for short-lived 6-digit
- * codes paired with a per-email lockout. Preventing a database read (snapshot
- * leak, log dump) from yielding the literal OTP.
- *
- * NOTE: pending OTPs issued before this change become invalid on deploy.
- */
-function hashOtp(otp: string): string {
-  return createHash('sha256').update(otp).digest('hex');
-}
-
-function timingSafeEqualHex(a: string, b: string): boolean {
-  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) {
-    return false;
-  }
-  return timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
-}
 
 @Injectable()
 export class OtpService {
@@ -67,11 +50,12 @@ export class OtpService {
     // anything authentication-related). Reset the lockout counter on every
     // fresh request — issuing a new code starts a fresh attempt window.
     const otp = randomInt(100000, 1_000_000).toString();
+    const otpHash = await hashOtp(otp);
     const userOtp = await this.userOtpModel.findOneAndUpdate(
       { email },
       {
         email,
-        otp: hashOtp(otp),
+        otp: otpHash,
         failed_attempts: 0,
         locked_until: null,
         expiresAt: new Date(Date.now() + USER_OTP_TTL_MS),
@@ -120,7 +104,7 @@ export class OtpService {
       throw new UnauthorizedException('OTP expired');
     }
 
-    if (timingSafeEqualHex(userOtpDoc.otp, hashOtp(userOtp))) {
+    if (await verifyOtpHash(userOtp, userOtpDoc.otp)) {
       await this.userOtpModel.deleteOne({ email });
       return { message: 'OTP verified successfully', status: 'success' };
     }

@@ -7,12 +7,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { createHash, randomInt, timingSafeEqual } from 'crypto';
+import { randomInt } from 'crypto';
 import { Model, Types } from 'mongoose';
 import { EmailService } from 'src/email/email.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
 import { requireObjectId } from 'src/common/mongo-query';
+import { hashOtp, verifyOtpHash } from 'src/common/otp-hash';
 import {
   UserContactOtp,
   UserContactOtpDocument,
@@ -33,17 +34,6 @@ const MAX_ATTEMPTS = 5;
 export const EMAIL_RE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 /** Cleared after verify so the OTP code cannot be replayed; proof is `verified`. */
 const CONSUMED_OTP_HASH = 'verified';
-
-function hashOtp(otp: string): string {
-  return createHash('sha256').update(otp).digest('hex');
-}
-
-function timingSafeEqualHex(a: string, b: string): boolean {
-  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) {
-    return false;
-  }
-  return timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
-}
 
 function normalizeTarget(channel: 'email' | 'mobile', raw: string): string {
   const trimmed = raw.trim();
@@ -92,13 +82,14 @@ export class UserContactOtpService {
     }
 
     const otp = randomInt(100000, 1_000_000).toString();
+    const otpHash = await hashOtp(otp);
     const expiresAt = new Date(Date.now() + OTP_TTL_MS);
     await this.otpModel
       .findOneAndUpdate(
         { userId, channel, target },
         {
           $set: {
-            otpHash: hashOtp(otp),
+            otpHash,
             expiresAt,
             attempts: 0,
             verified: false,
@@ -143,7 +134,7 @@ export class UserContactOtpService {
       );
     }
 
-    if (!timingSafeEqualHex(doc.otpHash, hashOtp(otp))) {
+    if (!(await verifyOtpHash(otp, doc.otpHash))) {
       doc.attempts += 1;
       await doc.save();
       throw new BadRequestException('Invalid OTP');

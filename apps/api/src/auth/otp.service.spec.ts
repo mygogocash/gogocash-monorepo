@@ -1,9 +1,6 @@
-import { createHash } from 'crypto';
 import { OtpService } from './otp.service';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
-
-const sha256 = (value: string) =>
-  createHash('sha256').update(value).digest('hex');
+import { hashOtp } from 'src/common/otp-hash';
 
 const brandedRenderer = () =>
   new BrandedEmailRenderer({
@@ -71,13 +68,18 @@ describe('OtpService.sendOtpToEmail (Resend via EmailService)', () => {
 describe('OtpService.verifyOtpAndCreateToken (expiry)', () => {
   const email = 'u@e.co';
   const otp = '123456';
+  let otpHash: string;
+
+  beforeAll(async () => {
+    otpHash = await hashOtp(otp);
+  });
 
   it('rejects a correct OTP once it has expired', async () => {
     const deleteOne = jest.fn().mockResolvedValue(undefined);
     const service = serviceWithUserOtp({
       findOne: jest.fn().mockResolvedValue({
         email,
-        otp: sha256(otp),
+        otp: otpHash,
         failed_attempts: 0,
         locked_until: null,
         expiresAt: new Date(Date.now() - 60_000),
@@ -96,7 +98,7 @@ describe('OtpService.verifyOtpAndCreateToken (expiry)', () => {
     const service = serviceWithUserOtp({
       findOne: jest.fn().mockResolvedValue({
         email,
-        otp: sha256(otp),
+        otp: otpHash,
         failed_attempts: 0,
         locked_until: null,
         expiresAt: new Date(Date.now() + 60_000),
@@ -118,7 +120,7 @@ describe('OtpService.verifyOtpAndCreateToken (expiry)', () => {
     const service = serviceWithUserOtp({
       findOne: jest.fn().mockResolvedValue({
         email,
-        otp: sha256(otp),
+        otp: otpHash,
         failed_attempts: 0,
         locked_until: null,
         expiresAt: new Date(Date.now() - 60_000),
@@ -137,7 +139,7 @@ describe('OtpService.verifyOtpAndCreateToken (expiry)', () => {
     const service = serviceWithUserOtp({
       findOne: jest.fn().mockResolvedValue({
         email,
-        otp: sha256(otp),
+        otp: otpHash,
         failed_attempts: 0,
         locked_until: null,
       }),

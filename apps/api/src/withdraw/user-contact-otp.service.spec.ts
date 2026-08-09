@@ -3,8 +3,8 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
-import { createHash } from 'crypto';
 import { Types } from 'mongoose';
+import { hashOtp } from 'src/common/otp-hash';
 import { UserContactOtpService } from './user-contact-otp.service';
 
 describe('UserContactOtpService (#424)', () => {
@@ -139,7 +139,7 @@ describe('UserContactOtpService (#424)', () => {
 
   it('verifyOtp > given matching code > then stores a short-lived proof (does not delete yet)', async () => {
     const otp = '123456';
-    const otpHash = createHash('sha256').update(otp).digest('hex');
+    const otpHash = await hashOtp(otp);
     const doc = {
       _id: new Types.ObjectId(),
       otpHash,
@@ -169,7 +169,7 @@ describe('UserContactOtpService (#424)', () => {
   it('verifyOtp > given wrong code > then 400 and increments attempts', async () => {
     const doc = {
       _id: new Types.ObjectId(),
-      otpHash: 'aa'.repeat(32),
+      otpHash: await hashOtp('123456'),
       expiresAt: new Date(Date.now() + 60_000),
       attempts: 0,
       verified: false,
