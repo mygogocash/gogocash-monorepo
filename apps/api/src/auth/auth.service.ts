@@ -314,7 +314,14 @@ export class AuthService {
         id_twitter: data?.twitter ? data.twitter?.id : '',
         id_firebase: data.uid,
         country: toIso2Server(payload?.country),
-        mobile: data?.phone_number ? data.phone_number : '',
+        // OMIT rather than write '' when Firebase supplies no phone_number.
+        // `users` carries a UNIQUE index `mobile_1`, and '' is a real value to
+        // it: the first account without a phone claims the empty string, then
+        // every later signup collides with
+        //   E11000 duplicate key ... index: mobile_1 dup key: { mobile: "" }
+        // which surfaced as POST /auth/register -> 500 for every non-phone
+        // provider. An absent field does not participate in the index.
+        ...(data?.phone_number ? { mobile: data.phone_number } : {}),
         ...(isPhoneSignIn && data.phone_number
           ? { verified_phone_e164: data.phone_number }
           : {}),

@@ -314,6 +314,47 @@ describe('AuthService', () => {
       expect(jwtService.sign).not.toHaveBeenCalled();
     });
 
+    it('signInFirebase > given a provider with no phone_number > then it OMITS mobile instead of writing the empty string', async () => {
+      // Regression: `users` has a UNIQUE index `mobile_1`, and '' is a real
+      // value to it. Writing mobile:'' let the FIRST phone-less account claim
+      // the empty string; every later signup then died with
+      //   E11000 duplicate key ... index: mobile_1 dup key: { mobile: "" }
+      // observed live as POST /auth/register -> 500 for Google/Facebook/LINE/
+      // email/Telegram. Asserting ABSENCE (not '') is the whole point: an
+      // absent field does not participate in a unique index.
+      const created = makeUser({ id_firebase: 'google-no-phone' });
+      const accountRegistration = {
+        registerVerified: jest.fn().mockResolvedValue({
+          user: created,
+          created: true,
+        }),
+      };
+      const { service } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+        accountRegistration,
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'google-no-phone',
+        email: 'nophone@example.com',
+        firebase: { sign_in_provider: 'google.com' },
+      });
+
+      await expect(
+        service.signInFirebase('id-token', {
+          referral_id: REF_ID,
+          country: 'TH',
+          age_attested: true,
+        } as any),
+      ).resolves.toMatchObject({ is_new_user: true });
+
+      // Guard the assertion below against going vacuous: if registration was
+      // never reached, an absent `mobile` would "pass" while proving nothing.
+      expect(accountRegistration.registerVerified).toHaveBeenCalledTimes(1);
+      const written =
+        accountRegistration.registerVerified.mock.calls[0][0].user;
+      expect(written).not.toHaveProperty('mobile');
+    });
+
     it('signInFirebase > given a linked Thai legacy phone > then login resolves the same account accepted by eligibility', async () => {
       const linked = makeUser({
         id_firebase: 'original-line-identity',
