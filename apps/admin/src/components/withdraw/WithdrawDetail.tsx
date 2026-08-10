@@ -32,6 +32,10 @@ import {
 } from "@/lib/api/adminModulesApi";
 import { pendingExtraCashbackRequests } from "@/lib/cashbackRequests";
 import { isSettledWithdrawStatus } from "@/lib/withdrawStatusFilter";
+import {
+  withdrawStatusTextClass,
+  withdrawWalletLabel,
+} from "@/lib/withdrawRowDisplay";
 import { totalEarnedCashback } from "@/lib/cashbackTotals";
 import NoData from "@/components/common/NoData";
 import CashbackApprovalNotice from "@/components/wallet/CashbackApprovalNotice";
@@ -456,7 +460,7 @@ const WithdrawDetail = () => {
         headerName: "Wallet",
         width: 60,
         renderCell: (params) => (
-          <span>{params?.row?.mycashback_id?.length > 0 ? "GGC" : "MCB"}</span>
+          <span>{withdrawWalletLabel(params?.row?.mycashback_id)}</span>
         ),
       },
       {
@@ -489,9 +493,7 @@ const WithdrawDetail = () => {
         width: 100,
         renderCell: (params) => {
           return (
-            <span
-              className={`${params.value === "approved" ? "text-green-600" : params.value === "pending" ? "text-yellow-600" : "text-red-600"} `}
-            >
+            <span className={withdrawStatusTextClass(params.value)}>
               {params.value}
             </span>
           );
