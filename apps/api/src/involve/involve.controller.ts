@@ -29,7 +29,10 @@ import {
   ApiSecurity,
   ApiTags,
 } from '@nestjs/swagger';
-import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import {
+  AdminWriteOperation,
+  AuthAdminGuard,
+} from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
 import { Request } from 'express';
@@ -148,7 +151,10 @@ export class InvolveController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @ApiResponse({ status: 201, description: 'User login successfully' })
-  @Roles('viewer')
+  // This GET pages the provider feed and persists commercial offer fields.
+  // Preserve the legacy URL, but authorize it as the superadmin sync it is.
+  @Roles('superadmin')
+  @AdminWriteOperation()
   @Get()
   findAll() {
     return this.involveService.findAll();

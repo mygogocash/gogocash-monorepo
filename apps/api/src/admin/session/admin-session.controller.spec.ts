@@ -7,6 +7,10 @@ import type { Request, Response } from 'express';
 import { AdminSessionController } from './admin-session.controller';
 import { UserAdminService } from '../user-admin/user-admin-service';
 import type { AdminSessionService } from './admin-session.service';
+import { AuthAdminGuard } from '../jwt-auth-admin.guard';
+import { RateLimitGuard } from '../../auth/rate-limit.guard';
+import { RolesGuard } from '../roles.guard';
+import { ROLES_KEY } from '../roles.decorator';
 
 const ADMIN_ORIGIN = 'https://admin.gogocash.co';
 
@@ -15,7 +19,7 @@ function ctx(refresh: () => Promise<never> | Promise<unknown>) {
     cookie: jest.Mock;
   };
   const controller = new AdminSessionController(
-    { refresh } as unknown as AdminSessionService,
+    { refresh, revoke: jest.fn() } as unknown as AdminSessionService,
     // Cookie routes never touch UserAdminService; only native/login does.
     {} as unknown as UserAdminService,
   );
@@ -32,6 +36,19 @@ const clearedCookie = (response: { cookie: jest.Mock }) =>
   );
 
 describe('AdminSessionController refresh failure handling', () => {
+  it('binds the cookie refresh endpoint to the web session channel', async () => {
+    const refresh = jest.fn().mockResolvedValue({
+      accessToken: 'access',
+      refreshToken: 'rotated',
+      refreshTtlSeconds: 604800,
+    });
+    const { controller, request, response } = ctx(refresh);
+
+    await controller.refresh(request, response);
+
+    expect(refresh).toHaveBeenCalledWith('presented', 'web');
+  });
+
   it('clears the cookie when the credential itself is rejected', async () => {
     const { controller, request, response } = ctx(() =>
       Promise.reject(new UnauthorizedException('revoked')),
@@ -83,20 +100,27 @@ describe('AdminSessionController refresh failure handling', () => {
 });
 
 describe('AdminSessionController logout origin policy', () => {
-  const controller = () =>
-    new AdminSessionController(
-      {} as unknown as AdminSessionService,
+  const controller = (revoke = jest.fn().mockResolvedValue(undefined)) => ({
+    controller: new AdminSessionController(
+      { revoke } as unknown as AdminSessionService,
       {} as unknown as UserAdminService,
-    );
+    ),
+    revoke,
+  });
 
-  it('clears the cookie for the admin origin', () => {
+  it('revokes the presented web chain before clearing the cookie', async () => {
     const response = { cookie: jest.fn() } as unknown as Response & {
       cookie: jest.Mock;
     };
-    controller().logout(
-      { headers: { origin: ADMIN_ORIGIN } } as unknown as Request,
+    const subject = controller();
+    await subject.controller.logout(
+      {
+        headers: { origin: ADMIN_ORIGIN },
+        cookies: { admin_refresh_token: 'web-refresh' },
+      } as unknown as Request,
       response,
     );
+    expect(subject.revoke).toHaveBeenCalledWith('web-refresh', 'web');
     expect(clearedCookie(response)).toBeDefined();
   });
 
@@ -105,16 +129,116 @@ describe('AdminSessionController logout origin policy', () => {
    * applies whether or not the attacker can read the response. Without this,
    * any page could sign an operator out at a moment of its choosing.
    */
-  it('refuses a foreign origin, so no outside page can force a sign-out', () => {
+  it('refuses a foreign origin, so no outside page can force a sign-out', async () => {
     const response = { cookie: jest.fn() } as unknown as Response & {
       cookie: jest.Mock;
     };
-    expect(() =>
-      controller().logout(
+    await expect(
+      controller().controller.logout(
         { headers: { origin: 'https://evil.example' } } as unknown as Request,
         response,
       ),
-    ).toThrow();
+    ).rejects.toThrow();
     expect(response.cookie).not.toHaveBeenCalled();
+  });
+
+  it('retains the cookie when chain-store uncertainty prevents revocation', async () => {
+    const response = { cookie: jest.fn() } as unknown as Response & {
+      cookie: jest.Mock;
+    };
+    const subject = controller(
+      jest.fn().mockRejectedValue(new ServiceUnavailableException('mongo')),
+    );
+
+    await expect(
+      subject.controller.logout(
+        {
+          headers: { origin: ADMIN_ORIGIN },
+          cookies: { admin_refresh_token: 'web-refresh' },
+        } as unknown as Request,
+        response,
+      ),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(clearedCookie(response)).toBeUndefined();
+  });
+});
+
+describe('AdminSessionController BFF logout', () => {
+  const request = (overrides: Record<string, unknown> = {}) =>
+    ({
+      headers: { origin: ADMIN_ORIGIN },
+      user: {
+        sub: '507f1f77bcf86cd799439011',
+        username: 'ops',
+        session_channel: 'web',
+        session_version: 3,
+      },
+      ...overrides,
+    }) as unknown as Request;
+
+  it('is access-token guarded and advances the authenticated account generation', async () => {
+    const revokeAllForCurrentVersion = jest.fn().mockResolvedValue(undefined);
+    const controller = new AdminSessionController(
+      { revokeAllForCurrentVersion } as unknown as AdminSessionService,
+      {} as unknown as UserAdminService,
+    );
+
+    await expect(controller.bffLogout(request())).resolves.toEqual({
+      ok: true,
+    });
+    expect(revokeAllForCurrentVersion).toHaveBeenCalledWith(
+      '507f1f77bcf86cd799439011',
+      3,
+    );
+    expect(
+      Reflect.getMetadata(
+        '__guards__',
+        AdminSessionController.prototype.bffLogout,
+      ),
+    ).toEqual(
+      expect.arrayContaining([RateLimitGuard, AuthAdminGuard, RolesGuard]),
+    );
+    expect(
+      Reflect.getMetadata(
+        ROLES_KEY,
+        AdminSessionController.prototype.bffLogout,
+      ),
+    ).toEqual(['viewer']);
+  });
+
+  it('rejects a non-web credential before changing any session generation', async () => {
+    const revokeAllForCurrentVersion = jest.fn();
+    const controller = new AdminSessionController(
+      { revokeAllForCurrentVersion } as unknown as AdminSessionService,
+      {} as unknown as UserAdminService,
+    );
+
+    await expect(
+      controller.bffLogout(
+        request({
+          user: {
+            sub: '507f1f77bcf86cd799439011',
+            session_channel: 'native',
+            session_version: 3,
+          },
+        }),
+      ),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(revokeAllForCurrentVersion).not.toHaveBeenCalled();
+  });
+
+  it('origin-gates the BFF mutation before advancing the session generation', async () => {
+    const revokeAllForCurrentVersion = jest.fn();
+    const controller = new AdminSessionController(
+      { revokeAllForCurrentVersion } as unknown as AdminSessionService,
+      {} as unknown as UserAdminService,
+    );
+
+    await expect(
+      controller.bffLogout(
+        request({ headers: { origin: 'https://app.gogocash.co' } }),
+      ),
+    ).rejects.toThrow();
+    expect(revokeAllForCurrentVersion).not.toHaveBeenCalled();
   });
 });

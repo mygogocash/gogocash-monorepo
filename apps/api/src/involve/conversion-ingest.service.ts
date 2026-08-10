@@ -1,4 +1,9 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -809,6 +814,12 @@ export class ConversionIngestService {
         });
       }
       return sideEffectPayload;
+    }
+
+    if (lifecycleOptions.afterApplyInTransaction) {
+      throw new ServiceUnavailableException(
+        'Transactional conversion auditing is unavailable.',
+      );
     }
 
     await this.conversionModel.findOneAndUpdate(

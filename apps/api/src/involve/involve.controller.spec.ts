@@ -12,7 +12,11 @@ import {
   RequestGetConversion,
 } from './dto/create-involve.dto';
 import { UpdateInvolveDto } from './dto/update-involve.dto';
-import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import {
+  ADMIN_WRITE_OPERATION_KEY,
+  AuthAdminGuard,
+} from 'src/admin/jwt-auth-admin.guard';
+import { ROLES_KEY } from 'src/admin/roles.decorator';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { ApiKeyGuard } from 'src/common/api-key.guard';
 import { InvolvePostbackTokenGuard } from './involve-postback-token.guard';
@@ -196,6 +200,18 @@ describe('InvolveController', () => {
 
     it('handlePostback > is protected by InvolvePostbackTokenGuard (fail-closed query token)', () => {
       expect(guardsOf('handlePostback')).toContain(InvolvePostbackTokenGuard);
+    });
+
+    it('findAll > classifies the legacy GET sync as a superadmin write', () => {
+      expect(
+        Reflect.getMetadata(
+          ADMIN_WRITE_OPERATION_KEY,
+          InvolveController.prototype.findAll,
+        ),
+      ).toBe(true);
+      expect(
+        Reflect.getMetadata(ROLES_KEY, InvolveController.prototype.findAll),
+      ).toEqual(['superadmin']);
     });
 
     it('createAffiliate > authenticates before enforcing the pinned mint budget', () => {

@@ -176,6 +176,26 @@ export class Conversion {
   @Prop({ type: Boolean, required: false, default: false })
   quest_synthetic_reward?: boolean;
 
+  /** Stable command identity for a targeted admin reward grant. */
+  @Prop({ type: String, required: false })
+  reward_idempotency_key?: string;
+
+  /** SHA-256 binding of the normalized reward economics and resolved user. */
+  @Prop({ type: String, required: false })
+  reward_idempotency_effect_hash?: string;
+
+  /** Authenticated admin who owns the durable reward command key. */
+  @Prop({ type: String, required: false })
+  reward_idempotency_actor_id?: string;
+
+  /**
+   * Write-once SHA-256 binding of a manual conversion's exact economic effect.
+   * The provider identity is only merchant + order; this second identity stops
+   * a concurrent authoritative replay from changing the pending money facts.
+   */
+  @Prop({ type: String, required: false })
+  admin_manual_effect_hash?: string;
+
   /** Legacy rank payout effect identity owned by the keyed scheduler. */
   @Prop({ type: String, required: false })
   quest_payout_key?: string;
@@ -215,6 +235,29 @@ export class Conversion {
 
 export const ConversionSchema = SchemaFactory.createForClass(Conversion);
 
+export const REWARD_CONVERSION_IDEMPOTENCY_INDEX = {
+  collection: 'conversions',
+  name: 'uniq_conversion_reward_idempotency_key',
+  key: { reward_idempotency_key: 1 },
+  partialFilterExpression: {
+    reward_idempotency_key: { $type: 'string', $gt: '' },
+  },
+} as const;
+
+/**
+ * Operator attestation that the exact unique index above was audited, applied,
+ * and verified in this database. The schema declaration is not proof because
+ * production disables automatic index creation.
+ */
+export const REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY_FLAG =
+  'REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY';
+
+export function isRewardConversionIdempotencyIndexReady(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return env[REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY_FLAG] === 'true';
+}
+
 /** Hot path: checkWithdraw approved conversions by indexed user_id. */
 ConversionSchema.index({ user_id: 1, conversion_status: 1 });
 ConversionSchema.index(
@@ -244,3 +287,9 @@ ConversionSchema.index(
     },
   },
 );
+ConversionSchema.index(REWARD_CONVERSION_IDEMPOTENCY_INDEX.key, {
+  name: REWARD_CONVERSION_IDEMPOTENCY_INDEX.name,
+  unique: true,
+  partialFilterExpression:
+    REWARD_CONVERSION_IDEMPOTENCY_INDEX.partialFilterExpression,
+});

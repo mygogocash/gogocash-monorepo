@@ -144,25 +144,33 @@ describe('API route inventory', () => {
     // +1 public path 2026-08-09: POST /admin/session/native/refresh. Public by
     // the same reasoning as the two routes above — the refresh token is the
     // credential — but it arrives in the BODY rather than a cookie, so no
-    // origin gate is possible or needed. Disabled unless
-    // ADMIN_NATIVE_SESSION_ENABLED=true; the route 404s otherwise.
+    // origin gate is possible or needed. Disabled unless the native session
+    // flag is exact true AND a valid generation is configured; otherwise 404.
     // +1 public path 2026-08-09: POST /admin/session/native/login. Paired with
-    // native/refresh under the same ADMIN_NATIVE_SESSION_ENABLED flag — refresh
+    // native/refresh under the same session flag + generation gate — refresh
     // without login is unreachable surface, login without refresh strands a
     // native operator at 15 minutes. Public for the same reason /admin/login is:
     // the credentials ARE the authentication. Returns both tokens in the body
     // and takes no @Res(), so it cannot set a cookie.
+    // +1 public path 2026-08-09: POST /admin/session/native/logout. It consumes
+    // the body-held refresh credential, attempts server revocation before the
+    // client clears secure storage, and remains callable after a generation
+    // rotation so stale chains can still be killed.
     // +1 role-gated path 2026-08-09: POST /admin/add-conversion,
     // @Roles('superadmin'). Replaces a Next.js mock that reported success and
     // created nothing; matches the authority of the other conversion-MINTING
     // route rather than the 'approver' tier used for status edits.
+    // +1 role-gated path 2026-08-10: POST /admin/session/bff/logout. The active
+    // NextAuth/BFF transport has no server refresh chain, so this viewer+
+    // endpoint advances the authenticated account's session_version before the
+    // browser deletes its stateless NextAuth cookie.
     expect(inventory.counts).toEqual({
-      total: 404,
+      total: 406,
       controllers: 55,
-      paths: 350,
-      public: 64,
+      paths: 352,
+      public: 65,
       authenticated: 90,
-      role_gated: 243,
+      role_gated: 244,
       partner_scoped: 1,
       internal: 6,
     });
@@ -220,6 +228,13 @@ describe('API route inventory', () => {
     expect(findRoute(inventory, 'POST', '/admin/login')).toMatchObject({
       classification: 'public',
       roles: [],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/admin/session/bff/logout'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['RateLimitGuard', 'AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
     });
     expect(findRoute(inventory, 'POST', '/auth/mobile/init')).toMatchObject({
       classification: 'public',

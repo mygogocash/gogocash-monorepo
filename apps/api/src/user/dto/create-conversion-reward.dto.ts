@@ -2,11 +2,18 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   IsIn,
+  IsMongoId,
   IsNotEmpty,
   IsNumber,
   IsPositive,
   IsString,
+  Max,
 } from 'class-validator';
+import {
+  HasAtMostDecimalPlaces,
+  MAX_ADMIN_MONEY_AMOUNT,
+  MAX_ADMIN_MONEY_DECIMAL_PLACES,
+} from 'src/common/admin-money-amount';
 
 export class RequestCreateConversionReward {
   @ApiProperty({ example: 'quest' })
@@ -29,6 +36,8 @@ export class RequestCreateConversionReward {
   @Type(() => Number)
   @IsNumber()
   @IsPositive()
+  @Max(MAX_ADMIN_MONEY_AMOUNT)
+  @HasAtMostDecimalPlaces(MAX_ADMIN_MONEY_DECIMAL_PLACES)
   @IsNotEmpty()
   reward_amount: number;
 
@@ -38,8 +47,9 @@ export class RequestCreateConversionReward {
   @IsIn(['THB', 'USD'])
   reward_currency: string;
 
-  @ApiProperty({ example: 'email|mobile' })
+  @ApiProperty({ example: '507f1f77bcf86cd799439011' })
   @IsString()
   @IsNotEmpty()
-  user: string; // Optional: specify user ID for targeted reward, if needed
+  @IsMongoId()
+  user: string;
 }

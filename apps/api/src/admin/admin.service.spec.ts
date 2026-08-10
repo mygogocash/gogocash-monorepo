@@ -4291,18 +4291,27 @@ describe('AdminService', () => {
   });
 
   describe('getCreatedConversions', () => {
-    // Admin-created quest rewards are the only conversions with this synthetic
-    // offer_name; the query must scope to it or unrelated affiliate conversions leak in.
-    it('getCreatedConversions > given defaults > then it queries only reward_conversion_quest conversions newest-first', async () => {
+    // New admin-authored conversions carry a real offer name so normal fee/cap
+    // rules still apply. Historical quest rewards keep their sentinel, so the
+    // reader is deliberately the union of both durable authorship markers.
+    it('getCreatedConversions > given defaults > then it queries admin manual and legacy quest rows newest-first without exposing raw audit metadata', async () => {
       const findQuery = makeQuery([{ _id: 'c1' }]);
       conversionModel.find.mockReturnValue(findQuery);
       conversionModel.countDocuments.mockResolvedValue(1);
 
       const result = await service.getCreatedConversions();
 
-      expect(conversionModel.find).toHaveBeenCalledWith({
-        offer_name: 'reward_conversion_quest',
-      });
+      const createdByAdmin = {
+        $or: [
+          { 'raw.source': 'admin_manual' },
+          { offer_name: 'reward_conversion_quest' },
+        ],
+      };
+      expect(conversionModel.find).toHaveBeenCalledWith(createdByAdmin);
+      expect(conversionModel.countDocuments).toHaveBeenCalledWith(
+        createdByAdmin,
+      );
+      expect(findQuery.select).toHaveBeenCalledWith('-raw');
       expect(findQuery.sort).toHaveBeenCalledWith({ datetime_conversion: -1 });
       expect(result.pagination.totalPages).toBe(1);
     });

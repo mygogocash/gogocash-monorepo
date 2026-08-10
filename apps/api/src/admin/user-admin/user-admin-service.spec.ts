@@ -4,6 +4,10 @@ import * as bcrypt from 'bcrypt';
 import { Model } from 'mongoose';
 import { UserAdmin } from './schemas/user-admin.schema';
 import { UserAdminService } from './user-admin-service';
+import {
+  ADMIN_ACCESS_TOKEN_TYPE,
+  ADMIN_WEB_SESSION_CHANNEL,
+} from '../session/admin-session.service';
 
 const actor = { id: 'admin-1', label: 'owner@gogocash.co' };
 
@@ -153,6 +157,8 @@ describe('UserAdminService credential generations', () => {
         sub: admin._id,
         role: 'superadmin',
         session_version: 7,
+        typ: ADMIN_ACCESS_TOKEN_TYPE,
+        session_channel: ADMIN_WEB_SESSION_CHANNEL,
       }),
       expect.any(Object),
     );

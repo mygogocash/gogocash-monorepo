@@ -4,6 +4,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { CacheModule } from '@nestjs/cache-manager';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { RolesGuard } from './roles.guard';
+import { AuthAdminGuard } from './jwt-auth-admin.guard';
 
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
@@ -330,6 +331,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     JobService,
     WithdrawService,
     RateLimitGuard,
+    AuthAdminGuard,
     RolesGuard,
   ],
   exports: [AdminService, UserAdminService, AdminActivityModule],

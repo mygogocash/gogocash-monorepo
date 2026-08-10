@@ -7,6 +7,7 @@ import {
   Logger,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
@@ -34,6 +35,7 @@ import {
   assertWithdrawalSettlementsEnabled,
 } from './withdraw-gate';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
+import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
 import {
   isPendingWithdrawStatus,
   isSettledWithdrawStatus,
@@ -72,7 +74,10 @@ import {
   shouldAutoIncludeMyCashback,
 } from './withdraw-mycashback-auto';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
-import { Conversion } from './schemas/conversion.schema';
+import {
+  Conversion,
+  isRewardConversionIdempotencyIndexReady,
+} from './schemas/conversion.schema';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
@@ -141,6 +146,15 @@ const SIGNATURE_RECONCILIATION_GRACE_MS = 10 * 60 * 1000;
 const WITHDRAW_METHOD_DUPLICATE_CODE = 'WITHDRAW_METHOD_DUPLICATE';
 const WITHDRAW_METHOD_DUPLICATE_MESSAGE =
   'This payout method is already saved.';
+const REWARD_IDEMPOTENCY_CONFLICT_MESSAGE =
+  'This Idempotency-Key is already bound to a different reward grant.';
+
+type NormalizedRewardCommand = {
+  rewardType: string;
+  rewardAmount: number;
+  rewardCurrency: 'THB' | 'USD';
+  recipientId: string;
+};
 
 function isMongoDuplicateKeyError(error: unknown): boolean {
   return (
@@ -155,6 +169,113 @@ function withdrawMethodDuplicateConflict(): ConflictException {
     code: WITHDRAW_METHOD_DUPLICATE_CODE,
     message: WITHDRAW_METHOD_DUPLICATE_MESSAGE,
   });
+}
+
+function normalizeRewardCommand(
+  payload: RequestCreateConversionReward,
+): NormalizedRewardCommand {
+  const rewardType = requireTrimmedString(
+    payload?.reward_type,
+    200,
+    'reward type',
+  );
+  const rewardAmount = Number(payload?.reward_amount);
+  if (!isBoundedAdminMoneyAmount(rewardAmount, { allowZero: false })) {
+    throw new BadRequestException(
+      'reward amount must be positive, at most 100000000, and use at most 6 decimal places',
+    );
+  }
+  const rewardCurrency = requireTrimmedString(
+    payload?.reward_currency,
+    3,
+    'reward currency',
+  ).toUpperCase();
+  if (rewardCurrency !== 'THB' && rewardCurrency !== 'USD') {
+    throw new BadRequestException('reward currency must be THB or USD');
+  }
+  const recipientId = requireTrimmedString(payload?.user, 24, 'reward user id');
+  if (!Types.ObjectId.isValid(recipientId)) {
+    throw new BadRequestException('reward user must be a valid member id');
+  }
+  return {
+    rewardType,
+    rewardAmount,
+    rewardCurrency,
+    recipientId,
+  };
+}
+
+function requireRewardIdempotencyKey(value: string | undefined): string {
+  const key = requireTrimmedString(value, 128, 'Idempotency-Key header');
+  if (!/^[A-Za-z0-9._:-]+$/.test(key)) {
+    throw new BadRequestException(
+      'The Idempotency-Key header you provided is not valid.',
+    );
+  }
+  return key;
+}
+
+function rewardEffectHash(
+  command: NormalizedRewardCommand,
+  userId: string,
+  actorId: string,
+): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify({
+        version: 2,
+        actor_id: actorId,
+        user_id: userId,
+        reward_type: command.rewardType,
+        reward_amount: command.rewardAmount,
+        reward_currency: command.rewardCurrency,
+      }),
+    )
+    .digest('hex');
+}
+
+function rewardProviderConversionId(idempotencyKey: string): string {
+  const keyHash = createHash('sha256').update(idempotencyKey).digest('hex');
+  return `admin-reward:${keyHash}`;
+}
+
+function numericRewardConversionId(providerConversionId: string): number {
+  const digest = createHash('sha256')
+    .update(`conversion\0${providerConversionId}`)
+    .digest('hex');
+  return Number.parseInt(digest.slice(0, 13), 16) + 1;
+}
+
+function assertRewardCommandWinner(
+  existing: Record<string, unknown> | null,
+  expected: {
+    effectHash: string;
+    providerConversionId: string;
+    userId: string;
+    rewardType: string;
+    rewardAmount: number;
+    rewardCurrency: string;
+    actorId: string;
+  },
+): Record<string, unknown> {
+  const matches =
+    existing &&
+    existing.reward_idempotency_effect_hash === expected.effectHash &&
+    existing.reward_idempotency_actor_id === expected.actorId &&
+    String(existing.user_id ?? '') === expected.userId &&
+    existing.offer_name === 'reward_conversion_quest' &&
+    existing.quest_synthetic_reward === true &&
+    existing.conversion_status === 'approved' &&
+    existing.source === 'involve' &&
+    existing.provider_account === 'admin-reward' &&
+    existing.provider_conversion_id === expected.providerConversionId &&
+    existing.adv_sub1 === expected.rewardType &&
+    Number(existing.payout) === expected.rewardAmount &&
+    String(existing.currency) === expected.rewardCurrency;
+  if (!matches) {
+    throw new ConflictException(REWARD_IDEMPOTENCY_CONFLICT_MESSAGE);
+  }
+  return existing;
 }
 
 function canonicalUint256(value: unknown): string | null {
@@ -5069,28 +5190,31 @@ export class WithdrawService {
     return data;
   }
 
-  async createConversionReward({
-    reward_type,
-    reward_amount,
-    reward_currency,
-    user,
-  }: RequestCreateConversionReward) {
-    const filterUSer = {};
-    if (user?.includes('@')) {
-      filterUSer['email'] = user;
-    } else {
-      if (user?.startsWith('0')) {
-        user = '+66' + user.slice(1);
-      }
-      filterUSer['mobile'] = user;
+  async createConversionReward(
+    payload: RequestCreateConversionReward,
+    idempotencyKeyRaw: string | undefined,
+    actor: AdminActor,
+  ) {
+    if (!isRewardConversionIdempotencyIndexReady()) {
+      throw new ServiceUnavailableException({
+        code: 'REWARD_CONVERSION_IDEMPOTENCY_INDEX_NOT_READY',
+        message:
+          'Reward grants are disabled until their idempotency index is audited and verified.',
+      });
     }
-    const userData = await this.userModel.findOne({ ...filterUSer });
+    const idempotencyKey = requireRewardIdempotencyKey(idempotencyKeyRaw);
+    const command = normalizeRewardCommand(payload);
+    const userData = await this.userModel.findById(command.recipientId);
     if (!userData) {
       throw new HttpException({ message: 'User not found' }, 400);
     }
-    const user_id = userData._id.toString();
+    const userId = userData._id.toString();
+    const idempotencyEffectHash = rewardEffectHash(command, userId, actor.id);
+    const providerConversionId = rewardProviderConversionId(idempotencyKey);
     const data = {
-      conversion_id: new Date().getTime(), // Use timestamp as unique ID for simplicity
+      conversion_id: numericRewardConversionId(providerConversionId),
+      provider_conversion_id: providerConversionId,
+      provider_account: 'admin-reward',
       offer_id: 0,
       offer_name: 'reward_conversion_quest',
       merchant_id: 0,
@@ -5098,8 +5222,8 @@ export class WithdrawService {
       aff_sub3: '',
       aff_sub4: '',
       aff_sub5: '',
-      adv_sub1: reward_type, // "Reward Quest 2024-01-01 - 2024-01-31"
-      adv_sub2: reward_type,
+      adv_sub1: command.rewardType,
+      adv_sub2: command.rewardType,
       adv_sub3: '', // quest ID
       adv_sub4: '',
       adv_sub5: '',
@@ -5108,19 +5232,80 @@ export class WithdrawService {
       affiliate_remarks: '',
       base_payout: 0,
       bonus_payout: 0,
-      aff_sub1: affSub1ForUserId(user_id),
+      aff_sub1: affSub1ForUserId(userId),
       // P1-COLLSCAN: persist the indexed user_id alongside the legacy aff_sub1.
       user_id: userData._id,
-      currency: reward_currency || 'THB',
-      payout: Number(reward_amount) || 0,
+      currency: command.rewardCurrency,
+      payout: command.rewardAmount,
       sale_amount: 0,
       source: 'involve',
       // This admin grant is a quest/reward payout, not an affiliate sale. The
       // explicit marker keeps all analytics and task consumers fail-closed;
       // legacy rows remain recognizable by the reserved offer_name above.
       quest_synthetic_reward: true,
+      reward_idempotency_key: idempotencyKey,
+      reward_idempotency_effect_hash: idempotencyEffectHash,
+      reward_idempotency_actor_id: actor.id,
     };
 
-    return await this.conversionModel.create(data);
+    const expected = {
+      effectHash: idempotencyEffectHash,
+      providerConversionId,
+      userId,
+      rewardType: command.rewardType,
+      rewardAmount: command.rewardAmount,
+      rewardCurrency: command.rewardCurrency,
+      actorId: actor.id,
+    };
+    const session = await this.connection.startSession();
+    let conversion: Record<string, unknown> | undefined;
+    try {
+      await session.withTransaction(async () => {
+        const existing = (await this.conversionModel
+          .findOne({ reward_idempotency_key: idempotencyKey })
+          .session(session)
+          .exec()) as unknown as Record<string, unknown> | null;
+        if (existing) {
+          conversion = assertRewardCommandWinner(existing, expected);
+          return;
+        }
+
+        [conversion] = (await this.conversionModel.create([data], {
+          session,
+        })) as unknown as Record<string, unknown>[];
+        await this.adminActivity.appendRequired(
+          {
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'conversion.reward_granted',
+            entity_type: 'conversion',
+            entity_id: String(conversion._id),
+            summary: `Granted ${command.rewardAmount} ${command.rewardCurrency} reward`,
+            metadata: {
+              user_id: userId,
+              reward_type: command.rewardType,
+              amount: command.rewardAmount,
+              currency: command.rewardCurrency,
+              idempotency_effect_hash: idempotencyEffectHash,
+            },
+          },
+          session,
+        );
+      });
+    } catch (error) {
+      if (!isMongoDuplicateKeyError(error)) throw error;
+      const winner = (await this.conversionModel
+        .findOne({ reward_idempotency_key: idempotencyKey })
+        .exec()) as unknown as Record<string, unknown> | null;
+      conversion = assertRewardCommandWinner(winner, expected);
+    } finally {
+      await session.endSession();
+    }
+
+    if (!conversion) {
+      throw new ConflictException('Reward grant was not committed');
+    }
+    return conversion;
   }
 }

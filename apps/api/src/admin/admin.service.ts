@@ -11,7 +11,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import { getDomain } from 'tldts';
 import { amountBand } from '@gogocash/analytics-schema';
@@ -55,6 +55,8 @@ import type { AdminActor } from './activity/admin-activity.actor';
 import { InvolveService } from 'src/involve/involve.service';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { affSub1ForUserId } from 'src/withdraw/conversion-user-id.util';
+import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
+import { isConversionMerchantOrderClaimsReady } from 'src/quest-task-engine/merchant-order-claim';
 
 import { User } from 'src/user/schemas/user.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
@@ -2636,14 +2638,22 @@ export class AdminService {
     ]);
   }
 
-  /** Return conversions manually created by admins (quest rewards). */
+  /** Return conversions manually created by admins, including legacy quest rewards. */
   async getCreatedConversions(limit = 10, page = 1) {
     const skip = (page - 1) * limit;
-    const query = { offer_name: 'reward_conversion_quest' };
+    const query = {
+      $or: [
+        { 'raw.source': 'admin_manual' },
+        { offer_name: 'reward_conversion_quest' },
+      ],
+    };
 
     const [data, total] = await Promise.all([
       this.conversionModel
         .find(query)
+        // `raw` contains the authoring admin's audit identity. The table only
+        // needs conversion facts, so keep privileged provenance server-side.
+        .select('-raw')
         .sort({ datetime_conversion: -1 })
         .skip(skip)
         .limit(limit)
@@ -3112,18 +3122,21 @@ export class AdminService {
    *
    * 1. Status is forced to `pending`. An `approved` conversion is immediately
    *    withdrawable — checkWithdraw computes balance as an aggregation over
-   *    approved rows, so writing one IS the credit. Approval stays a separate,
-   *    already-audited action.
-   * 2. Identity is server-generated and NAMESPACED:
-   *    provider_conversion_id = `admin:<ObjectId>`. The conversion_id index is
-   *    non-unique after the provider-identity migration, and
+   *    approved rows, so writing one IS the credit. This endpoint exposes no
+   *    approval action; provider resynchronization is not misrepresented as one.
+   * 2. Identity is server-derived and NAMESPACED from the normalized order id:
+   *    provider_conversion_id = `admin-order:<sha256>`. The conversion_id index
+   *    is non-unique after the provider-identity migration, and
    *    canonicalConversionAddress falls back to conversion_id when
    *    provider_conversion_id is absent — so an un-namespaced admin row could
-   *    merge into, or overwrite, a real member's Involve conversion.
+   *    merge into, or overwrite, a real member's Involve conversion. A stable
+   *    identity also makes concurrent admin submissions converge atomically.
    * 3. The order id is REQUIRED and deduped. If Involve later postbacks the
    *    same order, the two rows carry different conversion_ids and nothing
    *    else would catch it: the member gets paid twice, in cashback AND in
-   *    legacy points. This check is the only thing standing in the way.
+   *    legacy points. The pre-check catches rows already present; the stable
+   *    admin identity closes the concurrent-admin race. Provider reconciliation
+   *    must still surface an existing manual order during later operations.
    * 4. offer_name and merchant_id come from the offers catalogue, never from
    *    the operator. `reward_conversion_quest` is a reserved sentinel that
    *    changes fee maths and excludes the row from the legacy point writer.
@@ -3140,9 +3153,28 @@ export class AdminService {
     },
     actor: { id: string; label: string },
   ) {
-    const orderId = input.order_id.trim();
+    if (!isConversionMerchantOrderClaimsReady()) {
+      throw new ServiceUnavailableException(
+        'Manual conversion intake is disabled until normalized merchant-order claims are audited and backfilled.',
+      );
+    }
+    // Unicode-normalise before deriving identity. Two visually identical order
+    // ids must not become two payable rows merely because one caller used a
+    // compatibility character; case is preserved because merchant ids may be
+    // case-sensitive.
+    const orderId = input.order_id.normalize('NFKC').trim();
     if (!orderId) {
       throw new BadRequestException('An order id is required.');
+    }
+    for (const [label, amount] of [
+      ['sale amount', input.sale_amount],
+      ['payout', input.payout],
+    ] as const) {
+      if (!isBoundedAdminMoneyAmount(amount, { allowZero: true })) {
+        throw new BadRequestException(
+          `${label} must be a finite non-negative amount with at most 6 decimal places.`,
+        );
+      }
     }
 
     const user = await this.userModel.findById(input.user).lean();
@@ -3150,19 +3182,56 @@ export class AdminService {
       throw new BadRequestException('That member does not exist.');
     }
 
-    const offer = await this.offerModel
-      .findOne({ offer_id: input.offer_id })
-      .select('offer_name merchant_id')
+    // Manual conversion ingestion currently uses the Involve projection and
+    // provider account contract. Offer ids are unique only within a source,
+    // so never let a same-number Optimise/AccessTrade/manual row be selected
+    // nondeterministically and then mislabeled as Involve.
+    let offer = await this.offerModel
+      .findOne({ source: 'involve', offer_id: input.offer_id })
+      .select('offer_name merchant_id currency')
       .lean();
+    if (!offer) {
+      // The Involve source backfill is not confirmed in every environment.
+      // Explicit source wins; a missing-source legacy row is only a fallback,
+      // matching the live conversion-ingest catalogue contract.
+      offer = await this.offerModel
+        .findOne({
+          source: { $exists: false },
+          offer_id: input.offer_id,
+        })
+        .select('offer_name merchant_id currency')
+        .lean();
+    }
     if (!offer) {
       throw new BadRequestException('That offer does not exist.');
     }
 
-    // Dedup on the merchant order id. Checked across ALL sources, because the
-    // row this collides with is precisely the automated one we are trying not
-    // to duplicate.
+    const merchantId = Number(offer.merchant_id);
+    if (!Number.isSafeInteger(merchantId) || merchantId <= 0) {
+      throw new BadRequestException(
+        'That offer has no merchant identity, so its order cannot be deduplicated safely.',
+      );
+    }
+    const offerCurrency = String(offer.currency ?? '')
+      .trim()
+      .toUpperCase();
+    if (!/^[A-Z]{3}$/.test(offerCurrency)) {
+      throw new BadRequestException(
+        'That offer has no valid catalogue currency, so its payout cannot be recorded safely.',
+      );
+    }
+    const requestedCurrency = input.currency?.trim().toUpperCase();
+    if (requestedCurrency && requestedCurrency !== offerCurrency) {
+      throw new BadRequestException(
+        `Currency must match the offer catalogue (${offerCurrency}).`,
+      );
+    }
+
+    // A merchant order is scoped by merchant: different merchants commonly
+    // reuse short order sequences. The lifecycle's durable order claim closes
+    // the concurrent/manual-first race after this legacy-row pre-check.
     const existing = await this.conversionModel
-      .findOne({ adv_sub2: orderId })
+      .findOne({ merchant_id: merchantId, adv_sub2: orderId })
       .select('_id conversion_id conversion_status')
       .lean();
     if (existing) {
@@ -3176,9 +3245,40 @@ export class AdminService {
       });
     }
 
-    const providerConversionId = `admin:${new Types.ObjectId().toString()}`;
+    // The provider tuple already has a controlled unique index. Deriving its
+    // id from the normalised merchant order turns concurrent requests into one
+    // atomic upsert instead of relying on the read-before-write check above.
+    // Hashing avoids exposing the merchant order in index diagnostics.
+    const orderIdentityDigest = createHash('sha256')
+      // Order sequences are merchant-local. Including the catalogue merchant
+      // keeps the provider tuple aligned with the lifecycle order-claim scope.
+      .update(`v1\0${merchantId}\0${orderId}`)
+      .digest('hex');
+    const providerConversionId = `admin-order:${orderIdentityDigest}`;
+    const manualEffectHash = createHash('sha256')
+      .update(
+        JSON.stringify({
+          version: 1,
+          merchant_id: merchantId,
+          order_id: orderId,
+          offer_id: input.offer_id,
+          user_id: String(user._id),
+          sale_amount: input.sale_amount,
+          payout: input.payout,
+          currency: offerCurrency,
+        }),
+      )
+      .digest('hex');
+    // The legacy lifecycle path still addresses Involve rows by numeric
+    // conversion_id. A timestamp can collide with another concurrent manual
+    // request (or a provider id), so give admin rows a stable negative numeric
+    // namespace as well. Thirteen hex digits stay exactly representable in JS.
+    const conversionId = -Math.max(
+      1,
+      Number.parseInt(orderIdentityDigest.slice(0, 13), 16),
+    );
     const payload = {
-      conversion_id: Date.now(),
+      conversion_id: conversionId,
       // Namespaced so this row can never share canonical identity with a real
       // Involve conversion.
       provider_conversion_id: providerConversionId,
@@ -3190,14 +3290,14 @@ export class AdminService {
       source: 'involve',
       offer_id: input.offer_id,
       offer_name: offer.offer_name,
-      merchant_id: offer.merchant_id ?? 0,
+      merchant_id: merchantId,
       aff_sub1: affSub1ForUserId(String(user._id)),
       adv_sub2: orderId,
       sale_amount: input.sale_amount,
       payout: input.payout,
       base_payout: input.payout,
       bonus_payout: 0,
-      currency: (input.currency ?? 'THB').trim().toUpperCase(),
+      currency: offerCurrency,
       // Always pending. See the header.
       conversion_status: 'pending',
       datetime_conversion: new Date(),
@@ -3208,23 +3308,11 @@ export class AdminService {
         admin_actor_label: actor.label,
         remark: input.remark?.trim() ?? '',
       },
+      admin_manual_effect_hash: manualEffectHash,
     };
 
-    const outcome = await this.conversionIngest.upsertConversion(payload, {
-      adapter: 'admin',
-      authoritative: true,
-    });
-    if (!outcome) {
-      throw new ServiceUnavailableException(
-        'The conversion could not be recorded. Nothing was created.',
-      );
-    }
-
-    // Durable append, after the write. `append` propagates failures on purpose
-    // — a privileged money-path action must never report success while losing
-    // its forensic record.
-    await this.adminActivity.append({
-      actor_type: 'admin',
+    const activity = {
+      actor_type: 'admin' as const,
       actor_id: actor.id,
       actor_label: actor.label,
       action: 'conversion.create',
@@ -3239,7 +3327,31 @@ export class AdminService {
         payout: input.payout,
         order_id: orderId,
       },
+    };
+
+    const outcome = await this.conversionIngest.upsertConversion(payload, {
+      adapter: 'admin',
+      authoritative: true,
+      afterApplyInTransaction: (session) =>
+        this.adminActivity.appendRequired(activity, session),
     });
+    if (!outcome) {
+      throw new ServiceUnavailableException(
+        'The conversion could not be recorded. Nothing was created.',
+      );
+    }
+    if (
+      typeof outcome === 'object' &&
+      outcome !== null &&
+      (outcome as Record<string, unknown>).conversion_status === 'quarantined'
+    ) {
+      // A concurrent request won the deterministic provider identity with
+      // different immutable money facts. Never report the losing payload as
+      // created; the lifecycle journal has quarantined it for review.
+      throw new ConflictException(
+        'That order was recorded concurrently with different conversion details.',
+      );
+    }
 
     return {
       provider_conversion_id: providerConversionId,

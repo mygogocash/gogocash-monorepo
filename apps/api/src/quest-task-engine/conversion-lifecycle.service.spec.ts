@@ -2,6 +2,7 @@ import { ServiceUnavailableException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { QuestConversionLifecycleService } from './conversion-lifecycle.service';
+import { merchantOrderClaim } from './merchant-order-claim';
 
 describe('QuestConversionLifecycleService', () => {
   const originalEnv = process.env;
@@ -62,7 +63,14 @@ describe('QuestConversionLifecycleService', () => {
       ),
       endSession: jest.fn().mockResolvedValue(undefined),
     };
-    const connection = { startSession: jest.fn().mockResolvedValue(session) };
+    const orderClaims = {
+      updateOne: jest.fn().mockResolvedValue({ upsertedCount: 1 }),
+      findOne: jest.fn(),
+    };
+    const connection = {
+      startSession: jest.fn().mockResolvedValue(session),
+      collection: jest.fn().mockReturnValue(orderClaims),
+    };
     const conversionModel = {
       findOne: jest.fn().mockResolvedValue(existing),
       findOneAndUpdate: jest.fn().mockResolvedValue({
@@ -93,11 +101,20 @@ describe('QuestConversionLifecycleService', () => {
       revisionFence as never,
       analytics as never,
     );
+    orderClaims.findOne.mockImplementation(
+      (_filter: Record<string, unknown>) => {
+        const calls = orderClaims.updateOne.mock.calls;
+        const insert = calls[calls.length - 1]?.[1] as
+          { $setOnInsert?: Record<string, unknown> } | undefined;
+        return Promise.resolve(insert?.$setOnInsert ?? null);
+      },
+    );
     return {
       service,
       analytics,
       session,
       connection,
+      orderClaims,
       conversionModel,
       transitionModel,
       quarantineModel,
@@ -106,6 +123,212 @@ describe('QuestConversionLifecycleService', () => {
       revisionFence,
     };
   }
+
+  it('derives one provider-independent claim per merchant order', () => {
+    const manual = merchantOrderClaim(
+      conversion({
+        provider_account: 'default',
+        provider_conversion_id: 'admin-order:abc',
+        adv_sub2: '\u3000order-9\u3000',
+      }),
+    );
+    const provider = merchantOrderClaim(
+      conversion({
+        provider_account: 'publisher-th',
+        provider_conversion_id: '9001',
+        adv_sub2: 'order-9',
+      }),
+    );
+
+    expect(manual?.claimId).toBe(provider?.claimId);
+    expect(manual?.canonicalIdentity).not.toBe(provider?.canonicalIdentity);
+    expect(manual?.normalizedOrderId).toBe('order-9');
+  });
+
+  it('does not treat synthetic reward labels as merchant orders', () => {
+    expect(
+      merchantOrderClaim(
+        conversion({
+          adv_sub2: 'Songkran bonus',
+          reward_idempotency_key: 'reward:1',
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('quarantines a provider postback when a manual row already owns the merchant order', async () => {
+    const manual = current({
+      provider_account: 'default',
+      provider_conversion_id: 'admin-order:abc',
+      adv_sub2: 'order-9',
+    });
+    const mocks = makeService();
+    mocks.conversionModel.findOne
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(manual);
+
+    await expect(
+      mocks.service.ingest(
+        conversion({
+          provider_account: 'publisher-th',
+          provider_conversion_id: '9001',
+          adv_sub2: 'order-9',
+          conversion_status: 'approved',
+        }),
+      ),
+    ).resolves.toMatchObject({ outcome: 'quarantined' });
+
+    expect(mocks.orderClaims.updateOne).not.toHaveBeenCalled();
+    expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(mocks.quarantineModel.updateOne).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        $setOnInsert: expect.objectContaining({
+          reason: 'merchant_order_identity_conflict',
+        }),
+      }),
+      expect.objectContaining({ session: mocks.session, upsert: true }),
+    );
+  });
+
+  it('quarantines the concurrent loser of the atomic merchant-order claim', async () => {
+    const mocks = makeService();
+    mocks.orderClaims.findOne.mockResolvedValueOnce({
+      canonical_identity: 'involve:other-account:other-conversion',
+    });
+
+    await expect(
+      mocks.service.ingest(
+        conversion({
+          provider_account: 'publisher-th',
+          provider_conversion_id: '9001',
+          adv_sub2: 'order-9',
+          conversion_status: 'approved',
+        }),
+      ),
+    ).resolves.toMatchObject({ outcome: 'quarantined' });
+
+    expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(mocks.quarantineModel.updateOne).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        $setOnInsert: expect.objectContaining({
+          reason: 'merchant_order_identity_conflict',
+        }),
+      }),
+      expect.objectContaining({ session: mocks.session, upsert: true }),
+    );
+  });
+
+  it('retries a transactional E11000 only when the committed order owner is the same conversion', async () => {
+    const mocks = makeService();
+    mocks.orderClaims.updateOne.mockRejectedValueOnce({ code: 11000 });
+
+    await expect(
+      mocks.service.ingest(
+        conversion({
+          provider_account: 'publisher-th',
+          provider_conversion_id: '9001',
+          adv_sub2: 'order-9',
+          conversion_status: 'approved',
+        }),
+      ),
+    ).resolves.toMatchObject({ outcome: 'applied' });
+
+    expect(mocks.connection.startSession).toHaveBeenCalledTimes(2);
+    expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('turns a transactional E11000 owned by another conversion into quarantine', async () => {
+    const mocks = makeService();
+    mocks.orderClaims.updateOne.mockRejectedValueOnce({ code: 11000 });
+    mocks.orderClaims.findOne.mockResolvedValue({
+      canonical_identity: 'involve:other-account:other-conversion',
+    });
+
+    await expect(
+      mocks.service.ingest(
+        conversion({
+          provider_account: 'publisher-th',
+          provider_conversion_id: '9001',
+          adv_sub2: 'order-9',
+          conversion_status: 'approved',
+        }),
+      ),
+    ).resolves.toMatchObject({ outcome: 'quarantined' });
+
+    expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(mocks.quarantineModel.updateOne).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        $setOnInsert: expect.objectContaining({
+          reason: 'merchant_order_identity_conflict',
+        }),
+      }),
+      { upsert: true },
+    );
+  });
+
+  it('does not reserve an order for a stale provider transition', async () => {
+    const mocks = makeService(
+      current({
+        lifecycle_transition_version: 2,
+        adv_sub2: 'order-9',
+        conversion_status: 'approved',
+      }),
+    );
+
+    await expect(
+      mocks.service.ingest(
+        conversion({
+          provider_account: 'publisher-th',
+          provider_conversion_id: '9001',
+          adv_sub2: 'order-9',
+          conversion_status: 'approved',
+        }),
+        { provider_transition_version: 1 },
+      ),
+    ).resolves.toMatchObject({ outcome: 'stale' });
+
+    expect(mocks.orderClaims.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('does not reserve an order for an immutable-order quarantine', async () => {
+    const mocks = makeService(
+      current({ adv_sub2: 'trusted-order', conversion_status: 'approved' }),
+    );
+
+    await expect(
+      mocks.service.ingest(
+        conversion({
+          provider_account: 'publisher-th',
+          provider_conversion_id: '9001',
+          adv_sub2: 'forged-order',
+          conversion_status: 'approved',
+        }),
+      ),
+    ).resolves.toMatchObject({ outcome: 'quarantined' });
+
+    expect(mocks.orderClaims.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('does not reserve an order for a rejected provider event', async () => {
+    const mocks = makeService();
+
+    await expect(
+      mocks.service.ingest(
+        conversion({
+          provider_account: 'publisher-th',
+          provider_conversion_id: '9001',
+          adv_sub2: 'order-9',
+          conversion_status: 'rejected',
+        }),
+      ),
+    ).resolves.toMatchObject({ outcome: 'applied' });
+
+    expect(mocks.orderClaims.updateOne).not.toHaveBeenCalled();
+  });
 
   it('fails readiness before mutating the conversion source', async () => {
     const mocks = makeService();
@@ -222,6 +445,69 @@ describe('QuestConversionLifecycleService', () => {
       }),
       { upsert: true },
     );
+  });
+
+  it('quarantines a changed manual money effect before authoritative projection', async () => {
+    const existing = current({
+      provider_account: 'default',
+      provider_conversion_id: 'admin-order:abc',
+      adv_sub2: 'order-9',
+      raw: { source: 'admin_manual' },
+      admin_manual_effect_hash: 'a'.repeat(64),
+      payout: 25,
+    });
+    const mocks = makeService(existing);
+
+    await expect(
+      mocks.service.ingest(
+        conversion({
+          provider_account: 'default',
+          provider_conversion_id: 'admin-order:abc',
+          adv_sub2: 'order-9',
+          raw: { source: 'admin_manual' },
+          admin_manual_effect_hash: 'b'.repeat(64),
+          payout: 50,
+        }),
+        { adapter: 'admin', authoritative: true },
+      ),
+    ).resolves.toMatchObject({ outcome: 'quarantined' });
+
+    expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(mocks.quarantineModel.updateOne).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        $setOnInsert: expect.objectContaining({
+          reason: 'immutable_attribution_conflict',
+        }),
+      }),
+      expect.objectContaining({ session: mocks.session, upsert: true }),
+    );
+  });
+
+  it('quarantines an unhashed legacy manual row during mixed-fleet ingestion', async () => {
+    const existing = current({
+      provider_account: 'default',
+      provider_conversion_id: 'admin-order:abc',
+      adv_sub2: 'order-9',
+      raw: { source: 'admin_manual' },
+      admin_manual_effect_hash: undefined,
+    });
+    const mocks = makeService(existing);
+
+    await expect(
+      mocks.service.ingest(
+        conversion({
+          provider_account: 'default',
+          provider_conversion_id: 'admin-order:abc',
+          adv_sub2: 'order-9',
+          raw: { source: 'admin_manual' },
+          admin_manual_effect_hash: 'b'.repeat(64),
+        }),
+        { adapter: 'admin', authoritative: true },
+      ),
+    ).resolves.toMatchObject({ outcome: 'quarantined' });
+
+    expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
   it('keeps the manual attribution bundle write-once on the legacy path', async () => {

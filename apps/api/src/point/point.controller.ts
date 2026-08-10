@@ -19,7 +19,10 @@ import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 import { TasksService } from './tasksService';
-import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import {
+  AdminWriteOperation,
+  AuthAdminGuard,
+} from 'src/admin/jwt-auth-admin.guard';
 import {
   CloseQuestDto,
   CreateQuestRevisionDto,
@@ -179,6 +182,7 @@ export class PointController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Roles('superadmin')
+  @AdminWriteOperation()
   @Get('save-points')
   savePoint() {
     return this.tasksService.handleCron();

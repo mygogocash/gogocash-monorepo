@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model } from 'mongoose';
 import { amountBand } from '@gogocash/analytics-schema';
@@ -35,6 +40,10 @@ import {
   canonicalConversionIdentity,
 } from './conversion-provider-identity';
 import { QuestRevisionFenceService } from './quest-revision-fence.service';
+import {
+  MERCHANT_ORDER_CLAIMS_COLLECTION,
+  merchantOrderClaim,
+} from './merchant-order-claim';
 
 export type ConversionLifecycleAdapter =
   | 'postback'
@@ -48,6 +57,14 @@ export type ConversionLifecycleOptions = {
   authoritative?: boolean;
   provider_transition_version?: number;
   occurred_at?: Date;
+  /**
+   * Required forensic side effect that must commit with a newly applied
+   * conversion. Internal only: callers must never use it for network I/O.
+   */
+  afterApplyInTransaction?: (
+    session: ClientSession,
+    outcome: ConversionLifecycleOutcome,
+  ) => Promise<void>;
 };
 
 export type ConversionLifecycleOutcome = {
@@ -95,6 +112,18 @@ const REJECTED_STATUSES = new Set([
 ]);
 
 type Address = CanonicalConversionAddress;
+
+type MerchantOrderClaimCollection = {
+  updateOne(
+    filter: Record<string, unknown>,
+    update: Record<string, unknown>,
+    options: Record<string, unknown>,
+  ): Promise<unknown>;
+  findOne(
+    filter: Record<string, unknown>,
+    options?: Record<string, unknown>,
+  ): Promise<Record<string, unknown> | null>;
+};
 
 /**
  * Write-path normalizer: defaults a missing status to `pending` and folds
@@ -154,6 +183,13 @@ const IMMUTABLE_FINANCIAL_IDENTITY_FIELDS = [
   'merchant_id',
   'user_id',
   'aff_sub1',
+  // One canonical conversion may never reserve different merchant orders on
+  // later postbacks.
+  'adv_sub2',
+  // Manual conversion provider identity is merchant + order. Bind the exact
+  // member/offer/amount/currency effect separately so an authoritative replay
+  // cannot rewrite the first pending money command.
+  'admin_manual_effect_hash',
 ] as const;
 
 function immutableAttributionBundle(
@@ -200,6 +236,17 @@ function immutableFinancialIdentityConflict(
   existing: Record<string, unknown>,
   incoming: Record<string, unknown>,
 ): boolean {
+  if (
+    incoming.admin_manual_effect_hash !== undefined &&
+    existing.admin_manual_effect_hash === undefined &&
+    (existing.raw as { source?: unknown } | undefined)?.source ===
+      'admin_manual'
+  ) {
+    // A row written by an older replica cannot prove it represents the same
+    // reviewed effect. Quarantine during a mixed-fleet rollout; never backfill
+    // the hash from a potentially different concurrent request.
+    return true;
+  }
   return IMMUTABLE_FINANCIAL_IDENTITY_FIELDS.some((field) => {
     if (existing[field] === undefined || incoming[field] === undefined) {
       return false;
@@ -257,6 +304,10 @@ export class QuestConversionLifecycleService {
             payout: number(conversion.payout),
             base_payout: number(conversion.base_payout),
             bonus_payout: number(conversion.bonus_payout),
+            adv_sub2:
+              typeof conversion.adv_sub2 === 'string'
+                ? conversion.adv_sub2.normalize('NFKC').trim()
+                : null,
             quest_synthetic_reward: conversion.quest_synthetic_reward === true,
             ...immutableAttributionBundle(conversion),
           }),
@@ -271,6 +322,11 @@ export class QuestConversionLifecycleService {
   ): Promise<ConversionLifecycleOutcome> {
     const address = canonicalConversionAddress(conversion);
     if (!(await this.transactions.durableJournalRequired())) {
+      if (options.afterApplyInTransaction) {
+        throw new ServiceUnavailableException(
+          'Transactional conversion auditing is not ready in this environment.',
+        );
+      }
       // Keep the pre-task-v2 Involve identity contract while the rollout flag
       // is off and its migration fence has not been created. Existing rows
       // have only conversion_id, so matching on the new provider tuple here
@@ -294,6 +350,17 @@ export class QuestConversionLifecycleService {
           0,
           conversion,
           'immutable_attribution_conflict',
+        );
+      }
+      if (
+        this.shouldFenceMerchantOrder(conversion, options) &&
+        !(await this.claimMerchantOrder(conversion, address))
+      ) {
+        return this.quarantineImmutableTimestamp(
+          address,
+          0,
+          conversion,
+          'merchant_order_identity_conflict',
         );
       }
       const canonicalConversion = preserveImmutableAttribution(
@@ -426,24 +493,53 @@ export class QuestConversionLifecycleService {
     }
 
     await this.transactions.assertReady();
-    const session = await this.connection.startSession();
-    let outcome: ConversionLifecycleOutcome | undefined;
-    try {
-      await session.withTransaction(async () => {
-        outcome = await this.ingestInSession(
-          conversion,
-          address,
-          options,
-          session,
-        );
-      });
-    } finally {
-      await session.endSession();
+    // MongoDB does not retry a transactional upsert that loses on a unique
+    // key. Retry once ourselves only after proving that the duplicate belongs
+    // to this exact order claim. A different owner is a business conflict; an
+    // unrelated duplicate remains an infrastructure failure.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const session = await this.connection.startSession();
+      let outcome: ConversionLifecycleOutcome | undefined;
+      try {
+        await session.withTransaction(async () => {
+          outcome = await this.ingestInSession(
+            conversion,
+            address,
+            options,
+            session,
+          );
+          if (
+            outcome.outcome === 'applied' &&
+            options.afterApplyInTransaction
+          ) {
+            await options.afterApplyInTransaction(session, outcome);
+          }
+        });
+      } catch (error) {
+        if (isDuplicateKeyError(error)) {
+          const owner = await this.merchantOrderClaimOwner(conversion, address);
+          if (owner === 'different') {
+            return this.quarantineImmutableTimestamp(
+              address,
+              0,
+              conversion,
+              'merchant_order_identity_conflict',
+            );
+          }
+          if (owner === 'same' && attempt === 0) continue;
+        }
+        throw error;
+      } finally {
+        await session.endSession();
+      }
+      if (!outcome) {
+        throw new Error('Conversion lifecycle produced no outcome.');
+      }
+      // Emit AFTER commit — never inside withTransaction (retries double-fire).
+      this.captureLifecycleAnalytics(conversion, outcome, options);
+      return outcome;
     }
-    if (!outcome) throw new Error('Conversion lifecycle produced no outcome.');
-    // Emit AFTER commit — never inside withTransaction (retries double-fire).
-    this.captureLifecycleAnalytics(conversion, outcome, options);
-    return outcome;
+    throw new Error('Conversion lifecycle merchant-order retry was exhausted.');
   }
 
   /**
@@ -597,6 +693,10 @@ export class QuestConversionLifecycleService {
       merchant_id: number(conversion.merchant_id),
       user_id: enriched.user_id,
       aff_sub1: conversion.aff_sub1,
+      adv_sub2:
+        typeof conversion.adv_sub2 === 'string'
+          ? conversion.adv_sub2.normalize('NFKC').trim()
+          : undefined,
       conversion_status: status(conversion.conversion_status),
       datetime_conversion:
         immutableAt ??
@@ -829,6 +929,22 @@ export class QuestConversionLifecycleService {
     const canonicalIdentity = canonicalConversionIdentity(address);
     const sourceEventId = `conversion:${canonicalIdentity}:transition:v${version}`;
     const current = this.snapshot(canonicalConversion, address, conversionAt);
+    // Reserve only after immutable fields, timestamps, versions, duplicates,
+    // staleness and provider ordering have all passed. Provider rejection rows
+    // do not need a payout fence; an admin pending row does because it is an
+    // intentional candidate for later approval.
+    if (
+      this.shouldFenceMerchantOrder(current, options) &&
+      !(await this.claimMerchantOrder(current, address, session))
+    ) {
+      return this.quarantineImmutableTimestamp(
+        address,
+        highWater,
+        conversion,
+        'merchant_order_identity_conflict',
+        session,
+      );
+    }
     const eventType = this.eventType(
       lifecycleInitialized ? existing : null,
       current,
@@ -934,6 +1050,121 @@ export class QuestConversionLifecycleService {
       high_water_version: version,
       conversion_at: conversionAt,
     };
+  }
+
+  /**
+   * Reserve one merchant order for one canonical conversion identity.
+   *
+   * The collection's built-in `_id` index is the concurrency primitive, so it
+   * is present even though application schemas use `autoIndex: false`. A
+   * different provider identity losing this claim is quarantined before any
+   * balance-bearing conversion projection is written.
+   */
+  private async claimMerchantOrder(
+    conversion: Record<string, unknown>,
+    address: Address,
+    session?: ClientSession,
+  ): Promise<boolean> {
+    const claim = merchantOrderClaim(conversion, address);
+    if (!claim) return true;
+
+    // Protect rows created before the claim collection existed. The exact
+    // normalized order is what new admin writes persist; the atomic claim
+    // below closes the race between two new ingresses.
+    const existingOrder = (await this.conversionModel.findOne(
+      {
+        merchant_id: claim.merchantId,
+        adv_sub2: claim.normalizedOrderId,
+      },
+      null,
+      session ? { session } : undefined,
+    )) as unknown as Record<string, unknown> | null;
+    if (existingOrder) {
+      try {
+        if (
+          canonicalConversionIdentity(existingOrder) !== claim.canonicalIdentity
+        ) {
+          return false;
+        }
+      } catch {
+        // An existing payable row whose identity cannot be established is a
+        // conflict, never permission to create another one.
+        return false;
+      }
+    }
+
+    const claims = this.connection.collection(
+      MERCHANT_ORDER_CLAIMS_COLLECTION,
+    ) as unknown as MerchantOrderClaimCollection;
+    try {
+      await claims.updateOne(
+        { _id: claim.claimId },
+        {
+          $setOnInsert: {
+            _id: claim.claimId,
+            canonical_identity: claim.canonicalIdentity,
+            merchant_id: claim.merchantId,
+            source: address.source,
+            provider_account: address.provider_account,
+            provider_conversion_id: address.provider_conversion_id,
+            created_at: new Date(),
+          },
+        },
+        {
+          upsert: true,
+          ...(session ? { session } : {}),
+        },
+      );
+    } catch (error) {
+      // A concurrent non-transactional upsert can lose on _id after both
+      // writers observed absence. The winner is readable below. Inside
+      // withTransaction the error MUST escape: MongoDB may have aborted the
+      // transaction, and the driver's retry loop only works when it sees it.
+      if (!session && isDuplicateKeyError(error)) {
+        // Continue to the owner read.
+      } else {
+        throw error;
+      }
+    }
+
+    const owner = await claims.findOne(
+      { _id: claim.claimId },
+      session ? { session } : undefined,
+    );
+    if (!owner) {
+      // Acknowledged claim write followed by no readable owner is uncertain
+      // storage state, not permission to continue a money write.
+      throw new Error('Merchant order claim owner could not be verified.');
+    }
+    return owner.canonical_identity === claim.canonicalIdentity;
+  }
+
+  private shouldFenceMerchantOrder(
+    conversion: Record<string, unknown>,
+    options: ConversionLifecycleOptions,
+  ): boolean {
+    const conversionStatus = status(conversion.conversion_status);
+    return (
+      conversionStatus === 'approved' ||
+      (options.adapter === 'admin' && conversionStatus === 'pending')
+    );
+  }
+
+  /** Resolve only a duplicate from the dedicated order-claim namespace. */
+  private async merchantOrderClaimOwner(
+    conversion: Record<string, unknown>,
+    address: Address,
+  ): Promise<'same' | 'different' | null> {
+    const claim = merchantOrderClaim(conversion, address);
+    if (!claim) return null;
+    const claims = this.connection.collection(
+      MERCHANT_ORDER_CLAIMS_COLLECTION,
+    ) as unknown as MerchantOrderClaimCollection;
+    const owner = await claims.findOne({ _id: claim.claimId });
+    if (!owner) return null;
+    return owner.canonical_identity === claim.canonicalIdentity
+      ? 'same'
+      : 'different';
   }
 
   private async quarantineImmutableTimestamp(

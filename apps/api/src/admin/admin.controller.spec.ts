@@ -6,6 +6,7 @@ import { UserAdminService } from './user-admin/user-admin-service';
 import { AdminInviteService } from './admin-invite.service';
 import { ClosedBetaInviteService } from './closed-beta-invite.service';
 import { AdminSessionService } from './session/admin-session.service';
+import { ADMIN_READ_OPERATION_KEY } from './jwt-auth-admin.guard';
 import { ListMyCashbackUsersDto } from './dto/update-admin.dto';
 
 /**
@@ -97,9 +98,9 @@ describe('AdminController', () => {
     };
 
     adminSessions = {
-      issueTokens: jest
+      startSession: jest
         .fn()
-        .mockReturnValue({ accessToken: 'a', refreshToken: 'r' }),
+        .mockResolvedValue({ accessToken: 'a', refreshToken: 'r' }),
     };
 
     controller = new AdminController(
@@ -142,7 +143,10 @@ describe('AdminController', () => {
         response,
       );
 
-      expect(adminSessions.issueTokens).toHaveBeenCalled();
+      expect(adminSessions.startSession).toHaveBeenCalledWith(
+        RETURN,
+        expect.objectContaining({ channel: 'web' }),
+      );
       const [name, value, options] = response.cookie.mock.calls[0] as [
         string,
         string,
@@ -1111,6 +1115,15 @@ describe('AdminController', () => {
       };
       controller.listMyCashbackUsers(body);
       expect(adminService.listMyCashbackUsers).toHaveBeenCalledWith(body);
+    });
+
+    it('marks the compatibility POST as read-only for the session gate', () => {
+      expect(
+        Reflect.getMetadata(
+          ADMIN_READ_OPERATION_KEY,
+          AdminController.prototype.listMyCashbackUsers,
+        ),
+      ).toBe(true);
     });
 
     it('listMyCashbackUsers > given no body > then it forwards an empty object', () => {

@@ -67,4 +67,26 @@ describe('Conversion schema source default', () => {
       },
     );
   });
+
+  it('uniquely constrains nonempty admin reward Idempotency-Key values', () => {
+    const indexes = ConversionSchema.indexes();
+
+    expect(indexes).toContainEqual([
+      { reward_idempotency_key: 1 },
+      {
+        name: 'uniq_conversion_reward_idempotency_key',
+        unique: true,
+        partialFilterExpression: {
+          reward_idempotency_key: { $type: 'string', $gt: '' },
+        },
+      },
+    ]);
+  });
+
+  it('preserves the write-once manual conversion effect hash', () => {
+    const effectHash = 'a'.repeat(64);
+    expect(
+      makeDoc({ admin_manual_effect_hash: effectHash }).toObject(),
+    ).toMatchObject({ admin_manual_effect_hash: effectHash });
+  });
 });

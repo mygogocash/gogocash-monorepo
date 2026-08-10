@@ -12,6 +12,10 @@ import { UpdateAdminDto } from '../dto/update-admin.dto';
 import * as bcrypt from 'bcrypt';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminActor } from '../activity/admin-activity.actor';
+import {
+  ADMIN_ACCESS_TOKEN_TYPE,
+  ADMIN_WEB_SESSION_CHANNEL,
+} from '../session/admin-session.service';
 
 @Injectable()
 export class UserAdminService {
@@ -46,11 +50,13 @@ export class UserAdminService {
     if (!isPasswordValid) {
       throw new UnauthorizedException('Invalid email or password');
     }
-    // Generate JWT token for authentication. Embed `role` so the RolesGuard
-    // can authorise without a DB roundtrip; absent role means legacy admin
-    // (treated as superadmin in roleHasAccess for backward compat).
+    // Compatibility bearer for the current NextAuth-based web panel. The
+    // guard still rehydrates role and session_version from Mongo on every
+    // request; these signed fields support UI/NextAuth state, not authority.
     const payload = {
       sub: user._id,
+      typ: ADMIN_ACCESS_TOKEN_TYPE,
+      session_channel: ADMIN_WEB_SESSION_CHANNEL,
       email: user.email,
       username: user.username,
       role: user.role,

@@ -14,6 +14,10 @@ import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { USER_ADMIN_COLLECTION } from 'src/admin/user-admin/schemas/user-admin.schema';
+import {
+  ADMIN_ACCESS_TOKEN_TYPE,
+  ADMIN_WEB_SESSION_CHANNEL,
+} from 'src/admin/session/admin-session.service';
 
 /**
  * The money-path RBAC gate, exercised through a REAL HTTP request against the
@@ -142,7 +146,13 @@ describe('withdraw money-path RBAC (real request, real guards)', () => {
 
   const tokenFor = (sub: string, claims: Record<string, unknown> = {}) =>
     jwt.sign(
-      { sub, session_version: 0, ...claims },
+      {
+        sub,
+        typ: ADMIN_ACCESS_TOKEN_TYPE,
+        session_channel: ADMIN_WEB_SESSION_CHANNEL,
+        session_version: 0,
+        ...claims,
+      },
       { secret: ADMIN_SECRET, expiresIn: '5m' },
     );
 

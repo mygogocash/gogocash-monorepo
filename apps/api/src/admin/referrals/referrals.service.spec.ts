@@ -74,10 +74,10 @@ describe('ReferralsService', () => {
     service = module.get<ReferralsService>(ReferralsService);
   });
 
-  it('creates default config when none exists', async () => {
+  it('returns default config without writing on a viewer read', async () => {
     const config = await service.getConfig();
-    expect(config).toEqual({ enabled: true, reward_type: 'points' });
-    expect(referralConfigModel.create).toHaveBeenCalled();
+    expect(config).toMatchObject({ enabled: true, reward_type: 'points' });
+    expect(referralConfigModel.create).not.toHaveBeenCalled();
   });
 
   it('approves referral payout and logs activity', async () => {

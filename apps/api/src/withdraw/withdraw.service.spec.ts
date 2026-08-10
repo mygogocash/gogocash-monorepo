@@ -836,31 +836,288 @@ describe('WithdrawService', () => {
     });
   });
 
-  it('createConversionReward marks the active admin reward writer as synthetic', async () => {
-    const userId = new Types.ObjectId();
-    mocks.userModel.findOne.mockResolvedValue({ _id: userId });
-    mocks.conversionModel.create.mockImplementation(
-      async (value: Record<string, unknown>) => value,
-    );
-
-    await mocks.service.createConversionReward({
-      reward_type: 'Manual quest grant',
+  describe('createConversionReward idempotency', () => {
+    const originalReadiness =
+      process.env.REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY;
+    const commandKey = 'reward-command-2026-08-09-001';
+    const actor = adminActor('admin-reward-operator');
+    const rewardUserId = new Types.ObjectId();
+    const body = {
+      reward_type: '  Manual quest grant  ',
       reward_amount: 75,
       reward_currency: 'THB',
-      user: '0812345678',
+      user: rewardUserId.toString(),
+    } as const;
+
+    beforeEach(() => {
+      process.env.REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY = 'true';
     });
 
-    expect(mocks.conversionModel.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        offer_id: 0,
+    afterAll(() => {
+      if (originalReadiness === undefined) {
+        delete process.env.REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY;
+      } else {
+        process.env.REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY =
+          originalReadiness;
+      }
+    });
+
+    it.each([undefined, 'false', 'TRUE', '1'])(
+      'fails closed for readiness value %p before parsing or database work',
+      async (readiness) => {
+        if (readiness === undefined) {
+          delete process.env.REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY;
+        } else {
+          process.env.REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY = readiness;
+        }
+
+        await expect(
+          mocks.service.createConversionReward(body, commandKey, actor),
+        ).rejects.toMatchObject({
+          status: 503,
+          response: {
+            code: 'REWARD_CONVERSION_IDEMPOTENCY_INDEX_NOT_READY',
+          },
+        });
+
+        expect(mocks.userModel.findById).not.toHaveBeenCalled();
+        expect(mocks.conversionModel.findOne).not.toHaveBeenCalled();
+        expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it('requires a stable Idempotency-Key before resolving a user', async () => {
+      await expect(
+        mocks.service.createConversionReward(body, undefined, actor),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(mocks.userModel.findById).not.toHaveBeenCalled();
+      expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+    });
+
+    it.each([100_000_000.000001, 0.0000001, Number.POSITIVE_INFINITY])(
+      'rejects unsafe reward amount %s before resolving a user',
+      async (rewardAmount) => {
+        await expect(
+          mocks.service.createConversionReward(
+            { ...body, reward_amount: rewardAmount },
+            commandKey,
+            actor,
+          ),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(mocks.userModel.findById).not.toHaveBeenCalled();
+        expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it('persists one approved synthetic conversion, its effect binding, and its audit atomically', async () => {
+      const userId = rewardUserId;
+      const created = { _id: new Types.ObjectId() };
+      mocks.userModel.findById.mockResolvedValue({ _id: userId });
+      mocks.conversionModel.findOne.mockReturnValue(queryResult(null));
+      mocks.conversionModel.create.mockImplementation(
+        async ([value]: [Record<string, unknown>]) => [
+          Object.assign(created, value),
+        ],
+      );
+
+      const result = await mocks.service.createConversionReward(
+        body,
+        commandKey,
+        actor,
+      );
+      expect(mocks.userModel.findById).toHaveBeenCalledWith(
+        rewardUserId.toString(),
+      );
+
+      const expectedHash = effectHash({
+        version: 2,
+        actor_id: actor.id,
+        user_id: userId.toString(),
+        reward_type: 'Manual quest grant',
+        reward_amount: 75,
+        reward_currency: 'THB',
+      });
+      expect(result).toBe(created);
+      expect(mocks.conversionModel.create).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            offer_id: 0,
+            offer_name: 'reward_conversion_quest',
+            source: 'involve',
+            provider_account: 'admin-reward',
+            provider_conversion_id: expect.stringMatching(
+              /^admin-reward:[a-f0-9]{64}$/,
+            ),
+            quest_synthetic_reward: true,
+            conversion_status: 'approved',
+            payout: 75,
+            currency: 'THB',
+            user_id: userId,
+            reward_idempotency_key: commandKey,
+            reward_idempotency_effect_hash: expectedHash,
+            reward_idempotency_actor_id: actor.id,
+          }),
+        ],
+        { session: expect.anything() },
+      );
+      expect(mocks.adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          action: 'conversion.reward_granted',
+          entity_type: 'conversion',
+          entity_id: created._id.toString(),
+          metadata: expect.objectContaining({
+            user_id: userId.toString(),
+            amount: 75,
+            currency: 'THB',
+            idempotency_effect_hash: expectedHash,
+          }),
+        }),
+        expect.anything(),
+      );
+    });
+
+    it('returns the first committed conversion when the response was lost and the command is retried', async () => {
+      const userId = rewardUserId;
+      let persisted: Record<string, unknown> | null = null;
+      mocks.userModel.findById.mockResolvedValue({ _id: userId });
+      mocks.conversionModel.findOne.mockImplementation(() =>
+        queryResult(persisted),
+      );
+      mocks.conversionModel.create.mockImplementation(
+        async ([value]: [Record<string, unknown>]) => {
+          persisted = { _id: new Types.ObjectId(), ...value };
+          return [persisted];
+        },
+      );
+
+      const first = await mocks.service.createConversionReward(
+        body,
+        commandKey,
+        actor,
+      );
+      // Simulate a committed response that never reached the admin client.
+      const retry = await mocks.service.createConversionReward(
+        {
+          ...body,
+          reward_type: 'Manual quest grant',
+          user: ` ${rewardUserId.toString()} `,
+        },
+        commandKey,
+        actor,
+      );
+
+      expect(retry).toBe(first);
+      expect(mocks.conversionModel.create).toHaveBeenCalledTimes(1);
+      expect(mocks.adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+      expect((retry as Record<string, unknown>).conversion_status).toBe(
+        'approved',
+      );
+      expect((retry as Record<string, unknown>).payout).toBe(75);
+    });
+
+    it('returns the unique-index winner when two identical commands race', async () => {
+      const userId = rewardUserId;
+      const providerConversionId = `admin-reward:${createHash('sha256')
+        .update(commandKey)
+        .digest('hex')}`;
+      const idempotencyEffectHash = effectHash({
+        version: 2,
+        actor_id: actor.id,
+        user_id: userId.toString(),
+        reward_type: 'Manual quest grant',
+        reward_amount: 75,
+        reward_currency: 'THB',
+      });
+      const winner = {
+        _id: new Types.ObjectId(),
+        user_id: userId,
         offer_name: 'reward_conversion_quest',
-        source: 'involve',
         quest_synthetic_reward: true,
+        conversion_status: 'approved',
+        source: 'involve',
+        provider_account: 'admin-reward',
+        provider_conversion_id: providerConversionId,
+        adv_sub1: 'Manual quest grant',
         payout: 75,
         currency: 'THB',
-        user_id: userId,
-      }),
-    );
+        reward_idempotency_key: commandKey,
+        reward_idempotency_effect_hash: idempotencyEffectHash,
+        reward_idempotency_actor_id: actor.id,
+      };
+      mocks.userModel.findById.mockResolvedValue({ _id: userId });
+      mocks.conversionModel.findOne
+        .mockReturnValueOnce(queryResult(null))
+        .mockReturnValueOnce(queryResult(winner));
+      mocks.conversionModel.create.mockRejectedValue(
+        Object.assign(new Error('duplicate command'), { code: 11000 }),
+      );
+
+      await expect(
+        mocks.service.createConversionReward(body, commandKey, actor),
+      ).resolves.toBe(winner);
+
+      expect(mocks.conversionModel.create).toHaveBeenCalledTimes(1);
+      expect(mocks.adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('rejects the same key when it is rebound to a different reward effect', async () => {
+      const userId = rewardUserId;
+      mocks.userModel.findById.mockResolvedValue({ _id: userId });
+      mocks.conversionModel.findOne.mockReturnValue(
+        queryResult({
+          _id: new Types.ObjectId(),
+          reward_idempotency_key: commandKey,
+          reward_idempotency_effect_hash: effectHash({
+            version: 2,
+            actor_id: actor.id,
+            user_id: userId.toString(),
+            reward_type: 'Manual quest grant',
+            reward_amount: 75,
+            reward_currency: 'THB',
+          }),
+        }),
+      );
+
+      await expect(
+        mocks.service.createConversionReward(
+          { ...body, reward_amount: 750 },
+          commandKey,
+          actor,
+        ),
+      ).rejects.toBeInstanceOf(ConflictException);
+
+      expect(mocks.conversionModel.create).not.toHaveBeenCalled();
+      expect(mocks.adminActivity.appendRequired).not.toHaveBeenCalled();
+    });
+
+    it('rejects a durable reward key owned by a different admin', async () => {
+      const userId = rewardUserId;
+      let persisted: Record<string, unknown> | null = null;
+      mocks.userModel.findById.mockResolvedValue({ _id: userId });
+      mocks.conversionModel.findOne.mockImplementation(() =>
+        queryResult(persisted),
+      );
+      mocks.conversionModel.create.mockImplementation(
+        async ([value]: [Record<string, unknown>]) => {
+          persisted = { _id: new Types.ObjectId(), ...value };
+          return [persisted];
+        },
+      );
+
+      await mocks.service.createConversionReward(body, commandKey, actor);
+
+      await expect(
+        mocks.service.createConversionReward(body, commandKey, {
+          ...actor,
+          id: 'different-admin',
+        }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(mocks.conversionModel.create).toHaveBeenCalledTimes(1);
+      expect(mocks.adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+    });
   });
 
   // ---------------------------------------------------------------------------

@@ -24,20 +24,36 @@ import {
   AdminNativeLoginDto,
   AdminNativeRefreshDto,
   isAdminNativeSessionEnabled,
-  isAdminNativeWritesEnabled,
 } from './admin-native-session';
-import { ADMIN_ACCESS_TTL, AdminSessionService } from './admin-session.service';
+import { hasEnabledAdminNativeWriteCapability } from '../admin-native-write-capability';
+import {
+  ADMIN_ACCESS_TTL,
+  ADMIN_NATIVE_SESSION_CHANNEL,
+  ADMIN_WEB_SESSION_CHANNEL,
+  AdminSessionService,
+} from './admin-session.service';
 import { UserAdminService } from '../user-admin/user-admin-service';
+import { AuthAdminGuard } from '../jwt-auth-admin.guard';
+import { requireAdminActor } from '../activity/admin-activity.actor';
+import { RolesGuard } from '../roles.guard';
+import { Roles } from '../roles.decorator';
+
+type GuardedAdminSessionRequest = Request & {
+  user?: {
+    session_channel?: unknown;
+    session_version?: unknown;
+  };
+};
 
 /**
  * Admin session lifecycle. Mounted at `/admin/session` so it matches
  * ADMIN_REFRESH_COOKIE_PATH — the cookie is path-scoped, so the browser only
  * attaches it to these two routes and never to ordinary admin API calls.
  *
- * Intentionally carries NO admin auth guard. The refresh cookie IS the
- * credential here, and by design the caller's access token has usually just
- * expired — requiring a valid one would make the endpoint useless. Rate limited
- * instead, because it is unauthenticated and reachable.
+ * Refresh-cookie and native-token routes intentionally carry no access-token
+ * guard: their presented refresh credential is the authority. The BFF logout
+ * route is the exception; it is explicitly guarded because the stateless
+ * NextAuth cookie can identify its Nest bearer only through the BFF proxy.
  */
 @ApiTags('Admin session')
 @Controller('admin/session')
@@ -86,7 +102,10 @@ export class AdminSessionController {
 
     let tokens;
     try {
-      tokens = await this.sessions.refresh(presented ?? '');
+      tokens = await this.sessions.refresh(
+        presented ?? '',
+        ADMIN_WEB_SESSION_CHANNEL,
+      );
     } catch (error) {
       // Clear the cookie ONLY when the credential itself is bad. A rejected
       // refresh means this browser's cookie is worthless, so clearing it gives
@@ -133,7 +152,7 @@ export class AdminSessionController {
    * as POST /admin/login, then issues session tokens and returns BOTH in the
    * body — a native client has no cookie jar we are willing to rely on.
    *
-   * The token returned here is `issueTokens().accessToken`, which lives 15
+   * The token returned here is `startSession().accessToken`, which lives 15
    * minutes. It is NOT the token UserAdminService.login() puts in its own
    * response body: that one is signed for 7 or 30 days, and shipping a
    * week-long admin bearer to a device would defeat the entire point of the
@@ -163,9 +182,15 @@ export class AdminSessionController {
 
     // rememberMe is absent from AdminNativeLoginDto by design, so a native
     // session is always the 7-day refresh window, never 30.
-    const tokens = this.sessions.issueTokens(
-      admin as unknown as { _id: unknown; session_version?: number },
-      { rememberMe: false },
+    const tokens = await this.sessions.startSession(
+      admin as unknown as {
+        _id: unknown;
+        email?: string;
+        username?: string;
+        role?: string;
+        session_version?: number;
+      },
+      { rememberMe: false, channel: ADMIN_NATIVE_SESSION_CHANNEL },
     );
 
     return {
@@ -173,9 +198,9 @@ export class AdminSessionController {
       refresh_token: tokens.refreshToken,
       expires_in: ADMIN_ACCESS_TTL,
       refresh_expires_in: tokens.refreshTtlSeconds,
-      // Reported, not assumed. A client that never hears `true` does not write,
-      // and this is server-controlled so it can be revoked without a rebuild.
-      writes_enabled: isAdminNativeWritesEnabled(),
+      // UI summary only: true means at least one reviewed capability is live.
+      // AuthAdminGuard still authorizes the exact handler on every request.
+      writes_enabled: hasEnabledAdminNativeWriteCapability(),
       admin: {
         _id: String((admin as { _id?: unknown })._id ?? ''),
         email: (admin as { email?: string }).email,
@@ -207,7 +232,10 @@ export class AdminSessionController {
       throw new NotFoundException();
     }
 
-    const tokens = await this.sessions.refresh(body.refreshToken);
+    const tokens = await this.sessions.refresh(
+      body.refreshToken,
+      ADMIN_NATIVE_SESSION_CHANNEL,
+    );
 
     // The rotated refresh token IS returned here, unlike the cookie route
     // where it exists only in a Set-Cookie header. That is the whole point of
@@ -217,17 +245,65 @@ export class AdminSessionController {
       refresh_token: tokens.refreshToken,
       expires_in: ADMIN_ACCESS_TTL,
       refresh_expires_in: tokens.refreshTtlSeconds,
-      // Re-reported on every refresh, so revoking the flag takes effect within
-      // one access-token lifetime rather than at the next sign-in.
-      writes_enabled: isAdminNativeWritesEnabled(),
+      // Re-reported on every refresh, but only as a UI summary. Per-handler
+      // capability authorization takes effect immediately in AuthAdminGuard.
+      writes_enabled: hasEnabledAdminNativeWriteCapability(),
     };
+  }
+
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 20 })
+  @ApiOperation({ summary: 'Revoke this native device refresh chain.' })
+  @Post('native/logout')
+  async nativeLogout(@Body() body: AdminNativeRefreshDto) {
+    // Revocation remains available while the login/refresh kill switch is
+    // dark. Otherwise incident response strands a signed token that becomes
+    // usable again if the flag is re-enabled before expiry.
+    await this.sessions.revoke(body.refreshToken, ADMIN_NATIVE_SESSION_CHANNEL);
+    return { ok: true };
+  }
+
+  @UseGuards(RateLimitGuard, AuthAdminGuard, RolesGuard)
+  @Roles('viewer')
+  @RateLimit({ windowMs: 60_000, max: 20 })
+  @ApiOperation({
+    summary:
+      'Revoke the current BFF admin bearer before deleting its NextAuth cookie.',
+  })
+  @Post('bff/logout')
+  async bffLogout(@Req() request: GuardedAdminSessionRequest) {
+    if (!isAdminSessionOrigin(request.headers.origin)) {
+      throw new ForbiddenException(
+        'This endpoint may only be called from the admin application.',
+      );
+    }
+
+    const actor = requireAdminActor(request);
+    const claims = request.user;
+    const sessionVersion = claims?.session_version;
+    if (
+      claims?.session_channel !== ADMIN_WEB_SESSION_CHANNEL ||
+      typeof sessionVersion !== 'number' ||
+      !Number.isSafeInteger(sessionVersion) ||
+      sessionVersion < 0
+    ) {
+      throw new UnauthorizedException(
+        'Your admin session is no longer valid. Please sign in again.',
+      );
+    }
+
+    // The current BFF carries a long-lived Nest bearer inside a stateless
+    // NextAuth JWT, not a server-side refresh chain. Advancing the account
+    // generation is therefore the only authoritative logout boundary.
+    await this.sessions.revokeAllForCurrentVersion(actor.id, sessionVersion);
+    return { ok: true };
   }
 
   @UseGuards(RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 20 })
   @ApiOperation({ summary: 'Clear the admin refresh cookie for this browser.' })
   @Post('logout')
-  logout(
+  async logout(
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
@@ -248,11 +324,24 @@ export class AdminSessionController {
       );
     }
 
-    // Clearing a cookie that is absent or invalid is a no-op, so no
-    // authentication is required beyond the origin.
-    //
-    // This ends the session for THIS BROWSER only. Ending it everywhere is a
-    // session_version bump on the stored row — see AdminSessionService.refresh.
+    const presented = (request.cookies as Record<string, string> | undefined)?.[
+      ADMIN_REFRESH_COOKIE
+    ];
+    if (presented) {
+      try {
+        await this.sessions.revoke(presented, ADMIN_WEB_SESSION_CHANNEL);
+      } catch (error) {
+        // Invalid/expired already means unusable. On infrastructure
+        // uncertainty retain the cookie so the operator can retry instead of
+        // discarding the only handle to a copied still-live token.
+        if (!(error instanceof UnauthorizedException)) throw error;
+      }
+    }
+
+    // A stable web lineage ends only this browser session through a durable
+    // tombstone, regardless of the staged login-persistence flag. Only a truly
+    // chainless legacy token falls back to bumping session_version and ending
+    // every admin session, because it cannot identify one device safely.
     const cleared = buildAdminRefreshClearCookie({
       secure: this.useSecureCookies,
     });

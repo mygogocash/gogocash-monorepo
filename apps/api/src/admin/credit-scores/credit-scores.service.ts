@@ -168,8 +168,10 @@ export class CreditScoresService {
       return this.toPublicConfig(existing);
     }
 
-    // Create default config (singleton)
-    const created = await this.creditScoreConfigModel.create({
+    // A viewer GET must not initialize durable configuration. The first
+    // superadmin PUT remains the explicit creation path; until then every
+    // reader gets the same non-persisted domain default.
+    return this.toPublicConfig({
       tiers: [
         // #1426 — `benefit_keys` is what the customer app consumes; `benefits`
         // stays admin-facing prose. Keys are CUMULATIVE up the ladder so a tier
@@ -252,8 +254,6 @@ export class CreditScoresService {
       },
       max_score: 1000,
     });
-
-    return this.toPublicConfig(created.toObject());
   }
 
   /**

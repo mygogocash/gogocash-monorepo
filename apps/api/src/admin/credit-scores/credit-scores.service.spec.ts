@@ -90,10 +90,11 @@ describe('CreditScoresService', () => {
     service = module.get<CreditScoresService>(CreditScoresService);
   });
 
-  it('creates default config when none exists', async () => {
+  it('returns the default config without writing on a viewer read', async () => {
     const config = await service.getConfig();
     expect(config).toBeDefined();
-    expect(creditScoreConfigModel.create).toHaveBeenCalled();
+    expect(config.max_score).toBe(1000);
+    expect(creditScoreConfigModel.create).not.toHaveBeenCalled();
   });
 
   it('throws NotFoundException when overriding score for missing user', async () => {
