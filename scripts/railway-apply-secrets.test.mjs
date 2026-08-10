@@ -294,7 +294,7 @@ test("template > .env.railway.production.example > emits only canonical producti
 
 test("app contract > manages every EXPO_PUBLIC build arg from both Dockerfiles", () => {
   const managed = [...scriptAppBuildKeys()].sort();
-  assert.equal(managed.length, 22);
+  assert.equal(managed.length, 23);
 
   for (const dockerfile of appDockerfiles) {
     assert.deepEqual([...appBuildArgKeys(dockerfile)].sort(), managed);
