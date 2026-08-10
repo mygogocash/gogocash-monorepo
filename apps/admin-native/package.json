@@ -35,7 +35,7 @@
     "react-native-web": "^0.21.2"
   },
   "devDependencies": {
-    "@babel/core": "7.29.7",
+    "@babel/core": "8.0.1",
     "@gogocash/tsconfig": "0.1.0",
     "@testing-library/react": "^16.3.2",
     "@types/react": "^19",
