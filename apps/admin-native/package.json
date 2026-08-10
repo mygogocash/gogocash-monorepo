@@ -10,6 +10,7 @@
     "start": "expo start",
     "ios": "expo run:ios",
     "android": "expo run:android",
+    "export:web": "NODE_PATH=./node_modules expo export --platform web",
     "test:maestro": "maestro test .maestro/flows/auth-guard.yaml .maestro/flows/directory-signed-out.yaml",
     "test:maestro:authenticated": "node scripts/maestro-authenticated.mjs",
     "typecheck": "tsc --noEmit",
