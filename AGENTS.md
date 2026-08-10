@@ -129,7 +129,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 - **Accuracy and safe migrations** — Pillar 4 — contract-first types, backward-compatible migrations, real receipts. `knowledge/practice/accuracy-and-migrations.md`
 - **Alternative solution mining** — Don't just say yes. Pitch the better path with tradeoffs, then recommend. `knowledge/practice/alternative-mining.md`
-- **AI CTO Co-Founder Operating System** — Always-loaded operating mandate for Claude Code — safety gates, verification contract, and production engineering standards. `knowledge/practice/claude-mandate.md`
+- **AI CTO Co-Founder Operating System** — Always-loaded operating mandate for Claude Code — decision-first communication, safety gates, secure secret handling, and production engineering standards. `knowledge/practice/claude-mandate.md`
 - **Context headroom and orchestration** — Pillars 6 & 7 — preserve 40%+ headroom; fan out subagents when work is independent. `knowledge/practice/context-headroom.md`
 - **Cost budget** — Pillar 5 — lean compute, Depot subscription maximize, preserved EAS quota, cached third-party calls. `knowledge/practice/cost-budget.md`
 - **Continuous discovery** — What to check before building anything. Real API responses or it didn't happen. `knowledge/practice/discovery.md`
