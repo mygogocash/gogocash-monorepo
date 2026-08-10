@@ -34,7 +34,7 @@ export const MAX_ADMIN_POINT_GRANT = 10_000_000;
 
 export const MAX_ADMIN_POINT_NAME_LENGTH = 120;
 export const MAX_ADMIN_POINT_RECIPIENT_LENGTH = 320;
-export const MAX_ADMIN_POINT_REQUEST_KEY_LENGTH = 128;
+const MAX_ADMIN_POINT_REQUEST_KEY_LENGTH = 128;
 
 /**
  * `Point.conversion_id` is read by several legacy consumers but a grant has no

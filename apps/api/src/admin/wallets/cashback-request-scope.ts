@@ -35,9 +35,9 @@ export const EXTRA_CASHBACK_OFFER_NAME = 'Extra cashback';
 export const CASHBACK_REQUEST_PENDING_STATUS = 'pending';
 
 /** Canonical refusal state, matching REJECTED_STATUSES in the lifecycle service. */
-export const CASHBACK_REQUEST_REJECTED_STATUS = 'rejected';
+const CASHBACK_REQUEST_REJECTED_STATUS = 'rejected';
 
-export const MAX_CASHBACK_REQUEST_REASON_LENGTH = 500;
+const MAX_CASHBACK_REQUEST_REASON_LENGTH = 500;
 
 export type CashbackRequestAction = 'approve' | 'reject';
 
