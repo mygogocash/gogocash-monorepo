@@ -6,9 +6,9 @@ import {
 } from "./adminDirectApi";
 
 describe("isAdminDirectApiEnabled", () => {
-  it("enables only on the exact string 1", () => {
+  it("stays disabled even when the prototype flag is set", () => {
     expect(isAdminDirectApiEnabled({ NEXT_PUBLIC_ADMIN_DIRECT_API: "1" })).toBe(
-      true,
+      false,
     );
   });
 
@@ -28,7 +28,7 @@ describe("resolveAdminTransportBaseURL", () => {
     mockBaseUrl: "/api/mock",
   };
 
-  it("browser + real API + direct → absolute API origin", () => {
+  it("browser + requested direct mode still uses the BFF", () => {
     expect(
       resolveAdminTransportBaseURL({
         ...base,
@@ -36,7 +36,7 @@ describe("resolveAdminTransportBaseURL", () => {
         isBrowser: true,
         directApi: true,
       }),
-    ).toBe("https://api.example");
+    ).toBe("/api/backend");
   });
 
   it("browser + real API + BFF mode → same-origin proxy (unchanged today)", () => {

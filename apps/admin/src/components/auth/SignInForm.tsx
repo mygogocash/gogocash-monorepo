@@ -58,9 +58,9 @@ export default function SignInForm() {
     setError("");
 
     try {
-      // Transport is chosen by NEXT_PUBLIC_ADMIN_DIRECT_API. Flag off keeps the
-      // NextAuth path byte-identical; flag on posts to /admin/login and holds
-      // the access token in memory. See lib/adminSignIn.
+      // Browser direct-to-API auth is hard-disabled in adminDirectApi. Keep the
+      // transport argument explicit so a future reviewed exchange cannot be
+      // enabled by changing this form or an environment flag alone.
       const outcome = await signInAdmin({
         email,
         password,

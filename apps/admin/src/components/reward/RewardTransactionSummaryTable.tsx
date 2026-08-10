@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 
 import NoData from "@/components/common/NoData";
 import { adminPayoutStatusClass } from "@/lib/adminPayoutStatus";
@@ -12,24 +12,44 @@ import {
 } from "@/lib/rewardTransactionStorage";
 
 type RewardTransactionSummaryTableProps = {
+  ownerId: string;
   refreshToken?: number;
 };
 
+function subscribeToClientReady(): () => void {
+  return () => undefined;
+}
+
+function clientReadySnapshot(): boolean {
+  return true;
+}
+
+function serverReadySnapshot(): boolean {
+  return false;
+}
+
 export function RewardTransactionSummaryTable({
+  ownerId,
   refreshToken = 0,
 }: RewardTransactionSummaryTableProps) {
-  const [entries, setEntries] = useState<RewardTransactionRecord[]>(() =>
-    loadRewardTransactions(),
+  const clientReady = useSyncExternalStore(
+    subscribeToClientReady,
+    clientReadySnapshot,
+    serverReadySnapshot,
   );
-  const [prevRefreshToken, setPrevRefreshToken] = useState(refreshToken);
-  if (refreshToken !== prevRefreshToken) {
-    setPrevRefreshToken(refreshToken);
-    setEntries(loadRewardTransactions());
+  const refreshKey = `${clientReady}:${ownerId}:${refreshToken}`;
+  const [entries, setEntries] = useState<RewardTransactionRecord[]>(() =>
+    loadRewardTransactions(ownerId),
+  );
+  const [previousRefreshKey, setPreviousRefreshKey] = useState(refreshKey);
+  if (refreshKey !== previousRefreshKey) {
+    setPreviousRefreshKey(refreshKey);
+    setEntries(loadRewardTransactions(ownerId));
   }
 
   const refresh = useCallback(() => {
-    setEntries(loadRewardTransactions());
-  }, []);
+    setEntries(loadRewardTransactions(ownerId));
+  }, [ownerId]);
 
   return (
     <div className="border-t border-gray-100 px-6 py-6 dark:border-gray-800">
@@ -39,8 +59,11 @@ export function RewardTransactionSummaryTable({
             Reward transactions
           </h3>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            Summary of rewards created from this page. Status shows whether the
-            reward is pending approval, given, scheduled, or failed.
+            Browser-local submission receipts for this signed-in admin, not the
+            ledger or an approval queue. Given means the API confirmed an
+            approved conversion; Unknown means no authoritative response was
+            received and the saved command key must be retried before another
+            grant.
           </p>
         </div>
         <button
@@ -62,22 +85,22 @@ export function RewardTransactionSummaryTable({
           <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
             <thead className="bg-gray-50 dark:bg-gray-900/40">
               <tr>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                <th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
                   Reward
                 </th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                  User
+                <th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                  Member ID
                 </th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                <th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
                   Amount
                 </th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                <th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
                   Status
                 </th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                <th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
                   Created
                 </th>
-                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                <th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
                   Given
                 </th>
               </tr>
@@ -88,7 +111,7 @@ export function RewardTransactionSummaryTable({
                   <td className="px-4 py-3 text-sm text-gray-900 dark:text-white/90">
                     <div className="font-medium">{entry.rewardName}</div>
                     {entry.errorMessage ? (
-                      <div className="mt-1 text-xs text-error-600 dark:text-error-400">
+                      <div className="text-error-600 dark:text-error-400 mt-1 text-xs">
                         {entry.errorMessage}
                       </div>
                     ) : null}

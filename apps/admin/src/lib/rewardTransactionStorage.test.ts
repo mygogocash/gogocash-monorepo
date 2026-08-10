@@ -61,7 +61,7 @@ describe("rewardTransactionStorage", () => {
   });
 
   it("appendRewardTransaction > persists newest-first entries", () => {
-    saveRewardTransactions([]);
+    saveRewardTransactions("admin-a", []);
     const first = buildRewardTransactionRecord({
       rewardName: "A",
       rewardAmount: 1,
@@ -70,7 +70,7 @@ describe("rewardTransactionStorage", () => {
       formStatus: "Pending",
       apiSuccess: true,
     });
-    appendRewardTransaction(first);
+    appendRewardTransaction("admin-a", first);
     const second = buildRewardTransactionRecord({
       rewardName: "B",
       rewardAmount: 2,
@@ -79,10 +79,36 @@ describe("rewardTransactionStorage", () => {
       formStatus: "Given",
       apiSuccess: true,
     });
-    appendRewardTransaction(second);
-    expect(loadRewardTransactions().map((row) => row.rewardName)).toEqual([
-      "B",
-      "A",
-    ]);
+    appendRewardTransaction("admin-a", second);
+    expect(
+      loadRewardTransactions("admin-a").map((row) => row.rewardName),
+    ).toEqual(["B", "A"]);
+  });
+
+  it("never exposes one admin's recipient history to another admin", () => {
+    const privateReceipt = buildRewardTransactionRecord({
+      rewardName: "Private A reward",
+      rewardAmount: 999,
+      rewardCurrency: "THB",
+      rewardUser: "admin-a-recipient@example.com",
+      formStatus: "Given",
+      apiSuccess: true,
+    });
+    appendRewardTransaction("admin-a", privateReceipt);
+
+    expect(loadRewardTransactions("admin-b")).toEqual([]);
+
+    const adminBReceipt = buildRewardTransactionRecord({
+      rewardName: "Admin B reward",
+      rewardAmount: 1,
+      rewardCurrency: "THB",
+      rewardUser: "admin-b-recipient@example.com",
+      formStatus: "Given",
+      apiSuccess: true,
+    });
+    appendRewardTransaction("admin-b", adminBReceipt);
+
+    expect(loadRewardTransactions("admin-a")).toEqual([privateReceipt]);
+    expect(loadRewardTransactions("admin-b")).toEqual([adminBReceipt]);
   });
 });

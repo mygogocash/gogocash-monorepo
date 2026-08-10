@@ -54,9 +54,14 @@ import {
   isAdminDirectApiEnabled,
   resolveAdminTransportBaseURL,
 } from "@/lib/adminDirectApi";
-import { refreshAccessToken, withAccessToken } from "@/lib/adminSession";
+import {
+  logoutAdminSession,
+  refreshAccessToken,
+  withAccessToken,
+} from "@/lib/adminSession";
 import { isStaticHostingClient } from "@/lib/isStaticHostingClient";
 import { AxiosRequestConfig } from "axios";
+import { isValidRewardIdempotencyKey } from "@/lib/rewardGrantCommand";
 
 export type CanonicalBrand = {
   _id: string;
@@ -656,7 +661,7 @@ class ApiClient {
     });
   }
 
-  /** Phase 0: browser talks to the API directly, not through the BFF. */
+  /** Dormant prototype; adminDirectApi currently hard-disables browser use. */
   private get directApi(): boolean {
     return isAdminDirectApiEnabled();
   }
@@ -860,6 +865,56 @@ class ApiClient {
       method: "POST",
       body: JSON.stringify(credentials),
     });
+  }
+
+  /** Revoke the direct-browser refresh chain before clearing local auth. */
+  async logoutDirectAdminSession(): Promise<void> {
+    const apiOrigin = this.getRuntimeApiUrl();
+    if (!apiOrigin) {
+      throw new Error(
+        "The admin API URL is unavailable; sign-out was not confirmed.",
+      );
+    }
+    await logoutAdminSession(apiOrigin);
+  }
+
+  /**
+   * Revoke the stateless BFF bearer before NextAuth deletes its browser cookie.
+   * A 401 is an authoritative success state for logout: the embedded bearer is
+   * already unusable. Every ambiguous transport/5xx result remains retryable.
+   */
+  async logoutBffAdminSession(fetchImpl: typeof fetch = fetch): Promise<void> {
+    // Static mock mode has no upstream bearer or customer-impacting session to
+    // revoke. Keeping this a no-op preserves local UI development semantics.
+    if (!this.isRealApi) return;
+
+    let response: Response;
+    try {
+      response = await fetchImpl(
+        `${this.getBaseURL()}/admin/session/bff/logout`,
+        {
+          method: "POST",
+          headers: { Accept: "application/json" },
+          credentials: "same-origin",
+          cache: "no-store",
+        },
+      );
+    } catch {
+      throw Object.assign(
+        new Error(
+          "Couldn't confirm server sign-out. Check your connection and try again.",
+        ),
+        { status: 0 } satisfies Partial<ApiError>,
+      );
+    }
+
+    if (response.ok || response.status === 401) return;
+    throw Object.assign(
+      new Error(
+        "Server sign-out could not be confirmed. Your session was kept so you can retry.",
+      ),
+      { status: response.status } satisfies Partial<ApiError>,
+    );
   }
 
   async register(userData: RegisterRequest): Promise<RegisterResponse> {
@@ -1513,9 +1568,25 @@ class ApiClient {
       reward_currency: string;
       user: string;
     },
+    idempotencyKey: string,
+    expectedAdminId: string,
     token?: string,
   ): Promise<unknown> {
-    const headers: Record<string, string> = {};
+    if (!isValidRewardIdempotencyKey(idempotencyKey)) {
+      throw new Error(
+        "A valid Idempotency-Key is required to create a reward.",
+      );
+    }
+    const headers: Record<string, string> = {
+      "Idempotency-Key": idempotencyKey,
+    };
+    const normalizedExpectedAdminId = expectedAdminId.trim();
+    if (!normalizedExpectedAdminId || normalizedExpectedAdminId.length > 128) {
+      throw new Error(
+        "The reviewed reward must be bound to the signed-in admin.",
+      );
+    }
+    headers["X-Expected-Admin-Id"] = normalizedExpectedAdminId;
     if (token) headers.Authorization = `Bearer ${token}`;
     return this.request(`/withdraw/create-conversion-reward`, {
       method: "POST",

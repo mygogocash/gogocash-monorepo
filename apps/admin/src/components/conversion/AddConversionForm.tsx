@@ -71,9 +71,9 @@ export default function AddConversionForm() {
       });
       toast.success(
         `Conversion recorded as ${created.conversion_status} for ${created.offer_name}. ` +
-          `Approve it from Created Conversion when verified.`,
+          `Review it in Created Conversion. This form has no approval action; provider sync is not approval.`,
       );
-      router.push("/conversion");
+      router.push("/conversion?tab=created");
     } catch (err) {
       // Surface the server's message: a 409 here means the order id already
       // exists, which the operator must see rather than retry blindly.
@@ -91,8 +91,8 @@ export default function AddConversionForm() {
         </h3>
         <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
           Create a new conversion record. Enter the offer, user, order and
-          amount details below. The record will appear in Created Conversion for
-          status updates.
+          amount details below. The pending record will appear in Created
+          Conversion for read-only review.
         </p>
       </div>
       <form
@@ -136,10 +136,12 @@ export default function AddConversionForm() {
             />
           </div>
           <div>
-            <Label>Order ID</Label>
+            <Label>
+              Order ID <span className="text-error-500">*</span>
+            </Label>
             <p className="mt-0.5 mb-1 text-xs text-gray-500 dark:text-gray-400">
-              Optional reference (e.g. merchant order ID). Auto-generated if
-              left blank.
+              Required merchant order ID. It prevents duplicate cashback when a
+              provider later reports the same purchase.
             </p>
             <Input
               placeholder="e.g. order_001"
@@ -147,6 +149,7 @@ export default function AddConversionForm() {
               value={orderId}
               onChange={(e) => setOrderId(e.target.value)}
               className="mt-1"
+              required
             />
           </div>
           <div>
@@ -172,7 +175,8 @@ export default function AddConversionForm() {
               Payout <span className="text-error-500">*</span>
             </Label>
             <p className="mt-0.5 mb-1 text-xs text-gray-500 dark:text-gray-400">
-              Commission or payout amount to credit to the user.
+              Gross affiliate payout before the system fee and any Max cap. It
+              is not the member&apos;s net wallet credit.
             </p>
             <Input
               placeholder="0.00"
@@ -203,8 +207,8 @@ export default function AddConversionForm() {
             <Label>Status</Label>
             <p className="mt-0.5 mb-1 text-xs text-gray-500 dark:text-gray-400">
               Always created as <strong>pending</strong>. An approved conversion
-              is immediately withdrawable, so approval is a separate step in
-              Created Conversion.
+              can affect withdrawable balance. This screen records the row but
+              does not approve it, and provider sync is not approval.
             </p>
           </div>
           <div className="sm:col-span-2">

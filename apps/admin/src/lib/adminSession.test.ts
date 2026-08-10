@@ -25,6 +25,7 @@ beforeEach(() => __resetAdminSessionForTests());
 afterEach(() => {
   __resetAdminSessionForTests();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("token freshness", () => {
@@ -128,6 +129,30 @@ describe("refreshAccessToken", () => {
     ]);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
+
+  it("serializes refresh-cookie rotation with a browser-wide Web Lock", async () => {
+    const request = vi.fn(
+      async (
+        _name: string,
+        _options: LockOptions,
+        callback: () => Promise<string | null>,
+      ) => callback(),
+    );
+    vi.stubGlobal("navigator", { locks: { request } });
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(jsonResponse({ token: "locked", expires_in: 900 }));
+
+    await expect(
+      refreshAccessToken(API, fetchImpl as unknown as typeof fetch),
+    ).resolves.toBe("locked");
+
+    expect(request).toHaveBeenCalledWith(
+      "gogocash.admin.refresh-cookie.v1",
+      { mode: "exclusive" },
+      expect.any(Function),
+    );
+  });
 });
 
 describe("getAccessToken", () => {
@@ -186,11 +211,22 @@ describe("logoutAdminSession", () => {
     expect(hasFreshAccessToken()).toBe(false);
   });
 
-  it("clears local state even when the network call fails", async () => {
+  it("keeps local state when revocation is uncertain", async () => {
     setAccessToken("tok", 900);
     const fetchImpl = vi.fn().mockRejectedValue(new Error("offline"));
-    await logoutAdminSession(API, fetchImpl as unknown as typeof fetch);
-    expect(hasFreshAccessToken()).toBe(false);
+    await expect(
+      logoutAdminSession(API, fetchImpl as unknown as typeof fetch),
+    ).rejects.toThrow("offline");
+    expect(hasFreshAccessToken()).toBe(true);
+  });
+
+  it("keeps local state when the server cannot confirm revocation", async () => {
+    setAccessToken("tok", 900);
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({}, 503));
+    await expect(
+      logoutAdminSession(API, fetchImpl as unknown as typeof fetch),
+    ).rejects.toThrow(/could not revoke/i);
+    expect(hasFreshAccessToken()).toBe(true);
   });
 });
 
