@@ -421,3 +421,67 @@ snapshots.
 - There is still no EAS build, installed physical-device evidence, parallel-run
   acceptance, or deployed immutable revision containing this review. None of the
   earlier parity work is evidence that the web admin can be retired.
+
+### Amendment 7 — the hosted web build cannot be signed into, so it is a smoke target only
+
+Recorded 2026-08-10, after deploying the Phase 1 web lane to a Railway preview
+service and discovering the wall at the login form.
+
+`resolveAdminSessionStore()` in
+`apps/admin-native/src/auth/adminSessionStore.ts` throws
+`AdminSecureStoreUnavailableError("running on web")` whenever
+`platformOS === "web"`. The source comment states the intent plainly: "There is
+no web branch on purpose." The admin refresh token must never fall back to
+`localStorage`, and the httpOnly-cookie session that the error message names
+belongs to the **Next.js** admin — it is not implemented in admin-native.
+
+The consequence is operational, not theoretical: the hosted admin-native web
+build **cannot be signed into**. It builds, serves, boots, and renders the full
+route directory, and sign-in still cannot complete because the session has
+nowhere to live. No credential, password reset, or environment variable changes
+that. This is Amendment 2 restated as a fact about a running deployment rather
+than a risk about a future phase.
+
+**Founder decision (2026-08-10):** the hosted web build is a
+**build-verification target only**. Reviewing actual screens happens on a native
+build, where `expo-secure-store` exists; the EAS `preview` profile is already
+present. Implementing a web cookie session for admin-native was considered and
+declined for now, because it is precisely the undesigned, security-relevant API
+change Amendment 2 describes — the API returning a refresh token in the body for
+native callers while still setting the cookie for web, plus a deliberate decision
+about `admin-session-origin.ts`, which origin-gates refresh and which a native
+client cannot satisfy because it sends no browser `Origin`.
+
+What the web target does verify, and did:
+
+- the Dockerfile web lane builds and the container serves
+- `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`
+- SPA fallback on a deep route, and `*.map` returning 404 ahead of that fallback
+- that `EXPO_PUBLIC_*` values are inlined at export time, and which ones
+
+What it can never verify: any authenticated screen, any data fetch, any
+money-path fallback behaviour that depends on a session.
+
+This is worth recording because every cheap signal on that deployment is green
+while the app is unusable, and the failure is invisible until someone reaches the
+login form. The origins defect fixed in PR #1670 was found exactly that way: the
+environment table is read lazily, on the first call needing an API base URL, and
+the auth guard redirects before that happens — so HTTP 200, correct headers, and
+a fully rendered route directory all coexisted with a build that could not have
+called the API even with a valid session.
+
+Noted for honesty: the deployment that produced these findings was proposed in
+contradiction of Amendment 2. The amendment had been read; its consequence for a
+web deploy was missed.
+
+Delivery notes for the surviving service
+(`gogocash-admin-native-preview`, Railway `preview` environment):
+
+- setting the config-as-code path alone leaves the builder on Railpack, which
+  then fails with "No start command detected". The Dockerfile path has to be set
+  explicitly on the service before the Dockerfile builder is selected.
+- `railway redeploy` replays the previous deployment, so it re-runs a stale build
+  even after the builder changes. A fresh deployment has to be triggered another
+  way.
+- `EXPO_PUBLIC_*` is inlined at export time, so any change to those values
+  requires a rebuild, never a restart.
