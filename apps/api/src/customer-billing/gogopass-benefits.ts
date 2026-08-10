@@ -2,16 +2,19 @@ import { isProductionDeployment } from './revenuecat-deployment-environment';
 
 const GOGOPASS_BOOST_PERCENT = 20;
 
-export const GOGOPASS_WITHDRAW_WAIVERS_PER_MONTH = 2;
-export const GOGOPASS_WITHDRAW_WAIVER_CAP_THB = 20;
+// Pilot policy constants. Only GOGOPASS_PILOT_MEMBER_CAP is consumed outside
+// this module; the rest feed the reserve/liability helpers below, so they stay
+// module-local rather than becoming unused public surface.
+const GOGOPASS_WITHDRAW_WAIVERS_PER_MONTH = 2;
+const GOGOPASS_WITHDRAW_WAIVER_CAP_THB = 20;
 export const GOGOPASS_PILOT_MEMBER_CAP = 100;
-export const GOGOPASS_PILOT_ENROLLMENT_LIABILITY_CAP_THB = 54_000;
-export const GOGOPASS_PILOT_ABSOLUTE_RESERVE_THB = 60_000;
+const GOGOPASS_PILOT_ENROLLMENT_LIABILITY_CAP_THB = 54_000;
+const GOGOPASS_PILOT_ABSOLUTE_RESERVE_THB = 60_000;
 
 // Two capped withdrawals for 12 months (480 THB) plus a 60 THB planning
 // allowance for the uncapped Quest boost. The allowance does not cap points or
 // payouts; this is a conservative pilot forecast, not an accounting liability.
-export const GOGOPASS_PROJECTED_LIABILITY_PER_MEMBER_THB = 540;
+const GOGOPASS_PROJECTED_LIABILITY_PER_MEMBER_THB = 540;
 
 export type GoGoPassBenefitEnvironment = 'production' | 'sandbox';
 
