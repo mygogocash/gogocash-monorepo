@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const openURL = vi.fn<(url: string) => Promise<void>>();
 
@@ -20,18 +20,19 @@ const props = {
   pathname: "/withdraw/abc123",
   pattern: "/withdraw/[id]",
   reason: "money-path screens require an explicit parallel-run approval",
+  webAdminBaseUrl: "https://admin-staging.gogocash.co",
 };
 
 describe("WebFallbackScreen", () => {
+  beforeEach(() => openURL.mockReset());
+
   it("shows the resolver's reason verbatim, so the gate is auditable in the field", () => {
     render(<WebFallbackScreen {...props} />);
-    expect(
-      screen.getByText(/parallel-run approval/),
-    ).toBeTruthy();
+    expect(screen.getByText(/parallel-run approval/)).toBeTruthy();
     expect(screen.getByText(/\/withdraw\/\[id\]/)).toBeTruthy();
   });
 
-  it("opens the RESOLVED path on the canonical origin — no brackets, no query", () => {
+  it("opens the resolved path on the matching environment — no brackets or query", () => {
     openURL.mockResolvedValueOnce(undefined);
     render(<WebFallbackScreen {...props} />);
 
@@ -39,7 +40,7 @@ describe("WebFallbackScreen", () => {
 
     expect(openURL).toHaveBeenCalledTimes(1);
     const url = openURL.mock.calls[0][0];
-    expect(url).toBe("https://admin.gogocash.co/withdraw/abc123");
+    expect(url).toBe("https://admin-staging.gogocash.co/withdraw/abc123");
     expect(url).not.toContain("[");
     expect(url).not.toContain("?");
   });
@@ -60,7 +61,7 @@ describe("WebFallbackScreen", () => {
 
     expect(await screen.findByText(/Could not open a browser/)).toBeTruthy();
     expect(
-      screen.getByText("https://admin.gogocash.co/withdraw/abc123"),
+      screen.getByText("https://admin-staging.gogocash.co/withdraw/abc123"),
     ).toBeTruthy();
   });
 });

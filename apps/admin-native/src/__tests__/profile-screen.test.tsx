@@ -69,4 +69,22 @@ describe("ProfileScreen", () => {
     screen.getByLabelText("Sign out of the admin app").click();
     expect(onSignOut).toHaveBeenCalled();
   });
+
+  it("warns the operator when sign-out could not clear the persisted session", () => {
+    render(
+      <ProfileScreen
+        state={{
+          status: "signed-in",
+          identity: { _id: "a", role: "support", writesEnabled: false },
+          error:
+            "Sign-out failed. Your session is still active on this device. Try again.",
+        }}
+        onSignOut={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /session is still active/i,
+    );
+  });
 });

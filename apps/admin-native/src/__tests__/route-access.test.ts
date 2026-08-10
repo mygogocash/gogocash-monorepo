@@ -39,6 +39,13 @@ describe("resolveRouteAccess", () => {
     }
   });
 
+  it("redirects a signed-in operator away from sign-in to prevent identity replacement", () => {
+    expect(resolveRouteAccess("signed-in", "/sign-in")).toEqual({
+      allow: false,
+      redirectTo: "/",
+    });
+  });
+
   it("refuses an unknown route when signed out rather than defaulting open", () => {
     expect(resolveRouteAccess("signed-out", "/not-a-route")).toMatchObject({
       allow: false,

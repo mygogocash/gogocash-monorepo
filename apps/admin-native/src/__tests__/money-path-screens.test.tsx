@@ -51,8 +51,8 @@ describe("the money-path screen module", () => {
   });
 
   it("covers the ported money-path READS, and only those", () => {
-    // This module is the read-only set. Ported money-path routes now also
-    // include WRITE screens (/points, /reward), which live elsewhere by design
+    // This module is the read-only set. Parity-ready money-path routes also
+    // include WRITE screens (/reward, /fee), which live elsewhere by design
     // — a test here asserts no member of this module mutates, and that
     // guarantee is only meaningful while the module stays reads-only.
     expect(Object.keys(moneyPathScreens)).toHaveLength(8);
@@ -71,10 +71,10 @@ describe("the money-path screen module", () => {
     // somewhere with confirmation, not here, where a test asserts no module
     // member mutates.
     expect(moneyPathScreens).not.toHaveProperty("WithdrawDetailScreen");
-    // It IS ported now — as a write screen living outside this module, which is
-    // what keeps this module's reads-only export guarantee meaningful.
+    // Its router entrypoint exists outside this module, but runtime keeps it on
+    // web fallback because the action endpoint does not exist.
     const entry = SCREEN_REGISTRY.find((e) => e.route === "/withdraw/[id]");
-    expect(entry?.status).toBe("ported");
+    expect(entry?.status).toBe("blocked");
   });
 });
 

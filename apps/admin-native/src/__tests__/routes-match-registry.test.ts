@@ -1,9 +1,12 @@
-import { readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { SCREEN_REGISTRY } from "@admin/migration/screenRegistry";
+import {
+  SCREEN_REGISTRY,
+  allRoutesHaveNativeEntrypoints,
+} from "@admin/migration/screenRegistry";
 
 const APP_DIR = path.resolve(__dirname, "../../app");
 
@@ -28,26 +31,34 @@ function routeFiles(dir: string, prefix = ""): string[] {
 
 const ROUTES = new Set(routeFiles(APP_DIR));
 
-describe("ported means REACHABLE", () => {
-  it("gives every ported route a router file", () => {
+describe("native route entrypoints", () => {
+  it("installs the migration gate and fallback in the root layout", () => {
+    const layout = readFileSync(path.join(APP_DIR, "_layout.tsx"), "utf8");
+    expect(layout).toContain("resolveMigrationGate");
+    expect(layout).toContain("<MigrationGate>");
+    expect(layout).toContain("<WebFallbackScreen");
+    expect(layout).not.toContain("ScreenTargetGate");
+  });
+
+  it("gives every registry route a router file", () => {
     // This guard exists because it was already broken: 18 of 46 routes were
     // marked `ported` with no file under app/. The screens existed, were
     // tested, and could not be navigated to.
     //
-    // That mattered beyond tidiness. canDecommissionWebAdmin trusts this
-    // status, so at 50/50 the gate would have reported "safe to delete the web
-    // admin" while a third of the screens were unreachable.
+    // That mattered beyond tidiness. Entrypoint inventory and parity are now
+    // separate facts, and neither may silently imply the other.
     const unreachable = SCREEN_REGISTRY.filter(
-      (e) => e.status === "ported" && !ROUTES.has(e.route),
-    ).map((e) => e.route);
+      (entry) => !ROUTES.has(entry.route),
+    ).map((entry) => entry.route);
 
     expect({
       unreachable,
       fix: "Add a file under apps/admin-native/app/ for this route, or the registry is claiming a screen that cannot be opened.",
     }).toEqual({ unreachable: [], fix: expect.any(String) });
+    expect(allRoutesHaveNativeEntrypoints(SCREEN_REGISTRY, ROUTES)).toBe(true);
   });
 
-  it("does not route anything that is NOT ported, INCLUDING orphans", () => {
+  it("does not route orphan product screens", () => {
     // Two ways a stray route file happens, and the first version of this test
     // caught only one:
     //
@@ -62,11 +73,9 @@ describe("ported means REACHABLE", () => {
     //
     // `/` is the directory itself and `/sign-in` is auth, not a product screen.
     const NOT_PRODUCT_SCREENS = new Set(["/", "/sign-in"]);
-    const ported = new Set(
-      SCREEN_REGISTRY.filter((e) => e.status === "ported").map((e) => e.route),
-    );
+    const registered = new Set(SCREEN_REGISTRY.map((entry) => entry.route));
     const stray = [...ROUTES].filter(
-      (route) => !NOT_PRODUCT_SCREENS.has(route) && !ported.has(route),
+      (route) => !NOT_PRODUCT_SCREENS.has(route) && !registered.has(route),
     );
     expect(stray).toEqual([]);
   });
@@ -77,12 +86,18 @@ describe("ported means REACHABLE", () => {
     expect(ROUTES.has("/withdraw/[id]")).toBe(true);
   });
 
-  it("routes the money-path screens even though they resolve to web", () => {
+  it("keeps web-fallback entrypoints routable so the central gate can explain the decision", () => {
     // A route file and resolveScreenTarget are different gates. The file is
     // where the app CAN go; the resolver decides whether it does. Omitting the
     // file would make the parallel-run approval unable to take effect without
     // a code change, which defeats the point of the approval being data.
-    for (const route of ["/withdraw", "/transactions", "/fee"]) {
+    for (const route of [
+      "/withdraw",
+      "/transactions",
+      "/fee",
+      "/quest/create",
+      "/quest/[questId]/edit",
+    ]) {
       expect(ROUTES.has(route), route).toBe(true);
     }
   });

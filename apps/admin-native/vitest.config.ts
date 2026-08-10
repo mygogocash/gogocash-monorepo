@@ -23,6 +23,13 @@ export default defineConfig({
           "./src/test-support/reactNativeStub.tsx",
         ),
       },
+      {
+        find: /^expo-crypto$/,
+        replacement: path.resolve(
+          __dirname,
+          "./src/test-support/expoCryptoStub.ts",
+        ),
+      },
     ],
   },
 });

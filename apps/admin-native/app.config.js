@@ -47,6 +47,7 @@ module.exports = ({ config }) => ({
   ],
   extra: {
     apiUrl: process.env.EXPO_PUBLIC_API_URL,
+    adminWebUrl: process.env.EXPO_PUBLIC_ADMIN_WEB_URL,
     appEnv: process.env.EXPO_PUBLIC_APP_ENV,
     eas: {
       // @gogocash/gogocash-admin-native — created 2026-08-09 via `eas init`.

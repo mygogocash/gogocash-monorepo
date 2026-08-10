@@ -1,0 +1,141 @@
+import { transformSync } from "@babel/core";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+import {
+  resolveApiBaseUrl,
+  resolveAdminWebBaseUrl,
+  resolveAdminWebRouteUrl,
+} from "@admin/config/adminAppConfig";
+
+describe("web admin fallback config", () => {
+  it("keeps Expo public environment reads statically inlineable", () => {
+    const filename = path.resolve(__dirname, "../config/adminAppConfig.ts");
+    const source = readFileSync(filename, "utf8");
+    const previous = {
+      appEnv: process.env.EXPO_PUBLIC_APP_ENV,
+      apiUrl: process.env.EXPO_PUBLIC_API_URL,
+      adminUrl: process.env.EXPO_PUBLIC_ADMIN_WEB_URL,
+      babelEnv: process.env.BABEL_ENV,
+      nodeEnv: process.env.NODE_ENV,
+    };
+
+    process.env.BABEL_ENV = "production";
+    process.env.NODE_ENV = "production";
+    process.env.EXPO_PUBLIC_APP_ENV = "dev";
+    process.env.EXPO_PUBLIC_API_URL = "https://api.dev.gogocash.co";
+    process.env.EXPO_PUBLIC_ADMIN_WEB_URL = "https://admin.dev.gogocash.co";
+    try {
+      const transformed = transformSync(source, {
+        babelrc: false,
+        configFile: false,
+        envName: "production",
+        filename,
+        presets: ["babel-preset-expo"],
+      })?.code;
+
+      expect(transformed).toBeTruthy();
+      expect(transformed).not.toContain("process.env.EXPO_PUBLIC");
+      expect(transformed).not.toContain("expo/virtual/env");
+      expect(transformed).toMatch(/EXPO_PUBLIC_APP_ENV:\s*["']dev["']/);
+      expect(transformed).toMatch(
+        /EXPO_PUBLIC_API_URL:\s*["']https:\/\/api\.dev\.gogocash\.co["']/,
+      );
+      expect(transformed).toMatch(
+        /EXPO_PUBLIC_ADMIN_WEB_URL:\s*["']https:\/\/admin\.dev\.gogocash\.co["']/,
+      );
+    } finally {
+      restoreEnv("BABEL_ENV", previous.babelEnv);
+      restoreEnv("NODE_ENV", previous.nodeEnv);
+      restoreEnv("EXPO_PUBLIC_APP_ENV", previous.appEnv);
+      restoreEnv("EXPO_PUBLIC_API_URL", previous.apiUrl);
+      restoreEnv("EXPO_PUBLIC_ADMIN_WEB_URL", previous.adminUrl);
+    }
+  });
+
+  it("defaults dark builds to staging and removes trailing slashes", () => {
+    expect(resolveAdminWebBaseUrl({})).toBe(
+      "https://admin-staging.gogocash.co",
+    );
+    expect(
+      resolveAdminWebBaseUrl({
+        EXPO_PUBLIC_APP_ENV: "dev",
+        EXPO_PUBLIC_ADMIN_WEB_URL: "https://admin.dev.gogocash.co///",
+      }),
+    ).toBe("https://admin.dev.gogocash.co");
+  });
+
+  it("requires the API and web admin to match the declared environment", () => {
+    expect(
+      resolveApiBaseUrl({
+        EXPO_PUBLIC_APP_ENV: "dev",
+        EXPO_PUBLIC_API_URL: "https://api.dev.gogocash.co",
+      }),
+    ).toBe("https://api.dev.gogocash.co");
+
+    expect(() =>
+      resolveAdminWebBaseUrl({
+        EXPO_PUBLIC_APP_ENV: "staging",
+        EXPO_PUBLIC_ADMIN_WEB_URL: "https://admin.gogocash.co",
+      }),
+    ).toThrow(/must match EXPO_PUBLIC_APP_ENV=staging/);
+    expect(() =>
+      resolveApiBaseUrl({
+        EXPO_PUBLIC_APP_ENV: "staging",
+        EXPO_PUBLIC_API_URL: "https://api.gogocash.co",
+      }),
+    ).toThrow(/must match EXPO_PUBLIC_APP_ENV=staging/);
+  });
+
+  it("rejects unsupported environments and non-origin configuration", () => {
+    expect(() =>
+      resolveAdminWebBaseUrl({
+        EXPO_PUBLIC_APP_ENV: "preview",
+      }),
+    ).toThrow(/Unsupported EXPO_PUBLIC_APP_ENV/);
+    expect(() =>
+      resolveAdminWebBaseUrl({
+        EXPO_PUBLIC_APP_ENV: "staging",
+        EXPO_PUBLIC_ADMIN_WEB_URL:
+          "https://user:pass@admin-staging.gogocash.co/path?x=1#fragment",
+      }),
+    ).toThrow(/exact HTTPS origin/);
+    expect(() =>
+      resolveAdminWebBaseUrl({
+        EXPO_PUBLIC_APP_ENV: "staging",
+        EXPO_PUBLIC_ADMIN_WEB_URL: "http://admin-staging.gogocash.co",
+      }),
+    ).toThrow(/exact HTTPS origin/);
+  });
+
+  it("keeps a concrete dynamic route on the configured environment", () => {
+    expect(
+      resolveAdminWebRouteUrl(
+        "/withdraw/withdrawal-123",
+        "https://admin.dev.gogocash.co",
+      ),
+    ).toBe("https://admin.dev.gogocash.co/withdraw/withdrawal-123");
+  });
+
+  it("cannot turn an internal path into a protocol-relative external URL", () => {
+    expect(
+      resolveAdminWebRouteUrl(
+        "//evil.example/withdraw/1",
+        "https://admin-staging.gogocash.co",
+      ),
+    ).toBe("https://admin-staging.gogocash.co/evil.example/withdraw/1");
+
+    expect(() =>
+      resolveAdminWebRouteUrl("/withdraw/1", "//evil.example"),
+    ).toThrow(/absolute HTTPS origin/);
+    expect(() =>
+      resolveAdminWebRouteUrl("/withdraw/1", "https://attacker.example"),
+    ).toThrow(/not an approved GoGoCash origin/);
+  });
+});
+
+function restoreEnv(name: string, value: string | undefined) {
+  if (value === undefined) delete process.env[name];
+  else process.env[name] = value;
+}

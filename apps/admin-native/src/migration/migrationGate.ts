@@ -7,15 +7,16 @@
  * to web. This module is the production caller: the root layout asks it about
  * every route, so a new route file cannot forget the gate.
  */
-import { PRODUCTION_ORIGINS } from "@gogocash/contracts";
-
 import { PUBLIC_ROUTES } from "@admin/auth/routeAccess";
+import {
+  resolveAdminWebBaseUrl,
+  resolveAdminWebRouteUrl,
+} from "@admin/config/adminAppConfig";
 import { approvedRoutes } from "./parallelRunApprovals";
 import { resolveScreenTarget } from "./screenRegistry";
 
 export type MigrationGateVerdict =
-  | { kind: "native" }
-  | { kind: "web"; reason: string; pattern: string };
+  { kind: "native" } | { kind: "web"; reason: string; pattern: string };
 
 /**
  * Rebuild the registry route pattern from expo-router segments.
@@ -26,9 +27,7 @@ export type MigrationGateVerdict =
  * silently falls into the "not in the migration registry" branch — a wrong
  * answer that looks like a safe one.
  */
-export function routePatternFromSegments(
-  segments: readonly string[],
-): string {
+export function routePatternFromSegments(segments: readonly string[]): string {
   const visible = segments.filter((segment) => !segment.startsWith("("));
   return visible.length === 0 ? "/" : `/${visible.join("/")}`;
 }
@@ -55,14 +54,13 @@ export function resolveMigrationGate(
 }
 
 /**
- * Where the web admin serves this path. Always the canonical production
- * origin — the legacy *-beta origins are inbound aliases and must never be
- * generated. No query params: nothing session-shaped belongs in this URL; the
- * operator authenticates with the web admin's own session after the handoff.
+ * Where the matching environment's web admin serves this path. Development
+ * and preview builds must never hand an operator to production. No session
+ * material is added; the operator authenticates with the web admin itself.
  */
-export function webAdminUrl(path: string): string {
-  const trimmed = path.replace(/^\/+/, "");
-  return trimmed === ""
-    ? PRODUCTION_ORIGINS.admin
-    : `${PRODUCTION_ORIGINS.admin}/${trimmed}`;
+export function webAdminUrl(
+  path: string,
+  baseUrl: string = resolveAdminWebBaseUrl(),
+): string {
+  return resolveAdminWebRouteUrl(path, baseUrl);
 }

@@ -6,17 +6,18 @@
  * (POST /admin/add-conversion), so this is a port against a working contract
  * rather than a replica of a broken one.
  */
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
 import {
   assertConversionRecordable,
   describeManualConversion,
+  type ManualConversionInput,
   recordManualConversion,
 } from "@admin/api/manualConversionApi";
 import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
-import { canApprove } from "@admin/auth/adminRole";
+import { canAdminister } from "@admin/auth/adminRole";
 import { ConfirmWriteSheet } from "@admin/mutations/ConfirmWriteSheet";
 import { useConfirmedMutation } from "@admin/mutations/useConfirmedMutation";
 
@@ -30,6 +31,7 @@ export function ManualConversionScreen() {
   const [remark, setRemark] = useState("");
   const [invalid, setInvalid] = useState<string | null>(null);
   const [recorded, setRecorded] = useState<string | null>(null);
+  const stagedConversion = useRef<ManualConversionInput | null>(null);
 
   const { state: sessionState } = useSharedAdminSession();
 
@@ -44,31 +46,37 @@ export function ManualConversionScreen() {
   };
 
   const run = useCallback(async () => {
+    const approvedConversion = stagedConversion.current;
+    if (!approvedConversion) {
+      throw new Error("No manual conversion is staged.");
+    }
     const result = await recordManualConversion(
       await getSharedAdminApiClient(),
-      fields,
+      approvedConversion,
     );
     // Server truth. The status is the part an operator must not assume.
     setRecorded(`${result.conversion_status} · ${result.offer_name}`);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [offerId, userId, saleAmount, payout, currency, orderId, remark]);
+  }, []);
 
   // Default deny: the server has to say yes, and it re-says it every refresh.
   const writesEnabled =
     sessionState.status === "signed-in" && sessionState.identity.writesEnabled;
   const mutation = useConfirmedMutation(run, { writesEnabled });
 
-  // The endpoint is superadmin-only; approver+ is the closest tier this app
-  // models, so the button is hidden below it and the server refuses the rest.
+  // Match @Roles('superadmin') exactly. Offering this to approvers/admins only
+  // trains operators to treat the API's inevitable 403 as application noise.
   const mayRecord =
     sessionState.status === "signed-in" &&
-    canApprove(sessionState.identity.role);
+    canAdminister(sessionState.identity.role);
 
   const ask = () => {
     try {
       setInvalid(null);
       assertConversionRecordable(fields);
       const { effect, consequences } = describeManualConversion(fields);
+      // Bind the payload to the prose the operator is about to approve. The
+      // form remains editable while the sheet is open.
+      stagedConversion.current = { ...fields };
       mutation.request({ effect, band: "money-path", consequences });
     } catch (caught) {
       setInvalid(caught instanceof Error ? caught.message : "Cannot continue.");

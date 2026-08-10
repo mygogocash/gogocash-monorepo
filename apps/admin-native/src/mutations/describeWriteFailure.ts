@@ -26,11 +26,42 @@ export type WriteFailure = {
   retryWarning?: string;
 };
 
+export const NATIVE_WRITES_DISABLED_MESSAGE =
+  "Writing is switched off for native admin clients. Nothing was changed.";
+
+/** A local preflight proved that no network request was made. */
+export class WriteNotSentError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "WriteNotSentError";
+  }
+}
+
 export function describeWriteFailure(
   error: unknown,
   band: "catalog" | "money-path",
 ): WriteFailure {
   const status = error instanceof AdminApiError ? error.status : 0;
+  const code = error instanceof AdminApiError ? error.code : undefined;
+
+  if (error instanceof WriteNotSentError) {
+    return { certainty: "did-not-happen", message: error.message };
+  }
+
+  if (code === "ADMIN_SESSION_IDENTITY_CHANGED") {
+    return {
+      certainty: "did-not-happen",
+      message:
+        "The signed-in admin changed before the request was sent. Nothing was changed.",
+    };
+  }
+
+  if (code === "ADMIN_NATIVE_WRITES_DISABLED") {
+    return {
+      certainty: "did-not-happen",
+      message: NATIVE_WRITES_DISABLED_MESSAGE,
+    };
+  }
 
   // The server answered and said no. Nothing was applied.
   if (status === 401) {

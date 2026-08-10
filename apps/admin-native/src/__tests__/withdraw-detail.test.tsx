@@ -113,10 +113,10 @@ describe("describeCashbackDecision", () => {
 });
 
 describe("WithdrawDetailScreen", () => {
-  it("is ported", () => {
+  it("stays on web fallback while its action endpoint does not exist", () => {
     expect(
       SCREEN_REGISTRY.find((e) => e.route === "/withdraw/[id]")?.status,
-    ).toBe("ported");
+    ).toBe("blocked");
   });
 
   it("is still NOT in the read-only money-path module", () => {

@@ -3,8 +3,12 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const request = vi.fn();
+let clientGate: Promise<void> | null = null;
 vi.mock("@admin/api/sharedClient", () => ({
-  getSharedAdminApiClient: async () => ({ request }),
+  getSharedAdminApiClient: async () => {
+    if (clientGate) await clientGate;
+    return { request };
+  },
 }));
 let writesEnabled = true;
 let role = "superadmin";
@@ -38,7 +42,10 @@ const VALID = {
   orderId: " order-9 ",
 };
 
-beforeEach(() => request.mockReset());
+beforeEach(() => {
+  request.mockReset();
+  clientGate = null;
+});
 
 describe("assertConversionRecordable", () => {
   it("REQUIRES the order id — it is the double-credit guard", () => {
@@ -125,7 +132,8 @@ describe("describeManualConversion", () => {
     const { effect, consequences } = describeManualConversion(VALID);
     expect(effect).toContain("25 THB");
     expect(effect).toContain("order-9");
-    expect(consequences.join(" ")).toMatch(/not withdrawable until/i);
+    expect(consequences.join(" ")).toMatch(/not withdrawable/i);
+    expect(consequences.join(" ")).toMatch(/no approval action/i);
     expect(consequences.join(" ")).toMatch(/duplicate is refused/i);
   });
 });
@@ -180,11 +188,41 @@ describe("ManualConversionScreen", () => {
   });
 
   it("hides recording from a role that cannot use it", async () => {
-    role = "support";
+    role = "approver";
     render(<ManualConversionScreen />);
     await waitFor(() =>
       expect(screen.getByText(/cannot record conversions/)).toBeTruthy(),
     );
     role = "superadmin";
+  });
+
+  it("sends the conversion that was reviewed even if the form is restaged", async () => {
+    let releaseClient!: () => void;
+    clientGate = new Promise<void>((resolve) => {
+      releaseClient = resolve;
+    });
+    render(<ManualConversionScreen />);
+    fill();
+    press("Review conversion");
+    await waitFor(() => expect(screen.getByText("Approve")).toBeTruthy());
+
+    request.mockResolvedValueOnce({
+      conversion_status: "pending",
+      offer_name: "Starbucks TH",
+    });
+    press("Approve");
+
+    type("Member id", "507f1f77bcf86cd799439012");
+    type("Order id", "different-order");
+    type("Payout", "999");
+    press("Review conversion");
+    releaseClient();
+
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(request.mock.calls[0][1].body)).toMatchObject({
+      user: "507f1f77bcf86cd799439011",
+      order_id: "order-9",
+      payout: 25,
+    });
   });
 });

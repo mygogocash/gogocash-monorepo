@@ -160,6 +160,33 @@ describe("replaceIfAccessTokenMatches", () => {
   });
 });
 
+describe("clearIfAccessTokenMatches", () => {
+  it("clears only when the expected session is still current", async () => {
+    const store = createSecureAdminSessionStore(fakeSecureStore());
+    await store.write(session);
+
+    await expect(store.clearIfAccessTokenMatches("access-1")).resolves.toBe(
+      true,
+    );
+    await expect(store.read()).resolves.toBeNull();
+  });
+
+  it("does not let stale auth failure clear a newer login", async () => {
+    const store = createSecureAdminSessionStore(fakeSecureStore());
+    const newer = {
+      ...session,
+      access_token: "access-new",
+      refresh_token: "refresh-new",
+    };
+    await store.write(newer);
+
+    await expect(store.clearIfAccessTokenMatches("access-1")).resolves.toBe(
+      false,
+    );
+    await expect(store.read()).resolves.toEqual(newer);
+  });
+});
+
 describe("resolveAdminSessionStore", () => {
   it("THROWS on web instead of falling back to localStorage", async () => {
     const loadSecureStore = vi.fn();

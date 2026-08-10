@@ -21,7 +21,9 @@ function SessionGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const access = resolveRouteAccess(state.status, pathname);
 
-  if (access.allow) return <>{children}</>;
+  if (access.allow) {
+    return <>{children}</>;
+  }
   if (access.redirectTo === null) {
     // Reading the store. Redirecting here would bounce an operator with a valid
     // session to sign-in on every cold start.

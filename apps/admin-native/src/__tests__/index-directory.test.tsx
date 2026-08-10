@@ -9,10 +9,14 @@ vi.mock("expo-router", () => ({
 }));
 
 import IndexScreen from "../../app/index";
-import { SCREEN_REGISTRY } from "@admin/migration/screenRegistry";
+import { approvedRoutes } from "@admin/migration/parallelRunApprovals";
+import {
+  SCREEN_REGISTRY,
+  resolveScreenTarget,
+} from "@admin/migration/screenRegistry";
 
 describe("the app directory", () => {
-  it("links EVERY ported static route", () => {
+  it("links EVERY static runtime entrypoint", () => {
     // It was a hand-written list of 7 links while 46 routes were ported —
     // written when six screens existed and never grown. Deriving it means
     // porting a screen adds it here with no second place to remember.
@@ -22,8 +26,8 @@ describe("the app directory", () => {
     );
 
     const expected = SCREEN_REGISTRY.filter(
-      (e) => e.status === "ported" && !e.route.includes("["),
-    ).map((e) => e.route);
+      (entry) => !entry.route.includes("["),
+    ).map((entry) => entry.route);
 
     expect(expected.length).toBeGreaterThan(40);
     for (const route of expected) {
@@ -31,15 +35,16 @@ describe("the app directory", () => {
     }
   });
 
-  it("does NOT link an unported route", () => {
+  it("uses the runtime decision for web-fallback routes", () => {
     render(<IndexScreen />);
-    const linked = new Set(
-      screen.getAllByRole("link").map((a) => a.getAttribute("href")),
-    );
-    for (const entry of SCREEN_REGISTRY.filter((e) => e.status !== "ported")) {
-      // A link to an unported screen is a link to a blank page.
-      expect(linked.has(entry.route), entry.route).toBe(false);
-    }
+
+    const questCreate = screen.getByRole("link", { name: /quest\/create/ });
+    expect(questCreate.getAttribute("href")).toBe("/quest/create");
+    expect(questCreate.textContent).toMatch(/web fallback/i);
+
+    const withdraw = screen.getByRole("link", { name: /^\/withdraw / });
+    expect(withdraw.getAttribute("href")).toBe("/withdraw");
+    expect(withdraw.textContent).toMatch(/web fallback/i);
   });
 
   it("does not link a dynamic route it cannot fill in", () => {
@@ -51,8 +56,8 @@ describe("the app directory", () => {
     // text instead. There are several — brands, coupon insight, partners,
     // withdraw — so this counts them rather than expecting one.
     expect(linked.some((href) => href?.includes("["))).toBe(false);
-    const dynamic = SCREEN_REGISTRY.filter(
-      (e) => e.status === "ported" && e.route.includes("["),
+    const dynamic = SCREEN_REGISTRY.filter((entry) =>
+      entry.route.includes("["),
     );
     expect(dynamic.length).toBeGreaterThan(0);
     expect(screen.getAllByText(/needs an id/)).toHaveLength(dynamic.length);
@@ -69,13 +74,16 @@ describe("the app directory", () => {
     render(<IndexScreen />);
     // Derived from resolveScreenTarget, not hand-written: when a parallel-run
     // approval lands, its label disappears with no second place to edit.
-    // While approvals are empty that is every ported money-path route.
-    const moneyPath = SCREEN_REGISTRY.filter(
-      (e) => e.band === "money-path" && e.status === "ported",
+    const approvals = approvedRoutes();
+    const webTargets = SCREEN_REGISTRY.filter(
+      (entry) =>
+        resolveScreenTarget(entry.route, {
+          parallelRunApproved: approvals,
+        }).target === "web",
     );
-    expect(moneyPath.length).toBeGreaterThan(0);
+    expect(webTargets.length).toBeGreaterThan(0);
     expect(screen.getAllByText(/opens web admin/)).toHaveLength(
-      moneyPath.length,
+      webTargets.length,
     );
   });
 });

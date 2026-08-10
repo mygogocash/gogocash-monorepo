@@ -12,6 +12,8 @@ export type WebFallbackScreenProps = {
   reason: string;
   /** Resolved pathname for the outbound URL, e.g. "/withdraw/abc123". */
   pathname: string;
+  /** Test/profile override; production reads EXPO_PUBLIC_ADMIN_WEB_URL. */
+  webAdminBaseUrl?: string;
 };
 
 /**
@@ -24,12 +26,24 @@ export function WebFallbackScreen({
   pattern,
   reason,
   pathname,
+  webAdminBaseUrl,
 }: WebFallbackScreenProps) {
   const [openFailed, setOpenFailed] = useState(false);
-  const url = webAdminUrl(pathname);
+  const url = webAdminUrl(pathname, webAdminBaseUrl);
+  const handleOpenWebAdmin = async () => {
+    setOpenFailed(false);
+    try {
+      await Linking.openURL(url);
+    } catch {
+      setOpenFailed(true);
+    }
+  };
 
   return (
-    <ScrollView contentContainerStyle={styles.container} testID="web-fallback-screen">
+    <ScrollView
+      contentContainerStyle={styles.container}
+      testID="web-fallback-screen"
+    >
       <Text accessibilityRole="header" style={styles.title}>
         This screen opens in the web admin
       </Text>
@@ -38,9 +52,7 @@ export function WebFallbackScreen({
       </Text>
       <Pressable
         accessibilityRole="button"
-        onPress={() => {
-          Linking.openURL(url).catch(() => setOpenFailed(true));
-        }}
+        onPress={handleOpenWebAdmin}
         style={styles.button}
         testID="web-fallback-open"
       >

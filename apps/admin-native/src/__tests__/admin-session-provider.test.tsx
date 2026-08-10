@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 const logout = vi.fn(async () => {});
@@ -12,6 +12,7 @@ import {
   AdminSessionProvider,
   useSharedAdminSession,
 } from "@admin/auth/AdminSessionProvider";
+import { sharedAdminIdentityUpdates } from "@admin/auth/adminIdentityUpdates";
 
 function withQuery(ui: React.ReactNode, client = new QueryClient()) {
   return <QueryClientProvider client={client}>{ui}</QueryClientProvider>;
@@ -137,5 +138,71 @@ describe("AdminSessionProvider", () => {
       await signOut().catch(() => {});
     });
     expect(client.getQueryData(["admin", "dashboard"])).toBeUndefined();
+  });
+
+  it("clears cached admin data when refresh invalidation signs out automatically", async () => {
+    const client = new QueryClient();
+    render(
+      withQuery(
+        <AdminSessionProvider>
+          <Consumer label="gate" />
+        </AdminSessionProvider>,
+        client,
+      ),
+    );
+
+    act(() => {
+      sharedAdminIdentityUpdates.publish({
+        _id: "admin-a",
+        role: "superadmin",
+        writesEnabled: false,
+      });
+    });
+    await waitFor(() =>
+      expect(screen.getByText("gate:signed-in")).toBeTruthy(),
+    );
+    client.setQueryData(["dashboard", "stats"], { revenue: 42 });
+
+    act(() => sharedAdminIdentityUpdates.publish(null));
+
+    await waitFor(() =>
+      expect(client.getQueryData(["dashboard", "stats"])).toBeUndefined(),
+    );
+  });
+
+  it("clears cached admin data when a different admin signs in", async () => {
+    const client = new QueryClient();
+    render(
+      withQuery(
+        <AdminSessionProvider>
+          <Consumer label="gate" />
+        </AdminSessionProvider>,
+        client,
+      ),
+    );
+
+    act(() => {
+      sharedAdminIdentityUpdates.publish({
+        _id: "admin-a",
+        role: "superadmin",
+        writesEnabled: false,
+      });
+    });
+    await waitFor(() =>
+      expect(screen.getByText("gate:signed-in")).toBeTruthy(),
+    );
+    client.setQueryData(["partners", "list"], [{ id: "secret-from-a" }]);
+
+    act(() => {
+      sharedAdminIdentityUpdates.publish({
+        _id: "admin-b",
+        role: "viewer",
+        writesEnabled: false,
+      });
+    });
+
+    await waitFor(() =>
+      expect(client.getQueryData(["partners", "list"])).toBeUndefined(),
+    );
   });
 });

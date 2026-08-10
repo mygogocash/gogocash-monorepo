@@ -2,26 +2,29 @@
  * Single source of truth for the admin migration.
  *
  * Every screen in the web admin, its risk band, and whether the native app has
- * a working port. Three separate mechanisms read this rather than each keeping
- * its own list, because three drifting lists is how a money-path screen gets
- * cut over by accident:
+ * parity sufficient for runtime serving. Three separate mechanisms read this
+ * rather than each keeping its own list, because three drifting lists is how a
+ * money-path screen gets cut over by accident:
  *
  *   Phase 3  progress is countable instead of asserted
  *   Phase 4  resolveScreenTarget() decides native vs web per screen, which is
  *            what makes "both apps addressable" enforceable rather than a note
- *   Phase 5  canDecommissionWebAdmin() refuses while anything is unported
+ *   Phase 5  canDecommissionWebAdmin() refuses until parity AND every
+ *            money-path parallel run are complete
  */
+
+import { approvedRoutes } from "./parallelRunApprovals";
 
 export type RiskBand = "read-only" | "catalog" | "money-path";
 
 /**
  * `blocked` is NOT a slower `pending`.
  *
- * Pending means nobody has done the work yet. Blocked means the work cannot
- * honestly be done — the web screen renders fabricated data, so a "port" would
- * ship fiction to a phone and count it as migration progress. Collapsing the
- * two would let effort estimates and the Phase 5 gate treat "someone needs a
- * day" and "this needs an API that does not exist" as the same thing.
+ * Pending means nobody has completed the work yet. Blocked means a known
+ * contract, workflow, or evidence dependency prevents honest parity today.
+ * Collapsing the two would let effort estimates and the Phase 5 gate treat
+ * "someone needs a day" and "the active workflow is not represented" as the
+ * same thing.
  */
 export type PortStatus = "ported" | "pending" | "blocked";
 
@@ -29,6 +32,10 @@ export type ScreenEntry = {
   /** Web admin route path, the identity used by the fallback proxy. */
   route: string;
   band: RiskBand;
+  /**
+   * Parity readiness, not mere file existence. A router entrypoint can exist
+   * and still be blocked here so the central runtime gate renders web fallback.
+   */
   status: PortStatus;
   /** Required when status is `blocked`: what has to change first. */
   blockedReason?: string;
@@ -121,19 +128,16 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   {
     route: "/quest/create",
     band: "catalog",
-    status: "ported",
-    // Capability-driven: GET /point/admin-quest-capabilities decides
-    // whether the form renders or an explanation does. Direct creation is off
-    // on preview (QUEST_REVISION_WORKFLOW_ENABLED), and a form that always 409s
-    // would be worse than saying so.
+    status: "blocked",
+    blockedReason:
+      "The current environment authors quests through the revision workflow, but this native entrypoint only supports direct create and renders an explanation when that path is disabled. It has no revision draft-to-publish flow. Unblock by porting revision creation and publish parity, then completing operator acceptance against the web workflow.",
   },
   {
     route: "/quest/[questId]/edit",
     band: "catalog",
-    status: "ported",
-    // Never flag-blocked: the direct-create refusal only fires when
-    // `_id` is absent, so PATCH campaign works regardless. Bundling it with
-    // /quest/create in the old blocked reason was an error.
+    status: "blocked",
+    blockedReason:
+      "The native entrypoint updates campaign fields only; the active revision workflow also stages quest tasks and rewards through separate revision steps before publish. That is not parity. Unblock by porting the complete revision edit and publish workflow, then completing operator acceptance against the web workflow.",
   },
   { route: "/discover", band: "catalog", status: "ported" },
   { route: "/search-config", band: "catalog", status: "ported" },
@@ -152,11 +156,9 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   {
     route: "/withdraw/[id]",
     band: "money-path",
-    status: "ported",
-    // Ported NARROWER than the web screen, on purpose. Cashback approve/reject
-    // is here; manual mark-paid and profile editing are not. Mark-paid needs a
-    // 66-character on-chain txHash, and a hand-transcribed hash is what someone
-    // later reconciles against the chain. See cashbackRequestApi.
+    status: "blocked",
+    blockedReason:
+      "The native cashback approve/reject action calls /admin/wallets/cashback-request/:id, but that API route does not exist. A confirmation ending in 404 is not a port. Unblock by adding and auditing the authoritative cashback-request action contract, wiring this client to it, and completing a money-path parallel run.",
   },
   { route: "/coupon/withdraw-fee", band: "money-path", status: "ported" },
   { route: "/transactions", band: "money-path", status: "ported" },
@@ -173,7 +175,13 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
     // superadmin-only, forced `pending`, order-id deduped — so this is a port
     // against a working contract rather than a replica of a broken one.
   },
-  { route: "/points", band: "money-path", status: "ported" },
+  {
+    route: "/points",
+    band: "money-path",
+    status: "blocked",
+    blockedReason:
+      "The native points grant posts to /point/admin-create-point, but that API route does not exist. A form that can only 404 is not parity. Unblock by adding and auditing an authoritative idempotent points-grant contract, wiring this client to it, and completing a money-path parallel run.",
+  },
   { route: "/reward", band: "money-path", status: "ported" },
   { route: "/fee", band: "money-path", status: "ported" },
   { route: "/membership", band: "money-path", status: "ported" },
@@ -224,22 +232,34 @@ export function resolveScreenTarget(
   options: {
     parallelRunApproved?: ReadonlySet<string>;
     /**
-     * Override the registry. Production never passes this; tests do, because
-     * every route is ported now and the not-yet-ported RULE still has to be
-     * assertable. Mirrors canDecommissionWebAdmin, which already takes one.
+     * Override the registry. Production never passes this; tests use it for
+     * fail-closed status properties without mutating the canonical inventory.
      */
     registry?: readonly ScreenEntry[];
   } = {},
 ): ScreenTarget {
   const registry = options.registry ?? SCREEN_REGISTRY;
-  const entry = registry.find((candidate) => candidate.route === route);
+  const normalizedRoute = normalizeRoute(route);
+  const entry =
+    registry.find(
+      (candidate) => normalizeRoute(candidate.route) === normalizedRoute,
+    ) ??
+    registry.find((candidate) =>
+      routeMatches(candidate.route, normalizedRoute),
+    );
   if (!entry) {
     return { target: "web", reason: "route is not in the migration registry" };
   }
   if (entry.status !== "ported") {
-    return { target: "web", reason: "screen is not ported yet" };
+    return {
+      target: "web",
+      reason: "screen is not parity-ready for native serving",
+    };
   }
-  if (entry.band === "money-path" && !options.parallelRunApproved?.has(route)) {
+  if (
+    entry.band === "money-path" &&
+    !options.parallelRunApproved?.has(entry.route)
+  ) {
     return {
       target: "web",
       reason: "money-path screens require an explicit parallel-run approval",
@@ -248,11 +268,50 @@ export function resolveScreenTarget(
   return { target: "native" };
 }
 
+function routeMatches(pattern: string, concreteRoute: string): boolean {
+  const normalizedPattern = normalizeRoute(pattern);
+  const normalizedConcrete = normalizeRoute(concreteRoute);
+  const patternSegments = normalizedPattern.split("/").filter(Boolean);
+  const concreteSegments = normalizedConcrete.split("/").filter(Boolean);
+  if (patternSegments.length !== concreteSegments.length) return false;
+
+  return patternSegments.every((segment, index) => {
+    const dynamic = /^\[[^/]+\]$/.test(segment);
+    return dynamic
+      ? concreteSegments[index].length > 0
+      : segment === concreteSegments[index];
+  });
+}
+
+function normalizeRoute(route: string): string {
+  const withoutQuery = route.split(/[?#]/, 1)[0] || "/";
+  const withLeadingSlash = `/${withoutQuery.replace(/^\/+/, "")}`;
+  return withLeadingSlash.length > 1
+    ? withLeadingSlash.replace(/\/+$/, "")
+    : withLeadingSlash;
+}
+
 // ── Phase 5: decommission ───────────────────────────────────────────────────
+
+/**
+ * A narrow inventory fact: every registered route has an Expo Router file.
+ * It says nothing about parity, approvals, acceptance, or deleting the web app.
+ */
+export function allRoutesHaveNativeEntrypoints(
+  registry: readonly ScreenEntry[],
+  nativeEntrypoints: ReadonlySet<string>,
+): boolean {
+  return registry.every((entry) => nativeEntrypoints.has(entry.route));
+}
+
+export type DecommissionBlocker = {
+  route: string;
+  reason: "screen-not-parity-ready" | "money-path-approval-missing";
+};
 
 export type DecommissionVerdict =
   | { canDecommission: true }
-  | { canDecommission: false; blockedBy: readonly string[] };
+  | { canDecommission: false; blockedBy: readonly DecommissionBlocker[] };
 
 /**
  * Whether the Next.js admin may be retired.
@@ -262,12 +321,23 @@ export type DecommissionVerdict =
  */
 export function canDecommissionWebAdmin(
   registry: readonly ScreenEntry[] = SCREEN_REGISTRY,
+  parallelRunApproved: ReadonlySet<string> = approvedRoutes(),
 ): DecommissionVerdict {
-  // `blocked` counts here exactly as `pending` does: the web admin cannot be
-  // retired while a screen only exists there, whatever the reason.
-  const blockedBy = registry
-    .filter((entry) => entry.status !== "ported")
-    .map((entry) => entry.route);
+  const blockedBy: DecommissionBlocker[] = [];
+  for (const entry of registry) {
+    if (entry.status !== "ported") {
+      blockedBy.push({
+        route: entry.route,
+        reason: "screen-not-parity-ready",
+      });
+    }
+    if (entry.band === "money-path" && !parallelRunApproved.has(entry.route)) {
+      blockedBy.push({
+        route: entry.route,
+        reason: "money-path-approval-missing",
+      });
+    }
+  }
   return blockedBy.length === 0
     ? { canDecommission: true }
     : { canDecommission: false, blockedBy };

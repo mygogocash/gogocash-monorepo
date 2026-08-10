@@ -52,26 +52,43 @@ describe("resolveMigrationGate", () => {
     for (const entry of SCREEN_REGISTRY.filter(
       (e) => e.status === "ported" && e.band !== "money-path",
     )) {
-      expect(resolveMigrationGate(segmentsOf(entry.route)), entry.route).toEqual(
-        { kind: "native" },
-      );
+      expect(
+        resolveMigrationGate(segmentsOf(entry.route)),
+        entry.route,
+      ).toEqual({ kind: "native" });
     }
   });
 
-  it("sends every money-path route to web while approvals are empty — on the DEFAULT path", () => {
+  it("sends every parity-ready money-path route to web while approvals are empty", () => {
     // No second argument: this is the exact call shape the root layout uses.
     // It pins that the default consumes approvedRoutes(), because an
     // options-less resolveScreenTarget() ignores the approvals file entirely.
     for (const entry of SCREEN_REGISTRY.filter(
-      (e) => e.band === "money-path",
+      (e) => e.band === "money-path" && e.status === "ported",
     )) {
-      expect(resolveMigrationGate(segmentsOf(entry.route)), entry.route).toEqual(
-        {
-          kind: "web",
-          pattern: entry.route,
-          reason: "money-path screens require an explicit parallel-run approval",
-        },
-      );
+      expect(
+        resolveMigrationGate(segmentsOf(entry.route)),
+        entry.route,
+      ).toEqual({
+        kind: "web",
+        pattern: entry.route,
+        reason: "money-path screens require an explicit parallel-run approval",
+      });
+    }
+  });
+
+  it("keeps every parity-blocked route on web for the parity reason", () => {
+    for (const entry of SCREEN_REGISTRY.filter(
+      (candidate) => candidate.status === "blocked",
+    )) {
+      expect(
+        resolveMigrationGate(segmentsOf(entry.route)),
+        entry.route,
+      ).toEqual({
+        kind: "web",
+        pattern: entry.route,
+        reason: "screen is not parity-ready for native serving",
+      });
     }
   });
 
@@ -81,10 +98,8 @@ describe("resolveMigrationGate", () => {
     ).toEqual({ kind: "native" });
     // Per-route, no prefix inheritance: /withdraw does not free /withdraw/[id].
     expect(
-      resolveMigrationGate(
-        segmentsOf("/withdraw/[id]"),
-        new Set(["/withdraw"]),
-      ).kind,
+      resolveMigrationGate(segmentsOf("/withdraw/[id]"), new Set(["/withdraw"]))
+        .kind,
     ).toBe("web");
   });
 
@@ -98,20 +113,25 @@ describe("resolveMigrationGate", () => {
 });
 
 describe("webAdminUrl", () => {
-  it("joins the canonical production origin with the resolved path", () => {
+  it("joins the configured environment origin with the resolved path", () => {
     expect(webAdminUrl("/withdraw/abc123")).toBe(
-      "https://admin.gogocash.co/withdraw/abc123",
+      "https://admin-staging.gogocash.co/withdraw/abc123",
     );
+    expect(
+      webAdminUrl("/withdraw/abc123", "https://admin.dev.gogocash.co///"),
+    ).toBe("https://admin.dev.gogocash.co/withdraw/abc123");
   });
 
   it("maps the root path to the bare origin", () => {
-    expect(webAdminUrl("/")).toBe("https://admin.gogocash.co");
+    expect(webAdminUrl("/")).toBe("https://admin-staging.gogocash.co");
   });
 
   it("normalizes missing and duplicate leading slashes", () => {
-    expect(webAdminUrl("withdraw")).toBe("https://admin.gogocash.co/withdraw");
+    expect(webAdminUrl("withdraw")).toBe(
+      "https://admin-staging.gogocash.co/withdraw",
+    );
     expect(webAdminUrl("//withdraw")).toBe(
-      "https://admin.gogocash.co/withdraw",
+      "https://admin-staging.gogocash.co/withdraw",
     );
   });
 

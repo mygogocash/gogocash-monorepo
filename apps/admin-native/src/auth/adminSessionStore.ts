@@ -62,6 +62,11 @@ export type AdminSessionStore = {
   write(session: AdminSession): Promise<void>;
   clear(): Promise<void>;
   /**
+   * Clear only the session that produced an auth failure. An old refresh must
+   * never delete a newer login that reached SecureStore while it was in flight.
+   */
+  clearIfAccessTokenMatches(expectedAccessToken: string): Promise<boolean>;
+  /**
    * Compare-and-set on the access token. Two requests that 401 concurrently
    * must not both commit a rotation — the second would overwrite a newer
    * refresh token with one the server has already retired, signing the operator
@@ -127,6 +132,16 @@ export function createSecureAdminSessionStore(
     async clear() {
       await enqueue(async () => {
         await secureStore.deleteItemAsync(key);
+      });
+    },
+    async clearIfAccessTokenMatches(expectedAccessToken) {
+      return enqueue(async () => {
+        const current = await read();
+        if (!current || current.access_token !== expectedAccessToken) {
+          return false;
+        }
+        await secureStore.deleteItemAsync(key);
+        return true;
       });
     },
     async replaceIfAccessTokenMatches(expectedAccessToken, next) {
