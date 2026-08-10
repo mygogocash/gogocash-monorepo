@@ -56,13 +56,22 @@ describe("parity progress", () => {
     }
   });
 
-  it("does not advertise screens whose write endpoint does not exist", () => {
+  it("keeps the money-path write screens blocked on the native-write approval gate", () => {
     for (const route of ["/points", "/withdraw/[id]"]) {
       const entry = SCREEN_REGISTRY.find(
         (candidate) => candidate.route === route,
       );
       expect(entry?.status, route).toBe("blocked");
-      expect(entry?.blockedReason, route).toMatch(/does not exist/i);
+      // Both contracts landed 2026-08-10. A reason still claiming the route is
+      // missing would send the next reader to build an endpoint that exists,
+      // and would hide the control that is actually holding these screens.
+      expect(entry?.blockedReason, route).not.toMatch(/does not exist/i);
+      // What actually blocks them is server-side: a native session's write is
+      // refused with ADMIN_NATIVE_WRITE_NOT_APPROVED until the capability is
+      // reviewed into ADMIN_NATIVE_WRITE_APPROVALS and enabled for the
+      // environment. The parallel run is the precondition for that approval.
+      expect(entry?.blockedReason, route).toMatch(/approv/i);
+      expect(entry?.blockedReason, route).toMatch(/parallel run/i);
       expect(resolveScreenTarget(route), route).toMatchObject({
         target: "web",
       });

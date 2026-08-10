@@ -72,7 +72,8 @@ describe("the money-path screen module", () => {
     // member mutates.
     expect(moneyPathScreens).not.toHaveProperty("WithdrawDetailScreen");
     // Its router entrypoint exists outside this module, but runtime keeps it on
-    // web fallback because the action endpoint does not exist.
+    // web fallback: the action endpoint exists now, and the API refuses a
+    // native session's write until that capability is approved.
     const entry = SCREEN_REGISTRY.find((e) => e.route === "/withdraw/[id]");
     expect(entry?.status).toBe("blocked");
   });

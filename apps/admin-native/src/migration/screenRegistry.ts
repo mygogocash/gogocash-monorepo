@@ -158,7 +158,7 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
     band: "money-path",
     status: "blocked",
     blockedReason:
-      "The native cashback approve/reject action calls /admin/wallets/cashback-request/:id, but that API route does not exist. A confirmation ending in 404 is not a port. Unblock by adding and auditing the authoritative cashback-request action contract, wiring this client to it, and completing a money-path parallel run.",
+      "The contract now exists — POST /admin/wallets/cashback-request/:conversionId, superadmin-only, scoped to pending Extra cashback rows — and this client already calls it. What still blocks the screen is server-side: AuthAdminGuard refuses every write from a native session with ADMIN_NATIVE_WRITE_NOT_APPROVED until that handler's capability is reviewed into ADMIN_NATIVE_WRITE_APPROVALS and enabled for the environment, so a native approve returns 403 rather than crediting. Unblock by completing a money-path parallel run against the web screen and then recording that approval — the run is the precondition for it, not paperwork afterwards.",
   },
   { route: "/coupon/withdraw-fee", band: "money-path", status: "ported" },
   { route: "/transactions", band: "money-path", status: "ported" },
@@ -180,7 +180,7 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
     band: "money-path",
     status: "blocked",
     blockedReason:
-      "The native points grant posts to /point/admin-create-point, but that API route does not exist. A form that can only 404 is not parity. Unblock by adding and auditing an authoritative idempotent points-grant contract, wiring this client to it, and completing a money-path parallel run.",
+      "The contract now exists — POST /point/admin-create-point, superadmin-only, whole-unit amounts, deduped on the grant's own effect — and this client already posts to it. What still blocks the screen is server-side: AuthAdminGuard refuses every write from a native session with ADMIN_NATIVE_WRITE_NOT_APPROVED until that handler's capability is reviewed into ADMIN_NATIVE_WRITE_APPROVALS and enabled for the environment, so a native grant returns 403 rather than crediting points. Unblock by completing a money-path parallel run against the web form and then recording that approval; note the run must cover a REPEAT grant, because an identical second grant is refused with 409 rather than credited unless the client sends a distinct Idempotency-Key.",
   },
   { route: "/reward", band: "money-path", status: "ported" },
   { route: "/fee", band: "money-path", status: "ported" },

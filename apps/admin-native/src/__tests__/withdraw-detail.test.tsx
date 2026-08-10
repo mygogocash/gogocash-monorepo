@@ -113,7 +113,7 @@ describe("describeCashbackDecision", () => {
 });
 
 describe("WithdrawDetailScreen", () => {
-  it("stays on web fallback while its action endpoint does not exist", () => {
+  it("stays on web fallback until its native write capability is approved", () => {
     expect(
       SCREEN_REGISTRY.find((e) => e.route === "/withdraw/[id]")?.status,
     ).toBe("blocked");
