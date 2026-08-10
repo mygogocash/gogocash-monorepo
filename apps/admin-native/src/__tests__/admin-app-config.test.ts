@@ -88,10 +88,43 @@ describe("web admin fallback config", () => {
     ).toThrow(/must match EXPO_PUBLIC_APP_ENV=staging/);
   });
 
-  it("rejects unsupported environments and non-origin configuration", () => {
-    expect(() =>
+  it("supports the preview lane the promote chain actually deploys to", () => {
+    // `promote.sh` walks main -> preview -> production, and the hosted preview
+    // services answer on api-preview / admin-preview. Without a `preview` entry
+    // the origins table admits no value for that lane: `preview` throws as an
+    // unsupported environment, and `staging` throws because the configured
+    // origin does not match api-staging. A deployed preview build renders the
+    // route directory and then fails on the first API call.
+    expect(
+      resolveApiBaseUrl({
+        EXPO_PUBLIC_APP_ENV: "preview",
+        EXPO_PUBLIC_API_URL: "https://api-preview.gogocash.co",
+      }),
+    ).toBe("https://api-preview.gogocash.co");
+
+    expect(
       resolveAdminWebBaseUrl({
         EXPO_PUBLIC_APP_ENV: "preview",
+        EXPO_PUBLIC_ADMIN_WEB_URL: "https://admin-preview.gogocash.co",
+      }),
+    ).toBe("https://admin-preview.gogocash.co");
+
+    // The cross-environment guard must still hold for the new lane.
+    expect(() =>
+      resolveApiBaseUrl({
+        EXPO_PUBLIC_APP_ENV: "preview",
+        EXPO_PUBLIC_API_URL: "https://api.gogocash.co",
+      }),
+    ).toThrow(/must match EXPO_PUBLIC_APP_ENV=preview/);
+  });
+
+  it("rejects unsupported environments and non-origin configuration", () => {
+    // `qa` is the stand-in for "not a lane we deploy". This used to be
+    // `preview`, which was a poor example even then and is now a real
+    // environment — the assertion is unchanged, only the unknown value is.
+    expect(() =>
+      resolveAdminWebBaseUrl({
+        EXPO_PUBLIC_APP_ENV: "qa",
       }),
     ).toThrow(/Unsupported EXPO_PUBLIC_APP_ENV/);
     expect(() =>

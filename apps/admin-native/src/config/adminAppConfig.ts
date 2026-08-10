@@ -13,6 +13,16 @@ const ENVIRONMENT_ORIGINS = {
     api: "https://api-staging.gogocash.co",
     admin: "https://admin-staging.gogocash.co",
   },
+  // The lane `promote.sh` actually walks: main -> preview -> production. It is
+  // NOT a rename of staging; both exist, on different hosts. Omitting it left
+  // no admissible value for a hosted preview build — `preview` threw as an
+  // unsupported environment and `staging` threw on the origin mismatch — and
+  // because this table is read lazily, that surfaced only after sign-in rather
+  // than at boot.
+  preview: {
+    api: "https://api-preview.gogocash.co",
+    admin: "https://admin-preview.gogocash.co",
+  },
   production: {
     api: PRODUCTION_ORIGINS.api,
     admin: PRODUCTION_ORIGINS.admin,
