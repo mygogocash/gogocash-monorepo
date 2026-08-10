@@ -16,6 +16,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 - **Fee Structure** — Admin FeeRate knobs — system cashback fee percent, withdraw mins/fees, and global Max cap fallback. `knowledge/admin/fee-structure.md`
 - **Commission parsing** — Offer.commissions are Involve-shaped objects, not plain strings. `knowledge/cashback/commission-parsing.md`
+- **GoGoPass launch and rollback** — Proof checklist for RevenueCat-backed GoGoPass on iOS, Android, and web. `knowledge/delivery/gogopass-launch.md`
 - **Kill switches and scheduler ownership** — The emergency brakes on gogocash-api, and the rule against running crons on two stacks. `knowledge/delivery/kill-switches.md`
 - **Production cutover status** — Canonical production is Railway. DNS cutover is done; cron ownership and Cloud Run scale-to-zero still need founder close-out. `knowledge/delivery/production-cutover-status.md`
 - **Activation policy** — When an agent may activate cashback, and when it must refuse. `knowledge/gototrack/activation-policy.md`
@@ -76,6 +77,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Deploy lanes** — What actually deploys what, and the Depot CI gate that guards it. `knowledge/delivery/deploy-lanes.md`
 - **EAS build profiles** — Which profile targets which API, Android perf knobs, and the iOS credentials blocker. `knowledge/delivery/eas-profiles.md`
 - **Environments and hosts** — Canonical hostnames for dev, staging, and production. Hyphens, not dots. `knowledge/delivery/environments.md`
+- **GoGoPass launch and rollback** — Proof checklist for RevenueCat-backed GoGoPass on iOS, Android, and web. `knowledge/delivery/gogopass-launch.md`
 - **Integration scope** — What is deliberately excluded in backend mode, and what must keep working. `knowledge/delivery/integration-scope.md`
 - **Kill switches and scheduler ownership** — The emergency brakes on gogocash-api, and the rule against running crons on two stacks. `knowledge/delivery/kill-switches.md`
 - **Legacy GCP and Firebase** — Retained for rollback only. Do not decommission without an explicit signal. `knowledge/delivery/legacy-gcp.md`
