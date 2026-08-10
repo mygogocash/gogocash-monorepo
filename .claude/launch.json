@@ -28,6 +28,15 @@
         "EXPO_PUBLIC_ACCOUNT_DATA_SOURCE=fixtures npm run web -w @gogocash/mobile -- --port 8081"
       ],
       "port": 8081
+    },
+    {
+      "name": "expo-web-fixtures-8082",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "EXPO_PUBLIC_ACCOUNT_DATA_SOURCE=fixtures npm run web -w @gogocash/mobile -- --port 8082"
+      ],
+      "port": 8082
     }
   ]
 }
