@@ -404,10 +404,6 @@ export function discardPendingDurableRewardGrantCommand(
   return true;
 }
 
-/** @deprecated Use acknowledgeDurableRewardGrantCommand for explicit UI intent. */
-export const clearDurableRewardGrantCommand =
-  acknowledgeDurableRewardGrantCommand;
-
 /** Serialize staging + send across browser tabs that share the refresh cookie. */
 export async function withRewardGrantCommandLock<T>(
   task: () => Promise<T>,

@@ -1,5 +1,3 @@
-import { SetMetadata } from '@nestjs/common';
-
 import { isAdminNativeWritesEnabled } from './session/admin-native-session';
 
 /**
@@ -10,7 +8,7 @@ import { isAdminNativeWritesEnabled } from './session/admin-native-session';
  * to native sessions only when all four controls agree:
  *
  *  1. the global emergency switch is enabled;
- *  2. the handler declares a capability through this metadata decorator;
+ *  2. the handler declares a capability through Nest metadata;
  *  3. this committed review artifact names the capability; and
  *  4. the current environment explicitly enables that capability.
  */
@@ -33,9 +31,6 @@ export type AdminNativeWriteApproval = Readonly<{
  */
 export const ADMIN_NATIVE_WRITE_APPROVALS: readonly AdminNativeWriteApproval[] =
   [];
-
-export const AdminNativeWriteCapability = (capability: string) =>
-  SetMetadata(ADMIN_NATIVE_WRITE_CAPABILITY_KEY, capability);
 
 function normalizedCapability(value: string): string {
   return value.trim();
