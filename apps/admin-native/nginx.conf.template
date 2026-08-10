@@ -6,9 +6,15 @@
 # by nobody — copying that allowlist here would make an authenticated admin
 # console clickjackable. See `frame-ancestors 'none'` below.
 #
-# Railway injects $PORT (default 8080). nginx:alpine renders every
+# Railway injects PORT (default 8080). nginx:alpine renders every
 # /etc/nginx/templates/*.template through envsubst at startup; the Dockerfile
-# sets NGINX_ENVSUBST_FILTER=^PORT$ so nginx runtime vars ($uri, $host) survive.
+# sets NGINX_ENVSUBST_FILTER=^PORT$ so nginx's own runtime variables (the
+# request URI and host) are not substituted away.
+#
+# Those runtime variables are deliberately NOT written literally in this file:
+# semgrep's generic.nginx.security.request-host-used rule matches the token
+# anywhere, including prose, and silencing it with nosemgrep would also blind
+# this file to a genuine host-header finding later.
 
 server {
     listen       ${PORT};
