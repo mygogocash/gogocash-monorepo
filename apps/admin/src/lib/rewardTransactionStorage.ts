@@ -17,7 +17,19 @@ export type RewardTransactionRecord = {
   errorMessage?: string;
 };
 
-const STORAGE_KEY = "gogocash.admin.rewardTransactions";
+const STORAGE_KEY_PREFIX = "gogocash.admin.rewardTransactions.v2";
+
+function normalizedOwnerId(ownerIdRaw: string): string {
+  const ownerId = ownerIdRaw.trim();
+  if (!ownerId) {
+    throw new Error("The signed-in admin identity is required for receipts.");
+  }
+  return ownerId;
+}
+
+function ownerStorageKey(ownerId: string): string {
+  return `${STORAGE_KEY_PREFIX}:${encodeURIComponent(ownerId)}`;
+}
 
 export function resolveRewardPayoutStatus(
   formStatus: RewardPayoutStatus,
@@ -54,29 +66,44 @@ export function buildRewardTransactionRecord(input: {
   };
 }
 
-export function loadRewardTransactions(): RewardTransactionRecord[] {
-  if (typeof window === "undefined") return [];
+export function loadRewardTransactions(
+  ownerIdRaw: string,
+): RewardTransactionRecord[] {
+  if (typeof window === "undefined" || !ownerIdRaw.trim()) return [];
+  const ownerId = normalizedOwnerId(ownerIdRaw);
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(ownerStorageKey(ownerId));
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as { entries?: RewardTransactionRecord[] };
-    return Array.isArray(parsed.entries) ? parsed.entries : [];
+    const parsed = JSON.parse(raw) as {
+      ownerId?: unknown;
+      entries?: RewardTransactionRecord[];
+    };
+    return parsed.ownerId === ownerId && Array.isArray(parsed.entries)
+      ? parsed.entries
+      : [];
   } catch {
     return [];
   }
 }
 
 export function saveRewardTransactions(
+  ownerIdRaw: string,
   entries: RewardTransactionRecord[],
 ): void {
   if (typeof window === "undefined") return;
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ entries }));
+  const ownerId = normalizedOwnerId(ownerIdRaw);
+  window.localStorage.setItem(
+    ownerStorageKey(ownerId),
+    JSON.stringify({ ownerId, entries }),
+  );
 }
 
 export function appendRewardTransaction(
+  ownerIdRaw: string,
   record: RewardTransactionRecord,
 ): RewardTransactionRecord[] {
-  const next = [record, ...loadRewardTransactions()];
-  saveRewardTransactions(next);
+  const ownerId = normalizedOwnerId(ownerIdRaw);
+  const next = [record, ...loadRewardTransactions(ownerId)];
+  saveRewardTransactions(ownerId, next);
   return next;
 }

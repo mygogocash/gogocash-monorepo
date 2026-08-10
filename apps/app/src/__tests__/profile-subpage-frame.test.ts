@@ -1,0 +1,123 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+// The four Profile menu rows (Personal Information, My Rating Score, Withdraw Methods,
+// Account Setting) open four pages that each hand-rolled the SAME frame: shell + back
+// bar + white surface. `ProfileSubPageFrame` is the one implementation they now share,
+// so the layout locked on /profile/info cannot drift page by page.
+//
+// Source-read suite — the repo idiom for layout parity. It is deliberately paired with
+// browser verification: an earlier defect on this frame (a raw style array under
+// `Link asChild`) rendered a blank error page while every source and mount test passed.
+const testDir = path.dirname(fileURLToPath(import.meta.url));
+const mobileRoot = path.resolve(testDir, "../..");
+
+function readMobileFile(relativePath: string) {
+  return fs.readFileSync(path.join(mobileRoot, relativePath), "utf8");
+}
+
+const FRAME_FILE = "src/components/ProfileSubPageFrame.tsx";
+
+/** Every screen reached from the Profile menu's sub-nav. */
+const SUB_PAGE_SCREENS = [
+  "src/screens/CustomerProfileDetailScreen.tsx",
+  "src/screens/CustomerCreditScoreScreen.tsx",
+  "src/screens/CustomerWithdrawMethodScreen.tsx",
+  "src/screens/CustomerAccountSettingsScreen.tsx",
+];
+
+describe("ProfileSubPageFrame (shared Profile sub-page layout)", () => {
+  it("frame > given the locked layout > then it carries Home's sheet radius and the edge-to-edge shell", () => {
+    const frameFile = readMobileFile(FRAME_FILE);
+    const homeStyles = readMobileFile("src/screens/home/customerHomeStyles.ts");
+
+    // Pinned to Home so the two surfaces stay one system.
+    expect(homeStyles).toContain("borderTopLeftRadius: 34");
+    expect(frameFile).toMatch(/const CONTENT_SHEET_RADIUS\s*=\s*34/);
+    expect(frameFile).toMatch(/sheet:\s*\{[^}]*borderTopLeftRadius:\s*CONTENT_SHEET_RADIUS/);
+    expect(frameFile).toContain("contentEdgeToEdge");
+    // Keeps the Profile tab lit in the bottom nav on all four sub-pages. Set once here
+    // now, so `account-hub-parity` no longer asserts it per screen.
+    expect(frameFile).toContain('activeRouteId="profile"');
+  });
+
+  it("frame > given the shell's flex gap > then one wrapper holds the bar and the sheet", () => {
+    const frameFile = readMobileFile(FRAME_FILE);
+
+    // The shell spaces its children with `gap: spacing.lg`; handing it a single child is
+    // what keeps 24px from reappearing between the back bar and the sheet.
+    const stackIndex = frameFile.indexOf("styles.stack");
+    const barIndex = frameFile.indexOf("<ProfileSubPageTopBar");
+    const sheetIndex = frameFile.indexOf("styles.sheet");
+
+    expect(stackIndex).toBeGreaterThan(-1);
+    expect(barIndex).toBeGreaterThan(stackIndex);
+    expect(sheetIndex).toBeGreaterThan(stackIndex);
+  });
+
+  it("frame > given a page with its own inner spacing > then bottom clearance is still applied last", () => {
+    const frameFile = readMobileFile(FRAME_FILE);
+
+    // `contentEdgeToEdge` strips the shell's bottom-nav clearance. Pages keep their own
+    // rhythm via `contentStyle`, but the clearance is appended AFTER it so no page can
+    // drop it and bury its last rows under the nav pill.
+    expect(frameFile).toMatch(/const PROFILE_CONTENT_BOTTOM_GAP\s*=\s*96/);
+    expect(frameFile).toMatch(
+      /\[\s*contentStyle\s*\?\?\s*styles\.defaultContent\s*,\s*styles\.contentBottomClearance\s*,?\s*\]/,
+    );
+  });
+
+  it("frame > given the back bar > then it clears the notch and never passes a raw style array", () => {
+    const frameFile = readMobileFile(FRAME_FILE);
+
+    expect(frameFile).toMatch(/const PROFILE_TOP_BAR_TOP_GAP\s*=\s*32/);
+    expect(frameFile).toMatch(/paddingTop:\s*insets\.top\s*\+\s*PROFILE_TOP_BAR_TOP_GAP/);
+    // The way back to the Profile menu, for all four sub-pages. `account-hub-parity`
+    // used to assert this per screen, where an unrelated "/profile" string elsewhere in
+    // the file could satisfy it.
+    expect(frameFile).toContain('href="/profile"');
+    // expo-router throws on an array style under `Link asChild` — it shipped a blank
+    // error page once already.
+    const linkBlocks = frameFile.match(/<Link\b[\s\S]*?<\/Link>/g) ?? [];
+    expect(linkBlocks.length).toBeGreaterThan(0);
+    for (const block of linkBlocks) {
+      expect(block).not.toMatch(/style=\{\[/);
+    }
+  });
+
+  it("short pages > given content shorter than the screen > then the sheet still fills the height", () => {
+    const frameFile = readMobileFile(FRAME_FILE);
+    const shellFile = readMobileFile("src/components/AccountPageShell.tsx");
+
+    // Withdraw Method has two cards and stops halfway down, which left grey below the
+    // sheet and read as the page having failed to finish rendering. The shell already
+    // gives the scroll area `minHeight: 100%`; every level between it and the sheet has
+    // to grow into that, or the fill stops at the first one that does not.
+    expect(shellFile).toMatch(/pageMinFill:\s*\{[^}]*minHeight:\s*"100%"/);
+    expect(shellFile).toMatch(/questContentFill:\s*\{[^}]*flexGrow:\s*1/);
+    // Scoped to the opt-in, so the other 20 shell screens keep their current height
+    // behaviour.
+    expect(shellFile).toMatch(/contentEdgeToEdge\s*\?\s*styles\.questContentFill\s*:\s*null/);
+    expect(frameFile).toMatch(/stack:\s*\{[^}]*flexGrow:\s*1/);
+    expect(frameFile).toMatch(/sheet:\s*\{[^}]*flexGrow:\s*1/);
+  });
+
+  it("screens > given all four Profile sub-pages > then each renders the shared frame", () => {
+    for (const relativePath of SUB_PAGE_SCREENS) {
+      expect(readMobileFile(relativePath)).toContain("<ProfileSubPageFrame");
+    }
+  });
+
+  it("screens > given the shared frame > then none keeps a hand-rolled back bar or shell", () => {
+    for (const relativePath of SUB_PAGE_SCREENS) {
+      const screenFile = readMobileFile(relativePath);
+
+      // The duplicates this extraction exists to remove. A new page copying one of them
+      // back in is the drift the frame is meant to prevent.
+      expect(screenFile).not.toMatch(/function \w*TopBar\(/);
+      expect(screenFile).not.toContain("<AccountPageShell");
+    }
+  });
+});

@@ -1,14 +1,9 @@
 import { Link } from "expo-router";
-import {
-  ChevronLeft as ChevronLeftIcon,
-  Landmark as BankIcon,
-  SquarePlus as AddIcon,
-} from "@mobile/theme/icons";
-import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Landmark as BankIcon, SquarePlus as AddIcon } from "@mobile/theme/icons";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
-import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { haptics } from "@mobile/lib/haptics";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { mobileShellLayout, webWithdrawMethodPage } from "@mobile/design/webDesignParity";
@@ -29,51 +24,19 @@ type WithdrawMethodListItem = {
 
 export function CustomerWithdrawMethodScreen() {
   const styles = useThemedStyles(createWithdrawMethodScreenStyles);
-  const { width } = useWindowDimensions();
-  const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-
-  return (
-    <WithdrawMethodSubPage>
-      {/* Mobile-only back link — on desktop the persistent sidebar handles navigation
-          (web parity: the SubPage topbar is md:hidden). */}
-      {isDesktop ? null : <WithdrawMethodTopBar />}
-      <View style={styles.content}>
-        {/* #1427 — Add Methods follows the cards it adds to.
-            It used to share a row with the heading, so the primary action for
-            this page sat above the list a member came to read, and on narrow
-            screens it squeezed the title. Below the grid it reads as "here are
-            your methods, add another". */}
-        <WithdrawMethodHeader />
-        <WithdrawMethodGrid />
-        <WithdrawMethodAddAction />
-      </View>
-    </WithdrawMethodSubPage>
-  );
-}
-
-function WithdrawMethodSubPage({ children }: { children: ReactNode }) {
-  const styles = useThemedStyles(createWithdrawMethodScreenStyles);
   const tc = useCopy();
-  return (
-    <AccountPageShell activeRouteId="profile" showTitle={false} title={tc(webWithdrawMethodPage.title)}>
-      <View style={[styles.surface, styles.withdrawMethodSurfaceSpacing]}>{children}</View>
-    </AccountPageShell>
-  );
-}
 
-function WithdrawMethodTopBar() {
-  const styles = useThemedStyles(createWithdrawMethodScreenStyles);
-  const { colors } = useTheme();
-  const tc = useCopy();
   return (
-    <Link asChild href="/profile">
-      {/* Wave B (B3) — icon-only back chevron (26px) carries a hitSlop so its
-          tappable area reaches the 44px minimum target. */}
-      <Pressable accessibilityRole="link" hitSlop={8} style={styles.topBar}>
-        <ChevronLeftIcon color={colors.accent} size={26} strokeWidth={typography.iconStrokeWidth} />
-        <Text style={styles.topBarTitle}>{tc(webWithdrawMethodPage.title)}</Text>
-      </Pressable>
-    </Link>
+    <ProfileSubPageFrame contentStyle={styles.content} title={tc(webWithdrawMethodPage.title)}>
+      {/* #1427 — Add Methods follows the cards it adds to.
+          It used to share a row with the heading, so the primary action for
+          this page sat above the list a member came to read, and on narrow
+          screens it squeezed the title. Below the grid it reads as "here are
+          your methods, add another". */}
+      <WithdrawMethodHeader />
+      <WithdrawMethodGrid />
+      <WithdrawMethodAddAction />
+    </ProfileSubPageFrame>
   );
 }
 

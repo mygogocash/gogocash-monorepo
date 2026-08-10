@@ -1,11 +1,32 @@
 import { JwtService } from '@nestjs/jwt';
 import { Types } from 'mongoose';
-import { ADMIN_REFRESH_TOKEN_TYPE } from './session/admin-session.service';
-import { UnauthorizedException } from '@nestjs/common';
-import { AuthAdminGuard } from './jwt-auth-admin.guard';
+import {
+  ADMIN_ACCESS_TOKEN_TYPE,
+  ADMIN_REFRESH_TOKEN_TYPE,
+} from './session/admin-session.service';
+import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import {
+  ADMIN_READ_OPERATION_KEY,
+  ADMIN_NATIVE_WRITE_NOT_APPROVED_CODE,
+  ADMIN_WRITE_OPERATION_KEY,
+  AuthAdminGuard,
+} from './jwt-auth-admin.guard';
+import {
+  ADMIN_NATIVE_SESSION_FLAG,
+  ADMIN_NATIVE_SESSION_GENERATION_FLAG,
+  ADMIN_NATIVE_WRITES_FLAG,
+} from './session/admin-native-session';
+import {
+  ADMIN_NATIVE_WRITE_CAPABILITIES_FLAG,
+  ADMIN_NATIVE_WRITE_CAPABILITY_KEY,
+} from './admin-native-write-capability';
 
-function context(headers: Record<string, string>) {
-  const req: { headers: Record<string, string>; user?: unknown } = { headers };
+function context(headers: Record<string, string>, method = 'GET') {
+  const req: {
+    headers: Record<string, string>;
+    method: string;
+    user?: unknown;
+  } = { headers, method };
   return {
     ctx: {
       switchToHttp: () => ({ getRequest: () => req }),
@@ -62,6 +83,8 @@ describe('AuthAdminGuard', () => {
   it('uses the current database role instead of stale token privileges', async () => {
     const claims = {
       sub: activeAdmin._id,
+      typ: ADMIN_ACCESS_TOKEN_TYPE,
+      session_channel: 'web',
       email: 'old@gogocash.co',
       role: 'superadmin',
       session_version: 3,
@@ -88,6 +111,8 @@ describe('AuthAdminGuard', () => {
     const jwt = {
       verify: jest.fn().mockReturnValue({
         sub: activeAdmin._id,
+        typ: ADMIN_ACCESS_TOKEN_TYPE,
+        session_channel: 'web',
         role: 'support',
         session_version: 2,
       }),
@@ -104,7 +129,7 @@ describe('AuthAdminGuard', () => {
     );
   });
 
-  it('maps missing legacy token and database generations to zero', async () => {
+  it('rejects an untyped legacy bearer before database hydration', async () => {
     const legacyAdmin = {
       _id: activeAdmin._id,
       email: activeAdmin.email,
@@ -117,11 +142,10 @@ describe('AuthAdminGuard', () => {
       reflectorReturning(false),
       connection(legacyAdmin) as never,
     );
-    const { ctx, req } = context({ authorization: 'Bearer legacy.token' });
+    const { ctx } = context({ authorization: 'Bearer legacy.token' });
 
-    await expect(guard.canActivate(ctx)).resolves.toBe(true);
-    expect(req.user).toEqual(
-      expect.objectContaining({ session_version: 0, role: 'support' }),
+    await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(
+      UnauthorizedException,
     );
   });
 
@@ -129,6 +153,8 @@ describe('AuthAdminGuard', () => {
     const jwt = {
       verify: jest.fn().mockReturnValue({
         sub: activeAdmin._id,
+        typ: ADMIN_ACCESS_TOKEN_TYPE,
+        session_channel: 'web',
         role: 'superadmin',
         session_version: 3,
       }),
@@ -202,7 +228,10 @@ describe('AuthAdminGuard rejects refresh tokens presented as access tokens', () 
   const contextFor = (token: string) =>
     ({
       switchToHttp: () => ({
-        getRequest: () => ({ headers: { authorization: `Bearer ${token}` } }),
+        getRequest: () => ({
+          headers: { authorization: `Bearer ${token}` },
+          method: 'GET',
+        }),
       }),
       getHandler: () => undefined,
       getClass: () => undefined,
@@ -237,13 +266,209 @@ describe('AuthAdminGuard rejects refresh tokens presented as access tokens', () 
     );
   });
 
-  it('still accepts an untyped token, so today’s login tokens keep working', async () => {
+  it('rejects an untyped token because old web and native bearers are indistinguishable', async () => {
     const { guard, jwt } = harness();
     const legacy = jwt.sign(
       { sub: ADMIN_ID, session_version: 0 },
       { secret: SECRET, expiresIn: '7d' },
     );
 
-    await expect(guard.canActivate(contextFor(legacy))).resolves.toBe(true);
+    await expect(guard.canActivate(contextFor(legacy))).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+  });
+});
+
+describe('AuthAdminGuard session-channel write gate', () => {
+  const ADMIN_ID = '507f1f77bcf86cd799439011';
+  const admin = {
+    _id: new Types.ObjectId(ADMIN_ID),
+    email: 'root@example.test',
+    role: 'superadmin',
+    session_version: 0,
+  };
+  const connection = {
+    collection: jest.fn(() => ({
+      findOne: jest.fn().mockResolvedValue(admin),
+    })),
+  };
+
+  const build = (
+    claims: Record<string, unknown>,
+    metadata: {
+      public?: boolean;
+      readOperation?: boolean;
+      writeOperation?: boolean;
+      nativeWriteCapability?: string;
+    } = {},
+  ) => {
+    const reflector = {
+      getAllAndOverride: jest.fn((key: string) => {
+        if (key === ADMIN_READ_OPERATION_KEY) return metadata.readOperation;
+        if (key === ADMIN_WRITE_OPERATION_KEY) return metadata.writeOperation;
+        if (key === ADMIN_NATIVE_WRITE_CAPABILITY_KEY)
+          return metadata.nativeWriteCapability;
+        return metadata.public ?? false;
+      }),
+    };
+    return new AuthAdminGuard(
+      { verify: jest.fn().mockReturnValue(claims) } as never,
+      reflector as never,
+      connection as never,
+    );
+  };
+
+  const claims = (channel: 'web' | 'native'): Record<string, unknown> => ({
+    sub: ADMIN_ID,
+    typ: ADMIN_ACCESS_TOKEN_TYPE,
+    session_channel: channel,
+    session_version: 0,
+    ...(channel === 'native'
+      ? { session_generation: 'test-generation-1' }
+      : {}),
+  });
+
+  beforeEach(() => {
+    process.env[ADMIN_NATIVE_SESSION_FLAG] = 'true';
+    process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG] = 'test-generation-1';
+  });
+
+  afterEach(() => {
+    delete process.env[ADMIN_NATIVE_SESSION_FLAG];
+    delete process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG];
+    delete process.env[ADMIN_NATIVE_WRITES_FLAG];
+    delete process.env[ADMIN_NATIVE_WRITE_CAPABILITIES_FLAG];
+  });
+
+  it('rejects typed access tokens with a missing or invalid channel', async () => {
+    for (const session_channel of [undefined, 'browser', '', 1]) {
+      const guard = build({
+        sub: ADMIN_ID,
+        typ: ADMIN_ACCESS_TOKEN_TYPE,
+        session_channel,
+        session_version: 0,
+      });
+      const { ctx } = context({ authorization: 'Bearer token' });
+      await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+    }
+  });
+
+  it('rejects unknown typed tokens instead of treating them as legacy', async () => {
+    const guard = build({
+      sub: ADMIN_ID,
+      typ: 'future_admin_token',
+      session_channel: 'web',
+      session_version: 0,
+    });
+    const { ctx } = context({ authorization: 'Bearer token' });
+    await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+  });
+
+  it('allows web mutations and native reads regardless of the native write flag', async () => {
+    const web = build(claims('web'));
+    const webPost = context({ authorization: 'Bearer web' }, 'POST');
+    await expect(web.canActivate(webPost.ctx)).resolves.toBe(true);
+
+    const native = build(claims('native'));
+    const nativeGet = context({ authorization: 'Bearer native' }, 'GET');
+    await expect(native.canActivate(nativeGet.ctx)).resolves.toBe(true);
+  });
+
+  it('rejects an already-issued native access token immediately when the session switch is off', async () => {
+    delete process.env[ADMIN_NATIVE_SESSION_FLAG];
+    const native = build(claims('native'));
+    const nativeGet = context({ authorization: 'Bearer native' }, 'GET');
+
+    await expect(native.canActivate(nativeGet.ctx)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+  });
+
+  it('rejects a native access token from an earlier deployment generation', async () => {
+    process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG] = 'test-generation-2';
+    const native = build(claims('native'));
+    const nativeGet = context({ authorization: 'Bearer native' }, 'GET');
+
+    await expect(native.canActivate(nativeGet.ctx)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+  });
+
+  it('blocks native mutations server-side with a stable error code', async () => {
+    const guard = build(claims('native'));
+    const { ctx } = context({ authorization: 'Bearer native' }, 'PATCH');
+
+    let caught: unknown;
+    try {
+      await guard.canActivate(ctx);
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(ForbiddenException);
+    expect((caught as ForbiddenException).getResponse()).toEqual(
+      expect.objectContaining({ code: 'ADMIN_NATIVE_WRITES_DISABLED' }),
+    );
+  });
+
+  it('does not let the global flag alone authorize a native mutation', async () => {
+    process.env[ADMIN_NATIVE_WRITES_FLAG] = 'true';
+    process.env[ADMIN_NATIVE_WRITE_CAPABILITIES_FLAG] = 'reward.create';
+    const guard = build(claims('native'), {
+      nativeWriteCapability: 'reward.create',
+    });
+    const { ctx } = context({ authorization: 'Bearer native' }, 'POST');
+
+    let caught: unknown;
+    try {
+      await guard.canActivate(ctx);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ForbiddenException);
+    expect((caught as ForbiddenException).getResponse()).toEqual(
+      expect.objectContaining({ code: ADMIN_NATIVE_WRITE_NOT_APPROVED_CODE }),
+    );
+  });
+
+  it.each([
+    ['GET', {}],
+    ['POST', { readOperation: true }],
+    ['GET', { writeOperation: true }],
+  ] as const)(
+    'rejects an untyped legacy bearer for %s regardless of operation metadata',
+    async (method, metadata) => {
+      const guard = build({ sub: ADMIN_ID, session_version: 0 }, metadata);
+      const { ctx } = context({ authorization: 'Bearer legacy' }, method);
+
+      await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+    },
+  );
+
+  it('blocks a native GET declared as a write while native writes are disabled', async () => {
+    const guard = build(claims('native'), { writeOperation: true });
+    const { ctx } = context({ authorization: 'Bearer native' }, 'GET');
+
+    await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+
+  it('lets semantic write metadata win over a conflicting read declaration', async () => {
+    const guard = build(claims('native'), {
+      readOperation: true,
+      writeOperation: true,
+    });
+    const { ctx } = context({ authorization: 'Bearer native' }, 'GET');
+
+    await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
   });
 });

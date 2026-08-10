@@ -1086,18 +1086,105 @@ describe("PUT offer/user persistence", () => {
   });
 });
 
-describe("add-conversion id allocation", () => {
-  it("assigns distinct, monotonic ids above the seeded range", async () => {
-    const r1 = await call("POST", ["admin", "add-conversion"], {
-      body: { aff_sub1: "u1" },
+describe("add-conversion contract parity", () => {
+  it("accepts the real API field names, forces pending, and exposes the row in both readers", async () => {
+    const orderId = `mock-contract-${Date.now()}`;
+    const created = await call("POST", ["admin", "add-conversion"], {
+      body: {
+        offer_id: 1001,
+        user: "u1",
+        order_id: orderId,
+        sale_amount: 500,
+        payout: 25,
+        currency: "THB",
+        conversion_status: "approved",
+        remark: "review me",
+      },
     });
-    const r2 = await call("POST", ["admin", "add-conversion"], {
-      body: { aff_sub1: "u1" },
+
+    expect(created.status).toBe(200);
+    expect(created.body).toEqual(
+      expect.objectContaining({
+        aff_sub1: "u1",
+        adv_sub2: orderId,
+        conversion_status: "pending",
+      }),
+    );
+    const conversionId = (created.body as { conversion_id: number })
+      .conversion_id;
+
+    const [createdList, allList] = await Promise.all([
+      call("GET", ["admin", "created-conversions"], {
+        query: { limit: "1000" },
+      }),
+      call("GET", ["admin", "conversion-all"], {
+        query: { limit: "1000" },
+      }),
+    ]);
+    expect(
+      (createdList.body as { data: Array<{ conversion_id: number }> }).data,
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ conversion_id: conversionId }),
+      ]),
+    );
+    expect(
+      (allList.body as { data: Array<{ conversion_id: number }> }).data,
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ conversion_id: conversionId }),
+      ]),
+    );
+  });
+
+  it("does not invent editable status fields on the provider refresh route", async () => {
+    const before = await call("GET", ["admin", "conversion-all"], {
+      query: { limit: "1" },
     });
-    const id1 = (r1.body as { conversion_id: number }).conversion_id;
-    const id2 = (r2.body as { conversion_id: number }).conversion_id;
-    expect(id1).toBeGreaterThan(600105);
-    expect(id2).toBe(id1 + 1);
+    const rowBefore = (
+      before.body as {
+        data: Array<{
+          conversion_id: number;
+          conversion_status: string;
+          payout: string;
+        }>;
+      }
+    ).data[0];
+
+    const refreshed = await call(
+      "PATCH",
+      ["admin", "update-conversion", String(rowBefore.conversion_id)],
+      { body: { conversion_status: "approved", payout: 999999 } },
+    );
+    const after = await call("GET", ["admin", "conversion-all"], {
+      query: { limit: "1" },
+    });
+
+    expect(refreshed.status).toBe(200);
+    const rowAfter = (
+      after.body as {
+        data: Array<{
+          conversion_id: number;
+          conversion_status: string;
+          payout: string;
+        }>;
+      }
+    ).data[0];
+    expect(rowAfter.conversion_id).toBe(rowBefore.conversion_id);
+    expect(rowAfter.conversion_status).toBe(rowBefore.conversion_status);
+    expect(rowAfter.payout).toBe(rowBefore.payout);
+  });
+
+  it("requires the same user and order fields as the real endpoint", async () => {
+    const missingUser = await call("POST", ["admin", "add-conversion"], {
+      body: { order_id: "order-without-user" },
+    });
+    const missingOrder = await call("POST", ["admin", "add-conversion"], {
+      body: { user: "u1" },
+    });
+
+    expect(missingUser.status).toBe(400);
+    expect(missingOrder.status).toBe(400);
   });
 });
 

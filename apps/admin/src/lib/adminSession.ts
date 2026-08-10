@@ -21,6 +21,7 @@
 
 const REFRESH_PATH = "/admin/session/refresh";
 const LOGOUT_PATH = "/admin/session/logout";
+const REFRESH_LOCK_NAME = "gogocash.admin.refresh-cookie.v1";
 
 /** Renew this many seconds before expiry so an in-flight request never 401s. */
 const RENEW_SKEW_SECONDS = 60;
@@ -35,6 +36,12 @@ const state: SessionState = { accessToken: null, expiresAt: null };
 
 /** In-flight refresh, so N concurrent 401s produce ONE network call. */
 let inFlightRefresh: Promise<string | null> | null = null;
+
+async function withCrossTabRefreshLock<T>(task: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  if (!locks) return task();
+  return locks.request(REFRESH_LOCK_NAME, { mode: "exclusive" }, task);
+}
 
 export type AdminSessionListener = (signedIn: boolean) => void;
 const listeners = new Set<AdminSessionListener>();
@@ -94,7 +101,7 @@ export async function refreshAccessToken(
 ): Promise<string | null> {
   if (inFlightRefresh) return inFlightRefresh;
 
-  inFlightRefresh = (async () => {
+  inFlightRefresh = withCrossTabRefreshLock(async () => {
     try {
       const response = await fetchImpl(`${apiBaseUrl}${REFRESH_PATH}`, {
         method: "POST",
@@ -128,7 +135,7 @@ export async function refreshAccessToken(
     } finally {
       inFlightRefresh = null;
     }
-  })();
+  });
 
   return inFlightRefresh;
 }
@@ -157,25 +164,24 @@ export async function withAccessToken(
 }
 
 /**
- * End the session for THIS browser. Clears local state even when the network
- * call fails — a signed-out user must never be left holding a live token
- * because the request timed out.
+ * End the session for THIS browser. The API revokes the refresh chain before
+ * clearing its cookie. A failed response leaves local state intact so the
+ * operator can retry; displaying signed-out while a copied refresh token may
+ * remain live would be a false security boundary.
  */
 export async function logoutAdminSession(
   apiBaseUrl: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
-  try {
-    await fetchImpl(`${apiBaseUrl}${LOGOUT_PATH}`, {
-      method: "POST",
-      credentials: "include",
-      headers: { Accept: "application/json" },
-    });
-  } catch {
-    // Ignored on purpose — see above.
-  } finally {
-    clearAccessToken();
+  const response = await fetchImpl(`${apiBaseUrl}${LOGOUT_PATH}`, {
+    method: "POST",
+    credentials: "include",
+    headers: { Accept: "application/json" },
+  });
+  if (!response.ok && response.status !== 401) {
+    throw new Error("Sign-out could not revoke this browser session.");
   }
+  clearAccessToken();
 }
 
 /** Test-only reset. Not for application code. */

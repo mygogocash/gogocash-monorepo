@@ -8,7 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { createHash, randomInt, timingSafeEqual } from 'crypto';
+import { randomInt } from 'crypto';
 import { Model, Types } from 'mongoose';
 import { verifyFirebaseIdToken } from 'src/auth/firebase-admin.provider';
 import { EmailService } from 'src/email/email.service';
@@ -27,22 +27,12 @@ import {
 } from './schemas/mycashback-claim-otp.schema';
 import { User } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
+import { hashOtp, verifyOtpHash } from 'src/common/otp-hash';
 import { MYCASHBACK_LINKING_CLOSED_MESSAGE } from './mycashback-linking-closed.guard';
 
 const OTP_TTL_MS = 10 * 60_000;
 const MAX_ATTEMPTS = 5;
 const CONSUMED_OTP_HASH = 'consumed';
-
-function hashOtp(otp: string): string {
-  return createHash('sha256').update(otp).digest('hex');
-}
-
-function timingSafeEqualHex(a: string, b: string): boolean {
-  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) {
-    return false;
-  }
-  return timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
-}
 
 export type ClaimResult = {
   linked: string[];
@@ -230,12 +220,13 @@ export class MyCashbackClaimService {
     }
 
     const otp = randomInt(100000, 1_000_000).toString();
+    const otpHash = await hashOtp(otp);
     await this.otpModel
       .findOneAndUpdate(
         { userId: id, channel: 'email', target: normalized },
         {
           $set: {
-            otpHash: hashOtp(otp),
+            otpHash,
             expiresAt: new Date(Date.now() + OTP_TTL_MS),
             attempts: 0,
             verified: false,
@@ -281,7 +272,7 @@ export class MyCashbackClaimService {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
-    if (!timingSafeEqualHex(doc.otpHash, hashOtp(String(code ?? '').trim()))) {
+    if (!(await verifyOtpHash(String(code ?? '').trim(), doc.otpHash))) {
       doc.attempts += 1;
       await doc.save();
       throw new BadRequestException('Invalid code');

@@ -1,8 +1,39 @@
+import { PRODUCTION_ORIGINS } from "@gogocash/contracts";
+
 /**
  * Runtime config. Staging is the default on purpose: this app is dark, and a
  * build that silently pointed at production would be the worst kind of default.
  */
-const STAGING_API = "https://api-staging.gogocash.co";
+const ENVIRONMENT_ORIGINS = {
+  dev: {
+    api: "https://api.dev.gogocash.co",
+    admin: "https://admin.dev.gogocash.co",
+  },
+  staging: {
+    api: "https://api-staging.gogocash.co",
+    admin: "https://admin-staging.gogocash.co",
+  },
+  production: {
+    api: PRODUCTION_ORIGINS.api,
+    admin: PRODUCTION_ORIGINS.admin,
+  },
+} as const;
+
+type AdminAppEnvironment = keyof typeof ENVIRONMENT_ORIGINS;
+type PublicEnvironment = Record<string, string | undefined>;
+
+// Expo's production transform only inlines direct process.env.EXPO_PUBLIC_*
+// member expressions. Keep this object literal static; passing process.env
+// itself would leave the reads unresolved in a native bundle.
+const DEFAULT_PUBLIC_ENVIRONMENT: PublicEnvironment = {
+  EXPO_PUBLIC_APP_ENV: process.env.EXPO_PUBLIC_APP_ENV,
+  EXPO_PUBLIC_API_URL: process.env.EXPO_PUBLIC_API_URL,
+  EXPO_PUBLIC_ADMIN_WEB_URL: process.env.EXPO_PUBLIC_ADMIN_WEB_URL,
+};
+
+const ALLOWED_ADMIN_ORIGINS: ReadonlySet<string> = new Set(
+  Object.values(ENVIRONMENT_ORIGINS).map(({ admin }) => admin),
+);
 
 /*
  * EXPO_PUBLIC_ADMIN_NATIVE_ENABLED USED TO LIVE HERE, AND WAS REMOVED.
@@ -21,8 +52,83 @@ const STAGING_API = "https://api-staging.gogocash.co";
  */
 
 export function resolveApiBaseUrl(
-  env: Record<string, string | undefined> = process.env,
+  env: PublicEnvironment = DEFAULT_PUBLIC_ENVIRONMENT,
 ): string {
-  const configured = env.EXPO_PUBLIC_API_URL?.trim();
-  return (configured || STAGING_API).replace(/\/+$/, "");
+  return resolvePairedOrigin(env, "api", "EXPO_PUBLIC_API_URL");
+}
+
+/**
+ * The still-live Next.js admin used for deliberate per-screen fallback.
+ * Kept separate from the API URL so a profile cannot accidentally cross
+ * environments (for example, staging data with the production admin UI).
+ */
+export function resolveAdminWebBaseUrl(
+  env: PublicEnvironment = DEFAULT_PUBLIC_ENVIRONMENT,
+): string {
+  return resolvePairedOrigin(env, "admin", "EXPO_PUBLIC_ADMIN_WEB_URL");
+}
+
+export function resolveAdminWebRouteUrl(
+  pathname: string,
+  baseUrl: string = resolveAdminWebBaseUrl(),
+): string {
+  const base = normalizeHttpsOrigin(baseUrl, "web admin origin");
+  if (!ALLOWED_ADMIN_ORIGINS.has(base)) {
+    throw new Error("The web admin origin is not an approved GoGoCash origin.");
+  }
+
+  // Remove every leading slash before joining. `new URL("//evil", base)` would
+  // treat the route as a protocol-relative host and escape the configured
+  // environment; string joining keeps it an internal admin path.
+  const internalPath = pathname.trim().replace(/^\/+/, "");
+  return internalPath ? `${base}/${internalPath}` : base;
+}
+
+function resolvePairedOrigin(
+  env: PublicEnvironment,
+  kind: "api" | "admin",
+  variableName: "EXPO_PUBLIC_API_URL" | "EXPO_PUBLIC_ADMIN_WEB_URL",
+): string {
+  const environment = resolveEnvironment(env.EXPO_PUBLIC_APP_ENV);
+  const expected = ENVIRONMENT_ORIGINS[environment][kind];
+  const configured = env[variableName]?.trim();
+  if (!configured) return expected;
+
+  const normalized = normalizeHttpsOrigin(configured, variableName);
+  if (normalized !== expected) {
+    throw new Error(
+      `${variableName} must match EXPO_PUBLIC_APP_ENV=${environment}.`,
+    );
+  }
+  return normalized;
+}
+
+function resolveEnvironment(raw: string | undefined): AdminAppEnvironment {
+  const environment = raw?.trim() || "staging";
+  if (!Object.hasOwn(ENVIRONMENT_ORIGINS, environment)) {
+    throw new Error(`Unsupported EXPO_PUBLIC_APP_ENV: ${environment}.`);
+  }
+  return environment as AdminAppEnvironment;
+}
+
+function normalizeHttpsOrigin(raw: string, label: string): string {
+  const withoutRootSlashes = raw.trim().replace(/\/+$/, "");
+  let parsed: URL;
+  try {
+    parsed = new URL(withoutRootSlashes);
+  } catch {
+    throw new Error(`${label} must be an absolute HTTPS origin.`);
+  }
+
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.pathname !== "/" ||
+    parsed.search !== "" ||
+    parsed.hash !== ""
+  ) {
+    throw new Error(`${label} must be an exact HTTPS origin.`);
+  }
+  return parsed.origin;
 }

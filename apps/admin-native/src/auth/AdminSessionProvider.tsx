@@ -13,7 +13,14 @@
  * instance of it above the router so every consumer sees the same session.
  */
 import { useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useCallback, useMemo } from "react";
+import {
+  createContext,
+  useContext,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
 
 import {
   type UseAdminSession,
@@ -29,6 +36,27 @@ export function AdminSessionProvider({
 }) {
   const session = useAdminSession();
   const queryClient = useQueryClient();
+  const previousIdentityId = useRef<string | null>(null);
+
+  useEffect(() => {
+    // Keep the last authenticated id through the transient `loading` state so
+    // signing in as B after A is detectable. Automatic refresh invalidation,
+    // restore failure and remote revocation publish signed-out without calling
+    // the explicit signOut wrapper below, so cache isolation belongs here.
+    if (session.state.status === "loading") return;
+    if (session.state.status === "signed-out") {
+      queryClient.clear();
+      previousIdentityId.current = null;
+      return;
+    }
+    if (
+      previousIdentityId.current !== null &&
+      previousIdentityId.current !== session.state.identity._id
+    ) {
+      queryClient.clear();
+    }
+    previousIdentityId.current = session.state.identity._id;
+  }, [queryClient, session.state]);
 
   /**
    * Sign-out must forget the data too, not just the token.

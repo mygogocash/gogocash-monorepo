@@ -82,6 +82,7 @@ const walletHeroGlassGradientStyle = {
 export function AccountPageShell({
   activeRouteId,
   children,
+  contentEdgeToEdge = false,
   onRefresh,
   overlay,
   scrollRef,
@@ -92,6 +93,15 @@ export function AccountPageShell({
 }: {
   activeRouteId: AccountRouteId;
   children: ReactNode;
+  /**
+   * Drop the shell's content gutters so a child surface runs to the screen edges.
+   *
+   * Opt-IN: 24 screens mount this shell, and all but the caller expect the gutters —
+   * a default of `true` would silently reflow every account page. NOTE this also
+   * removes the bottom-nav clearance, so an opting-in screen owns that clearance
+   * itself or its last rows sit under the nav (founder-accepted for /profile/info).
+   */
+  contentEdgeToEdge?: boolean;
   /** Refresh the data owned by this route. The shell keeps the native indicator controlled. */
   onRefresh?: () => Promise<unknown> | unknown;
   /**
@@ -257,11 +267,19 @@ export function AccountPageShell({
             isDesktop ? null : styles.pageMinFill,
             useDesktopFullBleedChrome ? styles.pageDesktopFullBleed : null,
             {
-              paddingBottom: showBottomNav
-                ? mobileShellLayout.bottomNavClearance + 18
-                : 0,
-              paddingHorizontal: useDesktopFullBleedChrome ? 0 : frameMetrics.paddingHorizontal,
-              paddingTop: Math.max(spacing.md, insets.top + spacing.md),
+              paddingBottom: contentEdgeToEdge
+                ? 0
+                : showBottomNav
+                  ? mobileShellLayout.bottomNavClearance + 18
+                  : 0,
+              paddingHorizontal: contentEdgeToEdge
+                ? 0
+                : useDesktopFullBleedChrome
+                  ? 0
+                  : frameMetrics.paddingHorizontal,
+              paddingTop: contentEdgeToEdge
+                ? 0
+                : Math.max(spacing.md, insets.top + spacing.md),
             },
           ]}
           ref={effectiveScrollRef}
@@ -296,6 +314,10 @@ export function AccountPageShell({
             <View
               style={[
                 styles.questContent,
+                // Let an edge-to-edge child grow into the `pageMinFill` height, so a
+                // page with little content still paints its surface to the bottom
+                // instead of stopping mid-screen over the page background.
+                contentEdgeToEdge ? styles.questContentFill : null,
                 useDesktopHomepageFooter
                   ? [
                       styles.questContentDesktopCap,
@@ -821,6 +843,13 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
   questContent: {
     gap: spacing.lg,
     width: "100%",
+  },
+  /**
+   * Opt-in companion to `contentEdgeToEdge`: without it the fill chain breaks here and
+   * a short page's surface stops wherever its content ends.
+   */
+  questContentFill: {
+    flexGrow: 1,
   },
   questContentDesktopCap: {
     alignSelf: "center",

@@ -25,7 +25,10 @@ import { CreateWithdrawMethod } from './dto/update-withdraw.dto';
 import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-reward.dto';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
-import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import {
+  ADMIN_READ_OPERATION_KEY,
+  AuthAdminGuard,
+} from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { ROLES_KEY } from 'src/admin/roles.decorator';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
@@ -613,17 +616,78 @@ describe('WithdrawController', () => {
       expect(service.createRewardList).toHaveBeenCalledWith(body);
     });
 
-    it('createConversionReward > given a conversion-reward body > then service.createConversionReward is called with it', async () => {
+    it('createConversionReward > forwards the stable command key and authenticated admin actor', async () => {
       const body: RequestCreateConversionReward = {
         reward_type: 'quest',
         reward_amount: 100 as unknown as number,
         reward_currency: 'THB',
         user: 'email',
       };
+      const req = {
+        user: {
+          sub: 'admin-1',
+          email: 'operator@gogocash.co',
+          role: 'superadmin',
+        },
+      } as unknown as Request;
 
-      await controller.createConversionReward(body);
+      await controller.createConversionReward(
+        req,
+        body,
+        'reward-command-2026-08-09-001',
+        'admin-1',
+      );
 
-      expect(service.createConversionReward).toHaveBeenCalledWith(body);
+      expect(service.createConversionReward).toHaveBeenCalledWith(
+        body,
+        'reward-command-2026-08-09-001',
+        {
+          id: 'admin-1',
+          label: 'operator@gogocash.co',
+          role: 'superadmin',
+        },
+      );
     });
+
+    it.each([undefined, '', 'admin-2'])(
+      'createConversionReward > given expected actor %p > refuses before the money service',
+      async (expectedAdminId) => {
+        const req = {
+          user: {
+            sub: 'admin-1',
+            email: 'operator@gogocash.co',
+            role: 'superadmin',
+          },
+        } as unknown as Request;
+
+        await expect(
+          controller.createConversionReward(
+            req,
+            {
+              reward_type: 'quest',
+              reward_amount: 100,
+              reward_currency: 'THB',
+              user: '507f1f77bcf86cd799439011',
+            },
+            'reward-command-2026-08-09-001',
+            expectedAdminId,
+          ),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'ADMIN_ACTOR_PRECONDITION_FAILED' },
+        });
+
+        expect(service.createConversionReward).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  it('marks the native MyCashback eligibility POST as read-only for the session gate', () => {
+    expect(
+      Reflect.getMetadata(
+        ADMIN_READ_OPERATION_KEY,
+        WithdrawController.prototype.checkWithdrawMyCashbackAdmin,
+      ),
+    ).toBe(true);
   });
 });

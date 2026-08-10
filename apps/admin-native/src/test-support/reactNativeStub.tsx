@@ -23,12 +23,22 @@ type Props = Record<string, unknown> & { children?: ReactNode };
 
 const host =
   (tag: string) =>
-  ({ children, accessibilityLabel, accessibilityRole, ...rest }: Props) =>
+  ({
+    children,
+    accessibilityLabel,
+    accessibilityRole,
+    testID,
+    ...rest
+  }: Props) =>
     createElement(
       tag,
       {
         "aria-label": accessibilityLabel as string | undefined,
         role: accessibilityRole as string | undefined,
+        // Maestro selects by testID on device. Mapping it to data-testid keeps
+        // React from warning about an unknown DOM attribute, and lets a unit
+        // test assert the id a flow depends on actually renders.
+        "data-testid": testID as string | undefined,
         ...stripNativeOnlyProps(rest),
       },
       children,
@@ -60,9 +70,15 @@ export const ActivityIndicator = ({ accessibilityLabel }: Props) =>
     "aria-label": accessibilityLabel as string | undefined,
   });
 
-export const TextInput = ({ accessibilityLabel, value, onChangeText }: Props) =>
+export const TextInput = ({
+  accessibilityLabel,
+  testID,
+  value,
+  onChangeText,
+}: Props) =>
   createElement("input", {
     "aria-label": accessibilityLabel as string | undefined,
+    "data-testid": testID as string | undefined,
     value: value as string | undefined,
     onChange: (e: { target: { value: string } }) =>
       (onChangeText as ((v: string) => void) | undefined)?.(e.target.value),

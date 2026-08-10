@@ -12,22 +12,19 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
 import type { AdminApiClient } from "@admin/api/client";
 import { resolveAdminSessionStore } from "@admin/auth/adminSessionStore";
+import {
+  type AdminIdentity,
+  type AdminIdentityListener,
+  sharedAdminIdentityUpdates,
+} from "@admin/auth/adminIdentityUpdates";
 import { Platform } from "react-native";
 
-export type AdminIdentity = {
-  _id: string;
-  role: string;
-  /**
-   * Server-reported, re-read on every refresh. Absent MEANS NO — a client that
-   * never heard an explicit yes does not write.
-   */
-  writesEnabled: boolean;
-};
+export type { AdminIdentity } from "@admin/auth/adminIdentityUpdates";
 
 export type AdminSessionState =
   | { status: "loading" }
   | { status: "signed-out"; error?: string }
-  | { status: "signed-in"; identity: AdminIdentity };
+  | { status: "signed-in"; identity: AdminIdentity; error?: string };
 
 export type UseAdminSession = {
   state: AdminSessionState;
@@ -40,6 +37,8 @@ type Deps = {
   getClient?: () => Promise<AdminApiClient>;
   /** Reads any persisted session on mount. Defaults to the secure store. */
   readIdentity?: () => Promise<AdminIdentity | null>;
+  /** Identity-only updates from login, refresh, and logout. */
+  subscribeIdentity?: (listener: AdminIdentityListener) => () => void;
 };
 
 /**
@@ -71,10 +70,23 @@ export function useAdminSession(deps: Deps = {}): UseAdminSession {
 
   useEffect(() => {
     let cancelled = false;
+    let updateRevision = 0;
+    const unsubscribe = (
+      deps.subscribeIdentity ?? sharedAdminIdentityUpdates.subscribe
+    )((identity) => {
+      if (cancelled) return;
+      updateRevision += 1;
+      setState(
+        identity ? { status: "signed-in", identity } : { status: "signed-out" },
+      );
+    });
+    const restoreRevision = updateRevision;
     void (async () => {
       try {
         const identity = await (deps.readIdentity ?? readStoredIdentity)();
-        if (cancelled) return;
+        // A login/refresh/logout event that arrived while SecureStore was being
+        // read is newer than the persisted snapshot and must win.
+        if (cancelled || updateRevision !== restoreRevision) return;
         setState(
           identity
             ? { status: "signed-in", identity }
@@ -88,6 +100,7 @@ export function useAdminSession(deps: Deps = {}): UseAdminSession {
     })();
     return () => {
       cancelled = true;
+      unsubscribe();
     };
     // deps.readIdentity is a stable injection point, not reactive state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -123,10 +136,20 @@ export function useAdminSession(deps: Deps = {}): UseAdminSession {
     try {
       const client = await getClient();
       await client.logout();
-    } finally {
-      // Sign-out must succeed locally even if resolving the client fails —
-      // an operator who taps sign out must never be left holding a session.
       setState({ status: "signed-out" });
+    } catch {
+      // The client publishes signed-out only after SecureStore deletion. If
+      // deletion fails, keep the honest signed-in state and tell the operator
+      // that the credential remains active on this device.
+      setState((current) =>
+        current.status === "signed-in"
+          ? {
+              ...current,
+              error:
+                "Sign-out failed. Your session is still active on this device. Try again.",
+            }
+          : current,
+      );
     }
   }, [getClient]);
 

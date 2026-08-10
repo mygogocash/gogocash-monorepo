@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Controller,
   Get,
   Post,
@@ -38,13 +39,37 @@ import { Request } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
-import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import {
+  AdminReadOperation,
+  AuthAdminGuard,
+} from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
 import { requireAdminActor } from 'src/admin/activity/admin-activity.actor';
 import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-reward.dto';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
+
+const ADMIN_ACTOR_PRECONDITION_FAILED = 'ADMIN_ACTOR_PRECONDITION_FAILED';
+
+function assertExpectedAdminActor(
+  expectedActorIdRaw: string | undefined,
+  authenticatedActorId: string,
+): void {
+  const expectedActorId = String(expectedActorIdRaw ?? '').trim();
+  if (
+    !expectedActorId ||
+    expectedActorId.length > 128 ||
+    expectedActorId !== authenticatedActorId
+  ) {
+    throw new ConflictException({
+      code: ADMIN_ACTOR_PRECONDITION_FAILED,
+      message:
+        'The signed-in admin changed after this reward was reviewed. Review it again before submitting.',
+    });
+  }
+}
+
 @Controller('withdraw')
 @TermsAccess('essential')
 export class WithdrawController {
@@ -158,6 +183,7 @@ export class WithdrawController {
   @Roles('viewer')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @AdminReadOperation()
   @Post('check-my-cashback-admin/:userId')
   checkWithdrawMyCashbackAdmin(
     @Req() req: Request,
@@ -420,7 +446,30 @@ export class WithdrawController {
   @Roles('superadmin')
   @Post('create-conversion-reward')
   @ApiBody({ type: RequestCreateConversionReward })
-  async createConversionReward(@Body() body: RequestCreateConversionReward) {
-    return this.withdrawService.createConversionReward(body);
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    description:
+      'Stable command key; an identical retry returns the first reward conversion',
+  })
+  @ApiHeader({
+    name: 'X-Expected-Admin-Id',
+    required: true,
+    description:
+      'Admin identity bound to the reviewed command; must match the authenticated actor',
+  })
+  async createConversionReward(
+    @Req() req: Request,
+    @Body() body: RequestCreateConversionReward,
+    @Headers('idempotency-key') idempotencyKey?: string,
+    @Headers('x-expected-admin-id') expectedAdminId?: string,
+  ) {
+    const actor = requireAdminActor(req);
+    assertExpectedAdminActor(expectedAdminId, actor.id);
+    return this.withdrawService.createConversionReward(
+      body,
+      idempotencyKey,
+      actor,
+    );
   }
 }

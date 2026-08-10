@@ -8,20 +8,33 @@
  * No optimistic state: the form does not clear until the server confirms. A
  * cleared form is how an operator concludes a grant landed and grants again.
  */
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, TextInput, View, Pressable } from "react-native";
 
 import {
+  type RewardGrantReceipt,
   type ValueGrant,
   type ValueGrantKind,
   assertGrantable,
   describeGrant,
+  describeRewardGrantReceipt,
   grantValue,
 } from "@admin/api/valueGrantApi";
+import {
+  type ConfirmedRewardGrantCommand,
+  acknowledgeNativeRewardGrantCommand,
+  confirmNativeRewardGrantCommand,
+  discardNativeRewardGrantCommand,
+  loadNativeRewardGrantCommand,
+  stageNativeRewardGrantCommand,
+} from "@admin/api/rewardGrantCommandStore";
+import { AdminApiError, type AdminApiClient } from "@admin/api/client";
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
 import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
+import { resolveApiBaseUrl } from "@admin/config/adminAppConfig";
 import { ConfirmWriteSheet } from "@admin/mutations/ConfirmWriteSheet";
 import { useConfirmedMutation } from "@admin/mutations/useConfirmedMutation";
+import { WriteNotSentError } from "@admin/mutations/describeWriteFailure";
 
 export function ValueGrantScreen({ kind }: { kind: ValueGrantKind }) {
   const [label, setLabel] = useState("");
@@ -29,6 +42,49 @@ export function ValueGrantScreen({ kind }: { kind: ValueGrantKind }) {
   const [user, setUser] = useState("");
   const [currency, setCurrency] = useState("THB");
   const [invalid, setInvalid] = useState<string | null>(null);
+  const [confirmedReward, setConfirmedReward] =
+    useState<ConfirmedRewardGrantCommand | null>(null);
+  const stagedGrant = useRef<{
+    grant: ValueGrant;
+    ownerId: string;
+  } | null>(null);
+
+  const { state: sessionState } = useSharedAdminSession();
+  const ownerId =
+    sessionState.status === "signed-in"
+      ? sessionState.identity._id.trim()
+      : null;
+  const apiEnvironment = resolveApiBaseUrl();
+
+  useEffect(() => {
+    let active = true;
+    // Never carry a receipt across a route or identity transition while the
+    // newly scoped SecureStore record is still loading.
+    setConfirmedReward(null);
+    if (kind !== "reward" || !ownerId) {
+      return () => {
+        active = false;
+      };
+    }
+    void loadNativeRewardGrantCommand(apiEnvironment, ownerId)
+      .then((command) => {
+        if (active && command?.state === "confirmed") {
+          setConfirmedReward(command);
+        }
+      })
+      .catch((caught: unknown) => {
+        if (active) {
+          setInvalid(
+            caught instanceof Error
+              ? caught.message
+              : "The reward journal could not be loaded.",
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiEnvironment, kind, ownerId]);
 
   const grant: ValueGrant = {
     kind,
@@ -40,12 +96,124 @@ export function ValueGrantScreen({ kind }: { kind: ValueGrantKind }) {
     currency: kind === "reward" ? currency : undefined,
   };
 
-  const run = useCallback(
-    async () => grantValue(await getSharedAdminApiClient(), grant),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [kind, label, amount, user, currency],
-  );
-  const { state: sessionState } = useSharedAdminSession();
+  const run = useCallback(async () => {
+    // Snapshot before the first await. The form remains editable while the
+    // client resolves, so reading the ref afterwards could send a newer grant
+    // than the one named in the confirmation the operator approved.
+    const approved = stagedGrant.current;
+    if (!approved) throw new WriteNotSentError("No value grant is staged.");
+    if (!ownerId || ownerId !== approved.ownerId) {
+      throw new WriteNotSentError(
+        "The signed-in admin changed after review. No reward request was sent.",
+      );
+    }
+
+    let client: AdminApiClient;
+    try {
+      client = await getSharedAdminApiClient();
+    } catch (caught) {
+      throw new WriteNotSentError(
+        caught instanceof Error
+          ? `${caught.message} No reward request was sent.`
+          : "The admin client is unavailable. No reward request was sent.",
+      );
+    }
+    if (approved.grant.kind === "points") {
+      return grantValue(client, approved.grant, undefined, approved.ownerId);
+    }
+
+    let command;
+    try {
+      command = await stageNativeRewardGrantCommand(
+        apiEnvironment,
+        approved.ownerId,
+        approved.grant,
+      );
+    } catch (caught) {
+      // The shared mutation substrate deliberately replaces raw money-write
+      // errors with certainty wording. Keep that safeguard, but also expose
+      // the durable-journal reason so an operator knows which exact prior
+      // reward must be reconciled instead of repeatedly submitting this one.
+      setInvalid(
+        caught instanceof Error
+          ? caught.message
+          : "The reward command could not be secured.",
+      );
+      throw new WriteNotSentError(
+        caught instanceof Error
+          ? caught.message
+          : "The reward command could not be secured. No request was sent.",
+      );
+    }
+    if (command.state === "confirmed") {
+      // The same normalized intent already has an authoritative receipt. It is
+      // a display operation now, never another network request.
+      setConfirmedReward(command);
+      return command;
+    }
+    setConfirmedReward(null);
+    let receipt: RewardGrantReceipt | undefined;
+    try {
+      receipt = await grantValue(
+        client,
+        approved.grant,
+        command.key,
+        approved.ownerId,
+      );
+    } catch (caught) {
+      // These are the statuses the API client can prove were refusals. A 5xx,
+      // timeout, malformed response, or storage failure retains the command so
+      // the only available retry reuses the same identity.
+      const namedPreWriteConflict =
+        caught instanceof AdminApiError &&
+        caught.status === 409 &&
+        [
+          "ADMIN_ACTOR_PRECONDITION_FAILED",
+          "ADMIN_SESSION_IDENTITY_CHANGED",
+        ].includes(caught.code ?? "");
+      if (
+        caught instanceof AdminApiError &&
+        ([400, 401, 403, 404, 422].includes(caught.status) ||
+          namedPreWriteConflict)
+      ) {
+        try {
+          await discardNativeRewardGrantCommand(command);
+        } catch {
+          // The API refusal is still authoritative. If the exact record was
+          // retained it will keep later grants fail-closed; if deletion landed
+          // before SecureStore reported an error, starting a new command is
+          // safe because this request definitely did not apply.
+        }
+      }
+      throw caught;
+    }
+    if (!receipt) {
+      // Rewards always return a verified receipt. This branch is a type-level
+      // guard against accidentally weakening grantValue's contract later.
+      throw new Error("The reward response did not include a receipt.");
+    }
+    const inMemoryConfirmation: ConfirmedRewardGrantCommand = {
+      ...command,
+      state: "confirmed",
+      receipt,
+    };
+    try {
+      const confirmed = await confirmNativeRewardGrantCommand(command, receipt);
+      setConfirmedReward(confirmed);
+      return confirmed;
+    } catch (caught) {
+      // The HTTP response is authoritative even if SecureStore failed. Show it
+      // in this process; the durable record remains either pending (and safely
+      // reuses this key) or confirmed if the write landed before an exception.
+      setConfirmedReward(inMemoryConfirmation);
+      setInvalid(
+        caught instanceof Error
+          ? `Server confirmed the reward, but its local receipt could not be secured: ${caught.message}`
+          : "Server confirmed the reward, but its local receipt could not be secured.",
+      );
+      return inMemoryConfirmation;
+    }
+  }, [apiEnvironment, ownerId]);
   // Default deny: the server has to say yes, and it re-says it every refresh.
   const writesEnabled =
     sessionState.status === "signed-in" && sessionState.identity.writesEnabled;
@@ -60,6 +228,10 @@ export function ValueGrantScreen({ kind }: { kind: ValueGrantKind }) {
       // substrate exists to prevent. grantValue re-checks; this is about what
       // the operator is asked to approve.
       assertGrantable(grant);
+      if (!ownerId) throw new Error("A signed-in admin identity is required.");
+      // Freeze the values named by the confirmation. Retry must resend both
+      // the same payload and the same command key.
+      stagedGrant.current = { grant: { ...grant }, ownerId };
       mutation.request({
         effect: describeGrant(grant),
         band: "money-path",
@@ -71,7 +243,34 @@ export function ValueGrantScreen({ kind }: { kind: ValueGrantKind }) {
     }
   };
 
-  const done = mutation.status === "done";
+  const done =
+    kind === "reward" ? confirmedReward !== null : mutation.status === "done";
+
+  const acknowledgeReward = useCallback(async () => {
+    const confirmed = confirmedReward;
+    if (!confirmed) return;
+    try {
+      const acknowledged = await acknowledgeNativeRewardGrantCommand(confirmed);
+      if (!acknowledged) {
+        throw new Error(
+          "The stored receipt changed before it could be acknowledged.",
+        );
+      }
+      setConfirmedReward(null);
+      stagedGrant.current = null;
+      setUser("");
+      setAmount("");
+      setLabel("");
+      setCurrency("THB");
+      setInvalid(null);
+    } catch (caught) {
+      setInvalid(
+        caught instanceof Error
+          ? caught.message
+          : "The reward receipt could not be acknowledged.",
+      );
+    }
+  }, [confirmedReward]);
 
   return (
     <View style={styles.container}>
@@ -80,10 +279,10 @@ export function ValueGrantScreen({ kind }: { kind: ValueGrantKind }) {
       </Text>
 
       <TextInput
-        accessibilityLabel="Recipient"
+        accessibilityLabel={kind === "reward" ? "Member ID" : "Recipient"}
         autoCapitalize="none"
         onChangeText={setUser}
-        placeholder="Recipient"
+        placeholder={kind === "reward" ? "24-character member ID" : "Recipient"}
         style={styles.input}
         value={user}
       />
@@ -120,9 +319,24 @@ export function ValueGrantScreen({ kind }: { kind: ValueGrantKind }) {
       ) : null}
 
       {done ? (
-        // Stated only after the server answered. The form is left filled so the
-        // operator can see exactly what was sent.
-        <Text style={styles.done}>Credited.</Text>
+        kind === "reward" && confirmedReward ? (
+          <View style={styles.receipt}>
+            <Text accessibilityRole="alert" style={styles.done}>
+              {describeRewardGrantReceipt(confirmedReward.receipt)}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void acknowledgeReward()}
+            >
+              <Text style={styles.acknowledge}>
+                Acknowledge and start new grant
+              </Text>
+            </Pressable>
+          </View>
+        ) : (
+          // Points do not yet have a server idempotency/receipt contract.
+          <Text style={styles.done}>Credited.</Text>
+        )
       ) : null}
 
       <Pressable accessibilityRole="button" onPress={ask}>
@@ -148,4 +362,6 @@ const styles = StyleSheet.create({
   submit: { fontSize: 15, fontWeight: "600", paddingVertical: 10 },
   error: { fontSize: 13 },
   done: { fontSize: 14, fontWeight: "500" },
+  receipt: { gap: 6 },
+  acknowledge: { fontSize: 14, fontWeight: "600", paddingVertical: 8 },
 });

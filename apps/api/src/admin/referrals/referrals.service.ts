@@ -30,8 +30,9 @@ export class ReferralsService {
       return existing;
     }
 
-    // Create default config if none exists (singleton)
-    const created = await this.referralConfigModel.create({
+    // Reads never initialize configuration. The superadmin PUT owns the first
+    // persisted singleton; schema defaults fill any omitted fields there.
+    return {
       enabled: true,
       reward_type: 'points',
       referrer_reward: 100,
@@ -39,9 +40,7 @@ export class ReferralsService {
       currency: 'points',
       max_referrals_per_user: 0,
       require_approval: false,
-    });
-
-    return created.toObject();
+    };
   }
 
   async updateConfig(data: UpdateReferralConfigDto) {

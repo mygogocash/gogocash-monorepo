@@ -26,6 +26,25 @@ describe("admin-native EAS build profiles", () => {
     }
   });
 
+  it("pairs every API environment with an explicit web-admin fallback", () => {
+    expect(eas.build.development?.env).toMatchObject({
+      EXPO_PUBLIC_API_URL: "https://api.dev.gogocash.co",
+      EXPO_PUBLIC_ADMIN_WEB_URL: "https://admin.dev.gogocash.co",
+    });
+    expect(eas.build.preview?.env).toMatchObject({
+      EXPO_PUBLIC_API_URL: "https://api-staging.gogocash.co",
+      EXPO_PUBLIC_ADMIN_WEB_URL: "https://admin-staging.gogocash.co",
+    });
+  });
+
+  it("never points the web fallback at production", () => {
+    for (const [name, profile] of Object.entries(eas.build)) {
+      expect(profile.env?.EXPO_PUBLIC_ADMIN_WEB_URL, name).not.toBe(
+        "https://admin.gogocash.co",
+      );
+    }
+  });
+
   it("does not carry the customer app's EAS project id", () => {
     // apps/app's id is for a different application. Copying it would push
     // admin builds into the customer app's project and channel namespace.
@@ -36,10 +55,9 @@ describe("admin-native EAS build profiles", () => {
   });
 
   it("does not enable the native session flag from a build profile", () => {
-    // EXPO_PUBLIC_ADMIN_NATIVE_ENABLED and the API's
-    // ADMIN_NATIVE_SESSION_ENABLED are the two halves of the kill switch.
-    // Baking either into a build profile removes the ability to throw it
-    // without a rebuild.
+    // The build-time client gate and the API's session switch + generation are
+    // independent controls. Baking the client gate into a profile removes the
+    // ability to keep an artifact dark without rebuilding it.
     for (const [name, profile] of Object.entries(eas.build)) {
       expect(
         profile.env?.EXPO_PUBLIC_ADMIN_NATIVE_ENABLED,

@@ -217,11 +217,11 @@ describe("updateQuestCampaign", () => {
 });
 
 describe("QuestCampaignScreen", () => {
-  it("ports both routes", () => {
+  it("keeps both entrypoints on web fallback until revision parity exists", () => {
     for (const route of ["/quest/create", "/quest/[questId]/edit"]) {
       const entry = SCREEN_REGISTRY.find((e) => e.route === route);
-      expect(entry?.status, route).toBe("ported");
-      expect(entry?.blockedReason, route).toBeUndefined();
+      expect(entry?.status, route).toBe("blocked");
+      expect(entry?.blockedReason, route).toMatch(/revision/i);
     }
   });
 

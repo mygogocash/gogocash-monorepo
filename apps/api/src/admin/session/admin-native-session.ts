@@ -39,12 +39,29 @@ import {
  *
  * FAIL-CLOSED
  *
- * Disabled unless ADMIN_NATIVE_SESSION_ENABLED is exactly "true". No native
- * admin client exists yet; shipping this dark keeps a second credential path
- * from existing in production before anything needs it.
+ * Disabled unless ADMIN_NATIVE_SESSION_ENABLED is exactly "true" AND
+ * ADMIN_NATIVE_SESSION_GENERATION is a valid non-empty generation. The
+ * generation is signed into every native access and refresh token and checked
+ * on every request, so an operator must rotate it before re-enabling the switch;
+ * tokens from the previous generation cannot come back to life.
  */
 
 export const ADMIN_NATIVE_SESSION_FLAG = 'ADMIN_NATIVE_SESSION_ENABLED';
+export const ADMIN_NATIVE_SESSION_GENERATION_FLAG =
+  'ADMIN_NATIVE_SESSION_GENERATION';
+
+const ADMIN_NATIVE_SESSION_GENERATION_PATTERN = /^[A-Za-z0-9._:-]{1,64}$/;
+
+export function adminNativeSessionGeneration(
+  env: Record<string, string | undefined> = process.env,
+): string | null {
+  const generation = String(
+    env[ADMIN_NATIVE_SESSION_GENERATION_FLAG] ?? '',
+  ).trim();
+  return ADMIN_NATIVE_SESSION_GENERATION_PATTERN.test(generation)
+    ? generation
+    : null;
+}
 
 /**
  * Whether a signed-in native client may WRITE.
@@ -69,11 +86,14 @@ export function isAdminNativeWritesEnabled(
   return env[ADMIN_NATIVE_WRITES_FLAG] === 'true';
 }
 
-/** Only the exact string "true" enables it. Anything else fails closed. */
+/** Exact-string enable plus a valid generation; either missing value is OFF. */
 export function isAdminNativeSessionEnabled(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
-  return env[ADMIN_NATIVE_SESSION_FLAG] === 'true';
+  return (
+    env[ADMIN_NATIVE_SESSION_FLAG] === 'true' &&
+    adminNativeSessionGeneration(env) !== null
+  );
 }
 
 /**

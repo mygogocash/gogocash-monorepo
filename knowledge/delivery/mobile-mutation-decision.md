@@ -1,7 +1,7 @@
 ---
 type: Policy
 title: Decision brief — may an admin write from a phone?
-description: The 12 blocked admin screens split into two risk classes with different answers available; what yes, no, and split each mean concretely.
+description: The policy decision allowing future phone writes, the safeguards it requires, and the parity and parallel-run gates that still prevent web-admin decommission.
 tags: [audience:internal, delivery, admin]
 timestamp: 2026-08-09T00:00:00Z
 ---
@@ -9,18 +9,30 @@ timestamp: 2026-08-09T00:00:00Z
 # Decision brief — may an admin write from a phone?
 
 > **DECIDED 2026-08-09: yes, both classes.** The founder chose "yes, both" over
-> the split this brief recommended, after the tradeoffs below were stated. All 12
-> routes moved from `blocked` to `pending`; Phase 5 (deleting the Next.js admin)
-> can complete. The brief is kept as the record of what was weighed, not as an
-> open question.
+> the split this brief recommended, after the tradeoffs below were stated. That
+> is policy authorization to build and validate the workflows; it is not parity,
+> parallel-run acceptance, or permission to delete the Next.js admin.
 >
 > **What that authorises:** ledger-moving writes from a phone, including
 > `/withdraw/[id]` approve/reject cashback and manual mark-paid, and
 > points/reward minting. The safeguards below are no longer optional extras —
 > see "Because the answer was yes, both".
 
-This was the only decision blocking the admin → Expo migration. 38 of 50 routes
-are ported; the remaining 12 are all mutation surfaces.
+## Current execution verdict — issue #1652 review
+
+`canDecommissionWebAdmin()` currently returns **false**. The enumerated registry
+contains 55 product routes: 51 are parity-ready and four remain blocked:
+`/quest/create`, `/quest/[questId]/edit`, `/points`, and `/withdraw/[id]`.
+In addition, every money-path route needs a committed parallel-run approval and
+`PARALLEL_RUN_APPROVALS` is empty.
+
+The root layout now applies `MigrationGate` to direct navigation, deep links,
+and dynamic routes. It derives registry patterns from Expo Router segments and
+renders `WebFallbackScreen` for a blocked or unapproved screen; the existence of
+a native route file cannot bypass the gate.
+
+The policy question below was one blocker in the admin → Expo migration. It was
+never the only technical or acceptance gate.
 
 **I have been framing this as one yes/no question. That framing is wrong, and it
 is probably why it has not been answered.** The 12 split into two classes with
@@ -60,11 +72,11 @@ another edit.
 
 ## The three answers, concretely
 
-| Answer                                   | Unblocks | Phase 5         | What you accept                                                      |
-| ---------------------------------------- | -------- | --------------- | -------------------------------------------------------------------- |
-| **Yes, both**                            | 12       | completes       | Payout approval from a phone                                         |
-| **Split — catalogue yes, money path no** | 7        | never completes | Catalogue edits from a phone; money path stays web-only, permanently |
-| **No, neither**                          | 0        | never completes | Native admin is a read-only companion; web admin is permanent        |
+| Answer                                   | Policy effect                         | What you accept                                                      |
+| ---------------------------------------- | ------------------------------------- | -------------------------------------------------------------------- |
+| **Yes, both**                            | Allows parity and acceptance work     | Payout approval from a phone                                         |
+| **Split — catalogue yes, money path no** | Keeps money paths permanently on web  | Catalogue edits from a phone; money path stays web-only, permanently |
+| **No, neither**                          | Keeps every mutation on the web admin | Native admin is a read-only companion; web admin is permanent        |
 
 **"Never completes" is not a failure state.** Phase 5 is _delete the Next.js
 admin_. If the money path stays web-only by policy, that deletion was never
@@ -82,9 +94,9 @@ a split; with the wider answer they are now required, not suggested:
 1. **Confirmation before every write, showing what will change.** Not a generic
    "are you sure" — the specific effect, because a phone is used while walking
    and distracted. Mandatory on the money path.
-2. **`ADMIN_REFRESH_REUSE_DETECTION_ENABLED=true`** (built, off by default, PR
-   #1624). A device that can move balances is a device whose stolen refresh
-   token must be detectable.
+2. **Tracked refresh chains.** Native sessions are now always reuse-tracked;
+   `ADMIN_REFRESH_REUSE_DETECTION_ENABLED=true` remains the staged web control.
+   A device that can move balances cannot have an untracked replay window.
 
 And two more that only matter under "yes, both":
 
@@ -108,18 +120,28 @@ If you take the split, two things should ship with it rather than after:
 
 1. A confirm step on `/banner/modal-popups`, because replace-set deletion is not
    obvious from the UI.
-2. `ADMIN_REFRESH_REUSE_DETECTION_ENABLED=true` (already built, off by default,
-   PR #1624) — writes from a device raise the cost of a stolen refresh token.
+2. A monitored refresh-chain store. Native tracking is now unconditional;
+   enable the staged web reuse flag where its dependency is monitored.
 
 ## What is already true regardless
 
-- Nothing is enabled anywhere. `ADMIN_NATIVE_SESSION_ENABLED` gates sign-in and
-  is unset.
-- All 8 ported money-path screens are **read-only and unreachable** —
-  `resolveScreenTarget` sends them to web while `PARALLEL_RUN_APPROVALS` is
-  empty. A "no" answer changes nothing that is live.
-- Answering does not commit you to a date. It unblocks work that is currently
-  stalled on the question itself.
+- Preview was observed with the old
+  `ADMIN_NATIVE_SESSION_ENABLED=true` and web reuse flag, but no native session
+  generation exists on that deployed revision. The new code therefore remains
+  404 until a fresh generation is configured through the mixed-revision rollout
+  procedure. This says nothing about production.
+- `ADMIN_NATIVE_WRITES_ENABLED` was unset, and the source-owned native capability
+  approval list is empty. No environment flag can currently authorize a native
+  money write.
+- Reward and manual-conversion writes also remain activation-blocked until their
+  target-specific idempotency index and historical merchant/order claim
+  migrations are applied and verified.
+- All money-path screens resolve to web while `PARALLEL_RUN_APPROVALS` is empty,
+  including route files already marked `ported`.
+- No EAS build, installed-device run, or money-path parallel-run acceptance was
+  produced by the issue #1652 review.
+- Answering the policy question did not commit to a release date or waive these
+  evidence gates.
 
 ## Related
 

@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { AdminApiError } from "@admin/api/client";
-import { describeWriteFailure } from "@admin/mutations/describeWriteFailure";
+import {
+  WriteNotSentError,
+  describeWriteFailure,
+} from "@admin/mutations/describeWriteFailure";
 
 describe("describeWriteFailure", () => {
   it("says NOTHING CHANGED when the server refused", () => {
@@ -59,11 +62,55 @@ describe("describeWriteFailure", () => {
     ).toMatch(/sign in again/i);
   });
 
+  it("maps the server write switch to the existing did-not-happen refusal", () => {
+    const failure = describeWriteFailure(
+      new AdminApiError(
+        403,
+        "Native admin writes are disabled.",
+        "ADMIN_NATIVE_WRITES_DISABLED",
+      ),
+      "money-path",
+    );
+
+    expect(failure).toEqual({
+      certainty: "did-not-happen",
+      message:
+        "Writing is switched off for native admin clients. Nothing was changed.",
+    });
+  });
+
   it("tells a 409 to reload first", () => {
     // Retrying a conflict without reloading just overwrites whatever the other
     // admin did.
     expect(
       describeWriteFailure(new AdminApiError(409, "x"), "catalog").message,
     ).toMatch(/reload/i);
+  });
+
+  it("classifies local durable-command preflight as definitely not sent", () => {
+    expect(
+      describeWriteFailure(
+        new WriteNotSentError(
+          "Secure storage unavailable. No request was sent.",
+        ),
+        "money-path",
+      ),
+    ).toEqual({
+      certainty: "did-not-happen",
+      message: "Secure storage unavailable. No request was sent.",
+    });
+  });
+
+  it("classifies an admin identity switch before send as did-not-happen", () => {
+    expect(
+      describeWriteFailure(
+        new AdminApiError(
+          409,
+          "identity changed",
+          "ADMIN_SESSION_IDENTITY_CHANGED",
+        ),
+        "money-path",
+      ),
+    ).toMatchObject({ certainty: "did-not-happen" });
   });
 });

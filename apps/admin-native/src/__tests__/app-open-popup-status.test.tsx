@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AppOpenPopup } from "@gogocash/contracts";
 
@@ -8,6 +8,42 @@ const request = vi.fn();
 vi.mock("@admin/api/sharedClient", () => ({
   getSharedAdminApiClient: async () => ({ request }),
 }));
+
+beforeEach(() => {
+  request.mockReset();
+});
+
+/**
+ * The screen now loads three endpoints on mount (popups + two banner
+ * surfaces), concurrently — so the mock dispatches by path instead of relying
+ * on call order.
+ */
+function mockApiByPath({
+  popups = [] as AppOpenPopup[],
+  surfaces = {} as Record<string, Record<string, unknown> | Error>,
+  popupsError = null as Error | null,
+}) {
+  request.mockImplementation((path: string) => {
+    if (path === "/admin/app-open-popups") {
+      return popupsError
+        ? Promise.reject(popupsError)
+        : Promise.resolve({ popups });
+    }
+    const surface = surfaces[path];
+    if (surface instanceof Error) return Promise.reject(surface);
+    return Promise.resolve(surface ?? {});
+  });
+}
+
+/** Every listed slot filled and enabled — Active under the shared derivation. */
+function activeSurface(slots: readonly number[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const n of slots) {
+    out[`image_${n}`] = `img-${n}.png`;
+    out[`link_${n}`] = `https://gogocash.co/b${n}`;
+  }
+  return out;
+}
 
 import { fetchAdminAppOpenPopups } from "@admin/api/appOpenPopupApi";
 import {
@@ -108,9 +144,7 @@ describe("summarizeAppOpenPopupStatuses", () => {
 
 describe("AppOpenPopupStatusScreen", () => {
   it("renders each popup with its derived status", async () => {
-    request.mockResolvedValueOnce({
-      popups: [popup({ link: "https://gogocash.co/songkran" })],
-    });
+    mockApiByPath({ popups: [popup({ link: "https://gogocash.co/songkran" })] });
     render(<AppOpenPopupStatusScreen now={() => NOW} />);
 
     await waitFor(() =>
@@ -119,29 +153,70 @@ describe("AppOpenPopupStatusScreen", () => {
     expect(screen.getByText("Active")).toBeTruthy();
   });
 
-  it("keeps rows on screen when a refetch fails", async () => {
-    request
-      .mockResolvedValueOnce({
-        popups: [popup({ link: "https://gogocash.co/songkran" })],
-      })
-      .mockRejectedValueOnce(new Error("upstream down"));
+  it("keeps popup rows on screen when the banner surfaces fail to load", async () => {
+    mockApiByPath({
+      popups: [popup({ link: "https://gogocash.co/songkran" })],
+      surfaces: { "/admin/banner-home": new Error("upstream down") },
+    });
     render(<AppOpenPopupStatusScreen now={() => NOW} />);
     await waitFor(() =>
       expect(screen.getByText(/gogocash\.co\/songkran/)).toBeTruthy(),
     );
 
-    // "Could not load" and "there are no popups" are different statements, and
-    // the second reads as a live incident.
+    // "Could not load" and "no inactive slots" are different statements — the
+    // second is a healthy claim a failed load cannot make.
+    await waitFor(() => expect(screen.getByText(/upstream down/)).toBeTruthy());
+    expect(screen.queryAllByText(/Inactive ·/)).toHaveLength(0);
     expect(screen.getByText(/gogocash\.co\/songkran/)).toBeTruthy();
   });
 
   it("offers refresh and nothing else", async () => {
-    request.mockResolvedValueOnce({ popups: [popup()] });
+    mockApiByPath({ popups: [popup()] });
     render(<AppOpenPopupStatusScreen now={() => NOW} />);
 
     await waitFor(() => expect(screen.getAllByRole("button")).toHaveLength(1));
     // No save, no reorder, no delete. saveAdminAppOpenPopups is a replace-set
     // write and is deliberately not ported.
     expect(screen.getAllByRole("button")[0].textContent).toBe("Refresh");
+  });
+});
+
+describe("inactive banner slots section", () => {
+  it("reports an inactive slot under its operator-facing label, via the shared derivation", async () => {
+    mockApiByPath({
+      surfaces: {
+        "/admin/banner-home": {
+          ...activeSurface([1, 2, 3, 4, 5]),
+          enabled_2: false,
+        },
+        "/admin/banner-specific-page/all-brands": activeSurface([1, 2, 3]),
+      },
+    });
+    render(<AppOpenPopupStatusScreen now={() => NOW} />);
+
+    await waitFor(() =>
+      expect(screen.getByText("Top carousel slide No. 2")).toBeTruthy(),
+    );
+    expect(screen.getByText(/Inactive · Disabled/)).toBeTruthy();
+    // Exactly one inactive row: the derivation, not this screen, decides.
+    expect(screen.getAllByText(/Inactive ·/)).toHaveLength(1);
+  });
+
+  it("does not report unmanaged slots on a 3-slot carousel surface", async () => {
+    // all-brands slots 4-5 are Empty by definition, but the web admin manages
+    // only slots 1-3 there; reporting 4-5 would send an operator hunting for
+    // placements that do not exist.
+    mockApiByPath({
+      surfaces: {
+        "/admin/banner-home": activeSurface([1, 2, 3, 4, 5]),
+        "/admin/banner-specific-page/all-brands": activeSurface([1, 2, 3]),
+      },
+    });
+    render(<AppOpenPopupStatusScreen now={() => NOW} />);
+
+    await waitFor(() =>
+      expect(screen.getAllByText(/No inactive slots/)).toHaveLength(2),
+    );
+    expect(screen.queryAllByText(/Inactive ·/)).toHaveLength(0);
   });
 });

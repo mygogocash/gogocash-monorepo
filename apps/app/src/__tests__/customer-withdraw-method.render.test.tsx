@@ -30,6 +30,12 @@ const withdrawMethodSource = readFileSync(
   resolve(dirname(fileURLToPath(import.meta.url)), "../screens/CustomerWithdrawMethodScreen.tsx"),
   "utf8",
 );
+// The back chevron moved into the frame shared by all four Profile sub-pages, so its
+// tap-target guarantee is read from there rather than from this screen.
+const profileSubPageFrameSource = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), "../components/ProfileSubPageFrame.tsx"),
+  "utf8",
+);
 describe("CustomerWithdrawMethodScreen (render)", () => {
   it("renders the heading and the add-methods control", () => {
     render(createElement(CustomerWithdrawMethodScreen));
@@ -106,7 +112,7 @@ describe("CustomerWithdrawMethodScreen — Wave B foundations adopted (source si
   });
 
   it("gives the icon-only back chevron (<44px) a hitSlop so the tap target reaches 44px", () => {
-    expect(withdrawMethodSource).toContain("hitSlop=");
+    expect(profileSubPageFrameSource).toContain("hitSlop=");
   });
 
   it("still renders the seeded payout methods after wiring the select-haptic (regression)", () => {

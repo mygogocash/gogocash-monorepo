@@ -9,6 +9,14 @@ const tableSource = readFileSync(
   resolve(here, "../ConversionTable.tsx"),
   "utf8",
 );
+const createdTableSource = readFileSync(
+  resolve(here, "../CreatedConversionTable.tsx"),
+  "utf8",
+);
+const addFormSource = readFileSync(
+  resolve(here, "../AddConversionForm.tsx"),
+  "utf8",
+);
 const controllerSource = readFileSync(
   resolve(here, "../../../../../api/src/admin/admin.controller.ts"),
   "utf8",
@@ -73,5 +81,20 @@ describe("conversion status control honesty", () => {
       controllerSource.indexOf("@Patch('update-conversion/:id')"),
     );
     expect(handler.slice(0, 300)).not.toContain("@Body(");
+  });
+
+  it("Created Conversion is read-only because the sync endpoint cannot apply edits", () => {
+    expect(createdTableSource).not.toContain("/admin/update-conversion/");
+    expect(createdTableSource).not.toContain("Update conversion");
+    expect(createdTableSource).not.toMatch(/STATUS_OPTIONS\.map\s*\(/);
+    expect(createdTableSource).toContain("affiliate_remarks");
+  });
+
+  it("the add form promises review, not a nonexistent approval/status action", () => {
+    expect(addFormSource).not.toMatch(/Approve it from Created Conversion/i);
+    expect(addFormSource).not.toMatch(/status updates/i);
+    expect(addFormSource).toContain("provider sync is not approval");
+    expect(addFormSource).toContain("/conversion?tab=created");
+    expect(addFormSource).toMatch(/Order ID[\s\S]{0,120}text-error-500/);
   });
 });

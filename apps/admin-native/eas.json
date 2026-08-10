@@ -11,6 +11,7 @@
       "distribution": "internal",
       "env": {
         "EXPO_PUBLIC_API_URL": "https://api.dev.gogocash.co",
+        "EXPO_PUBLIC_ADMIN_WEB_URL": "https://admin.dev.gogocash.co",
         "EXPO_PUBLIC_APP_ENV": "dev",
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
@@ -26,6 +27,7 @@
       "environment": "preview",
       "env": {
         "EXPO_PUBLIC_API_URL": "https://api-staging.gogocash.co",
+        "EXPO_PUBLIC_ADMIN_WEB_URL": "https://admin-staging.gogocash.co",
         "EXPO_PUBLIC_APP_ENV": "staging",
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",

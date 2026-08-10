@@ -69,7 +69,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 ## delivery
 
-- **Security review packet — native admin session** — What the native admin session does, what enabling it now exposes (eight write screens including wallet credits), and the findings a reviewer should decide on before ADMIN_NATIVE_SESSION_ENABLED is ever set. `knowledge/delivery/admin-native-session-review.md`
+- **Security review packet — native admin session** — Reviewed native-admin session boundary, server write gate, refresh-token replay handling, and the remaining preview and device acceptance evidence. `knowledge/delivery/admin-native-session-review.md`
 - **Admin session origin gate** — /admin/session/* is origin-gated — verified live; a client sending no Origin is refused, which blocks any native admin client. `knowledge/delivery/admin-session-origin.md`
 - **CI workflows** — Native Depot CI gates, DevSecOps, GHCR image publish, and retired lanes. `knowledge/delivery/ci-workflows.md`
 - **Cursor Cloud specific instructions** — Non-obvious startup/run caveats for Cursor Cloud agent VMs — Node 24, local Mongo replica set, and the three dev servers. `knowledge/delivery/cursor-cloud.md`
@@ -80,7 +80,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Kill switches and scheduler ownership** — The emergency brakes on gogocash-api, and the rule against running crons on two stacks. `knowledge/delivery/kill-switches.md`
 - **Legacy GCP and Firebase** — Retained for rollback only. Do not decommission without an explicit signal. `knowledge/delivery/legacy-gcp.md`
 - **Media buckets** — Per-environment R2 buckets, and why the staging bucket is load-bearing for production. `knowledge/delivery/media-buckets.md`
-- **Decision brief — may an admin write from a phone?** — The 12 blocked admin screens split into two risk classes with different answers available; what yes, no, and split each mean concretely. `knowledge/delivery/mobile-mutation-decision.md`
+- **Decision brief — may an admin write from a phone?** — The policy decision allowing future phone writes, the safeguards it requires, and the parity and parallel-run gates that still prevent web-admin decommission. `knowledge/delivery/mobile-mutation-decision.md`
 - **OTA versus native rebuild** — What an Expo OTA update can ship, and what forces an EAS rebuild. `knowledge/delivery/ota-vs-native.md`
 - **Production cutover status** — Canonical production is Railway. DNS cutover is done; cron ownership and Cloud Run scale-to-zero still need founder close-out. `knowledge/delivery/production-cutover-status.md`
 - **Release evidence envelope** — The correlation contract joining GitHub, Depot, Railway, PostHog, Slack, and AI-assisted operations. `knowledge/delivery/release-evidence.md`

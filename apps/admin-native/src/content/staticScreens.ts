@@ -27,6 +27,6 @@ export const SUPPORT_SECTIONS: readonly InfoSection[] = [
   },
   {
     heading: "Native sign-in unavailable",
-    body: "If sign-in reports that native sign-in is not enabled, the ADMIN_NATIVE_SESSION_ENABLED flag is off on the API for this environment.",
+    body: "If sign-in reports that native sign-in is not enabled, the API's native-session switch or session generation is not active for this environment.",
   },
 ];

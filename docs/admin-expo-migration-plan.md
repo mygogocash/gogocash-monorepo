@@ -73,6 +73,8 @@ this migration.
   `sameSite: 'strict'`, path-scoped to `/admin/session`
 - `AdminSessionService` — `ADMIN_ACCESS_TTL` 15 min, `refresh()`
 - `POST /admin/session/refresh`, `POST /admin/session/logout` (both rate-limited)
+- `POST /admin/session/bff/logout` — authenticated account-generation revoke for
+  the current stateless NextAuth/BFF bearer
 - `admin-session-origin.ts` — origin validation (CSRF defence)
 - `POST /admin/login` already calls `adminSessions.issueTokens` and sets the
   cookie via `@Res({ passthrough: true })`
@@ -81,7 +83,9 @@ this migration.
 
 NextAuth Credentials provider (`app/api/auth/[...nextauth]/route.ts`) →
 JWT session cookie → BFF (`/api/backend/[...path]`) attaches
-`Authorization: Bearer` server-side. 21 files touch `next-auth`.
+`Authorization: Bearer` server-side. Visible sign-out now revokes that bearer by
+advancing `session_version` before NextAuth deletes its cookie. 21 files touch
+`next-auth`.
 
 ### Target
 
@@ -387,3 +391,33 @@ Code work is nearly exhausted. What is left needs a decision:
 If the answer to the mutation question is "mobile admin is read-only", the
 migration finishes at roughly 36 of 50 and the remaining 14 are marked blocked
 with that as the recorded reason — which is what `blocked` exists to express.
+
+### Amendment 5 — issue #1652 makes the release boundary fail-closed
+
+Written 2026-08-09 after auditing the historical follow-ups. This amendment
+supersedes the operational conclusions above without rewriting their historical
+snapshots.
+
+- The enumerated native registry now contains **55** product routes: **51** are
+  parity-ready and four remain blocked (`/quest/create`,
+  `/quest/[questId]/edit`, `/points`, `/withdraw/[id]`). Every money-path route
+  also lacks a committed parallel-run approval. Consequently
+  `canDecommissionWebAdmin()` returns **false**.
+- `NEXT_PUBLIC_ADMIN_DIRECT_API` is no longer a preview decision. Browser direct
+  transport is hard-disabled in source and the resolver stays on the authenticated
+  BFF even if a caller supplies the old flag or `directApi: true`.
+- BFF sign-out is no longer cookie-only: it revokes the authenticated account
+  generation through the BFF before deleting NextAuth state. Ambiguous server
+  failures keep local state so the operator can retry.
+- Native auth requires exact `ADMIN_NATIVE_SESSION_ENABLED=true` plus a fresh
+  `ADMIN_NATIVE_SESSION_GENERATION`. Untyped old admin bearers are rejected;
+  first rollout and rollback require the drain procedure in
+  `knowledge/delivery/kill-switches.md`.
+- Native writes require the global brake, handler capability, a committed source
+  approval, and an environment capability allow-list. The committed approval
+  list is empty, so no native mutation is currently authorizable.
+- Reward and manual-conversion activation additionally require verified database
+  migrations. These gates are source-enforced 503s, not checklist prose.
+- There is still no EAS build, installed physical-device evidence, parallel-run
+  acceptance, or deployed immutable revision containing this review. None of the
+  earlier parity work is evidence that the web admin can be retired.

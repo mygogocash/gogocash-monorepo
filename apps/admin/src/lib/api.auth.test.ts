@@ -60,6 +60,40 @@ describe("apiClient auth headers", () => {
     expect(authKey).toBeUndefined();
   });
 
+  it("revokes the BFF bearer through the same-origin proxy", async () => {
+    const { apiClient } = await import("./api");
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+
+    await apiClient.logoutBffAdminSession(fetchImpl as unknown as typeof fetch);
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/api/backend/admin/session/bff/logout",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+      }),
+    );
+  });
+
+  it("treats a 401 during BFF logout as proof the bearer is already unusable", async () => {
+    const { apiClient } = await import("./api");
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: false, status: 401 });
+
+    await expect(
+      apiClient.logoutBffAdminSession(fetchImpl as unknown as typeof fetch),
+    ).resolves.toBeUndefined();
+  });
+
+  it("keeps the browser session retryable when BFF revocation is uncertain", async () => {
+    const { apiClient } = await import("./api");
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: false, status: 503 });
+
+    await expect(
+      apiClient.logoutBffAdminSession(fetchImpl as unknown as typeof fetch),
+    ).rejects.toMatchObject({ status: 503 });
+  });
+
   it("given a whitespace-only public API URL > then static hosting stays in mock mode", async () => {
     process.env.NEXT_PUBLIC_API_URL = "   ";
     process.env.NEXT_PUBLIC_FIREBASE_STATIC = "1";

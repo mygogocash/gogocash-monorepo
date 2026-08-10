@@ -19,7 +19,7 @@ import { RequestCreateConversionReward } from './create-conversion-reward.dto';
 const base = {
   reward_type: 'GoGoQuest July 2026',
   reward_currency: 'THB',
-  user: 'winner@example.com',
+  user: '507f1f77bcf86cd799439011',
 };
 
 const validate = (payload: Record<string, unknown>) =>
@@ -77,6 +77,9 @@ describe('RequestCreateConversionReward > reward_amount', () => {
   it.each([
     ['zero', 0],
     ['negative', -50],
+    ['above the grant ceiling', 100_000_000.000001],
+    ['more than six decimal places', 0.0000001],
+    ['positive infinity', Number.POSITIVE_INFINITY],
   ])('given %s > then it is rejected', (_label, value) => {
     expect(
       errorsFor({ ...base, reward_amount: value }, 'reward_amount').length,
@@ -86,4 +89,13 @@ describe('RequestCreateConversionReward > reward_amount', () => {
   it('given a valid payload > then no field fails validation', () => {
     expect(validate({ ...base, reward_amount: 1200 })).toEqual([]);
   });
+
+  it.each(['winner@example.com', '0812345678', 'not-an-object-id'])(
+    'rejects ambiguous reward recipient %s',
+    (user) => {
+      expect(
+        errorsFor({ ...base, reward_amount: 1200, user }, 'user'),
+      ).not.toEqual([]);
+    },
+  );
 });

@@ -1063,7 +1063,7 @@ export interface DataConversion {
   adv_sub5: string;
   datetime_conversion: Date;
   conversion_status: string;
-  affiliate_remarks: null;
+  affiliate_remarks: string | null;
   currency: string;
   sale_amount: string;
   payout: string;

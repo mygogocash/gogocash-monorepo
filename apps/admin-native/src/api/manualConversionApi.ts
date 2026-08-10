@@ -8,9 +8,10 @@
  *
  * Three server behaviours this client must not paper over:
  *   - status is ALWAYS `pending`; there is no status parameter
- *   - identity is server-generated; sending a conversion_id is not possible
- *   - a duplicate order id is a 409, and that is the guard against paying a
- *     member twice when the network later postbacks the same order
+ *   - identity is server-derived from the normalized order id; sending a
+ *     conversion_id is not possible
+ *   - an order already present is a 409, and concurrent admin submissions
+ *     converge on the same durable provider identity
  */
 import type { AdminApiClient } from "./client";
 
@@ -91,7 +92,7 @@ export function describeManualConversion(input: {
     effect: `Record a ${input.payout} ${input.currency.toUpperCase()} conversion for member ${input.userId.trim()} on order ${input.orderId.trim()}`,
     consequences: [
       // Says the safe thing plainly: this is not yet money.
-      "Created as pending — it is not withdrawable until someone approves it.",
+      "Created as pending — it is not withdrawable. This screen has no approval action; adjudication is a separate workflow.",
       "If the affiliate network later reports this same order, the duplicate is refused.",
     ],
   };

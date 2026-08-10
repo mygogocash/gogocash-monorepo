@@ -18,18 +18,43 @@ import type { AdminApiClient } from "./client";
 export const BANNER_SLOT_IDS = [1, 2, 3, 4, 5] as const;
 export type BannerSlotId = (typeof BANNER_SLOT_IDS)[number];
 
+export type BannerManagedSlot = { slot: BannerSlotId; label: string };
+
 /**
  * The two surfaces ported. Each is a distinct endpoint holding its own slots;
  * `/admin/banner-home-small` is deliberately absent — the web admin labels it
  * "Legacy home small surface (not managed)".
+ *
+ * `managedSlots` mirrors the web admin's slot descriptors
+ * (apps/admin/src/lib/bannerAdminSurfaces.ts): the home surface manages all
+ * five positions, a specific-page carousel manages slots 1-3 only, and status
+ * reviews must not report the unmanaged ones.
  */
-export const BANNER_SURFACES = {
-  home: { path: "/admin/banner-home", title: "Home page banner" },
+export const BANNER_SURFACES: Record<
+  "home" | "all-brands",
+  { path: string; title: string; managedSlots: readonly BannerManagedSlot[] }
+> = {
+  home: {
+    path: "/admin/banner-home",
+    title: "Home page banner",
+    managedSlots: [
+      { slot: 1, label: "Top carousel slide No. 1" },
+      { slot: 2, label: "Top carousel slide No. 2" },
+      { slot: 3, label: "Top carousel slide No. 3" },
+      { slot: 4, label: "Lower small banner No. 1 (left)" },
+      { slot: 5, label: "Lower small banner No. 2 (right)" },
+    ],
+  },
   "all-brands": {
     path: "/admin/banner-specific-page/all-brands",
     title: "All brands page banner",
+    managedSlots: [
+      { slot: 1, label: "Slide No. 1" },
+      { slot: 2, label: "Slide No. 2" },
+      { slot: 3, label: "Slide No. 3" },
+    ],
   },
-} as const;
+};
 
 export type BannerSurfaceId = keyof typeof BANNER_SURFACES;
 
@@ -75,6 +100,17 @@ export async function fetchBannerSurface(
 ): Promise<BannerSlot[]> {
   const body = await client.request<BannerData>(BANNER_SURFACES[surface].path);
   return readSlots(body);
+}
+
+/**
+ * The raw suffixed object, unprojected — what the shared
+ * listInactiveBannerSlots derivation in @gogocash/contracts consumes.
+ */
+export async function fetchBannerSurfaceData(
+  client: AdminApiClient,
+  surface: BannerSurfaceId,
+): Promise<BannerData> {
+  return client.request<BannerData>(BANNER_SURFACES[surface].path);
 }
 
 /**

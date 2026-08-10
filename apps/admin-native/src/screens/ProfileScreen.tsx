@@ -51,6 +51,12 @@ export function ProfileScreen({ state, onSignOut }: ProfileScreenProps) {
         display only.
       </Text>
 
+      {state.error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {state.error}
+        </Text>
+      ) : null}
+
       <Pressable
         accessibilityLabel="Sign out of the admin app"
         accessibilityRole="button"
@@ -69,6 +75,7 @@ const styles = StyleSheet.create({
   value: { fontSize: 16, fontWeight: "500" },
   meta: { fontSize: 14 },
   note: { fontSize: 12, marginTop: 16 },
+  error: { color: "#B42318", fontSize: 14, marginTop: 16 },
   button: { alignItems: "center", borderRadius: 8, marginTop: 24, padding: 14 },
   buttonText: { fontSize: 16, fontWeight: "600" },
 });

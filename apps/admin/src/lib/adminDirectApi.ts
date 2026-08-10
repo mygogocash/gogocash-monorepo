@@ -6,9 +6,10 @@
  * cannot survive the migration. Direct mode instead calls the API origin and
  * attaches a short-lived access token held in memory by `lib/adminSession`.
  *
- * Behind a flag on purpose. This changes the transport for EVERY admin API
- * call, so it ships dark, is enabled per environment, and is switched off by
- * removing one variable — no redeploy of application logic required.
+ * The prototype remains documented here, but it is intentionally unavailable:
+ * `/admin/login` returns a legacy 7/30-day bearer and does not create the
+ * NextAuth session enforced by proxy/AuthGuard. An environment flag must not
+ * activate that internally inconsistent credential path.
  *
  * `NEXT_PUBLIC_*` is correct here: this is a boolean routing switch, not a
  * secret. No credential is ever placed in a public variable.
@@ -21,19 +22,23 @@
  */
 export type AdminDirectApiEnv = Record<string, string | undefined>;
 
-/** Only the exact string "1" enables it — fail closed on typos and "true". */
+/**
+ * Fail closed until a dedicated short-token web exchange and route integration
+ * exist. Keep the argument so callers/tests cannot accidentally bypass this by
+ * supplying a hand-built environment object.
+ */
 export function isAdminDirectApiEnabled(
-  env: AdminDirectApiEnv = process.env,
+  _env: AdminDirectApiEnv = process.env,
 ): boolean {
-  return env.NEXT_PUBLIC_ADMIN_DIRECT_API === "1";
+  return false;
 }
 
 /**
  * Base URL for admin API calls.
  *
- * Direct mode needs the absolute API origin in the browser, because the request
- * no longer passes through the same-origin proxy. Server-side rendering already
- * used the absolute URL, so it is unchanged.
+ * The dormant direct prototype would need the absolute API origin in a browser.
+ * Until its auth contract is complete, browser calls always resolve to the BFF;
+ * server-side calls continue to use the absolute API URL.
  */
 export function resolveAdminTransportBaseURL(options: {
   realApiUrl: string | undefined;
@@ -45,5 +50,7 @@ export function resolveAdminTransportBaseURL(options: {
   const realApi = options.realApiUrl?.trim().replace(/\/+$/, "");
   if (!realApi) return options.isBrowser ? options.mockBaseUrl : "";
   if (!options.isBrowser) return realApi;
-  return options.directApi ? realApi : options.bffBaseUrl;
+  // Browser direct mode is not a supported transport yet. Even a caller that
+  // passes `directApi: true` stays on the authenticated same-origin BFF.
+  return options.bffBaseUrl;
 }

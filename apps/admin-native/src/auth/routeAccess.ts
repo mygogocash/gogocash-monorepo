@@ -17,13 +17,18 @@ export type SessionStatus = "loading" | "signed-out" | "signed-in";
 
 export type RouteAccess =
   | { allow: true }
-  | { allow: false; redirectTo: "/sign-in" }
+  | { allow: false; redirectTo: "/" | "/sign-in" }
   | { allow: false; redirectTo: null };
 
 export function resolveRouteAccess(
   status: SessionStatus,
   pathname: string,
 ): RouteAccess {
+  // Do not let a second operator replace SecureStore while an authenticated
+  // screen still holds a confirmation staged by the first identity.
+  if (pathname === "/sign-in" && status === "signed-in") {
+    return { allow: false, redirectTo: "/" };
+  }
   if (PUBLIC_ROUTES.has(pathname)) return { allow: true };
 
   // Never redirect while the store is still being read. Doing so bounces an

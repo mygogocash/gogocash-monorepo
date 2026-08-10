@@ -1,9 +1,10 @@
 /**
- * Sign-in that works on both transports (Phase 0 of the Expo migration).
+ * Sign-in contracts for the current BFF and a dormant direct-API prototype.
  *
  * BFF mode (today): NextAuth Credentials provider.
- * Direct mode: POST /admin/login, which sets the httpOnly refresh cookie and
- * returns a short-lived access token that goes straight into memory.
+ * Direct mode is retained only as testable migration scaffolding. The browser
+ * caller and URL resolver hard-disable it until a dedicated short-token web
+ * exchange and complete route integration are reviewed.
  *
  * Extracted from the form so the branch is unit-testable without rendering
  * React or standing up NextAuth.

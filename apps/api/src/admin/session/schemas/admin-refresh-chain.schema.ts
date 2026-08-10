@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
+import type { AdminSessionChannel } from '../admin-session.service';
 
 export type AdminRefreshChainDocument = HydratedDocument<AdminRefreshChain>;
 export const ADMIN_REFRESH_CHAIN_COLLECTION = 'admin_refresh_chains';
@@ -31,14 +32,23 @@ export class AdminRefreshChain {
   @Prop({ type: String, required: true, unique: true })
   chain_id!: string;
 
+  /** Signed client boundary shared by every token in this chain. */
+  @Prop({ type: String, required: true, enum: ['web', 'native'] })
+  session_channel!: AdminSessionChannel;
+
+  /** Native deployment epoch; rotating it invalidates every older token. */
+  @Prop({ type: String, required: false })
+  session_generation?: string;
+
   /** The ONLY refresh token that may be presented next for this chain. */
   @Prop({ type: String, required: true })
   current_jti!: string;
 
   /**
-   * Set when a reuse is detected. The chain is dead from that moment: the
-   * legitimate holder is signed out too, deliberately — once two parties hold
-   * a valid token there is no way to tell which one is the operator.
+   * Set when a reuse is detected or the owning device explicitly signs out.
+   * The chain is dead from that moment. On reuse, the legitimate holder is
+   * signed out too, deliberately — once two parties hold a valid token there
+   * is no way to tell which one is the operator.
    */
   @Prop({ type: Date, default: null })
   revoked_at!: Date | null;

@@ -478,14 +478,15 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("GoGoCash balance");
     expect(designFile).toContain("2,505.24");
 
-    // Detail screen: keeps the sub-page shell + back top bar and now delegates the
-    // rich body to the shared panel.
-    expect(detailFile).toContain("ProfileInfoSubPage");
-    expect(detailFile).toContain("ProfileInfoTopBar");
+    // Detail screen: the sub-page shell + back top bar it used to hand-roll now come
+    // from the shared ProfileSubPageFrame; the rich body stays the shared panel.
+    expect(detailFile).toContain("ProfileSubPageFrame");
     expect(detailFile).toContain("ProfileInfoPanel");
-    expect(detailFile).toContain("AccountPageShell");
-    expect(detailFile).toContain('activeRouteId="profile"');
-    expect(detailFile).toContain('href="/profile"');
+    // The Profile tab highlight now comes from ProfileSubPageFrame, which sets
+    // activeRouteId once for all four sub-pages (asserted in profile-subpage-frame).
+    // The back link lives in ProfileSubPageFrame now (asserted in
+    // profile-subpage-frame). Kept here it would pass off unrelated "/profile"
+    // strings elsewhere in the file as proof the back bar exists.
     expect(detailFile).not.toContain("<Text style={styles.infoTitle}>Personal Info</Text>");
     expect(detailFile).not.toContain("Back to profile");
 
@@ -544,8 +545,7 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("comingBenefits: []");
     expect(designFile).not.toMatch(/label:\s*"Micro-credit/);
     expect(routeFile).toContain("CustomerCreditScoreScreen");
-    expect(scoreFile).toContain("CreditScoreSubPage");
-    expect(scoreFile).toContain("CreditScoreTopBar");
+    expect(scoreFile).toContain("ProfileSubPageFrame");
     expect(scoreFile).toContain("CreditScoreHero");
     expect(scoreFile).toContain("CreditScoreProgressCard");
     expect(scoreFile).toContain("CreditScoreBreakdown");
@@ -555,8 +555,11 @@ describe("Account hub route parity", () => {
     // nothing behind it — UserRatingResponse has no streak field and "streak"
     // does not appear anywhere in apps/api/src. Removed, not restyled.
     expect(scoreFile).not.toContain("CreditScoreStreakCard");
-    expect(scoreFile).toContain('activeRouteId="profile"');
-    expect(scoreFile).toContain('href="/profile"');
+    // The Profile tab highlight now comes from ProfileSubPageFrame, which sets
+    // activeRouteId once for all four sub-pages (asserted in profile-subpage-frame).
+    // The back link lives in ProfileSubPageFrame now (asserted in
+    // profile-subpage-frame). Kept here it would pass off unrelated "/profile"
+    // strings elsewhere in the file as proof the back bar exists.
     expect(scoreFile).toContain("creditScoreSurfaceSpacing");
     expect(scoreFile).not.toMatch(
       /creditScoreSurfaceSpacing:\s*\{[^}]*marginHorizontal:\s*-/,
@@ -582,13 +585,15 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("Bangkok Bank");
     expect(designFile).toContain("****3210");
     expect(routeFile).toContain("CustomerWithdrawMethodScreen");
-    expect(methodFile).toContain("WithdrawMethodSubPage");
-    expect(methodFile).toContain("WithdrawMethodTopBar");
+    expect(methodFile).toContain("ProfileSubPageFrame");
     expect(methodFile).toContain("WithdrawMethodHeader");
     expect(methodFile).toContain("WithdrawMethodBankCard");
     expect(methodFile).toContain("DefaultBadge");
-    expect(methodFile).toContain('activeRouteId="profile"');
-    expect(methodFile).toContain('href="/profile"');
+    // The Profile tab highlight now comes from ProfileSubPageFrame, which sets
+    // activeRouteId once for all four sub-pages (asserted in profile-subpage-frame).
+    // The back link lives in ProfileSubPageFrame now (asserted in
+    // profile-subpage-frame). Kept here it would pass off unrelated "/profile"
+    // strings elsewhere in the file as proof the back bar exists.
     expect(methodFile).toContain('href="/method/create"');
     expect(methodFile).toContain("withdrawMethodSurfaceSpacing");
     expect(methodFile).toContain("methodGrid");
@@ -621,15 +626,17 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("Line");
     expect(designFile).toContain("YouTube");
     expect(routeFile).toContain("CustomerAccountSettingsScreen");
-    expect(settingsFile).toContain("AccountSettingsSubPage");
-    expect(settingsFile).toContain("AccountSettingsTopBar");
+    expect(settingsFile).toContain("ProfileSubPageFrame");
     expect(settingsFile).toContain("SubscriptionSection");
     expect(settingsFile).toContain("NotificationSection");
     expect(settingsFile).toContain("CommunitySection");
     expect(settingsFile).toContain("CommunityCard");
     expect(settingsFile).toContain("accountSettingsSurfaceSpacing");
-    expect(settingsFile).toContain('activeRouteId="profile"');
-    expect(settingsFile).toContain('href="/profile"');
+    // The Profile tab highlight now comes from ProfileSubPageFrame, which sets
+    // activeRouteId once for all four sub-pages (asserted in profile-subpage-frame).
+    // The back link lives in ProfileSubPageFrame now (asserted in
+    // profile-subpage-frame). Kept here it would pass off unrelated "/profile"
+    // strings elsewhere in the file as proof the back bar exists.
     // Community cards render the web-parity banner PNGs (text + brand logo baked in) from the
     // Metro-bundled assets dir assets/account-settings-community/<id>.png — matching the web SubPage.
     expect(settingsFile).toContain("communityBanners");

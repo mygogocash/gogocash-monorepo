@@ -177,6 +177,7 @@ describe("filterOutgoingRequestHeaders", () => {
       Connection: "keep-alive",
       Host: "admin.example",
       Cookie: "next-auth.session-token=secret",
+      "X-Expected-Admin-Id": "admin-1",
     });
 
     const outgoing = filterOutgoingRequestHeaders(incoming);
@@ -189,6 +190,7 @@ describe("filterOutgoingRequestHeaders", () => {
       "multipart/form-data; boundary=abc",
     );
     expect(outgoing.get("Accept")).toBe("application/json");
+    expect(outgoing.get("X-Expected-Admin-Id")).toBe("admin-1");
   });
 
   it("given Cloudflare edge headers on the inbound request > then strips them from the upstream request", () => {
@@ -447,9 +449,9 @@ describe("isPublicBackendPath", () => {
   });
 
   it("rejects non-string segments", () => {
-    expect(
-      isPublicBackendPath(["admin", undefined as unknown as string]),
-    ).toBe(false);
+    expect(isPublicBackendPath(["admin", undefined as unknown as string])).toBe(
+      false,
+    );
   });
 });
 

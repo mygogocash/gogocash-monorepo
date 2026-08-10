@@ -2,7 +2,9 @@ import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 
 import { AdminSessionController } from './admin-session.controller';
 import {
+  ADMIN_NATIVE_SESSION_GENERATION_FLAG,
   ADMIN_NATIVE_SESSION_FLAG,
+  adminNativeSessionGeneration,
   isAdminNativeSessionEnabled,
   ADMIN_NATIVE_WRITES_FLAG,
   isAdminNativeWritesEnabled,
@@ -12,8 +14,22 @@ import { ADMIN_ACCESS_TTL } from './admin-session.service';
 describe('isAdminNativeSessionEnabled', () => {
   it('enables only on the exact string "true"', () => {
     expect(
-      isAdminNativeSessionEnabled({ [ADMIN_NATIVE_SESSION_FLAG]: 'true' }),
+      isAdminNativeSessionEnabled({
+        [ADMIN_NATIVE_SESSION_FLAG]: 'true',
+        [ADMIN_NATIVE_SESSION_GENERATION_FLAG]: 'preview-2026-08-09.1',
+      }),
     ).toBe(true);
+  });
+
+  it('requires a bounded signed deployment generation', () => {
+    expect(
+      isAdminNativeSessionEnabled({ [ADMIN_NATIVE_SESSION_FLAG]: 'true' }),
+    ).toBe(false);
+    expect(
+      adminNativeSessionGeneration({
+        [ADMIN_NATIVE_SESSION_GENERATION_FLAG]: ' bad generation ',
+      }),
+    ).toBeNull();
   });
 
   it('fails closed on anything else', () => {
@@ -37,10 +53,18 @@ describe('isAdminNativeSessionEnabled', () => {
 
 describe('AdminSessionController.nativeRefresh', () => {
   const original = process.env[ADMIN_NATIVE_SESSION_FLAG];
+  const originalGeneration = process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG];
+
+  beforeEach(() => {
+    process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG] = 'test-generation-1';
+  });
 
   afterEach(() => {
     if (original === undefined) delete process.env[ADMIN_NATIVE_SESSION_FLAG];
     else process.env[ADMIN_NATIVE_SESSION_FLAG] = original;
+    if (originalGeneration === undefined)
+      delete process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG];
+    else process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG] = originalGeneration;
   });
 
   function makeController(refresh = jest.fn(), login = jest.fn()) {
@@ -98,7 +122,7 @@ describe('AdminSessionController.nativeRefresh', () => {
       // within one access-token lifetime rather than at the next sign-in.
       writes_enabled: false,
     });
-    expect(refresh).toHaveBeenCalledWith('refresh-1');
+    expect(refresh).toHaveBeenCalledWith('refresh-1', 'native');
   });
 
   it('reuses the shared refresh path, so rotation and revocation are identical', async () => {
@@ -131,12 +155,57 @@ describe('AdminSessionController.nativeRefresh', () => {
   });
 });
 
-describe('AdminSessionController.nativeLogin', () => {
+describe('AdminSessionController.nativeLogout', () => {
   const original = process.env[ADMIN_NATIVE_SESSION_FLAG];
 
   afterEach(() => {
     if (original === undefined) delete process.env[ADMIN_NATIVE_SESSION_FLAG];
     else process.env[ADMIN_NATIVE_SESSION_FLAG] = original;
+  });
+
+  it('still revokes while native login and refresh are disabled', async () => {
+    delete process.env[ADMIN_NATIVE_SESSION_FLAG];
+    const revoke = jest.fn().mockResolvedValue(undefined);
+    const controller = new AdminSessionController(
+      { revoke } as never,
+      {} as never,
+    );
+
+    await expect(
+      controller.nativeLogout({ refreshToken: 'refresh-1' }),
+    ).resolves.toEqual({ ok: true });
+    expect(revoke).toHaveBeenCalledWith('refresh-1', 'native');
+  });
+
+  it('revokes the presented native chain before reporting success', async () => {
+    process.env[ADMIN_NATIVE_SESSION_FLAG] = 'true';
+    const revoke = jest.fn().mockResolvedValue(undefined);
+    const controller = new AdminSessionController(
+      { revoke } as never,
+      {} as never,
+    );
+
+    await expect(
+      controller.nativeLogout({ refreshToken: 'refresh-1' }),
+    ).resolves.toEqual({ ok: true });
+    expect(revoke).toHaveBeenCalledWith('refresh-1', 'native');
+  });
+});
+
+describe('AdminSessionController.nativeLogin', () => {
+  const original = process.env[ADMIN_NATIVE_SESSION_FLAG];
+  const originalGeneration = process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG];
+
+  beforeEach(() => {
+    process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG] = 'test-generation-1';
+  });
+
+  afterEach(() => {
+    if (original === undefined) delete process.env[ADMIN_NATIVE_SESSION_FLAG];
+    else process.env[ADMIN_NATIVE_SESSION_FLAG] = original;
+    if (originalGeneration === undefined)
+      delete process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG];
+    else process.env[ADMIN_NATIVE_SESSION_GENERATION_FLAG] = originalGeneration;
   });
 
   const adminRow = {
@@ -147,14 +216,14 @@ describe('AdminSessionController.nativeLogin', () => {
     session_version: 3,
   };
 
-  function makeLoginController(issueTokens = jest.fn()) {
+  function makeLoginController(startSession = jest.fn()) {
     const login = jest.fn().mockResolvedValue({
       ...adminRow,
       // UserAdminService.login returns a 7d/30d bearer in its body. The native
       // route must NOT hand this to the client.
       token: 'seven-day-token',
     });
-    const sessions = { issueTokens } as unknown as ConstructorParameters<
+    const sessions = { startSession } as unknown as ConstructorParameters<
       typeof AdminSessionController
     >[0];
     const userAdmins = { login } as unknown as ConstructorParameters<
@@ -163,7 +232,7 @@ describe('AdminSessionController.nativeLogin', () => {
     return {
       controller: new AdminSessionController(sessions, userAdmins),
       login,
-      issueTokens,
+      startSession,
     };
   }
 
@@ -179,12 +248,12 @@ describe('AdminSessionController.nativeLogin', () => {
 
   it('returns the 15-minute access token, never login()’s 7-day one', async () => {
     process.env[ADMIN_NATIVE_SESSION_FLAG] = 'true';
-    const issueTokens = jest.fn().mockReturnValue({
+    const startSession = jest.fn().mockResolvedValue({
       accessToken: 'fifteen-minute-token',
       refreshToken: 'refresh-1',
       refreshTtlSeconds: 604800,
     });
-    const { controller } = makeLoginController(issueTokens);
+    const { controller } = makeLoginController(startSession);
 
     const result = await controller.nativeLogin({
       email: 'ops@gogocash.co',
@@ -200,7 +269,7 @@ describe('AdminSessionController.nativeLogin', () => {
   it('returns the refresh token in the body for secure storage', async () => {
     process.env[ADMIN_NATIVE_SESSION_FLAG] = 'true';
     const { controller } = makeLoginController(
-      jest.fn().mockReturnValue({
+      jest.fn().mockResolvedValue({
         accessToken: 'a',
         refreshToken: 'refresh-1',
         refreshTtlSeconds: 604800,
@@ -217,12 +286,12 @@ describe('AdminSessionController.nativeLogin', () => {
 
   it('never mints a 30-day refresh window on native', async () => {
     process.env[ADMIN_NATIVE_SESSION_FLAG] = 'true';
-    const issueTokens = jest.fn().mockReturnValue({
+    const startSession = jest.fn().mockResolvedValue({
       accessToken: 'a',
       refreshToken: 'b',
       refreshTtlSeconds: 604800,
     });
-    const { controller } = makeLoginController(issueTokens);
+    const { controller } = makeLoginController(startSession);
 
     await controller.nativeLogin({
       email: 'ops@gogocash.co',
@@ -231,16 +300,16 @@ describe('AdminSessionController.nativeLogin', () => {
 
     // A phone is lost far more often than a desk browser: rememberMe is absent
     // from AdminNativeLoginDto, so this must always be false.
-    expect(issueTokens).toHaveBeenCalledWith(
+    expect(startSession).toHaveBeenCalledWith(
       expect.objectContaining({ _id: 'admin-1' }),
-      { rememberMe: false },
+      { rememberMe: false, channel: 'native' },
     );
   });
 
   it('returns only identity fields, not the whole admin row', async () => {
     process.env[ADMIN_NATIVE_SESSION_FLAG] = 'true';
     const { controller } = makeLoginController(
-      jest.fn().mockReturnValue({
+      jest.fn().mockResolvedValue({
         accessToken: 'a',
         refreshToken: 'b',
         refreshTtlSeconds: 1,

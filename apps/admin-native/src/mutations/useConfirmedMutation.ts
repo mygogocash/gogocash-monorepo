@@ -24,6 +24,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import {
+  NATIVE_WRITES_DISABLED_MESSAGE,
   type WriteFailure,
   describeWriteFailure,
 } from "./describeWriteFailure";
@@ -42,6 +43,8 @@ export type MutationIntent = {
    */
   consequences?: readonly string[];
   band: MutationBand;
+  /** Stable command identity; confirm and retry reuse this staged value. */
+  idempotencyKey?: string;
 };
 
 export type ConfirmedMutationStatus =
@@ -105,9 +108,7 @@ export type UseConfirmedMutation<TResult> = {
 
 export class WritesDisabledError extends Error {
   constructor() {
-    super(
-      "Writing is switched off for native admin clients. Nothing was changed.",
-    );
+    super(NATIVE_WRITES_DISABLED_MESSAGE);
     this.name = "WritesDisabledError";
   }
 }

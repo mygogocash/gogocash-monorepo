@@ -21,7 +21,8 @@ describe("static screen content", () => {
     // useless at the moment it is needed.
     const joined = SUPPORT_SECTIONS.map((s) => s.body).join(" ");
     expect(joined).toMatch(/native sign-in is not enabled/i);
-    expect(joined).toContain("ADMIN_NATIVE_SESSION_ENABLED");
+    expect(joined).toMatch(/native-session switch/i);
+    expect(joined).toMatch(/session generation/i);
   });
 
   it("states the app is read-only so nobody hunts for a missing action", () => {

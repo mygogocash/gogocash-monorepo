@@ -1,0 +1,201 @@
+import { Link } from "expo-router";
+import type { ReactNode } from "react";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ChevronLeft as ChevronLeftIcon } from "@mobile/theme/icons";
+
+import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
+import { mobileShellLayout } from "@mobile/design/webDesignParity";
+import type { ThemeColors } from "@mobile/theme/colorPalettes";
+import { useTheme } from "@mobile/theme/ThemeProvider";
+import { useThemedStyles } from "@mobile/theme/useThemedStyles";
+import { shadows, spacing, typography } from "@mobile/theme/tokens";
+
+/**
+ * Home's content-sheet radius (src/screens/home/customerHomeStyles.ts). Kept in step so
+ * the Profile sub-pages and Home read as the same surface language.
+ */
+const CONTENT_SHEET_RADIUS = 34;
+
+/**
+ * Gap above the back bar. The safe-area inset is ADDED to this rather than replacing it,
+ * so a browser preview renders exactly 32 while a notched device still clears its
+ * status bar.
+ */
+const PROFILE_TOP_BAR_TOP_GAP = 32;
+
+/**
+ * Bottom clearance inside the sheet. The frame runs the shell with `contentEdgeToEdge`,
+ * which drops the shell's own bottom-nav clearance so the sheet can paint to the screen
+ * edge — the content then has to carry it, or the last rows sit under the nav pill.
+ */
+const PROFILE_CONTENT_BOTTOM_GAP = 96;
+
+/**
+ * The shared frame behind every page the Profile menu opens — Personal Information,
+ * My Rating Score, Withdraw Methods, Account Setting.
+ *
+ * Each of those four used to hand-roll the same thing (shell + back bar + white
+ * surface), so a spacing fix landed on one page and quietly missed the other three.
+ * The layout signed off on /profile/info lives here once:
+ *
+ * - the shell runs edge-to-edge, so the sheet reaches the screen sides
+ * - bar and sheet share ONE wrapper, so the shell's `gap: spacing.lg` never lands
+ *   between them
+ * - the back bar sits on the page background above the sheet (32 top, 16 sides/bottom)
+ * - the sheet is rounded on top only, and covers the page's first card
+ *
+ * Pages keep their own inner rhythm through `contentStyle`; only the bottom clearance is
+ * imposed, because a page that forgets it hides its last rows behind the nav.
+ */
+export function ProfileSubPageFrame({
+  children,
+  contentStyle,
+  keyboardAware = false,
+  title,
+}: {
+  children: ReactNode;
+  /**
+   * Inner padding/gap for this page. Bottom clearance is appended AFTER it, so a page
+   * cannot drop the clearance by supplying its own padding.
+   */
+  contentStyle?: StyleProp<ViewStyle>;
+  /**
+   * Wrap the content so the on-screen keyboard doesn't cover a focused field. Only
+   * pages with text inputs need it. No-op layout on web.
+   */
+  keyboardAware?: boolean;
+  /** Already-translated page name, shown in the back bar. */
+  title: string;
+}) {
+  const styles = useThemedStyles(createProfileSubPageFrameStyles);
+  const { width } = useWindowDimensions();
+  const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
+
+  const content: StyleProp<ViewStyle> = [
+    contentStyle ?? styles.defaultContent,
+    styles.contentBottomClearance,
+  ];
+
+  return (
+    <AccountPageShell
+      activeRouteId="profile"
+      contentEdgeToEdge
+      showTitle={false}
+      title={title}
+    >
+      {/* ONE child on purpose — see `stack` below. */}
+      <View style={styles.stack}>
+        {/* Mobile-only back link: desktop navigates from the persistent sidebar
+            (web parity — the SubPage topbar is md:hidden). */}
+        {isDesktop ? null : <ProfileSubPageTopBar title={title} />}
+        {/* The sheet opens ABOVE the children, so it covers the page's first card
+            rather than starting below it. Desktop keeps a fully-rounded surface. */}
+        <View style={isDesktop ? styles.desktopSurface : styles.sheet}>
+          {keyboardAware ? (
+            <KeyboardAwareScreen contentContainerStyle={content}>{children}</KeyboardAwareScreen>
+          ) : (
+            <View style={content}>{children}</View>
+          )}
+        </View>
+      </View>
+    </AccountPageShell>
+  );
+}
+
+function ProfileSubPageTopBar({ title }: { title: string }) {
+  const styles = useThemedStyles(createProfileSubPageFrameStyles);
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <Link asChild href="/profile">
+      {/* hitSlop keeps the 26px chevron's tappable area at the 44px minimum target. */}
+      <Pressable
+        accessibilityRole="link"
+        hitSlop={8}
+        // FLATTENED on purpose: `Link asChild` clones this child, and expo-router throws
+        // "You are passing an array of styles to a child of <Slot>" on a raw array —
+        // which shipped a blank error page, not a layout glitch. A direct mount does NOT
+        // reproduce it (no <Slot> above the screen in a test), so `profile-subpage-frame`
+        // guards it at the source.
+        style={StyleSheet.flatten([
+          styles.topBar,
+          { paddingTop: insets.top + PROFILE_TOP_BAR_TOP_GAP },
+        ])}
+      >
+        <ChevronLeftIcon color={colors.accent} size={26} strokeWidth={typography.iconStrokeWidth} />
+        <Text style={styles.topBarTitle}>{title}</Text>
+      </Pressable>
+    </Link>
+  );
+}
+
+function createProfileSubPageFrameStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    /**
+     * Single wrapper the shell sees, so its `gap: spacing.lg` never lands between the
+     * back bar and the sheet. Spacing between the two is owned here (the bar's own
+     * padding), not inherited from a shared page-level rule.
+     */
+    stack: {
+      // Part of the fill chain (shell `pageMinFill` -> `questContentFill` -> here ->
+      // `sheet`). Every level has to grow or the sheet stops where its content ends.
+      flexGrow: 1,
+      width: "100%",
+    },
+    /** Phone: one sheet, rounded on top only, running to the screen sides. */
+    sheet: {
+      backgroundColor: colors.card,
+      borderTopLeftRadius: CONTENT_SHEET_RADIUS,
+      borderTopRightRadius: CONTENT_SHEET_RADIUS,
+      // A short page (e.g. two payout methods) would otherwise end halfway down with
+      // the page background showing beneath it, which reads as a failed render.
+      flexGrow: 1,
+      overflow: "hidden",
+      width: "100%",
+    },
+    /** Desktop keeps the framed card the sidebar layout was built around. */
+    desktopSurface: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: 24,
+      borderWidth: 1,
+      boxShadow: shadows.cardCss,
+      overflow: "hidden",
+      width: "100%",
+    },
+    defaultContent: {
+      gap: spacing.lg,
+      padding: spacing.md,
+    },
+    contentBottomClearance: {
+      paddingBottom: PROFILE_CONTENT_BOTTOM_GAP,
+    },
+    topBar: {
+      alignItems: "center",
+      // On the page background, so no card fill and no divider — either would read as a
+      // detached white strip hovering above the sheet.
+      backgroundColor: "transparent",
+      flexDirection: "row",
+      gap: spacing.sm,
+      minHeight: 48,
+      paddingBottom: spacing.md,
+      paddingHorizontal: spacing.md,
+    },
+    topBarTitle: {
+      color: colors.accent,
+      fontFamily: typography.family,
+      fontSize: 18,
+      fontWeight: "600",
+    },
+  });
+}

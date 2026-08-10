@@ -407,12 +407,6 @@ const jsonErr = (status: number, body: unknown): MockApiResult => ({
 
 const MAX_TOP_BRANDS = 16;
 
-const OFFER_NAMES: Record<number, string> = {
-  1001: "Banana IT TH - CPS",
-  1002: "Adidas TH - CPS",
-  1003: "AirAsia Travel - CPS",
-  1004: "Banana IT TH Food - CPS",
-};
 type CreatedConversionItem = {
   conversion_id: number;
   offer_id: number;
@@ -427,6 +421,7 @@ type CreatedConversionItem = {
   payout: string;
   currency: string;
   conversion_status: string;
+  affiliate_remarks?: string | null;
   remark?: string;
   datetime_conversion: string;
   createdAt: string;
@@ -526,7 +521,7 @@ function buildMockCreatedConversions(): CreatedConversionItem[] {
       payout: base.payout,
       currency: base.currency,
       conversion_status: base.conversion_status,
-      ...(base.remark ? { remark: base.remark } : {}),
+      affiliate_remarks: base.remark || null,
       datetime_conversion: createdIso,
       createdAt: createdIso,
       updatedAt: toIso(now),
@@ -2926,62 +2921,134 @@ async function handleMockPOST(
   if (joined === "admin/add-conversion") {
     const b = body as {
       offer_id?: number;
-      aff_sub1?: string;
-      sale_amount?: string;
-      payout?: string;
+      user?: string;
+      order_id?: string;
+      sale_amount?: string | number;
+      payout?: string | number;
       currency?: string;
       conversion_status?: string;
-      adv_sub2?: string;
       remark?: string;
     };
     const offerId = b?.offer_id ?? 1001;
-    const userId = (b?.aff_sub1 ?? "").trim();
-    const saleAmount = b?.sale_amount ?? "0.00";
-    const payout = b?.payout ?? "0.00";
-    const currency = b?.currency ?? "THB";
-    const status = b?.conversion_status ?? "pending";
-    const orderId = b?.adv_sub2 ?? `order_${Date.now()}`;
+    const userId = (b?.user ?? "").trim();
+    const orderId = (b?.order_id ?? "").trim();
+    const saleAmount = Number(b?.sale_amount ?? 0);
+    const payout = Number(b?.payout ?? 0);
+    const currency = (b?.currency ?? "THB").trim().toUpperCase();
     const remark = (b?.remark ?? "").trim() || undefined;
     if (!userId) {
-      return jsonErr(400, { message: "User ID (aff_sub1) is required" });
+      return jsonErr(400, { message: "User ID is required" });
+    }
+    if (!orderId) {
+      return jsonErr(400, { message: "An order id is required" });
+    }
+    const user = mockUsers.find((candidate) => candidate._id === userId);
+    if (!user) {
+      return jsonErr(400, { message: "That member does not exist" });
+    }
+    const offerTemplate = mockConversions.find(
+      (candidate) => candidate.offer_id === offerId,
+    );
+    if (!offerTemplate) {
+      return jsonErr(400, { message: "That offer does not exist" });
+    }
+    if (!Number.isFinite(saleAmount) || saleAmount <= 0) {
+      return jsonErr(400, { message: "Sale amount must be greater than zero" });
+    }
+    if (!Number.isFinite(payout) || payout < 0) {
+      return jsonErr(400, { message: "Payout cannot be negative" });
+    }
+    if (
+      mockConversions.some((candidate) => candidate.adv_sub2 === orderId) ||
+      createdConversionsList.some((candidate) => candidate.adv_sub2 === orderId)
+    ) {
+      return jsonErr(409, {
+        message: "A conversion already exists for that order id",
+      });
     }
     const conversionId =
-      createdConversionsList.reduce(
-        (max, c) => Math.max(max, c.conversion_id),
-        600105,
+      Math.max(
+        createdConversionsList.reduce(
+          (max, conversion) => Math.max(max, conversion.conversion_id),
+          600105,
+        ),
+        mockConversions.reduce(
+          (max, conversion) => Math.max(max, conversion.conversion_id),
+          5000,
+        ),
       ) + 1;
     const nowIso = new Date().toISOString();
-    createdConversionsList.push({
+    const createdConversion: CreatedConversionItem = {
       conversion_id: conversionId,
       offer_id: offerId,
-      offer_name: OFFER_NAMES[offerId] ?? "Unknown",
+      offer_name: offerTemplate.offer_name,
       aff_sub1: userId,
-      adv_sub1: "order",
+      adv_sub1: offerTemplate.adv_sub1,
       adv_sub2: orderId,
       adv_sub3: "",
       adv_sub4: null,
       adv_sub5: "",
-      sale_amount: saleAmount,
-      payout,
+      sale_amount: String(saleAmount),
+      payout: String(payout),
       currency,
-      conversion_status: status,
-      ...(remark && { remark }),
+      conversion_status: "pending",
+      affiliate_remarks: remark ?? null,
       datetime_conversion: nowIso,
       createdAt: nowIso,
       updatedAt: nowIso,
-      user: { _id: userId },
+      user: {
+        _id: user._id,
+        username: user.username,
+        email: user.email,
+      },
+    };
+    // The real readers sort newest-first; keep the in-memory mock in that same
+    // order so a freshly-created row is visible on page one.
+    createdConversionsList.unshift(createdConversion);
+    mockConversions.unshift({
+      conversion_id: conversionId,
+      offer_id: offerId,
+      aff_sub1: userId,
+      aff_sub2: null,
+      aff_sub3: null,
+      aff_sub4: null,
+      aff_sub5: null,
+      adv_sub1: offerTemplate.adv_sub1,
+      adv_sub2: orderId,
+      adv_sub3: "",
+      adv_sub4: null,
+      adv_sub5: "",
+      datetime_conversion: nowIso,
+      conversion_status: "pending",
+      affiliate_remarks: remark ?? null,
+      currency,
+      sale_amount: String(saleAmount),
+      payout: String(payout),
+      base_payout: String(payout),
+      bonus_payout: "0.00",
+      merchant_id: offerTemplate.merchant_id,
+      offer_name: offerTemplate.offer_name,
+      user: {
+        _id: user._id,
+        address: user.address,
+        email: user.email,
+        username: user.username,
+      },
+      createdAt: nowIso,
+      updatedAt: nowIso,
     });
     return ok({
       message: "Conversion added successfully",
       conversion_id: conversionId,
       offer_id: offerId,
+      offer_name: offerTemplate.offer_name,
       aff_sub1: userId,
-      sale_amount: saleAmount,
-      payout,
+      sale_amount: String(saleAmount),
+      payout: String(payout),
       currency,
-      conversion_status: status,
+      conversion_status: "pending",
       adv_sub2: orderId,
-      ...(remark !== undefined && { remark }),
+      affiliate_remarks: remark ?? null,
     });
   }
 
@@ -3492,30 +3559,17 @@ async function handleMockPATCH(
     if (Number.isNaN(conversionId)) {
       return jsonErr(400, { message: "Invalid conversion ID" });
     }
-    const updateBody = b as {
-      conversion_status?: string;
-      sale_amount?: string | number;
-      payout?: string | number;
-      remark?: string;
-      adv_sub2?: string;
-    };
-    const item = createdConversionsList.find(
-      (c) => c.conversion_id === conversionId,
+    const item = mockConversions.find(
+      (conversion) => conversion.conversion_id === conversionId,
     );
     if (!item) {
-      return jsonErr(404, { message: "Conversion not found or not editable" });
+      return jsonErr(404, { message: "Conversion not found" });
     }
-    if (updateBody.conversion_status !== undefined)
-      item.conversion_status = updateBody.conversion_status;
-    if (updateBody.sale_amount !== undefined)
-      item.sale_amount = String(updateBody.sale_amount);
-    if (updateBody.payout !== undefined)
-      item.payout = String(updateBody.payout);
-    if (updateBody.remark !== undefined) item.remark = updateBody.remark;
-    if (updateBody.adv_sub2 !== undefined) item.adv_sub2 = updateBody.adv_sub2;
-    item.updatedAt = new Date().toISOString();
+    // Production treats this endpoint as a provider re-pull and accepts no
+    // editable fields. The mock deliberately leaves the row unchanged instead
+    // of inventing an approval/status mutation contract.
     return ok({
-      message: "Conversion updated successfully",
+      message: "Conversion refresh simulated",
       conversion_id: conversionId,
     });
   }

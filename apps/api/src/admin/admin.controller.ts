@@ -61,8 +61,11 @@ import {
   requireProductTypeRowsField,
   resolveProductTypeUpdate,
 } from 'src/offer/product-type.util';
-import { AuthAdminGuard } from './jwt-auth-admin.guard';
-import { AdminSessionService } from './session/admin-session.service';
+import { AdminReadOperation, AuthAdminGuard } from './jwt-auth-admin.guard';
+import {
+  ADMIN_WEB_SESSION_CHANNEL,
+  AdminSessionService,
+} from './session/admin-session.service';
 import { buildAdminRefreshCookie } from './session/admin-session-cookie';
 import { RolesGuard } from './roles.guard';
 import { Roles } from './roles.decorator';
@@ -342,9 +345,18 @@ export class AdminController {
   ) {
     const result = await this.userAdminService.login(createAdminDto);
 
-    const { refreshToken } = this.adminSessions.issueTokens(
-      result as unknown as { _id: unknown; session_version?: number },
-      { rememberMe: createAdminDto.rememberMe },
+    const { refreshToken } = await this.adminSessions.startSession(
+      result as unknown as {
+        _id: unknown;
+        email?: string;
+        username?: string;
+        role?: string;
+        session_version?: number;
+      },
+      {
+        rememberMe: createAdminDto.rememberMe,
+        channel: ADMIN_WEB_SESSION_CHANNEL,
+      },
     );
     const cookie = buildAdminRefreshCookie(refreshToken, {
       // Server configuration only — never a request header, which the caller
@@ -914,6 +926,7 @@ export class AdminController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiBody({ type: ListMyCashbackUsersDto })
+  @AdminReadOperation()
   @Post('list-mycashback-users')
   listMyCashbackUsers(@Body(adminAuthValidation) body: ListMyCashbackUsersDto) {
     return this.adminService.listMyCashbackUsers(body ?? {});

@@ -1,0 +1,14 @@
+appId: co.gogocash.admin
+---
+# Needs no credentials: every screen but the directory and sign-in must be
+# unreachable signed out. The API fails closed too, but a fee editor that
+# renders with an empty load reads "unset" as the current value.
+- launchApp:
+    clearState: true
+- openLink: gogocash-admin://executive
+- extendedWaitUntil:
+    visible:
+      id: "sign-in-screen"
+    timeout: 30000
+- assertVisible:
+    id: "sign-in-screen"

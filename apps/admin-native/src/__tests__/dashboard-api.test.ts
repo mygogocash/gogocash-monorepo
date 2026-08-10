@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { AdminApiClient } from "@admin/api/client";
 import {
+  getDashboardInsights,
   getDashboardStats,
   getDashboardSummary,
 } from "@admin/api/dashboardApi";
@@ -44,6 +45,8 @@ describe("getDashboardSummary", () => {
     currency: "THB",
     conversionCount: 42,
     conversionTotalPayout: 1234.5,
+    conversionTotalSaleAmount: 9876.5,
+    lastUpdated: "2026-08-09T12:00:00.000Z",
     withdrawByStatus: {
       pending: { count: 3, total: 900 },
       approved: { count: 10, total: 5000 },
@@ -91,5 +94,72 @@ describe("getDashboardSummary", () => {
       logout: vi.fn(),
     } as unknown as AdminApiClient;
     await expect(getDashboardSummary(client)).rejects.toThrow(/not signed in/i);
+  });
+});
+
+describe("getDashboardInsights", () => {
+  it("projects only what the executive screen renders, from the real envelope shape", async () => {
+    const client = clientReturning({
+      currency: "THB",
+      lastUpdated: "2026-08-09T12:00:00.000Z",
+      range: "30d",
+      kpis: { current: { conversionTotalSaleAmount: 5000 } },
+      rewards: { pointsIssued: 321, uniqueEarners: 9 },
+      growth: {
+        registrations: [
+          { date: "2026-08-08", users: 4 },
+          { date: "2026-08-09", users: 6 },
+        ],
+      },
+      topOffers: [
+        { offerName: "Shopee", conversions: 12, gmv: 900, payout: 45 },
+      ],
+      alerts: [{ id: "ignored" }],
+    });
+
+    await expect(getDashboardInsights(client)).resolves.toEqual({
+      currency: "THB",
+      lastUpdated: "2026-08-09T12:00:00.000Z",
+      range: "30d",
+      saleAmount: 5000,
+      pointsIssued: 321,
+      registrations: [
+        { date: "2026-08-08", users: 4 },
+        { date: "2026-08-09", users: 6 },
+      ],
+      topOffers: [
+        { offerName: "Shopee", conversions: 12, gmv: 900, payout: 45 },
+      ],
+    });
+    expect(client.request).toHaveBeenCalledWith("/admin/dashboard/insights");
+  });
+
+  it("passes range as a query param when given", async () => {
+    const client = clientReturning({});
+    await getDashboardInsights(client, "7d");
+    expect(client.request).toHaveBeenCalledWith(
+      "/admin/dashboard/insights?range=7d",
+    );
+  });
+
+  it("defaults every figure to zero/empty on an unexpected shape", async () => {
+    // A KPI rendered as undefined reads like a loading state; a thrown parse
+    // would blank the three healthy sources next to it.
+    await expect(getDashboardInsights(clientReturning({}))).resolves.toEqual({
+      currency: "",
+      lastUpdated: "",
+      range: "",
+      saleAmount: 0,
+      pointsIssued: 0,
+      registrations: [],
+      topOffers: [],
+    });
+  });
+
+  it("names an unnamed offer rather than rendering an empty row", async () => {
+    const result = await getDashboardInsights(
+      clientReturning({ topOffers: [{ conversions: 2 }] }),
+    );
+    expect(result.topOffers[0].offerName).toBe("Unknown offer");
   });
 });

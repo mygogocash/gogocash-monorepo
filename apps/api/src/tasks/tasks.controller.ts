@@ -5,7 +5,10 @@ import { syncEnabledAffiliateProviders } from 'src/affiliate/affiliate-sync.util
 import { OfferPendingReviewAlertService } from 'src/ops-alert/offer-pending-review-alert.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
-import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import {
+  AdminWriteOperation,
+  AuthAdminGuard,
+} from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
@@ -30,6 +33,7 @@ function isFirebaseCronSecret(id: string): boolean {
 @UseGuards(AuthAdminGuard, RolesGuard, RateLimitGuard)
 @Roles('superadmin')
 @RateLimit({ windowMs: 60_000, max: 10 })
+@AdminWriteOperation()
 @Controller('tasks')
 export class TasksController {
   private readonly logger = new Logger(TasksController.name);
