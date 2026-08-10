@@ -434,7 +434,11 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     ],
     routeId: "method",
     routeMarkers: ["CustomerWithdrawMethodScreen"],
-    screenFiles: ["src/screens/CustomerWithdrawMethodScreen.tsx"],
+    screenFiles: [
+      "src/screens/CustomerWithdrawMethodScreen.tsx",
+      // Owns the back link + page frame for every Profile sub-page.
+      "src/components/ProfileSubPageFrame.tsx",
+    ],
     userFlow:
       "Customer reviews withdrawal methods, opens create/edit, and sees default method state.",
   },
@@ -546,7 +550,11 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     ],
     routeId: "creditScore",
     routeMarkers: ["CustomerCreditScoreScreen"],
-    screenFiles: ["src/screens/CustomerCreditScoreScreen.tsx"],
+    screenFiles: [
+      "src/screens/CustomerCreditScoreScreen.tsx",
+      // Owns the back link + page frame for every Profile sub-page.
+      "src/components/ProfileSubPageFrame.tsx",
+    ],
     userFlow:
       "Customer reviews score, completed actions, locked benefits, and profile completion CTA.",
   },
@@ -584,7 +592,11 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     ],
     routeId: "language",
     routeMarkers: ["CustomerAccountSettingsScreen"],
-    screenFiles: ["src/screens/CustomerAccountSettingsScreen.tsx"],
+    screenFiles: [
+      "src/screens/CustomerAccountSettingsScreen.tsx",
+      // Owns the back link + page frame for every Profile sub-page.
+      "src/components/ProfileSubPageFrame.tsx",
+    ],
     userFlow:
       "Customer opens account settings for subscription, notifications, and community links.",
   },

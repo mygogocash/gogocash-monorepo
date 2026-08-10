@@ -1,7 +1,6 @@
 import { Link, Redirect } from "expo-router";
 import {
   CheckCircle as CheckCircleIcon,
-  ChevronLeft as ChevronLeftIcon,
   Lock as LockIcon,
   Star as StarIcon,
 } from "@mobile/theme/icons";
@@ -10,7 +9,7 @@ import { createContext, useContext } from "react";
 import type { DimensionValue, ViewStyle } from "react-native";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
-import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { isCreditScoreEnabled } from "@mobile/config/featureFlags";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { haptics } from "@mobile/lib/haptics";
@@ -44,6 +43,7 @@ function useRatingView(): RatingViewModel {
 
 export function CustomerCreditScoreScreen() {
   const styles = useThemedStyles(createCreditScoreScreenStyles);
+  const tc = useCopy();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const { viewModel, status, retry } = useUserRating();
@@ -57,12 +57,12 @@ export function CustomerCreditScoreScreen() {
 
   return (
     <RatingViewContext.Provider value={viewModel}>
-      <CreditScoreSubPage>
-        {/* Mobile-only back link — on desktop the persistent sidebar handles navigation
-            (web parity: the SubPage topbar is md:hidden). */}
-        {isDesktop ? null : <CreditScoreTopBar />}
-        {/* Web parity: the page is a centered column capped at max-w-2xl (672px) on desktop. */}
-        <View style={[styles.content, isDesktop ? styles.contentDesktop : null]}>
+      {/* Web parity: the page is a centered column capped at max-w-2xl (672px) on desktop. */}
+      <ProfileSubPageFrame
+        contentStyle={[styles.content, isDesktop ? styles.contentDesktop : null]}
+        title={tc(webCreditScorePage.title)}
+      >
+        <>
           {/*
             `viewModel` falls back to the webCreditScorePage design-parity DEMO
             (score 160, Bronze, "Email verified"/"Phone verified") whenever the
@@ -86,8 +86,8 @@ export function CustomerCreditScoreScreen() {
               <CreditScoreBoostCard />
             </>
           )}
-        </View>
-      </CreditScoreSubPage>
+        </>
+      </ProfileSubPageFrame>
     </RatingViewContext.Provider>
   );
 }
@@ -125,30 +125,6 @@ function CreditScoreErrorState({ onRetry }: { onRetry: () => void }) {
         <Text style={styles.stateButtonText}>{tc("Try again")}</Text>
       </Pressable>
     </View>
-  );
-}
-
-function CreditScoreSubPage({ children }: { children: ReactNode }) {
-  const styles = useThemedStyles(createCreditScoreScreenStyles);
-  const tc = useCopy();
-  return (
-    <AccountPageShell activeRouteId="profile" showTitle={false} title={tc(webCreditScorePage.title)}>
-      <View style={[styles.surface, styles.creditScoreSurfaceSpacing]}>{children}</View>
-    </AccountPageShell>
-  );
-}
-
-function CreditScoreTopBar() {
-  const styles = useThemedStyles(createCreditScoreScreenStyles);
-  const { colors } = useTheme();
-  const tc = useCopy();
-  return (
-    <Link asChild href="/profile">
-      <Pressable accessibilityRole="link" style={styles.topBar}>
-        <ChevronLeftIcon color={colors.accent} size={26} strokeWidth={typography.iconStrokeWidth} />
-        <Text style={styles.topBarTitle}>{tc(webCreditScorePage.title)}</Text>
-      </Pressable>
-    </Link>
   );
 }
 

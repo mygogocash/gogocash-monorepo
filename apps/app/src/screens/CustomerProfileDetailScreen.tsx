@@ -1,23 +1,28 @@
 import { Link } from "expo-router";
-import type { ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ChevronLeft as ChevronLeftIcon } from "@mobile/theme/icons";
 
-import { AccountPageShell } from "@mobile/components/AccountPageShell";
-import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { ProfileInfoPanel } from "@mobile/components/ProfileInfoPanel";
+import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { mobileShellLayout } from "@mobile/design/webDesignParity";
+import { mobileShellLayout, profileHubSubNavItems } from "@mobile/design/webDesignParity";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
-import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
-import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
+import { radii, spacing, typography } from "@mobile/theme/tokens";
 
 // Re-exported from the shared panel (which now owns the personal-info form) so existing
 // unit tests can keep importing the identity validators from this screen module.
 export { isValidBirthdate, isValidPassportId } from "@mobile/components/ProfileInfoPanel";
+
+/**
+ * Header name for this page, read from the profile menu row that opens it. Tapping
+ * "Personal Information" and landing on a page headed "Profile" reads as the wrong page
+ * having opened, so the two share one source rather than two literals that can drift.
+ */
+const PROFILE_INFO_TITLE =
+  profileHubSubNavItems.find((item) => item.href === "/profile/info")?.label ??
+  "Personal Information";
 
 type ProfileDetailMode =
   | "favorite"
@@ -99,22 +104,19 @@ export function CustomerProfileDetailScreen({ mode }: { mode: ProfileDetailMode 
   const styles = useThemedStyles(createProfileDetailScreenStyles);
   const tc = useCopy();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
-  const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const session = useMobileSessionSnapshot();
   const model = models[mode];
 
   if (mode === "info") {
     return (
-      <ProfileInfoSubPage>
-        {/* Mobile-only back link — desktop uses the persistent sidebar (web parity). */}
-        {isDesktop ? null : <ProfileInfoTopBar />}
-        {/* Wrap the rich panel in KeyboardAwareScreen so the on-screen keyboard
-            doesn't cover the focused field. No-op layout on web. */}
-        <KeyboardAwareScreen contentContainerStyle={styles.profileInfoContent}>
-          <ProfileInfoPanel session={session ?? {}} />
-        </KeyboardAwareScreen>
-      </ProfileInfoSubPage>
+      // `keyboardAware` because this page is the only sub-page with text inputs.
+      <ProfileSubPageFrame
+        contentStyle={styles.profileInfoContent}
+        keyboardAware
+        title={tc(PROFILE_INFO_TITLE)}
+      >
+        <ProfileInfoPanel session={session ?? {}} />
+      </ProfileSubPageFrame>
     );
   }
 
@@ -157,30 +159,6 @@ export function CustomerProfileDetailScreen({ mode }: { mode: ProfileDetailMode 
   );
 }
 
-function ProfileInfoSubPage({ children }: { children: ReactNode }) {
-  const styles = useThemedStyles(createProfileDetailScreenStyles);
-  const tc = useCopy();
-  return (
-    <AccountPageShell activeRouteId="profile" showTitle={false} title={tc("Profile")}>
-      <View style={styles.profileInfoSubPageSurface}>{children}</View>
-    </AccountPageShell>
-  );
-}
-
-function ProfileInfoTopBar() {
-  const styles = useThemedStyles(createProfileDetailScreenStyles);
-  const { colors } = useTheme();
-  const tc = useCopy();
-  return (
-    <Link asChild href="/profile">
-      <Pressable accessibilityRole="link" style={styles.profileInfoTopBar}>
-        <ChevronLeftIcon color={colors.accent} size={26} strokeWidth={typography.iconStrokeWidth} />
-        <Text style={styles.profileInfoTopBarTitle}>{tc("Profile")}</Text>
-      </Pressable>
-    </Link>
-  );
-}
-
 function createProfileDetailScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
   viewport: {
@@ -199,32 +177,11 @@ function createProfileDetailScreenStyles(colors: ThemeColors) {
     paddingBottom: mobileShellLayout.bottomNavClearance,
     paddingHorizontal: mobileShellLayout.contentHorizontalPadding,
   },
-  profileInfoSubPageSurface: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: 24,
-    borderWidth: 1,
-    boxShadow: shadows.cardCss,
-    overflow: "hidden",
-    width: "100%",
-  },
-  profileInfoTopBar: {
-    alignItems: "center",
-    backgroundColor: colors.card,
-    borderBottomColor: colors.border,
-    borderBottomWidth: 1,
-    flexDirection: "row",
-    gap: spacing.sm,
-    minHeight: 48,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  profileInfoTopBarTitle: {
-    color: colors.accent,
-    fontFamily: typography.family,
-    fontSize: 18,
-    fontWeight: "600",
-  },
+  /**
+   * Inner rhythm for this page only. The surrounding frame (sheet, back bar, gutters)
+   * and the bottom-nav clearance are owned by `ProfileSubPageFrame`, which appends the
+   * clearance after this style.
+   */
   profileInfoContent: {
     gap: spacing.lg,
     padding: spacing.md,

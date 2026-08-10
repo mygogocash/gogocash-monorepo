@@ -1,11 +1,8 @@
-import { Link } from "expo-router";
 import {
-  ChevronLeft as ChevronLeftIcon,
   Download as DownloadIcon,
   Mail as MailIcon,
   Trash as TrashIcon,
 } from "@mobile/theme/icons";
-import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import {
   Image,
@@ -19,7 +16,7 @@ import {
   View,
 } from "react-native";
 
-import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { isGoGoPassEnabled } from "@mobile/config/featureFlags";
 import { AppearanceSection } from "@mobile/components/AppearanceSection";
 import { LanguageRegionSection } from "@mobile/components/LanguageRegionSection";
@@ -105,50 +102,24 @@ const ACCOUNT_DELETION_CONFIRM_WORD = "DELETE";
 
 export function CustomerAccountSettingsScreen() {
   const styles = useThemedStyles(createAccountSettingsScreenStyles);
-  const { width } = useWindowDimensions();
-  const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-
-  return (
-    <AccountSettingsSubPage>
-      {/* Mobile-only back link — on desktop the persistent sidebar handles navigation
-          (web parity: the SubPage topbar is md:hidden). */}
-      {isDesktop ? null : <AccountSettingsTopBar />}
-      <View style={styles.content}>
-        <LanguageRegionSection />
-        <AppearanceSection />
-        <ChangePasswordSection />
-        {/* GoGoPass rollout flag: the Stripe subscription card is a GoGoPass
-            surface — hidden builds drop it, neighbouring sections stay. */}
-        {isGoGoPassEnabled() ? <SubscriptionSection /> : null}
-        <NotificationSection />
-        <CommunitySection />
-        <PdpaDataRightsSection />
-      </View>
-    </AccountSettingsSubPage>
-  );
-}
-
-function AccountSettingsSubPage({ children }: { children: ReactNode }) {
-  const styles = useThemedStyles(createAccountSettingsScreenStyles);
   const tc = useCopy();
   return (
-    <AccountPageShell activeRouteId="profile" showTitle={false} title={tc(webAccountSettingsPage.title)}>
-      <View style={[styles.surface, styles.accountSettingsSurfaceSpacing]}>{children}</View>
-    </AccountPageShell>
-  );
-}
-
-function AccountSettingsTopBar() {
-  const styles = useThemedStyles(createAccountSettingsScreenStyles);
-  const { colors } = useTheme();
-  const tc = useCopy();
-  return (
-    <Link asChild href="/profile">
-      <Pressable accessibilityRole="link" style={styles.topBar}>
-        <ChevronLeftIcon color={colors.accent} size={26} strokeWidth={typography.iconStrokeWidth} />
-        <Text style={styles.topBarTitle}>{tc(webAccountSettingsPage.title)}</Text>
-      </Pressable>
-    </Link>
+    // Password + notification fields make this page keyboard-aware.
+    <ProfileSubPageFrame
+      contentStyle={styles.content}
+      keyboardAware
+      title={tc(webAccountSettingsPage.title)}
+    >
+      <LanguageRegionSection />
+      <AppearanceSection />
+      <ChangePasswordSection />
+      {/* GoGoPass rollout flag: the Stripe subscription card is a GoGoPass
+          surface — hidden builds drop it, neighbouring sections stay. */}
+      {isGoGoPassEnabled() ? <SubscriptionSection /> : null}
+      <NotificationSection />
+      <CommunitySection />
+      <PdpaDataRightsSection />
+    </ProfileSubPageFrame>
   );
 }
 
