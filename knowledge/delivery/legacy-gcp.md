@@ -33,6 +33,35 @@ Project `cogent-coyote-472808-m1`, services `gogocash` / `admin` /
 - Legacy `release-staging.yml` / `deploy-*-staging.yml` targeted Cloud Run
   rollback, not day-to-day Railway. They were deleted with the rest of Actions.
 
+## Artifact Registry retention — still dry-run
+
+Two cleanup policies remain in dry-run. The last reviewed inventory contained
+504 candidate artifacts, but rollback from the retained set has not been
+proven. Issue #1652 does **not** authorize arming either policy; the earlier
+operator decision was to defer it.
+
+Before activation, all of the following are required:
+
+1. interactive `gcloud` reauthentication by the project owner;
+2. a fresh candidate inventory with protected rollback revisions identified;
+3. a restore or redeploy proof from an artifact that the proposed policy keeps;
+4. explicit approval naming the repository and retention window.
+
+Keep the policies in dry-run if any item is missing.
+
+## Parked production credentials — rotation backlog
+
+The parked production project was observed with 11 credentials stored as plain
+Cloud Run environment variables. Rotation of 10 remains outstanding;
+`PRIVATE_KEY_WITHDRAW` was explicitly deprioritized because no smart-contract
+flow currently uses it. Never paste the values into source, tickets, logs, or
+this knowledge base.
+
+For each credential, completion means the replacement is stored in the intended
+secret manager, the parked service references the replacement, a cold-start and
+rollback-lane acceptance check passes, and the old value is revoked. Creating a
+secret or editing a dashboard alone is not rotation proof.
+
 ## Staging DNS trap
 
 Staging customer web is Railway `@gogocash/mobile` at

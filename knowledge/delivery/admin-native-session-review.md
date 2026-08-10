@@ -1,28 +1,30 @@
 ---
 type: Policy
 title: Security review packet — native admin session
-description: What the native admin session does, what enabling it now exposes (eight write screens including wallet credits), and the findings a reviewer should decide on before ADMIN_NATIVE_SESSION_ENABLED is ever set.
+description: Reviewed native-admin session boundary, server write gate, refresh-token replay handling, and the remaining preview and device acceptance evidence.
 tags: [audience:internal, delivery, security]
 timestamp: 2026-08-09T00:00:00Z
 ---
 
 # Security review packet — native admin session
 
-**The decision requested:** may `ADMIN_NATIVE_SESSION_ENABLED=true` be set on
-preview? Nothing here asks about production.
+**Issue #1652 review result (2026-08-09):** the code boundary is now suitable
+for a preview build with native writes still disabled. This is not production
+approval and it is not device acceptance. The reviewed fixes must first be
+deployed to preview; the reward-idempotency index and historical merchant-order
+claims must be applied and verified there; then a signed standalone build must
+be installed and exercised on a registered device.
 
-**Disclosure:** both endpoints were written and merged by Claude on 2026-08-09
-with no second reviewer — and so was everything in "What else shipped
-unreviewed" below, on the same day. This packet is the input to that missing
-review, not a substitute for it. The reasoning here is the author's own and is
-exactly what needs checking.
-
-**Read this alongside the diff, not instead of it.** The packet was written
-mid-day and the surface grew after it; the corrected blast-radius section says
-where.
+The live preview configuration was observed with the old native-session and
+refresh-reuse flags enabled while `ADMIN_NATIVE_WRITES_ENABLED` was unset. It
+has no generation value because the deployed revision predates this patch. On
+the new code that remains fail-closed (404); those old flags are configuration
+evidence only—not proof that the fixes below are active.
 
 Kill switch: [kill-switches](./kill-switches.md). Both routes return **404**
-unless the variable equals the literal `true`.
+unless `ADMIN_NATIVE_SESSION_ENABLED` equals literal `true` **and**
+`ADMIN_NATIVE_SESSION_GENERATION` is valid. Every native access request is also
+pinned to that generation.
 
 ## What the endpoints are
 
@@ -67,66 +69,76 @@ not one route with a flag.
 
 ## What is enforced, and what pins it
 
-Every line below is a passing test in
-`apps/api/src/admin/session/admin-native-session.spec.ts` (17 cases):
+The focused API session suites pin the following contracts:
 
 - 404 when disabled, **without validating credentials** — a disabled route is
   not a password oracle.
-- Enabled only on the exact string `true`; near-miss values stay off.
-- Returns `issueTokens().accessToken` (15 min), **never** `login()`'s own 7-day
+- Enabled only when the session flag is exact `true` and the generation is a
+  valid 1–64 character value; either missing or malformed value stays off.
+- Access and refresh tokens carry `session_generation`; stale generations are
+  rejected on refresh and on every protected request.
+- Returns `startSession().accessToken` (15 min), **never** `login()`'s own 7-day
   body token. `result.token` is deliberately discarded.
 - `rememberMe` is absent from `AdminNativeLoginDto` by design, so native can
   never mint the 30-day refresh window.
 - Returns identity fields only, not the whole admin row.
 - No `Set-Cookie` on either route.
-- Refresh reuses the shared `AdminSessionService.refresh`, so rotation and
-  revocation are identical to web — not a parallel implementation.
+- Refresh reuses the shared `AdminSessionService.refresh`; native chains are
+  always tracked even if staged web reuse detection is off.
 
 Also verified while writing this packet:
 
 - Login returns `Invalid email or password` for both unknown-email and
   wrong-password, so it is not an account-enumeration oracle.
-- Every `refresh` failure raises one generic `UnauthorizedException`; the caller
-  cannot tell malformed from expired from revoked.
+- Credential failures raise one generic `UnauthorizedException`; session-store
+  uncertainty raises 503 and does not destroy a valid stored credential.
 - `typ: 'admin_refresh'` prevents an access token being traded up for a session.
+- Signed `session_channel: 'web' | 'native'` binds refresh tokens to their owning
+  endpoint and gives the authorization guard a server-verifiable client boundary.
 - `session_version` mismatch rejects, so "sign out everywhere" is immediate.
 
 ## Findings
 
-### F1 — No refresh-token reuse detection (material, and native is where it bites)
+### F1 — Refresh replay race (material; fixed in source, deployment pending)
 
-Rotation is unconditional, but **no server-side record of issued or spent
-tokens exists**. `issueTokens` mints a `jti`, and its own comment concedes the
-point: it is "the value any future reuse detection has to store."
+The first implementation had three gaps despite carrying a `jti`: an initial
+login token was returned before a chain row existed, rotation used a
+read/check/update sequence that allowed two concurrent successes, and failure
+to persist reuse revocation could be reported as 401 while leaving the chain
+live.
 
-So a leaked refresh token stays valid for its full **7 days** and can be used in
-parallel with the legitimate one. Both parties rotate their own chains; neither
-is invalidated, and nothing raises an alarm.
+The reviewed implementation closes all three. Native login always persists the
+initial chain before returning credentials. The staged web flag controls only
+whether login persists its initial row before returning. A login issued while
+that step is off still carries one stable signed chain ID, and its first refresh
+atomically adopts the lineage regardless of the flag observed by that replica.
+Rotation and stale-token revocation are one conditional Mongo update, so an
+older rotation can only replay against the same row; neither a rolling enable
+nor disable can create a sibling after logout. Store uncertainty is 503. Tokens
+minted before stable chain binding must reauthenticate, because their separately
+valid rotations cannot be grouped safely after the fact. Logout always writes a
+revoked tombstone for a stable signed chain, even if the login-time flag is off.
+Only a truly legacy chainless token falls back to incrementing
+`session_version` and ending every admin session.
 
-On web this is mitigated by depth — httpOnly, path-scoped, origin-gated, so
-exfiltration takes more than XSS. **On native the token sits on hardware that
-gets lost, stolen, backed up, and sometimes rooted.** That is the risk delta of
-this change, and it is the finding I would raise if reviewing someone else's PR.
+This remains deployment-pending: preview has the flag enabled, but its active
+revision was not built from this review patch.
 
-**Status: a fix exists, off by default.**
-`ADMIN_REFRESH_REUSE_DETECTION_ENABLED=true` tracks each session as a chain and
-revokes it when an already-rotated token is presented. It is **not** enabled
-anywhere, and enabling it is a separate decision from this one — it puts a
-database read in the auth path, so it wants preview and someone watching.
-Tokens minted while it is off are adopted on their next rotation, so flipping it
-signs nobody out; if the chain store is unreachable the API answers 503, never
-401, so a Mongo wobble cannot force a fleet-wide sign-in.
+### F2 — Revocation scope depends on refresh-chain tracking
 
-Without it, the only mitigation is bumping `session_version` to sign out
-everywhere — which works, but only once you already know about the compromise,
-and knowing is exactly what detection provides.
+Native sessions and every stable-chain web session revoke one device lineage,
+regardless of the login-time persistence flag. A first-token logout safely
+upserts a revoked tombstone even when no live row existed yet. Only old tokens
+from before stable chain binding fall back to the per-admin `session_version`
+and sign out **every** web and native session. Incident response may always use
+the same sign-out-everywhere lever.
 
-### F2 — Revocation is all-or-nothing
-
-`session_version` is the only revocation lever and it is per-admin. An operator
-who loses one phone can only be signed out of **every** session, web included.
-An operational limitation rather than a vulnerability, but it is the procedure
-someone will follow at a bad moment, so it should be a known one.
+The currently active NextAuth/BFF browser transport is also account-wide on
+logout. Its 7/30-day Nest bearer lives inside a stateless encrypted NextAuth
+cookie, so the UI first calls the authenticated `POST /admin/session/bff/logout`
+route to increment `session_version`, and only then deletes local/NextAuth
+state. A 401 proves the bearer is already unusable; network and 5xx uncertainty
+retain the browser state for an honest retry.
 
 ### F3 — Timing side channel on login (low, pre-existing, not native-specific)
 
@@ -136,49 +148,55 @@ not. This is equally true of the existing `POST /admin/login`; the native route
 neither adds nor worsens it. Listed so it is not mistaken for something this
 change introduced.
 
-## If the answer is yes
+### F4 — First generation-aware rollout and rollback boundary
 
-> **CORRECTED 2026-08-09.** This section previously read "the exposure is
-> read-only admin screens". That was true when written and is now **false**. The
-> mobile-mutation decision landed the same day and eight write screens shipped
-> behind this flag. A decision document that understates its own blast radius is
-> worse than no document, so the original wording is recorded here rather than
-> quietly replaced.
+Tokens issued by the old revision carry no `typ`, `session_channel`, or
+generation. Old web and native bearers are indistinguishable, so the new guard
+rejects **all** untyped admin tokens, including reads; web operators must sign in
+again once. That removes the steady-state ambiguity but not the mixed-revision
+window: disable native session and writes on the old revision, drain at least
+the 15-minute old native access TTL, deploy every replica while OFF, verify no
+old replica serves, set a fresh generation while OFF, verify it everywhere, and
+only then enable sessions. Old untyped web body bearers can live 7/30 days, but
+new replicas reject them and require a web-admin re-login.
 
-Setting `ADMIN_NATIVE_SESSION_ENABLED=true` on preview enables sign-in to an app
-that can, on preview data:
+Do not roll back to an old auth revision until the maximum **30-day** remembered
+web refresh TTL has elapsed: the old web/native refresh paths used the same
+channel-agnostic verifier. If rollback cannot wait, bump the affected admins'
+`session_version` values through the reviewed sign-out-everywhere process.
+Never re-enable with the same native generation, which would revive
+offline/copied tokens from that epoch.
 
-| screen                              | what a signed-in operator can do                  |
-| ----------------------------------- | ------------------------------------------------- |
-| `/withdraw/[id]`                    | approve or reject cashback — **credits a wallet** |
-| `/points`, `/reward`                | mint balance for a named user                     |
-| `/fee`                              | change withdrawal fees **for every user**         |
-| `/brands/pending/[id]`              | publish an offer to customers                     |
-| `/banner`, `/banner/all-brand-page` | take banner slots up or down                      |
-| `/banner/modal-popups`              | replace-set save that deletes popups              |
+## Effective preview exposure
 
-Approval actions require `approver` or above, enforced server-side and now also
-reflected in the UI. The eight money-path READ screens remain unreachable —
-`resolveScreenTarget` sends them to web while `PARALLEL_RUN_APPROVALS` is empty —
-but that list never governed the write screens above.
+`ADMIN_NATIVE_SESSION_ENABLED=true` does nothing without a valid fresh
+generation. Once both agree, it enables typed native authentication only.
+`AuthAdminGuard` reads the signed channel and generation on every protected
+request and rejects untyped legacy bearers entirely. While
+`ADMIN_NATIVE_WRITES_ENABLED` is unset, every unsafe native request is rejected
+with 403 `ADMIN_NATIVE_WRITES_DISABLED`; calling the API directly cannot bypass
+the client. Even with the global switch on, a handler capability must also exist
+in route metadata, the committed source approval list, and the environment
+allow-list. The committed approval list is currently empty.
 
-Accepting the flag means accepting F1 for a preview-sized blast radius **that now
-includes ledger-moving writes**.
+The root `MigrationGate` is a separate fail-closed layer. It calls
+`resolveMigrationGate` for every route and renders `WebFallbackScreen` for
+non-parity screens and every money-path screen without a committed parallel-run
+approval, even if a native route file exists. The current approval list is
+empty, so no money-path screen resolves to native.
 
-## What else shipped unreviewed on 2026-08-09
+## Review disposition
 
-Everything below was written and merged by Claude in one day with no second
-reviewer. It is listed so a review covers what exists rather than what this
-packet originally described:
+Issue #1652 reviewed the surrounding surface rather than only the two session
+controllers:
 
 - **Confirmed-write substrate** — no write runs without a confirmation naming a
   specific effect; generic prompts are refused at request time; double-tap is
   guarded by a ref; no optimistic state on the money path.
-- **Refresh-token reuse detection** — built, **off by default**
-  (`ADMIN_REFRESH_REUSE_DETECTION_ENABLED`), closes F1 when enabled.
-- **Route gate + shared session** — every product route requires a session;
-  sessions restore from the keychain on launch; one session instance is shared,
-  after a bug where sign-in updated a different copy than the gate read.
+- **Refresh-token reuse detection** — initial issuance, rotation, replay
+  revocation, channel binding, and store-failure behavior are now covered.
+- **Central route gate + shared session** — direct URL and deep-link entry use
+  the same registry decision as the directory; blocked routes cannot bypass it.
 - **Role gating** — approve/reject render only for `approver` and above.
 - **Sign-out clears the React Query cache** — previously the next operator on a
   shared device saw the previous one's cached figures.
@@ -186,16 +204,31 @@ packet originally described:
   did not happen or _may_ have been applied, because the previous generic
   message invited a retry that double-credits.
 
-A reviewer should treat this list, not this packet's original scope, as the
-surface under review.
+- **Reward retry safety** — one stable idempotency key is reused for the same
+  economic intent; the API persists reward + required audit in one transaction.
+  The route returns 503 before any database work until the exact partial unique
+  index is attested ready, and the reviewed admin ID must match the authenticated
+  actor before the service runs, preventing cross-tab identity drift.
+- **Browser auth boundary** — the direct-to-API prototype is hard-disabled even
+  when its old public flag is set; browser traffic remains on the authenticated
+  BFF. Visible BFF logout now revokes the embedded server bearer before deleting
+  the NextAuth cookie, so replaying a copied pre-logout cookie fails the API's
+  authoritative `session_version` check.
+- **Manual conversion ownership** — intake remains 503 until historical
+  merchant/order claims are audited, backfilled, and verified. Created
+  Conversions is a read-only pending view; provider sync is not approval.
+- **Remaining native parity blockers** — quest create/edit lack revision-flow
+  parity, and points plus withdrawal-detail target API contracts that do not
+  exist. Those four routes remain blocked and fall back to web.
 
 ## What would change the answer
 
-- **Production.** Do not carry this decision forward. F1 deserves reuse
-  detection before an admin refresh token lives on a phone against production
-  data.
-- **Any mutation shipping to native.** The mobile-mutation decision is
-  separate and downstream of this one.
+- **Production.** Requires a new review based on the deployed immutable revision,
+  applied indexes, physical-device evidence, and observed parallel runs.
+- **Native writes.** Keep `ADMIN_NATIVE_WRITES_ENABLED` and
+  `ADMIN_NATIVE_WRITE_CAPABILITIES` unset until the preview artifact and
+  mutation-specific acceptance evidence exist. Enabling later also requires a
+  reviewed entry in the source-owned approval list; it is currently empty.
 
 ## Related
 
