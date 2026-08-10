@@ -78,6 +78,8 @@ export function findWebExportEnvProblems(env) {
   const problems = [];
   const apiUrl = env.EXPO_PUBLIC_API_URL?.trim() ?? "";
   const frontendUrl = env.EXPO_PUBLIC_FRONTEND_URL?.trim() ?? "";
+  const appEnv = env.EXPO_PUBLIC_APP_ENV?.trim().toLowerCase() ?? "";
+  const destinationPair = environmentPairForFrontend(frontendUrl);
   const legacyOutputHosts = [host(apiUrl), host(frontendUrl)].filter((value) =>
     LEGACY_PRODUCTION_OUTPUT_HOSTS.has(value),
   );
@@ -139,6 +141,32 @@ export function findWebExportEnvProblems(env) {
         `${dataSource ? `"${dataSource}"` : "(unset)"}. Anything else falls back to the ` +
         `"fixtures" default and the app ships without ever calling the API.`,
     );
+  }
+
+  // The app's rollout contract is deliberately exact: only the literal "0"
+  // hides GoGoPass. Validate the billing key whenever any other value would
+  // expose the purchase UI in the exported bundle.
+  if (env.EXPO_PUBLIC_ENABLE_GOGOPASS !== "0") {
+    const revenueCatWebKey =
+      env.EXPO_PUBLIC_REVENUECAT_WEB_API_KEY?.trim() ?? "";
+    const isProductionDestination =
+      appEnv === "production" || destinationPair?.appEnv === "production";
+
+    if (!revenueCatWebKey) {
+      problems.push(
+        "EXPO_PUBLIC_REVENUECAT_WEB_API_KEY is required when hosted GoGoPass is enabled.",
+      );
+    } else if (revenueCatWebKey.startsWith("test_")) {
+      if (isProductionDestination) {
+        problems.push(
+          "EXPO_PUBLIC_REVENUECAT_WEB_API_KEY must not use a test_ key for a production build.",
+        );
+      }
+    } else if (!revenueCatWebKey.startsWith("rcb_")) {
+      problems.push(
+        'EXPO_PUBLIC_REVENUECAT_WEB_API_KEY must start with "rcb_" (or "test_" outside production).',
+      );
+    }
   }
 
   return problems;

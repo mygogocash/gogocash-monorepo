@@ -26,6 +26,15 @@ import {
 import { UserIdentityService } from './user-identity.service';
 import { MyCashbackLinkingClosedGuard } from './mycashback-linking-closed.guard';
 import { LegalDocumentModule } from 'src/legal-documents/legal-document.module';
+import {
+  Membership,
+  MembershipSchema,
+} from 'src/admin/membership/schemas/membership.schema';
+import {
+  GoGoPassEnrollmentPermit,
+  GoGoPassEnrollmentPermitSchema,
+} from 'src/customer-billing/schemas/gogopass-enrollment-permit.schema';
+import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 
 @Module({
   imports: [
@@ -35,6 +44,11 @@ import { LegalDocumentModule } from 'src/legal-documents/legal-document.module';
       { name: MyCashbackClaimOtp.name, schema: MyCashbackClaimOtpSchema },
       { name: QuestTaskActivity.name, schema: QuestTaskActivitySchema },
       { name: UserIdentity.name, schema: UserIdentitySchema },
+      { name: Membership.name, schema: MembershipSchema },
+      {
+        name: GoGoPassEnrollmentPermit.name,
+        schema: GoGoPassEnrollmentPermitSchema,
+      },
     ]),
     MediaModule,
     EmailModule,
@@ -47,6 +61,7 @@ import { LegalDocumentModule } from 'src/legal-documents/legal-document.module';
     MyCashbackClaimService,
     MyCashbackLinkingClosedGuard,
     UserIdentityService,
+    GoGoPassAccountLifecycleService,
   ],
   exports: [UserService, UserIdentityService],
 })

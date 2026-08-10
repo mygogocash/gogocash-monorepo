@@ -59,6 +59,14 @@ import {
   AffiliateMintReservation,
   AffiliateMintReservationSchema,
 } from 'src/involve/schemas/affiliate-mint-reservation.schema';
+import {
+  Membership,
+  MembershipSchema,
+} from 'src/admin/membership/schemas/membership.schema';
+import {
+  GoGoPassEnrollmentPermit,
+  GoGoPassEnrollmentPermitSchema,
+} from 'src/customer-billing/schemas/gogopass-enrollment-permit.schema';
 
 @Module({
   imports: [
@@ -88,6 +96,11 @@ import {
       { name: GototrackUserSettings.name, schema: GototrackUserSettingsSchema },
       { name: TermsAcceptance.name, schema: TermsAcceptanceSchema },
       { name: TermsDecision.name, schema: TermsDecisionSchema },
+      { name: Membership.name, schema: MembershipSchema },
+      {
+        name: GoGoPassEnrollmentPermit.name,
+        schema: GoGoPassEnrollmentPermitSchema,
+      },
     ]),
   ],
   controllers: [PdpaController],

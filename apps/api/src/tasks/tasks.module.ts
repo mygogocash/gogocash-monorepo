@@ -56,6 +56,14 @@ import {
   WithdrawFeeCouponRedemption,
   WithdrawFeeCouponRedemptionSchema,
 } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
+import {
+  GoGoPassBenefitRedemption,
+  GoGoPassBenefitRedemptionSchema,
+} from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
+import {
+  Membership,
+  MembershipSchema,
+} from 'src/admin/membership/schemas/membership.schema';
 import { PointModule } from 'src/point/point.module';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { NotificationModule } from 'src/notification/notification.module';
@@ -72,10 +80,12 @@ import {
   LegacyRewardResolutionCommand,
   LegacyRewardResolutionCommandSchema,
 } from './schemas/legacy-reward-resolution-command.schema';
+import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-configuration.module';
 
 @Module({
   imports: [
     CacheModule.register(),
+    RevenueCatConfigurationModule,
     // TasksService asserts durableJournalRequired() before sweeping statuses.
     QuestTaskEngineModule,
     PointModule,
@@ -124,6 +134,11 @@ import {
         name: WithdrawFeeCouponRedemption.name,
         schema: WithdrawFeeCouponRedemptionSchema,
       },
+      {
+        name: GoGoPassBenefitRedemption.name,
+        schema: GoGoPassBenefitRedemptionSchema,
+      },
+      { name: Membership.name, schema: MembershipSchema },
       { name: WalletAdjustment.name, schema: WalletAdjustmentSchema },
       {
         name: LegacyRewardManifestRecord.name,

@@ -74,10 +74,11 @@ describe("native oauth config parity", () => {
     }
   });
 
-  it("OTA-safety guard: the native Facebook/Apple flow must not add native modules", () => {
-    // The whole point of the RNFB hosted-OAuth design is that it rides the
-    // native code already shipped in runtime 0.3.x binaries (vc44+). Adding
-    // any of these packages would silently require a new store build.
+  it("OTA-safety guard: the native Facebook/Apple flow must not add OAuth native modules", () => {
+    // The RNFB hosted-OAuth design rides native code already shipped in
+    // runtime 0.3.x binaries (vc44+). Feature-specific native packages may be
+    // added by a release that explicitly requires new store binaries (for
+    // example GoGoPass); this guard only bans alternate OAuth implementations.
     const pkg = JSON.parse(readAppFile("package.json")) as {
       dependencies?: Record<string, string>;
       devDependencies?: Record<string, string>;
@@ -86,7 +87,6 @@ describe("native oauth config parity", () => {
     for (const banned of [
       "expo-auth-session",
       "expo-web-browser",
-      "expo-crypto",
       "react-native-fbsdk-next",
     ]) {
       expect(allDeps[banned]).toBeUndefined();

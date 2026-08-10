@@ -228,6 +228,8 @@ export class PdpaExportService {
       ['deeplinks', bundle.deeplinks.length],
       ['affiliateMintReservations', bundle.affiliateMintReservations.length],
       ['manualOfferActivations', bundle.manualOfferActivations.length],
+      ['goGoPassMembership', bundle.goGoPassMembership ? 1 : 0],
+      ['goGoPassEnrollment', bundle.goGoPassEnrollment ? 1 : 0],
       ['termsAcceptances', bundle.termsAcceptances.length],
       ['termsDecisions', bundle.termsDecisions.length],
     ] as const;

@@ -9,6 +9,7 @@ import { User } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
+import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 
 jest.mock('src/auth/firebase-admin.provider', () => ({
   getAdminAuth: jest.fn(),
@@ -36,6 +37,7 @@ describe('UserService account deletion', () => {
   let deleteFirebaseUser: jest.Mock;
   let analytics: { capture: jest.Mock };
   let posthogPersonDeletion: { enqueueDeletion: jest.Mock };
+  let goGoPassLifecycle: { prepareAnonymization: jest.Mock };
 
   const userId = new Types.ObjectId().toHexString();
 
@@ -50,6 +52,9 @@ describe('UserService account deletion', () => {
     analytics = { capture: jest.fn().mockResolvedValue(undefined) };
     posthogPersonDeletion = {
       enqueueDeletion: jest.fn().mockResolvedValue({ status: 'pending' }),
+    };
+    goGoPassLifecycle = {
+      prepareAnonymization: jest.fn().mockResolvedValue(undefined),
     };
     (getAdminAuth as jest.Mock).mockReturnValue({
       deleteUser: deleteFirebaseUser,
@@ -75,6 +80,10 @@ describe('UserService account deletion', () => {
         {
           provide: PosthogPersonDeletionService,
           useValue: posthogPersonDeletion,
+        },
+        {
+          provide: GoGoPassAccountLifecycleService,
+          useValue: goGoPassLifecycle,
         },
       ],
     }).compile();
@@ -172,6 +181,10 @@ describe('UserService account deletion', () => {
     expect(deleteManyQuestActivities).toHaveBeenCalledWith({
       actor_key: actorKeyForUserId(dueUser._id.toHexString()),
     });
+    expect(goGoPassLifecycle.prepareAnonymization).toHaveBeenCalledWith(
+      dueUser._id,
+      new Date('2026-08-11T00:00:00Z'),
+    );
     expect(updateOne).toHaveBeenCalledWith(
       { _id: dueUser._id },
       expect.objectContaining({
@@ -186,9 +199,28 @@ describe('UserService account deletion', () => {
           id_firebase: `deleted:${dueUser._id.toHexString()}`,
           anonymized_at: expect.any(Date),
         }),
+        $unset: {
+          membership_tier: '',
+          revenuecat_app_user_id: '',
+        },
       }),
     );
     expect(purged).toBe(1);
+  });
+
+  it('purgeDueAccountDeletions > retries later when GoGoPass cleanup cannot fence entitlement', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-gogopass-fail',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    goGoPassLifecycle.prepareAnonymization.mockRejectedValueOnce(
+      new Error('mongo down'),
+    );
+
+    await expect(service.purgeDueAccountDeletions(new Date())).resolves.toBe(0);
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(posthogPersonDeletion.enqueueDeletion).not.toHaveBeenCalled();
   });
 
   it('purgeDueAccountDeletions > given a successful anonymize > then enqueues a PostHog person-deletion job for that user (PH-1.3)', async () => {
@@ -324,7 +356,11 @@ describe('UserService account deletion', () => {
     expect(updateOne).toHaveBeenCalledTimes(1);
     const [filter, update] = updateOne.mock.calls[0];
     expect(filter).toEqual({ _id: dueUser._id });
-    expect(Object.keys(update)).toEqual(['$set']);
+    expect(Object.keys(update)).toEqual(['$set', '$unset']);
+    expect(update.$unset).toEqual({
+      membership_tier: '',
+      revenuecat_app_user_id: '',
+    });
   });
 
   it('purgeDueAccountDeletions > given a Firebase delete failure > then skips that user for the next run', async () => {

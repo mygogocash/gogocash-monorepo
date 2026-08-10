@@ -14,6 +14,7 @@ import { UserAdmin } from './user-admin/schemas/user-admin.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
 import { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
+import { GoGoPassBenefitRedemption } from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -80,6 +81,7 @@ describe('AdminService', () => {
   let withdrawModel: any;
   let withdrawFeeCouponModel: any;
   let withdrawFeeCouponRedemptionModel: any;
+  let goGoPassBenefitRedemptionModel: any;
   let userModel: any;
   let feeRateModel: any;
   let offerModel: any;
@@ -169,6 +171,9 @@ describe('AdminService', () => {
       findOne: jest.fn().mockReturnValue(makeQuery(null)),
       findOneAndDelete: jest.fn().mockReturnValue(makeQuery(null)),
       deleteOne: jest.fn().mockReturnValue(makeQuery({ deletedCount: 1 })),
+    };
+    goGoPassBenefitRedemptionModel = {
+      findOneAndDelete: jest.fn().mockReturnValue(makeQuery(null)),
     };
     adminActivity = {
       append: jest.fn().mockResolvedValue(undefined),
@@ -360,6 +365,10 @@ describe('AdminService', () => {
         {
           provide: getModelToken(WithdrawFeeCouponRedemption.name),
           useValue: withdrawFeeCouponRedemptionModel,
+        },
+        {
+          provide: getModelToken(GoGoPassBenefitRedemption.name),
+          useValue: goGoPassBenefitRedemptionModel,
         },
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(FeeRate.name), useValue: feeRateModel },
@@ -1059,6 +1068,57 @@ describe('AdminService', () => {
       );
     });
 
+    it('given a pending GoGoPass withdrawal is rejected > releases its benefit claim and appends an audit in the same transaction', async () => {
+      const id = new Types.ObjectId().toString();
+      const redemptionId = new Types.ObjectId();
+      const membershipId = new Types.ObjectId();
+      withdrawModel.findById.mockReturnValue(
+        makeQuery(bankWithdraw({ _id: id })),
+      );
+      withdrawModel.findOneAndUpdate.mockReturnValue(
+        makeQuery(bankWithdraw({ _id: id, status: 'rejected' })),
+      );
+      goGoPassBenefitRedemptionModel.findOneAndDelete.mockReturnValue(
+        makeQuery({
+          _id: redemptionId,
+          benefit_key: 'withdraw_fee_waiver_v1',
+          discount_amount: 20,
+          membership_id: membershipId,
+          period_end: new Date('2026-09-01T00:00:00.000Z'),
+          period_start: new Date('2026-08-01T00:00:00.000Z'),
+          slot: 1,
+          withdraw_id: new Types.ObjectId(id),
+        }),
+      );
+
+      await service.updateRequestWithdraw(
+        { id, status: 'rejected' },
+        undefined as never,
+        { id: 'admin-1', label: 'Approver' },
+      );
+
+      expect(
+        goGoPassBenefitRedemptionModel.findOneAndDelete,
+      ).toHaveBeenCalledWith(
+        { withdraw_id: expect.any(Types.ObjectId) },
+        { session },
+      );
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'withdraw.gogopass_benefit.released',
+          entity_id: id,
+          metadata: expect.objectContaining({
+            benefit_key: 'withdraw_fee_waiver_v1',
+            discount_amount: 20,
+            membership_id: membershipId.toHexString(),
+            redemption_id: redemptionId.toHexString(),
+            slot: 1,
+          }),
+        }),
+        session,
+      );
+    });
+
     it('updateRequestWithdraw > given already-rejected status replay > then does not emit withdraw_failed', async () => {
       const id = new Types.ObjectId().toString();
       withdrawModel.findById.mockReturnValue(
@@ -1072,7 +1132,32 @@ describe('AdminService', () => {
       );
 
       expect(analytics.capture).not.toHaveBeenCalled();
+      expect(
+        goGoPassBenefitRedemptionModel.findOneAndDelete,
+      ).not.toHaveBeenCalled();
     });
+
+    it.each(['approved', 'paid'])(
+      'given a %s withdrawal > rejects a late rejection without releasing a GoGoPass claim',
+      async (status) => {
+        const id = new Types.ObjectId().toString();
+        withdrawModel.findById.mockReturnValue(
+          makeQuery(bankWithdraw({ _id: id, status })),
+        );
+
+        await expect(
+          service.updateRequestWithdraw(
+            { id, status: 'rejected' },
+            undefined as never,
+            { id: 'admin-1', label: 'Approver' },
+          ),
+        ).rejects.toMatchObject({ status: 409 });
+
+        expect(
+          goGoPassBenefitRedemptionModel.findOneAndDelete,
+        ).not.toHaveBeenCalled();
+      },
+    );
 
     it('updateRequestWithdraw > given already-rejected coupon withdraw > then does not double-restore', async () => {
       const id = new Types.ObjectId().toString();

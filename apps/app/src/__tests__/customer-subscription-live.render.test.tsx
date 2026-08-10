@@ -29,7 +29,7 @@ vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
   }),
 }));
 
-import { CustomerSubscriptionScreen } from "@mobile/screens/CustomerSubscriptionScreen";
+import { LegacyStripeSubscriptionScreen } from "@mobile/screens/CustomerSubscriptionScreen";
 
 function renderScreen() {
   const queryClient = new QueryClient({
@@ -39,7 +39,7 @@ function renderScreen() {
     createElement(
       QueryClientProvider,
       { client: queryClient },
-      createElement(CustomerSubscriptionScreen, { mode: "billing" }),
+      createElement(LegacyStripeSubscriptionScreen, { mode: "billing" }),
     ),
   );
 }
@@ -55,7 +55,13 @@ describe("CustomerSubscriptionScreen — live subscription status", () => {
   });
 
   it("given an active subscription > then the plans CTA is hidden (don't re-sell the plan)", async () => {
-    clientGet.mockResolvedValue({ enabled: true, status: "active" });
+    clientGet.mockResolvedValue({
+      appUserId: "57f417c0-61a5-4d02-b699-8d17512c1c45",
+      enabled: true,
+      entitlementId: "gogopass",
+      isActive: true,
+      status: "active",
+    });
 
     renderScreen();
 

@@ -22,6 +22,8 @@ import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { TermsAcceptance } from 'src/legal-documents/schemas/terms-acceptance.schema';
 import { TermsDecision } from 'src/legal-documents/schemas/terms-decision.schema';
+import { Membership } from 'src/admin/membership/schemas/membership.schema';
+import { GoGoPassEnrollmentPermit } from 'src/customer-billing/schemas/gogopass-enrollment-permit.schema';
 
 /** Explicit allowlist — never dump the full User document (lock seq, etc.). */
 const PROFILE_EXPORT_FIELDS = [
@@ -53,6 +55,7 @@ const PROFILE_EXPORT_FIELDS = [
   'privilege',
   'referral_code',
   'referred_by',
+  'revenuecat_app_user_id',
   'provider',
   'email_verified',
   'createdAt',
@@ -101,6 +104,8 @@ export type PdpaDataBundle = {
   affiliateMintReservations: Record<string, unknown>[];
   manualOfferActivations: Record<string, unknown>[];
   gototrackSettings: Record<string, unknown> | null;
+  goGoPassEnrollment: Record<string, unknown> | null;
+  goGoPassMembership: Record<string, unknown> | null;
   termsAcceptances: Record<string, unknown>[];
   termsDecisions: Record<string, unknown>[];
 };
@@ -132,6 +137,10 @@ export class PdpaGatherService {
     private readonly termsAcceptanceModel: Model<TermsAcceptance>,
     @InjectModel(TermsDecision.name)
     private readonly termsDecisionModel: Model<TermsDecision>,
+    @InjectModel(Membership.name)
+    private readonly membershipModel: Model<Membership>,
+    @InjectModel(GoGoPassEnrollmentPermit.name)
+    private readonly enrollmentPermitModel: Model<GoGoPassEnrollmentPermit>,
   ) {}
 
   async gatherForUser(userId: string): Promise<PdpaDataBundle> {
@@ -168,6 +177,8 @@ export class PdpaGatherService {
       gototrackSettings,
       termsAcceptances,
       termsDecisions,
+      goGoPassMembership,
+      goGoPassEnrollment,
     ] = await Promise.all([
       this.findMyCashbacks(user as unknown as MyCashbackLinkableUser),
       this.withdrawMethodModel.find({ user_id: oid }).lean(),
@@ -187,6 +198,8 @@ export class PdpaGatherService {
       this.gototrackSettingsModel.findOne({ user_id: userId }).lean(),
       this.termsAcceptanceModel.find({ user_id: oid }).lean(),
       this.termsDecisionModel.find({ user_id: oid }).lean(),
+      this.membershipModel.findOne({ user_id: oid }).lean(),
+      this.enrollmentPermitModel.findOne({ user_id: oid }).lean(),
     ]);
 
     return {
@@ -213,6 +226,16 @@ export class PdpaGatherService {
       ),
       gototrackSettings:
         (gototrackSettings as unknown as Record<string, unknown>) ?? null,
+      goGoPassEnrollment: goGoPassEnrollment
+        ? this.pickGoGoPassEnrollment(
+            goGoPassEnrollment as unknown as Record<string, unknown>,
+          )
+        : null,
+      goGoPassMembership: goGoPassMembership
+        ? this.pickGoGoPassMembership(
+            goGoPassMembership as unknown as Record<string, unknown>,
+          )
+        : null,
       termsAcceptances: termsAcceptances.map((row) =>
         this.pickTermsAcceptance(row as unknown as Record<string, unknown>),
       ),
@@ -220,6 +243,55 @@ export class PdpaGatherService {
         this.pickTermsDecision(row as unknown as Record<string, unknown>),
       ),
     };
+  }
+
+  private pickGoGoPassEnrollment(
+    permit: Record<string, unknown>,
+  ): Record<string, unknown> {
+    return definedRecord({
+      activatedAt: permit.activated_at,
+      purchaseStartedAt: permit.purchase_started_at,
+      reservedUntil: permit.reserved_until,
+      status: permit.status,
+    });
+  }
+
+  private pickGoGoPassMembership(
+    membership: Record<string, unknown>,
+  ): Record<string, unknown> {
+    const provider = definedRecord({
+      appUserId: membership.provider_app_user_id,
+      entitlementId: membership.provider_entitlement_id,
+      environment: membership.provider_environment,
+      managementUrl: membership.provider_management_url,
+      productId: membership.provider_product_id,
+      status: membership.provider_status,
+      store: membership.provider_store,
+    });
+    const periods = Array.isArray(membership.provider_entitlement_periods)
+      ? membership.provider_entitlement_periods.map((value) => {
+          const period = value as Record<string, unknown>;
+          return definedRecord({
+            endDate: period.end_date,
+            entitlementId: period.entitlement_id,
+            environment: period.environment,
+            productId: period.product_id,
+            startDate: period.start_date,
+          });
+        })
+      : [];
+
+    return definedRecord({
+      endDate: membership.end_date,
+      entitlementPeriods: periods,
+      lastVerifiedAt: membership.last_verified_at,
+      originalPurchaseAt: membership.original_purchase_at,
+      ...(Object.keys(provider).length > 0 ? { provider } : {}),
+      source: membership.source,
+      startDate: membership.start_date,
+      status: membership.status,
+      willRenew: membership.will_renew,
+    });
   }
 
   private pickTermsAcceptance(
@@ -362,4 +434,12 @@ export class PdpaGatherService {
     const { buyerToken: _t, withdrawalPassword: _p, ...rest } = row;
     return rest;
   }
+}
+
+function definedRecord(
+  input: Record<string, unknown>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(input).filter(([, value]) => value !== undefined),
+  );
 }

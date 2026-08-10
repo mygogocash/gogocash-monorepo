@@ -36,11 +36,14 @@ import {
   type QuestScoreQuestSnapshot,
   type QuestScoringConfig,
 } from './quest-conversion-score-operator';
+import { GOGOPASS_QUEST_INCOMPATIBLE } from 'src/customer-billing/gogopass-quest-compatibility';
 
 const TARGET = 'f'.repeat(16);
 const HASH_A = 'a'.repeat(64);
 const HASH_B = 'b'.repeat(64);
+const EMPTY_HASH = questScoreChecksum([]);
 const NOW = new Date('2026-08-31T16:00:00.000Z');
+const FREEZE_NOW = new Date('2026-09-07T17:05:00.000Z');
 const BASE_ARGS = [
   '--action=activate',
   `--quest-id=${CURRENT_QUEST_SCORE_SCOPE.quest_id}`,
@@ -98,6 +101,7 @@ function scoring(
 
 function quest(
   provisionalScoring: QuestScoringConfig | null = null,
+  overrides: Partial<QuestScoreQuestSnapshot> = {},
 ): QuestScoreQuestSnapshot {
   return {
     _id: CURRENT_QUEST_SCORE_SCOPE.quest_id,
@@ -120,10 +124,13 @@ function quest(
     rewards: [],
     tasks: [],
     provisional_scoring: provisionalScoring,
+    ...overrides,
   };
 }
 
-function inspection(): QuestScoreInspection {
+function inspection(
+  overrides: Partial<QuestScoreInspection> = {},
+): QuestScoreInspection {
   return {
     counts: {
       eligible: 0,
@@ -136,7 +143,58 @@ function inspection(): QuestScoreInspection {
     classification_hash: questScoreChecksum([]),
     complete: false,
     pointer_lag: 0,
+    ...overrides,
   };
+}
+
+function freezeInspection(): QuestScoreInspection {
+  return inspection({
+    complete: true,
+    projection_hash: EMPTY_HASH,
+    ranked_leaderboard_hash: EMPTY_HASH,
+    ranked_rows: [],
+    ranked_rows_hash: EMPTY_HASH,
+    tie_cohorts: [],
+    tie_cohorts_hash: EMPTY_HASH,
+    gap_scan_run_id: 'gap-scan-1',
+    gap_scan_completed_at: '2026-09-07T17:04:00.000Z',
+    point_refresh_readiness: {
+      scan_completed_at: '2026-09-07T17:04:30.000Z',
+      scan_age_ms: 30_000,
+      fresh: true,
+      idle: true,
+      error_free: true,
+      caught_up: true,
+    },
+    reconciliation_readiness: {
+      complete_receipts: 2,
+      first_completed_at: '2026-09-07T16:49:00.000Z',
+      second_completed_at: '2026-09-07T16:59:00.000Z',
+      hashes_match: true,
+      ranked_leaderboard_hash: EMPTY_HASH,
+      zero_lag: true,
+      zero_failed_jobs: true,
+      zero_unexplained_quarantine: true,
+    },
+  });
+}
+
+async function withEnvironment(
+  overrides: Record<string, string>,
+  callback: () => Promise<void>,
+) {
+  const previous = Object.fromEntries(
+    Object.keys(overrides).map((key) => [key, process.env[key]]),
+  );
+  Object.assign(process.env, overrides);
+  try {
+    await callback();
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 }
 
 function deps(
@@ -326,6 +384,80 @@ describe('Quest conversion-score operator orchestration', () => {
       apply_result: { status: 'completed' },
     });
   });
+
+  it.each(['1', ' TRUE ', 'YeS'])(
+    'blocks activation at apply time when GoGoPass is enabled with %s',
+    async (flag) => {
+      await withEnvironment(
+        { REVENUECAT_ENTITLEMENTS_ENABLED: flag },
+        async () => {
+          const options = parseQuestScoreCliArgs(BASE_ARGS);
+          const dry = await runQuestScoreOperator(options, deps());
+          const applyIo = deps();
+
+          await expect(
+            runQuestScoreOperator(applyOptions(options, dry.plan), applyIo),
+          ).rejects.toMatchObject({
+            response: expect.objectContaining({
+              code: GOGOPASS_QUEST_INCOMPATIBLE,
+              reason: 'reward_model',
+            }),
+          });
+          expect(applyIo.reservePrivateReport).not.toHaveBeenCalled();
+          expect(applyIo.applyPlan).not.toHaveBeenCalled();
+        },
+      );
+    },
+  );
+
+  it.each(['1', ' TRUE ', 'YeS'])(
+    'blocks freeze at apply time when GoGoPass is enabled with %s',
+    async (flag) => {
+      await withEnvironment(
+        {
+          REVENUECAT_ENTITLEMENTS_ENABLED: flag,
+          QUEST_PROVISIONAL_SCORE_MODE: 'live',
+          QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED: 'true',
+          QUEST_PROVISIONAL_SCORE_QUEST_IDS: CURRENT_QUEST_SCORE_SCOPE.quest_id,
+        },
+        async () => {
+          const options = parseQuestScoreCliArgs([
+            ...BASE_ARGS.map((arg) =>
+              arg === '--action=activate' ? '--action=freeze' : arg,
+            ),
+            '--freeze-at=2026-09-07T17:05:00.000Z',
+            `--confirm-projection-hash=${EMPTY_HASH}`,
+            `--confirm-manifest-hash=${EMPTY_HASH}`,
+            '--confirm-gap-scan-run-id=gap-scan-1',
+          ]);
+          const operatorDeps = deps({
+            now: FREEZE_NOW,
+            loadQuest: jest.fn(async () =>
+              quest(scoring('live'), { reward_model: 'task_v2' }),
+            ),
+            inspect: jest.fn(async () => freezeInspection()),
+          });
+          const dry = await runQuestScoreOperator(options, operatorDeps);
+          const applyIo = deps({
+            now: FREEZE_NOW,
+            loadQuest: operatorDeps.loadQuest,
+            inspect: operatorDeps.inspect,
+          });
+
+          await expect(
+            runQuestScoreOperator(applyOptions(options, dry.plan), applyIo),
+          ).rejects.toMatchObject({
+            response: expect.objectContaining({
+              code: GOGOPASS_QUEST_INCOMPATIBLE,
+              reason: 'provisional_scoring',
+            }),
+          });
+          expect(applyIo.reservePrivateReport).not.toHaveBeenCalled();
+          expect(applyIo.applyPlan).not.toHaveBeenCalled();
+        },
+      );
+    },
+  );
 
   it('writes transactional postimage evidence into completed batch artifacts', async () => {
     const options = parseQuestScoreCliArgs(BASE_ARGS);

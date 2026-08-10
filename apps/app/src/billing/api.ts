@@ -16,27 +16,115 @@ export type CustomerBillingRedirectResponse = {
   url: string;
 };
 
-export type CustomerSubscriptionStatus = {
-  enabled: boolean;
-  status: string;
-  currentPeriodEnd?: string;
-};
+import type {
+  CustomerSubscriptionStatusResponse,
+  GoGoPassEnrollmentPermitRequest,
+  GoGoPassEnrollmentPermitReleaseResponse,
+  GoGoPassEnrollmentPermitResponse,
+  GoGoPassEnrollmentPermitStartResponse,
+  GoGoPassSubscriptionStatusResponse,
+} from "@mobile/api/billingTypes";
+import { isGoGoPassSubscriptionStatus } from "@mobile/api/billingTypes";
+import type { MobileApiRequestOptions } from "@mobile/api/client";
+import type { MobileSessionIdentity } from "@mobile/auth/session";
+
+export type CustomerSubscriptionStatus = CustomerSubscriptionStatusResponse;
+export type GoGoPassSubscriptionStatus = GoGoPassSubscriptionStatusResponse;
 
 export type CustomerBillingBaseClient = {
-  get<TResponse = unknown>(path: string): Promise<TResponse>;
-  post<TResponse = unknown>(path: string, body?: unknown): Promise<TResponse>;
+  get<TResponse = unknown>(
+    path: string,
+    requestOptions?: MobileApiRequestOptions,
+  ): Promise<TResponse>;
+  post<TResponse = unknown>(
+    path: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+    requestOptions?: MobileApiRequestOptions,
+  ): Promise<TResponse>;
 };
 
-export function createCustomerBillingApi(client: CustomerBillingBaseClient) {
+function parseGoGoPassSubscriptionStatus(
+  payload: unknown,
+): GoGoPassSubscriptionStatus {
+  if (!isGoGoPassSubscriptionStatus(payload)) {
+    throw new Error(
+      "Customer billing API returned an invalid GoGoPass subscription status.",
+    );
+  }
+  return payload;
+}
+
+export function createCustomerBillingApi(
+  client: CustomerBillingBaseClient,
+  expectedSessionIdentity?: MobileSessionIdentity,
+) {
+  const requestOptions = expectedSessionIdentity
+    ? { expectedSessionIdentity }
+    : undefined;
+
+  function getGoGoPass<TResponse>(path: string): Promise<TResponse> {
+    return requestOptions
+      ? client.get<TResponse>(path, requestOptions)
+      : client.get<TResponse>(path);
+  }
+
+  function postGoGoPass<TResponse>(
+    path: string,
+    body?: unknown,
+  ): Promise<TResponse> {
+    return requestOptions
+      ? client.post<TResponse>(path, body, undefined, requestOptions)
+      : body === undefined
+        ? client.post<TResponse>(path)
+        : client.post<TResponse>(path, body);
+  }
+
   return {
     createCheckoutSession(request: CustomerBillingCheckoutRequest) {
-      return client.post<CustomerBillingRedirectResponse>("/customer-billing/checkout", request);
+      return client.post<CustomerBillingRedirectResponse>(
+        "/customer-billing/checkout",
+        request,
+      );
     },
     createBillingPortalSession(request: CustomerBillingPortalRequest = {}) {
-      return client.post<CustomerBillingRedirectResponse>("/customer-billing/portal", request);
+      return client.post<CustomerBillingRedirectResponse>(
+        "/customer-billing/portal",
+        request,
+      );
     },
     getSubscriptionStatus() {
-      return client.get<CustomerSubscriptionStatus>("/customer-billing/subscription");
+      return client.get<CustomerSubscriptionStatus>(
+        "/customer-billing/subscription",
+      );
+    },
+    async getGoGoPassStatus() {
+      return parseGoGoPassSubscriptionStatus(
+        await getGoGoPass<unknown>("/customer-billing/gogopass"),
+      );
+    },
+    reserveGoGoPassEnrollment(request: GoGoPassEnrollmentPermitRequest) {
+      return postGoGoPass<GoGoPassEnrollmentPermitResponse>(
+        "/customer-billing/gogopass/permit",
+        request,
+      );
+    },
+    releaseGoGoPassEnrollment(request: GoGoPassEnrollmentPermitRequest) {
+      return postGoGoPass<GoGoPassEnrollmentPermitReleaseResponse>(
+        "/customer-billing/gogopass/permit/release",
+        request,
+      );
+    },
+    startGoGoPassEnrollmentPurchase(request: GoGoPassEnrollmentPermitRequest) {
+      return postGoGoPass<GoGoPassEnrollmentPermitStartResponse>(
+        "/customer-billing/gogopass/permit/start",
+        request,
+      );
+    },
+    async syncGoGoPassStatus() {
+      return parseGoGoPassSubscriptionStatus(
+        await postGoGoPass<unknown>("/customer-billing/gogopass/sync"),
+      );
     },
   };
 }

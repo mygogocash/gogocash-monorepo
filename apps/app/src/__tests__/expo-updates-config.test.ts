@@ -1,6 +1,30 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+
+const appConfigPath = resolve(__dirname, "../../app.config.js");
+
+function evaluateUpdatesConfig(buildProfile: string): {
+  enabled?: boolean;
+  url?: string;
+} {
+  const script = [
+    "const createConfig = require(process.argv[1]);",
+    "const config = createConfig({ config: {} });",
+    "process.stdout.write(JSON.stringify(config.updates));",
+  ].join("");
+  const output = execFileSync(process.execPath, ["-e", script, appConfigPath], {
+    cwd: resolve(__dirname, "../.."),
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      EAS_BUILD_PROFILE: buildProfile,
+      EXPO_PUBLIC_EAS_PROJECT_ID: "0039c25f-f88e-491d-8da9-85b8d6e66558",
+    },
+  });
+  return JSON.parse(output) as { enabled?: boolean; url?: string };
+}
 
 describe("expo updates config > app.config.js", () => {
   const configSource = readFileSync(
@@ -10,7 +34,7 @@ describe("expo updates config > app.config.js", () => {
 
   it("defines runtimeVersion policy appVersion for OTA compatibility", () => {
     expect(configSource).toContain("runtimeVersion");
-    expect(configSource).toContain("policy: \"appVersion\"");
+    expect(configSource).toContain('policy: "appVersion"');
   });
 
   it("defines EAS updates URL when project id is available", () => {
@@ -24,6 +48,20 @@ describe("expo updates config > app.config.js", () => {
   it("lists expo-updates config plugin for native OTA manifest wiring", () => {
     expect(configSource).toContain('"expo-updates"');
   });
+
+  it("evaluates the exact production-gogopass build as OTA-disabled", () => {
+    expect(evaluateUpdatesConfig("production-gogopass")).toMatchObject({
+      enabled: false,
+      url: "https://u.expo.dev/0039c25f-f88e-491d-8da9-85b8d6e66558",
+    });
+  });
+
+  it.each(["production", "production-closed", "production-gogopass-preview"])(
+    "keeps OTA enabled for the distinct %s profile",
+    (buildProfile) => {
+      expect(evaluateUpdatesConfig(buildProfile).enabled).toBe(true);
+    },
+  );
 });
 
 /**
@@ -39,7 +77,10 @@ describe("expo updates config > app.config.js", () => {
  * Adding a native module now means adding a row here and bumping `version`.
  */
 describe("native runtime roster", () => {
-  const configSource = readFileSync(resolve(__dirname, "../../app.config.js"), "utf8");
+  const configSource = readFileSync(
+    resolve(__dirname, "../../app.config.js"),
+    "utf8",
+  );
   const pkg = JSON.parse(
     readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
   ) as { dependencies: Record<string, string> };
@@ -49,6 +90,7 @@ describe("native runtime roster", () => {
     { introducedIn: "0.2.0", pkg: "@react-native-firebase/app" },
     { introducedIn: "0.3.0", pkg: "@react-native-google-signin/google-signin" },
     { introducedIn: "0.4.0", pkg: "expo-glass-effect" },
+    { introducedIn: "0.5.0", pkg: "react-native-purchases" },
   ] as const;
 
   const parse = (v: string) => v.split(".").map(Number);
@@ -78,7 +120,13 @@ describe("native runtime roster", () => {
     // adding a native module think about the runtime instead of shipping an OTA
     // that faults on older binaries.
     expect(pkg.dependencies["expo-glass-effect"]).toBeDefined();
-    expect(NATIVE_RUNTIME.some((e) => e.pkg === "expo-glass-effect")).toBe(true);
+    expect(NATIVE_RUNTIME.some((e) => e.pkg === "expo-glass-effect")).toBe(
+      true,
+    );
+    expect(pkg.dependencies["react-native-purchases"]).toBeDefined();
+    expect(NATIVE_RUNTIME.some((e) => e.pkg === "react-native-purchases")).toBe(
+      true,
+    );
   });
 
   it("version > given the glass module is present > then this is 0.4.0 or later", () => {

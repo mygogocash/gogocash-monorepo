@@ -120,6 +120,25 @@ describe('SanitisedExceptionFilter', () => {
     expect(body.retry_after_seconds).toBeUndefined();
   });
 
+  it.each(['GOGOPASS_PERMIT_CONFLICT', 'GOGOPASS_PILOT_FULL'])(
+    'given the %s billing conflict > then preserves the stable client code',
+    (code) => {
+      const { status, body } = invoke(
+        new ConflictException({
+          code,
+          message: 'GoGoPass purchase cannot continue.',
+          provider_payload: 'must-not-leak',
+        }),
+      );
+
+      expect(status).toBe(409);
+      expect(body.code).toBe(code);
+      expect(
+        (body as Record<string, unknown>).provider_payload,
+      ).toBeUndefined();
+    },
+  );
+
   // #1284: the limiter dimension must SURVIVE this filter. RateLimitGuard emits
   // `bucket` and the customer app already parses it into ApiError, but this
   // filter rebuilds the envelope from an allowlist — so while `bucket` was

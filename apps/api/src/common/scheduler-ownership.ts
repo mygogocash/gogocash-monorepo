@@ -46,6 +46,11 @@ export function describeSchedulerOwnership(
   // literal `true` enables it, and the cron itself still requires legacy crons.
   const personProfileSync =
     env.PERSON_PROFILE_SYNC_ENABLED?.trim().toLowerCase() === 'true';
+  const revenueCatRefresh =
+    legacyCrons &&
+    ['1', 'true', 'yes'].includes(
+      env.REVENUECAT_ENTITLEMENTS_ENABLED?.trim().toLowerCase() ?? '',
+    );
   return (
     `scheduler-ownership legacy_crons=${onOff(legacyCrons)} ` +
     `quest_v2=${onOff(questV2)} ` +
@@ -55,6 +60,7 @@ export function describeSchedulerOwnership(
     `withdrawals=${onOff(withdrawals)} ` +
     `withdrawal_requests=${onOff(withdrawalRequests)} ` +
     `withdrawal_settlements=${onOff(withdrawalSettlements)} ` +
-    `person_profile_sync=${onOff(personProfileSync)}`
+    `person_profile_sync=${onOff(personProfileSync)} ` +
+    `revenuecat_refresh=${onOff(revenueCatRefresh)}`
   );
 }

@@ -1,7 +1,17 @@
 import { Module } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
+import {
+  MembershipTier,
+  MembershipTierSchema,
+} from 'src/admin/membership/schemas/membership-tier.schema';
+import {
+  Membership,
+  MembershipSchema,
+} from 'src/admin/membership/schemas/membership.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { CustomerEntitlementService } from './customer-entitlement.service';
 import { CustomerBillingController } from './customer-billing.controller';
 import { createCustomerBillingOptions } from './customer-billing.options';
 import { CustomerBillingService } from './customer-billing.service';
@@ -9,15 +19,50 @@ import {
   CUSTOMER_BILLING_OPTIONS,
   CUSTOMER_BILLING_PROVIDER,
 } from './customer-billing.types';
+import { RevenueCatApiEntitlementProvider } from './revenuecat-entitlement.provider';
+import { RevenueCatWebhookController } from './revenuecat-webhook.controller';
+import { RevenueCatWebhookService } from './revenuecat-webhook.service';
+import {
+  RevenueCatWebhookInbox,
+  RevenueCatWebhookInboxSchema,
+} from './schemas/revenuecat-webhook-inbox.schema';
+import {
+  GoGoPassEnrollmentPermit,
+  GoGoPassEnrollmentPermitSchema,
+} from './schemas/gogopass-enrollment-permit.schema';
+import { REVENUECAT_ENTITLEMENT_PROVIDER } from './revenuecat.types';
 import { StripeCustomerBillingProvider } from './stripe-customer-billing.provider';
+import { RevenueCatEntitlementRefreshService } from './revenuecat-entitlement-refresh.service';
+import { RevenueCatConfigurationModule } from './revenuecat-configuration.module';
+import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.module';
+import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
 
 @Module({
   imports: [
-    MongooseModule.forFeature([{ name: User.name, schema: UserSchema }]),
+    RevenueCatConfigurationModule,
+    QuestTaskEngineModule,
+    MongooseModule.forFeature([
+      { name: User.name, schema: UserSchema },
+      { name: Membership.name, schema: MembershipSchema },
+      { name: MembershipTier.name, schema: MembershipTierSchema },
+      { name: Quest.name, schema: QuestSchema },
+      {
+        name: GoGoPassEnrollmentPermit.name,
+        schema: GoGoPassEnrollmentPermitSchema,
+      },
+      {
+        name: RevenueCatWebhookInbox.name,
+        schema: RevenueCatWebhookInboxSchema,
+      },
+    ]),
   ],
-  controllers: [CustomerBillingController],
+  controllers: [CustomerBillingController, RevenueCatWebhookController],
   providers: [
     CustomerBillingService,
+    CustomerEntitlementService,
+    RevenueCatWebhookService,
+    RevenueCatEntitlementRefreshService,
+    RateLimitGuard,
     JwtService,
     {
       provide: CUSTOMER_BILLING_OPTIONS,
@@ -26,6 +71,10 @@ import { StripeCustomerBillingProvider } from './stripe-customer-billing.provide
     {
       provide: CUSTOMER_BILLING_PROVIDER,
       useClass: StripeCustomerBillingProvider,
+    },
+    {
+      provide: REVENUECAT_ENTITLEMENT_PROVIDER,
+      useClass: RevenueCatApiEntitlementProvider,
     },
   ],
 })

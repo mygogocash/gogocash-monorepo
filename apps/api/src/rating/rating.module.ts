@@ -10,6 +10,10 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { CreditScoresService } from 'src/admin/credit-scores/credit-scores.service';
 import { UserRatingController } from 'src/admin/credit-scores/user-rating.controller';
 import {
+  Membership,
+  MembershipSchema,
+} from 'src/admin/membership/schemas/membership.schema';
+import {
   CreditScoreConfig,
   CreditScoreConfigSchema,
 } from 'src/admin/credit-scores/schemas/credit-score-config.schema';
@@ -18,6 +22,7 @@ import {
   CreditScoreAuditSchema,
 } from 'src/admin/credit-scores/schemas/credit-score-audit.schema';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-configuration.module';
 
 /**
  * Customer rating + shared CreditScoresService for admin.
@@ -30,10 +35,12 @@ import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 @Module({
   imports: [
     AdminActivityModule,
+    RevenueCatConfigurationModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
       { name: Conversion.name, schema: ConversionSchema },
+      { name: Membership.name, schema: MembershipSchema },
       { name: CreditScoreConfig.name, schema: CreditScoreConfigSchema },
       { name: CreditScoreAudit.name, schema: CreditScoreAuditSchema },
     ]),

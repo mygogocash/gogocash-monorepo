@@ -12,6 +12,7 @@ import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
+import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 
 describe('UserService', () => {
   const originalQuestTaskV2Enabled = process.env.QUEST_TASK_V2_ENABLED;
@@ -66,6 +67,10 @@ describe('UserService', () => {
           },
         },
         { provide: StoredMediaService, useValue: storedMediaService },
+        {
+          provide: GoGoPassAccountLifecycleService,
+          useValue: { prepareAnonymization: jest.fn() },
+        },
       ],
     }).compile();
 
@@ -415,6 +420,10 @@ describe('UserService', () => {
             },
           },
           { provide: StoredMediaService, useValue: storedMediaService },
+          {
+            provide: GoGoPassAccountLifecycleService,
+            useValue: { prepareAnonymization: jest.fn() },
+          },
         ],
       }).compile();
     }

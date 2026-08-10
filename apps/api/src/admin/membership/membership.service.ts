@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
@@ -180,7 +184,7 @@ export class MembershipService {
 
     const membership = await this.membershipModel
       .findOneAndUpdate(
-        { user_id: userObjectId },
+        { user_id: userObjectId, source: { $in: ['admin', null] } },
         [
           {
             $set: {
@@ -202,7 +206,7 @@ export class MembershipService {
       .exec();
 
     if (!membership) {
-      throw new NotFoundException(`Membership for user ${userId} not found`);
+      await this.throwMembershipWriteFailure(userObjectId, userId);
     }
 
     return membership;
@@ -213,7 +217,7 @@ export class MembershipService {
 
     const membership = await this.membershipModel
       .findOneAndUpdate(
-        { user_id: userObjectId },
+        { user_id: userObjectId, source: { $in: ['admin', null] } },
         {
           $set: {
             status: 'cancelled',
@@ -227,9 +231,24 @@ export class MembershipService {
       .exec();
 
     if (!membership) {
-      throw new NotFoundException(`Membership for user ${userId} not found`);
+      await this.throwMembershipWriteFailure(userObjectId, userId);
     }
 
     return membership;
+  }
+
+  private async throwMembershipWriteFailure(
+    userObjectId: Types.ObjectId,
+    userId: string,
+  ): Promise<never> {
+    const existing = await this.membershipModel
+      .exists({ user_id: userObjectId })
+      .exec();
+    if (existing) {
+      throw new ConflictException(
+        'This membership is managed by RevenueCat and must be changed through the billing provider.',
+      );
+    }
+    throw new NotFoundException(`Membership for user ${userId} not found`);
   }
 }

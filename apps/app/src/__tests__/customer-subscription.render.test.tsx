@@ -18,7 +18,10 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
-import { CustomerSubscriptionScreen } from "@mobile/screens/CustomerSubscriptionScreen";
+import {
+  CustomerSubscriptionScreen,
+  LegacyStripeSubscriptionScreen,
+} from "@mobile/screens/CustomerSubscriptionScreen";
 
 // Wave B (B5) per-screen UX adoption for the GoGoPass SUBSCRIPTION status screen
 // (pricing / subscription / billing modes — the "not ready" + active-subscription
@@ -53,8 +56,11 @@ import { CustomerSubscriptionScreen } from "@mobile/screens/CustomerSubscription
 //    pricing annual/monthly toggle, not a form). Skipped.
 //  - useReducedMotion gate: the screen has NO screen-local Animated. Skipped.
 const subscriptionSource = readFileSync(
-  resolve(dirname(fileURLToPath(import.meta.url)), "../screens/CustomerSubscriptionScreen.tsx"),
-  "utf8"
+  resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../screens/CustomerSubscriptionScreen.tsx",
+  ),
+  "utf8",
 );
 
 // Mount inside QueryClientProvider: useCustomerAccountResource calls useQuery
@@ -62,13 +68,28 @@ const subscriptionSource = readFileSync(
 // resolves to status "ready" and the screen renders its hero + mode panel (with the
 // RefreshControl-bearing ScrollView) rather than delegating to the shared resource state.
 function renderScreen(mode: "billing" | "pricing" | "subscription") {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     createElement(
       QueryClientProvider,
       { client: queryClient },
-      createElement(CustomerSubscriptionScreen, { mode })
-    )
+      createElement(LegacyStripeSubscriptionScreen, { mode }),
+    ),
+  );
+}
+
+function renderRoutedScreen(mode: "billing" | "pricing" | "subscription") {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    createElement(
+      QueryClientProvider,
+      { client: queryClient },
+      createElement(CustomerSubscriptionScreen, { mode }),
+    ),
   );
 }
 
@@ -82,7 +103,9 @@ describe("CustomerSubscriptionScreen (render)", () => {
   it("renders the pricing hero + the disabled-Stripe notice", () => {
     renderScreen("pricing");
     expect(screen.getByText("Unlock GoGoPass")).toBeTruthy();
-    expect(screen.getByText("Stripe checkout is not enabled in this environment.")).toBeTruthy();
+    expect(
+      screen.getByText("Stripe checkout is not enabled in this environment."),
+    ).toBeTruthy();
   });
 
   it("renders the subscription status panel with the no-active-subscription label", () => {
@@ -124,22 +147,30 @@ describe("CustomerSubscriptionScreen — Wave B (B5) foundations adopted (source
     // not a new handler. The disabled Subscribe/Manage <View>s are inert and get none.
     expect(subscriptionSource).toContain('from "@mobile/lib/haptics"');
     expect(subscriptionSource).toContain("haptics.impact(");
-    expect(subscriptionSource).toMatch(/onPress=\{\(\) => haptics\.impact\(\)\}/);
+    expect(subscriptionSource).toMatch(
+      /onPress=\{\(\) => haptics\.impact\(\)\}/,
+    );
   });
 
   it("caps the status labels and plan names with numberOfLines so they don't overflow in Thai", () => {
     // Status copy ("No active subscription" / "Status: …") and plan names grow in Thai
     // inside fixed status chrome / plan cards. Format-agnostic (\s+) so a Prettier
     // one-line/multi-line reflow doesn't break the assertion.
-    expect(subscriptionSource).toMatch(/numberOfLines=\{1\}\s+style=\{styles\.mutedText\}/);
-    expect(subscriptionSource).toMatch(/numberOfLines=\{1\}\s+style=\{styles\.planName\}/);
+    expect(subscriptionSource).toMatch(
+      /numberOfLines=\{1\}\s+style=\{styles\.mutedText\}/,
+    );
+    expect(subscriptionSource).toMatch(
+      /numberOfLines=\{1\}\s+style=\{styles\.planName\}/,
+    );
   });
 
   it("gives the icon-bearing compact Change Plan secondary action a hitSlop to reach 44px", () => {
     // styles.secondaryAction is minHeight:42 + alignSelf:flex-start (a compact sub-44
     // target with the SwapIcon); add hitSlop on the MotionPressable/Pressable.
     expect(subscriptionSource).toContain("hitSlop=");
-    expect(subscriptionSource).toMatch(/hitSlop=[\s\S]*?style=\{styles\.secondaryAction\}/);
+    expect(subscriptionSource).toMatch(
+      /hitSlop=[\s\S]*?style=\{styles\.secondaryAction\}/,
+    );
   });
 });
 
@@ -151,17 +182,18 @@ describe("CustomerSubscriptionScreen GoGoPass rollout flag (render)", () => {
   it('given EXPO_PUBLIC_ENABLE_GOGOPASS="0" > then every mode renders nothing (redirect guard)', () => {
     // One guard in the shared screen covers /pricing, /subscription AND /billing.
     vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "0");
-    renderScreen("pricing");
+    renderRoutedScreen("pricing");
     expect(screen.queryByText("Unlock GoGoPass")).toBeNull();
-    renderScreen("subscription");
+    renderRoutedScreen("subscription");
     expect(screen.queryByText("No active subscription")).toBeNull();
-    renderScreen("billing");
+    renderRoutedScreen("billing");
     expect(screen.queryByText("Status: No active subscription")).toBeNull();
   });
 
-  it("given the flag unset > then the pricing hero still renders (default unchanged)", () => {
+  it("given the flag unset > then the legacy Stripe pricing surface stays unreachable", () => {
     delete process.env.EXPO_PUBLIC_ENABLE_GOGOPASS;
-    renderScreen("pricing");
-    expect(screen.getByText("Unlock GoGoPass")).toBeTruthy();
+    renderRoutedScreen("pricing");
+    expect(screen.queryByText("Unlock GoGoPass")).toBeNull();
+    expect(subscriptionSource).toContain('<Redirect href="/membership" />');
   });
 });

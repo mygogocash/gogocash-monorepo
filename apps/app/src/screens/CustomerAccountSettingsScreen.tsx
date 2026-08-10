@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   Image,
   type ImageSourcePropType,
+  Linking,
   Pressable,
   StyleSheet,
   Switch,
@@ -26,6 +27,7 @@ import { LanguageRegionSection } from "@mobile/components/LanguageRegionSection"
 import { LineAppIcon } from "@mobile/components/LineAppIcon";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
+import { isGoGoPassSubscriptionStatus } from "@mobile/api/billingTypes";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import {
   mobileSessionMatchesIdentity,
@@ -44,13 +46,17 @@ import {
 } from "@mobile/i18n/toastMessages";
 import { useToast } from "@mobile/hooks/useToast";
 import { useMobileLogout } from "@mobile/auth/useMobileLogout";
+import { createCustomerBillingApi } from "@mobile/billing/api";
 import { createPdpaApi } from "@mobile/pdpa/api";
 import {
   createNotificationsApi,
   notificationPreferencesFallback,
   type NotificationPreferences,
 } from "@mobile/notifications/api";
-import { mobileShellLayout, webAccountSettingsPage } from "@mobile/design/webDesignParity";
+import {
+  mobileShellLayout,
+  webAccountSettingsPage,
+} from "@mobile/design/webDesignParity";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -72,25 +78,28 @@ import telegramBanner from "../../assets/account-settings-community/telegram.png
 import xBanner from "../../assets/account-settings-community/x.png";
 import youtubeBanner from "../../assets/account-settings-community/youtube.png";
 
-type CommunityCardModel = (typeof webAccountSettingsPage.community.cards)[number];
-type NotificationRowModel = (typeof webAccountSettingsPage.notifications.rows)[number];
+type CommunityCardModel =
+  (typeof webAccountSettingsPage.community.cards)[number];
+type NotificationRowModel =
+  (typeof webAccountSettingsPage.notifications.rows)[number];
 
 // Each community brand maps to its baked web-parity banner image (imported above).
-const communityBanners: Record<CommunityCardModel["id"], ImageSourcePropType> = {
-  facebook: facebookBanner,
-  instagram: instagramBanner,
-  line: lineBanner,
-  youtube: youtubeBanner,
-  x: xBanner,
-  telegram: telegramBanner,
-  luma: lumaBanner,
-  linkedin: linkedinBanner,
-  discord: discordBanner,
-  questn: questnBanner,
-  github: githubBanner,
-  angellist: angellistBanner,
-  crunchbase: crunchbaseBanner,
-};
+const communityBanners: Record<CommunityCardModel["id"], ImageSourcePropType> =
+  {
+    facebook: facebookBanner,
+    instagram: instagramBanner,
+    line: lineBanner,
+    youtube: youtubeBanner,
+    x: xBanner,
+    telegram: telegramBanner,
+    luma: lumaBanner,
+    linkedin: linkedinBanner,
+    discord: discordBanner,
+    questn: questnBanner,
+    github: githubBanner,
+    angellist: angellistBanner,
+    crunchbase: crunchbaseBanner,
+  };
 
 /**
  * #1429 — the word a member must type to confirm account deletion.
@@ -132,8 +141,14 @@ function AccountSettingsSubPage({ children }: { children: ReactNode }) {
   const styles = useThemedStyles(createAccountSettingsScreenStyles);
   const tc = useCopy();
   return (
-    <AccountPageShell activeRouteId="profile" showTitle={false} title={tc(webAccountSettingsPage.title)}>
-      <View style={[styles.surface, styles.accountSettingsSurfaceSpacing]}>{children}</View>
+    <AccountPageShell
+      activeRouteId="profile"
+      showTitle={false}
+      title={tc(webAccountSettingsPage.title)}
+    >
+      <View style={[styles.surface, styles.accountSettingsSurfaceSpacing]}>
+        {children}
+      </View>
     </AccountPageShell>
   );
 }
@@ -145,8 +160,14 @@ function AccountSettingsTopBar() {
   return (
     <Link asChild href="/profile">
       <Pressable accessibilityRole="link" style={styles.topBar}>
-        <ChevronLeftIcon color={colors.accent} size={26} strokeWidth={typography.iconStrokeWidth} />
-        <Text style={styles.topBarTitle}>{tc(webAccountSettingsPage.title)}</Text>
+        <ChevronLeftIcon
+          color={colors.accent}
+          size={26}
+          strokeWidth={typography.iconStrokeWidth}
+        />
+        <Text style={styles.topBarTitle}>
+          {tc(webAccountSettingsPage.title)}
+        </Text>
       </Pressable>
     </Link>
   );
@@ -188,31 +209,30 @@ function ChangePasswordSection() {
     let cancelled = false;
     void (async () => {
       try {
-        const { getEmailPasswordCredentialOwner } = await import(
-          "@mobile/auth/emailPasswordAuth"
-        );
+        const { getEmailPasswordCredentialOwner } =
+          await import("@mobile/auth/emailPasswordAuth");
         const firebaseOwner = await getEmailPasswordCredentialOwner();
         const backendEmail =
           typeof sessionSnapshot?.email === "string"
             ? sessionSnapshot.email.trim().toLowerCase()
             : "";
         const firebaseEmail = firebaseOwner?.email?.trim().toLowerCase() ?? "";
-        const backendFirebaseId = resolveMobileSessionFirebaseId(sessionSnapshot);
+        const backendFirebaseId =
+          resolveMobileSessionFirebaseId(sessionSnapshot);
         const identitiesAgree =
           Boolean(formOwnerRef.current && firebaseOwner) &&
           Boolean(
             formOwnerRef.current &&
-              mobileSessionMatchesIdentity(
-                sessionSnapshot,
-                formOwnerRef.current,
-              ),
+            mobileSessionMatchesIdentity(sessionSnapshot, formOwnerRef.current),
           ) &&
           Boolean(
             firebaseOwner &&
-              backendFirebaseId &&
-              backendFirebaseId === firebaseOwner.uid,
+            backendFirebaseId &&
+            backendFirebaseId === firebaseOwner.uid,
           ) &&
-          Boolean(backendEmail && firebaseEmail && backendEmail === firebaseEmail);
+          Boolean(
+            backendEmail && firebaseEmail && backendEmail === firebaseEmail,
+          );
         if (!cancelled) {
           firebaseOwnerRef.current = identitiesAgree ? firebaseOwner : null;
           setAvailable(identitiesAgree);
@@ -224,7 +244,11 @@ function ChangePasswordSection() {
     return () => {
       cancelled = true;
     };
-  }, [sessionSnapshot?._id, sessionSnapshot?.access_token, sessionSnapshot?.email]);
+  }, [
+    sessionSnapshot?._id,
+    sessionSnapshot?.access_token,
+    sessionSnapshot?.email,
+  ]);
 
   if (!available) {
     return null;
@@ -244,7 +268,9 @@ function ChangePasswordSection() {
       return;
     }
     if (newPassword !== confirmPassword) {
-      toast.show(tc("Passwords do not match. Please check them and try again."));
+      toast.show(
+        tc("Passwords do not match. Please check them and try again."),
+      );
       return;
     }
     pendingRef.current = true;
@@ -262,14 +288,14 @@ function ChangePasswordSection() {
           backendOwner,
         )
       ) {
-        const { NO_CURRENT_USER_CODE } = await import(
-          "@mobile/auth/emailAuthErrorKind"
-        );
+        const { NO_CURRENT_USER_CODE } =
+          await import("@mobile/auth/emailAuthErrorKind");
         throw Object.assign(new Error("The signed-in account changed."), {
           code: NO_CURRENT_USER_CODE,
         });
       }
-      const { changeEmailPassword } = await import("@mobile/auth/emailPasswordAuth");
+      const { changeEmailPassword } =
+        await import("@mobile/auth/emailPasswordAuth");
       await changeEmailPassword(newPassword, firebaseOwner.uid);
       if (
         !mobileSessionMatchesIdentity(
@@ -277,9 +303,8 @@ function ChangePasswordSection() {
           backendOwner,
         )
       ) {
-        const { NO_CURRENT_USER_CODE } = await import(
-          "@mobile/auth/emailAuthErrorKind"
-        );
+        const { NO_CURRENT_USER_CODE } =
+          await import("@mobile/auth/emailAuthErrorKind");
         throw Object.assign(new Error("The signed-in account changed."), {
           code: NO_CURRENT_USER_CODE,
         });
@@ -289,9 +314,8 @@ function ChangePasswordSection() {
       toast.show(tc(authEmailNoticeMessages.passwordChanged));
     } catch (error) {
       // Never surface raw Firebase error text — map to approved screen copy.
-      const { emailAuthErrorCopy, toEmailAuthErrorKind } = await import(
-        "@mobile/auth/emailAuthErrorKind"
-      );
+      const { emailAuthErrorCopy, toEmailAuthErrorKind } =
+        await import("@mobile/auth/emailAuthErrorKind");
       toast.show(tc(emailAuthErrorCopy[toEmailAuthErrorKind(error)]));
     } finally {
       pendingRef.current = false;
@@ -335,7 +359,10 @@ function ChangePasswordSection() {
           accessibilityState={{ disabled: !canSubmit }}
           disabled={!canSubmit}
           onPress={() => void submit()}
-          style={[styles.passwordButton, !canSubmit ? styles.passwordButtonDisabled : null]}
+          style={[
+            styles.passwordButton,
+            !canSubmit ? styles.passwordButtonDisabled : null,
+          ]}
         >
           <Text style={styles.subscriptionButtonText}>
             {pending ? tc("Updating…") : tc("Update password")}
@@ -351,19 +378,22 @@ function SubscriptionSection() {
   const tc = useCopy();
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>{tc(webAccountSettingsPage.subscription.title)}</Text>
+      <Text style={styles.sectionTitle}>
+        {tc(webAccountSettingsPage.subscription.title)}
+      </Text>
       <View style={styles.subscriptionCard}>
         <Text style={styles.subscriptionDescription}>
-          {tc(webAccountSettingsPage.subscription.description)}
+          {tc(
+            "Review your GoGoPass plan, restore purchases, or manage an active subscription.",
+          )}
         </Text>
-        <Pressable disabled style={styles.subscriptionButton}>
-          <Text style={styles.subscriptionButtonText}>
-            {tc(webAccountSettingsPage.subscription.actionLabel)}
-          </Text>
-        </Pressable>
-        <Text style={styles.subscriptionDisabledNote}>
-          {tc(webAccountSettingsPage.subscription.disabledNote)}
-        </Text>
+        <Link asChild href="/membership">
+          <Pressable accessibilityRole="link" style={styles.subscriptionButton}>
+            <Text style={styles.subscriptionButtonText}>
+              {tc("Open GoGoPass")}
+            </Text>
+          </Pressable>
+        </Link>
       </View>
     </View>
   );
@@ -378,12 +408,12 @@ function NotificationSection() {
   const tc = useCopy();
   const toast = useToast();
   const [preferences, setPreferences] = useState<NotificationPreferences>(
-    notificationPreferencesFallback
+    notificationPreferencesFallback,
   );
   const [loaded, setLoaded] = useState(false);
-  const [pendingChannel, setPendingChannel] = useState<NotificationRowModel["id"] | null>(
-    null
-  );
+  const [pendingChannel, setPendingChannel] = useState<
+    NotificationRowModel["id"] | null
+  >(null);
   const env = getMobileEnv();
   const sessionSnapshot = useMobileSessionSnapshot();
   const snapshotIdentity = resolveMobileSessionIdentity(sessionSnapshot);
@@ -423,7 +453,12 @@ function NotificationSection() {
     return () => {
       cancelled = true;
     };
-  }, [env.accountDataSource, env.apiUrl, sessionSnapshot?._id, sessionSnapshot?.access_token]);
+  }, [
+    env.accountDataSource,
+    env.apiUrl,
+    sessionSnapshot?._id,
+    sessionSnapshot?.access_token,
+  ]);
 
   const submitEmailToggle = async (nextEnabled: boolean) => {
     if (pendingChannel) {
@@ -452,7 +487,14 @@ function NotificationSection() {
       setPreferences(confirmed);
     } catch (error) {
       setPreferences(previous);
-      toast.show(tc(userErrorMessageFromUnknown(error, toastErrorMessages.submitRequestFailed)));
+      toast.show(
+        tc(
+          userErrorMessageFromUnknown(
+            error,
+            toastErrorMessages.submitRequestFailed,
+          ),
+        ),
+      );
     } finally {
       setPendingChannel(null);
     }
@@ -460,7 +502,9 @@ function NotificationSection() {
 
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>{tc(webAccountSettingsPage.notifications.title)}</Text>
+      <Text style={styles.sectionTitle}>
+        {tc(webAccountSettingsPage.notifications.title)}
+      </Text>
       <View style={styles.notificationStack}>
         {webAccountSettingsPage.notifications.rows.map((row) => (
           <NotificationRow
@@ -468,14 +512,18 @@ function NotificationSection() {
             key={row.id}
             // Disabled until the server state has arrived, so a tap cannot race
             // the initial read and write a value the member never saw.
-            interactive={row.id === "email" && loaded && preferences.email.available}
+            interactive={
+              row.id === "email" && loaded && preferences.email.available
+            }
             onToggle={row.id === "email" ? submitEmailToggle : undefined}
             pending={pendingChannel === row.id}
             row={row}
           />
         ))}
       </View>
-      {loaded && !preferences.email.available && !preferences.email.comingSoon ? (
+      {loaded &&
+      !preferences.email.available &&
+      !preferences.email.comingSoon ? (
         <Text style={styles.notificationNote}>
           {tc(webAccountSettingsPage.notifications.unverifiedEmailNote)}
         </Text>
@@ -509,7 +557,11 @@ function NotificationRow({
           // Web parity: the LINE brand mark (ported from the Next.js LineAppIcon), not a generic bubble.
           <LineAppIcon color={colors.muted} size={24} />
         ) : (
-          <MailIcon color={colors.muted} size={24} strokeWidth={typography.iconStrokeWidth} />
+          <MailIcon
+            color={colors.muted}
+            size={24}
+            strokeWidth={typography.iconStrokeWidth}
+          />
         )}
         <Text numberOfLines={1} style={styles.notificationLabel}>
           {tc(row.label)}
@@ -546,7 +598,9 @@ function CommunitySection() {
 
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>{tc(webAccountSettingsPage.community.title)}</Text>
+      <Text style={styles.sectionTitle}>
+        {tc(webAccountSettingsPage.community.title)}
+      </Text>
       <View style={styles.communityGrid}>
         {webAccountSettingsPage.community.cards.map((card) => (
           <CommunityCard card={card} columns={columns} key={card.id} />
@@ -574,7 +628,10 @@ function CommunityCard({
       accessibilityLabel={`${joinLabel} ${card.label}`}
       accessibilityRole="link"
       pressScale={0.99}
-      style={[styles.communityCard, columns === 3 ? styles.communityCardDesktop : null]}
+      style={[
+        styles.communityCard,
+        columns === 3 ? styles.communityCardDesktop : null,
+      ]}
     >
       <Image
         alt={`${joinLabel} ${card.label}`}
@@ -611,6 +668,13 @@ function PdpaDataRightsSection() {
   const toast = useToast();
   const { logout } = useMobileLogout();
   const [confirmingDeletion, setConfirmingDeletion] = useState(false);
+  const [deletionBillingCheck, setDeletionBillingCheck] = useState<
+    "active" | "idle" | "inactive" | "unknown"
+  >("idle");
+  const [deletionManagementUrl, setDeletionManagementUrl] = useState<
+    string | null
+  >(null);
+  const [deletionCheckPending, setDeletionCheckPending] = useState(false);
   /*
    * #1429 — the typed confirmation.
    *
@@ -633,7 +697,8 @@ function PdpaDataRightsSection() {
   }
   const sectionReady = Boolean(sectionOwnerRef.current);
   const deletionConfirmed =
-    !confirmingDeletion || deletionConfirmText === ACCOUNT_DELETION_CONFIRM_WORD;
+    !confirmingDeletion ||
+    deletionConfirmText === ACCOUNT_DELETION_CONFIRM_WORD;
   const deletionOwnerRef = useRef(sectionOwnerRef.current);
 
   useEffect(() => {
@@ -641,14 +706,13 @@ function PdpaDataRightsSection() {
       confirmingDeletion &&
       deletionOwnerRef.current &&
       snapshotIdentity &&
-      !mobileSessionMatchesIdentity(
-        sessionSnapshot,
-        deletionOwnerRef.current,
-      )
+      !mobileSessionMatchesIdentity(sessionSnapshot, deletionOwnerRef.current)
     ) {
       deletionOwnerRef.current = null;
       setConfirmingDeletion(false);
       setDeletionConfirmText("");
+      setDeletionBillingCheck("idle");
+      setDeletionManagementUrl(null);
     }
   }, [confirmingDeletion, sessionSnapshot, snapshotIdentity]);
 
@@ -676,7 +740,9 @@ function PdpaDataRightsSection() {
         toast.show(tc(toastErrorMessages.submitRequestFailed));
         return;
       }
-      await createPdpaApi(client, requestIdentity).requestDataExport({ locale });
+      await createPdpaApi(client, requestIdentity).requestDataExport({
+        locale,
+      });
       const currentSession = await sessionStore.getSession();
       if (!mobileSessionMatchesIdentity(currentSession, requestIdentity)) {
         throw new Error("The signed-in account changed during data export.");
@@ -689,10 +755,17 @@ function PdpaDataRightsSection() {
       toast.show(
         masked
           ? `${tc("Request submitted")} — we'll email ${masked}`
-          : tc("Request submitted")
+          : tc("Request submitted"),
       );
     } catch (error) {
-      toast.show(tc(userErrorMessageFromUnknown(error, toastErrorMessages.submitRequestFailed)));
+      toast.show(
+        tc(
+          userErrorMessageFromUnknown(
+            error,
+            toastErrorMessages.submitRequestFailed,
+          ),
+        ),
+      );
     } finally {
       exportPendingRef.current = false;
       setExportPending(false);
@@ -701,21 +774,56 @@ function PdpaDataRightsSection() {
 
   const requestAccountDeletion = async () => {
     if (!confirmingDeletion) {
-      const sessionStore = await getSharedSessionStore();
-      const ownerIdentity = sectionOwnerRef.current;
-      if (
-        !sessionStore ||
-        !ownerIdentity ||
-        !mobileSessionMatchesIdentity(
-          await sessionStore.getSession(),
-          ownerIdentity,
-        )
-      ) {
-        toast.show(tc(toastErrorMessages.submitRequestFailed));
+      if (deletionCheckPending) {
         return;
       }
-      deletionOwnerRef.current = ownerIdentity;
-      setConfirmingDeletion(true);
+      setDeletionCheckPending(true);
+      try {
+        const sessionStore = await getSharedSessionStore();
+        const ownerIdentity = sectionOwnerRef.current;
+        if (
+          !sessionStore ||
+          !ownerIdentity ||
+          !mobileSessionMatchesIdentity(
+            await sessionStore.getSession(),
+            ownerIdentity,
+          )
+        ) {
+          toast.show(tc(toastErrorMessages.submitRequestFailed));
+          return;
+        }
+        let billingCheck: "active" | "inactive" | "unknown" = "unknown";
+        let managementUrl: string | null = null;
+        try {
+          const client = await getSharedMobileApiClient(getMobileEnv().apiUrl);
+          if (client) {
+            const status = await createCustomerBillingApi(
+              client,
+              ownerIdentity,
+            ).getGoGoPassStatus();
+            if (isGoGoPassSubscriptionStatus(status)) {
+              managementUrl = status.managementUrl ?? null;
+              billingCheck = status.enabled
+                ? status.isActive
+                  ? "active"
+                  : "inactive"
+                : "unknown";
+            } else {
+              billingCheck = "unknown";
+            }
+          }
+        } catch {
+          billingCheck = "unknown";
+        }
+        deletionOwnerRef.current = ownerIdentity;
+        setDeletionBillingCheck(billingCheck);
+        setDeletionManagementUrl(managementUrl);
+        setConfirmingDeletion(true);
+      } catch {
+        toast.show(tc(toastErrorMessages.submitRequestFailed));
+      } finally {
+        setDeletionCheckPending(false);
+      }
       return;
     }
     // #1429 — the word is the gate. Enforced here as well as on the button's
@@ -739,7 +847,7 @@ function PdpaDataRightsSection() {
       ) {
         deletionOwnerRef.current = null;
         setConfirmingDeletion(false);
-      setDeletionConfirmText("");
+        setDeletionConfirmText("");
         throw new Error("No authenticated session is available.");
       }
       const client = await getSharedMobileApiClient(getMobileEnv().apiUrl);
@@ -749,12 +857,17 @@ function PdpaDataRightsSection() {
       await client.post("/user/account-deletion", undefined, undefined, {
         expectedSessionIdentity: requestIdentity,
       });
-      toast.show(tc("Deletion scheduled. Your account will be permanently removed in 30 days."));
+      toast.show(
+        tc(
+          "Deletion scheduled. Your account will be permanently removed in 30 days.",
+        ),
+      );
       const currentSession = await sessionStore.getSession();
       if (!mobileSessionMatchesIdentity(currentSession, requestIdentity)) {
         return;
       }
-      const currentAccessToken = resolveMobileSessionIdentity(currentSession)?.accessToken;
+      const currentAccessToken =
+        resolveMobileSessionIdentity(currentSession)?.accessToken;
       if (currentAccessToken) {
         await logout({ expectedAccessToken: currentAccessToken });
       }
@@ -764,6 +877,8 @@ function PdpaDataRightsSection() {
       setDeletionPending(false);
       setConfirmingDeletion(false);
       setDeletionConfirmText("");
+      setDeletionBillingCheck("idle");
+      setDeletionManagementUrl(null);
     }
   };
 
@@ -775,7 +890,11 @@ function PdpaDataRightsSection() {
       <View style={styles.pdpaCards}>
         <View style={styles.pdpaCard}>
           <View style={styles.pdpaCardHeader}>
-            <DownloadIcon color={colors.primaryDark} size={24} strokeWidth={typography.iconStrokeWidth} />
+            <DownloadIcon
+              color={colors.primaryDark}
+              size={24}
+              strokeWidth={typography.iconStrokeWidth}
+            />
             <Text style={styles.pdpaCardTitle}>{tc("Download my data")}</Text>
           </View>
           <Text style={styles.pdpaCardBody}>
@@ -792,16 +911,24 @@ function PdpaDataRightsSection() {
             }}
             style={styles.pdpaPrimaryButton}
           >
-            <Text style={styles.pdpaPrimaryButtonText}>{tc("Request data export")}</Text>
+            <Text style={styles.pdpaPrimaryButtonText}>
+              {tc("Request data export")}
+            </Text>
           </Pressable>
           <Text style={styles.pdpaFootnote}>
-            {tc("We’ll send your export data to the email address that you provided")}
+            {tc(
+              "We’ll send your export data to the email address that you provided",
+            )}
           </Text>
         </View>
 
         <View style={[styles.pdpaCard, styles.pdpaCardDanger]}>
           <View style={styles.pdpaCardHeader}>
-            <TrashIcon color={PDPA_DANGER} size={24} strokeWidth={typography.iconStrokeWidth} />
+            <TrashIcon
+              color={PDPA_DANGER}
+              size={24}
+              strokeWidth={typography.iconStrokeWidth}
+            />
             <Text style={styles.pdpaCardTitle}>{tc("Account & deletion")}</Text>
           </View>
           <Text style={styles.pdpaCardBody}>
@@ -809,6 +936,71 @@ function PdpaDataRightsSection() {
               "Deletion is permanent for data we are allowed to erase. Some records must be kept or anonymized where the law requires (for example tax or fraud rules).",
             )}
           </Text>
+          {confirmingDeletion && deletionBillingCheck === "active" ? (
+            <View style={styles.deletionBillingWarning}>
+              <Text style={styles.deletionBillingWarningText}>
+                {tc(
+                  "Deleting your GoGoCash account does not cancel App Store, Google Play, or web subscription billing. Manage or cancel GoGoPass first.",
+                )}
+              </Text>
+              {isGoGoPassEnabled() ? (
+                <Link asChild href="/membership">
+                  <Pressable
+                    accessibilityRole="link"
+                    style={styles.subscriptionButton}
+                  >
+                    <Text style={styles.subscriptionButtonText}>
+                      {tc("Manage subscription before deleting")}
+                    </Text>
+                  </Pressable>
+                </Link>
+              ) : deletionManagementUrl ? (
+                <Pressable
+                  accessibilityRole="link"
+                  onPress={() => {
+                    void Linking.openURL(deletionManagementUrl);
+                  }}
+                  style={styles.subscriptionButton}
+                >
+                  <Text style={styles.subscriptionButtonText}>
+                    {tc("Manage subscription before deleting")}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : confirmingDeletion && deletionBillingCheck === "unknown" ? (
+            <View style={styles.deletionBillingWarning}>
+              <Text style={styles.deletionBillingWarningText}>
+                {tc(
+                  "We could not verify whether GoGoPass billing is active. Account deletion does not cancel a store or web subscription; check GoGoPass before continuing.",
+                )}
+              </Text>
+              {isGoGoPassEnabled() ? (
+                <Link asChild href="/membership">
+                  <Pressable
+                    accessibilityRole="link"
+                    style={styles.subscriptionButton}
+                  >
+                    <Text style={styles.subscriptionButtonText}>
+                      {tc("Check GoGoPass before deleting")}
+                    </Text>
+                  </Pressable>
+                </Link>
+              ) : deletionManagementUrl ? (
+                <Pressable
+                  accessibilityRole="link"
+                  onPress={() => {
+                    void Linking.openURL(deletionManagementUrl);
+                  }}
+                  style={styles.subscriptionButton}
+                >
+                  <Text style={styles.subscriptionButtonText}>
+                    {tc("Check GoGoPass before deleting")}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
           {confirmingDeletion ? (
             <TextInput
               accessibilityLabel={tc("Type DELETE to confirm")}
@@ -824,9 +1016,18 @@ function PdpaDataRightsSection() {
           <Pressable
             accessibilityRole="button"
             accessibilityState={{
-              disabled: deletionPending || !sectionReady || !deletionConfirmed,
+              disabled:
+                deletionPending ||
+                deletionCheckPending ||
+                !sectionReady ||
+                !deletionConfirmed,
             }}
-            disabled={deletionPending || !sectionReady || !deletionConfirmed}
+            disabled={
+              deletionPending ||
+              deletionCheckPending ||
+              !sectionReady ||
+              !deletionConfirmed
+            }
             onPress={() => void requestAccountDeletion()}
             style={[
               styles.pdpaDangerButton,
@@ -839,12 +1040,16 @@ function PdpaDataRightsSection() {
               {tc(
                 confirmingDeletion
                   ? "Permanently delete my account"
-                  : "Request account deletion",
+                  : deletionCheckPending
+                    ? "Checking subscription status…"
+                    : "Request account deletion",
               )}
             </Text>
           </Pressable>
           <Text style={styles.pdpaFootnote}>
-            {tc("Some records may be anonymized instead of deleted where the law requires retention.")}
+            {tc(
+              "Some records may be anonymized instead of deleted where the law requires retention.",
+            )}
           </Text>
         </View>
       </View>
@@ -854,283 +1059,298 @@ function PdpaDataRightsSection() {
 
 function createAccountSettingsScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
-  surface: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: 24,
-    borderWidth: 1,
-    boxShadow: shadows.cardCss,
-    overflow: "hidden",
-    width: "100%",
-  },
-  accountSettingsSurfaceSpacing: {
-    marginTop: 8,
-  },
-  topBar: {
-    alignItems: "center",
-    backgroundColor: colors.card,
-    borderBottomColor: colors.border,
-    borderBottomWidth: 1,
-    flexDirection: "row",
-    gap: spacing.sm,
-    minHeight: 48,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  topBarTitle: {
-    color: colors.accent,
-    fontFamily: typography.family,
-    fontSize: 18,
-    fontWeight: "600",
-  },
-  content: {
-    gap: 40,
-    maxWidth: 696,
-    paddingBottom: 34,
-    paddingHorizontal: 12,
-    paddingTop: 16,
-    width: "100%",
-  },
-  section: {
-    gap: spacing.md,
-  },
-  sectionTitle: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 20,
-    fontWeight: "600",
-    lineHeight: 28,
-  },
-  subscriptionCard: {
-    borderColor: colors.border,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    gap: 12,
-    padding: spacing.md,
-  },
-  subscriptionDescription: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  subscriptionButton: {
-    alignItems: "center",
-    backgroundColor: colors.primary,
-    borderRadius: 12,
-    justifyContent: "center",
-    minHeight: 44,
-    opacity: 0.58,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 8,
-    width: "100%",
-  },
-  subscriptionButtonText: {
-    color: colors.white,
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  passwordField: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: 12,
-    borderWidth: 1,
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: typography.label,
-    minHeight: 44,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 10,
-    width: "100%",
-  },
-  passwordButton: {
-    alignItems: "center",
-    backgroundColor: colors.primary,
-    borderRadius: 12,
-    justifyContent: "center",
-    minHeight: 44,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 8,
-    width: "100%",
-  },
-  passwordButtonDisabled: {
-    opacity: 0.58,
-  },
-  subscriptionDisabledNote: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  notificationStack: {
-    gap: 8,
-  },
-  // Coming-soon switches are functionally disabled; dim them so they READ as
-  // disabled instead of inviting taps (user report 2026-07-10).
-  switchDisabled: {
-    opacity: 0.5,
-  },
-  notificationRow: {
-    alignItems: "center",
-    borderColor: colors.border,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: spacing.sm,
-    minHeight: 56,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 8,
-  },
-  notificationCopy: {
-    alignItems: "center",
-    flex: 1,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 12,
-    minWidth: 0,
-  },
-  notificationLabel: {
-    color: colors.muted,
-    flexShrink: 1,
-    fontFamily: typography.family,
-    fontSize: 16,
-    minWidth: 0,
-  },
-  notificationNote: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  comingSoonPill: {
-    backgroundColor: colors.border,
-    borderRadius: radii.chip,
-    paddingHorizontal: 10,
-    paddingVertical: 2,
-  },
-  comingSoonText: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 12,
-    fontWeight: "500",
-  },
-  communityGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-  },
-  communityCard: {
-    aspectRatio: 224 / 117,
-    borderColor: "rgba(0, 0, 0, 0.12)",
-    borderRadius: radii.md,
-    borderWidth: 1,
-    // No flexGrow: web parity uses fixed grid columns, so a lone last card (e.g. the 13th,
-    // Crunch Base) stays one column wide instead of stretching to fill the whole row.
-    flexShrink: 1,
-    overflow: "hidden",
-    width: "47%",
-  },
-  communityCardDesktop: {
-    width: "31%",
-  },
-  communityCardImage: {
-    height: "100%",
-    width: "100%",
-  },
-  pdpaSection: {
-    borderTopColor: colors.border,
-    borderTopWidth: 1,
-    gap: spacing.md,
-    paddingTop: spacing.lg,
-  },
-  pdpaCards: {
-    gap: spacing.md,
-  },
-  pdpaCard: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    gap: 12,
-    padding: spacing.md,
-  },
-  pdpaCardDanger: {
-    backgroundColor: colors.warningSoft,
-    borderColor: colors.border,
-  },
-  pdpaCardHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.sm,
-  },
-  pdpaCardTitle: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 16,
-    fontWeight: "600",
-  },
-  pdpaCardBody: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  pdpaPrimaryButton: {
-    alignItems: "center",
-    backgroundColor: colors.primaryDark,
-    borderRadius: radii.chip,
-    justifyContent: "center",
-    minHeight: 44,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: 10,
-    width: "100%",
-  },
-  pdpaPrimaryButtonText: {
-    color: colors.white,
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  // #1429 — the typed-DELETE confirmation field.
-  pdpaConfirmInput: {
-    borderColor: colors.border,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: typography.label,
-    marginBottom: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  // Dimmed until the word matches, so the button reads as inert rather than
-  // broken while the gate is closed.
-  pdpaDangerButtonDisabled: { opacity: 0.5 },
-  pdpaDangerButton: {
-    alignItems: "center",
-    backgroundColor: "transparent",
-    borderColor: PDPA_DANGER,
-    borderRadius: radii.chip,
-    borderWidth: 1,
-    justifyContent: "center",
-    minHeight: 44,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: 10,
-    width: "100%",
-  },
-  pdpaDangerButtonText: {
-    color: PDPA_DANGER,
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  pdpaFootnote: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 12,
-    lineHeight: 18,
-    textAlign: "center",
-  },
-});
+    surface: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: 24,
+      borderWidth: 1,
+      boxShadow: shadows.cardCss,
+      overflow: "hidden",
+      width: "100%",
+    },
+    accountSettingsSurfaceSpacing: {
+      marginTop: 8,
+    },
+    topBar: {
+      alignItems: "center",
+      backgroundColor: colors.card,
+      borderBottomColor: colors.border,
+      borderBottomWidth: 1,
+      flexDirection: "row",
+      gap: spacing.sm,
+      minHeight: 48,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    topBarTitle: {
+      color: colors.accent,
+      fontFamily: typography.family,
+      fontSize: 18,
+      fontWeight: "600",
+    },
+    content: {
+      gap: 40,
+      maxWidth: 696,
+      paddingBottom: 34,
+      paddingHorizontal: 12,
+      paddingTop: 16,
+      width: "100%",
+    },
+    section: {
+      gap: spacing.md,
+    },
+    sectionTitle: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 20,
+      fontWeight: "600",
+      lineHeight: 28,
+    },
+    subscriptionCard: {
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      gap: 12,
+      padding: spacing.md,
+    },
+    subscriptionDescription: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 14,
+      lineHeight: 20,
+    },
+    subscriptionButton: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: 12,
+      justifyContent: "center",
+      minHeight: 44,
+      opacity: 0.58,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 8,
+      width: "100%",
+    },
+    subscriptionButtonText: {
+      color: colors.white,
+      fontFamily: typography.family,
+      fontSize: 14,
+      fontWeight: "600",
+    },
+    passwordField: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: 12,
+      borderWidth: 1,
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.label,
+      minHeight: 44,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 10,
+      width: "100%",
+    },
+    passwordButton: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: 12,
+      justifyContent: "center",
+      minHeight: 44,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 8,
+      width: "100%",
+    },
+    passwordButtonDisabled: {
+      opacity: 0.58,
+    },
+    subscriptionDisabledNote: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 12,
+      lineHeight: 18,
+    },
+    notificationStack: {
+      gap: 8,
+    },
+    // Coming-soon switches are functionally disabled; dim them so they READ as
+    // disabled instead of inviting taps (user report 2026-07-10).
+    switchDisabled: {
+      opacity: 0.5,
+    },
+    notificationRow: {
+      alignItems: "center",
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: spacing.sm,
+      minHeight: 56,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 8,
+    },
+    notificationCopy: {
+      alignItems: "center",
+      flex: 1,
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 12,
+      minWidth: 0,
+    },
+    notificationLabel: {
+      color: colors.muted,
+      flexShrink: 1,
+      fontFamily: typography.family,
+      fontSize: 16,
+      minWidth: 0,
+    },
+    notificationNote: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 12,
+      lineHeight: 18,
+    },
+    comingSoonPill: {
+      backgroundColor: colors.border,
+      borderRadius: radii.chip,
+      paddingHorizontal: 10,
+      paddingVertical: 2,
+    },
+    comingSoonText: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 12,
+      fontWeight: "500",
+    },
+    communityGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 10,
+    },
+    communityCard: {
+      aspectRatio: 224 / 117,
+      borderColor: "rgba(0, 0, 0, 0.12)",
+      borderRadius: radii.md,
+      borderWidth: 1,
+      // No flexGrow: web parity uses fixed grid columns, so a lone last card (e.g. the 13th,
+      // Crunch Base) stays one column wide instead of stretching to fill the whole row.
+      flexShrink: 1,
+      overflow: "hidden",
+      width: "47%",
+    },
+    communityCardDesktop: {
+      width: "31%",
+    },
+    communityCardImage: {
+      height: "100%",
+      width: "100%",
+    },
+    pdpaSection: {
+      borderTopColor: colors.border,
+      borderTopWidth: 1,
+      gap: spacing.md,
+      paddingTop: spacing.lg,
+    },
+    pdpaCards: {
+      gap: spacing.md,
+    },
+    pdpaCard: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      gap: 12,
+      padding: spacing.md,
+    },
+    pdpaCardDanger: {
+      backgroundColor: colors.warningSoft,
+      borderColor: colors.border,
+    },
+    pdpaCardHeader: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+    pdpaCardTitle: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 16,
+      fontWeight: "600",
+    },
+    pdpaCardBody: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 14,
+      lineHeight: 20,
+    },
+    deletionBillingWarning: {
+      backgroundColor: colors.card,
+      borderColor: PDPA_DANGER,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      gap: spacing.sm,
+      padding: spacing.md,
+    },
+    deletionBillingWarningText: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: "600",
+      lineHeight: 19,
+    },
+    pdpaPrimaryButton: {
+      alignItems: "center",
+      backgroundColor: colors.primaryDark,
+      borderRadius: radii.chip,
+      justifyContent: "center",
+      minHeight: 44,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: 10,
+      width: "100%",
+    },
+    pdpaPrimaryButtonText: {
+      color: colors.white,
+      fontFamily: typography.family,
+      fontSize: 14,
+      fontWeight: "600",
+    },
+    // #1429 — the typed-DELETE confirmation field.
+    pdpaConfirmInput: {
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.label,
+      marginBottom: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+    },
+    // Dimmed until the word matches, so the button reads as inert rather than
+    // broken while the gate is closed.
+    pdpaDangerButtonDisabled: { opacity: 0.5 },
+    pdpaDangerButton: {
+      alignItems: "center",
+      backgroundColor: "transparent",
+      borderColor: PDPA_DANGER,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      justifyContent: "center",
+      minHeight: 44,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: 10,
+      width: "100%",
+    },
+    pdpaDangerButtonText: {
+      color: PDPA_DANGER,
+      fontFamily: typography.family,
+      fontSize: 14,
+      fontWeight: "600",
+    },
+    pdpaFootnote: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 12,
+      lineHeight: 18,
+      textAlign: "center",
+    },
+  });
 }

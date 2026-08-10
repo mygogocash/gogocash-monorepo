@@ -112,6 +112,26 @@ export class User {
   @Prop({ type: String, default: 'none' })
   credit_tier: string;
 
+  /**
+   * Opaque, immutable RevenueCat identity. It is generated server-side and is
+   * intentionally unrelated to email, Firebase uid, or the Mongo ObjectId.
+   * Its unique index is migration-owned in gogopass-index.contract.ts; do not
+   * declare it on this legacy auto-indexed schema.
+   */
+  @Prop({
+    type: String,
+    required: false,
+    lowercase: true,
+    trim: true,
+    match:
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  })
+  revenuecat_app_user_id?: string;
+
+  /** Customer-session badge projection; billing code is the only writer. */
+  @Prop({ type: String, required: false, trim: true })
+  membership_tier?: string;
+
   // ── LINE miniapp + KYC/consent (feature/bug-old) ──
   @Prop()
   id_line: string;

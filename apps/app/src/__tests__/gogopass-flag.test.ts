@@ -154,6 +154,21 @@ describe("GoGoPass hidden surfaces (wiring)", () => {
     }
   });
 
+  it.each(["Dockerfile.web.railway", "Dockerfile.web.depot"])(
+    "%s > hosted web builds keep GoGoPass dark unless explicitly launched",
+    (dockerfile) => {
+      expect(readMobileFile(dockerfile)).toMatch(
+        /^ARG EXPO_PUBLIC_ENABLE_GOGOPASS=0$/m,
+      );
+      expect(readMobileFile(dockerfile)).toMatch(
+        /^ARG EXPO_PUBLIC_REVENUECAT_WEB_API_KEY$/m,
+      );
+      expect(readMobileFile(dockerfile)).toContain(
+        "EXPO_PUBLIC_REVENUECAT_WEB_API_KEY=$EXPO_PUBLIC_REVENUECAT_WEB_API_KEY",
+      );
+    },
+  );
+
   it("env example > given the new env var > then .env.example declares it", () => {
     expect(readMobileFile(".env.example")).toContain(
       "EXPO_PUBLIC_ENABLE_GOGOPASS",

@@ -47,6 +47,7 @@ RUN npm run build -w gogocash-api \
 # ── Stage 2: production runtime ──────────────────────────────────────────────
 FROM node:26.5.1-alpine@sha256:233761595746769ebfdb6090f44fc7cdf818ae0ce62d2b37e0367723b9823e36
 WORKDIR /app
+ENV NODE_ENV=production
 
 # Carry over the build stage's fully-resolved workspace node_modules (hoisted
 # to the monorepo root). A production `npm ci --omit=dev` here with only

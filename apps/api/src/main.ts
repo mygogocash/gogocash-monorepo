@@ -1,13 +1,7 @@
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import {
-  json,
-  urlencoded,
-  type NextFunction,
-  type Request,
-  type Response,
-} from 'express';
+import { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import cookieParser from 'cookie-parser';
@@ -29,6 +23,7 @@ import {
   getDeploymentProofIfAvailable,
 } from './offer/deployment-proof';
 import { resolveNestLoggerForPostHog } from './analytics/logging.nest-logger';
+import { registerApiBodyParsers } from './common/register-api-body-parsers';
 
 async function bootstrap() {
   assertProductionClosedWithdrawalContainment();
@@ -39,7 +34,7 @@ async function bootstrap() {
   // verify HMAC signatures (e.g. catalog webhooks).
   // PostHog Logs: when POSTHOG_LOGS_ENABLED, dual-write Nest Logger to OTLP.
   const posthogLogger = resolveNestLoggerForPostHog();
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     rawBody: true,
     ...(posthogLogger ? { logger: posthogLogger } : {}),
   });
@@ -68,8 +63,7 @@ async function bootstrap() {
   );
   // Body size limits — defends against memory-exhaustion DoS via huge JSON.
   // File uploads use Multer (multipart) which is unaffected by these caps.
-  app.use(json({ limit: '256kb' }));
-  app.use(urlencoded({ extended: true, limit: '256kb' }));
+  registerApiBodyParsers(app);
   app.use(cookieParser());
   app.useGlobalFilters(new SanitisedExceptionFilter());
   // V-1 / #46: global request validation.
@@ -145,7 +139,7 @@ async function bootstrap() {
       callback(null, isCorsOriginAllowed(corsAllowSet, origin)),
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     credentials: true,
-    allowedHeaders: API_CORS_ALLOWED_HEADERS,
+    allowedHeaders: [...API_CORS_ALLOWED_HEADERS],
   });
   const config = new DocumentBuilder()
     .setTitle('GoGoCash API')
@@ -172,9 +166,7 @@ async function bootstrap() {
     // .addCookieAuth('refresh_token') // ✅ เพิ่ม refresh token ด้วย
     .build();
 
-  (app as unknown as NestExpressApplication).useStaticAssets(
-    path.join(__dirname, '../uploads'),
-  );
+  app.useStaticAssets(path.join(__dirname, '../uploads'));
 
   const document = SwaggerModule.createDocument(app, config);
 

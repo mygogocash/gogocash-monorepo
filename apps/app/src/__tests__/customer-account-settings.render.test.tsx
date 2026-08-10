@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Linking } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // CustomerAccountSettingsScreen renders through AccountPageShell ->
@@ -56,8 +57,9 @@ const sessionState = vi.hoisted(() => ({
       },
 }));
 const getSession = vi.fn(async () => sessionState.current);
+const getSessionStore = vi.fn(async () => ({ getSession }));
 vi.mock("@mobile/auth/sharedSessionStore", () => ({
-  getSharedSessionStore: async () => ({ getSession }),
+  getSharedSessionStore: () => getSessionStore(),
   resetSharedSessionStoreForTests: () => {},
 }));
 
@@ -150,6 +152,8 @@ beforeEach(() => {
   sessionState.current = activeSession;
   getSession.mockReset();
   getSession.mockImplementation(async () => sessionState.current);
+  getSessionStore.mockReset();
+  getSessionStore.mockImplementation(async () => ({ getSession }));
   mockLogout.mockClear();
 });
 
@@ -461,6 +465,22 @@ describe("CustomerAccountSettingsScreen — Wave B foundations deliberately not 
 // Google Play launch blocker (2026-07-11): the deletion button was a no-op
 // toast. Founder-decided semantics: 30-day soft delete via the real backend.
 describe("account deletion (Play policy)", () => {
+  beforeEach(() => {
+    clientGet.mockReset();
+    clientGet.mockImplementation(async (path: string) =>
+      path === "/customer-billing/gogopass"
+        ? {
+            allowedProductIds: ["gogopass_monthly"],
+            appUserId: "57f417c0-61a5-4d02-b699-8d17512c1c45",
+            enabled: true,
+            entitlementId: "gogopass",
+            isActive: false,
+            status: "none",
+          }
+        : emailOffState,
+    );
+  });
+
   /*
    * #1429 — a two-tap guard that a mis-tap can pass is not a guard.
    *
@@ -523,10 +543,143 @@ describe("account deletion (Play policy)", () => {
     fireEvent.click(screen.getByText("Request account deletion"));
 
     // #1429 — arming now reveals a typed gate rather than a second tap target.
-    expect(
-      await screen.findByLabelText("Type DELETE to confirm"),
-    ).toBeTruthy();
+    expect(await screen.findByLabelText("Type DELETE to confirm")).toBeTruthy();
     expect(clientPost).not.toHaveBeenCalled();
+  });
+
+  it("given an active GoGoPass > then warns that account deletion does not cancel billing before confirmation", async () => {
+    clientGet.mockImplementation(async (path: string) =>
+      path === "/customer-billing/gogopass"
+        ? {
+            allowedProductIds: ["gogopass_monthly"],
+            appUserId: "57f417c0-61a5-4d02-b699-8d17512c1c45",
+            enabled: true,
+            entitlementId: "gogopass",
+            isActive: true,
+            managementUrl:
+              "https://play.google.com/store/account/subscriptions",
+            status: "active",
+          }
+        : emailOffState,
+    );
+    renderScreen();
+
+    fireEvent.click(screen.getByText("Request account deletion"));
+
+    expect(
+      await screen.findByText(
+        /Deleting your GoGoCash account does not cancel App Store, Google Play, or web subscription billing/,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", {
+          name: "Manage subscription before deleting",
+        })
+        .getAttribute("href"),
+    ).toBe("/membership");
+    expect(await screen.findByLabelText("Type DELETE to confirm")).toBeTruthy();
+    expect(clientPost).not.toHaveBeenCalled();
+  });
+
+  it("given an active GoGoPass while the sales flag is off > then opens the provider management URL directly", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "0");
+    const managementUrl = "https://play.google.com/store/account/subscriptions";
+    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    clientGet.mockImplementation(async (path: string) =>
+      path === "/customer-billing/gogopass"
+        ? {
+            allowedProductIds: ["gogopass_monthly"],
+            appUserId: "57f417c0-61a5-4d02-b699-8d17512c1c45",
+            enabled: true,
+            entitlementId: "gogopass",
+            isActive: true,
+            managementUrl,
+            status: "active",
+          }
+        : emailOffState,
+    );
+
+    try {
+      renderScreen();
+      fireEvent.click(screen.getByText("Request account deletion"));
+      fireEvent.click(
+        await screen.findByText("Manage subscription before deleting"),
+      );
+
+      expect(openUrl).toHaveBeenCalledWith(managementUrl);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("given subscription status cannot be verified > then warns instead of assuming no active billing", async () => {
+    clientGet.mockImplementation(async (path: string) => {
+      if (path === "/customer-billing/gogopass") {
+        throw new Error("billing status unavailable");
+      }
+      return emailOffState;
+    });
+    renderScreen();
+
+    fireEvent.click(screen.getByText("Request account deletion"));
+
+    expect(
+      await screen.findByText(
+        /We could not verify whether GoGoPass billing is active/,
+      ),
+    ).toBeTruthy();
+    expect(await screen.findByLabelText("Type DELETE to confirm")).toBeTruthy();
+  });
+
+  it("given the GoGoPass sales flag and provider are disabled > still warns before deletion", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "0");
+    clientGet.mockImplementation(async (path: string) =>
+      path === "/customer-billing/gogopass"
+        ? {
+            enabled: false,
+            managementUrl:
+              "https://play.google.com/store/account/subscriptions",
+            status: "disabled",
+          }
+        : emailOffState,
+    );
+
+    try {
+      renderScreen();
+      fireEvent.click(screen.getByText("Request account deletion"));
+
+      expect(
+        await screen.findByText(
+          /We could not verify whether GoGoPass billing is active/,
+        ),
+      ).toBeTruthy();
+      expect(clientGet).toHaveBeenCalledWith("/customer-billing/gogopass", {
+        expectedSessionIdentity: {
+          accessToken: "backend-user-a",
+          accountId: "user-a",
+        },
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("given secure session storage fails > then resets the preflight so the customer can retry", async () => {
+    getSessionStore.mockRejectedValueOnce(
+      new Error("secure storage unavailable"),
+    );
+    renderScreen();
+
+    fireEvent.click(screen.getByText("Request account deletion"));
+
+    expect(
+      await screen.findByText(
+        "Could not submit your request. Please try again.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByText("Request account deletion"));
+    expect(await screen.findByLabelText("Type DELETE to confirm")).toBeTruthy();
   });
 
   it("given tap + confirm > then POSTs /user/account-deletion and signs out", async () => {
@@ -652,7 +805,7 @@ describe("CustomerAccountSettingsScreen GoGoPass rollout flag (render)", () => {
     vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "0");
     renderScreen();
     expect(screen.queryByText("Your Subscription")).toBeNull();
-    expect(screen.queryByText("Open Stripe Subscription")).toBeNull();
+    expect(screen.queryByText("Open GoGoPass")).toBeNull();
     // Neighbouring sections are untouched.
     expect(
       screen.getByText("Receive Notifications about Updates"),

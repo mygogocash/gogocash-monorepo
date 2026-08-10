@@ -24,6 +24,11 @@ import { WithdrawMethod } from './schemas/withdrawMethod.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { WithdrawFeeCoupon } from './schemas/withdraw-fee-coupon.schema';
 import { WithdrawFeeCouponRedemption } from './schemas/withdraw-fee-coupon-redemption.schema';
+import {
+  GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY,
+  GoGoPassBenefitRedemption,
+} from './schemas/gogopass-benefit-redemption.schema';
+import { Membership } from 'src/admin/membership/schemas/membership.schema';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { InvolveService } from 'src/involve/involve.service';
@@ -39,6 +44,25 @@ import {
 } from 'src/tasks/legacy-reward-manifest';
 import { legacyRankPayoutKey } from 'src/tasks/legacy-reward-identity';
 import { ChainRecordRejectedError } from './withdraw-chain';
+import {
+  REVENUECAT_OPTIONS,
+  type RevenueCatOptions,
+} from 'src/customer-billing/revenuecat.types';
+import { GoGoPassIndexReadinessService } from 'src/customer-billing/gogopass-index-readiness.service';
+
+const revenueCatOptions = {
+  acceptedEnvironment: 'production',
+  apiBaseUrl: 'https://api.revenuecat.com/v1',
+  apiKey: 'secret',
+  enabled: true,
+  entitlementId: 'gogopass',
+  pilotUserIds: [],
+  productIds: ['gogopass_annual_thb', 'gogopass_monthly_thb'],
+  restoreBehavior: 'keep_original',
+  tierId: '65f0c0ffee1234567890abce',
+  webhookAuthorization: 'authorization',
+  webhookHmacSecret: 'a'.repeat(64),
+} as const;
 
 /**
  * Partial mongoose-model mock shape. Every method the SUT touches is a
@@ -85,6 +109,8 @@ interface Mocks {
   userMyCashbackModel: ModelMock;
   withdrawFeeCouponModel: ModelMock;
   withdrawFeeCouponRedemptionModel: ModelMock;
+  gogopassBenefitRedemptionModel: ModelMock;
+  membershipModel: ModelMock;
   walletAdjustmentModel: ModelMock;
   adminActivity: {
     append: jest.Mock;
@@ -95,6 +121,7 @@ interface Mocks {
   notifications: { dispatch: jest.Mock };
   opsAlerts: { dispatch: jest.Mock };
   analytics: { capture: jest.Mock };
+  gogopassIndexReadiness: { assertReady: jest.Mock };
   legacyManifestCollection: { findOne: jest.Mock; updateOne: jest.Mock };
 }
 
@@ -126,6 +153,11 @@ async function buildService(): Promise<Mocks> {
   const userMyCashbackModel = makeModelMock();
   const withdrawFeeCouponModel = makeModelMock();
   const withdrawFeeCouponRedemptionModel = makeModelMock();
+  const gogopassBenefitRedemptionModel = makeModelMock();
+  const membershipModel = makeModelMock();
+  membershipModel.findOne.mockReturnValue(queryResult(null));
+  gogopassBenefitRedemptionModel.find.mockReturnValue(queryResult([]));
+  gogopassBenefitRedemptionModel.create.mockResolvedValue([]);
   const walletAdjustmentModel = makeModelMock();
   walletAdjustmentModel.find.mockReturnValue({
     lean: jest.fn().mockResolvedValue([]),
@@ -144,6 +176,9 @@ async function buildService(): Promise<Mocks> {
   };
   const analytics = {
     capture: jest.fn().mockResolvedValue(undefined),
+  };
+  const gogopassIndexReadiness = {
+    assertReady: jest.fn().mockResolvedValue(undefined),
   };
   // Fake mongoose connection: withTransaction just runs the callback (the real
   // concurrency/serialization is proven in the replica-set integration test).
@@ -183,6 +218,14 @@ async function buildService(): Promise<Mocks> {
         useValue: withdrawFeeCouponRedemptionModel,
       },
       {
+        provide: getModelToken(GoGoPassBenefitRedemption.name),
+        useValue: gogopassBenefitRedemptionModel,
+      },
+      {
+        provide: getModelToken(Membership.name),
+        useValue: membershipModel,
+      },
+      {
         provide: getModelToken(WalletAdjustment.name),
         useValue: walletAdjustmentModel,
       },
@@ -196,6 +239,11 @@ async function buildService(): Promise<Mocks> {
       { provide: NotificationService, useValue: notifications },
       { provide: OpsAlertService, useValue: opsAlerts },
       { provide: AnalyticsService, useValue: analytics },
+      { provide: REVENUECAT_OPTIONS, useValue: revenueCatOptions },
+      {
+        provide: GoGoPassIndexReadinessService,
+        useValue: gogopassIndexReadiness,
+      },
     ],
   }).compile();
 
@@ -212,6 +260,8 @@ async function buildService(): Promise<Mocks> {
     userMyCashbackModel,
     withdrawFeeCouponModel,
     withdrawFeeCouponRedemptionModel,
+    gogopassBenefitRedemptionModel,
+    membershipModel,
     walletAdjustmentModel,
     adminActivity,
     involveService,
@@ -219,6 +269,7 @@ async function buildService(): Promise<Mocks> {
     notifications,
     opsAlerts,
     analytics,
+    gogopassIndexReadiness,
     legacyManifestCollection,
   };
 }
@@ -285,6 +336,7 @@ describe('WithdrawService', () => {
   });
 
   afterEach(() => {
+    jest.useRealTimers();
     jest.restoreAllMocks();
   });
 
@@ -309,6 +361,192 @@ describe('WithdrawService', () => {
       status: 400,
     });
     expect(mocks.feeRateModel.findOne).not.toHaveBeenCalled();
+  });
+
+  it('previewWithdrawFee > given an active GoGoPass slot > then quotes the capped waiver without consuming it', async () => {
+    mocks.feeRateModel.findOne.mockReturnValue(
+      queryResult({
+        minimum_withdraw_thb: 100,
+        minimum_withdraw_usd: 5,
+        fee_withdraw_thb: 30,
+        fee_withdraw_usd: 1,
+      }),
+    );
+    jest
+      .spyOn(mocks.service, 'checkWithdraw')
+      .mockResolvedValue({ netAmount: 1_000, netAmountTHB: 35_000 } as never);
+    mocks.membershipModel.findOne.mockReturnValue(
+      queryResult({
+        _id: new Types.ObjectId(),
+        original_purchase_at: new Date('2026-01-15T04:00:00.000Z'),
+        start_date: new Date('2026-01-15T04:00:00.000Z'),
+        end_date: new Date('2027-01-15T04:00:00.000Z'),
+        last_verified_at: new Date(),
+        provider_entitlement_id: 'gogopass',
+        provider_environment: 'production',
+        provider_product_id: 'gogopass_monthly_thb',
+        source: 'revenuecat',
+        status: 'active',
+        tier_id: revenueCatOptions.tierId,
+      }),
+    );
+    mocks.gogopassBenefitRedemptionModel.find.mockReturnValue(queryResult([]));
+
+    await expect(
+      mocks.service.previewWithdrawFee(
+        { amount: 500, currency: 'THB', method: 'bank_transfer' },
+        VALID_USER_ID,
+      ),
+    ).resolves.toEqual(
+      expect.objectContaining({
+        base_fee: 30,
+        discount: 20,
+        final_fee: 10,
+        you_will_receive: 490,
+        gogopass_waiver: expect.objectContaining({
+          discount: 20,
+          remainingAfterClaim: 1,
+          slot: 1,
+        }),
+      }),
+    );
+    expect(mocks.membershipModel.findOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        last_verified_at: { $gte: expect.any(Date) },
+        provider_entitlement_id: 'gogopass',
+        provider_environment: 'production',
+        provider_product_id: {
+          $in: ['gogopass_annual_thb', 'gogopass_monthly_thb'],
+        },
+        tier_id: revenueCatOptions.tierId,
+      }),
+    );
+    expect(mocks.gogopassBenefitRedemptionModel.create).not.toHaveBeenCalled();
+  });
+
+  it('previewWithdrawFee > given a resubscribed RevenueCat member > then anchors the benefit month to the original paid purchase', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-08-10T12:00:00.000Z'));
+    mocks.feeRateModel.findOne.mockReturnValue(
+      queryResult({
+        minimum_withdraw_thb: 100,
+        minimum_withdraw_usd: 5,
+        fee_withdraw_thb: 30,
+        fee_withdraw_usd: 1,
+      }),
+    );
+    jest
+      .spyOn(mocks.service, 'checkWithdraw')
+      .mockResolvedValue({ netAmount: 1_000, netAmountTHB: 35_000 } as never);
+    mocks.membershipModel.findOne.mockReturnValue(
+      queryResult({
+        _id: new Types.ObjectId(),
+        original_purchase_at: new Date('2026-01-15T04:00:00.000Z'),
+        start_date: new Date('2026-08-01T04:00:00.000Z'),
+        end_date: new Date('2026-09-01T04:00:00.000Z'),
+        last_verified_at: new Date('2026-08-10T12:00:00.000Z'),
+        provider_entitlement_id: 'gogopass',
+        provider_environment: 'production',
+        provider_product_id: 'gogopass_monthly_thb',
+        source: 'revenuecat',
+        status: 'active',
+        tier_id: revenueCatOptions.tierId,
+      }),
+    );
+    mocks.gogopassBenefitRedemptionModel.find.mockReturnValue(queryResult([]));
+
+    await expect(
+      mocks.service.previewWithdrawFee(
+        { amount: 500, currency: 'THB', method: 'bank_transfer' },
+        VALID_USER_ID,
+      ),
+    ).resolves.toMatchObject({
+      gogopass_waiver: {
+        discount: 20,
+        periodEnd: '2026-08-15T04:00:00.000Z',
+        periodStart: '2026-07-15T04:00:00.000Z',
+        remainingAfterClaim: 1,
+        slot: 1,
+      },
+    });
+    expect(mocks.gogopassBenefitRedemptionModel.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        period_start: new Date('2026-07-15T04:00:00.000Z'),
+      }),
+    );
+  });
+
+  it('previewWithdrawFee > given a malformed RevenueCat original purchase anchor > then fails closed without counting a waiver slot', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-08-10T12:00:00.000Z'));
+    mocks.feeRateModel.findOne.mockReturnValue(
+      queryResult({
+        minimum_withdraw_thb: 100,
+        minimum_withdraw_usd: 5,
+        fee_withdraw_thb: 30,
+        fee_withdraw_usd: 1,
+      }),
+    );
+    jest
+      .spyOn(mocks.service, 'checkWithdraw')
+      .mockResolvedValue({ netAmount: 1_000, netAmountTHB: 35_000 } as never);
+    mocks.membershipModel.findOne.mockReturnValue(
+      queryResult({
+        _id: new Types.ObjectId(),
+        original_purchase_at: new Date(Number.NaN),
+        start_date: new Date('2026-08-01T04:00:00.000Z'),
+        end_date: new Date('2026-09-01T04:00:00.000Z'),
+        last_verified_at: new Date('2026-08-10T12:00:00.000Z'),
+        provider_entitlement_id: 'gogopass',
+        provider_environment: 'production',
+        provider_product_id: 'gogopass_monthly_thb',
+        source: 'revenuecat',
+        status: 'active',
+        tier_id: revenueCatOptions.tierId,
+      }),
+    );
+
+    await expect(
+      mocks.service.previewWithdrawFee(
+        { amount: 500, currency: 'THB', method: 'bank_transfer' },
+        VALID_USER_ID,
+      ),
+    ).resolves.toMatchObject({
+      base_fee: 30,
+      discount: 0,
+      final_fee: 30,
+      you_will_receive: 470,
+    });
+    expect(mocks.gogopassBenefitRedemptionModel.find).not.toHaveBeenCalled();
+  });
+
+  it('previewWithdrawFee > given no GoGoPass projection > then legacy quoting does not require GoGoPass indexes', async () => {
+    (
+      mocks.service as unknown as {
+        revenueCatOptions: RevenueCatOptions;
+      }
+    ).revenueCatOptions = {
+      ...revenueCatOptions,
+      enabled: false,
+      productIds: [...revenueCatOptions.productIds],
+    };
+    mocks.feeRateModel.findOne.mockReturnValue(
+      queryResult({
+        minimum_withdraw_thb: 100,
+        minimum_withdraw_usd: 5,
+        fee_withdraw_thb: 30,
+        fee_withdraw_usd: 1,
+      }),
+    );
+    jest
+      .spyOn(mocks.service, 'checkWithdraw')
+      .mockResolvedValue({ netAmount: 1_000, netAmountTHB: 35_000 } as never);
+
+    await expect(
+      mocks.service.previewWithdrawFee(
+        { amount: 500, currency: 'THB', method: 'bank_transfer' },
+        VALID_USER_ID,
+      ),
+    ).resolves.toMatchObject({ discount: 0, final_fee: 30 });
+    expect(mocks.gogopassIndexReadiness.assertReady).not.toHaveBeenCalled();
   });
 
   describe('withdrawals kill-switch (WITHDRAWALS_ENABLED)', () => {
@@ -1445,6 +1683,96 @@ describe('WithdrawService', () => {
       expect(mocks.adminActivity.append).not.toHaveBeenCalled();
     });
 
+    it('createBankTransfer > given slot one was released while slot two remains > then reuses slot one transactionally', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-08-10T12:00:00.000Z'));
+      const userId = new Types.ObjectId(VALID_USER_ID);
+      const membershipId = new Types.ObjectId();
+      const createdWithdrawId = new Types.ObjectId();
+      const originalPurchaseAt = new Date('2026-07-15T04:00:00.000Z');
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: userId,
+        username: 'member',
+      });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.feeRateModel.findOne.mockReturnValue(
+        queryResult({
+          minimum_withdraw_thb: 100,
+          minimum_withdraw_usd: 5,
+          fee_withdraw_thb: 30,
+          fee_withdraw_usd: 1,
+        }),
+      );
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 1_000, netAmountTHB: 35_000 } as never);
+      mocks.membershipModel.findOne.mockReturnValue(
+        queryResult({
+          _id: membershipId,
+          original_purchase_at: originalPurchaseAt,
+          start_date: new Date('2026-08-01T04:00:00.000Z'),
+          end_date: new Date('2027-07-15T04:00:00.000Z'),
+          last_verified_at: new Date(),
+          provider_entitlement_id: 'gogopass',
+          provider_environment: 'production',
+          provider_product_id: 'gogopass_monthly_thb',
+          source: 'revenuecat',
+          status: 'active',
+          tier_id: revenueCatOptions.tierId,
+        }),
+      );
+      mocks.gogopassBenefitRedemptionModel.find.mockReturnValue(
+        queryResult([{ slot: 2 }]),
+      );
+      mocks.withdrawModel.create.mockResolvedValue([
+        {
+          _id: createdWithdrawId,
+          withdraw_fee_base: 30,
+          withdraw_fee_discount: 20,
+          withdraw_fee_final: 10,
+        },
+      ]);
+
+      await mocks.service.createBankTransfer(
+        {
+          account_name: 'Member',
+          account_number: '0012345678',
+          amount_net: 500,
+          bank_name: 'KBANK',
+          currency: 'THB',
+        } as never,
+        VALID_USER_ID,
+        'idem-gogopass-waiver',
+      );
+
+      const persisted = mocks.withdrawModel.create.mock.calls[0][0][0];
+      expect(persisted).toEqual(
+        expect.objectContaining({
+          gogopass_fee_waiver: 20,
+          gogopass_benefit_slot: 1,
+          withdraw_fee_base: 30,
+          withdraw_fee_discount: 20,
+          withdraw_fee_final: 10,
+        }),
+      );
+      expect(mocks.gogopassBenefitRedemptionModel.create).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            benefit_key: 'withdraw_fee_waiver_v1',
+            discount_amount: 20,
+            final_fee: 10,
+            membership_id: membershipId,
+            period_end: new Date('2026-08-15T04:00:00.000Z'),
+            period_start: new Date('2026-07-15T04:00:00.000Z'),
+            slot: 1,
+            user_id: userId,
+            withdraw_id: createdWithdrawId,
+          }),
+        ],
+        expect.objectContaining({ session: expect.anything() }),
+      );
+    });
+
     it('createBankTransfer > given displayed full THB balance with fractional satang > then reserves the cent-denominated amount', async () => {
       const userId = new Types.ObjectId(VALID_USER_ID);
       mocks.userModel.findOne.mockResolvedValue({
@@ -2352,6 +2680,12 @@ describe('WithdrawService', () => {
         amount_net: 10,
       });
       mocks.withdrawModel.updateMany.mockResolvedValue({ modifiedCount: 1 });
+      const releasedBenefitId = new Types.ObjectId();
+      mocks.gogopassBenefitRedemptionModel.findOneAndDelete.mockResolvedValue({
+        _id: releasedBenefitId,
+        benefit_key: GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY,
+        withdraw_id: 'w1',
+      });
 
       await expect(
         mocks.service.create(
@@ -2378,6 +2712,27 @@ describe('WithdrawService', () => {
           },
         },
         { session: expect.anything() },
+      );
+      expect(
+        mocks.gogopassBenefitRedemptionModel.findOneAndDelete,
+      ).toHaveBeenCalledWith(
+        {
+          benefit_key: GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY,
+          withdraw_id: 'w1',
+        },
+        { session: expect.anything() },
+      );
+      expect(mocks.adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'withdraw.gogopass_benefit.released',
+          actor_type: 'system',
+          entity_id: releasedBenefitId.toHexString(),
+          metadata: expect.objectContaining({
+            reason: 'on_chain_record_failed',
+            withdraw_id: 'w1',
+          }),
+        }),
+        expect.anything(),
       );
       expect(mocks.analytics.capture).toHaveBeenCalledWith(
         'withdraw_failed',

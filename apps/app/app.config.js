@@ -137,9 +137,13 @@ const googleSignInPlugin = googleIosUrlScheme
     ]
   : "@react-native-google-signin/google-signin";
 
-const isProductionBuildProfile = ["production", "production-closed"].includes(
-  process.env.EAS_BUILD_PROFILE ?? "",
-);
+const isProductionBuildProfile = [
+  "production",
+  "production-closed",
+  "production-gogopass",
+].includes(process.env.EAS_BUILD_PROFILE ?? "");
+const isGoGoPassNativeOnlyBuildProfile =
+  process.env.EAS_BUILD_PROFILE === "production-gogopass";
 
 /** @param {ConfigContext} context @returns {ExpoConfig} */
 const enableGototrack =
@@ -154,6 +158,9 @@ const mobileExpoConfig = ({ config }) => ({
   name: appIdentity.displayName,
   slug: "gogocash-mobile",
   scheme: appIdentity.scheme,
+  // 0.5.0: adds the RevenueCat native purchase SDK. Existing 0.4.x binaries do
+  // not contain its StoreKit / Play Billing bridge, so this release requires a
+  // fresh native build and must not be delivered to them by OTA.
   // 0.4.0: adds the expo-glass-effect native module (iOS 26 Liquid Glass on the
   // bottom nav). A NEW RUNTIME: 0.3.x binaries do not contain that module, and
   // CustomerMobileBottomNav calls isLiquidGlassAvailable() at module scope on every
@@ -166,8 +173,10 @@ const mobileExpoConfig = ({ config }) => ({
   // 0.3.0: adds Google Sign-In native module (dormant until EXPO_PUBLIC_GOOGLE_*_CLIENT_ID).
   // 0.2.0: adds the @react-native-firebase native module (phone OTP) — a new
   // runtime; 0.1.0 binaries must not receive this JS.
-  version: "0.4.0",
+  version: "0.5.0",
   // OTA: native builds with the same app version receive eas update bundles.
+  // `production-gogopass` is the exact exception: native release only until
+  // its dedicated channel has guarded branch + RevenueCat environment tooling.
   // Bump `version` when native code or config plugins change.
   runtimeVersion: {
     policy: "appVersion",
@@ -175,6 +184,7 @@ const mobileExpoConfig = ({ config }) => ({
   ...(easProjectId
     ? {
         updates: {
+          enabled: !isGoGoPassNativeOnlyBuildProfile,
           url: `https://u.expo.dev/${easProjectId}`,
           checkAutomatically: "ON_LOAD",
           fallbackToCacheTimeout: 0,

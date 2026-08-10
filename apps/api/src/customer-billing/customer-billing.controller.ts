@@ -9,17 +9,22 @@ import {
 } from '@nestjs/common';
 import { Request } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { RateLimit } from 'src/auth/rate-limit.decorator';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
+import { CustomerEntitlementService } from './customer-entitlement.service';
 import { CustomerBillingService } from './customer-billing.service';
 import { CreateBillingPortalDto } from './dto/create-billing-portal.dto';
 import { CreateCheckoutSessionDto } from './dto/create-checkout-session.dto';
+import { GoGoPassEnrollmentAttemptDto } from './dto/gogopass-enrollment-attempt.dto';
 
 @Controller('customer-billing')
 @TermsAccess('current_required')
 export class CustomerBillingController {
   constructor(
     private readonly customerBillingService: CustomerBillingService,
+    private readonly customerEntitlements: CustomerEntitlementService,
   ) {}
 
   @Post('checkout')
@@ -51,6 +56,86 @@ export class CustomerBillingController {
   getSubscriptionStatus(@Req() req: Request) {
     return this.customerBillingService.getSubscriptionStatus(
       getAuthenticatedUserId(req),
+    );
+  }
+
+  @Get('gogopass')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({
+    authenticatedPrincipal: { maxPerClient: 300 },
+    key: 'gogopass-entitlement-status',
+    max: 60,
+    windowMs: 60_000,
+  })
+  getGoGoPassStatus(@Req() req: Request) {
+    return this.customerEntitlements.getSubscriptionStatus(
+      getAuthenticatedUserId(req),
+    );
+  }
+
+  @Post('gogopass/sync')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({
+    authenticatedPrincipal: { maxPerClient: 100 },
+    key: 'gogopass-entitlement-sync',
+    max: 10,
+    windowMs: 60_000,
+  })
+  syncGoGoPass(@Req() req: Request) {
+    return this.customerEntitlements.sync(getAuthenticatedUserId(req));
+  }
+
+  @Post('gogopass/permit')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({
+    authenticatedPrincipal: { maxPerClient: 100 },
+    key: 'gogopass-enrollment-permit',
+    max: 10,
+    windowMs: 60_000,
+  })
+  reserveGoGoPassEnrollment(
+    @Req() req: Request,
+    @Body() body: GoGoPassEnrollmentAttemptDto,
+  ) {
+    return this.customerEntitlements.reserveEnrollment(
+      getAuthenticatedUserId(req),
+      body.attemptId,
+    );
+  }
+
+  @Post('gogopass/permit/release')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({
+    authenticatedPrincipal: { maxPerClient: 100 },
+    key: 'gogopass-enrollment-permit-release',
+    max: 10,
+    windowMs: 60_000,
+  })
+  releaseGoGoPassEnrollment(
+    @Req() req: Request,
+    @Body() body: GoGoPassEnrollmentAttemptDto,
+  ) {
+    return this.customerEntitlements.releaseEnrollment(
+      getAuthenticatedUserId(req),
+      body.attemptId,
+    );
+  }
+
+  @Post('gogopass/permit/start')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({
+    authenticatedPrincipal: { maxPerClient: 100 },
+    key: 'gogopass-enrollment-permit-start',
+    max: 10,
+    windowMs: 60_000,
+  })
+  startGoGoPassEnrollmentPurchase(
+    @Req() req: Request,
+    @Body() body: GoGoPassEnrollmentAttemptDto,
+  ) {
+    return this.customerEntitlements.startEnrollmentPurchase(
+      getAuthenticatedUserId(req),
+      body.attemptId,
     );
   }
 }

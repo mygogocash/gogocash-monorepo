@@ -12,6 +12,15 @@ import { Point } from 'src/point/schemas/point.schema';
 import { Quest, QuestDocument } from 'src/point/schemas/quest.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { Membership } from 'src/admin/membership/schemas/membership.schema';
+import { resolveGoGoPassQuestBonusLedger } from 'src/customer-billing/gogopass-benefits';
+import {
+  revenueCatHistoricalBenefitMembershipFilter,
+  revenueCatMembershipQualifiesForBenefitAt,
+} from 'src/customer-billing/revenuecat-benefit-eligibility';
+import {
+  REVENUECAT_OPTIONS,
+  type RevenueCatOptions,
+} from 'src/customer-billing/revenuecat.types';
 
 import { QuestEngineFailureInjectionHook } from './quest-engine-failure-injection.hook';
 import { canonicalConversionIdentity } from './conversion-provider-identity';
@@ -136,6 +145,8 @@ type MembershipAudienceRecord = {
   start_date?: unknown;
   end_date?: unknown;
   cancelled_at?: unknown;
+  benefits_terminated_at?: unknown;
+  provider_entitlement_periods?: unknown;
 };
 
 function canonicalAudienceTierIds(values: unknown): string[] | null {
@@ -154,6 +165,38 @@ export function membershipQualifiesAt(
   if (!membership) return false;
   const tierIds = canonicalAudienceTierIds(configuredTierIds);
   const evaluatedAt = validDate(at);
+  if (!tierIds || !evaluatedAt) return false;
+  if (
+    membership.benefits_terminated_at !== undefined &&
+    membership.benefits_terminated_at !== null
+  ) {
+    const benefitsTerminatedAt = validDate(membership.benefits_terminated_at);
+    if (!benefitsTerminatedAt || evaluatedAt >= benefitsTerminatedAt) {
+      return false;
+    }
+  }
+  if (
+    Array.isArray(membership.provider_entitlement_periods) &&
+    membership.provider_entitlement_periods.length > 0
+  ) {
+    return membership.provider_entitlement_periods.some((candidate) => {
+      if (!candidate || typeof candidate !== 'object') return false;
+      const period = candidate as Record<string, unknown>;
+      const periodTierId = String(period.tier_id ?? '')
+        .trim()
+        .toLowerCase();
+      const periodStart = validDate(period.start_date);
+      const periodEnd = validDate(period.end_date);
+      return Boolean(
+        /^[a-f0-9]{24}$/.test(periodTierId) &&
+        tierIds.includes(periodTierId) &&
+        periodStart &&
+        periodEnd &&
+        periodStart <= evaluatedAt &&
+        periodEnd >= evaluatedAt,
+      );
+    });
+  }
   const memberTierId = String(membership.tier_id ?? '')
     .trim()
     .toLowerCase();
@@ -161,8 +204,6 @@ export function membershipQualifiesAt(
   const start = validDate(membership.start_date);
   const end = validDate(membership.end_date);
   if (
-    !tierIds ||
-    !evaluatedAt ||
     !/^[a-f0-9]{24}$/.test(memberTierId) ||
     !tierIds.includes(memberTierId) ||
     !assignmentStartedAt ||
@@ -401,6 +442,8 @@ export class QuestTaskProgressService {
     @Inject(QUEST_FX_RATE_PROVIDER)
     private readonly fx: QuestFxRateProvider,
     private readonly failureHook: QuestEngineFailureInjectionHook,
+    @Inject(REVENUECAT_OPTIONS)
+    private readonly revenueCatOptions: RevenueCatOptions,
   ) {}
 
   async applyOutboxInSession(
@@ -498,7 +541,7 @@ export class QuestTaskProgressService {
         const audienceEligible = await this.isAudienceEligible(
           quest,
           effect.beneficiaryId,
-          occurredAt,
+          selectionAt,
           session,
         );
         if (!effect.conversion && !audienceEligible) {
@@ -512,6 +555,7 @@ export class QuestTaskProgressService {
           audienceEligible,
           session,
           eventFx,
+          selectionAt,
         );
         if (outcome) outcomes.push(outcome);
       }
@@ -832,6 +876,7 @@ export class QuestTaskProgressService {
     audienceEligible: boolean,
     session: ClientSession,
     eventFx: QuestFxRateProvider,
+    benefitAt: Date,
   ): Promise<Record<string, unknown> | null> {
     const { quest, task, beneficiaryId, refereeId, scopeKey, conversion } =
       context;
@@ -1085,6 +1130,7 @@ export class QuestTaskProgressService {
       }
     }
 
+    let gogopassBonusPoints = 0;
     if (decision.ledger) {
       const expected = {
         user_id: beneficiaryId,
@@ -1111,8 +1157,110 @@ export class QuestTaskProgressService {
         throw new Error('Quest task-v2 point write produced no ledger row.');
       }
       assertSamePointLedgerEffect(winner, expected);
+
+      let entitledAtAward = false;
+      let originalBonusPoints = 0;
+      if (decision.ledger.type === 'add') {
+        const verifiedAt = new Date();
+        const membership = (await this.membershipModel.findOne(
+          {
+            user_id: beneficiaryId,
+            ...revenueCatHistoricalBenefitMembershipFilter(
+              this.revenueCatOptions,
+              verifiedAt,
+            ),
+          },
+          null,
+          { session },
+        )) as unknown as
+          | (MembershipAudienceRecord & {
+              source?: unknown;
+            })
+          | null;
+        entitledAtAward = Boolean(
+          membership &&
+          membership.source === 'revenuecat' &&
+          revenueCatMembershipQualifiesForBenefitAt(
+            membership as unknown as Record<string, unknown>,
+            this.revenueCatOptions,
+            benefitAt,
+            verifiedAt,
+          ),
+        );
+      } else {
+        const originalBonusLedgerKey = `${decision.ledger.idempotency_key.replace(
+          /:compensation$/,
+          '',
+        )}:gogopass:v1`;
+        const originalBonus = await this.pointModel.findOne(
+          {
+            idempotency_key: originalBonusLedgerKey,
+            type: 'add',
+          },
+          null,
+          { session },
+        );
+        originalBonusPoints = Number(originalBonus?.point ?? 0);
+      }
+      const bonusLedger = resolveGoGoPassQuestBonusLedger({
+        baseLedgerKey: decision.ledger.idempotency_key,
+        basePoints: task.points,
+        entitledAtAward,
+        ledgerType: decision.ledger.type,
+        originalBonusPoints,
+      });
+      if (bonusLedger) {
+        const expectedBonus = {
+          user_id: beneficiaryId,
+          ...(refereeId ? { referral_id: refereeId } : {}),
+          conversion_id: 0,
+          point: bonusLedger.bonusPoints,
+          type: bonusLedger.type,
+          action: 'quest_task_v2_gogopass_bonus',
+          idempotency_key: bonusLedger.bonusLedgerKey,
+        };
+        await this.pointModel.updateOne(
+          { idempotency_key: bonusLedger.bonusLedgerKey },
+          { $setOnInsert: expectedBonus },
+          { upsert: true, session },
+        );
+        const bonusWinner = await this.pointModel.findOne(
+          { idempotency_key: bonusLedger.bonusLedgerKey },
+          null,
+          { session },
+        );
+        if (!bonusWinner) {
+          throw new Error('GoGoPass Quest bonus write produced no ledger row.');
+        }
+        assertSamePointLedgerEffect(bonusWinner, expectedBonus);
+        gogopassBonusPoints = bonusLedger.bonusPoints;
+      }
       await this.failureHook.afterStage('after_award');
     }
+
+    const previousActiveAwardedPoints = Number(
+      previousProgress?.active_awarded_points ??
+        (previous.active_award ? task.points : 0),
+    );
+    const previousActiveBonusPoints = Number(
+      previousProgress?.active_gogopass_bonus_points ?? 0,
+    );
+    const nextActiveAwardedPoints =
+      decision.ledger?.type === 'add'
+        ? task.points + gogopassBonusPoints
+        : decision.ledger?.type === 'remove'
+          ? 0
+          : decision.next.active_award
+            ? previousActiveAwardedPoints
+            : 0;
+    const nextActiveBonusPoints =
+      decision.ledger?.type === 'add'
+        ? gogopassBonusPoints
+        : decision.ledger?.type === 'remove'
+          ? 0
+          : decision.next.active_award
+            ? previousActiveBonusPoints
+            : 0;
 
     const now = new Date();
     await this.progressModel.updateOne(
@@ -1128,6 +1276,8 @@ export class QuestTaskProgressService {
           completed: decision.next.completed,
           active_award: decision.next.active_award,
           award_epoch: decision.next.award_epoch,
+          active_awarded_points: nextActiveAwardedPoints,
+          active_gogopass_bonus_points: nextActiveBonusPoints,
           cap_reached: Boolean(capReached),
           cap_reason: capReached,
           config_revision: Number(quest.config_revision ?? 0),
@@ -1156,7 +1306,7 @@ export class QuestTaskProgressService {
         ? {
             ledger_type: decision.ledger.type,
             beneficiary_user_id: beneficiaryId.toHexString(),
-            points_awarded: task.points,
+            points_awarded: task.points + gogopassBonusPoints,
           }
         : {}),
       ...(capReached ? { cap_reached: capReached } : {}),
@@ -1208,7 +1358,15 @@ export class QuestTaskProgressService {
       );
       if (!done) continue;
       tasksCompleted += 1;
-      pointsAwarded += Number(task.points ?? 0);
+      pointsAwarded += matching.reduce(
+        (sum, row) =>
+          sum +
+          Number(
+            row.active_awarded_points ??
+              (row.active_award || row.completed ? task.points : 0),
+          ),
+        0,
+      );
     }
     return {
       complete: tasksCompleted >= enabledTasks.length,
@@ -1319,7 +1477,11 @@ export class QuestTaskProgressService {
               active_awarded_points:
                 task.task_type === 'brand_purchase'
                   ? 0
-                  : active.length * task.points,
+                  : active.reduce(
+                      (sum, row) =>
+                        sum + Number(row.active_awarded_points ?? task.points),
+                      0,
+                    ),
               cap_reached: Boolean(capped),
               cap_reason: capped?.cap_reason ?? null,
             },

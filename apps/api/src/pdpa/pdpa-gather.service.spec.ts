@@ -55,6 +55,7 @@ function makeService(options?: {
     credit_tier: 'none',
     privilege: 'standard',
     referral_code: 'REF',
+    revenuecat_app_user_id: '57f417c0-61a5-4d02-b699-8d17512c1c45',
     // The explicit MyCashback link — the ONLY thing that may pull rows into the
     // export (#832). Not in PROFILE_EXPORT_FIELDS, so it never leaves the API.
     mycashback_linked_ids: [new Types.ObjectId(LINKED_MCB_ID)],
@@ -184,6 +185,47 @@ function makeService(options?: {
       source: 'reauthentication_notice',
     },
   ]);
+  const membershipModel = makeFindLean({
+    _id: new Types.ObjectId(),
+    user_id: new Types.ObjectId(USER_ID),
+    tier_id: new Types.ObjectId('507f1f77bcf86cd799439099'),
+    source: 'revenuecat',
+    status: 'active',
+    start_date: new Date('2026-08-01T00:00:00.000Z'),
+    end_date: new Date('2026-09-01T00:00:00.000Z'),
+    original_purchase_at: new Date('2026-08-01T00:00:00.000Z'),
+    last_verified_at: new Date('2026-08-10T00:00:00.000Z'),
+    provider_app_user_id: '57f417c0-61a5-4d02-b699-8d17512c1c45',
+    provider_entitlement_id: 'gogopass',
+    provider_product_id: 'gogopass_monthly_thb',
+    provider_store: 'play_store',
+    provider_environment: 'production',
+    provider_status: 'active',
+    provider_management_url:
+      'https://play.google.com/store/account/subscriptions',
+    provider_snapshot_sha256: 'must-not-export',
+    will_renew: true,
+    provider_entitlement_periods: [
+      {
+        tier_id: new Types.ObjectId('507f1f77bcf86cd799439099'),
+        entitlement_id: 'gogopass',
+        product_id: 'gogopass_monthly_thb',
+        environment: 'production',
+        start_date: new Date('2026-08-01T00:00:00.000Z'),
+        end_date: new Date('2026-09-01T00:00:00.000Z'),
+      },
+    ],
+  });
+  const enrollmentPermitModel = makeFindLean({
+    _id: new Types.ObjectId(),
+    app_user_id: '57f417c0-61a5-4d02-b699-8d17512c1c45',
+    activated_at: new Date('2026-08-01T00:05:00.000Z'),
+    reservation_attempt_id: 'must-not-export',
+    purchase_started_at: new Date('2026-08-01T00:04:00.000Z'),
+    slot: 7,
+    status: 'activated',
+    user_id: new Types.ObjectId(USER_ID),
+  });
 
   const service = new PdpaGatherService(
     userModel as never,
@@ -200,6 +242,8 @@ function makeService(options?: {
     gototrackSettingsModel as never,
     termsAcceptanceModel as never,
     termsDecisionModel as never,
+    membershipModel as never,
+    enrollmentPermitModel as never,
   );
 
   return {
@@ -218,6 +262,8 @@ function makeService(options?: {
     gototrackSettingsModel,
     termsAcceptanceModel,
     termsDecisionModel,
+    membershipModel,
+    enrollmentPermitModel,
   };
 }
 
@@ -239,6 +285,8 @@ describe('PdpaGatherService', () => {
       gototrackSettingsModel,
       termsAcceptanceModel,
       termsDecisionModel,
+      membershipModel,
+      enrollmentPermitModel,
     } = makeService();
 
     const bundle = await service.gatherForUser(USER_ID);
@@ -277,8 +325,15 @@ describe('PdpaGatherService', () => {
     });
     expect(termsAcceptanceModel.find).toHaveBeenCalledWith({ user_id: oid });
     expect(termsDecisionModel.find).toHaveBeenCalledWith({ user_id: oid });
+    expect(membershipModel.findOne).toHaveBeenCalledWith({ user_id: oid });
+    expect(enrollmentPermitModel.findOne).toHaveBeenCalledWith({
+      user_id: oid,
+    });
 
     expect(bundle.profile.email).toBe('seeker@example.com');
+    expect(bundle.profile.revenuecat_app_user_id).toBe(
+      '57f417c0-61a5-4d02-b699-8d17512c1c45',
+    );
     expect(bundle.profile).not.toHaveProperty('withdraw_lock_seq');
     expect(bundle.myCashbacks[0]).not.toHaveProperty('buyerToken');
     expect(bundle.myCashbacks[0]).not.toHaveProperty('withdrawalPassword');
@@ -383,8 +438,59 @@ describe('PdpaGatherService', () => {
     ]);
     expect(bundle.termsAcceptances[0]).not.toHaveProperty('user_id');
     expect(bundle.termsDecisions[0]).not.toHaveProperty('user_id');
+    expect(bundle.goGoPassMembership).toEqual({
+      endDate: new Date('2026-09-01T00:00:00.000Z'),
+      entitlementPeriods: [
+        {
+          endDate: new Date('2026-09-01T00:00:00.000Z'),
+          entitlementId: 'gogopass',
+          environment: 'production',
+          productId: 'gogopass_monthly_thb',
+          startDate: new Date('2026-08-01T00:00:00.000Z'),
+        },
+      ],
+      lastVerifiedAt: new Date('2026-08-10T00:00:00.000Z'),
+      originalPurchaseAt: new Date('2026-08-01T00:00:00.000Z'),
+      provider: {
+        appUserId: '57f417c0-61a5-4d02-b699-8d17512c1c45',
+        entitlementId: 'gogopass',
+        environment: 'production',
+        managementUrl: 'https://play.google.com/store/account/subscriptions',
+        productId: 'gogopass_monthly_thb',
+        status: 'active',
+        store: 'play_store',
+      },
+      source: 'revenuecat',
+      startDate: new Date('2026-08-01T00:00:00.000Z'),
+      status: 'active',
+      willRenew: true,
+    });
+    expect(bundle.goGoPassMembership).not.toHaveProperty(
+      'provider_snapshot_sha256',
+    );
+    expect(bundle.goGoPassEnrollment).toEqual({
+      activatedAt: new Date('2026-08-01T00:05:00.000Z'),
+      purchaseStartedAt: new Date('2026-08-01T00:04:00.000Z'),
+      status: 'activated',
+    });
+    expect(bundle.goGoPassEnrollment).not.toHaveProperty('slot');
+    expect(bundle.goGoPassEnrollment).not.toHaveProperty(
+      'reservation_attempt_id',
+    );
     // Quests have no user key — never gathered.
     expect(bundle).not.toHaveProperty('quests');
+  });
+
+  it('gatherForUser > given a status-only RevenueCat identity with no membership > still exports the opaque customer id', async () => {
+    const { membershipModel, service } = makeService();
+    membershipModel.lean.mockResolvedValueOnce(null);
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(bundle.goGoPassMembership).toBeNull();
+    expect(bundle.profile.revenuecat_app_user_id).toBe(
+      '57f417c0-61a5-4d02-b699-8d17512c1c45',
+    );
   });
 
   it('gatherForUser > given unknown user > throws NotFoundException', async () => {

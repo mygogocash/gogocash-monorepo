@@ -872,6 +872,90 @@ describe('PointService', () => {
       ...overrides,
     });
 
+    it('rejects an enabled positive-point brand task while GoGoPass is enabled', async () => {
+      const previous = process.env.REVENUECAT_ENTITLEMENTS_ENABLED;
+      process.env.REVENUECAT_ENTITLEMENTS_ENABLED = '  YES  ';
+      questModel.findById.mockReturnValue(makeQuery(futureQuest()));
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: offerObjectId,
+            offer_id: 101,
+            merchant_id: 1001,
+            status: 'approved',
+            disabled: false,
+          },
+        ]),
+      );
+
+      try {
+        await expect(
+          service.updateQuestTasks(
+            questId,
+            config([
+              {
+                task_type: 'brand_purchase',
+                offer: offerObjectId.toHexString(),
+                points: 50,
+                enabled: true,
+                wording_en: 'Buy from this brand',
+              },
+            ]),
+          ),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: expect.objectContaining({
+            code: 'GOGOPASS_QUEST_INCOMPATIBLE',
+            reason: 'brand_purchase',
+          }),
+        });
+      } finally {
+        if (previous === undefined) {
+          delete process.env.REVENUECAT_ENTITLEMENTS_ENABLED;
+        } else {
+          process.env.REVENUECAT_ENTITLEMENTS_ENABLED = previous;
+        }
+      }
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it.each(['live', 'frozen'])(
+      'rejects a task update while provisional scoring is %s and GoGoPass is enabled',
+      async (state) => {
+        const previous = process.env.REVENUECAT_ENTITLEMENTS_ENABLED;
+        process.env.REVENUECAT_ENTITLEMENTS_ENABLED = '1';
+        questModel.findById.mockReturnValue(
+          makeQuery(
+            futureQuest({
+              provisional_scoring: {
+                policy: 'tracked_pending_v1',
+                state,
+              },
+            }),
+          ),
+        );
+
+        try {
+          await expect(
+            service.updateQuestTasks(questId, config([referralTask()])),
+          ).rejects.toMatchObject({
+            status: 400,
+            response: expect.objectContaining({
+              code: 'GOGOPASS_QUEST_INCOMPATIBLE',
+              reason: 'provisional_scoring',
+            }),
+          });
+        } finally {
+          if (previous === undefined) {
+            delete process.env.REVENUECAT_ENTITLEMENTS_ENABLED;
+          } else {
+            process.env.REVENUECAT_ENTITLEMENTS_ENABLED = previous;
+          }
+        }
+        expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+      },
+    );
+
     it.each([
       referralTask(),
       {
@@ -3588,6 +3672,38 @@ describe('PointService', () => {
         ...overrides,
       }) as never;
 
+    it('blocks direct creation when GoGoPass is enabled even if the revision workflow is disabled', async () => {
+      const previousGoGoPass = process.env.REVENUECAT_ENTITLEMENTS_ENABLED;
+      const previousWorkflow = process.env.QUEST_REVISION_WORKFLOW_ENABLED;
+      process.env.REVENUECAT_ENTITLEMENTS_ENABLED = ' 1 ';
+      process.env.QUEST_REVISION_WORKFLOW_ENABLED = 'false';
+
+      try {
+        await expect(
+          service.createQuest(dto(), allFiles()),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: expect.objectContaining({
+            code: 'GOGOPASS_QUEST_INCOMPATIBLE',
+            reason: 'reward_model',
+          }),
+        });
+      } finally {
+        if (previousGoGoPass === undefined) {
+          delete process.env.REVENUECAT_ENTITLEMENTS_ENABLED;
+        } else {
+          process.env.REVENUECAT_ENTITLEMENTS_ENABLED = previousGoGoPass;
+        }
+        if (previousWorkflow === undefined) {
+          delete process.env.QUEST_REVISION_WORKFLOW_ENABLED;
+        } else {
+          process.env.QUEST_REVISION_WORKFLOW_ENABLED = previousWorkflow;
+        }
+      }
+      expect(questModel.findById).not.toHaveBeenCalled();
+      expect(questMediaWrite.execute).not.toHaveBeenCalled();
+    });
+
     it('blocks direct creation when the revision workflow rollout is enabled', async () => {
       const previous = process.env.QUEST_REVISION_WORKFLOW_ENABLED;
       process.env.QUEST_REVISION_WORKFLOW_ENABLED = 'true';
@@ -3708,6 +3824,53 @@ describe('PointService', () => {
         status: HttpStatus.NOT_FOUND,
       });
       expect(questModel.findById).toHaveBeenCalledWith(missingQuestId);
+      expect(questMediaWrite.execute).not.toHaveBeenCalled();
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('blocks rescheduling an incompatible published Quest while GoGoPass is enabled', async () => {
+      const previous = process.env.REVENUECAT_ENTITLEMENTS_ENABLED;
+      process.env.REVENUECAT_ENTITLEMENTS_ENABLED = ' yes ';
+      const questId = new Types.ObjectId();
+      questModel.findById.mockResolvedValue({
+        _id: questId,
+        campaign_revision: 2,
+        config_revision: 3,
+        end_date: new Date('2099-06-30T00:00:00.000Z'),
+        publication_status: 'published',
+        reward_model: 'legacy_v1',
+        start_date: new Date('2099-06-01T00:00:00.000Z'),
+        status: 'scheduled',
+        tasks: [],
+      });
+
+      try {
+        await expect(
+          service.createQuest(
+            dto({
+              _id: String(questId),
+              campaign_revision: 2,
+              expected_config_revision: 3,
+              start_date: new Date('2099-07-01T00:00:00.000Z'),
+              end_date: new Date('2099-07-31T00:00:00.000Z'),
+            }),
+            {},
+          ),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: expect.objectContaining({
+            code: 'GOGOPASS_QUEST_INCOMPATIBLE',
+            reason: 'reward_model',
+          }),
+        });
+      } finally {
+        if (previous === undefined) {
+          delete process.env.REVENUECAT_ENTITLEMENTS_ENABLED;
+        } else {
+          process.env.REVENUECAT_ENTITLEMENTS_ENABLED = previous;
+        }
+      }
+
       expect(questMediaWrite.execute).not.toHaveBeenCalled();
       expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
     });

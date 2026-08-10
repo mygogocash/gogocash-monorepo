@@ -7,13 +7,16 @@ import { fileURLToPath } from "node:url";
 
 import { APPROVED_PRODUCTION_PUBLIC_VALUE_SHA256 } from "./mobile-production-public-identities.mjs";
 
-const PRODUCTION_BUILD_PROFILES = new Set(["production", "production-closed"]);
+const PRODUCTION_BUILD_PROFILE_GOGOPASS_FLAGS = {
+  production: "0",
+  "production-closed": "0",
+  "production-gogopass": "1",
+};
 const EXPECTED_VALUES = {
   EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
   EXPO_PUBLIC_API_URL: "https://api.gogocash.co",
   EXPO_PUBLIC_APP_ENV: "production",
   EXPO_PUBLIC_EAS_PROJECT_ID: "0039c25f-f88e-491d-8da9-85b8d6e66558",
-  EXPO_PUBLIC_ENABLE_GOGOPASS: "0",
   EXPO_PUBLIC_ENABLE_GOTOTRACK: "0",
   EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: "gogocash-7518f.firebaseapp.com",
   EXPO_PUBLIC_FIREBASE_PROJECT_ID: "gogocash-7518f",
@@ -41,6 +44,20 @@ const PLATFORM_REQUIRED_VALUES = {
     "GOOGLE_SERVICE_INFO_PLIST",
     "IOS_FIREBASE_API_FINGERPRINT_SHA256",
   ],
+};
+const PLATFORM_REVENUECAT_PUBLIC_KEYS = {
+  android: {
+    name: "EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY",
+    prefix: "goog_",
+  },
+  ios: {
+    name: "EXPO_PUBLIC_REVENUECAT_IOS_API_KEY",
+    prefix: "appl_",
+  },
+  web: {
+    name: "EXPO_PUBLIC_REVENUECAT_WEB_API_KEY",
+    prefix: "rcb_",
+  },
 };
 const ANDROID_PACKAGE = "co.gogocash.app";
 const IOS_BUNDLE_ID = "co.gogocash.app";
@@ -115,11 +132,12 @@ export function validateProductionMobileBuildEnv({
   readFile = (filePath) => fs.readFileSync(filePath, "utf8"),
 } = {}) {
   const profile = trimmed(env, "EAS_BUILD_PROFILE");
-  if (!PRODUCTION_BUILD_PROFILES.has(profile)) {
+  if (!Object.hasOwn(PRODUCTION_BUILD_PROFILE_GOGOPASS_FLAGS, profile)) {
     return { checked: false, profile: profile || null };
   }
 
   const errors = [];
+  const expectedGoGoPassFlag = PRODUCTION_BUILD_PROFILE_GOGOPASS_FLAGS[profile];
   const platform = trimmed(env, "EAS_BUILD_PLATFORM").toLowerCase();
   const platformRequiredValues = Object.hasOwn(
     PLATFORM_REQUIRED_VALUES,
@@ -130,7 +148,16 @@ export function validateProductionMobileBuildEnv({
   if (platformRequiredValues.length === 0) {
     errors.push("EAS_BUILD_PLATFORM must equal android or ios");
   }
+  const revenueCatPublicKey = Object.hasOwn(
+    PLATFORM_REVENUECAT_PUBLIC_KEYS,
+    platform,
+  )
+    ? PLATFORM_REVENUECAT_PUBLIC_KEYS[platform]
+    : null;
   const requiredValues = [...COMMON_REQUIRED_VALUES, ...platformRequiredValues];
+  if (expectedGoGoPassFlag === "1" && revenueCatPublicKey) {
+    requiredValues.push(revenueCatPublicKey.name);
+  }
   for (const name of requiredValues) {
     const value = trimmed(env, name);
     if (!value) {
@@ -143,6 +170,27 @@ export function validateProductionMobileBuildEnv({
     const actual = trimmed(env, name);
     if (actual !== expected) {
       errors.push(`${name} must equal the production release contract`);
+    }
+  }
+  if (trimmed(env, "EXPO_PUBLIC_ENABLE_GOGOPASS") !== expectedGoGoPassFlag) {
+    errors.push(
+      "EXPO_PUBLIC_ENABLE_GOGOPASS must equal the production release contract",
+    );
+  }
+
+  for (const { name, prefix } of Object.values(
+    PLATFORM_REVENUECAT_PUBLIC_KEYS,
+  )) {
+    const apiKey = trimmed(env, name);
+    if (!apiKey) continue;
+    if (SHAPED_PLACEHOLDER_PATTERN.test(apiKey)) {
+      if (!requiredValues.includes(name)) {
+        errors.push(`${name} must not contain a release placeholder`);
+      }
+    } else if (apiKey.startsWith("test_")) {
+      errors.push(`${name} must not use a RevenueCat Test Store key`);
+    } else if (!apiKey.startsWith(prefix) || apiKey.length === prefix.length) {
+      errors.push(`${name} must use the ${prefix} public SDK key prefix`);
     }
   }
 
@@ -300,7 +348,9 @@ export function validateProductionMobileBuildEnv({
             return (
               Number(entry?.client_type) === 1 &&
               androidInfo?.package_name === ANDROID_PACKAGE &&
-              validSha1Fingerprint(String(androidInfo?.certificate_hash ?? "")) &&
+              validSha1Fingerprint(
+                String(androidInfo?.certificate_hash ?? ""),
+              ) &&
               normalizeSha1Fingerprint(
                 String(androidInfo?.certificate_hash ?? ""),
               ) === expectedAppSigningSha1

@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   HttpException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -29,6 +30,24 @@ import {
   type WithdrawFeeCouponDocument,
 } from './schemas/withdraw-fee-coupon.schema';
 import { WithdrawFeeCouponRedemption } from './schemas/withdraw-fee-coupon-redemption.schema';
+import {
+  GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY,
+  GoGoPassBenefitRedemption,
+} from './schemas/gogopass-benefit-redemption.schema';
+import { Membership } from 'src/admin/membership/schemas/membership.schema';
+import {
+  resolveGoGoPassBenefitMonth,
+  resolveGoGoPassWithdrawWaiver,
+} from 'src/customer-billing/gogopass-benefits';
+import {
+  revenueCatBenefitMembershipFilter,
+  revenueCatMembershipQualifiesForBenefitAt,
+} from 'src/customer-billing/revenuecat-benefit-eligibility';
+import { GoGoPassIndexReadinessService } from 'src/customer-billing/gogopass-index-readiness.service';
+import {
+  REVENUECAT_OPTIONS,
+  type RevenueCatOptions,
+} from 'src/customer-billing/revenuecat.types';
 import {
   assertWithdrawalRequestsEnabled,
   assertWithdrawalSettlementsEnabled,
@@ -142,6 +161,16 @@ const WITHDRAW_METHOD_DUPLICATE_CODE = 'WITHDRAW_METHOD_DUPLICATE';
 const WITHDRAW_METHOD_DUPLICATE_MESSAGE =
   'This payout method is already saved.';
 
+type GoGoPassWithdrawalBenefit = {
+  membershipId: Types.ObjectId;
+  periodStart: Date;
+  periodEnd: Date;
+  slot: number;
+  discount: number;
+  finalFee: number;
+  remainingAfterClaim: number;
+};
+
 function isMongoDuplicateKeyError(error: unknown): boolean {
   return (
     error !== null &&
@@ -221,6 +250,10 @@ export class WithdrawService {
     private withdrawFeeCouponModel: Model<WithdrawFeeCoupon>,
     @InjectModel(WithdrawFeeCouponRedemption.name)
     private withdrawFeeCouponRedemptionModel: Model<WithdrawFeeCouponRedemption>,
+    @InjectModel(GoGoPassBenefitRedemption.name)
+    private gogopassBenefitRedemptionModel: Model<GoGoPassBenefitRedemption>,
+    @InjectModel(Membership.name)
+    private membershipModel: Model<Membership>,
     @InjectModel(WalletAdjustment.name)
     private walletAdjustmentModel: Model<WalletAdjustment>,
     private readonly involveService: InvolveService,
@@ -233,6 +266,9 @@ export class WithdrawService {
     // raising UnknownDependenciesException on a missing OpsAlertModule import is
     // caught by `ops-alert.module.spec.ts` before it can reach a deploy.
     private readonly opsAlerts: OpsAlertService,
+    @Inject(REVENUECAT_OPTIONS)
+    private readonly revenueCatOptions: RevenueCatOptions,
+    private readonly gogopassIndexReadiness: GoGoPassIndexReadinessService,
     @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
@@ -527,6 +563,82 @@ export class WithdrawService {
     }
   }
 
+  private async resolveGoGoPassWithdrawalBenefit(input: {
+    userId: Types.ObjectId;
+    baseFee: number;
+    currency: string;
+    now: Date;
+    session?: ClientSession;
+  }): Promise<GoGoPassWithdrawalBenefit | null> {
+    const membershipQuery = this.membershipModel.findOne({
+      user_id: input.userId,
+      ...revenueCatBenefitMembershipFilter(this.revenueCatOptions, input.now),
+    });
+    if (input.session) membershipQuery.session(input.session);
+    const membership = await membershipQuery.exec();
+    if (!membership?._id) return null;
+    if (
+      !revenueCatMembershipQualifiesForBenefitAt(
+        membership.toObject
+          ? (membership.toObject() as unknown as Record<string, unknown>)
+          : (membership as unknown as Record<string, unknown>),
+        this.revenueCatOptions,
+        input.now,
+        input.now,
+      )
+    ) {
+      return null;
+    }
+    await this.gogopassIndexReadiness.assertReady();
+
+    const purchaseAnchor =
+      membership.source === 'revenuecat'
+        ? membership.original_purchase_at
+        : membership.start_date;
+    if (
+      !(purchaseAnchor instanceof Date) ||
+      Number.isNaN(purchaseAnchor.getTime())
+    ) {
+      return null;
+    }
+
+    let period: { startsAt: Date; endsAt: Date };
+    try {
+      period = resolveGoGoPassBenefitMonth(purchaseAnchor, input.now);
+    } catch {
+      return null;
+    }
+    const periodEnd = new Date(
+      Math.min(period.endsAt.getTime(), membership.end_date.getTime()),
+    );
+    const redemptionsQuery = this.gogopassBenefitRedemptionModel.find({
+      user_id: input.userId,
+      benefit_key: GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY,
+      period_start: period.startsAt,
+    });
+    if (input.session) redemptionsQuery.session(input.session);
+    const occupiedSlots = (await redemptionsQuery.exec()).map(
+      (redemption) => redemption.slot,
+    );
+    const waiver = resolveGoGoPassWithdrawWaiver({
+      active: true,
+      baseFee: input.baseFee,
+      currency: input.currency,
+      occupiedSlots,
+    });
+    if (!waiver.eligible) return null;
+
+    return {
+      membershipId: new Types.ObjectId(membership._id),
+      periodStart: period.startsAt,
+      periodEnd,
+      slot: waiver.slot,
+      discount: waiver.discount,
+      finalFee: waiver.finalFee,
+      remainingAfterClaim: Math.max(0, 2 - occupiedSlots.length - 1),
+    };
+  }
+
   async previewWithdrawFee(dto: PreviewWithdrawFeeDto, userId: string) {
     const currency = String(dto.currency || 'THB').toUpperCase();
     if (!hasWithdrawCurrencyPrecision(dto.amount, currency)) {
@@ -588,7 +700,31 @@ export class WithdrawService {
         400,
       );
     }
-    return preview;
+    if (coupon) return preview;
+    const benefit = await this.resolveGoGoPassWithdrawalBenefit({
+      userId: new Types.ObjectId(userId),
+      baseFee: preview.base_fee,
+      currency,
+      now: new Date(),
+    });
+    if (!benefit) return preview;
+
+    return {
+      ...preview,
+      discount: benefit.discount,
+      final_fee: benefit.finalFee,
+      you_will_receive: normalizeWithdrawAmount(
+        amount - benefit.finalFee,
+        currency,
+      ),
+      gogopass_waiver: {
+        discount: benefit.discount,
+        periodEnd: benefit.periodEnd.toISOString(),
+        periodStart: benefit.periodStart.toISOString(),
+        remainingAfterClaim: benefit.remainingAfterClaim,
+        slot: benefit.slot,
+      },
+    };
   }
 
   async getSign(
@@ -3280,6 +3416,34 @@ export class WithdrawService {
             },
             { session: rollbackSession },
           );
+          const releasedGoGoPassBenefit =
+            await this.gogopassBenefitRedemptionModel.findOneAndDelete(
+              {
+                benefit_key: GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY,
+                withdraw_id: record._id,
+              },
+              { session: rollbackSession },
+            );
+          if (releasedGoGoPassBenefit) {
+            await this.adminActivity.appendRequired(
+              {
+                actor_type: 'system',
+                actor_id: 'withdraw-chain-rollback',
+                actor_label: 'withdraw-chain-rollback',
+                action: 'withdraw.gogopass_benefit.released',
+                entity_type: 'gogopass_benefit_redemption',
+                entity_id: String(releasedGoGoPassBenefit._id ?? record._id),
+                summary:
+                  'Released GoGoPass benefit after definitive chain-record failure',
+                metadata: {
+                  benefit_key: GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY,
+                  reason: 'on_chain_record_failed',
+                  withdraw_id: String(record._id),
+                },
+              },
+              rollbackSession,
+            );
+          }
           rolledBack = true;
           rejectedRecord = primary;
         });
@@ -4391,7 +4555,7 @@ export class WithdrawService {
             .exec();
         }
 
-        const preview = resolveWithdrawFeePreview({
+        let preview = resolveWithdrawFeePreview({
           feeRate: fee,
           amount: amountNet,
           availableBalance,
@@ -4416,6 +4580,27 @@ export class WithdrawService {
             { message: this.previewFailureMessage(preview.reason) },
             400,
           );
+        }
+
+        const gogopassBenefit = couponDoc
+          ? null
+          : await this.resolveGoGoPassWithdrawalBenefit({
+              userId: new Types.ObjectId(user._id),
+              baseFee: preview.base_fee,
+              currency,
+              now: new Date(),
+              session,
+            });
+        if (gogopassBenefit) {
+          preview = {
+            ...preview,
+            discount: gogopassBenefit.discount,
+            final_fee: gogopassBenefit.finalFee,
+            you_will_receive: normalizeWithdrawAmount(
+              amountNet - gogopassBenefit.finalFee,
+              currency,
+            ),
+          };
         }
 
         if (couponDoc && !couponDoc.unlimited_quantity) {
@@ -4480,6 +4665,14 @@ export class WithdrawService {
               withdraw_fee_base: preview.base_fee,
               withdraw_fee_discount: preview.discount,
               withdraw_fee_final: preview.final_fee,
+              ...(gogopassBenefit
+                ? {
+                    gogopass_fee_waiver: gogopassBenefit.discount,
+                    gogopass_benefit_period_start: gogopassBenefit.periodStart,
+                    gogopass_benefit_period_end: gogopassBenefit.periodEnd,
+                    gogopass_benefit_slot: gogopassBenefit.slot,
+                  }
+                : {}),
               ...(couponDoc
                 ? {
                     coupon_id: couponDoc._id,
@@ -4502,6 +4695,26 @@ export class WithdrawService {
                 base_fee: preview.base_fee,
                 discount_amount: preview.discount,
                 final_fee: preview.final_fee,
+              },
+            ],
+            { session },
+          );
+        }
+        if (gogopassBenefit) {
+          await this.gogopassBenefitRedemptionModel.create(
+            [
+              {
+                user_id: new Types.ObjectId(user._id),
+                membership_id: gogopassBenefit.membershipId,
+                withdraw_id: record._id,
+                benefit_key: GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY,
+                period_start: gogopassBenefit.periodStart,
+                period_end: gogopassBenefit.periodEnd,
+                slot: gogopassBenefit.slot,
+                base_fee: preview.base_fee,
+                discount_amount: gogopassBenefit.discount,
+                final_fee: gogopassBenefit.finalFee,
+                policy_version: 'gogopass-v1',
               },
             ],
             { session },
@@ -4561,6 +4774,29 @@ export class WithdrawService {
                 withdraw_id: String(record._id),
                 discount: record.withdraw_fee_discount,
                 final_fee: record.withdraw_fee_final,
+              },
+            },
+            session,
+          );
+        }
+        if (gogopassBenefit) {
+          await this.adminActivity.appendRequired(
+            {
+              actor_type: 'customer',
+              actor_id: String(user._id),
+              actor_label: actorLabel,
+              action: 'withdraw.gogopass_fee_waiver.redeemed',
+              entity_type: 'gogopass_benefit_redemption',
+              entity_id: String(record._id),
+              summary: `Redeemed GoGoPass withdrawal fee waiver slot ${gogopassBenefit.slot}`,
+              metadata: {
+                withdraw_id: String(record._id),
+                benefit_key: GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY,
+                slot: gogopassBenefit.slot,
+                period_start: gogopassBenefit.periodStart.toISOString(),
+                period_end: gogopassBenefit.periodEnd.toISOString(),
+                discount: gogopassBenefit.discount,
+                final_fee: gogopassBenefit.finalFee,
               },
             },
             session,

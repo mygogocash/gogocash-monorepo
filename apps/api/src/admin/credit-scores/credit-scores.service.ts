@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -23,6 +24,16 @@ import { CreditScoreAudit } from './schemas/credit-score-audit.schema';
 import { UpdateCreditScoreConfigDto } from './dto/credit-score.dto';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminActor } from '../activity/admin-activity.actor';
+import { Membership } from '../membership/schemas/membership.schema';
+import { applyGoGoPassRatingBoost } from 'src/customer-billing/gogopass-benefits';
+import {
+  revenueCatBenefitMembershipFilter,
+  revenueCatMembershipQualifiesForBenefitAt,
+} from 'src/customer-billing/revenuecat-benefit-eligibility';
+import {
+  REVENUECAT_OPTIONS,
+  type RevenueCatOptions,
+} from 'src/customer-billing/revenuecat.types';
 
 export interface ScoreBreakdown {
   conversion_count: number;
@@ -49,6 +60,10 @@ export class CreditScoresService {
     @InjectModel(Conversion.name)
     private readonly conversionModel: Model<Conversion>,
     private readonly adminActivity: AdminActivityService,
+    @InjectModel(Membership.name)
+    private readonly membershipModel: Model<Membership>,
+    @Inject(REVENUECAT_OPTIONS)
+    private readonly revenueCatOptions: RevenueCatOptions,
   ) {}
 
   async findAll(query: {
@@ -562,7 +577,31 @@ export class CreditScoresService {
 
     const config = await this.getConfig();
     const breakdown = await this.calculateScore(userObjectId.toHexString());
-    const score = breakdown.final_score;
+    const now = new Date();
+    const activeGoGoPass = await this.membershipModel
+      .findOne({
+        user_id: userObjectId,
+        ...revenueCatBenefitMembershipFilter(this.revenueCatOptions, now),
+      })
+      .lean()
+      .exec();
+    const rating = applyGoGoPassRatingBoost(
+      breakdown.final_score,
+      config.max_score ?? 1000,
+      revenueCatMembershipQualifiesForBenefitAt(
+        activeGoGoPass as unknown as Record<string, unknown> | null,
+        this.revenueCatOptions,
+        now,
+        now,
+      ),
+    );
+    const effectiveBreakdown = {
+      ...breakdown,
+      base_score: rating.baseScore,
+      gogopass_bonus_score: rating.bonusScore,
+      final_score: rating.effectiveScore,
+    };
+    const score = rating.effectiveScore;
     const tier = this.determineTier(score, config.tiers);
     const previousScore = user.credit_score ?? 0;
     const previousTier = user.credit_tier ?? 'none';
@@ -583,7 +622,10 @@ export class CreditScoresService {
         change_type: 'calculated',
         reason: 'auto_recompute_on_read',
         admin_id: null,
-        score_breakdown: breakdown as unknown as Record<string, unknown>,
+        score_breakdown: effectiveBreakdown as unknown as Record<
+          string,
+          unknown
+        >,
       });
     }
 
@@ -657,7 +699,7 @@ export class CreditScoresService {
         color: t.color,
         benefit_keys: t.benefit_keys ?? [],
       })),
-      breakdown,
+      breakdown: effectiveBreakdown,
       verification: {
         email_verified: emailVerified,
         phone_verified: phoneVerified,

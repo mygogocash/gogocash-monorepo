@@ -7,7 +7,22 @@ import { CreditScoreConfig } from './schemas/credit-score-config.schema';
 import { CreditScoreAudit } from './schemas/credit-score-audit.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
+import { Membership } from '../membership/schemas/membership.schema';
 import { Types } from 'mongoose';
+import { REVENUECAT_OPTIONS } from 'src/customer-billing/revenuecat.types';
+
+const revenueCatOptions = {
+  acceptedEnvironment: 'production',
+  apiBaseUrl: 'https://api.revenuecat.com/v1',
+  apiKey: 'secret',
+  enabled: true,
+  entitlementId: 'gogopass',
+  productIds: ['gogopass_annual_thb', 'gogopass_monthly_thb'],
+  restoreBehavior: 'keep_original',
+  tierId: '65f0c0ffee1234567890abce',
+  webhookAuthorization: 'authorization',
+  webhookHmacSecret: 'a'.repeat(64),
+} as const;
 
 describe('CreditScoresService', () => {
   let service: CreditScoresService;
@@ -15,6 +30,7 @@ describe('CreditScoresService', () => {
   let creditScoreConfigModel: any;
   let creditScoreAuditModel: any;
   let conversionModel: any;
+  let membershipModel: any;
   let adminActivity: any;
 
   beforeEach(async () => {
@@ -66,6 +82,12 @@ describe('CreditScoresService', () => {
       exec: jest.fn().mockResolvedValue([]),
     };
 
+    membershipModel = {
+      findOne: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue(null),
+    };
+
     adminActivity = {
       append: jest.fn().mockResolvedValue(undefined),
     };
@@ -83,7 +105,9 @@ describe('CreditScoresService', () => {
           useValue: creditScoreAuditModel,
         },
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
+        { provide: getModelToken(Membership.name), useValue: membershipModel },
         { provide: AdminActivityService, useValue: adminActivity },
+        { provide: REVENUECAT_OPTIONS, useValue: revenueCatOptions },
       ],
     }).compile();
 
@@ -196,6 +220,98 @@ describe('CreditScoresService', () => {
       profile_complete: true,
     });
     expect(userModel.findByIdAndUpdate).toHaveBeenCalled();
+  });
+
+  it('getOrRefreshCustomerRating > given an active provider membership > applies the 20% boost once to the freshly computed base score', async () => {
+    const validId = new Types.ObjectId().toHexString();
+    const baseBreakdown = {
+      conversion_count: 4,
+      total_spend: 5000,
+      referral_count: 2,
+      account_age_days: 10,
+      weighted_conversion: 0.01,
+      weighted_spend: 0.0125,
+      weighted_referral: 0.01,
+      weighted_age: 0.0068,
+      raw_total: 0.501,
+      final_score: 501,
+    };
+    jest.spyOn(service, 'getConfig').mockResolvedValue({
+      tiers: [
+        { name: 'Silver', min_score: 0, max_score: 500 },
+        { name: 'Gold', min_score: 501, max_score: 800 },
+        { name: 'Platinum', min_score: 801, max_score: 1000 },
+      ],
+      max_score: 1000,
+    } as any);
+    jest.spyOn(service, 'calculateScore').mockResolvedValue(baseBreakdown);
+    userModel.findById.mockReturnValue({
+      lean: () => ({
+        exec: jest.fn().mockResolvedValue({
+          _id: validId,
+          credit_score: 0,
+          credit_tier: 'none',
+          email_verified: true,
+          mobile: '+66810000000',
+          username: 'member',
+          birthdate: '1990-01-01',
+        }),
+      }),
+    });
+    userModel.findByIdAndUpdate.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({}),
+    });
+    conversionModel.countDocuments.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(0),
+    });
+    conversionModel.aggregate.mockReturnValue({
+      exec: jest.fn().mockResolvedValue([]),
+    });
+    membershipModel.findOne.mockReturnValue({
+      lean: () => ({
+        exec: jest.fn().mockResolvedValue({
+          end_date: new Date('2027-01-01T00:00:00.000Z'),
+          last_verified_at: new Date(),
+          provider_entitlement_id: 'gogopass',
+          provider_environment: 'production',
+          provider_product_id: 'gogopass_monthly_thb',
+          source: 'revenuecat',
+          start_date: new Date('2026-01-01T00:00:00.000Z'),
+          status: 'active',
+          tier_id: revenueCatOptions.tierId,
+        }),
+      }),
+    });
+
+    const result = await service.getOrRefreshCustomerRating(validId);
+
+    expect(membershipModel.findOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        last_verified_at: { $gte: expect.any(Date) },
+        provider_entitlement_id: 'gogopass',
+        provider_environment: 'production',
+        provider_product_id: {
+          $in: ['gogopass_annual_thb', 'gogopass_monthly_thb'],
+        },
+        tier_id: revenueCatOptions.tierId,
+      }),
+    );
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        score: 601,
+        tier: 'Gold',
+        breakdown: expect.objectContaining({
+          base_score: 501,
+          gogopass_bonus_score: 100,
+          final_score: 601,
+        }),
+      }),
+    );
+    expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+      expect.anything(),
+      { $set: { credit_score: 601, credit_tier: 'Gold' } },
+    );
   });
 
   it('getOrRefreshCustomerRating > given missing user > throws NotFoundException', async () => {

@@ -3,14 +3,44 @@ import { HydratedDocument, Types } from 'mongoose';
 
 export type MembershipDocument = HydratedDocument<Membership>;
 
-@Schema({ timestamps: true })
+@Schema({ _id: false })
+export class MembershipEntitlementPeriod {
+  @Prop({ type: Date, required: true })
+  start_date: Date;
+
+  @Prop({ type: Date, required: true })
+  end_date: Date;
+
+  @Prop({ type: Types.ObjectId, required: true, ref: 'MembershipTier' })
+  tier_id: Types.ObjectId;
+
+  @Prop({ type: String, required: true, trim: true })
+  entitlement_id: string;
+
+  @Prop({ type: String, required: true, trim: true })
+  product_id: string;
+
+  @Prop({
+    type: String,
+    required: true,
+    enum: ['production', 'sandbox'],
+  })
+  environment: 'production' | 'sandbox';
+}
+
+const MembershipEntitlementPeriodSchema = SchemaFactory.createForClass(
+  MembershipEntitlementPeriod,
+);
+
+// Both indexes below are GoGoPass correctness fences, not opportunistic query
+// optimisations. The controlled migration audits duplicates and legacy same-key
+// names before creating them; API boot must not race that process.
+@Schema({ timestamps: true, autoIndex: false })
 export class Membership {
   @Prop({
     type: Types.ObjectId,
     required: true,
     ref: 'User',
-    unique: true,
-    index: true,
   })
   user_id: Types.ObjectId;
 
@@ -34,6 +64,90 @@ export class Membership {
 
   @Prop({ type: String, required: false, default: null })
   cancellation_reason: string;
+
+  /** `admin` is the legacy/manual path; RevenueCat rows are provider-managed. */
+  @Prop({ type: String, enum: ['admin', 'revenuecat'], default: 'admin' })
+  source: 'admin' | 'revenuecat';
+
+  @Prop({ type: String, required: false, trim: true, lowercase: true })
+  provider_app_user_id?: string;
+
+  @Prop({ type: String, required: false, trim: true })
+  provider_entitlement_id?: string;
+
+  @Prop({ type: String, required: false, trim: true })
+  provider_product_id?: string;
+
+  @Prop({ type: String, required: false, trim: true })
+  provider_store?: string;
+
+  @Prop({ type: String, required: false, trim: true, match: /^https:\/\// })
+  provider_management_url?: string;
+
+  @Prop({
+    type: String,
+    required: false,
+    enum: ['production', 'sandbox'],
+  })
+  provider_environment?: 'production' | 'sandbox';
+
+  @Prop({ type: String, required: false, trim: true })
+  provider_status?: string;
+
+  @Prop({ type: Boolean, required: false })
+  will_renew?: boolean;
+
+  @Prop({ type: Date, required: false })
+  original_purchase_at?: Date;
+
+  @Prop({ type: Date, required: false })
+  last_verified_at?: Date;
+
+  /** RevenueCat response request_date_ms; monotonic projector write fence. */
+  @Prop({ type: Date, required: false })
+  provider_observed_at?: Date;
+
+  @Prop({ type: Date, required: false })
+  benefits_terminated_at?: Date;
+
+  @Prop({ type: [MembershipEntitlementPeriodSchema], default: [] })
+  provider_entitlement_periods?: MembershipEntitlementPeriod[];
+
+  @Prop({
+    type: String,
+    required: false,
+    lowercase: true,
+    match: /^[a-f0-9]{64}$/,
+  })
+  provider_snapshot_sha256?: string;
 }
 
 export const MembershipSchema = SchemaFactory.createForClass(Membership);
+
+MembershipSchema.index(
+  {
+    user_id: 1,
+  },
+  {
+    name: 'uniq_membership_user_id',
+    unique: true,
+  },
+);
+
+MembershipSchema.index(
+  {
+    source: 1,
+    provider_environment: 1,
+    provider_entitlement_id: 1,
+    provider_product_id: 1,
+    last_verified_at: 1,
+    _id: 1,
+  },
+  {
+    name: 'gogopass_revenuecat_refresh',
+    partialFilterExpression: {
+      source: 'revenuecat',
+      provider_app_user_id: { $type: 'string' },
+    },
+  },
+);

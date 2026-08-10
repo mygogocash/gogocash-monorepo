@@ -11,6 +11,7 @@ import { Model, Types } from 'mongoose';
 
 import { mongoEq } from 'src/common/mongo-query';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { assertGoGoPassQuestCompatible } from 'src/customer-billing/gogopass-quest-compatibility';
 
 import {
   CreateQuestRevisionDto,
@@ -329,6 +330,7 @@ export class QuestRevisionService {
     if (draft.publication_status !== 'draft' || !draft.revision_of) {
       throw new BadRequestException('Only a quest revision draft can publish');
     }
+    assertGoGoPassQuestCompatible(draft);
     if (draft.reward_model !== 'task_v2') {
       throw new BadRequestException(
         'Quest revision must use task_v2 before publication.',

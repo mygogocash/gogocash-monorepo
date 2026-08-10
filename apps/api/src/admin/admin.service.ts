@@ -45,6 +45,7 @@ import {
 } from 'src/withdraw/schemas/withdraw.schema';
 import { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
 import { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
+import { GoGoPassBenefitRedemption } from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
 import {
   isAllowedWithdrawStatusTransition,
   shouldRestoreWithdrawFeeCoupon,
@@ -318,6 +319,8 @@ export class AdminService {
     private withdrawFeeCouponModel: Model<WithdrawFeeCoupon>,
     @InjectModel(WithdrawFeeCouponRedemption.name)
     private withdrawFeeCouponRedemptionModel: Model<WithdrawFeeCouponRedemption>,
+    @InjectModel(GoGoPassBenefitRedemption.name)
+    private goGoPassBenefitRedemptionModel: Model<GoGoPassBenefitRedemption>,
     @InjectModel(User.name) private userModel: Model<User>,
     @InjectModel(FeeRate.name) private feeRateModel: Model<FeeRate>,
     @InjectModel(Offer.name) private offerModel: Model<Offer>,
@@ -678,6 +681,37 @@ export class AdminService {
             )
             .exec();
           companionStatusChanges = companions.modifiedCount;
+        }
+
+        if (statusChanged && nextStatus === 'rejected') {
+          const redemption = await this.goGoPassBenefitRedemptionModel
+            .findOneAndDelete({ withdraw_id: withdrawId }, { session })
+            .exec();
+          if (redemption) {
+            await this.adminActivity.appendRequired(
+              {
+                actor_type: 'admin',
+                actor_id: actorId,
+                actor_label: actorLabel,
+                action: 'withdraw.gogopass_benefit.released',
+                entity_type: 'withdraw',
+                entity_id: String(withdrawId),
+                summary: `Released GoGoPass benefit slot ${redemption.slot} after withdraw reject`,
+                metadata: {
+                  redemption_id: String(redemption._id),
+                  membership_id: String(redemption.membership_id),
+                  benefit_key: redemption.benefit_key,
+                  period_start: redemption.period_start,
+                  period_end: redemption.period_end,
+                  slot: redemption.slot,
+                  discount_amount: redemption.discount_amount,
+                  previous_status: previousStatus,
+                  next_status: nextStatus,
+                },
+              },
+              session!,
+            );
+          }
         }
 
         if (

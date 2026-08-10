@@ -13,6 +13,7 @@ import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-deletion.service';
+import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { InjectModel } from '@nestjs/mongoose';
@@ -104,6 +105,7 @@ export class UserService {
     @InjectModel(QuestTaskActivity.name)
     private questTaskActivityModel: Model<QuestTaskActivity>,
     private readonly storedMediaService: StoredMediaService,
+    private readonly goGoPassAccountLifecycle: GoGoPassAccountLifecycleService,
     @Optional() private readonly analytics?: AnalyticsService,
     @Optional()
     private readonly posthogPersonDeletion?: PosthogPersonDeletionService,
@@ -473,6 +475,16 @@ export class UserService {
         continue;
       }
 
+      try {
+        await this.goGoPassAccountLifecycle.prepareAnonymization(user._id, now);
+      } catch (error) {
+        this.deletionLogger.error(
+          `GoGoPass account cleanup failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
       await this.userModel.updateOne(
         { _id: user._id },
         {
@@ -513,6 +525,10 @@ export class UserService {
               ? { mycashback_link_released_at: now }
               : {}),
             mycashback_linked_ids: [],
+          },
+          $unset: {
+            membership_tier: '',
+            revenuecat_app_user_id: '',
           },
         },
       );

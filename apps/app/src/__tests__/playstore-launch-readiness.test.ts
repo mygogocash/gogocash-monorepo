@@ -45,6 +45,12 @@ describe("Play Store launch readiness", () => {
     expect(major > 0 || minor > 3 || (minor === 3 && patch >= 2)).toBe(true);
   });
 
+  it("production GoGoPass profile > remains in the native production safety classification", () => {
+    expect(appConfig).toMatch(
+      /const isProductionBuildProfile = \[[\s\S]*?"production-gogopass"[\s\S]*?\]\.includes/,
+    );
+  });
+
   it("production-closed profile > given production dogfood > then it inherits production but isolates OTA and submit track", () => {
     const productionClosed = easJson.build["production-closed"];
     expect(productionClosed.extends).toBe("production");

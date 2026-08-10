@@ -43,6 +43,8 @@ const RATE_LIMIT_ERROR_CODES = new Set<string>([
 
 /** App-authored error codes whose `code` may reach the client. */
 const ALLOWED_ERROR_CODES = new Set<string>([
+  'GOGOPASS_PERMIT_CONFLICT',
+  'GOGOPASS_PILOT_FULL',
   'POLICY_CATEGORY_REFERENCED',
   'WITHDRAW_METHOD_DUPLICATE',
   ...RATE_LIMIT_ERROR_CODES,

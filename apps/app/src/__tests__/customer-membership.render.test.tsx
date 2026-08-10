@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { Linking } from "react-native";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // CustomerMembershipScreen reaches expo-router (<Link>) and useCopy (both aliased to
 // stubs by vitest.render.config). It does NOT import Sentry/observability. Device locale
@@ -15,7 +16,52 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+const purchase = vi.fn(async () => true);
+const reconcile = vi.fn(async () => undefined);
+const restore = vi.fn(async () => true);
+
+vi.mock("@mobile/billing/useGoGoPassPurchase", () => ({
+  useGoGoPassPurchase: vi.fn(),
+}));
+
 import { CustomerMembershipScreen } from "@mobile/screens/CustomerMembershipScreen";
+import { useGoGoPassPurchase } from "@mobile/billing/useGoGoPassPurchase";
+
+function purchaseHookState(
+  overrides: Partial<ReturnType<typeof useGoGoPassPurchase>> = {},
+): ReturnType<typeof useGoGoPassPurchase> {
+  return {
+    canPurchase: true,
+    errorCode: null,
+    phase: "ready",
+    purchase,
+    reconcile,
+    refresh: vi.fn(async () => undefined),
+    restore,
+    status: {
+      allowedProductIds: ["gogopass_monthly", "gogopass_annual"],
+      appUserId: "57f417c0-61a5-4d02-b699-8d17512c1c45",
+      benefits: {
+        active: false,
+        questBoostPercent: 20,
+        ratingBoostPercent: 20,
+        withdrawFeeWaiverCapThb: 20,
+        withdrawFeeWaiversPerMonth: 2,
+      },
+      enabled: true,
+      entitlementId: "gogopass",
+      enrollment: {
+        enrollmentOpen: true,
+        maxMembers: 100,
+      },
+      isActive: false,
+      status: "none",
+    },
+    supportsRestore: true,
+    unavailableReason: null,
+    ...overrides,
+  };
+}
 
 // Wave B (cluster B5) per-screen UX adoption for the GoGoPass membership screen
 // (monthly/annual plan cards + subscribe CTA). RENDER suite: it MOUNTS the screen
@@ -39,22 +85,240 @@ import { CustomerMembershipScreen } from "@mobile/screens/CustomerMembershipScre
 // copy/clipboard/save action); hitSlop (no icon-only Pressable < 44px — the back link
 // carries a "GoGoPass" text label and minHeight: 44).
 const membershipSource = readFileSync(
-  resolve(dirname(fileURLToPath(import.meta.url)), "../screens/CustomerMembershipScreen.tsx"),
-  "utf8"
+  resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../screens/CustomerMembershipScreen.tsx",
+  ),
+  "utf8",
 );
 
 describe("CustomerMembershipScreen (render)", () => {
+  beforeEach(() => {
+    purchase.mockClear();
+    reconcile.mockClear();
+    restore.mockClear();
+    vi.mocked(useGoGoPassPurchase).mockReturnValue(purchaseHookState());
+  });
+
   it("mounts without throwing", () => {
     expect(() => render(createElement(CustomerMembershipScreen))).not.toThrow();
   });
 
   it("renders the hero, both billing choices, and the CTA", () => {
     render(createElement(CustomerMembershipScreen));
-    expect(screen.getByText("Go premium for less than a coffee a week.")).toBeTruthy();
+    expect(
+      screen.getByText("Go premium for less than a coffee a week."),
+    ).toBeTruthy();
     expect(screen.getByText("Monthly")).toBeTruthy();
     expect(screen.getByText("Annual")).toBeTruthy();
     // Annual is selected by default → annual CTA label.
     expect(screen.getByText("Get ฿490/year")).toBeTruthy();
+  });
+
+  it("starts the selected annual or monthly RevenueCat package", () => {
+    render(createElement(CustomerMembershipScreen));
+
+    fireEvent.click(screen.getByText("Get ฿490/year"));
+    expect(purchase).toHaveBeenLastCalledWith("annual");
+
+    fireEvent.click(screen.getByText("Monthly"));
+    fireEvent.click(screen.getByText("Start for ฿49/month"));
+    expect(purchase).toHaveBeenLastCalledWith("monthly");
+  });
+
+  it("offers native purchase restore", () => {
+    render(createElement(CustomerMembershipScreen));
+
+    fireEvent.click(screen.getByText("Restore purchases"));
+
+    expect(restore).toHaveBeenCalledOnce();
+  });
+
+  it("shows verified active membership instead of another purchase CTA", () => {
+    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    vi.mocked(useGoGoPassPurchase).mockReturnValue(
+      purchaseHookState({
+        canPurchase: false,
+        status: {
+          ...purchaseHookState().status!,
+          benefits: { ...purchaseHookState().status!.benefits!, active: true },
+          currentPeriodEnd: "2026-09-09T00:00:00.000Z",
+          isActive: true,
+          managementUrl: "https://play.google.com/store/account/subscriptions",
+          status: "active",
+        },
+        unavailableReason: "already_active",
+      }),
+    );
+
+    render(createElement(CustomerMembershipScreen));
+
+    expect(screen.getByText("GoGoPass is active")).toBeTruthy();
+    expect(screen.queryByText("Get ฿490/year")).toBeNull();
+    fireEvent.click(screen.getByText("Manage subscription"));
+    expect(openUrl).toHaveBeenCalledWith(
+      "https://play.google.com/store/account/subscriptions",
+    );
+  });
+
+  it("keeps stale paid membership visible without claiming benefits are ready", () => {
+    vi.mocked(useGoGoPassPurchase).mockReturnValue(
+      purchaseHookState({
+        canPurchase: false,
+        status: {
+          ...purchaseHookState().status!,
+          benefits: { ...purchaseHookState().status!.benefits!, active: false },
+          isActive: true,
+          status: "active",
+        },
+        unavailableReason: "already_active",
+      }),
+    );
+
+    render(createElement(CustomerMembershipScreen));
+
+    expect(screen.getByText("GoGoPass is active")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Benefits are paused while we verify your membership. No new benefit will be spent until verification succeeds.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByText("Check membership status"));
+    expect(reconcile).toHaveBeenCalledOnce();
+  });
+
+  it("treats an unknown store outcome as pending and offers an explicit status check", () => {
+    vi.mocked(useGoGoPassPurchase).mockReturnValue(
+      purchaseHookState({
+        canPurchase: false,
+        errorCode: "purchase_failed",
+        phase: "error",
+        unavailableReason: "status_error",
+      }),
+    );
+
+    render(createElement(CustomerMembershipScreen));
+
+    expect(
+      screen.getByText(
+        "We couldn't confirm whether the store completed this purchase. Check membership status before trying again.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByText("Check membership status"));
+    expect(reconcile).toHaveBeenCalledOnce();
+  });
+
+  it("describes a plain status failure without claiming that a store purchase occurred", () => {
+    vi.mocked(useGoGoPassPurchase).mockReturnValue(
+      purchaseHookState({
+        canPurchase: false,
+        errorCode: "status_error",
+        phase: "error",
+        unavailableReason: "status_error",
+      }),
+    );
+
+    render(createElement(CustomerMembershipScreen));
+
+    expect(
+      screen.getByText(
+        "We couldn't check your GoGoPass status. Check again when your connection is available.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(
+        "We couldn't confirm whether the store completed this purchase. Check membership status before trying again.",
+      ),
+    ).toBeNull();
+  });
+
+  it("shows in-progress copy without misreporting a checkout outage", () => {
+    vi.mocked(useGoGoPassPurchase).mockReturnValue(
+      purchaseHookState({
+        canPurchase: false,
+        phase: "purchasing",
+        supportsRestore: false,
+        unavailableReason: "operation_in_progress",
+      }),
+    );
+
+    render(createElement(CustomerMembershipScreen));
+
+    expect(
+      screen.getByText("Finishing your current membership action…"),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(
+        "Online checkout isn't available right now. Please try again later.",
+      ),
+    ).toBeNull();
+  });
+
+  it("keeps an explicit status check available while purchase reconciliation is pending", () => {
+    vi.mocked(useGoGoPassPurchase).mockReturnValue(
+      purchaseHookState({
+        canPurchase: false,
+        phase: "ready",
+        supportsRestore: false,
+        unavailableReason: "operation_in_progress",
+      }),
+    );
+
+    render(createElement(CustomerMembershipScreen));
+
+    fireEvent.click(screen.getByText("Check membership status"));
+    expect(reconcile).toHaveBeenCalledOnce();
+    expect(screen.queryByText("Get ฿490/year")).toBeNull();
+  });
+
+  it("offers a safe same-session retry after the customer cancels the store sheet", () => {
+    vi.mocked(useGoGoPassPurchase).mockReturnValue(
+      purchaseHookState({
+        canPurchase: true,
+        errorCode: "purchase_cancelled",
+        phase: "ready",
+        unavailableReason: "operation_in_progress",
+      }),
+    );
+
+    render(createElement(CustomerMembershipScreen));
+
+    expect(
+      screen.getByText(
+        "Purchase was cancelled. You can reopen checkout using the same reserved pilot seat.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByText("Get ฿490/year"));
+    expect(purchase).toHaveBeenCalledWith("annual");
+  });
+
+  it("states the capped withdrawal benefit and does not promise priority support", () => {
+    render(createElement(CustomerMembershipScreen));
+
+    expect(
+      screen.getByText("Up to ฿20 off two withdrawals each membership month"),
+    ).toBeTruthy();
+    expect(screen.getByText("Withdrawal fee discounts")).toBeTruthy();
+    expect(screen.queryByText("Priority customer support")).toBeNull();
+    expect(screen.queryByText("Priority support")).toBeNull();
+  });
+
+  it("fails closed when RevenueCat is unconfigured", () => {
+    vi.mocked(useGoGoPassPurchase).mockReturnValue(
+      purchaseHookState({
+        canPurchase: false,
+        unavailableReason: "sdk_unconfigured",
+      }),
+    );
+
+    render(createElement(CustomerMembershipScreen));
+
+    expect(
+      screen.getByText(
+        "Online checkout isn't available right now. Please try again later.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("Get ฿490/year")).toBeNull();
   });
 
   it("shows the web trust strip under the CTA", () => {
@@ -67,11 +331,28 @@ describe("CustomerMembershipScreen (render)", () => {
   it("FAQ accordion (web parity): first answer open; tapping another question reveals its answer", () => {
     render(createElement(CustomerMembershipScreen));
     // The first FAQ is expanded by default → its answer is visible.
-    expect(screen.getByText(/All membership charges are in Thai Baht/)).toBeTruthy();
+    expect(
+      screen.getByText(/All membership charges are in Thai Baht/),
+    ).toBeTruthy();
     // The second FAQ's answer is hidden until its question is tapped.
-    expect(screen.queryByText(/Cancel from your account whenever you like/)).toBeNull();
+    expect(
+      screen.queryByText(/Use Manage subscription whenever you like/),
+    ).toBeNull();
     fireEvent.click(screen.getByText("Can I cancel anytime?"));
-    expect(screen.getByText(/Cancel from your account whenever you like/)).toBeTruthy();
+    expect(
+      screen.getByText(/Use Manage subscription whenever you like/),
+    ).toBeTruthy();
+  });
+
+  it("warns that deleting a GoGoCash account does not cancel store billing", () => {
+    render(createElement(CustomerMembershipScreen));
+
+    fireEvent.click(
+      screen.getByText("Does account deletion cancel my subscription?"),
+    );
+    expect(
+      screen.getByText(/Deleting your GoGoCash account does not cancel/),
+    ).toBeTruthy();
   });
 });
 
@@ -115,7 +396,9 @@ describe("CustomerMembershipScreen GoGoPass rollout flag (render)", () => {
     // expo-router stub), so no membership content may reach the tree.
     vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "0");
     render(createElement(CustomerMembershipScreen));
-    expect(screen.queryByText("Go premium for less than a coffee a week.")).toBeNull();
+    expect(
+      screen.queryByText("Go premium for less than a coffee a week."),
+    ).toBeNull();
     expect(screen.queryByText("Monthly")).toBeNull();
     expect(screen.queryByText("Annual")).toBeNull();
   });
@@ -123,6 +406,8 @@ describe("CustomerMembershipScreen GoGoPass rollout flag (render)", () => {
   it("given the flag unset > then the membership landing still renders (default unchanged)", () => {
     delete process.env.EXPO_PUBLIC_ENABLE_GOGOPASS;
     render(createElement(CustomerMembershipScreen));
-    expect(screen.getByText("Go premium for less than a coffee a week.")).toBeTruthy();
+    expect(
+      screen.getByText("Go premium for less than a coffee a week."),
+    ).toBeTruthy();
   });
 });

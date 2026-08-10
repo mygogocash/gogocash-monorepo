@@ -20,21 +20,33 @@ export function getMobileEnv(): MobileEnv {
 
   return validateMobileEnv({
     accountDataSource: parseAccountDataSource(
-      process.env.EXPO_PUBLIC_ACCOUNT_DATA_SOURCE ?? expoExtra.accountDataSource
+      process.env.EXPO_PUBLIC_ACCOUNT_DATA_SOURCE ??
+        expoExtra.accountDataSource,
     ),
-    apiUrl: process.env.EXPO_PUBLIC_API_URL?.trim() || expoExtra.apiUrl || envDefaults.apiUrl,
-    appEnv: process.env.EXPO_PUBLIC_APP_ENV?.trim() || expoExtra.appEnv || envDefaults.appEnv,
+    apiUrl:
+      process.env.EXPO_PUBLIC_API_URL?.trim() ||
+      expoExtra.apiUrl ||
+      envDefaults.apiUrl,
+    appEnv:
+      process.env.EXPO_PUBLIC_APP_ENV?.trim() ||
+      expoExtra.appEnv ||
+      envDefaults.appEnv,
     frontendUrl:
       process.env.EXPO_PUBLIC_FRONTEND_URL?.trim() ||
       expoExtra.frontendUrl ||
       envDefaults.frontendUrl,
-    posthogHost: process.env.EXPO_PUBLIC_POSTHOG_HOST?.trim() || expoExtra.posthogHost || "",
-    posthogKey: process.env.EXPO_PUBLIC_POSTHOG_KEY?.trim() || expoExtra.posthogKey || "",
+    posthogHost:
+      process.env.EXPO_PUBLIC_POSTHOG_HOST?.trim() ||
+      expoExtra.posthogHost ||
+      "",
+    posthogKey:
+      process.env.EXPO_PUBLIC_POSTHOG_KEY?.trim() || expoExtra.posthogKey || "",
     gaMeasurementId:
       process.env.EXPO_PUBLIC_GA4_MEASUREMENT_ID?.trim() ||
       expoExtra.gaMeasurementId ||
       "",
-    sentryDsn: process.env.EXPO_PUBLIC_SENTRY_DSN?.trim() || expoExtra.sentryDsn || "",
+    sentryDsn:
+      process.env.EXPO_PUBLIC_SENTRY_DSN?.trim() || expoExtra.sentryDsn || "",
     updateChannel: getMobileUpdateChannel(),
   });
 }
@@ -114,8 +126,14 @@ export function validateMobileEnv(env: MobileEnv): MobileEnv {
   return env;
 }
 
-export function isProductionUpdateChannel(channel: string | undefined): boolean {
-  return channel === "production" || channel === "production-closed";
+export function isProductionUpdateChannel(
+  channel: string | undefined,
+): boolean {
+  return (
+    channel === "production" ||
+    channel === "production-closed" ||
+    channel === "production-gogopass"
+  );
 }
 
 export function getMobileUpdateChannel(): string | undefined {
@@ -155,14 +173,24 @@ function getExpoRuntimeExtra(): Partial<MobileEnv> {
         : undefined,
     apiUrl: typeof extra.apiUrl === "string" ? extra.apiUrl.trim() : undefined,
     appEnv: typeof extra.appEnv === "string" ? extra.appEnv.trim() : undefined,
-    frontendUrl: typeof extra.frontendUrl === "string" ? extra.frontendUrl.trim() : undefined,
-    posthogHost: typeof extra.posthogHost === "string" ? extra.posthogHost.trim() : undefined,
-    posthogKey: typeof extra.posthogKey === "string" ? extra.posthogKey.trim() : undefined,
+    frontendUrl:
+      typeof extra.frontendUrl === "string"
+        ? extra.frontendUrl.trim()
+        : undefined,
+    posthogHost:
+      typeof extra.posthogHost === "string"
+        ? extra.posthogHost.trim()
+        : undefined,
+    posthogKey:
+      typeof extra.posthogKey === "string"
+        ? extra.posthogKey.trim()
+        : undefined,
     gaMeasurementId:
       typeof extra.gaMeasurementId === "string"
         ? extra.gaMeasurementId.trim()
         : undefined,
-    sentryDsn: typeof extra.sentryDsn === "string" ? extra.sentryDsn.trim() : undefined,
+    sentryDsn:
+      typeof extra.sentryDsn === "string" ? extra.sentryDsn.trim() : undefined,
   };
 }
 
@@ -180,7 +208,10 @@ type ExpoConstantsModule = {
 function getExpoConstantsExtra(): Record<string, unknown> | undefined {
   try {
     const constantsModule = require("expo-constants") as ExpoConstantsModule;
-    return constantsModule.default?.expoConfig?.extra ?? constantsModule.expoConfig?.extra;
+    return (
+      constantsModule.default?.expoConfig?.extra ??
+      constantsModule.expoConfig?.extra
+    );
   } catch {
     return undefined;
   }

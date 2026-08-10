@@ -70,6 +70,11 @@ import {
   WithdrawFeeCouponRedemption,
   WithdrawFeeCouponRedemptionSchema,
 } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
+import {
+  GoGoPassBenefitRedemption,
+  GoGoPassBenefitRedemptionSchema,
+} from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
+import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-configuration.module';
 
 import {
   UserAdmin,
@@ -211,6 +216,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     // Import the owning module instead of duplicating the provider.
     UserModule,
     RatingModule,
+    RevenueCatConfigurationModule,
     // InvolveModule stays: JobService / WithdrawService (providers here) inject
     // InvolveService. AffiliateModule adds the seam CommissionManagementService
     // dispatches offer-refresh through.
@@ -281,6 +287,10 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
       {
         name: WithdrawFeeCouponRedemption.name,
         schema: WithdrawFeeCouponRedemptionSchema,
+      },
+      {
+        name: GoGoPassBenefitRedemption.name,
+        schema: GoGoPassBenefitRedemptionSchema,
       },
     ]),
     JwtModule.register({

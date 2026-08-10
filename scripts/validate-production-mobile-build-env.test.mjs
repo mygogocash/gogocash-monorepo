@@ -8,7 +8,8 @@ const testPosthogKey = "phc_public_project_key";
 const testNativeFirebaseApiFingerprintSha256 = createHash("sha256")
   .update("firebase-public-api-key")
   .digest("hex");
-const testAndroidAppSigningCertSha1 = "00112233445566778899AABBCCDDEEFF00112233";
+const testAndroidAppSigningCertSha1 =
+  "00112233445566778899AABBCCDDEEFF00112233";
 const testPublicValueFingerprints = Object.fromEntries(
   Object.entries({
     EXPO_PUBLIC_FIREBASE_API_KEY: "firebase-public-api-key",
@@ -88,6 +89,15 @@ function validEnv(overrides = {}) {
   };
 }
 
+function validGoGoPassEnv(overrides = {}) {
+  return validEnv({
+    EAS_BUILD_PROFILE: "production-gogopass",
+    EXPO_PUBLIC_ENABLE_GOGOPASS: "1",
+    EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY: "goog_android_public",
+    ...overrides,
+  });
+}
+
 const readFile = () => JSON.stringify(validGoogleServices);
 
 test("skips non-production EAS profiles", () => {
@@ -123,6 +133,118 @@ test("accepts a complete production-closed environment without exposing values",
     profile: "production-closed",
   });
 });
+
+test("accepts the explicit GoGoPass production profile with an Android public SDK key", () => {
+  const result = validateProductionMobileBuildEnv({
+    env: validGoGoPassEnv(),
+    readFile,
+  });
+
+  assert.deepEqual(result, {
+    checked: true,
+    platform: "android",
+    profile: "production-gogopass",
+  });
+});
+
+test("rejects a present secret-looking RevenueCat key even when GoGoPass is disabled", () => {
+  assert.throws(
+    () =>
+      validateProductionMobileBuildEnv({
+        env: validEnv({
+          EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY: "sk_backend_secret",
+        }),
+        readFile,
+      }),
+    (error) => {
+      assert.match(
+        error.message,
+        /EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY must use the goog_ public SDK key prefix/,
+      );
+      assert.doesNotMatch(error.message, /sk_backend_secret/);
+      return true;
+    },
+  );
+});
+
+test("rejects an invalid non-current RevenueCat key from an iOS GoGoPass bundle", () => {
+  assert.throws(
+    () =>
+      validateProductionMobileBuildEnv({
+        env: validGoGoPassEnv({
+          EAS_BUILD_PLATFORM: "ios",
+          EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID:
+            "production-ios.apps.googleusercontent.com",
+          EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY: "test_shared_public",
+          EXPO_PUBLIC_REVENUECAT_IOS_API_KEY: "appl_ios_public",
+          GOOGLE_SERVICES_JSON: "",
+          GOOGLE_SERVICE_INFO_PLIST: "/secrets/GoogleService-Info.plist",
+        }),
+        readFile: () => validGoogleServiceInfoPlist,
+      }),
+    /EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY must not use a RevenueCat Test Store key/,
+  );
+});
+
+test("rejects a present test-store web key from a native production bundle", () => {
+  assert.throws(
+    () =>
+      validateProductionMobileBuildEnv({
+        env: validEnv({
+          EXPO_PUBLIC_REVENUECAT_WEB_API_KEY: "test_web_public",
+        }),
+        readFile,
+      }),
+    /EXPO_PUBLIC_REVENUECAT_WEB_API_KEY must not use a RevenueCat Test Store key/,
+  );
+});
+
+test("rejects the explicit GoGoPass production profile when its launch flag is disabled", () => {
+  assert.throws(
+    () =>
+      validateProductionMobileBuildEnv({
+        env: validGoGoPassEnv({ EXPO_PUBLIC_ENABLE_GOGOPASS: "0" }),
+        readFile,
+      }),
+    /EXPO_PUBLIC_ENABLE_GOGOPASS must equal the production release contract/,
+  );
+});
+
+for (const [label, apiKey, expectedError] of [
+  ["missing", "", /EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY is required/],
+  [
+    "scoped to iOS",
+    "appl_ios_public",
+    /EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY must use the goog_ public SDK key prefix/,
+  ],
+  [
+    "a RevenueCat Test Store key",
+    "test_shared_public",
+    /EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY must not use a RevenueCat Test Store key/,
+  ],
+  [
+    "secret-looking",
+    "sk_backend_secret",
+    /EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY must use the goog_ public SDK key prefix/,
+  ],
+]) {
+  test(`rejects ${label} Android RevenueCat configuration without exposing its value`, () => {
+    assert.throws(
+      () =>
+        validateProductionMobileBuildEnv({
+          env: validGoGoPassEnv({
+            EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY: apiKey,
+          }),
+          readFile,
+        }),
+      (error) => {
+        assert.match(error.message, expectedError);
+        if (apiKey) assert.doesNotMatch(error.message, new RegExp(apiKey));
+        return true;
+      },
+    );
+  });
+}
 
 test("fails closed when production secrets or pins are missing", () => {
   assert.throws(
@@ -358,6 +480,62 @@ const validGoogleServiceInfoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 <key>GCM_SENDER_ID</key><string>123</string>
 <key>PROJECT_ID</key><string>gogocash-7518f</string>
 </dict></plist>`;
+
+test("accepts the explicit GoGoPass production profile with an iOS public SDK key", () => {
+  const result = validateProductionMobileBuildEnv({
+    env: validGoGoPassEnv({
+      EAS_BUILD_PLATFORM: "ios",
+      EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID:
+        "production-ios.apps.googleusercontent.com",
+      EXPO_PUBLIC_REVENUECAT_IOS_API_KEY: "appl_ios_public",
+      GOOGLE_SERVICES_JSON: "",
+      GOOGLE_SERVICE_INFO_PLIST: "/secrets/GoogleService-Info.plist",
+    }),
+    readFile: () => validGoogleServiceInfoPlist,
+  });
+
+  assert.deepEqual(result, {
+    checked: true,
+    platform: "ios",
+    profile: "production-gogopass",
+  });
+});
+
+for (const [label, apiKey, expectedError] of [
+  ["missing", "", /EXPO_PUBLIC_REVENUECAT_IOS_API_KEY is required/],
+  [
+    "scoped to Android",
+    "goog_android_public",
+    /EXPO_PUBLIC_REVENUECAT_IOS_API_KEY must use the appl_ public SDK key prefix/,
+  ],
+  [
+    "a RevenueCat Test Store key",
+    "test_shared_public",
+    /EXPO_PUBLIC_REVENUECAT_IOS_API_KEY must not use a RevenueCat Test Store key/,
+  ],
+]) {
+  test(`rejects ${label} iOS RevenueCat configuration without exposing its value`, () => {
+    assert.throws(
+      () =>
+        validateProductionMobileBuildEnv({
+          env: validGoGoPassEnv({
+            EAS_BUILD_PLATFORM: "ios",
+            EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID:
+              "production-ios.apps.googleusercontent.com",
+            EXPO_PUBLIC_REVENUECAT_IOS_API_KEY: apiKey,
+            GOOGLE_SERVICES_JSON: "",
+            GOOGLE_SERVICE_INFO_PLIST: "/secrets/GoogleService-Info.plist",
+          }),
+          readFile: () => validGoogleServiceInfoPlist,
+        }),
+      (error) => {
+        assert.match(error.message, expectedError);
+        if (apiKey) assert.doesNotMatch(error.message, new RegExp(apiKey));
+        return true;
+      },
+    );
+  });
+}
 
 test("accepts a complete production iOS environment", () => {
   const result = validateProductionMobileBuildEnv({

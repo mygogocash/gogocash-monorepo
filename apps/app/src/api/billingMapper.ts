@@ -10,11 +10,13 @@ export type SubscriptionStatusView = {
 const ACTIVE_STATUSES = new Set(["active", "trialing"]);
 
 export function mapSubscriptionStatus(
-  response: CustomerSubscriptionStatusResponse
+  response: CustomerSubscriptionStatusResponse,
 ): SubscriptionStatusView {
   return {
     currentPeriodEnd: response.currentPeriodEnd ?? null,
-    isActive: response.enabled && ACTIVE_STATUSES.has(response.status),
+    isActive:
+      response.enabled &&
+      (response.isActive ?? ACTIVE_STATUSES.has(response.status)),
     status: response.status,
   };
 }

@@ -18,8 +18,14 @@ const sha256FingerprintPattern = /^[0-9A-F]{2}(?::[0-9A-F]{2}){31}$/i;
  * so "add a profile and point it at prod" fails closed. `production-closed`
  * belongs because it `extends` production on purpose — the dogfood binary is
  * meant to hit production data paths; only its Play track differs.
+ * `production-gogopass` is the separately named, key-validated launch lane;
+ * the ordinary production profiles remain dark.
  */
-const PRODUCTION_LANE_PROFILES = new Set(["production", "production-closed"]);
+const PRODUCTION_LANE_PROFILES = new Set([
+  "production",
+  "production-closed",
+  "production-gogopass",
+]);
 
 /**
  * Expected Play track per submit entry. Every one of these is correct in
@@ -32,10 +38,12 @@ const EXPECTED_SUBMIT_TRACKS: Record<string, string> = {
   beta: "alpha",
   production: "production",
   "production-closed": "alpha",
+  "production-gogopass": "production",
 };
 
 type EasProfile = {
   channel?: string;
+  environment?: string;
   env?: Record<string, string>;
   extends?: string;
 };
@@ -45,7 +53,7 @@ type EasConfig = {
   submit: Record<
     string,
     {
-      android?: { track?: string };
+      android?: { releaseStatus?: string; track?: string };
       ios?: { ascAppId?: string };
     }
   >;
@@ -152,10 +160,14 @@ function validateEasConfig(eas: EasConfig): string[] {
       canonicalHostname(env.EXPO_PUBLIC_API_URL) === "api.gogocash.co" ||
       canonicalHostname(env.EXPO_PUBLIC_FRONTEND_URL) === "app.gogocash.co"
     ) {
-      errors.push(`build.${name} is not the production lane but targets production`);
+      errors.push(
+        `build.${name} is not the production lane but targets production`,
+      );
     }
     if (eas.submit[name]?.android?.track === "production") {
-      errors.push(`submit.${name} is not the production lane but targets the production track`);
+      errors.push(
+        `submit.${name} is not the production lane but targets the production track`,
+      );
     }
   }
 
@@ -326,10 +338,7 @@ describe("store launch configuration contract", () => {
   it("accepts empty AASA details as an explicit fail-closed state", () => {
     const aasa = JSON.parse(
       fs.readFileSync(
-        path.join(
-          mobileRoot,
-          "public/.well-known/apple-app-site-association",
-        ),
+        path.join(mobileRoot, "public/.well-known/apple-app-site-association"),
         "utf8",
       ),
     ) as { applinks?: { apps?: unknown[]; details?: unknown[] } };
@@ -364,9 +373,8 @@ describe("store launch configuration contract", () => {
 
     expect(nginx).toContain("location ^~ /.well-known/");
 
-    const prefixBlock = /location \^~ \/\.well-known\/ \{([\s\S]*?)\n {4}\}/.exec(
-      nginx,
-    )?.[1];
+    const prefixBlock =
+      /location \^~ \/\.well-known\/ \{([\s\S]*?)\n {4}\}/.exec(nginx)?.[1];
     expect(prefixBlock).toBeDefined();
     // 404 on a missing file, never the SPA shell; explicit JSON type because
     // extensionless well-known files would otherwise be octet-stream.
@@ -386,6 +394,49 @@ describe("store launch configuration contract", () => {
         .map(([name, entry]) => [name, entry.android?.track]),
     );
     expect(actual).toEqual(EXPECTED_SUBMIT_TRACKS);
+  });
+
+  it("GoGoPass launch > uses one explicit native-build-only production profile without inlining RevenueCat keys", () => {
+    // The dedicated channel must override the inherited `production` channel;
+    // app.config disables OTA for this exact profile until guarded tooling can
+    // validate its branch mapping and RevenueCat variables.
+    expect(eas.build["production-gogopass"]).toEqual({
+      extends: "production",
+      channel: "production-gogopass",
+      environment: "production",
+      env: {
+        EXPO_PUBLIC_ENABLE_GOGOPASS: "1",
+      },
+    });
+    const productionGoGoPass = eas.build["production-gogopass"];
+    const parent = eas.build[productionGoGoPass.extends ?? ""];
+    const resolvedProductionGoGoPass = {
+      ...parent,
+      ...productionGoGoPass,
+      env: { ...parent?.env, ...productionGoGoPass.env },
+    };
+    expect(resolvedProductionGoGoPass.channel).toBe("production-gogopass");
+    expect(resolvedProductionGoGoPass.channel).not.toBe(
+      eas.build.production.channel,
+    );
+    expect(eas.submit["production-gogopass"]).toEqual({
+      ios: { ascAppId: "6795988412" },
+      android: {
+        track: "production",
+        releaseStatus: "draft",
+      },
+    });
+
+    for (const [name, profile] of Object.entries(eas.build)) {
+      expect(
+        profile.env?.EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY,
+        name,
+      ).toBeUndefined();
+      expect(
+        profile.env?.EXPO_PUBLIC_REVENUECAT_IOS_API_KEY,
+        name,
+      ).toBeUndefined();
+    }
   });
 
   it.each(["beta", "gototrack", "development"])(
@@ -413,13 +464,15 @@ describe("store launch configuration contract", () => {
     );
   });
 
-  // The allowlist must not be widened by accident: production and
-  // production-closed are the only entries permitted to reach production.
+  // The allowlist must not be widened by accident: the two dark defaults and
+  // the explicit GoGoPass launch profile are the only entries permitted to
+  // reach production.
   it("accepts the production lane targeting production", () => {
     expect(validateEasConfig(eas)).toEqual([]);
     expect([...PRODUCTION_LANE_PROFILES].sort()).toEqual([
       "production",
       "production-closed",
+      "production-gogopass",
     ]);
   });
 

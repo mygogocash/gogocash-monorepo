@@ -242,6 +242,19 @@ export class Withdraw {
   @Prop({ type: Number, required: false, min: 0 })
   withdraw_fee_final?: number;
 
+  /** GoGoPass fee benefit snapshot; the scarce slot lives in its own ledger. */
+  @Prop({ type: Number, required: false, min: 0, max: 20 })
+  gogopass_fee_waiver?: number;
+
+  @Prop({ type: Date, required: false })
+  gogopass_benefit_period_start?: Date;
+
+  @Prop({ type: Date, required: false })
+  gogopass_benefit_period_end?: Date;
+
+  @Prop({ type: Number, required: false, min: 1, max: 2 })
+  gogopass_benefit_slot?: number;
+
   @Prop({
     type: Types.ObjectId,
     ref: 'WithdrawFeeCoupon',

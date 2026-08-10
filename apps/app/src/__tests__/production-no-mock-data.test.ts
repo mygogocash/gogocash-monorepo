@@ -39,7 +39,10 @@ describe("production must not serve mock data", () => {
   });
 
   it("app.config.js envDefaults > given missing ACCOUNT_DATA_SOURCE > then OTA extra cannot bake fixtures", () => {
-    const source = readFileSync(resolve(__dirname, "../../app.config.js"), "utf8");
+    const source = readFileSync(
+      resolve(__dirname, "../../app.config.js"),
+      "utf8",
+    );
     const block = source.match(/const envDefaults = \{[\s\S]*?\n\};/);
     expect(block?.[0]).toBeTruthy();
     expect(block?.[0]).toContain('accountDataSource: "backend"');
@@ -60,7 +63,7 @@ describe("production must not serve mock data", () => {
     ).toThrow("Production Expo account data source cannot use fixtures.");
   });
 
-  it.each(["production", "production-closed"])(
+  it.each(["production", "production-closed", "production-gogopass"])(
     "%s OTA channel rejects staging defaults even when every public env var was omitted",
     (updateChannel) => {
       const missingEnvFallback = {
@@ -79,7 +82,7 @@ describe("production must not serve mock data", () => {
     },
   );
 
-  it.each(["production", "production-closed"])(
+  it.each(["production", "production-closed", "production-gogopass"])(
     "%s OTA channel accepts only the exact production identity",
     (updateChannel) => {
       expect(() => validateMobileEnv({ ...prod, updateChannel })).not.toThrow();
@@ -139,15 +142,37 @@ describe("production must not serve mock data", () => {
     expect(() => validateMobileEnv(staging)).not.toThrow();
   });
 
+  it("does not treat a GoGoPass production-channel look-alike as production", () => {
+    const staging = {
+      ...prod,
+      appEnv: "staging",
+      apiUrl: "https://api-staging.gogocash.co",
+      frontendUrl: "https://app-staging.gogocash.co",
+      updateChannel: "production-gogopass-preview",
+    };
+
+    expect(isProductionMobileEnv(staging)).toBe(false);
+  });
+
   it("does not treat dev hosts as production", () => {
     expect(
-      isProductionMobileEnv({ ...prod, appEnv: "dev", apiUrl: "https://api.dev.gogocash.co", frontendUrl: "https://app-dev.gogocash.co" }),
+      isProductionMobileEnv({
+        ...prod,
+        appEnv: "dev",
+        apiUrl: "https://api.dev.gogocash.co",
+        frontendUrl: "https://app-dev.gogocash.co",
+      }),
     ).toBe(false);
   });
 
   it("tolerates an unparseable url without crashing the guard", () => {
     expect(
-      isProductionMobileEnv({ ...prod, appEnv: "staging", apiUrl: "not-a-url", frontendUrl: "also-bad" }),
+      isProductionMobileEnv({
+        ...prod,
+        appEnv: "staging",
+        apiUrl: "not-a-url",
+        frontendUrl: "also-bad",
+      }),
     ).toBe(false);
   });
 

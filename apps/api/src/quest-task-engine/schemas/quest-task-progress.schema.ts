@@ -43,6 +43,14 @@ export class QuestTaskProgress {
   @Prop({ type: Number, required: true, default: 0, min: 0 })
   award_epoch: number;
 
+  /** Immutable value of the currently active base + GoGoPass point award. */
+  @Prop({ type: Number, required: true, default: 0, min: 0 })
+  active_awarded_points: number;
+
+  /** GoGoPass-only component of `active_awarded_points` for exact reversal. */
+  @Prop({ type: Number, required: true, default: 0, min: 0 })
+  active_gogopass_bonus_points: number;
+
   @Prop({ type: Boolean, required: true, default: false })
   cap_reached: boolean;
 

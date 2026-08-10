@@ -156,12 +156,19 @@ describe('API route inventory', () => {
     // @Roles('superadmin'). Replaces a Next.js mock that reported success and
     // created nothing; matches the authority of the other conversion-MINTING
     // route rather than the 'approver' tier used for status edits.
+    // +1 controller, +5 paths 2026-08-10: GoGoPass RevenueCat entitlement
+    // status/sync and attempt-scoped pilot permit reserve/release are Firebase-
+    // authenticated and terms-gated; every mutation is also rate-limited.
+    // POST /customer-billing/webhooks/revenuecat is intentionally in the
+    // inventory's `public` bucket because it has no Nest guard; its service
+    // verifies BOTH an exact Authorization value and the raw-body HMAC before
+    // parsing or persisting the event.
     expect(inventory.counts).toEqual({
-      total: 404,
-      controllers: 55,
-      paths: 350,
-      public: 64,
-      authenticated: 90,
+      total: 410,
+      controllers: 56,
+      paths: 356,
+      public: 65,
+      authenticated: 95,
       role_gated: 243,
       partner_scoped: 1,
       internal: 6,
@@ -287,6 +294,48 @@ describe('API route inventory', () => {
     expect(findRoute(inventory, 'POST', '/auth/sign-in')).toMatchObject({
       classification: 'authenticated',
       guards: ['CrossmintAuthGuard'],
+      roles: [],
+    });
+    expect(
+      findRoute(inventory, 'GET', '/customer-billing/gogopass'),
+    ).toMatchObject({
+      classification: 'authenticated',
+      guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
+      roles: [],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/customer-billing/gogopass/sync'),
+    ).toMatchObject({
+      classification: 'authenticated',
+      guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
+      roles: [],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/customer-billing/gogopass/permit'),
+    ).toMatchObject({
+      classification: 'authenticated',
+      guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
+      roles: [],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/customer-billing/gogopass/permit/release'),
+    ).toMatchObject({
+      classification: 'authenticated',
+      guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
+      roles: [],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/customer-billing/gogopass/permit/start'),
+    ).toMatchObject({
+      classification: 'authenticated',
+      guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
+      roles: [],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/customer-billing/webhooks/revenuecat'),
+    ).toMatchObject({
+      classification: 'public',
+      guards: [],
       roles: [],
     });
   });

@@ -150,6 +150,81 @@ describe('QuestTaskProgressService pure contracts', () => {
         ),
       ).toBe(true);
     });
+
+    it('uses provider period history for a delayed event after a lapse and resubscription', () => {
+      const record = membership({
+        start_date: new Date('2026-03-01T00:00:00.000Z'),
+        end_date: new Date('2026-04-01T00:00:00.000Z'),
+        provider_entitlement_periods: [
+          {
+            end_date: new Date('2026-02-01T00:00:00.000Z'),
+            entitlement_id: 'gogopass',
+            environment: 'production',
+            product_id: 'gogopass_monthly_thb',
+            start_date: new Date('2026-01-01T00:00:00.000Z'),
+            tier_id: tierId,
+          },
+          {
+            end_date: new Date('2026-04-01T00:00:00.000Z'),
+            entitlement_id: 'gogopass',
+            environment: 'production',
+            product_id: 'gogopass_monthly_thb',
+            start_date: new Date('2026-03-01T00:00:00.000Z'),
+            tier_id: tierId,
+          },
+        ],
+      });
+
+      expect(
+        membershipQualifiesAt(
+          record,
+          [tierId.toHexString()],
+          new Date('2026-01-15T00:00:00.000Z'),
+        ),
+      ).toBe(true);
+      expect(
+        membershipQualifiesAt(
+          record,
+          [tierId.toHexString()],
+          new Date('2026-02-15T00:00:00.000Z'),
+        ),
+      ).toBe(false);
+    });
+
+    it('treats account deletion as an exclusive historical-benefit cutoff', () => {
+      const cutoff = new Date('2026-01-15T12:00:00.000Z');
+      const record = membership({
+        benefits_terminated_at: cutoff,
+        provider_entitlement_periods: [
+          {
+            end_date: new Date('2026-02-01T00:00:00.000Z'),
+            entitlement_id: 'gogopass',
+            environment: 'production',
+            product_id: 'gogopass_monthly_thb',
+            start_date: new Date('2026-01-01T00:00:00.000Z'),
+            tier_id: tierId,
+          },
+        ],
+      });
+
+      expect(
+        membershipQualifiesAt(
+          record,
+          [tierId.toHexString()],
+          new Date(cutoff.getTime() - 1),
+        ),
+      ).toBe(true);
+      expect(
+        membershipQualifiesAt(record, [tierId.toHexString()], cutoff),
+      ).toBe(false);
+      expect(
+        membershipQualifiesAt(
+          record,
+          [tierId.toHexString()],
+          new Date(cutoff.getTime() + 1),
+        ),
+      ).toBe(false);
+    });
   });
 
   it('separates user and referral-pair achievement identities from event ids', () => {
@@ -577,6 +652,13 @@ describe('QuestTaskProgressService pure contracts', () => {
       {} as never,
       {} as never,
       {} as never,
+      {
+        acceptedEnvironment: 'production',
+        enabled: false,
+        entitlementId: 'gogopass',
+        productIds: [],
+        tierId: '',
+      } as never,
     );
 
     const response = await service.getCustomerProgress(

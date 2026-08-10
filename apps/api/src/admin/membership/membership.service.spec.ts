@@ -1,3 +1,4 @@
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { model, Types } from 'mongoose';
 
 import { MembershipService } from './membership.service';
@@ -18,7 +19,7 @@ describe('MembershipService tier assignment boundary', () => {
   const userId = new Types.ObjectId();
   const tierId = new Types.ObjectId();
   let membershipTierModel: { findById: jest.Mock };
-  let membershipModel: { findOneAndUpdate: jest.Mock };
+  let membershipModel: { exists: jest.Mock; findOneAndUpdate: jest.Mock };
   let service: MembershipService;
 
   beforeEach(() => {
@@ -26,6 +27,7 @@ describe('MembershipService tier assignment boundary', () => {
       findById: jest.fn().mockReturnValue(query({ _id: tierId })),
     };
     membershipModel = {
+      exists: jest.fn().mockReturnValue(query(null)),
       findOneAndUpdate: jest.fn().mockReturnValue(
         query({
           user_id: userId,
@@ -63,6 +65,7 @@ describe('MembershipService tier assignment boundary', () => {
     expect(value).toBeInstanceOf(Date);
     expect(value.getTime()).toBeGreaterThanOrEqual(before);
     expect(value.getTime()).toBeLessThanOrEqual(after);
+    expect(document.get('source')).toBe('admin');
   });
 
   it('atomically advances the boundary only when the stored tier differs', async () => {
@@ -71,7 +74,7 @@ describe('MembershipService tier assignment boundary', () => {
     ).resolves.toMatchObject({ tier_id: tierId });
 
     expect(membershipModel.findOneAndUpdate).toHaveBeenCalledWith(
-      { user_id: userId },
+      { user_id: userId, source: { $in: ['admin', null] } },
       [
         {
           $set: {
@@ -100,5 +103,46 @@ describe('MembershipService tier assignment boundary', () => {
     expect(
       JSON.stringify(pipeline[0].$set.tier_assignment_started_at),
     ).not.toContain('$ifNull');
+  });
+
+  it('cancels only an admin-owned or legacy membership', async () => {
+    await service.cancelMembership(userId.toHexString(), 'customer request');
+
+    expect(membershipModel.findOneAndUpdate).toHaveBeenCalledWith(
+      { user_id: userId, source: { $in: ['admin', null] } },
+      {
+        $set: expect.objectContaining({
+          cancellation_reason: 'customer request',
+          status: 'cancelled',
+        }),
+      },
+      { returnDocument: 'after' },
+    );
+  });
+
+  it.each(['changeTier', 'cancelMembership'] as const)(
+    '%s refuses to mutate a provider-managed membership',
+    async (operation) => {
+      membershipModel.findOneAndUpdate.mockReturnValue(query(null));
+      membershipModel.exists.mockReturnValue(
+        query({ _id: new Types.ObjectId() }),
+      );
+
+      const result =
+        operation === 'changeTier'
+          ? service.changeTier(userId.toHexString(), tierId.toHexString())
+          : service.cancelMembership(userId.toHexString(), 'customer request');
+
+      await expect(result).rejects.toBeInstanceOf(ConflictException);
+    },
+  );
+
+  it('retains the not-found response when no membership exists', async () => {
+    membershipModel.findOneAndUpdate.mockReturnValue(query(null));
+    membershipModel.exists.mockReturnValue(query(null));
+
+    await expect(
+      service.cancelMembership(userId.toHexString(), 'customer request'),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

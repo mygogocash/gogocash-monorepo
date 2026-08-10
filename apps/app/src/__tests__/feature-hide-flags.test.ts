@@ -39,10 +39,12 @@ describe("isGoGoTrackEnabled", () => {
     expect(isGoGoTrackEnabled()).toBe(true); // only "0" hides
   });
 
-  it.each(["production", "production-closed"])(
+  it.each(["production", "production-closed", "production-gogopass"])(
     "forces GoGoTrack off on %s OTA even when the build-time flag is missing/on",
     (channel) => {
-      expect(resolveGoGoTrackEnabled(undefined, channel, "android")).toBe(false);
+      expect(resolveGoGoTrackEnabled(undefined, channel, "android")).toBe(
+        false,
+      );
       expect(resolveGoGoTrackEnabled("1", channel, "android")).toBe(false);
     },
   );

@@ -7,7 +7,14 @@ import {
   CreditCard as CreditCardIcon,
 } from "@mobile/theme/icons";
 import { useState } from "react";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
@@ -32,14 +39,22 @@ const stripeDisabled = "Stripe checkout is not enabled in this environment.";
 
 const planCards = [
   {
-    benefits: ["Priority customer care", "Monthly warranty coupons", "Exclusive vouchers"],
+    benefits: [
+      "Priority customer care",
+      "Monthly warranty coupons",
+      "Exclusive vouchers",
+    ],
     cta: "Subscribe for 49 THB / month",
     id: "thb_monthly_49",
     name: "Monthly",
     period: "49 THB / month",
   },
   {
-    benefits: ["Best price", "Save ~16% vs paying monthly", "Same GoGoPass benefits"],
+    benefits: [
+      "Best price",
+      "Save ~16% vs paying monthly",
+      "Same GoGoPass benefits",
+    ],
     cta: "Subscribe for 490 THB / year",
     id: "thb_annual_490",
     name: "GoGoPass Annual",
@@ -68,10 +83,27 @@ const pageModels = {
   },
 } satisfies Record<
   SubscriptionMode,
-  { body: string; ctaHref: "/membership" | "/pricing"; ctaLabel: string; title: string }
+  {
+    body: string;
+    ctaHref: "/membership" | "/pricing";
+    ctaLabel: string;
+    title: string;
+  }
 >;
 
-export function CustomerSubscriptionScreen({ mode }: { mode: SubscriptionMode }) {
+export function CustomerSubscriptionScreen(_props: { mode: SubscriptionMode }) {
+  return isGoGoPassEnabled() ? (
+    <Redirect href="/membership" />
+  ) : (
+    <Redirect href="/profile" />
+  );
+}
+
+export function LegacyStripeSubscriptionScreen({
+  mode,
+}: {
+  mode: SubscriptionMode;
+}) {
   const styles = useThemedStyles(createSubscriptionScreenStyles);
   const tc = useCopy();
   const insets = useSafeAreaInsets();
@@ -87,13 +119,6 @@ export function CustomerSubscriptionScreen({ mode }: { mode: SubscriptionMode })
   const liveSubscription = isCustomerSubscriptionStatus(billingResource.data)
     ? mapSubscriptionStatus(billingResource.data)
     : null;
-
-  // GoGoPass rollout flag: this screen serves /pricing, /subscription and
-  // /billing — one guard makes all three unreachable when hidden. Sits below
-  // the hooks so the hook order stays unconditional.
-  if (!isGoGoPassEnabled()) {
-    return <Redirect href="/profile" />;
-  }
 
   if (billingResource.status !== "ready") {
     return (
@@ -136,13 +161,17 @@ export function CustomerSubscriptionScreen({ mode }: { mode: SubscriptionMode })
                   onPress={() => haptics.impact()}
                   style={styles.primaryAction}
                 >
-                  <Text style={styles.primaryActionText}>{tc(model.ctaLabel)}</Text>
+                  <Text style={styles.primaryActionText}>
+                    {tc(model.ctaLabel)}
+                  </Text>
                 </Pressable>
               </Link>
             )}
           </View>
 
-          {mode === "pricing" ? <PricingPanel period={period} setPeriod={setPeriod} /> : null}
+          {mode === "pricing" ? (
+            <PricingPanel period={period} setPeriod={setPeriod} />
+          ) : null}
           {mode === "subscription" ? <SubscriptionStatusPanel /> : null}
           {mode === "billing" ? <BillingPanel /> : null}
           <CustomerDesktopFooterSlot
@@ -169,7 +198,12 @@ function SubscriptionSkeleton() {
             <Skeleton height={12} radius={radii.sm} width="35%" />
             <Skeleton height={28} radius={radii.md} width="70%" />
             <SkeletonText lines={2} />
-            <Skeleton height={48} radius={radii.chip} style={styles.skeletonCta} width="100%" />
+            <Skeleton
+              height={48}
+              radius={radii.chip}
+              style={styles.skeletonCta}
+              width="100%"
+            />
           </View>
           <View style={styles.card}>
             <Skeleton height={20} radius={radii.sm} width="50%" />
@@ -187,7 +221,11 @@ function DisabledStripeNotice() {
   const tc = useCopy();
   return (
     <View style={styles.disabledNotice}>
-      <AlertIcon color={colors.primaryDark} size={20} strokeWidth={typography.iconStrokeWidth} />
+      <AlertIcon
+        color={colors.primaryDark}
+        size={20}
+        strokeWidth={typography.iconStrokeWidth}
+      />
       <Text style={styles.disabledText}>{tc(stripeDisabled)}</Text>
     </View>
   );
@@ -210,14 +248,20 @@ function PricingPanel({
         <Pressable
           accessibilityState={{ selected: period === "monthly" }}
           onPress={() => setPeriod("monthly")}
-          style={[styles.toggleButton, period === "monthly" ? styles.toggleButtonActive : null]}
+          style={[
+            styles.toggleButton,
+            period === "monthly" ? styles.toggleButtonActive : null,
+          ]}
         >
           <Text style={styles.toggleText}>{tc("Monthly")}</Text>
         </Pressable>
         <Pressable
           accessibilityState={{ selected: period === "annual" }}
           onPress={() => setPeriod("annual")}
-          style={[styles.toggleButton, period === "annual" ? styles.toggleButtonActive : null]}
+          style={[
+            styles.toggleButton,
+            period === "annual" ? styles.toggleButtonActive : null,
+          ]}
         >
           <Text style={styles.toggleText}>{tc("Annual")}</Text>
           <Text style={styles.saveBadge}>{tc("Save ~16%")}</Text>
@@ -229,8 +273,12 @@ function PricingPanel({
             key={plan.id}
             style={[
               styles.planCard,
-              period === "annual" && plan.id === "thb_annual_490" ? styles.planCardActive : null,
-              period === "monthly" && plan.id === "thb_monthly_49" ? styles.planCardActive : null,
+              period === "annual" && plan.id === "thb_annual_490"
+                ? styles.planCardActive
+                : null,
+              period === "monthly" && plan.id === "thb_monthly_49"
+                ? styles.planCardActive
+                : null,
             ]}
           >
             <Text numberOfLines={1} style={styles.planName}>
@@ -239,7 +287,11 @@ function PricingPanel({
             <Text style={styles.planPrice}>{plan.period}</Text>
             {plan.benefits.map((benefit) => (
               <View key={benefit} style={styles.planBenefitRow}>
-                <CheckIcon color={colors.primaryDark} size={16} strokeWidth={2.2} />
+                <CheckIcon
+                  color={colors.primaryDark}
+                  size={16}
+                  strokeWidth={2.2}
+                />
                 <Text style={styles.planBenefitText}>{tc(benefit)}</Text>
               </View>
             ))}
@@ -278,7 +330,9 @@ function SubscriptionStatusPanel() {
         </View>
       </View>
       <Text style={styles.body}>
-        {tc("Unlock GoGoPass to access exclusive benefits and manage future renewals from Billing.")}
+        {tc(
+          "Unlock GoGoPass to access exclusive benefits and manage future renewals from Billing.",
+        )}
       </Text>
       <Link asChild href="/pricing">
         <Pressable
@@ -288,7 +342,11 @@ function SubscriptionStatusPanel() {
           style={styles.secondaryAction}
         >
           <Text style={styles.secondaryActionText}>{tc("Change Plan")}</Text>
-          <SwapIcon color={colors.primaryDark} size={18} strokeWidth={typography.iconStrokeWidth} />
+          <SwapIcon
+            color={colors.primaryDark}
+            size={18}
+            strokeWidth={typography.iconStrokeWidth}
+          />
         </Pressable>
       </Link>
     </View>
@@ -315,10 +373,14 @@ function BillingPanel() {
         </View>
       </View>
       <Text style={styles.body}>
-        {tc("Billing portal access appears here after GoGoPass checkout creates a Stripe customer.")}
+        {tc(
+          "Billing portal access appears here after GoGoPass checkout creates a Stripe customer.",
+        )}
       </Text>
       <View style={styles.disabledPlanButton}>
-        <Text style={styles.disabledPlanButtonText}>{tc("Manage Subscription")}</Text>
+        <Text style={styles.disabledPlanButtonText}>
+          {tc("Manage Subscription")}
+        </Text>
       </View>
       <Link asChild href="/pricing">
         <Pressable
@@ -336,237 +398,236 @@ function BillingPanel() {
 
 function createSubscriptionScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
-  viewport: {
-    alignItems: "center",
-    backgroundColor: colors.background,
-    flex: 1,
-  },
-  phoneFrame: {
-    backgroundColor: colors.background,
-    flex: 1,
-    maxWidth: mobileShellLayout.contentMaxWidth,
-    width: "100%",
-  },
-  page: {
-    gap: spacing.homeStackGap,
-    paddingBottom: mobileShellLayout.bottomNavClearance,
-    paddingHorizontal: mobileShellLayout.contentHorizontalPadding,
-  },
-  desktopFooter: {
-    marginTop: 64,
-  },
-  skeletonPage: {
-    paddingTop: spacing.lg,
-  },
-  skeletonCta: {
-    marginTop: spacing.sm,
-  },
-  hero: {
-    backgroundColor: colors.primarySoft,
-    borderColor: "rgba(0, 170, 128, 0.18)",
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    gap: spacing.md,
-    padding: spacing.lg,
-  },
-  kicker: {
-    color: colors.primaryDark,
-    fontFamily: typography.family,
-    fontSize: typography.caption,
-    fontWeight: "700",
-    textTransform: "uppercase",
-  },
-  title: {
-    color: colors.accent,
-    fontFamily: typography.family,
-    fontSize: typography.headline,
-    fontWeight: "700",
-  },
-  body: {
-    color: colors.accentSoft,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-    lineHeight: 23,
-  },
-  disabledNotice: {
-    alignItems: "center",
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: spacing.sm,
-    padding: spacing.md,
-  },
-  disabledText: {
-    color: colors.accent,
-    flex: 1,
-    fontFamily: typography.family,
-    fontSize: typography.caption,
-    fontWeight: "800",
-    lineHeight: 18,
-  },
-  primaryAction: {
-    alignItems: "center",
-    backgroundColor: colors.primaryDark,
-    borderRadius: radii.chip,
-    justifyContent: "center",
-    minHeight: 48,
-  },
-  primaryActionText: {
-    color: colors.white,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-    fontWeight: "700",
-  },
-  card: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    boxShadow: shadows.cardCss,
-    gap: spacing.md,
-    padding: spacing.lg,
-  },
-  cardTitle: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: typography.title,
-    fontWeight: "700",
-  },
-  toggleRow: {
-    backgroundColor: colors.background,
-    borderRadius: radii.chip,
-    flexDirection: "row",
-    gap: spacing.xs,
-    padding: spacing.xs,
-  },
-  toggleButton: {
-    alignItems: "center",
-    borderRadius: radii.chip,
-    flex: 1,
-    gap: 2,
-    justifyContent: "center",
-    minHeight: 44,
-    paddingHorizontal: spacing.sm,
-  },
-  toggleButtonActive: {
-    backgroundColor: colors.card,
-    boxShadow: shadows.cardCss,
-  },
-  toggleText: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: typography.caption,
-    fontWeight: "700",
-  },
-  saveBadge: {
-    color: colors.primaryDark,
-    fontFamily: typography.family,
-    fontSize: 10,
-    fontWeight: "700",
-  },
-  planStack: {
-    gap: spacing.md,
-  },
-  planCard: {
-    backgroundColor: colors.fieldMuted,
-    borderColor: colors.border,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    gap: spacing.sm,
-    padding: spacing.md,
-  },
-  planCardActive: {
-    backgroundColor: "#EAFBF6",
-    borderColor: colors.primary,
-  },
-  planName: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-    fontWeight: "700",
-  },
-  planPrice: {
-    color: colors.primaryDark,
-    fontFamily: typography.family,
-    fontSize: 24,
-    fontWeight: "700",
-  },
-  planBenefitRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.sm,
-  },
-  planBenefitText: {
-    color: colors.muted,
-    flex: 1,
-    fontFamily: typography.family,
-    fontSize: typography.caption,
-  },
-  disabledPlanButton: {
-    alignItems: "center",
-    backgroundColor: "#EEF2F0",
-    borderRadius: radii.chip,
-    justifyContent: "center",
-    minHeight: 42,
-    paddingHorizontal: spacing.md,
-  },
-  disabledPlanButtonText: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: typography.caption,
-    fontWeight: "700",
-  },
-  comparisonPanel: {
-    backgroundColor: "#F3FBF8",
-    borderRadius: radii.md,
-    gap: spacing.xs,
-    padding: spacing.md,
-  },
-  comparisonText: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: typography.caption,
-    fontWeight: "700",
-  },
-  comparisonHighlight: {
-    color: colors.primaryDark,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-    fontWeight: "700",
-  },
-  statusHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.md,
-  },
-  statusCopy: {
-    flex: 1,
-    gap: 4,
-  },
-  mutedText: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-  },
-  secondaryAction: {
-    alignItems: "center",
-    alignSelf: "flex-start",
-    borderColor: colors.primary,
-    borderRadius: radii.chip,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: spacing.sm,
-    minHeight: 42,
-    paddingHorizontal: spacing.md,
-  },
-  secondaryActionText: {
-    color: colors.primaryDark,
-    fontFamily: typography.family,
-    fontSize: typography.caption,
-    fontWeight: "700",
-  },
-});
+    viewport: {
+      alignItems: "center",
+      backgroundColor: colors.background,
+      flex: 1,
+    },
+    phoneFrame: {
+      backgroundColor: colors.background,
+      flex: 1,
+      maxWidth: mobileShellLayout.contentMaxWidth,
+      width: "100%",
+    },
+    page: {
+      gap: spacing.homeStackGap,
+      paddingBottom: mobileShellLayout.bottomNavClearance,
+      paddingHorizontal: mobileShellLayout.contentHorizontalPadding,
+    },
+    desktopFooter: {
+      marginTop: 64,
+    },
+    skeletonPage: {
+      paddingTop: spacing.lg,
+    },
+    skeletonCta: {
+      marginTop: spacing.sm,
+    },
+    hero: {
+      backgroundColor: colors.primarySoft,
+      borderColor: "rgba(0, 170, 128, 0.18)",
+      borderRadius: radii.lg,
+      borderWidth: 1,
+      gap: spacing.md,
+      padding: spacing.lg,
+    },
+    kicker: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: "700",
+      textTransform: "uppercase",
+    },
+    title: {
+      color: colors.accent,
+      fontFamily: typography.family,
+      fontSize: typography.headline,
+      fontWeight: "700",
+    },
+    body: {
+      color: colors.accentSoft,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      lineHeight: 23,
+    },
+    disabledNotice: {
+      alignItems: "center",
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: spacing.sm,
+      padding: spacing.md,
+    },
+    disabledText: {
+      color: colors.accent,
+      flex: 1,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: "800",
+      lineHeight: 18,
+    },
+    primaryAction: {
+      alignItems: "center",
+      backgroundColor: colors.primaryDark,
+      borderRadius: radii.chip,
+      justifyContent: "center",
+      minHeight: 48,
+    },
+    primaryActionText: {
+      color: colors.white,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: "700",
+    },
+    card: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: radii.lg,
+      borderWidth: 1,
+      boxShadow: shadows.cardCss,
+      gap: spacing.md,
+      padding: spacing.lg,
+    },
+    cardTitle: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.title,
+      fontWeight: "700",
+    },
+    toggleRow: {
+      backgroundColor: colors.background,
+      borderRadius: radii.chip,
+      flexDirection: "row",
+      gap: spacing.xs,
+      padding: spacing.xs,
+    },
+    toggleButton: {
+      alignItems: "center",
+      borderRadius: radii.chip,
+      flex: 1,
+      gap: 2,
+      justifyContent: "center",
+      minHeight: 44,
+      paddingHorizontal: spacing.sm,
+    },
+    toggleButtonActive: {
+      backgroundColor: colors.card,
+      boxShadow: shadows.cardCss,
+    },
+    toggleText: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: "700",
+    },
+    saveBadge: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: 10,
+      fontWeight: "700",
+    },
+    planStack: {
+      gap: spacing.md,
+    },
+    planCard: {
+      backgroundColor: colors.fieldMuted,
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      gap: spacing.sm,
+      padding: spacing.md,
+    },
+    planCardActive: {
+      backgroundColor: "#EAFBF6",
+      borderColor: colors.primary,
+    },
+    planName: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: "700",
+    },
+    planPrice: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: 24,
+      fontWeight: "700",
+    },
+    planBenefitRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+    planBenefitText: {
+      color: colors.muted,
+      flex: 1,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+    },
+    disabledPlanButton: {
+      alignItems: "center",
+      backgroundColor: "#EEF2F0",
+      borderRadius: radii.chip,
+      justifyContent: "center",
+      minHeight: 42,
+      paddingHorizontal: spacing.md,
+    },
+    disabledPlanButtonText: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: "700",
+    },
+    comparisonPanel: {
+      backgroundColor: "#F3FBF8",
+      borderRadius: radii.md,
+      gap: spacing.xs,
+      padding: spacing.md,
+    },
+    comparisonText: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: "700",
+    },
+    comparisonHighlight: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: "700",
+    },
+    statusHeader: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.md,
+    },
+    statusCopy: {
+      flex: 1,
+      gap: 4,
+    },
+    mutedText: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+    },
+    secondaryAction: {
+      alignItems: "center",
+      alignSelf: "flex-start",
+      borderColor: colors.primary,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: spacing.sm,
+      minHeight: 42,
+      paddingHorizontal: spacing.md,
+    },
+    secondaryActionText: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: "700",
+    },
+  });
 }
-

@@ -34,6 +34,7 @@ import {
   sep,
 } from 'node:path';
 import { ObjectId, type ClientSession, type Db } from 'mongodb';
+import { assertGoGoPassQuestCompatible } from 'src/customer-billing/gogopass-quest-compatibility';
 import {
   QUEST_PROVISIONAL_SCORE_REQUIRED_INDEXES,
   questProvisionalScoreIndexMatches,
@@ -661,6 +662,14 @@ export async function runQuestScoreOperator(
   let plan = buildQuestScoreOperationPlan(quest, inspection, input);
   if (options.action === 'rollback') {
     plan = bindQuestScoreRollbackPlan(plan, artifact!);
+  }
+
+  if (options.mode === 'apply' && CONTROL_ACTIONS.has(plan.action)) {
+    assertGoGoPassQuestCompatible({
+      reward_model: quest.reward_model,
+      tasks: quest.tasks,
+      provisional_scoring: plan.next_scoring,
+    });
   }
 
   const reportName = `${now.toISOString().replaceAll(':', '-')}-${options.action}-${options.runId}.json`;

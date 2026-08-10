@@ -3,8 +3,23 @@ import { describeSchedulerOwnership } from './scheduler-ownership';
 describe('describeSchedulerOwnership', () => {
   it('given an empty env > then reports the fail-open defaults (legacy crons + withdrawals on, quest-v2 + telegram + person_profile_sync off)', () => {
     expect(describeSchedulerOwnership({})).toBe(
-      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off',
+      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off',
     );
+  });
+
+  it('reports RevenueCat refresh ownership only when both the integration and legacy cron owner are on', () => {
+    expect(
+      describeSchedulerOwnership({
+        CRON_ENABLED: 'true',
+        REVENUECAT_ENTITLEMENTS_ENABLED: 'true',
+      }),
+    ).toContain('revenuecat_refresh=on');
+    expect(
+      describeSchedulerOwnership({
+        CRON_ENABLED: 'false',
+        REVENUECAT_ENTITLEMENTS_ENABLED: 'true',
+      }),
+    ).toContain('revenuecat_refresh=off');
   });
 
   it('reports the independent provisional score mode and consumer switch', () => {

@@ -136,7 +136,78 @@ describe("web export env guard", () => {
       findWebExportEnvProblems({
         EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
         EXPO_PUBLIC_API_URL: "https://api-staging.gogocash.co",
+        EXPO_PUBLIC_ENABLE_GOGOPASS: "0",
         EXPO_PUBLIC_FRONTEND_URL: "https://app-staging.gogocash.co",
+      }),
+    ).toEqual([]);
+  });
+
+  it("given hosted GoGoPass is enabled without a web public key > refuses the export", () => {
+    const base = {
+      EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
+      EXPO_PUBLIC_API_URL: "https://api-staging.gogocash.co",
+      EXPO_PUBLIC_APP_ENV: "staging",
+      EXPO_PUBLIC_FRONTEND_URL: "https://app-staging.gogocash.co",
+      EXPO_PUBLIC_ENABLE_GOGOPASS: "1",
+    };
+    expect(findWebExportEnvProblems(base).join(" ")).toMatch(
+      /REVENUECAT_WEB_API_KEY/,
+    );
+    expect(
+      findWebExportEnvProblems({
+        ...base,
+        EXPO_PUBLIC_REVENUECAT_WEB_API_KEY: "rcb_web_public",
+      }),
+    ).toEqual([]);
+    expect(
+      findWebExportEnvProblems({
+        ...base,
+        EXPO_PUBLIC_ENABLE_GOGOPASS: "0",
+      }),
+    ).toEqual([]);
+  });
+
+  it("given hosted GoGoPass has a wrong-platform or secret key > refuses the export", () => {
+    const base = {
+      EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
+      EXPO_PUBLIC_API_URL: "https://api-staging.gogocash.co",
+      EXPO_PUBLIC_APP_ENV: "staging",
+      EXPO_PUBLIC_FRONTEND_URL: "https://app-staging.gogocash.co",
+      EXPO_PUBLIC_ENABLE_GOGOPASS: "1",
+    };
+
+    for (const unsafeKey of ["appl_ios_public", "sk_live_secret"]) {
+      expect(
+        findWebExportEnvProblems({
+          ...base,
+          EXPO_PUBLIC_REVENUECAT_WEB_API_KEY: unsafeKey,
+        }).join(" "),
+      ).toMatch(/must start with "rcb_"/);
+    }
+  });
+
+  it("given a production GoGoPass build has a RevenueCat test key > refuses the export", () => {
+    const problems = findWebExportEnvProblems({
+      EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
+      EXPO_PUBLIC_API_URL: "https://api.gogocash.co",
+      EXPO_PUBLIC_APP_ENV: "production",
+      EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co",
+      EXPO_PUBLIC_ENABLE_GOGOPASS: "1",
+      EXPO_PUBLIC_REVENUECAT_WEB_API_KEY: "test_web_public",
+    });
+
+    expect(problems.join(" ")).toMatch(/test_.*production/);
+  });
+
+  it("given a non-production GoGoPass build has a RevenueCat test key > allows the export", () => {
+    expect(
+      findWebExportEnvProblems({
+        EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
+        EXPO_PUBLIC_API_URL: "https://api-staging.gogocash.co",
+        EXPO_PUBLIC_APP_ENV: "staging",
+        EXPO_PUBLIC_FRONTEND_URL: "https://app-staging.gogocash.co",
+        EXPO_PUBLIC_ENABLE_GOGOPASS: "yes",
+        EXPO_PUBLIC_REVENUECAT_WEB_API_KEY: "test_web_public",
       }),
     ).toEqual([]);
   });
@@ -146,6 +217,7 @@ describe("web export env guard", () => {
       findWebExportEnvProblems({
         EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
         EXPO_PUBLIC_API_URL: "https://api-preview.gogocash.co",
+        EXPO_PUBLIC_ENABLE_GOGOPASS: "0",
         EXPO_PUBLIC_FRONTEND_URL: "https://preview.gogocash.co",
       }),
     ).toEqual([]);
@@ -166,6 +238,7 @@ describe("web export env guard", () => {
     const problems = findWebExportEnvProblems({
       EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
       EXPO_PUBLIC_API_URL: "https://api-staging.gogocash.co",
+      EXPO_PUBLIC_ENABLE_GOGOPASS: "0",
       EXPO_PUBLIC_FRONTEND_URL: "https://app-staging.gogocash.co",
     });
     // Staging+staging is a legitimate staging build, so it must still pass...
@@ -205,6 +278,7 @@ describe("web export env guard", () => {
       EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
       EXPO_PUBLIC_API_URL: "https://api.gogocash.co",
       EXPO_PUBLIC_APP_ENV: "staging",
+      EXPO_PUBLIC_ENABLE_GOGOPASS: "0",
       EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co",
       [HOSTED_BUILD_ENV_NAME]: "1",
     } as Record<string, string>;
@@ -230,6 +304,7 @@ describe("web export env guard", () => {
       findWebExportEnvProblems({
         EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
         EXPO_PUBLIC_API_URL: "https://api.gogocash.co",
+        EXPO_PUBLIC_ENABLE_GOGOPASS: "0",
         EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co",
       }),
     ).toEqual([]);
@@ -241,6 +316,7 @@ describe("web export env guard", () => {
       findWebExportEnvProblems({
         EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
         EXPO_PUBLIC_API_URL: "https://api.gogocash.co",
+        EXPO_PUBLIC_ENABLE_GOGOPASS: "0",
         EXPO_PUBLIC_FRONTEND_URL: "https://gogocash.co",
       }),
     ).toEqual([]);

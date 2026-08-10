@@ -60,10 +60,20 @@ import {
   QuestProvisionalScoreLeaseSchema,
 } from 'src/quest-provisional-score/schemas/quest-provisional-score-lease.schema';
 import { QuestProvisionalScoreReconciliationService } from './quest-provisional-score-reconciliation.service';
+import {
+  GoGoPassBenefitRedemption,
+  GoGoPassBenefitRedemptionSchema,
+} from './schemas/gogopass-benefit-redemption.schema';
+import {
+  Membership,
+  MembershipSchema,
+} from 'src/admin/membership/schemas/membership.schema';
+import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-configuration.module';
 
 @Module({
   imports: [
     CacheModule.register(),
+    RevenueCatConfigurationModule,
     AnalyticsModule,
     PointModule,
     InvolveModule,
@@ -98,6 +108,11 @@ import { QuestProvisionalScoreReconciliationService } from './quest-provisional-
         name: QuestProvisionalScoreLease.name,
         schema: QuestProvisionalScoreLeaseSchema,
       },
+      {
+        name: GoGoPassBenefitRedemption.name,
+        schema: GoGoPassBenefitRedemptionSchema,
+      },
+      { name: Membership.name, schema: MembershipSchema },
     ]),
   ],
   controllers: [WithdrawController],

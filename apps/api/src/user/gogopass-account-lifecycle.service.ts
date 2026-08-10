@@ -1,0 +1,81 @@
+import { Injectable } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model, Types } from 'mongoose';
+import { Membership } from 'src/admin/membership/schemas/membership.schema';
+import { GoGoPassEnrollmentPermit } from 'src/customer-billing/schemas/gogopass-enrollment-permit.schema';
+
+@Injectable()
+export class GoGoPassAccountLifecycleService {
+  constructor(
+    @InjectModel(Membership.name)
+    private readonly membershipModel: Model<Membership>,
+    @InjectModel(GoGoPassEnrollmentPermit.name)
+    private readonly permitModel: Model<GoGoPassEnrollmentPermit>,
+  ) {}
+
+  async prepareAnonymization(userId: Types.ObjectId, now: Date): Promise<void> {
+    await this.membershipModel.updateOne(
+      { source: 'revenuecat', user_id: userId },
+      {
+        $min: { benefits_terminated_at: now, end_date: now },
+        $set: {
+          last_verified_at: now,
+          provider_status: 'account_deleted',
+          status: 'expired',
+          will_renew: false,
+        },
+        $unset: {
+          provider_app_user_id: '',
+          provider_management_url: '',
+        },
+      },
+    );
+    await this.permitModel.updateMany(
+      { status: 'reserved', user_id: userId },
+      {
+        $set: { status: 'available' },
+        $unset: {
+          activated_at: '',
+          app_user_id: '',
+          reservation_attempt_id: '',
+          reserved_until: '',
+          user_id: '',
+        },
+      },
+    );
+    await this.permitModel.updateMany(
+      { status: 'purchase_started', user_id: userId },
+      {
+        $push: {
+          reconciliation_history: {
+            $each: [{ action: 'released_on_account_purge', at: now }],
+            $slice: -20,
+          },
+        },
+        $set: { status: 'available' },
+        $unset: {
+          activated_at: '',
+          app_user_id: '',
+          last_provider_inactive_at: '',
+          last_provider_status: '',
+          provider_inactive_observations: '',
+          purchase_started_at: '',
+          reservation_attempt_id: '',
+          reserved_until: '',
+          user_id: '',
+        },
+      },
+    );
+    await this.permitModel.updateMany(
+      { status: 'activated', user_id: userId },
+      {
+        $unset: {
+          app_user_id: '',
+          reservation_attempt_id: '',
+          reserved_until: '',
+          user_id: '',
+        },
+      },
+    );
+  }
+}

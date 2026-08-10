@@ -546,6 +546,31 @@ describe('QuestRevisionService', () => {
     expect(questModel.findById).not.toHaveBeenCalled();
   });
 
+  it.each(['1', 'yes'])(
+    'does not broaden the task-v2 engine flag to %s',
+    async (flag) => {
+      process.env.QUEST_TASK_V2_ENABLED = flag;
+
+      await expect(
+        service.publishRevision(
+          new Types.ObjectId().toHexString(),
+          {
+            request_key: 'quest-publish:august-2026',
+            expected_campaign_revision: 0,
+            expected_config_revision: 0,
+          },
+          actorId,
+        ),
+      ).rejects.toMatchObject({
+        status: 503,
+        response: expect.objectContaining({
+          code: 'QUEST_TASK_V2_UNAVAILABLE',
+        }),
+      });
+      expect(questModel.findById).not.toHaveBeenCalled();
+    },
+  );
+
   it('keeps publication unavailable until the separate readiness gate is enabled', async () => {
     process.env.QUEST_REVISION_PUBLISH_READY = 'false';
     process.env.QUEST_TASK_V2_ENABLED = 'true';
@@ -568,6 +593,32 @@ describe('QuestRevisionService', () => {
     });
     expect(questModel.findById).not.toHaveBeenCalled();
   });
+
+  it.each(['1', 'yes'])(
+    'does not broaden the publication readiness flag to %s',
+    async (flag) => {
+      process.env.QUEST_REVISION_PUBLISH_READY = flag;
+      process.env.QUEST_TASK_V2_ENABLED = 'true';
+
+      await expect(
+        service.publishRevision(
+          new Types.ObjectId().toHexString(),
+          {
+            request_key: 'quest-publish:august-2026',
+            expected_campaign_revision: 0,
+            expected_config_revision: 0,
+          },
+          actorId,
+        ),
+      ).rejects.toMatchObject({
+        status: 503,
+        response: expect.objectContaining({
+          code: 'QUEST_REVISION_PUBLISH_NOT_READY',
+        }),
+      });
+      expect(questModel.findById).not.toHaveBeenCalled();
+    },
+  );
 
   it('blocks publication while the legacy threshold decision is unresolved', async () => {
     process.env.QUEST_TASK_V2_ENABLED = 'true';
@@ -762,6 +813,114 @@ describe('QuestRevisionService', () => {
       }),
       { returnDocument: 'after' },
     );
+  });
+
+  it('rejects a draft whose provisional leaderboard would omit GoGoPass bonus rows', async () => {
+    process.env.QUEST_TASK_V2_ENABLED = 'true';
+    process.env.REVENUECAT_ENTITLEMENTS_ENABLED = '  YeS  ';
+    const id = new Types.ObjectId();
+    questModel.findById.mockReturnValue(
+      query({
+        _id: id,
+        revision_of: new Types.ObjectId(),
+        publication_status: 'draft',
+        reward_model: 'task_v2',
+        campaign_revision: 0,
+        config_revision: 0,
+        start_date: new Date('2099-08-01T00:00:00.000Z'),
+        end_date: new Date('2099-08-31T00:00:00.000Z'),
+        tasks: [
+          {
+            task_key: 'task_referral_12345678',
+            task_type: 'friend_referral',
+            points: 50,
+            enabled: true,
+            wording_en: 'Invite an eligible friend',
+            completion_rule: 'account_created',
+          },
+        ],
+        rewards: [{ rank: 1, reward: 1200 }],
+        banner_en: 'en',
+        banner_th: 'th',
+        sub_banner_en: 'sub-en',
+        sub_banner_th: 'sub-th',
+        blocked_decisions: [],
+        provisional_scoring: {
+          policy: 'tracked_pending_v1',
+          state: 'live',
+        },
+      }),
+    );
+
+    await expect(
+      service.publishRevision(
+        id.toHexString(),
+        {
+          request_key: 'quest-publish:gogopass-incompatible',
+          expected_campaign_revision: 0,
+          expected_config_revision: 0,
+        },
+        actorId,
+      ),
+    ).rejects.toMatchObject({
+      status: 400,
+      response: expect.objectContaining({
+        message: expect.stringContaining('GoGoPass'),
+      }),
+    });
+    expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('rejects publication with an enabled positive-point brand task while GoGoPass is enabled', async () => {
+    process.env.QUEST_TASK_V2_ENABLED = 'true';
+    process.env.REVENUECAT_ENTITLEMENTS_ENABLED = '1';
+    const id = new Types.ObjectId();
+    questModel.findById.mockReturnValue(
+      query({
+        _id: id,
+        revision_of: new Types.ObjectId(),
+        publication_status: 'draft',
+        reward_model: 'task_v2',
+        campaign_revision: 0,
+        config_revision: 0,
+        start_date: new Date('2099-08-01T00:00:00.000Z'),
+        end_date: new Date('2099-08-31T00:00:00.000Z'),
+        tasks: [
+          {
+            task_key: 'task_brand_12345678',
+            task_type: 'brand_purchase',
+            points: 50,
+            enabled: true,
+            wording_en: 'Buy from this brand',
+          },
+        ],
+        rewards: [{ rank: 1, reward: 1200 }],
+        banner_en: 'en',
+        banner_th: 'th',
+        sub_banner_en: 'sub-en',
+        sub_banner_th: 'sub-th',
+        blocked_decisions: [],
+      }),
+    );
+
+    await expect(
+      service.publishRevision(
+        id.toHexString(),
+        {
+          request_key: 'quest-publish:gogopass-brand-task',
+          expected_campaign_revision: 0,
+          expected_config_revision: 0,
+        },
+        actorId,
+      ),
+    ).rejects.toMatchObject({
+      status: 400,
+      response: expect.objectContaining({
+        code: 'GOGOPASS_QUEST_INCOMPATIBLE',
+        reason: 'brand_purchase',
+      }),
+    });
+    expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
   it('returns the published winner when an identical concurrent publish loses CAS', async () => {

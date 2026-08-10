@@ -72,6 +72,7 @@ import {
   TermsDecision,
   TermsDecisionSchema,
 } from 'src/legal-documents/schemas/terms-decision.schema';
+import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-configuration.module';
 
 @Module({
   imports: [
@@ -79,6 +80,7 @@ import {
     // quest.points_earned email. Optional means a missing import fails SILENTLY
     // (no emails, no error), so notification.module.spec asserts it is here.
     NotificationModule,
+    RevenueCatConfigurationModule,
     AnalyticsModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([

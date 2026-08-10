@@ -92,6 +92,7 @@ import { QuestProvisionalScoreService } from 'src/quest-provisional-score/quest-
 import { PUBLIC_QUEST_FIELDS } from './quest-public-fields';
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import { assertGoGoPassQuestCompatible } from 'src/customer-billing/gogopass-quest-compatibility';
 
 const ACTIVE_OFFER_FILTER = {
   disabled: { $ne: true },
@@ -1905,6 +1906,10 @@ export class PointService {
       reward_caps: rewardCaps,
       tasks: normalizedTasks as unknown as Array<Record<string, unknown>>,
     };
+    assertGoGoPassQuestCompatible({
+      ...nextConfig,
+      provisional_scoring: (quest as any).provisional_scoring,
+    });
     const currentEconomicConfig = {
       reward_model: (quest as any).reward_model,
       timezone: (quest as any).timezone,
@@ -2466,6 +2471,9 @@ export class PointService {
       );
     }
     const isCreateRequest = !createQuestDto._id;
+    if (isCreateRequest) {
+      assertGoGoPassQuestCompatible({});
+    }
     const qaMarker = createQuestDto.qa_marker?.trim();
     const qaCleanupNonce = createQuestDto.qa_cleanup_nonce?.trim();
     if (Boolean(qaMarker) !== Boolean(qaCleanupNonce)) {
@@ -2549,6 +2557,9 @@ export class PointService {
         String(existingQuestRecord.line ?? '') !==
           String(createQuestDto.line ?? '')),
     );
+    if (scheduleEconomicChange) {
+      assertGoGoPassQuestCompatible(existingQuestRecord);
+    }
     const campaignEconomicChange =
       scheduleEconomicChange || socialRewardEconomicChange;
     if (
