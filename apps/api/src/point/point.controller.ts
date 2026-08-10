@@ -10,9 +10,10 @@ import {
   UseInterceptors,
   UploadedFiles,
   Header,
+  Headers,
 } from '@nestjs/common';
 import { PointService } from './point.service';
-import { CreatePointDto } from './dto/create-point.dto';
+import { AdminCreatePointDto, CreatePointDto } from './dto/create-point.dto';
 import { ApiBearerAuth, ApiBody, ApiSecurity } from '@nestjs/swagger';
 import { Request } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
@@ -195,6 +196,39 @@ export class PointController {
       limits: { fileSize: resolveMaxUploadBytes() },
     }),
   )
+  /**
+   * Grant points to one member.
+   *
+   * @Roles('superadmin') matches the other value-MINTING routes
+   * (POST /withdraw/create-conversion-reward, POST /admin/add-conversion)
+   * rather than the 'approver' tier used for edits: creating balance from
+   * nothing is a strictly larger authority than moving an existing row.
+   *
+   * The Idempotency-Key header is OPTIONAL because neither existing client
+   * sends one. Without it the ledger key is derived from the grant's own effect
+   * and a repeat is refused as a duplicate; with it an exact retry replays the
+   * first grant. See PointService.adminCreatePoint.
+   *
+   * Replaces a Next.js mock that reported success and wrote nothing.
+   */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('superadmin')
+  @Post('admin-create-point')
+  @ApiBody({ type: AdminCreatePointDto })
+  adminCreatePoint(
+    @Body() body: AdminCreatePointDto,
+    @Req() req: Request,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ) {
+    return this.pointService.adminCreatePoint(
+      body,
+      requireAdminActor(req),
+      idempotencyKey,
+    );
+  }
+
   @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication

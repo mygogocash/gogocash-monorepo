@@ -6,12 +6,21 @@ import {
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { Connection, Model, Types } from 'mongoose';
+import { ClientSession, Connection, Model, Types } from 'mongoose';
 import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { WalletAdjustment } from './schemas/wallet-adjustment.schema';
-import { WalletAdjustDto } from './dto/wallet.dto';
+import { ResolveCashbackRequestDto, WalletAdjustDto } from './dto/wallet.dto';
+import {
+  CASHBACK_REQUEST_PENDING_STATUS,
+  EXTRA_CASHBACK_OFFER_NAME,
+  cashbackRequestResolvedStatus,
+  normalizeCashbackRequestReason,
+  requireCashbackRequestAction,
+  requireCashbackRequestConversionId,
+} from './cashback-request-scope';
+import { CANONICAL_APPROVED_CONVERSION_STATUS } from 'src/common/conversion-status';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminActor } from '../activity/admin-activity.actor';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
@@ -372,5 +381,190 @@ export class WalletsService {
     }
 
     return adjustment.toObject();
+  }
+
+  /**
+   * Resolve one pending "Extra cashback" request — approve credits the wallet.
+   *
+   * Replaces a Next.js mock that reported success and wrote nothing. Four
+   * safety decisions, each pinned by a test in cashback-request-resolve.spec:
+   *
+   *  1. SCOPE. The update predicate requires
+   *     `offer_name === EXTRA_CASHBACK_OFFER_NAME`. Authentication and even the
+   *     superadmin tier are not enough authority to approve an arbitrary
+   *     provider conversion by numeric id, because approving IS crediting.
+   *  2. NO ARITHMETIC. `checkWithdraw` computes balance as an aggregation over
+   *     approved conversions, so the credit is the status transition. The
+   *     stored payout, currency and recipient are never read into a
+   *     calculation and never written, which is why no float rounding or minor
+   *     unit conversion appears here.
+   *  3. IDEMPOTENCY. The predicate also requires `pending`, so it is its own
+   *     retry fence: a replayed approve matches nothing and is reported as an
+   *     already-resolved conflict carrying the current status, never as a
+   *     second credit. This is why the route needs no Idempotency-Key header —
+   *     neither client sends one.
+   *  4. AMBIGUITY. `conversion_id` is NOT unique after the provider-identity
+   *     migration, so several pending cashback rows can share one id. Which
+   *     amount got approved would then be undefined behaviour; refuse instead.
+   *
+   * The transition itself matches what an Involve postback and
+   * `/admin/update-conversion` already perform, so no downstream pipeline sees
+   * a state it does not already handle.
+   */
+  async resolveCashbackRequest(
+    conversionIdRaw: unknown,
+    dto: ResolveCashbackRequestDto,
+    actor: AdminActor,
+  ) {
+    const conversionId = requireCashbackRequestConversionId(conversionIdRaw);
+    const action = requireCashbackRequestAction(dto?.action);
+    const reason = normalizeCashbackRequestReason(dto?.reason);
+    const nextStatus = cashbackRequestResolvedStatus(
+      action,
+      CANONICAL_APPROVED_CONVERSION_STATUS,
+    );
+    const pendingRequestFilter = {
+      conversion_id: conversionId,
+      offer_name: EXTRA_CASHBACK_OFFER_NAME,
+      conversion_status: CASHBACK_REQUEST_PENDING_STATUS,
+    };
+    // Stamped on the row so a reviewer reading a credited conversion sees who
+    // approved it without joining the activity log. The activity log remains
+    // the append-only forensic record; this field is the row's own provenance.
+    const decision = {
+      action,
+      reason,
+      admin_actor_id: actor.id,
+      admin_actor_label: actor.label,
+      resolved_at: new Date(),
+    };
+
+    const session = await this.connection.startSession();
+    let resolved: Record<string, unknown> | undefined;
+    try {
+      await session.withTransaction(async () => {
+        const pendingMatches = await this.conversionModel
+          .countDocuments(pendingRequestFilter)
+          .session(session)
+          .exec();
+        if (pendingMatches > 1) {
+          throw new ConflictException({
+            message:
+              'Several pending cashback requests share that conversion id. ' +
+              'Resolve them from the conversion records so the credited ' +
+              'amount is unambiguous.',
+            conversion_id: conversionId,
+            pending_matches: pendingMatches,
+          });
+        }
+
+        const updated = (await this.conversionModel
+          .findOneAndUpdate(
+            pendingRequestFilter,
+            {
+              $set: {
+                conversion_status: nextStatus,
+                'raw.cashback_request_decision': decision,
+              },
+            },
+            { returnDocument: 'after', session },
+          )
+          .lean()
+          .exec()) as unknown as Record<string, unknown> | null;
+        if (!updated) {
+          await this.refusePendingCashbackRequest(conversionId, session);
+        }
+
+        resolved = updated as Record<string, unknown>;
+        await this.adminActivity.appendRequired(
+          {
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action:
+              action === 'approve'
+                ? 'wallet.cashback_request_approved'
+                : 'wallet.cashback_request_rejected',
+            entity_type: 'conversion',
+            entity_id: String(resolved._id ?? conversionId),
+            summary:
+              action === 'approve'
+                ? `Approved a ${String(resolved.currency ?? '')} ${String(
+                    resolved.payout ?? '',
+                  )} cashback request and credited the wallet`.replace(
+                    /\s+/g,
+                    ' ',
+                  )
+                : `Rejected a ${String(resolved.currency ?? '')} ${String(
+                    resolved.payout ?? '',
+                  )} cashback request`.replace(/\s+/g, ' '),
+            metadata: {
+              conversion_id: conversionId,
+              conversion_status: nextStatus,
+              payout: resolved.payout,
+              currency: resolved.currency,
+              user_id: resolved.user_id ? String(resolved.user_id) : undefined,
+              reason,
+            },
+          },
+          session,
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    if (!resolved) {
+      throw new ConflictException('The cashback decision was not committed.');
+    }
+
+    return {
+      conversion_id: conversionId,
+      conversion_status: String(resolved.conversion_status ?? nextStatus),
+      offer_name: String(resolved.offer_name ?? EXTRA_CASHBACK_OFFER_NAME),
+      payout: resolved.payout,
+      currency: resolved.currency,
+      user_id: resolved.user_id ? String(resolved.user_id) : undefined,
+      resolved_at: decision.resolved_at,
+    };
+  }
+
+  /**
+   * Explain why the scoped pending update matched nothing, and always throw.
+   *
+   * Split out so the caller's happy path stays readable, and so each refusal
+   * is a distinct status the client can act on: 404 for an id that does not
+   * exist, 409 naming the current status for a replay, and 409 for a
+   * conversion outside this route's cashback-request scope.
+   */
+  private async refusePendingCashbackRequest(
+    conversionId: number,
+    session: ClientSession,
+  ): Promise<never> {
+    const existing = (await this.conversionModel
+      .findOne({ conversion_id: conversionId })
+      .select('_id conversion_id conversion_status offer_name')
+      .session(session)
+      .lean()
+      .exec()) as unknown as Record<string, unknown> | null;
+
+    if (!existing) {
+      throw new NotFoundException(`Cashback request ${conversionId} not found`);
+    }
+    if (existing.offer_name !== EXTRA_CASHBACK_OFFER_NAME) {
+      throw new ConflictException({
+        message:
+          'That conversion is not a cashback request. This route resolves ' +
+          'operator-filed cashback requests only.',
+        conversion_id: conversionId,
+      });
+    }
+    throw new ConflictException({
+      message:
+        'That cashback request was already resolved. Nothing was credited ' +
+        'a second time.',
+      conversion_id: conversionId,
+      conversion_status: existing.conversion_status,
+    });
   }
 }

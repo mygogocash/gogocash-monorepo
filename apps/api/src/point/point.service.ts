@@ -72,6 +72,19 @@ import {
 } from './quest-task.contract';
 import { mergeMerchantPriceCatalogue } from '../quest-provisional-score/quest-merchant-bonus-overlay';
 import { assertSamePointLedgerEffect } from './point-ledger-idempotency';
+import {
+  ADMIN_POINT_GRANT_CONVERSION_ID,
+  ADMIN_POINT_RECIPIENT_MATCH_LIMIT,
+  adminPointLedgerKey,
+  adminPointRecipientLookup,
+  isPointLedgerDuplicateKeyError,
+  normalizeAdminPointGrant,
+  requireAdminPointRequestKey,
+} from './admin-point-grant';
+import {
+  normalizeClaimEmail,
+  normalizeThaiPhone,
+} from 'src/user/mycashback-claim';
 import { buildTaskV2QuestRankPipeline } from './quest-task-v2-leaderboard';
 import {
   legacyQuestPayoutConfigChecksum,
@@ -380,6 +393,258 @@ export class PointService {
     // approval resolves to the same record instead of double-paying.
     await this.refreshQuestProjectionForPoint(pointDup);
     return pointDup;
+  }
+
+  /**
+   * Grant points to one member on an operator's authority (MONEY).
+   *
+   * Replaces a Next.js mock that reported success and wrote nothing. Four
+   * safety decisions, each pinned by a test in admin-create-point.spec:
+   *
+   *  1. RECIPIENT. The form collects "email or mobile", so this resolves both —
+   *     but only through exact, indexed `$in` lookups over the stored spellings,
+   *     re-compared in memory afterwards. Zero exact matches is a refusal and
+   *     so is more than one: `user.schema.ts` records why guessing is unsafe
+   *     (a recycled Thai mobile silently re-targets whose balance moves).
+   *  2. WHOLE UNITS. A point has no minor unit and the balance is an unrounded
+   *     `sum(add) - sum(remove)` aggregation, so a fractional grant is refused
+   *     rather than accumulating float error across a member's history.
+   *  3. IDEMPOTENCY. Neither caller sends an Idempotency-Key, so the ledger key
+   *     is derived from the effect (recipient + label + amount) and the partial
+   *     unique index on `points.idempotency_key` is the fence. A repeat is
+   *     reported as a CONFLICT naming the earlier grant — never as a second
+   *     credit and never as a silent replay reporting success, which is exactly
+   *     the mock behaviour this route removes. A client that supplies a key
+   *     gets true replay semantics instead.
+   *  4. AUDIT. The ledger row and its activity record commit in one
+   *     transaction, so a privileged credit cannot exist without its forensic
+   *     record.
+   *
+   * Deliberately does NOT reuse `addPointsToUser`: that writer is not
+   * session-aware, so the audit append could not be atomic with the credit.
+   * Its quest-projection refresh is also irrelevant here — it only fires for
+   * `referral` and `reward_quest_social:*`, and grants are namespaced away
+   * from both.
+   */
+  async adminCreatePoint(
+    input: { point_name?: unknown; point_amount?: unknown; user?: unknown },
+    actor: AdminActor,
+    requestKeyRaw?: unknown,
+  ) {
+    const command = normalizeAdminPointGrant(input);
+    const requestKey = requireAdminPointRequestKey(requestKeyRaw);
+    const recipientId = await this.resolveAdminPointRecipient(
+      command.recipient,
+    );
+    const idempotencyKey = adminPointLedgerKey({
+      userId: recipientId,
+      action: command.action,
+      points: command.points,
+      requestKey,
+    });
+    const ledgerEffect = {
+      user_id: new Types.ObjectId(recipientId),
+      conversion_id: ADMIN_POINT_GRANT_CONVERSION_ID,
+      point: command.points,
+      type: 'add',
+      action: command.action,
+      idempotency_key: idempotencyKey,
+    };
+
+    const session = await this.pointModel.db.startSession();
+    let granted: Record<string, unknown> | undefined;
+    let replayed = false;
+    try {
+      try {
+        await session.withTransaction(async () => {
+          const existing = await this.pointModel
+            .findOne({ idempotency_key: idempotencyKey })
+            .session(session)
+            .exec();
+          if (existing) {
+            granted = this.acceptExistingAdminPointGrant(
+              existing,
+              ledgerEffect,
+              requestKey,
+            );
+            replayed = true;
+            return;
+          }
+
+          const [created] = await this.pointModel.create([ledgerEffect], {
+            session,
+          });
+          granted = created as unknown as Record<string, unknown>;
+          await this.adminActivity.appendRequired(
+            {
+              actor_type: 'admin',
+              actor_id: actor.id,
+              actor_label: actor.label,
+              action: 'point.admin_granted',
+              entity_type: 'point',
+              entity_id: String(granted._id),
+              summary: `Granted ${command.points} points (${command.pointName})`,
+              metadata: {
+                user_id: recipientId,
+                points: command.points,
+                point_name: command.pointName,
+                ledger_action: command.action,
+                idempotency_mode: requestKey ? 'request_key' : 'effect',
+              },
+            },
+            session,
+          );
+        });
+      } catch (error) {
+        if (!isPointLedgerDuplicateKeyError(error)) throw error;
+        // Unique-key race: a concurrent identical grant inserted first. The
+        // winner owns the credit and the audit row; this caller must never
+        // report a fresh one.
+        const winner = await this.pointModel
+          .findOne({ idempotency_key: idempotencyKey })
+          .exec();
+        // `points` has exactly one unique index, so the collided row should
+        // always be readable. If it is not, surface the driver's own error
+        // rather than comparing against a missing row — same fallback as
+        // addPointsToUser.
+        if (!winner) throw error;
+        granted = this.acceptExistingAdminPointGrant(
+          winner,
+          ledgerEffect,
+          requestKey,
+        );
+        replayed = true;
+      }
+    } finally {
+      await session.endSession();
+    }
+
+    if (!granted) {
+      throw new ConflictException('The points grant was not committed.');
+    }
+
+    if (!replayed) {
+      // After commit, and never allowed to fail the request: the credit and its
+      // audit record are already durable, so a 500 here would only send the
+      // operator into a retry that then reports a duplicate.
+      try {
+        await this.analytics.capture(
+          'points_granted',
+          {
+            userId: recipientId,
+            distinctId: recipientId,
+            platform: 'api',
+          },
+          {
+            points: command.points,
+            reason: command.action,
+            source: 'admin_grant',
+          },
+        );
+      } catch {
+        this.logger.error(
+          'admin_point_grant_analytics_failed code=post_commit_capture',
+        );
+      }
+    }
+
+    return {
+      point_id: String(granted._id),
+      point_name: command.pointName,
+      point: command.points,
+      user_id: recipientId,
+      /** True when this response replays an earlier grant rather than crediting. */
+      duplicate: replayed,
+    };
+  }
+
+  /**
+   * A row already holds this ledger key. Either replay it or refuse.
+   *
+   * `assertSamePointLedgerEffect` first proves the stored row is the SAME
+   * effect, so a key bound to a different amount can never be reported as this
+   * caller's success. Then the mode decides: with a caller-supplied request key
+   * an exact retry is a legitimate replay; without one the key encodes the
+   * effect itself, so a second arrival is a duplicate grant and refusing is
+   * the only honest answer.
+   */
+  private acceptExistingAdminPointGrant(
+    existing: unknown,
+    ledgerEffect: {
+      user_id: Types.ObjectId;
+      conversion_id: number;
+      point: number;
+      type: string;
+      action: string;
+      idempotency_key: string;
+    },
+    requestKey: string | undefined,
+  ): Record<string, unknown> {
+    const durable = assertSamePointLedgerEffect(
+      existing,
+      ledgerEffect,
+    ) as unknown as Record<string, unknown>;
+    if (!requestKey) {
+      throw new ConflictException({
+        message:
+          'Those points were already granted to that member. Granting again ' +
+          'would credit them twice. Send a distinct Idempotency-Key, or ' +
+          'change the point name, if a second grant is intended.',
+        point_id: String(durable?._id),
+        point: durable?.point,
+      });
+    }
+    return durable;
+  }
+
+  /**
+   * Resolve the grant recipient to exactly one member id, or refuse.
+   *
+   * Every query asks for exact stored values so it stays indexable, and every
+   * returned row is re-compared against the normalized input before it can be
+   * credited. That second gate is why a query widened by a later edit can
+   * produce nothing worse than a refusal.
+   */
+  private async resolveAdminPointRecipient(recipient: string): Promise<string> {
+    const lookup = adminPointRecipientLookup(recipient);
+
+    if (lookup.kind === 'id') {
+      const byId = await this.userModel
+        .findById(lookup.id)
+        .select('_id')
+        .lean()
+        .exec();
+      if (!byId) {
+        throw new BadRequestException('That member does not exist.');
+      }
+      return String((byId as { _id: unknown })._id);
+    }
+
+    const field = lookup.kind === 'email' ? 'email' : 'mobile';
+    const rows = (await this.userModel
+      .find({ [field]: { $in: lookup.storedCandidates } })
+      .select(`_id ${field}`)
+      .limit(ADMIN_POINT_RECIPIENT_MATCH_LIMIT)
+      .lean()
+      .exec()) as unknown as Record<string, unknown>[] | null;
+
+    const exact = (rows ?? []).filter((row) =>
+      lookup.kind === 'email'
+        ? normalizeClaimEmail(row.email) === lookup.normalized
+        : normalizeThaiPhone(row.mobile) === lookup.normalized,
+    );
+    if (exact.length === 0) {
+      throw new BadRequestException('That member does not exist.');
+    }
+    if (exact.length > 1) {
+      throw new ConflictException({
+        message:
+          'That contact matches more than one member, so the recipient is ' +
+          'ambiguous. Grant by member id instead.',
+        matches: exact.length,
+      });
+    }
+    return String(exact[0]._id);
   }
 
   private async refreshQuestProjectionForPoint(point: Point): Promise<void> {

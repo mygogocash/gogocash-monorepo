@@ -11,7 +11,11 @@ import request, { type Response } from 'supertest';
 import { TelegramAuthDto, FirebaseIdTokenDto } from '../auth/dto/auth.dto';
 import { DiscoverReorderDto } from '../admin/discover/discover.dto';
 import { CreateWithdrawDto } from '../withdraw/dto/create-withdraw.dto';
-import { WalletAdjustDto } from '../admin/wallets/dto/wallet.dto';
+import {
+  ResolveCashbackRequestDto,
+  WalletAdjustDto,
+} from '../admin/wallets/dto/wallet.dto';
+import { AdminCreatePointDto } from '../point/dto/create-point.dto';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from './validation-pipe.options';
 
 /**
@@ -46,6 +50,16 @@ class PipeTestController {
 
   @Post('wallet-adjust')
   walletAdjust(@Body() dto: WalletAdjustDto) {
+    return { ok: true, dto };
+  }
+
+  @Post('cashback-request')
+  cashbackRequest(@Body() dto: ResolveCashbackRequestDto) {
+    return { ok: true, dto };
+  }
+
+  @Post('admin-create-point')
+  adminCreatePoint(@Body() dto: AdminCreatePointDto) {
     return { ok: true, dto };
   }
 }
@@ -168,6 +182,76 @@ describe('global ValidationPipe wiring (#46 whitelist)', () => {
   ])('rejects unsafe wallet adjustment body %j', (body) =>
     expectStatus(
       request(app.getHttpServer()).post('/pipe-test/wallet-adjust').send(body),
+      400,
+    ),
+  );
+
+  it('accepts the exact cashback decision bodies both clients send', async () => {
+    await request(app.getHttpServer())
+      .post('/pipe-test/cashback-request')
+      .send({ action: 'approve' })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post('/pipe-test/cashback-request')
+      .send({ action: 'reject', reason: 'duplicate of ticket 88' })
+      .expect(201);
+  });
+
+  it.each([
+    {},
+    { action: 'paid' },
+    // No case/whitespace tolerance: both clients send a typed literal.
+    { action: 'APPROVE' },
+    { action: 'approve ' },
+    // A target status must not be nameable — approve means exactly
+    // pending -> approved on an Extra cashback row and nothing else.
+    { action: 'approve', conversion_status: 'approved' },
+    { action: 'approve', offer_name: 'Starbucks TH' },
+    { action: 'approve', payout: 999_999 },
+    { action: 'reject', reason: 'x'.repeat(501) },
+  ])('rejects unsafe cashback decision body %j', (body) =>
+    expectStatus(
+      request(app.getHttpServer())
+        .post('/pipe-test/cashback-request')
+        .send(body),
+      400,
+    ),
+  );
+
+  it('accepts the exact points grant body both clients send', () =>
+    request(app.getHttpServer())
+      .post('/pipe-test/admin-create-point')
+      .send({ point_name: 'Loyalty top-up', point_amount: 500, user: 'a@b.co' })
+      .expect(201));
+
+  it.each([
+    {},
+    { point_name: 'Loyalty top-up', point_amount: 500 },
+    { point_name: '', point_amount: 500, user: 'a@b.co' },
+    // Points are whole units; the balance aggregation has no rounding stage.
+    { point_name: 'Loyalty top-up', point_amount: 12.5, user: 'a@b.co' },
+    { point_name: 'Loyalty top-up', point_amount: 0, user: 'a@b.co' },
+    { point_name: 'Loyalty top-up', point_amount: -500, user: 'a@b.co' },
+    { point_name: 'Loyalty top-up', point_amount: 10_000_001, user: 'a@b.co' },
+    // Neither the ledger type nor the action is client-selectable: 'remove'
+    // would be a clawback, and a chosen action could forge a referral payout.
+    {
+      point_name: 'Loyalty top-up',
+      point_amount: 500,
+      user: 'a@b.co',
+      type: 'remove',
+    },
+    {
+      point_name: 'Loyalty top-up',
+      point_amount: 500,
+      user: 'a@b.co',
+      action: 'referral',
+    },
+  ])('rejects unsafe points grant body %j', (body) =>
+    expectStatus(
+      request(app.getHttpServer())
+        .post('/pipe-test/admin-create-point')
+        .send(body),
       400,
     ),
   );

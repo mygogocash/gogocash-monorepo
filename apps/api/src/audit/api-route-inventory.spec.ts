@@ -171,13 +171,29 @@ describe('API route inventory', () => {
     // inventory's `public` bucket because it has no Nest guard; its service
     // verifies BOTH an exact Authorization value and the raw-body HMAC before
     // parsing or persisting the event.
+    // +1 role-gated path 2026-08-10: POST
+    // /admin/wallets/cashback-request/:conversionId, @Roles('superadmin').
+    // Replaces a Next.js mock that reported success and wrote nothing. Matches
+    // the tier of POST /admin/wallets/:userId/adjust rather than the 'approver'
+    // tier used for conversion status edits, because approving transitions the
+    // row to `approved` and checkWithdraw reads approved conversions as
+    // balance — the transition IS a wallet credit. Its authority is bounded
+    // BELOW the tier by an offer_name scope, so it can only resolve
+    // operator-filed "Extra cashback" requests, never an arbitrary provider
+    // conversion.
+    // +1 role-gated path 2026-08-10: POST /point/admin-create-point,
+    // @Roles('superadmin'). Replaces the second success-reporting Next.js mock;
+    // matches the other value-MINTING routes rather than an edit tier. Its
+    // Idempotency-Key header is optional because neither existing client sends
+    // one — the ledger key falls back to the grant's own effect and a repeat is
+    // refused as a duplicate rather than replayed as a success.
     expect(inventory.counts).toEqual({
-      total: 412,
+      total: 414,
       controllers: 56,
-      paths: 358,
+      paths: 360,
       public: 66,
       authenticated: 95,
-      role_gated: 244,
+      role_gated: 246,
       partner_scoped: 1,
       internal: 6,
     });

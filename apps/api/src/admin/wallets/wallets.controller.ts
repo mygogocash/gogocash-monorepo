@@ -16,7 +16,11 @@ import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
 import { WalletsService } from './wallets.service';
-import { WalletQueryDto, WalletAdjustDto } from './dto/wallet.dto';
+import {
+  WalletQueryDto,
+  WalletAdjustDto,
+  ResolveCashbackRequestDto,
+} from './dto/wallet.dto';
 import { requireAdminActor } from '../activity/admin-activity.actor';
 
 @ApiTags('Admin Wallets')
@@ -55,6 +59,34 @@ export class WalletsController {
   @Put(':userId/unfreeze')
   unfreeze(@Param('userId') userId: string, @Req() req: Request) {
     return this.walletsService.unfreeze(userId, requireAdminActor(req));
+  }
+
+  /**
+   * Approve or reject one pending "Extra cashback" request.
+   *
+   * Declared BEFORE `:userId/adjust` so the literal first segment can never be
+   * shadowed by the parameterised sibling as more two-segment POSTs are added.
+   *
+   * @Roles('superadmin') matches `:userId/adjust` rather than the 'approver'
+   * tier used for status edits: approving transitions the row to `approved`,
+   * and checkWithdraw reads approved conversions as balance, so this IS a
+   * direct wallet credit. The screen that calls it already says a super-admin
+   * must respond.
+   *
+   * Replaces a Next.js mock that reported success and wrote nothing.
+   */
+  @Roles('superadmin')
+  @Post('cashback-request/:conversionId')
+  resolveCashbackRequest(
+    @Param('conversionId') conversionId: string,
+    @Body() dto: ResolveCashbackRequestDto,
+    @Req() req: Request,
+  ) {
+    return this.walletsService.resolveCashbackRequest(
+      conversionId,
+      dto,
+      requireAdminActor(req),
+    );
   }
 
   // Direct balance credit/debit — highest-trust money action.
