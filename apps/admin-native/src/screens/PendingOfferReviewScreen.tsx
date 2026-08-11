@@ -28,10 +28,22 @@ import {
   type MutationIntent,
   useConfirmedMutation,
 } from "@admin/mutations/useConfirmedMutation";
+import {
+  buttonStyle,
+  buttonTextStyle,
+  listRowStyle,
+  screenContentStyle,
+  screenStyle,
+  space,
+  type as typeScale,
+  useThemedStyles,
+  type AdminTheme,
+} from "@admin/theme";
 
 type Decision = { offer: PendingOffer; action: "approve" | "reject" };
 
 export function PendingOfferReviewScreen() {
+  const styles = useThemedStyles(createPendingOfferStyles);
   const fetcher = useCallback(
     async (args: { page: number; pageSize: number; search: string }) =>
       listPendingOffers(await getSharedAdminApiClient(), args),
@@ -113,16 +125,18 @@ export function PendingOfferReviewScreen() {
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => ask(item, "reject")}
+                  style={styles.rejectButton}
                   testID="pending-offer-reject"
                 >
-                  <Text style={styles.reject}>Reject</Text>
+                  <Text style={styles.rejectText}>Reject</Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => ask(item, "approve")}
+                  style={styles.approveButton}
                   testID="pending-offer-approve"
                 >
-                  <Text style={styles.approve}>Approve</Text>
+                  <Text style={styles.approveText}>Approve</Text>
                 </Pressable>
               </View>
             )}
@@ -145,15 +159,49 @@ export function PendingOfferReviewScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, gap: 8, padding: 16 },
-  heading: { fontSize: 12, fontWeight: "500" },
-  row: { gap: 6, paddingVertical: 12 },
-  name: { fontSize: 15, fontWeight: "500" },
-  actions: { flexDirection: "row", gap: 20 },
-  reject: { fontSize: 14, paddingVertical: 6 },
-  approve: { fontSize: 14, fontWeight: "600", paddingVertical: 6 },
-  readOnly: { fontSize: 13, paddingVertical: 6 },
-  empty: { fontSize: 14, paddingVertical: 12 },
-  error: { fontSize: 13 },
-});
+/**
+ * Reject and Approve were bare `Text` with 6pt of padding — around 32pt — on the
+ * control that publishes an offer to every customer. Both now go through
+ * `buttonStyle` and its 44pt floor (docs/UI_DESIGN_SYSTEM.md §1).
+ *
+ * Approve gets the filled primary and Reject the outlined secondary: the
+ * publishing action is the one that needs to be unmistakable, and the shape
+ * difference survives for an operator who cannot rely on colour.
+ */
+function createPendingOfferStyles(t: AdminTheme) {
+  return StyleSheet.create({
+    container: {
+      ...screenContentStyle(t.layout.screenPadding, t.layout.maxContentWidth),
+      ...screenStyle(t.colors),
+      gap: space.sm,
+    },
+    heading: {
+      ...typeScale.micro,
+      color: t.colors.inkMuted,
+      textTransform: "uppercase",
+    },
+    /** Interactive: the row carries the two decisions. */
+    row: {
+      ...listRowStyle(t.colors, { interactive: true }),
+      gap: space.sm,
+      paddingVertical: space.md,
+    },
+    name: { ...typeScale.value, color: t.colors.ink },
+    actions: { alignItems: "center", flexDirection: "row", gap: space.md },
+    rejectButton: buttonStyle(t.colors, "secondary"),
+    rejectText: buttonTextStyle(t.colors, "secondary"),
+    approveButton: buttonStyle(t.colors, "primary"),
+    approveText: buttonTextStyle(t.colors, "primary"),
+    readOnly: {
+      ...typeScale.body,
+      color: t.colors.inkMuted,
+      paddingVertical: space.xs,
+    },
+    empty: {
+      ...typeScale.value,
+      color: t.colors.inkMuted,
+      paddingVertical: space.md,
+    },
+    error: { ...typeScale.body, color: t.colors.dangerText },
+  });
+}

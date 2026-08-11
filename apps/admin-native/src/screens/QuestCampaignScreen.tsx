@@ -34,6 +34,17 @@ import type { AdminPickedImage } from "@admin/media/adminMediaTypes";
 import { type ImagePickerLike, pickImage } from "@admin/media/pickImage";
 import { ConfirmWriteSheet } from "@admin/mutations/ConfirmWriteSheet";
 import { useConfirmedMutation } from "@admin/mutations/useConfirmedMutation";
+import {
+  buttonStyle,
+  buttonTextStyle,
+  inputStyle,
+  screenContentStyle,
+  screenStyle,
+  space,
+  type as typeScale,
+  useThemedStyles,
+  type AdminTheme,
+} from "@admin/theme";
 
 export type QuestCampaignScreenProps = {
   picker: ImagePickerLike;
@@ -45,6 +56,7 @@ export function QuestCampaignScreen({
   picker,
   questId,
 }: QuestCampaignScreenProps) {
+  const styles = useThemedStyles(createQuestCampaignStyles);
   const mode = questId ? "edit" : "create";
   const [capabilities, setCapabilities] = useState<QuestCapabilities | null>(
     null,
@@ -200,6 +212,7 @@ export function QuestCampaignScreen({
         accessibilityLabel="Quest name"
         onChangeText={setName}
         placeholder={mode === "edit" ? "Name (blank keeps current)" : "Name"}
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={name}
       />
@@ -208,6 +221,7 @@ export function QuestCampaignScreen({
         autoCapitalize="none"
         onChangeText={setStartDate}
         placeholder="Start date (YYYY-MM-DD)"
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={startDate}
       />
@@ -216,6 +230,7 @@ export function QuestCampaignScreen({
         autoCapitalize="none"
         onChangeText={setEndDate}
         placeholder="End date (YYYY-MM-DD)"
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={endDate}
       />
@@ -224,6 +239,7 @@ export function QuestCampaignScreen({
         autoCapitalize="none"
         onChangeText={setFacebookPage}
         placeholder="Facebook page"
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={facebookPage}
       />
@@ -232,6 +248,7 @@ export function QuestCampaignScreen({
         autoCapitalize="none"
         onChangeText={setFacebookPost}
         placeholder="Facebook post"
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={facebookPost}
       />
@@ -240,6 +257,7 @@ export function QuestCampaignScreen({
         autoCapitalize="none"
         onChangeText={setLine}
         placeholder="Line"
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={line}
       />
@@ -253,6 +271,7 @@ export function QuestCampaignScreen({
             inputMode="numeric"
             onChangeText={setCampaignRevision}
             placeholder="Campaign revision"
+            placeholderTextColor={styles.placeholderColor.color}
             style={styles.input}
             value={campaignRevision}
           />
@@ -261,6 +280,7 @@ export function QuestCampaignScreen({
             inputMode="numeric"
             onChangeText={setConfigRevision}
             placeholder="Config revision"
+            placeholderTextColor={styles.placeholderColor.color}
             style={styles.input}
             value={configRevision}
           />
@@ -277,8 +297,9 @@ export function QuestCampaignScreen({
           accessibilityRole="button"
           key={slot}
           onPress={() => void pick(slot)}
+          style={styles.pickButton}
         >
-          <Text style={styles.pickRow}>
+          <Text style={styles.pickText}>
             {slot}:{" "}
             {banners[slot]?.name ?? (mode === "edit" ? "keep current" : "none")}
           </Text>
@@ -293,8 +314,12 @@ export function QuestCampaignScreen({
 
       {saved ? <Text style={styles.done}>Saved.</Text> : null}
 
-      <Pressable accessibilityRole="button" onPress={ask}>
-        <Text style={styles.submit}>
+      <Pressable
+        accessibilityRole="button"
+        onPress={ask}
+        style={styles.submitButton}
+      >
+        <Text style={styles.submitText}>
           {mode === "create" ? "Review quest" : "Review changes"}
         </Text>
       </Pressable>
@@ -311,14 +336,44 @@ export function QuestCampaignScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, gap: 8, padding: 16 },
-  heading: { fontSize: 16, fontWeight: "600" },
-  input: { borderRadius: 8, borderWidth: 1, padding: 10 },
-  pickRow: { fontSize: 14, paddingVertical: 6 },
-  note: { fontSize: 12 },
-  submit: { fontSize: 15, fontWeight: "600", paddingVertical: 10 },
-  readOnly: { fontSize: 14, lineHeight: 20, paddingVertical: 6 },
-  error: { fontSize: 13 },
-  done: { fontSize: 14, fontWeight: "500" },
-});
+/**
+ * The four banner pickers and the submit control were bare `Text` inside a
+ * `Pressable`, landing near 32pt and 40pt. Both now go through `buttonStyle` and
+ * its 44pt floor (docs/UI_DESIGN_SYSTEM.md §1).
+ *
+ * `input` also had `borderWidth: 1` with no `borderColor`, which React Native
+ * resolves to BLACK — all eight fields, including the two CAS revision fields,
+ * drew an opaque black frame.
+ *
+ * The revision note is a warning about overwriting another admin's values, so it
+ * takes the warning ink rather than sitting at muted-caption weight where it
+ * reads as a footnote.
+ */
+function createQuestCampaignStyles(t: AdminTheme) {
+  return StyleSheet.create({
+    container: {
+      ...screenContentStyle(t.layout.screenPadding, t.layout.maxContentWidth),
+      ...screenStyle(t.colors),
+      gap: space.sm,
+    },
+    heading: { ...typeScale.subtitle, color: t.colors.ink },
+    input: inputStyle(t.colors),
+    placeholderColor: { color: t.colors.placeholder },
+    pickButton: {
+      ...buttonStyle(t.colors, "secondary"),
+      alignItems: "flex-start",
+    },
+    pickText: buttonTextStyle(t.colors, "secondary"),
+    note: { ...typeScale.caption, color: t.colors.warningText },
+    submitButton: buttonStyle(t.colors, "primary"),
+    submitText: buttonTextStyle(t.colors, "primary"),
+    readOnly: {
+      ...typeScale.value,
+      color: t.colors.inkMuted,
+      paddingVertical: space.xs,
+    },
+    error: { ...typeScale.body, color: t.colors.dangerText },
+    /** `accentText`, never `accent`: mint on the canvas is 1.99:1. */
+    done: { ...typeScale.value, color: t.colors.accentText },
+  });
+}

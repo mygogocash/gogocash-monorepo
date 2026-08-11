@@ -21,6 +21,17 @@ import type { AdminPickedImage } from "@admin/media/adminMediaTypes";
 import { type ImagePickerLike, pickImage } from "@admin/media/pickImage";
 import { ConfirmWriteSheet } from "@admin/mutations/ConfirmWriteSheet";
 import { useConfirmedMutation } from "@admin/mutations/useConfirmedMutation";
+import {
+  buttonStyle,
+  buttonTextStyle,
+  inputStyle,
+  screenContentStyle,
+  screenStyle,
+  space,
+  type as typeScale,
+  useThemedStyles,
+  type AdminTheme,
+} from "@admin/theme";
 
 type Slot = "logo" | "logoCircle" | "banner";
 
@@ -31,6 +42,7 @@ const SLOT_LABEL: Record<Slot, string> = {
 };
 
 export function BrandCreateScreen({ picker }: { picker: ImagePickerLike }) {
+  const styles = useThemedStyles(createBrandCreateStyles);
   const [name, setName] = useState("");
   const [country, setCountry] = useState<BrandCountry>("Thailand");
   const [isGlobal, setIsGlobal] = useState(false);
@@ -102,6 +114,7 @@ export function BrandCreateScreen({ picker }: { picker: ImagePickerLike }) {
         accessibilityLabel="Brand name"
         onChangeText={setName}
         placeholder="Brand name"
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={name}
       />
@@ -112,11 +125,17 @@ export function BrandCreateScreen({ picker }: { picker: ImagePickerLike }) {
           <Pressable
             accessibilityLabel={`Country ${option}`}
             accessibilityRole="button"
+            accessibilityState={{ selected: country === option }}
             key={option}
             onPress={() => setCountry(option)}
+            style={
+              country === option ? styles.countryOnButton : styles.countryButton
+            }
           >
             <Text
-              style={country === option ? styles.countryOn : styles.country}
+              style={
+                country === option ? styles.countryOnText : styles.countryText
+              }
             >
               {option}
             </Text>
@@ -127,8 +146,9 @@ export function BrandCreateScreen({ picker }: { picker: ImagePickerLike }) {
       <Pressable
         accessibilityRole="button"
         onPress={() => setIsGlobal((v) => !v)}
+        style={styles.toggleButton}
       >
-        <Text style={styles.toggle}>
+        <Text style={styles.toggleText}>
           {isGlobal ? "Global brand: yes" : "Global brand: no"}
         </Text>
       </Pressable>
@@ -138,6 +158,7 @@ export function BrandCreateScreen({ picker }: { picker: ImagePickerLike }) {
         autoCapitalize="none"
         onChangeText={setCategories}
         placeholder="Categories (comma separated)"
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={categories}
       />
@@ -146,14 +167,16 @@ export function BrandCreateScreen({ picker }: { picker: ImagePickerLike }) {
         autoCapitalize="none"
         onChangeText={setShopSlug}
         placeholder="Shop slug (optional)"
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={shopSlug}
       />
       <Pressable
         accessibilityRole="button"
         onPress={() => setShopVisible((v) => !v)}
+        style={styles.toggleButton}
       >
-        <Text style={styles.toggle}>
+        <Text style={styles.toggleText}>
           {shopVisible ? "Shop visible: yes" : "Shop visible: no"}
         </Text>
       </Pressable>
@@ -164,8 +187,9 @@ export function BrandCreateScreen({ picker }: { picker: ImagePickerLike }) {
           accessibilityRole="button"
           key={slot}
           onPress={() => void pick(slot)}
+          style={styles.pickButton}
         >
-          <Text style={styles.pickRow}>
+          <Text style={styles.pickText}>
             {SLOT_LABEL[slot]}: {images[slot]?.name ?? "none"}
           </Text>
         </Pressable>
@@ -183,8 +207,12 @@ export function BrandCreateScreen({ picker }: { picker: ImagePickerLike }) {
         <Text style={styles.done}>Created: {created}</Text>
       ) : null}
 
-      <Pressable accessibilityRole="button" onPress={ask}>
-        <Text style={styles.submit}>Review brand</Text>
+      <Pressable
+        accessibilityRole="button"
+        onPress={ask}
+        style={styles.submitButton}
+      >
+        <Text style={styles.submitText}>Review brand</Text>
       </Pressable>
 
       <ConfirmWriteSheet
@@ -199,16 +227,50 @@ export function BrandCreateScreen({ picker }: { picker: ImagePickerLike }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, gap: 8, padding: 16 },
-  heading: { fontSize: 16, fontWeight: "600" },
-  input: { borderRadius: 8, borderWidth: 1, padding: 10 },
-  countries: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  country: { fontSize: 13, paddingVertical: 4 },
-  countryOn: { fontSize: 13, fontWeight: "700", paddingVertical: 4 },
-  toggle: { fontSize: 14, paddingVertical: 6 },
-  pickRow: { fontSize: 14, paddingVertical: 6 },
-  submit: { fontSize: 15, fontWeight: "600", paddingVertical: 10 },
-  error: { fontSize: 13 },
-  done: { fontSize: 14, fontWeight: "500" },
-});
+/**
+ * Nine tap targets on this screen were bare `Text` inside a `Pressable`. The six
+ * country chips sat at roughly 24pt — the smallest interactive control found in
+ * the app — and the two toggles and the three picker rows at roughly 32pt. All
+ * of them now go through `buttonStyle` and its 44pt floor
+ * (docs/UI_DESIGN_SYSTEM.md §1).
+ *
+ * The selected country was signalled by WEIGHT ALONE (700 vs 400 at the same
+ * size and colour), which is not a reliable difference at 13pt. It now carries
+ * the filled primary treatment, and `accessibilityState.selected` says the same
+ * thing to a screen reader.
+ *
+ * `input` also had `borderWidth: 1` with no `borderColor`, which React Native
+ * resolves to BLACK — all three fields drew an opaque black frame.
+ */
+function createBrandCreateStyles(t: AdminTheme) {
+  return StyleSheet.create({
+    container: {
+      ...screenContentStyle(t.layout.screenPadding, t.layout.maxContentWidth),
+      ...screenStyle(t.colors),
+      gap: space.sm,
+    },
+    heading: { ...typeScale.subtitle, color: t.colors.ink },
+    input: inputStyle(t.colors),
+    placeholderColor: { color: t.colors.placeholder },
+    countries: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+    countryButton: buttonStyle(t.colors, "secondary"),
+    countryText: buttonTextStyle(t.colors, "secondary"),
+    countryOnButton: buttonStyle(t.colors, "primary"),
+    countryOnText: buttonTextStyle(t.colors, "primary"),
+    toggleButton: {
+      ...buttonStyle(t.colors, "secondary"),
+      alignItems: "flex-start",
+    },
+    toggleText: buttonTextStyle(t.colors, "secondary"),
+    pickButton: {
+      ...buttonStyle(t.colors, "secondary"),
+      alignItems: "flex-start",
+    },
+    pickText: buttonTextStyle(t.colors, "secondary"),
+    submitButton: buttonStyle(t.colors, "primary"),
+    submitText: buttonTextStyle(t.colors, "primary"),
+    error: { ...typeScale.body, color: t.colors.dangerText },
+    /** `accentText`, never `accent`: mint on the canvas is 1.99:1. */
+    done: { ...typeScale.value, color: t.colors.accentText },
+  });
+}

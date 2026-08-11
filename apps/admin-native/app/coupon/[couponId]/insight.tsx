@@ -8,8 +8,17 @@ import {
   getCouponInsights,
 } from "@admin/api/couponInsightsApi";
 import { BarChart } from "@admin/charts/BarChart";
+import {
+  screenContentStyle,
+  screenStyle,
+  space,
+  type as typeScale,
+  useThemedStyles,
+  type AdminTheme,
+} from "@admin/theme";
 
 export default function CouponInsightRoute() {
+  const styles = useThemedStyles(createCouponInsightStyles);
   const { couponId } = useLocalSearchParams<{ couponId: string }>();
   const key = couponId ?? "";
   const { data, isPending, error } = useQuery<CouponInsights | null>({
@@ -24,7 +33,7 @@ export default function CouponInsightRoute() {
     return <ActivityIndicator accessibilityLabel="Loading insights" />;
   if (error) {
     return (
-      <Text accessibilityRole="alert" style={styles.meta}>
+      <Text accessibilityRole="alert" style={styles.error}>
         Could not load insights: {error.message}
       </Text>
     );
@@ -50,8 +59,19 @@ export default function CouponInsightRoute() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, gap: 6, padding: 16 },
-  title: { fontSize: 20, fontWeight: "600" },
-  meta: { fontSize: 13 },
-});
+function createCouponInsightStyles(t: AdminTheme) {
+  return StyleSheet.create({
+    container: {
+      ...screenContentStyle(t.layout.screenPadding, t.layout.maxContentWidth),
+      ...screenStyle(t.colors),
+      gap: space.sm,
+    },
+    title: { ...typeScale.sectionTitle, color: t.colors.ink },
+    meta: { ...typeScale.body, color: t.colors.inkMuted },
+    /**
+     * A load failure rendered in the same muted grey as "No insights for this
+     * coupon" reads as an empty state rather than as a fault.
+     */
+    error: { ...typeScale.body, color: t.colors.dangerText },
+  });
+}

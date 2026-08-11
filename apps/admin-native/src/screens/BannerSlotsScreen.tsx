@@ -25,8 +25,20 @@ import { getSharedAdminApiClient } from "@admin/api/sharedClient";
 import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
 import { ConfirmWriteSheet } from "@admin/mutations/ConfirmWriteSheet";
 import { useConfirmedMutation } from "@admin/mutations/useConfirmedMutation";
+import {
+  buttonStyle,
+  buttonTextStyle,
+  listRowStyle,
+  screenContentStyle,
+  screenStyle,
+  space,
+  type as typeScale,
+  useThemedStyles,
+  type AdminTheme,
+} from "@admin/theme";
 
 export function BannerSlotsScreen({ surface }: { surface: BannerSurfaceId }) {
+  const styles = useThemedStyles(createBannerSlotsStyles);
   const [slots, setSlots] = useState<readonly BannerSlot[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [target, setTarget] = useState<BannerSlot | null>(null);
@@ -97,8 +109,9 @@ export function BannerSlotsScreen({ surface }: { surface: BannerSurfaceId }) {
             <Pressable
               accessibilityRole="button"
               onPress={() => askToggle(item)}
+              style={styles.actionButton}
             >
-              <Text style={styles.action}>
+              <Text style={styles.actionText}>
                 {item.enabled ? "Take down" : "Put live"}
               </Text>
             </Pressable>
@@ -121,12 +134,37 @@ export function BannerSlotsScreen({ surface }: { surface: BannerSurfaceId }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, gap: 8, padding: 16 },
-  heading: { fontSize: 16, fontWeight: "600" },
-  row: { gap: 3, paddingVertical: 12 },
-  title: { fontSize: 15, fontWeight: "500" },
-  meta: { fontSize: 13 },
-  action: { fontSize: 14, fontWeight: "600", paddingVertical: 6 },
-  error: { fontSize: 13 },
-});
+/**
+ * The take-down / put-live control was a bare `Text` with 6pt of padding —
+ * around 32pt — and it is the control that changes what every customer sees on
+ * the home page. It now goes through `buttonStyle` and its 44pt floor
+ * (docs/UI_DESIGN_SYSTEM.md §1).
+ *
+ * `gap: 3` was off the 4-base grid; the label-over-value stack takes `space.hair`
+ * like every other one in the app.
+ */
+function createBannerSlotsStyles(t: AdminTheme) {
+  return StyleSheet.create({
+    container: {
+      ...screenContentStyle(t.layout.screenPadding, t.layout.maxContentWidth),
+      ...screenStyle(t.colors),
+      gap: space.sm,
+    },
+    heading: { ...typeScale.subtitle, color: t.colors.ink },
+    /** Interactive: the row carries the toggle, so it takes the tap height. */
+    row: {
+      ...listRowStyle(t.colors, { interactive: true }),
+      gap: space.hair,
+      paddingVertical: space.md,
+    },
+    title: { ...typeScale.value, color: t.colors.ink },
+    meta: { ...typeScale.body, color: t.colors.inkMuted },
+    actionButton: {
+      ...buttonStyle(t.colors, "secondary"),
+      alignSelf: "flex-start",
+      marginTop: space.xs,
+    },
+    actionText: buttonTextStyle(t.colors, "secondary"),
+    error: { ...typeScale.body, color: t.colors.dangerText },
+  });
+}

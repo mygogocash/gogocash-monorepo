@@ -1,15 +1,10 @@
 import { useCallback } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, FlatList, Text, View } from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
 import type { AdminApiClient } from "@admin/api/client";
 import { useListQuery } from "@admin/lists/useListQuery";
+import { createListScreenStyles, useThemedStyles } from "@admin/theme";
 
 export type CatalogListScreenProps<T> = {
   /** Fetches the whole (unpaginated) collection. */
@@ -36,6 +31,7 @@ export function CatalogListScreen<T>({
   loadingLabel,
   emptyLabel,
 }: CatalogListScreenProps<T>) {
+  const styles = useThemedStyles(createListScreenStyles);
   const fetcher = useCallback(
     async () => fetchAll(await getSharedAdminApiClient()),
     [fetchAll],
@@ -60,7 +56,7 @@ export function CatalogListScreen<T>({
         }
         renderItem={({ item }) => (
           <View style={styles.row}>
-            <Text style={styles.name}>{primary(item)}</Text>
+            <Text style={styles.primary}>{primary(item)}</Text>
             <Text style={styles.meta}>{secondary(item)}</Text>
           </View>
         )}
@@ -69,12 +65,3 @@ export function CatalogListScreen<T>({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, gap: 8, padding: 16 },
-  row: { gap: 2, paddingVertical: 10 },
-  name: { fontSize: 15, fontWeight: "500" },
-  meta: { fontSize: 12 },
-  empty: { fontSize: 14, paddingVertical: 12 },
-  error: { fontSize: 13 },
-});

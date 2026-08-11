@@ -46,8 +46,8 @@ const EXEMPT_DIRS = ["src/theme", "src/__tests__", "src/test-support"];
  * the theme layer existed — one `StyleSheet.create` per file, zero sharing.
  */
 const UNMIGRATED: readonly string[] = [
-  "app/brands/[id].tsx",
-  "app/coupon/[couponId]/insight.tsx",
+  // app/brands/[id].tsx — MIGRATED.
+  // app/coupon/[couponId]/insight.tsx — MIGRATED.
   // app/index.tsx — MIGRATED.
   // src/charts/BarChart.tsx — MIGRATED. Removing an entry is how this list moves;
   // the count may only fall.
@@ -55,15 +55,15 @@ const UNMIGRATED: readonly string[] = [
   // src/mutations/ConfirmWriteSheet.tsx — MIGRATED.
   // src/screens/ActivityScreen.tsx — MIGRATED.
   // src/screens/AdminUsersScreen.tsx — MIGRATED.
-  "src/screens/AppOpenPopupSettingsScreen.tsx",
-  "src/screens/AppOpenPopupStatusScreen.tsx",
-  "src/screens/BannerSlotsScreen.tsx",
-  "src/screens/BrandCreateScreen.tsx",
-  "src/screens/BrandsScreen.tsx",
-  "src/screens/CatalogListScreen.tsx",
-  "src/screens/CatalogOverviewScreen.tsx",
-  "src/screens/CategoriesScreen.tsx",
-  "src/screens/CouponScreen.tsx",
+  // src/screens/AppOpenPopupSettingsScreen.tsx — MIGRATED.
+  // src/screens/AppOpenPopupStatusScreen.tsx — MIGRATED.
+  // src/screens/BannerSlotsScreen.tsx — MIGRATED.
+  // src/screens/BrandCreateScreen.tsx — MIGRATED.
+  // src/screens/BrandsScreen.tsx — MIGRATED.
+  // src/screens/CatalogListScreen.tsx — MIGRATED.
+  // src/screens/CatalogOverviewScreen.tsx — MIGRATED.
+  // src/screens/CategoriesScreen.tsx — MIGRATED.
+  // src/screens/CouponScreen.tsx — MIGRATED.
   // src/screens/CreditScoreScreen.tsx — MIGRATED.
   // src/screens/DashboardScreen.tsx — MIGRATED.
   // src/screens/ExecutiveScreen.tsx — MIGRATED.
@@ -72,9 +72,9 @@ const UNMIGRATED: readonly string[] = [
   // src/screens/MyCashbackScreen.tsx — MIGRATED.
   // src/screens/PartnerDetailScreen.tsx — MIGRATED.
   // src/screens/PartnersScreen.tsx — MIGRATED.
-  "src/screens/PendingOfferReviewScreen.tsx",
+  // src/screens/PendingOfferReviewScreen.tsx — MIGRATED.
   // src/screens/ProfileScreen.tsx — MIGRATED.
-  "src/screens/QuestCampaignScreen.tsx",
+  // src/screens/QuestCampaignScreen.tsx — MIGRATED.
   // src/screens/ReferralScreen.tsx — MIGRATED.
   // src/screens/RolesScreen.tsx — MIGRATED.
   "src/screens/SignInScreen.tsx",

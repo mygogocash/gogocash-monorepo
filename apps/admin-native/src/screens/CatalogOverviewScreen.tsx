@@ -9,6 +9,14 @@ import {
   listCommerceOrders,
 } from "@admin/api/catalogApi";
 import { BarChart } from "@admin/charts/BarChart";
+import {
+  screenContentStyle,
+  screenStyle,
+  space,
+  type as typeScale,
+  useThemedStyles,
+  type AdminTheme,
+} from "@admin/theme";
 
 /**
  * Catalogue overview: counts across the four collections.
@@ -24,6 +32,7 @@ import { BarChart } from "@admin/charts/BarChart";
  * silently reporting a different number under the same words.
  */
 export function CatalogOverviewScreen() {
+  const styles = useThemedStyles(createCatalogOverviewStyles);
   const client = () => getSharedAdminApiClient();
   const banners = useQuery({
     queryKey: ["catalog", "banners"],
@@ -50,7 +59,7 @@ export function CatalogOverviewScreen() {
   const failed = all.filter((q) => q.error);
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView contentContainerStyle={styles.container} style={styles.screen}>
       {failed.length > 0 ? (
         <Text accessibilityRole="alert" style={styles.error}>
           {failed.length} of 4 collections failed to load. Counts below exclude
@@ -73,8 +82,18 @@ export function CatalogOverviewScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { gap: 8, padding: 16 },
-  note: { fontSize: 12, marginTop: 8 },
-  error: { fontSize: 13 },
-});
+function createCatalogOverviewStyles(t: AdminTheme) {
+  return StyleSheet.create({
+    screen: screenStyle(t.colors),
+    container: {
+      ...screenContentStyle(t.layout.screenPadding, t.layout.maxContentWidth),
+      gap: space.sm,
+    },
+    note: {
+      ...typeScale.caption,
+      color: t.colors.inkMuted,
+      marginTop: space.sm,
+    },
+    error: { ...typeScale.body, color: t.colors.dangerText },
+  });
+}

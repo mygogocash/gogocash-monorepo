@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
+// Themed components need a provider: useThemedStyles throws without one so
+// that unstyled UI fails loudly rather than silently.
+import { renderWithTheme as render } from "@admin/test-support/renderWithTheme";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AppOpenPopup } from "@gogocash/contracts";
