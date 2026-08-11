@@ -15,6 +15,7 @@ import {
 } from "@admin/api/dashboardApi";
 import { listPartners } from "@admin/api/partnersApi";
 import { BarChart } from "@admin/charts/BarChart";
+import { MoneyOverTime } from "@admin/charts/MoneyOverTime";
 import {
   insetStyle,
   numericType,
@@ -153,6 +154,15 @@ export function ExecutiveScreen() {
             Points issued ({insights.data.range || "period"}):{" "}
             {insights.data.pointsIssued}
           </Text>
+
+          {/*
+            The dated money series. It needed no API work — the endpoint was
+            already sending it and this client was discarding it.
+          */}
+          <MoneyOverTime
+            currency={insights.data.currency}
+            points={insights.data.statistics.day}
+          />
 
           {trend.length > 0 ? (
             <BarChart
