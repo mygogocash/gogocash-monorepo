@@ -61,6 +61,8 @@ apps/app/public/sitemap.xml
 *.orig
 
 # misc
+.worktrees/
+.superpowers/
 .DS_Store
 *.log
 coverage/
