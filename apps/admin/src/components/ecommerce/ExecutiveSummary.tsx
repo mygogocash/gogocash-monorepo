@@ -11,10 +11,7 @@ import {
   UserCircleIcon,
 } from "@/icons";
 import { formatDateTime } from "@/lib/dateFormat";
-import {
-  DASHBOARD_INSIGHTS_QUERY_KEY,
-  fetchDashboardInsights,
-} from "@/lib/query/dashboardQueries";
+import { dashboardInsightsQueryOptions } from "@/lib/query/dashboardQueries";
 import type {
   DashboardInsightRangeValue,
   DashboardInsightsResponse,
@@ -69,9 +66,7 @@ export function ExecutiveSummary({
   range = "30d",
 }: ExecutiveSummaryProps = {}) {
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: [...DASHBOARD_INSIGHTS_QUERY_KEY, range],
-    queryFn: () => fetchDashboardInsights(range),
-    staleTime: 60_000,
+    ...dashboardInsightsQueryOptions(range),
   });
 
   if (isLoading) {

@@ -107,4 +107,20 @@ describe("fetchDashboardInsights", () => {
 
     expect(DASHBOARD_INSIGHTS_QUERY_KEY).toEqual(["dashboard", "insights"]);
   });
+
+  it("centralizes query freshness so dashboard remounts fetch current totals", async () => {
+    process.env.NEXT_PUBLIC_API_URL = "http://localhost:8080";
+    apiClientMock.getDashboardInsights.mockResolvedValue(INSIGHTS);
+    const { dashboardInsightsQueryOptions } = await import("./dashboardQueries");
+
+    const options = dashboardInsightsQueryOptions("90d");
+
+    expect(options.queryKey).toEqual(["dashboard", "insights", "90d"]);
+    expect(options.staleTime).toBe(60_000);
+    expect(options.refetchOnMount).toBe("always");
+    await expect(options.queryFn()).resolves.toEqual(INSIGHTS);
+    expect(apiClientMock.getDashboardInsights).toHaveBeenCalledWith({
+      range: "90d",
+    });
+  });
 });

@@ -131,10 +131,13 @@ describe('DashboardService response contract', () => {
     userModel.countDocuments
       .mockResolvedValueOnce(11)
       .mockResolvedValueOnce(9)
-      .mockResolvedValueOnce(2);
+      .mockResolvedValueOnce(2)
+      .mockResolvedValueOnce(0)
+      .mockResolvedValueOnce(0);
     myCashbackModel.countDocuments
       .mockResolvedValueOnce(7)
-      .mockResolvedValueOnce(6);
+      .mockResolvedValueOnce(6)
+      .mockResolvedValueOnce(1);
     conversionModel.aggregate.mockResolvedValueOnce([
       {
         currentTotals: [{ count: 2, totalPayout: 30, totalSaleAmount: 300 }],
@@ -844,23 +847,24 @@ describe('DashboardService response contract', () => {
     );
   });
 
-  it('counts current and prior users as of each window end, including MyCashback', async () => {
+  it('counts dashboard user headline totals separately from timestamp-scoped growth', async () => {
     userModel.countDocuments
-      .mockResolvedValueOnce(11)
-      .mockResolvedValueOnce(8)
-      .mockResolvedValueOnce(3);
+      .mockResolvedValueOnce(790)
+      .mockResolvedValueOnce(714)
+      .mockResolvedValueOnce(48)
+      .mockResolvedValueOnce(27)
+      .mockResolvedValueOnce(1);
     myCashbackModel.countDocuments
-      .mockResolvedValueOnce(7)
-      .mockResolvedValueOnce(5);
+      .mockResolvedValueOnce(1410613)
+      .mockResolvedValueOnce(1410000)
+      .mockResolvedValueOnce(613);
     conversionModel.aggregate.mockResolvedValueOnce([{}]);
     withdrawModel.aggregate.mockResolvedValueOnce([]);
     withdrawModel.countDocuments.mockResolvedValueOnce(0);
 
     const result = await service.getInsights('7d');
 
-    expect(userModel.countDocuments).toHaveBeenNthCalledWith(1, {
-      createdAt: { $lte: new Date('2026-07-18T12:00:00.000Z') },
-    });
+    expect(userModel.countDocuments).toHaveBeenNthCalledWith(1, {});
     expect(userModel.countDocuments).toHaveBeenNthCalledWith(2, {
       createdAt: { $lte: new Date('2026-07-11T11:59:59.999Z') },
     });
@@ -870,20 +874,38 @@ describe('DashboardService response contract', () => {
         $lte: new Date('2026-07-18T12:00:00.000Z'),
       },
     });
-    expect(myCashbackModel.countDocuments).toHaveBeenNthCalledWith(1, {
-      createdAt: { $lte: new Date('2026-07-18T12:00:00.000Z') },
+    expect(userModel.countDocuments).toHaveBeenNthCalledWith(4, {
+      $or: [{ createdAt: { $exists: false } }, { createdAt: null }],
     });
+    expect(userModel.countDocuments).toHaveBeenNthCalledWith(5, {
+      createdAt: { $gt: new Date('2026-07-18T12:00:00.000Z') },
+    });
+    expect(myCashbackModel.countDocuments).toHaveBeenNthCalledWith(1, {});
     expect(myCashbackModel.countDocuments).toHaveBeenNthCalledWith(2, {
       createdAt: { $lte: new Date('2026-07-11T11:59:59.999Z') },
     });
+    expect(myCashbackModel.countDocuments).toHaveBeenNthCalledWith(3, {
+      createdAt: {
+        $gte: new Date('2026-07-11T12:00:00.000Z'),
+        $lte: new Date('2026-07-18T12:00:00.000Z'),
+      },
+    });
     expect(result.kpis.current).toMatchObject({
-      gogocashUsers: 11,
-      mycashbackUsers: 7,
+      gogocashUsers: 790,
+      mycashbackUsers: 1410613,
     });
     expect(result.kpis.prior).toMatchObject({
-      gogocashUsers: 8,
-      mycashbackUsers: 5,
+      gogocashUsers: 714,
+      mycashbackUsers: 1410000,
     });
+    expect(result.kpis.newUsersInPeriod).toBe(48);
+    expect(result.growth?.newGoGoCashUsers).toBe(48);
+    expect(result.growth?.newMyCashbackReach).toBe(613);
+    expect(result.dataQuality.notices).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('27 GoGoCash user(s) are missing createdAt'),
+      ]),
+    );
   });
 
   it('interprets custom dates as exact Asia/Bangkok calendar-day instants', async () => {
@@ -986,8 +1008,12 @@ describe('DashboardService response contract', () => {
   it('returns null prior user and conversion KPIs for all range', async () => {
     userModel.countDocuments
       .mockResolvedValueOnce(11)
-      .mockResolvedValueOnce(11);
-    myCashbackModel.countDocuments.mockResolvedValueOnce(7);
+      .mockResolvedValueOnce(11)
+      .mockResolvedValueOnce(0)
+      .mockResolvedValueOnce(0);
+    myCashbackModel.countDocuments
+      .mockResolvedValueOnce(7)
+      .mockResolvedValueOnce(7);
     conversionModel.aggregate.mockResolvedValueOnce([{}]);
     withdrawModel.aggregate.mockResolvedValueOnce([]);
     withdrawModel.countDocuments.mockResolvedValueOnce(0);
@@ -995,8 +1021,8 @@ describe('DashboardService response contract', () => {
     const result = await service.getInsights('all');
 
     expect(result.kpis.prior).toBeNull();
-    expect(userModel.countDocuments).toHaveBeenCalledTimes(2);
-    expect(myCashbackModel.countDocuments).toHaveBeenCalledTimes(1);
+    expect(userModel.countDocuments).toHaveBeenCalledTimes(4);
+    expect(myCashbackModel.countDocuments).toHaveBeenCalledTimes(2);
   });
 
   it('uses deterministic zero and empty values when collections have no rows', async () => {

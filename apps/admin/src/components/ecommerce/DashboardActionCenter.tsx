@@ -3,10 +3,7 @@
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRightIcon } from "@/icons";
-import {
-  DASHBOARD_INSIGHTS_QUERY_KEY,
-  fetchDashboardInsights,
-} from "@/lib/query/dashboardQueries";
+import { dashboardInsightsQueryOptions } from "@/lib/query/dashboardQueries";
 import type { DashboardInsightRangeValue } from "@/types/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { dashboardAlertSeverityClass } from "@/lib/dashboardAlertSeverity";
@@ -17,9 +14,7 @@ export function DashboardActionCenter({
   range?: DashboardInsightRangeValue;
 }) {
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: [...DASHBOARD_INSIGHTS_QUERY_KEY, range],
-    queryFn: () => fetchDashboardInsights(range),
-    staleTime: 60_000,
+    ...dashboardInsightsQueryOptions(range),
   });
 
   if (isLoading) {

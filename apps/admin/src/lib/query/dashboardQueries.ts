@@ -29,3 +29,14 @@ export async function fetchDashboardInsights(
   assertDashboardApiConfiguration();
   return apiClient.getDashboardInsights({ range });
 }
+
+export function dashboardInsightsQueryOptions(
+  range: DashboardInsightRangeValue = "30d",
+) {
+  return {
+    queryKey: [...DASHBOARD_INSIGHTS_QUERY_KEY, range] as const,
+    queryFn: () => fetchDashboardInsights(range),
+    staleTime: 60_000,
+    refetchOnMount: "always" as const,
+  };
+}

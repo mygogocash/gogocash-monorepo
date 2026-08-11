@@ -354,6 +354,30 @@ describe("dashboard unavailable analytics", () => {
     ).toBeTruthy();
   });
 
+  it("renders GoGoCash user total separately from selected-period new users", () => {
+    queryState.value = {
+      data: {
+        ...fixture,
+        kpis: {
+          ...fixture.kpis,
+          current: {
+            ...fixture.kpis.current,
+            gogocashUsers: 790,
+          },
+          newUsersInPeriod: 48,
+        },
+      },
+      isLoading: false,
+      isError: false,
+    };
+
+    render(<ExecutiveSummary range="30d" />);
+
+    expect(screen.getByText("GoGoCash users")).toBeTruthy();
+    expect(screen.getByText("790")).toBeTruthy();
+    expect(screen.getByText("48 new in selected period")).toBeTruthy();
+  });
+
   it("keeps data confidence visible when the payout ratio is unavailable", () => {
     queryState.value = {
       data: { ...fixture, payoutRatio: null },

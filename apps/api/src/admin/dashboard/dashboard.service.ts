@@ -749,10 +749,15 @@ export class DashboardService {
     const window = dashboardRange(rawRange, now);
     const earliestConversionBoundary =
       window.prior?.from ?? window.current.from;
-    const currentUserFilter = { createdAt: { $lte: window.current.to } };
     const priorUserFilter = window.prior
       ? { createdAt: { $lte: window.prior.to } }
       : null;
+    const periodUserFilter = {
+      createdAt: { $gte: window.current.from, $lte: window.current.to },
+    };
+    const missingCreatedAtFilter = {
+      $or: [{ createdAt: { $exists: false } }, { createdAt: null }],
+    };
     const priorTotals = window.prior
       ? [conversionMatch(window.prior), totalsGroup()]
       : [{ $match: { $expr: { $eq: [1, 0] } } }, totalsGroup()];
@@ -763,6 +768,9 @@ export class DashboardService {
       priorGogocashUsers,
       priorMycashbackUsers,
       newUsersInPeriod,
+      newMycashbackReachInPeriod,
+      usersMissingCreatedAt,
+      usersWithFutureCreatedAt,
       userGrowthRows,
       conversionRows,
       withdrawRows,
@@ -772,19 +780,19 @@ export class DashboardService {
       favoriteRows,
       pointFacetRows,
     ] = await Promise.all([
-      this.userModel.countDocuments(currentUserFilter),
-      this.myCashbackModel.countDocuments(currentUserFilter),
+      this.userModel.countDocuments({}),
+      this.myCashbackModel.countDocuments({}),
       priorUserFilter
         ? this.userModel.countDocuments(priorUserFilter)
         : Promise.resolve<number | null>(null),
       priorUserFilter
         ? this.myCashbackModel.countDocuments(priorUserFilter)
         : Promise.resolve<number | null>(null),
-      this.userModel.countDocuments({
-        createdAt: { $gte: window.current.from, $lte: window.current.to },
-      }),
+      this.userModel.countDocuments(periodUserFilter),
+      this.myCashbackModel.countDocuments(periodUserFilter),
+      this.userModel.countDocuments(missingCreatedAtFilter),
+      this.userModel.countDocuments({ createdAt: { $gt: now } }),
       this.userModel.aggregate([
-        { $match: { createdAt: { $lte: window.current.to } } },
         {
           $project: {
             createdAt: 1,
@@ -1476,10 +1484,7 @@ export class DashboardService {
 
     const growth = {
       newGoGoCashUsers: newUsersInPeriod,
-      newMyCashbackReach:
-        window.prior == null
-          ? null
-          : Math.max(0, mycashbackUsers - (priorMycashbackUsers ?? 0)),
+      newMyCashbackReach: newMycashbackReachInPeriod,
       registrations: (userGrowthFacet.timeSeries ?? []).map((raw) => {
         const row = raw as Record<string, unknown>;
         return {
@@ -1751,6 +1756,11 @@ export class DashboardService {
     if (withdrawAggregation.unknownCount > 0) {
       dataQualityNotices.push(
         `${withdrawAggregation.unknownCount} withdrawal(s) use unmapped statuses.`,
+      );
+    }
+    if (usersMissingCreatedAt > 0 || usersWithFutureCreatedAt > 0) {
+      dataQualityNotices.push(
+        `${usersMissingCreatedAt} GoGoCash user(s) are missing createdAt and ${usersWithFutureCreatedAt} have future createdAt; totals include them, registration charts do not.`,
       );
     }
     const dataQuality = {

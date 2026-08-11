@@ -6,10 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import ChartTab, { type ChartTabId } from "../common/ChartTab";
 import { insightRangeShortLabel } from "./DashboardInsightRangeControl";
 import dynamic from "next/dynamic";
-import {
-  DASHBOARD_INSIGHTS_QUERY_KEY,
-  fetchDashboardInsights,
-} from "@/lib/query/dashboardQueries";
+import { dashboardInsightsQueryOptions } from "@/lib/query/dashboardQueries";
 import { getSummaryTotalsFromBundle } from "./statisticsChartMockData";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import {
@@ -424,9 +421,7 @@ export default function StatisticsChart({
   insightRange = "30d",
 }: StatisticsChartProps = {}) {
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: [...DASHBOARD_INSIGHTS_QUERY_KEY, insightRange],
-    queryFn: () => fetchDashboardInsights(insightRange),
-    staleTime: 60_000,
+    ...dashboardInsightsQueryOptions(insightRange),
   });
 
   if (isLoading) {
