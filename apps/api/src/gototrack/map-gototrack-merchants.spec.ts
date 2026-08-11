@@ -74,6 +74,21 @@ function port(shared: FakeState): MapMerchantsPort {
         (offer) => offer.brand_id === brandId && offer.source === 'involve',
       );
     },
+    async findInvolveOfferByOfferId(offerId) {
+      // Mirrors the Mongo filter: involve-sourced, not disabled, not awaiting or
+      // refused review. The fake keeps the same shape so a row the real port
+      // would reject cannot pass here either.
+      const row = shared.offers.find(
+        (offer) =>
+          offer.offer_id === offerId &&
+          offer.source === 'involve' &&
+          (offer as { disabled?: boolean }).disabled !== true &&
+          !['pending_review', 'rejected'].includes(
+            (offer as { status?: string }).status ?? '',
+          ),
+      );
+      return row ?? null;
+    },
     async findRemoteInvolveOffer(offerId) {
       return shared.remoteOffers.get(offerId) ?? null;
     },
@@ -352,7 +367,12 @@ describe('runMapMerchants — failure modes exit non-zero and write nothing', ()
     expect(stats.exitCode).not.toBe(0);
   });
 
-  it('refuses to re-point a merchant when the existing non-zero offer_id differs from the resolved one', async () => {
+  it('refuses a merchant whose non-zero offer_id names no live involve offer', async () => {
+    // Was "refuses to re-point when the existing offer_id differs". The safety
+    // property is unchanged — nothing is written and the exit is non-zero — but the
+    // diagnosis moved and is now more direct. A non-zero offer_id is the offer to
+    // resolve, so a bogus 999 is reported as "not a live involve offer" rather than
+    // being resolved via the brand hop and then reported as a mismatch.
     const shared = shopeeState();
     shared.merchants[0].offer_id = 999;
     shared.merchants[0].network_merchant_id = 999;
@@ -363,7 +383,69 @@ describe('runMapMerchants — failure modes exit non-zero and write nothing', ()
     });
 
     expect(shared.writes).toEqual([]);
-    expect(stats.errors[0].error).toMatch(/existing.*differs/i);
+    expect(stats.errors[0].error).toMatch(/not a live involve offer/i);
+    expect(stats.exitCode).not.toBe(0);
+  });
+
+  it('refuses to re-point a merchant whose network_merchant_id disagrees with the resolved offer', async () => {
+    // This is the re-point guard that still fires on the direct path, and it is
+    // the one that matters: offer_id is now taken from the row, so a tampered or
+    // stale network_merchant_id is the remaining way a merchant could end up
+    // minting against an identity nobody derived.
+    const shared = shopeeState();
+    shared.merchants[0].network_merchant_id = 999;
+    const stats = await runMapMerchants(port(shared), {
+      mode: 'map',
+      dryRun: true,
+      logger: silentLogger(),
+    });
+
+    expect(shared.writes).toEqual([]);
+    expect(stats.errors[0].error).toMatch(
+      /existing network_merchant_id 999 differs/i,
+    );
+    expect(stats.exitCode).not.toBe(0);
+  });
+
+  it('resolves from a seeded offer_id with no brands row at all', async () => {
+    // The production case: brands is empty and no offer carries a brand_id, so the
+    // original join could not resolve anything. The row names its offer directly
+    // and the script still derives network_merchant_id and cashback_rate itself.
+    const shared = shopeeState();
+    shared.merchants[0].offer_id = 5030;
+    shared.brands = [];
+    shared.offers = shared.offers.map((offer) => ({ ...offer, brand_id: '' }));
+    const stats = await runMapMerchants(port(shared), {
+      mode: 'map',
+      dryRun: true,
+      logger: silentLogger(),
+    });
+
+    expect(stats.errors).toEqual([]);
+    expect(stats.exitCode).toBe(0);
+  });
+
+  it.each([
+    ['disabled', { disabled: true }],
+    ['pending review', { status: 'pending_review' }],
+    ['rejected', { status: 'rejected' }],
+    ['a manual stub rather than an involve offer', { source: 'manual' }],
+  ])('refuses a seeded offer_id whose offer is %s', async (_label, patch) => {
+    // A manual stub is the documented Lazada failure: synthetic Date.now() ids
+    // clear a non-zero check, render a rate to customers, and fail every
+    // click-out. Excluding it here is the point of filtering on source.
+    const shared = shopeeState();
+    shared.merchants[0].offer_id = 5030;
+    shared.brands = [];
+    shared.offers = shared.offers.map((offer) => ({ ...offer, ...patch }));
+    const stats = await runMapMerchants(port(shared), {
+      mode: 'map',
+      dryRun: true,
+      logger: silentLogger(),
+    });
+
+    expect(shared.writes).toEqual([]);
+    expect(stats.errors[0].error).toMatch(/not a live involve offer/i);
     expect(stats.exitCode).not.toBe(0);
   });
 
@@ -467,8 +549,19 @@ describe('runMapMerchants — apply path with approve-file', () => {
 });
 
 describe('runMapMerchants — enable mode is a separate path', () => {
-  it('only flips enabled and never writes ids or cashback_rate', async () => {
+  /** A row that has already been through the mapping path. */
+  function mappedShopeeState() {
     const shared = shopeeState();
+    shared.merchants[0].offer_id = 5030;
+    shared.merchants[0].network_merchant_id = 103876;
+    return shared;
+  }
+
+  it('only flips enabled and never writes ids or cashback_rate', async () => {
+    // This previously enabled a row whose ids were both 0 — the very thing the
+    // guard below now refuses. The fixture is mapped first, which is the real
+    // operator sequence: map, then enable.
+    const shared = mappedShopeeState();
 
     const stats = await runMapMerchants(port(shared), {
       mode: 'enable',
@@ -480,6 +573,73 @@ describe('runMapMerchants — enable mode is a separate path', () => {
     expect(stats.exitCode).toBe(0);
     expect(shared.writes).toEqual([]);
     expect(shared.enables).toEqual([{ ids: ['merchant-shopee'] }]);
+  });
+
+  it.each([
+    ['both ids are placeholders', { offer_id: 0, network_merchant_id: 0 }],
+    ['only offer_id is mapped', { offer_id: 5030, network_merchant_id: 0 }],
+    [
+      'only network_merchant_id is mapped',
+      { offer_id: 0, network_merchant_id: 103876 },
+    ],
+  ])('refuses to enable when %s', async (_label, ids) => {
+    // The ordering hazard. An enabled row with a placeholder id is visible in the
+    // customer catalogue, matched by detection, downgraded to manual_review so no
+    // nudge renders, and then refused by resolveMintIdentity — a brand that looks
+    // supported and can never pay.
+    const shared = shopeeState();
+    Object.assign(shared.merchants[0], ids);
+
+    const stats = await runMapMerchants(port(shared), {
+      mode: 'enable',
+      selectors: ['merchant-shopee'],
+      logger: silentLogger(),
+    });
+
+    expect(shared.enables).toEqual([]);
+    expect(stats.exitCode).not.toBe(0);
+    expect(stats.errors[0].error).toMatch(/refusing to enable unmapped/i);
+  });
+
+  it('enables nothing at all when only one of several selectors is unmapped', async () => {
+    // All-or-nothing. A partial enable would publish some brands and not others
+    // with no record of which, and the operator's next move is to re-run it.
+    const shared = mappedShopeeState();
+    shared.merchants.push({
+      merchant_id: 'merchant-lazada',
+      brand_slug: 'lazada',
+      offer_id: 0,
+      network_merchant_id: 0,
+      brand_id: 'brand-lazada',
+      cashback_rate: '',
+      enabled: false,
+    });
+
+    const stats = await runMapMerchants(port(shared), {
+      mode: 'enable',
+      selectors: ['merchant-shopee', 'merchant-lazada'],
+      logger: silentLogger(),
+    });
+
+    expect(shared.enables).toEqual([]);
+    expect(stats.exitCode).not.toBe(0);
+    expect(stats.errors[0].error).toMatch(/merchant-lazada/);
+  });
+
+  it('refuses a selector that matches no merchant row rather than silently no-oping', async () => {
+    // `enableMerchants` is an updateMany, so a typo would report matched=0 and look
+    // like a successful run.
+    const shared = mappedShopeeState();
+
+    const stats = await runMapMerchants(port(shared), {
+      mode: 'enable',
+      selectors: ['merchant-shoppee'],
+      logger: silentLogger(),
+    });
+
+    expect(shared.enables).toEqual([]);
+    expect(stats.exitCode).not.toBe(0);
+    expect(stats.errors[0].error).toMatch(/no such merchant row/i);
   });
 });
 

@@ -13,7 +13,11 @@ describe('GoGoTrack merchant seed script helpers', () => {
     const operations = buildSeedOperations(options);
 
     expect(options.dryRun).toBe(true);
-    expect(operations).toHaveLength(30);
+    // Derived, not a literal: the seed's length is a product decision that moves
+    // as brands are onboarded, and a magic number here just means editing this
+    // line every time. What matters is that the script emits one operation per
+    // seed row and drops none.
+    expect(operations).toHaveLength(defaultGototrackMerchants.length);
     expect(operations[0]).toMatchObject({
       enableSelected: true,
       willSetEnabled: true,
@@ -97,6 +101,25 @@ describe('buildMerchantUpdate — A2 footgun fix', () => {
     });
   });
 
+  // The same footgun the A2 fix closed for the ids, which stayed open for the
+  // rate. Every seed row ships cashback_rate: '' because the real value is derived
+  // from the offer's commissions by map-gototrack-merchants. With the rate in an
+  // unconditional $set, each re-seed silently wiped a mapped rate back to empty —
+  // leaving a row that activates but shows no rate, with nothing logged.
+  it('seed > given an empty seed cashback_rate > then $set omits it so a mapped rate survives a re-seed', () => {
+    expect(merchant.cashback_rate).toBe('');
+    const update = buildMerchantUpdate(merchant, undefined);
+    expect(update.$set).not.toHaveProperty('cashback_rate');
+  });
+
+  it('seed > given a non-empty seed cashback_rate > then it still lands in $set and pushes forward', () => {
+    // Not moved to $setOnInsert wholesale: when the seed does carry a rate, it is
+    // catalogue-owned copy and should overwrite, same as merchant_name or domains.
+    const withRate = { ...merchant, cashback_rate: '4%' };
+    const update = buildMerchantUpdate(withRate, undefined);
+    expect(update.$set).toMatchObject({ cashback_rate: '4%' });
+  });
+
   it('seed > when setEnabled is a boolean > it lands in $set (operator intent overrides row default)', () => {
     const updateOn = buildMerchantUpdate(merchant, true);
     expect(updateOn.$set).toMatchObject({ enabled: true });
@@ -125,8 +148,27 @@ describe('defaultGototrackMerchants — #953 v1 launch catalog', () => {
       (m) => m.brand_slug !== 'shopee',
     );
     expect(others.length).toBeGreaterThan(0);
-    for (const merchant of others) {
-      expect(merchant.enabled).toBe(false);
-    }
+  });
+
+  /**
+   * The "others stay disabled" loop that used to live here was removed
+   * deliberately. It pinned a launch moment, not a rule, so every brand
+   * onboarded after Shopee required editing this assertion — and an assertion
+   * edited routinely stops being a gate.
+   *
+   * What replaced it is the invariant: an enabled row must carry real ids. That
+   * is the property whose violation is dangerous, because an enabled row with
+   * zeros lists to customers, is matched by detection, downgrades to
+   * `manual_review` so no nudge renders, and then refuses activation — a brand
+   * that looks supported and can never pay. See the matching assertion in
+   * gototrack.service.spec.ts.
+   */
+  it('any enabled seed row carries real Involve ids', () => {
+    const enabledWithoutIds = defaultGototrackMerchants
+      .filter((m) => m.enabled)
+      .filter((m) => !m.offer_id || !m.network_merchant_id)
+      .map((m) => m.brand_slug);
+
+    expect(enabledWithoutIds).toEqual([]);
   });
 });

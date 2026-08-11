@@ -38,10 +38,7 @@ function normalizeSelector(value: string): string {
 }
 
 function splitSelectors(value: string): string[] {
-  return value
-    .split(',')
-    .map(normalizeSelector)
-    .filter(Boolean);
+  return value.split(',').map(normalizeSelector).filter(Boolean);
 }
 
 export function parseSeedOptions(argv: string[]): SeedOptions {
@@ -73,7 +70,9 @@ export function parseSeedOptions(argv: string[]): SeedOptions {
     if (arg === '--enable') {
       const next = argv[index + 1];
       if (!next) {
-        throw new Error('--enable requires a merchant id, name, or Android package');
+        throw new Error(
+          '--enable requires a merchant id, name, or Android package',
+        );
       }
       splitSelectors(next).forEach((selector) =>
         options.enableSelectors.add(selector),
@@ -117,7 +116,7 @@ function selectorMatchesMerchant(
 }
 
 export function buildSeedOperations(options: SeedOptions): SeedOperation[] {
-  return defaultGototrackMerchants.map((merchant, index) => {
+  const operations = defaultGototrackMerchants.map((merchant, index) => {
     const enableSelected =
       (options.enableFirst && index === 0) ||
       selectorMatchesMerchant(options.enableSelectors, merchant);
@@ -132,6 +131,37 @@ export function buildSeedOperations(options: SeedOptions): SeedOperation[] {
       willSetEnabled,
     };
   });
+
+  // The seed's half of the same guard the map script's enable mode applies.
+  //
+  // The seed can only ever supply an `offer_id` — `network_merchant_id` and
+  // `cashback_rate` are derived by `map-gototrack-merchants.ts` from the offer, so
+  // a freshly seeded row is legitimately half-mapped. Publishing one in that state
+  // is the ordering hazard: it lists in the customer catalogue, its packages feed
+  // the client detection allowlist, `matchMerchant` downgrades it to
+  // `manual_review` so no nudge renders, and `resolveMintIdentity` refuses it. The
+  // brand reads as supported and can never pay.
+  //
+  // Throwing rather than warning: this runs before any Mongo write, so a throw
+  // means nothing was published. A warning in a script whose default is to write
+  // would simply scroll past.
+  const unmapped = defaultGototrackMerchants
+    .filter((_merchant, index) => operations[index].enableSelected)
+    .filter((merchant) => !merchant.offer_id || !merchant.network_merchant_id)
+    .map(
+      (merchant) =>
+        `${merchant.merchant_id} (offer_id=${merchant.offer_id}, network_merchant_id=${merchant.network_merchant_id})`,
+    );
+
+  if (unmapped.length > 0) {
+    throw new Error(
+      `refusing to enable unmapped merchant(s): ${unmapped.join('; ')}. ` +
+        `Seed the row, run gototrack:map-merchants to resolve its Involve ids, ` +
+        `then enable it.`,
+    );
+  }
+
+  return operations;
 }
 
 /**
@@ -158,10 +188,23 @@ export function buildMerchantUpdate(
     domains: merchant.domains,
     android_packages: merchant.android_packages,
     affiliate_network: merchant.affiliate_network,
-    cashback_rate: merchant.cashback_rate,
     supported_platforms: merchant.supported_platforms,
     confidence_threshold: merchant.confidence_threshold,
   };
+
+  // `cashback_rate` is catalogue-owned and belongs in `$set` — but ONLY when the
+  // seed actually has a value. Every seed row ships `''` because the rate is
+  // derived from the offer's commissions by `map-gototrack-merchants.ts`, so an
+  // unconditional `$set` meant each re-seed silently wiped a mapped rate back to
+  // empty, leaving the row activatable but with no rate to show. That is the same
+  // footgun the A2 fix closed for the ids, still open for the rate.
+  //
+  // Not moved to `$setOnInsert`: that would stop the seed pushing a real rate
+  // forward, which is the behaviour the comment above intends. Empty means "the
+  // seed has no opinion", so it says nothing rather than overwriting.
+  if (merchant.cashback_rate) {
+    $set.cashback_rate = merchant.cashback_rate;
+  }
   const $setOnInsert: Record<string, unknown> = {
     merchant_id: merchant.merchant_id,
     brand_id: merchant.brand_id,
@@ -202,15 +245,17 @@ function getMerchantModel(): Model<GototrackMerchantSeedDocument> {
   merchantSchema.index({ domains: 1 });
 
   return (mongoose.models[modelName] ||
-    mongoose.model(modelName, merchantSchema)) as Model<
-    GototrackMerchantSeedDocument
-  >;
+    mongoose.model(
+      modelName,
+      merchantSchema,
+    )) as Model<GototrackMerchantSeedDocument>;
 }
 
 async function seedGototrackMerchants(options: SeedOptions) {
   const operations = buildSeedOperations(options);
-  const selectedCount = operations.filter((operation) => operation.enableSelected)
-    .length;
+  const selectedCount = operations.filter(
+    (operation) => operation.enableSelected,
+  ).length;
 
   if (options.dryRun) {
     console.log(

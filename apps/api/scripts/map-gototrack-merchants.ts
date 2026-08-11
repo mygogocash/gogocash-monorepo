@@ -2,13 +2,31 @@
  * Phase C — resolve the real Involve `offer_id`, `merchant_id`, `brand_id`,
  * and customer-facing `cashback_rate` for each row in `gogosense_merchants`.
  *
- * Join contract
- * -------------
- *   gogosense_merchants.brand_slug
- *     → brands.brand_slug (unique sparse)
- *     → brands._id
- *     → offers.brand_id filtered `source: 'involve'`
- *     → { offer_id, merchant_id }
+ * Join contract — two paths, tried in this order
+ * ----------------------------------------------
+ *   1. PRIMARY (what onboarding uses). The seed row names a catalogue offer:
+ *        gogosense_merchants.offer_id
+ *          → offers.{ offer_id, source: 'involve' }, live + reviewed
+ *          → { merchant_id, cashback_rate }
+ *
+ *   2. FALLBACK, only when the row's `offer_id` is still 0:
+ *        gogosense_merchants.brand_slug
+ *          → brands.brand_slug (unique sparse)
+ *          → brands._id
+ *          → offers.brand_id filtered `source: 'involve'`
+ *          → { offer_id, merchant_id }
+ *
+ * Path 2 was the original and only contract. It cannot resolve anything in
+ * production: `brands` holds 0 documents and not one of the 262 offers carries a
+ * `brand_id`, so it failed closed for every row with a brand error that pointed
+ * at the wrong thing. Path 1 removes that dependency — the operator supplies one
+ * verifiable integer from our own catalogue and the script still derives
+ * `network_merchant_id` and `cashback_rate` itself, so a mistyped merchant id
+ * cannot enter. Path 2 is retained so populating `brands` later is not a
+ * regression.
+ *
+ * Supplying an offer_id does NOT weaken any check: the provider proof below and
+ * every safety rail run identically on both paths.
  *
  * `network_merchant_id` on the gototrack row is the same integer as
  * `offers.merchant_id` — the affiliate provider (Involve) has one merchant id,
@@ -28,8 +46,11 @@
  *   The apply path re-derives the plan live and refuses if any id changed
  *   since the operator reviewed the plan.
  * - Fails closed (exit non-zero, writes nothing) when:
- *     • brand_slug matches 0 or >1 brands
- *     • brand matches 0 or >1 involve offers
+ *     • a seeded offer_id names no live involve offer (absent, disabled,
+ *       pending/rejected review, or source !== 'involve' — the last of which is
+ *       what keeps a manual stub's synthetic ids out)
+ *     • brand_slug matches 0 or >1 brands (fallback path)
+ *     • brand matches 0 or >1 involve offers (fallback path)
  *     • provider disowns the offer (identity unproven)
  *     • local `offers.merchant_id` disagrees with provider's
  *     • existing non-zero id already differs from the resolved one
@@ -120,6 +141,22 @@ export type MapMerchantsPort = {
   scanMerchants(): AsyncIterable<MerchantRow>;
   findBrandsBySlug(slug: string): Promise<BrandRow[]>;
   findInvolveOffersByBrand(brandId: string): Promise<OfferRow[]>;
+  /**
+   * Direct catalogue lookup by the seed-supplied `offer_id`.
+   *
+   * The brand hop above cannot resolve anything in production today: `brands` is
+   * empty and not one of the 262 offers carries a `brand_id`, so
+   * `findBrandsBySlug` returns 0 and every row fails closed. This is the path
+   * that works — the seed names a catalogue `offer_id`, and the script still
+   * derives `network_merchant_id` and `cashback_rate` from that offer rather than
+   * trusting an operator to type two matching integers.
+   *
+   * Scoped to live, mintable rows: `source: 'involve'` (which also excludes a
+   * manual stub, whose synthetic `Date.now()` ids would pass a non-zero check and
+   * then fail every click-out), not `disabled`, and not awaiting or refused
+   * review.
+   */
+  findInvolveOfferByOfferId(offerId: number): Promise<OfferRow | null>;
   findRemoteInvolveOffer(offerId: number): Promise<RemoteOffer | null>;
   updateMerchant(
     merchantId: string,
@@ -319,20 +356,56 @@ async function derivePlanFor(
   if (!slug) {
     throw new Error(`brand_slug is empty for merchant ${merchant.merchant_id}`);
   }
-  const brands = await port.findBrandsBySlug(slug);
-  if (brands.length !== 1) {
-    throw new Error(
-      `brand_slug matched ${brands.length} brands (expected 1) for ${merchant.merchant_id}`,
-    );
+
+  // Two ways to reach the offer, tried in this order.
+  //
+  // 1. The seed named a catalogue `offer_id` directly. This is the path that
+  //    works today and the one the 30-brand onboarding uses.
+  // 2. The original brand hop, kept so nothing regresses if `brands` and
+  //    `offers.brand_id` are populated later. It cannot resolve anything in
+  //    production right now — `brands` is empty and no offer carries a
+  //    `brand_id` — which is why (1) exists.
+  //
+  // Deliberately NOT a fallback chain that swallows failures: if the seed named
+  // an offer_id and that offer is missing or not mintable, we fail closed rather
+  // than quietly trying the brand hop and reporting a brand error for what is
+  // actually a bad offer id.
+  let offer: OfferRow;
+  // On the direct path there is no brands row to resolve, so `brand_id` keeps
+  // whatever the row already carries (the seed's `brand-<slug>` placeholder).
+  // `brand_id` is read by no runtime path — it exists so an operator can tell a
+  // mapped row from a placeholder — so leaving it untouched is honest, whereas
+  // inventing an ObjectId would fake a join that does not exist.
+  let resolvedBrandId = merchant.brand_id;
+  if (merchant.offer_id !== 0) {
+    const seeded = await port.findInvolveOfferByOfferId(merchant.offer_id);
+    if (!seeded) {
+      throw new Error(
+        `seeded offer_id ${merchant.offer_id} for ${merchant.merchant_id} is not a live involve offer ` +
+          `(absent, disabled, pending/rejected review, or source !== 'involve')`,
+      );
+    }
+    offer = seeded;
+  } else {
+    const brands = await port.findBrandsBySlug(slug);
+    if (brands.length !== 1) {
+      throw new Error(
+        `brand_slug matched ${brands.length} brands (expected 1) for ${merchant.merchant_id}. ` +
+          `Give the seed row a catalogue offer_id instead — brands is empty in production, ` +
+          `so this join cannot resolve.`,
+      );
+    }
+    const [brand] = brands;
+    const offers = await port.findInvolveOffersByBrand(brand._id);
+    if (offers.length !== 1) {
+      throw new Error(
+        `brand ${brand._id} matched ${offers.length} involve offers (expected 1) for ${merchant.merchant_id}`,
+      );
+    }
+    [offer] = offers;
+    resolvedBrandId = String(brand._id);
   }
-  const [brand] = brands;
-  const offers = await port.findInvolveOffersByBrand(brand._id);
-  if (offers.length !== 1) {
-    throw new Error(
-      `brand ${brand._id} matched ${offers.length} involve offers (expected 1) for ${merchant.merchant_id}`,
-    );
-  }
-  const [offer] = offers;
+
   const remote = await port.findRemoteInvolveOffer(offer.offer_id);
   if (!remote) {
     throw new Error(
@@ -352,7 +425,7 @@ async function derivePlanFor(
   return {
     merchant_id: merchant.merchant_id,
     brand_slug: slug,
-    brand_id: String(brand._id),
+    brand_id: resolvedBrandId,
     offer_id: offer.offer_id,
     network_merchant_id: offer.merchant_id,
     cashback_rate: deriveCashbackRate(offer),
@@ -364,10 +437,7 @@ async function derivePlanFor(
  * rewritten by the operator, not silently by the script. `enabled` is never
  * touched by this path — that's what the `enable` mode is for.
  */
-function assertSafeToWrite(
-  merchant: MerchantRow,
-  plan: MerchantPlan,
-): void {
+function assertSafeToWrite(merchant: MerchantRow, plan: MerchantPlan): void {
   if (merchant.offer_id !== 0 && merchant.offer_id !== plan.offer_id) {
     throw new Error(
       `existing offer_id ${merchant.offer_id} differs from resolved ${plan.offer_id}`,
@@ -410,9 +480,7 @@ function diffAgainstApproveFile(
   const approvedById = new Map(
     approved.map((op) => [op.merchant_id, op] as const),
   );
-  const liveById = new Map(
-    live.map((op) => [op.merchant_id, op] as const),
-  );
+  const liveById = new Map(live.map((op) => [op.merchant_id, op] as const));
   for (const [id, op] of liveById) {
     const approvedOp = approvedById.get(id);
     if (!approvedOp) {
@@ -461,6 +529,58 @@ export async function runMapMerchants(
       stats.exitCode = 1;
       return stats;
     }
+    // Refuse to publish a row that has not been mapped.
+    //
+    // `enabled` is the only gate on customer visibility — `listMerchants` filters
+    // on it alone. Enabling a row whose ids are still 0 puts a brand in the
+    // catalogue, feeds its packages to the client detection allowlist where they
+    // burn the shared per-IP detect budget, gets it matched by `matchMerchant`,
+    // then downgrades it to `manual_review` so no nudge ever renders, and finally
+    // has `resolveMintIdentity` reject it as "not activatable yet". The brand looks
+    // supported to operators and can never pay anyone. That is the ordering hazard
+    // — enable before map — and the only way to make it impossible is to check here.
+    //
+    // All-or-nothing on purpose: a partial enable would leave some brands published
+    // and some not, with no record of which, and the operator's next instinct is to
+    // re-run the command.
+    const mapped = new Map<string, MerchantRow>();
+    for await (const merchant of port.scanMerchants()) {
+      mapped.set(merchant.merchant_id, merchant);
+    }
+    const unmapped: string[] = [];
+    const missing: string[] = [];
+    for (const selector of options.selectors) {
+      const row = mapped.get(selector);
+      if (!row) {
+        missing.push(selector);
+        continue;
+      }
+      if (!row.offer_id || !row.network_merchant_id) {
+        unmapped.push(
+          `${selector} (offer_id=${row.offer_id}, network_merchant_id=${row.network_merchant_id})`,
+        );
+      }
+    }
+    if (missing.length > 0) {
+      stats.errors.push({
+        merchantId: '(enable)',
+        error: `no such merchant row: ${missing.join(', ')}`,
+      });
+    }
+    if (unmapped.length > 0) {
+      stats.errors.push({
+        merchantId: '(enable)',
+        error:
+          `refusing to enable unmapped merchant(s): ${unmapped.join('; ')}. ` +
+          `Run the mapping path first — an enabled row with placeholder ids is ` +
+          `visible to customers and can never activate.`,
+      });
+    }
+    if (stats.errors.length > 0) {
+      stats.exitCode = 1;
+      return stats;
+    }
+
     const result = await port.enableMerchants(options.selectors);
     logger.log(
       `[map-gototrack-merchants] enable matched=${result.matchedCount} modified=${result.modifiedCount}`,
@@ -523,7 +643,10 @@ export async function runMapMerchants(
   const diffs = diffAgainstApproveFile(livePlans, approvedPlan.operations);
   if (diffs.length > 0) {
     for (const diff of diffs) {
-      stats.errors.push({ merchantId: '(apply)', error: `approve-file differs: ${diff}` });
+      stats.errors.push({
+        merchantId: '(apply)',
+        error: `approve-file differs: ${diff}`,
+      });
       logger.error(`[map-gototrack-merchants] approve-file differs: ${diff}`);
     }
     stats.exitCode = 3;
@@ -584,6 +707,29 @@ export function createMongoosePort(
         brand_slug: row.brand_slug,
       }));
     },
+    async findInvolveOfferByOfferId(offerId) {
+      // Mirrors ACTIVE_OFFER_FILTER's intent rather than importing it: a row that
+      // is disabled or still awaiting review must not be onboarded, even though
+      // it would mint. `source: 'involve'` is what excludes a manual stub —
+      // those carry synthetic Date.now() ids that clear a non-zero check and then
+      // fail every click-out, which is the documented Lazada failure.
+      const row = await offers.findOne({
+        offer_id: offerId,
+        source: 'involve',
+        disabled: { $ne: true },
+        status: { $nin: ['pending_review', 'rejected'] },
+      });
+      if (!row) return null;
+      return {
+        _id: String(row._id),
+        offer_id: row.offer_id,
+        merchant_id: row.merchant_id,
+        brand_id: row.brand_id ? String(row.brand_id) : '',
+        source: row.source,
+        commissions: row.commissions,
+        commission_store: row.commission_store,
+      };
+    },
     async findInvolveOffersByBrand(brandId) {
       const rows = await offers
         .find({
@@ -616,7 +762,10 @@ export function createMongoosePort(
       if (!row) return null;
       const remoteOfferId = Number(row.offer_id);
       const remoteMerchantId = Number(row.merchant_id);
-      if (!Number.isFinite(remoteOfferId) || !Number.isFinite(remoteMerchantId)) {
+      if (
+        !Number.isFinite(remoteOfferId) ||
+        !Number.isFinite(remoteMerchantId)
+      ) {
         return null;
       }
       return { offer_id: remoteOfferId, merchant_id: remoteMerchantId };
@@ -684,7 +833,13 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
         Errors: stats.errors.length,
       });
       if (parsed.mode === 'map' && parsed.dryRun) {
-        console.log(JSON.stringify({ generatedAt: new Date().toISOString(), operations: stats.plans }, null, 2));
+        console.log(
+          JSON.stringify(
+            { generatedAt: new Date().toISOString(), operations: stats.plans },
+            null,
+            2,
+          ),
+        );
       }
       return stats.exitCode;
     } finally {
