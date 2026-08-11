@@ -62,6 +62,7 @@
     "migrate:country": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-country.ts",
     "migrate:country:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-country.ts --dry-run",
     "migrate:dashboard-indexes": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-dashboard-indexes.ts",
+    "migrate:deeplink-owner-offer-merchant-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-deeplink-owner-offer-merchant-index.ts",
     "migrate:gogopass-indexes": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-gogopass-indexes.ts",
     "migrate:mycashback-link-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-mycashback-link-index.ts",
     "migrate:telegram-id-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-telegram-id-index.ts",
