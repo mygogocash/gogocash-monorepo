@@ -21,6 +21,22 @@
       "port": 3000
     },
     {
+      "comment": "Expo web for admin-native. Only the PUBLIC routes are reviewable here — resolveAdminSessionStore() throws on web by design, so no authenticated screen can render. `/` (the route directory) and `/sign-in` are the two.",
+      "name": "admin-native-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "start",
+        "-w",
+        "@gogocash/admin-native",
+        "--",
+        "--web",
+        "--port",
+        "8083"
+      ],
+      "port": 8083
+    },
+    {
       "name": "expo-web-fixtures",
       "runtimeExecutable": "sh",
       "runtimeArgs": [
