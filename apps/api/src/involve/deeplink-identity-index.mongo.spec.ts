@@ -14,20 +14,10 @@ import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from '../test-support/local-mongo-uri';
+import { selectedPlanUsesNamedIxscan } from './mongo-explain-index-proof';
 
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
-
-function planUsesNamedIndex(value: unknown): boolean {
-  if (Array.isArray(value)) return value.some(planUsesNamedIndex);
-  if (!value || typeof value !== 'object') return false;
-  const record = value as Record<string, unknown>;
-  return (
-    (record.stage === 'IXSCAN' &&
-      record.indexName === DEEPLINK_OWNER_OFFER_MERCHANT_INDEX.name) ||
-    Object.values(record).some(planUsesNamedIndex)
-  );
-}
 
 describeLocalMongo('deeplink owner/offer/merchant index (local Mongo)', () => {
   const databaseName = `gogocash_deeplink_index_${process.pid}_${Date.now()}`;
@@ -214,7 +204,12 @@ describeLocalMongo('deeplink owner/offer/merchant index (local Mongo)', () => {
     });
 
     for (const explain of [hasMintExplain, legacyExplain, xtraUpsertExplain]) {
-      expect(planUsesNamedIndex(explain)).toBe(true);
+      expect(
+        selectedPlanUsesNamedIxscan(
+          explain,
+          DEEPLINK_OWNER_OFFER_MERCHANT_INDEX.name,
+        ),
+      ).toBe(true);
     }
   });
 });

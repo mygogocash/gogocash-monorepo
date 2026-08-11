@@ -35,9 +35,21 @@ type DeeplinkIdentityIndexCollection = {
 
 export type DeeplinkIdentityIndexDatabase = {
   collection(name: string): DeeplinkIdentityIndexCollection;
+  listCollections(
+    filter: { name: string },
+    options: { nameOnly: false },
+  ): {
+    toArray(): Promise<
+      Array<{
+        name?: string;
+        options?: { collation?: Record<string, unknown> };
+      }>
+    >;
+  };
 };
 
-type DeeplinkIdentityIndexAction = 'ready' | 'missing' | 'created' | 'conflict';
+type DeeplinkIdentityIndexAction =
+  'ready' | 'missing' | 'created' | 'conflict' | 'blocked';
 
 function sameKey(
   actual: Record<string, number> | undefined,
@@ -77,6 +89,19 @@ async function collectionIndexes(collection: DeeplinkIdentityIndexCollection) {
   }
 }
 
+async function collectionHasNonSimpleDefaultCollation(
+  database: DeeplinkIdentityIndexDatabase,
+): Promise<boolean> {
+  const rows = await database
+    .listCollections(
+      { name: DEEPLINK_OWNER_OFFER_MERCHANT_INDEX.collection },
+      { nameOnly: false },
+    )
+    .toArray();
+  const collation = rows[0]?.options?.collation;
+  return collation !== undefined && collation.locale !== 'simple';
+}
+
 export async function migrateDeeplinkOwnerOfferMerchantIndex(
   database: DeeplinkIdentityIndexDatabase,
   options: { apply: boolean },
@@ -106,6 +131,17 @@ export async function migrateDeeplinkOwnerOfferMerchantIndex(
     if (!options.apply) return report('conflict', false);
     throw new Error(
       `Index ${DEEPLINK_OWNER_OFFER_MERCHANT_INDEX.name} already exists on ${DEEPLINK_OWNER_OFFER_MERCHANT_INDEX.collection} with a different definition. Do not drop or replace it during this migration; resolve the conflict in a reviewed production window.`,
+    );
+  }
+
+  // Indexes inherit the collection's default collation when createIndex omits
+  // one. That would leave a forbidden named-but-collated index and make the
+  // post-create verifier fail only after mutation. Detect it first and require
+  // a separately reviewed collection/index plan instead.
+  if (await collectionHasNonSimpleDefaultCollation(database)) {
+    if (!options.apply) return report('blocked', false);
+    throw new Error(
+      `Cannot create ${DEEPLINK_OWNER_OFFER_MERCHANT_INDEX.name}: ${DEEPLINK_OWNER_OFFER_MERCHANT_INDEX.collection} has a non-simple default collation that the index would inherit. No index was created; resolve this in a reviewed production window.`,
     );
   }
 

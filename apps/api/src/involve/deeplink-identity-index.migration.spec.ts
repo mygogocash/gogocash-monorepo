@@ -19,7 +19,10 @@ const READY_INDEX: IndexRow = {
 };
 
 describe('deeplink owner/offer/merchant index migration', () => {
-  function fixture(indexes: IndexRow[] = [{ name: '_id_', key: { _id: 1 } }]) {
+  function fixture(
+    indexes: IndexRow[] = [{ name: '_id_', key: { _id: 1 } }],
+    collectionOptions: Record<string, unknown> = {},
+  ) {
     const rows = [...indexes];
     const createIndex = jest.fn(
       async (key: Record<string, number>, options: { name: string }) => {
@@ -28,7 +31,17 @@ describe('deeplink owner/offer/merchant index migration', () => {
       },
     );
     const collection = { indexes: jest.fn(async () => rows), createIndex };
-    return { database: { collection: jest.fn(() => collection) }, createIndex };
+    const listCollections = jest.fn(() => ({
+      toArray: async () => [{ name: 'deeplinks', options: collectionOptions }],
+    }));
+    return {
+      database: {
+        collection: jest.fn(() => collection),
+        listCollections,
+      },
+      createIndex,
+      listCollections,
+    };
   }
 
   it('reports a missing index in dry-run without changing the collection', async () => {
@@ -83,6 +96,46 @@ describe('deeplink owner/offer/merchant index migration', () => {
       }),
     ).resolves.toMatchObject({ ready: true, index: { action: 'ready' } });
     expect(createIndex).not.toHaveBeenCalled();
+  });
+
+  it('blocks before create when the collection would impose a non-simple default collation', async () => {
+    const { database, createIndex, listCollections } = fixture(undefined, {
+      collation: { locale: 'th', strength: 1 },
+    });
+
+    await expect(
+      migrateDeeplinkOwnerOfferMerchantIndex(database as never, {
+        apply: false,
+      }),
+    ).resolves.toMatchObject({
+      applied: false,
+      ready: false,
+      index: { action: 'blocked' },
+    });
+    await expect(
+      migrateDeeplinkOwnerOfferMerchantIndex(database as never, {
+        apply: true,
+      }),
+    ).rejects.toThrow(/non-simple default collation/i);
+
+    expect(listCollections).toHaveBeenCalledWith(
+      { name: 'deeplinks' },
+      { nameOnly: false },
+    );
+    expect(createIndex).not.toHaveBeenCalled();
+  });
+
+  it('allows the binary simple collection default', async () => {
+    const { database, createIndex } = fixture(undefined, {
+      collation: { locale: 'simple' },
+    });
+
+    await expect(
+      migrateDeeplinkOwnerOfferMerchantIndex(database as never, {
+        apply: true,
+      }),
+    ).resolves.toMatchObject({ ready: true, index: { action: 'created' } });
+    expect(createIndex).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -145,5 +198,6 @@ describe('deeplink owner/offer/merchant index migration', () => {
     expect(source).toContain(
       "process.argv.includes('--confirm-rollback-plan')",
     );
+    expect(source).toContain("report.index.action === 'blocked'");
   });
 });

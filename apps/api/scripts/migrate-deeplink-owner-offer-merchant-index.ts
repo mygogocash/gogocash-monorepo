@@ -79,7 +79,12 @@ async function main() {
         2,
       ),
     );
-    if (report.index.action === 'conflict') process.exitCode = 1;
+    if (
+      report.index.action === 'conflict' ||
+      report.index.action === 'blocked'
+    ) {
+      process.exitCode = 1;
+    }
   } finally {
     await client.close();
   }
