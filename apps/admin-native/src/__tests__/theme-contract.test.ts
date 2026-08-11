@@ -67,8 +67,8 @@ const UNMIGRATED: readonly string[] = [
   // src/screens/CreditScoreScreen.tsx — MIGRATED.
   // src/screens/DashboardScreen.tsx — MIGRATED.
   // src/screens/ExecutiveScreen.tsx — MIGRATED.
-  "src/screens/FeeRateScreen.tsx",
-  "src/screens/ManualConversionScreen.tsx",
+  // src/screens/FeeRateScreen.tsx — MIGRATED.
+  // src/screens/ManualConversionScreen.tsx — MIGRATED.
   // src/screens/MyCashbackScreen.tsx — MIGRATED.
   // src/screens/PartnerDetailScreen.tsx — MIGRATED.
   // src/screens/PartnersScreen.tsx — MIGRATED.
@@ -77,12 +77,15 @@ const UNMIGRATED: readonly string[] = [
   // src/screens/QuestCampaignScreen.tsx — MIGRATED.
   // src/screens/ReferralScreen.tsx — MIGRATED.
   // src/screens/RolesScreen.tsx — MIGRATED.
-  "src/screens/SignInScreen.tsx",
+  // src/screens/SignInScreen.tsx — MIGRATED.
   // src/screens/StaticInfoScreen.tsx — MIGRATED.
   // src/screens/UsersScreen.tsx — MIGRATED.
-  "src/screens/ValueGrantScreen.tsx",
+  // src/screens/ValueGrantScreen.tsx — MIGRATED.
   // src/screens/WebFallbackScreen.tsx — MIGRATED.
-  "src/screens/WithdrawDetailScreen.tsx",
+  // src/screens/WithdrawDetailScreen.tsx — MIGRATED. The ratchet is at ZERO:
+  // every file under src/ and app/ now sources its colours and type from the
+  // theme. That makes flipping DARK_MODE_ENABLED possible — it does not flip it;
+  // see src/theme/darkModeFlag.ts for what that separate change requires.
 ];
 
 const UNMIGRATED_SEED_COUNT = 36;

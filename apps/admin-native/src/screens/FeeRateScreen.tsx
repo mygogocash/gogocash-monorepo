@@ -43,6 +43,19 @@ import { getSharedAdminApiClient } from "@admin/api/sharedClient";
 import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
 import { ConfirmWriteSheet } from "@admin/mutations/ConfirmWriteSheet";
 import { useConfirmedMutation } from "@admin/mutations/useConfirmedMutation";
+import {
+  buttonStyle,
+  buttonTextStyle,
+  insetStyle,
+  inputStyle,
+  numericType,
+  screenContentStyle,
+  screenStyle,
+  space,
+  type as typeScale,
+  useThemedStyles,
+  type AdminTheme,
+} from "@admin/theme";
 
 type PendingWrite =
   | { kind: "field"; field: FeeField; value: number }
@@ -114,6 +127,7 @@ function regionFromDraft(draft: RegionDraft): FeeRegion {
 }
 
 export function FeeRateScreen() {
+  const styles = useThemedStyles(createFeeRateStyles);
   const [rate, setRate] = useState<FeeRate | null>(null);
   const [drafts, setDrafts] = useState<Partial<Record<FeeField, string>>>({});
   const [regionDrafts, setRegionDrafts] = useState<RegionDraft[]>([]);
@@ -232,6 +246,7 @@ export function FeeRateScreen() {
         inputMode="decimal"
         onChangeText={(text) => setDrafts((d) => ({ ...d, [field]: text }))}
         placeholder="New value"
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={drafts[field] ?? ""}
       />
@@ -242,8 +257,9 @@ export function FeeRateScreen() {
         accessibilityLabel={`Review ${feeFieldLabel(field)}`}
         accessibilityRole="button"
         onPress={() => ask(field)}
+        style={styles.reviewButton}
       >
-        <Text style={styles.action}>Review change</Text>
+        <Text style={styles.reviewText}>Review change</Text>
       </Pressable>
     </View>
   );
@@ -258,13 +274,14 @@ export function FeeRateScreen() {
       accessibilityLabel={`Region ${index + 1} ${label}`}
       onChangeText={(text) => editRegion(draft.id, { [key]: text })}
       placeholder={label}
+      placeholderTextColor={styles.placeholderColor.color}
       style={styles.input}
       value={draft[key] as string}
     />
   );
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView contentContainerStyle={styles.container} style={styles.screen}>
       <Text style={styles.heading}>Withdrawal fees</Text>
 
       {error ? (
@@ -283,24 +300,28 @@ export function FeeRateScreen() {
         <Text style={styles.current}>
           Now: {rate?.global_max_cap_mode ?? "unset"}
         </Text>
-        {(["percent", "fixed"] as const).map((mode) => (
-          <Pressable
-            accessibilityLabel={`Use ${mode} cap mode`}
-            accessibilityRole="button"
-            key={mode}
-            onPress={() => askCapMode(mode)}
-          >
-            <Text style={styles.action}>
-              {mode === rate?.global_max_cap_mode ? `● ${mode}` : mode}
-            </Text>
-          </Pressable>
-        ))}
+        {(["percent", "fixed"] as const).map((mode) => {
+          const isCurrent = mode === rate?.global_max_cap_mode;
+          return (
+            <Pressable
+              accessibilityLabel={`Use ${mode} cap mode`}
+              accessibilityRole="button"
+              key={mode}
+              onPress={() => askCapMode(mode)}
+              style={isCurrent ? styles.modeOnButton : styles.modeButton}
+            >
+              <Text style={isCurrent ? styles.modeOnText : styles.modeText}>
+                {isCurrent ? `● ${mode}` : mode}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
 
       <Text style={styles.heading}>
         Regional overrides ({regionDrafts.length})
       </Text>
-      <Text style={styles.current}>
+      <Text style={styles.note}>
         Saving replaces the WHOLE list — removing a row reverts that market to
         global defaults. The confirmation counts removals.
       </Text>
@@ -328,8 +349,9 @@ export function FeeRateScreen() {
                   draft.max_cap_mode === "percent" ? "fixed" : "percent",
               })
             }
+            style={styles.modeButton}
           >
-            <Text style={styles.action}>Cap mode: {draft.max_cap_mode}</Text>
+            <Text style={styles.modeText}>Cap mode: {draft.max_cap_mode}</Text>
           </Pressable>
           {regionInput(draft, index, "max_cap_percent", "max cap percent")}
           {regionInput(draft, index, "max_cap_amount", "max cap amount")}
@@ -340,8 +362,9 @@ export function FeeRateScreen() {
             onPress={() =>
               setRegionDrafts((rows) => rows.filter((r) => r.id !== draft.id))
             }
+            style={styles.modeButton}
           >
-            <Text style={styles.action}>Remove</Text>
+            <Text style={styles.modeText}>Remove</Text>
           </Pressable>
         </View>
       ))}
@@ -350,16 +373,18 @@ export function FeeRateScreen() {
         accessibilityLabel="Add region"
         accessibilityRole="button"
         onPress={() => setRegionDrafts((rows) => [...rows, emptyDraft()])}
+        style={styles.modeButton}
       >
-        <Text style={styles.action}>Add region</Text>
+        <Text style={styles.modeText}>Add region</Text>
       </Pressable>
 
       <Pressable
         accessibilityLabel="Review regions change"
         accessibilityRole="button"
         onPress={askRegions}
+        style={styles.reviewButton}
       >
-        <Text style={styles.action}>Review regions change</Text>
+        <Text style={styles.reviewText}>Review regions change</Text>
       </Pressable>
 
       <ConfirmWriteSheet
@@ -377,20 +402,57 @@ export function FeeRateScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { gap: 8, padding: 16 },
-  heading: { fontSize: 16, fontWeight: "600", paddingTop: 8 },
-  row: { gap: 4, paddingVertical: 10 },
-  regionRow: {
-    borderRadius: 8,
-    borderWidth: 1,
-    gap: 4,
-    marginVertical: 6,
-    padding: 10,
-  },
-  label: { fontSize: 14, fontWeight: "500" },
-  current: { fontSize: 13 },
-  input: { borderRadius: 8, borderWidth: 1, padding: 10 },
-  action: { fontSize: 14, fontWeight: "600", paddingVertical: 6 },
-  error: { fontSize: 13 },
-});
+/**
+ * All 13 controls on this screen were bare `Text` inside an unstyled
+ * `Pressable`: `action` carried a 14pt glyph and 6pt of vertical padding, so the
+ * tap target measured roughly 29pt — on the screen that sets what every future
+ * withdrawal costs. The padding also sat on the `Text`, so even growing it would
+ * have grown the label's box and left the `Pressable` hugging it, which is the
+ * bug already found in `app/index.tsx`. Every control now goes through
+ * `buttonStyle` on the PRESSABLE and clears the 44pt floor
+ * (docs/UI_DESIGN_SYSTEM.md §1).
+ *
+ * `regionRow` and `input` both declared `borderWidth: 1` with no `borderColor`,
+ * which React Native resolves to BLACK — ten opaque black frames per screen.
+ * They now take `insetStyle` and `inputStyle`, which make the colour mandatory.
+ *
+ * The "Now:" readout is `numericType` because ten fee values stack down the
+ * screen: with proportional digits that column sits ragged, and comparing what a
+ * fee IS against what it is about to BECOME is the whole reason it is rendered.
+ */
+function createFeeRateStyles(t: AdminTheme) {
+  return StyleSheet.create({
+    screen: screenStyle(t.colors),
+    container: {
+      ...screenContentStyle(t.layout.screenPadding, t.layout.maxContentWidth),
+      gap: space.sm,
+    },
+    heading: {
+      ...typeScale.subtitle,
+      color: t.colors.ink,
+      paddingTop: space.sm,
+    },
+    row: { gap: space.xs, paddingVertical: space.sm },
+    /** A recessed sub-panel, not a second card — and never a black frame. */
+    regionRow: {
+      ...insetStyle(t.colors),
+      gap: space.xs,
+      marginVertical: space.xs,
+    },
+    label: { ...typeScale.value, color: t.colors.ink },
+    current: { ...numericType.body, color: t.colors.inkMuted },
+    /** Prose, so it stays proportional — only the readouts are tabular. */
+    note: { ...typeScale.body, color: t.colors.inkMuted },
+    input: inputStyle(t.colors),
+    placeholderColor: { color: t.colors.placeholder },
+    /** The write trigger for a field. */
+    reviewButton: buttonStyle(t.colors, "primary"),
+    reviewText: buttonTextStyle(t.colors, "primary"),
+    /** Draft-editing and mode controls: shaped as controls, not as submits. */
+    modeButton: buttonStyle(t.colors, "secondary"),
+    modeText: buttonTextStyle(t.colors, "secondary"),
+    modeOnButton: buttonStyle(t.colors, "primary"),
+    modeOnText: buttonTextStyle(t.colors, "primary"),
+    error: { ...typeScale.body, color: t.colors.dangerText },
+  });
+}

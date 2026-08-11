@@ -20,8 +20,20 @@ import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
 import { canAdminister } from "@admin/auth/adminRole";
 import { ConfirmWriteSheet } from "@admin/mutations/ConfirmWriteSheet";
 import { useConfirmedMutation } from "@admin/mutations/useConfirmedMutation";
+import {
+  buttonStyle,
+  buttonTextStyle,
+  inputStyle,
+  screenContentStyle,
+  screenStyle,
+  space,
+  type as typeScale,
+  useThemedStyles,
+  type AdminTheme,
+} from "@admin/theme";
 
 export function ManualConversionScreen() {
+  const styles = useThemedStyles(createManualConversionStyles);
   const [offerId, setOfferId] = useState("");
   const [userId, setUserId] = useState("");
   const [saleAmount, setSaleAmount] = useState("");
@@ -92,6 +104,7 @@ export function ManualConversionScreen() {
         inputMode="numeric"
         onChangeText={setOfferId}
         placeholder="Offer id"
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={offerId}
       />
@@ -100,6 +113,7 @@ export function ManualConversionScreen() {
         autoCapitalize="none"
         onChangeText={setUserId}
         placeholder="Member id (24 characters)"
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={userId}
       />
@@ -108,6 +122,7 @@ export function ManualConversionScreen() {
         autoCapitalize="none"
         onChangeText={setOrderId}
         placeholder="Merchant order id"
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={orderId}
       />
@@ -116,6 +131,7 @@ export function ManualConversionScreen() {
         inputMode="decimal"
         onChangeText={setSaleAmount}
         placeholder="Sale amount"
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={saleAmount}
       />
@@ -124,6 +140,7 @@ export function ManualConversionScreen() {
         inputMode="decimal"
         onChangeText={setPayout}
         placeholder="Payout"
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={payout}
       />
@@ -132,6 +149,7 @@ export function ManualConversionScreen() {
         autoCapitalize="characters"
         onChangeText={setCurrency}
         placeholder="Currency"
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={currency}
       />
@@ -139,6 +157,7 @@ export function ManualConversionScreen() {
         accessibilityLabel="Remark"
         onChangeText={setRemark}
         placeholder="Remark (optional)"
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={remark}
       />
@@ -152,8 +171,12 @@ export function ManualConversionScreen() {
       {recorded ? <Text style={styles.done}>Recorded: {recorded}</Text> : null}
 
       {mayRecord ? (
-        <Pressable accessibilityRole="button" onPress={ask}>
-          <Text style={styles.submit}>Review conversion</Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={ask}
+          style={styles.submitButton}
+        >
+          <Text style={styles.submitText}>Review conversion</Text>
         </Pressable>
       ) : (
         <Text style={styles.readOnly}>
@@ -173,12 +196,36 @@ export function ManualConversionScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, gap: 8, padding: 16 },
-  heading: { fontSize: 16, fontWeight: "600" },
-  input: { borderRadius: 8, borderWidth: 1, padding: 10 },
-  submit: { fontSize: 15, fontWeight: "600", paddingVertical: 10 },
-  readOnly: { fontSize: 13, paddingVertical: 8 },
-  error: { fontSize: 13 },
-  done: { fontSize: 14, fontWeight: "500" },
-});
+/**
+ * "Review conversion" was a bare `Text` with 10pt of vertical padding — roughly
+ * 38pt against the 44pt floor — and all seven inputs declared `borderWidth: 1`
+ * with no `borderColor`, which React Native resolves to BLACK. The submit now
+ * goes through `buttonStyle` on the PRESSABLE (not on the label) and the inputs
+ * through `inputStyle`, where the border colour is mandatory.
+ *
+ * `readOnly` is `warningText`, not a muted grey: "your role cannot record
+ * conversions" is the sentence explaining why the button an operator came here
+ * to press is absent, so it is a caution rather than a caption.
+ */
+function createManualConversionStyles(t: AdminTheme) {
+  return StyleSheet.create({
+    container: {
+      ...screenContentStyle(t.layout.screenPadding, t.layout.maxContentWidth),
+      ...screenStyle(t.colors),
+      gap: space.sm,
+    },
+    heading: { ...typeScale.subtitle, color: t.colors.ink },
+    input: inputStyle(t.colors),
+    placeholderColor: { color: t.colors.placeholder },
+    submitButton: buttonStyle(t.colors, "primary"),
+    submitText: buttonTextStyle(t.colors, "primary"),
+    readOnly: {
+      ...typeScale.label,
+      color: t.colors.warningText,
+      paddingVertical: space.sm,
+    },
+    error: { ...typeScale.body, color: t.colors.dangerText },
+    /** `accentText`, never `accent`: mint on the canvas is 1.99:1. */
+    done: { ...typeScale.value, color: t.colors.accentText },
+  });
+}

@@ -35,8 +35,21 @@ import { resolveApiBaseUrl } from "@admin/config/adminAppConfig";
 import { ConfirmWriteSheet } from "@admin/mutations/ConfirmWriteSheet";
 import { useConfirmedMutation } from "@admin/mutations/useConfirmedMutation";
 import { WriteNotSentError } from "@admin/mutations/describeWriteFailure";
+import {
+  buttonStyle,
+  buttonTextStyle,
+  insetStyle,
+  inputStyle,
+  screenContentStyle,
+  screenStyle,
+  space,
+  type as typeScale,
+  useThemedStyles,
+  type AdminTheme,
+} from "@admin/theme";
 
 export function ValueGrantScreen({ kind }: { kind: ValueGrantKind }) {
+  const styles = useThemedStyles(createValueGrantStyles);
   const [label, setLabel] = useState("");
   const [amount, setAmount] = useState("");
   const [user, setUser] = useState("");
@@ -283,6 +296,7 @@ export function ValueGrantScreen({ kind }: { kind: ValueGrantKind }) {
         autoCapitalize="none"
         onChangeText={setUser}
         placeholder={kind === "reward" ? "24-character member ID" : "Recipient"}
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={user}
       />
@@ -291,6 +305,7 @@ export function ValueGrantScreen({ kind }: { kind: ValueGrantKind }) {
         inputMode="numeric"
         onChangeText={setAmount}
         placeholder="Amount"
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={amount}
       />
@@ -300,6 +315,7 @@ export function ValueGrantScreen({ kind }: { kind: ValueGrantKind }) {
           autoCapitalize="characters"
           onChangeText={setCurrency}
           placeholder="Currency"
+          placeholderTextColor={styles.placeholderColor.color}
           style={styles.input}
           value={currency}
         />
@@ -308,6 +324,7 @@ export function ValueGrantScreen({ kind }: { kind: ValueGrantKind }) {
         accessibilityLabel="Label"
         onChangeText={setLabel}
         placeholder={kind === "points" ? "Point name" : "Reward type"}
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={label}
       />
@@ -327,8 +344,9 @@ export function ValueGrantScreen({ kind }: { kind: ValueGrantKind }) {
             <Pressable
               accessibilityRole="button"
               onPress={() => void acknowledgeReward()}
+              style={styles.acknowledgeButton}
             >
-              <Text style={styles.acknowledge}>
+              <Text style={styles.acknowledgeText}>
                 Acknowledge and start new grant
               </Text>
             </Pressable>
@@ -339,8 +357,12 @@ export function ValueGrantScreen({ kind }: { kind: ValueGrantKind }) {
         )
       ) : null}
 
-      <Pressable accessibilityRole="button" onPress={ask}>
-        <Text style={styles.submit}>Review grant</Text>
+      <Pressable
+        accessibilityRole="button"
+        onPress={ask}
+        style={styles.submitButton}
+      >
+        <Text style={styles.submitText}>Review grant</Text>
       </Pressable>
 
       <ConfirmWriteSheet
@@ -355,13 +377,35 @@ export function ValueGrantScreen({ kind }: { kind: ValueGrantKind }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, gap: 8, padding: 16 },
-  heading: { fontSize: 16, fontWeight: "600" },
-  input: { borderRadius: 8, borderWidth: 1, padding: 10 },
-  submit: { fontSize: 15, fontWeight: "600", paddingVertical: 10 },
-  error: { fontSize: 13 },
-  done: { fontSize: 14, fontWeight: "500" },
-  receipt: { gap: 6 },
-  acknowledge: { fontSize: 14, fontWeight: "600", paddingVertical: 8 },
-});
+/**
+ * Both controls on the screen that mints withdrawable balance were bare `Text`
+ * inside an unstyled `Pressable`: "Review grant" measured roughly 38pt and
+ * "Acknowledge and start new grant" roughly 33pt, against the 44pt floor. Each
+ * now carries `buttonStyle` on the PRESSABLE itself rather than padding on its
+ * label, and all four inputs go through `inputStyle` — they declared
+ * `borderWidth: 1` with no `borderColor`, which React Native draws BLACK.
+ *
+ * The receipt is an `insetStyle` panel rather than a bare stack: the sentence
+ * proving a reward already landed is the one thing on this screen that must not
+ * read as another form field, because misreading it is how a grant is sent twice.
+ */
+function createValueGrantStyles(t: AdminTheme) {
+  return StyleSheet.create({
+    container: {
+      ...screenContentStyle(t.layout.screenPadding, t.layout.maxContentWidth),
+      ...screenStyle(t.colors),
+      gap: space.sm,
+    },
+    heading: { ...typeScale.subtitle, color: t.colors.ink },
+    input: inputStyle(t.colors),
+    placeholderColor: { color: t.colors.placeholder },
+    submitButton: buttonStyle(t.colors, "primary"),
+    submitText: buttonTextStyle(t.colors, "primary"),
+    error: { ...typeScale.body, color: t.colors.dangerText },
+    /** `accentText`, never `accent`: mint on the canvas is 1.99:1. */
+    done: { ...typeScale.value, color: t.colors.accentText },
+    receipt: { ...insetStyle(t.colors), gap: space.sm },
+    acknowledgeButton: buttonStyle(t.colors, "secondary"),
+    acknowledgeText: buttonTextStyle(t.colors, "secondary"),
+  });
+}
