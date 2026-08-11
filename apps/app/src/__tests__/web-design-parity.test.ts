@@ -732,8 +732,9 @@ describe("GoGoCash web design parity", () => {
   it("browse shortcuts > given web MobileBrowseShortcuts > then labels and routes match", () => {
     // #497 — the mobile bar is now DERIVED from the desktop nav so the two cannot drift.
     // Pinned explicitly rather than by re-deriving, so a change to either list is visible here.
+    // #1540 — the "Top Brands" home self-link is filtered out: the bar renders only on
+    // the home screen, so that pill linked to the page the user was already on.
     expect(webBrowseShortcuts).toEqual([
-      { id: "top-brands", label: "Top Brands", href: "/", icon: "fire" },
       {
         id: "all-brands",
         label: "Explore Brand",

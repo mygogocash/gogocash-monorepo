@@ -1469,12 +1469,18 @@ export const webDesktopHeaderNavItems = webBrandShell.headerNavItems.map(
 // #497 — the mobile explore bar must reach the same destinations as the desktop nav
 // ("taps route to the same destinations as desktop"), so it is DERIVED from that list
 // rather than maintained in parallel. Derived below it so the two can never drift apart.
-export const webBrowseShortcuts = webDesktopHeaderNavItems.map((item) => ({
-  id: item.id,
-  label: item.label,
-  href: item.href,
-  icon: item.icon,
-}));
+// #1540 — minus the home self-link: the bar only renders on the home screen, so a
+// "Top Brands" pill pointing at "/" would link to the page the user is already on.
+// Desktop keeps it (the desktop header appears on every page, where home is a real
+// destination).
+export const webBrowseShortcuts = webDesktopHeaderNavItems
+  .filter((item) => item.href !== "/")
+  .map((item) => ({
+    id: item.id,
+    label: item.label,
+    href: item.href,
+    icon: item.icon,
+  }));
 
 export const webLocaleRegionPanel = {
   ariaLabel: "Choose language and region",

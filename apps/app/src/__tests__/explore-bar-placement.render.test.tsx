@@ -40,12 +40,17 @@ describe("mobile explore bar placement and parity (#497)", () => {
     );
   });
 
-  it("given the explore bar > then it reaches exactly the desktop destinations", () => {
+  it("given the explore bar > then it reaches the desktop destinations minus the home self-link", () => {
+    // #1540 — the bar only renders on the home screen, so a "Top Brands" pill
+    // pointing at "/" links to the page the user is already on. It is filtered
+    // out of the derived list; every other destination must still match desktop.
+    const nonSelfNavItems = webDesktopHeaderNavItems.filter((n) => n.href !== "/");
+    expect(nonSelfNavItems.length).toBeGreaterThan(0);
     expect(webBrowseShortcuts.map((s) => s.href)).toEqual(
-      webDesktopHeaderNavItems.map((n) => n.href),
+      nonSelfNavItems.map((n) => n.href),
     );
     expect(webBrowseShortcuts.map((s) => s.label)).toEqual(
-      webDesktopHeaderNavItems.map((n) => n.label),
+      nonSelfNavItems.map((n) => n.label),
     );
   });
 
