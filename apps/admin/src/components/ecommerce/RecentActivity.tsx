@@ -10,7 +10,13 @@ import {
 import Badge from "../ui/badge/Badge";
 import NoData from "@/components/common/NoData";
 import { useApi } from "@/hooks/useApi";
+import {
+  canonicalConversionStatus,
+  isApprovedConversionStatus,
+} from "@/lib/conversionStatus";
 import { formatDateTime } from "@/lib/dateFormat";
+import { isSettledWithdrawStatus } from "@/lib/withdrawStatusFilter";
+import { canonicalWithdrawStatus } from "@gogocash/contracts";
 import type { DataConversion, DataWithdrawsList } from "@/types/api";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
@@ -26,15 +32,38 @@ function formatDate(d: Date | string | undefined): string {
   return formatDateTime(d, { seconds: false });
 }
 
-function statusColor(status: string): "success" | "warning" | "error" {
-  // Trimmed as well as lowercased, mirroring the API canonicaliser: a padded
-  // "  PAID  " would otherwise fall through to the rejected colour.
-  const s = (status || "").trim().toLowerCase();
-  // `paid` is the same settled state as `approved` for a conversion, and a
-  // legitimate terminal success for a withdrawal (this helper serves both).
-  // Without it a paid row renders in the rejected colour.
-  if (s === "approved" || s === "paid") return "success";
-  if (s === "pending") return "warning";
+export type ActivityBadgeColor = "success" | "warning" | "error";
+
+/**
+ * Conversions and withdrawals have DIFFERENT status vocabularies, so they get one
+ * mapper each rather than sharing one.
+ *
+ * They used to share a single `statusColor` with an inline
+ * `s === "approved" || s === "paid"` disjunction, which omitted the legacy
+ * `completed` spelling — so a `completed` withdrawal fell through to the rejected
+ * colour, presenting a settled payout to an operator as a failure. Widening that
+ * shared helper was the wrong fix: it would have made `completed` a recognised
+ * CONVERSION status too, which it is not.
+ *
+ * Splitting lets each branch defer to the authority that already exists for its
+ * own vocabulary, so neither restates a status literal and neither can drift:
+ * conversions fold `paid` into `approved` (`canonicalConversionStatus`), while
+ * withdrawals treat approved/paid/completed as settled
+ * (`WITHDRAW_SETTLED_STATUSES`, fenced against the API in
+ * `withdraw-status.contract-parity.spec.ts`).
+ *
+ * Both authorities trim before lowercasing, so a padded `"  PAID  "` from a legacy
+ * row still resolves correctly rather than reading as rejected.
+ */
+export function conversionStatusColor(status: unknown): ActivityBadgeColor {
+  if (isApprovedConversionStatus(status)) return "success";
+  if (canonicalConversionStatus(status) === "pending") return "warning";
+  return "error";
+}
+
+export function withdrawalStatusColor(status: unknown): ActivityBadgeColor {
+  if (isSettledWithdrawStatus(status)) return "success";
+  if (canonicalWithdrawStatus(status) === "pending") return "warning";
   return "error";
 }
 
@@ -223,7 +252,9 @@ export default function RecentActivity() {
                     <TableCell className="py-3">
                       <Badge
                         size="sm"
-                        color={statusColor(item.data.conversion_status)}
+                        color={conversionStatusColor(
+                          item.data.conversion_status,
+                        )}
                       >
                         {item.data.conversion_status || "—"}
                       </Badge>
@@ -246,7 +277,10 @@ export default function RecentActivity() {
                       {formatDate(item.data.createdAt)}
                     </TableCell>
                     <TableCell className="py-3">
-                      <Badge size="sm" color={statusColor(item.data.status)}>
+                      <Badge
+                        size="sm"
+                        color={withdrawalStatusColor(item.data.status)}
+                      >
                         {item.data.status || "—"}
                       </Badge>
                     </TableCell>
