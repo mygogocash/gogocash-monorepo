@@ -32,8 +32,8 @@ the status rollup.
 | C4 | Money-path write screens — 5 files | merged, branch deleted | [#1679](https://github.com/mygogocash/gogocash-monorepo/pull/1679) | 11 SUCCESS / 9 skipped / 0 failed | `[x] Completed` — merged `6cf58997` on founder authorisation ("if ci pass merge it") |
 | C5 | Flip `DARK_MODE_ENABLED` | `feat/admin-native-enable-dark-mode` (deleted) | [#1681](https://github.com/mygogocash/gogocash-monorepo/pull/1681) | 9 pass / 9 skipping / 0 failed | `[x] Completed` — merged `42721c20`; dark verified by measurement on `main` |
 | C5b | Theme picker on Profile | `feat/admin-native-theme-picker` (deleted) | [#1683](https://github.com/mygogocash/gogocash-monorepo/pull/1683) | 9 pass / 9 skipping / 0 failed | `[x] Completed` — merged `67b11806`; full WAI-ARIA radio pattern, measured 44×109 |
-| D1 | Widen the client projection to keep the `statistics` series | `feat/admin-native-statistics-projection` | — | — | `[/] In Progress` — no backend work needed, confirmed |
-| D2 | Render the dual-line GMV/payout chart | — | — | — | `[ ] Pending` — **Gate 1**: needs `react-native-svg`, a new native dep here |
+| D1 | Widen the client projection to keep the `statistics` series | `feat/admin-native-statistics-projection` (deleted) | [#1684](https://github.com/mygogocash/gogocash-monorepo/pull/1684) | 9 pass / 9 skipping / 0 failed | `[x] Completed` — merged `7a260874`; zero API work, as predicted |
+| D2 | Chart GMV and payout over time | `feat/admin-native-money-over-time` | [#1685](https://github.com/mygogocash/gogocash-monorepo/pull/1685) | — | `[/] In Progress` — **bars on a shared scale**; `react-native-svg` declined |
 | D3+ | 70/30 split, fee cap, USD, merchant dimension, leakage, funnel, MAU | — | — | — | `[ ] Pending` |
 | E | Region + settlement (schema) | — | — | — | `[ ] Pending` — security review |
 | F | Money-path batch | — | — | — | **Not built, by decision** |
@@ -154,22 +154,39 @@ Two things the projection encodes deliberately:
    the money series as THB-and-settled-only, or it reads as broken arithmetic and
    gets "fixed" into a wrong number.
 
-## Phase D2 is a Gate 1 decision, not a task
+## Phase D2: decided against the new dependency
 
-A true dual-line chart on one shared axis needs `react-native-svg`. It is pinned
-and already vetted at `15.15.5` in `apps/app`, but it is **not** a dependency of
-`apps/admin-native` — so this adds a native module here, which means a pod install
-and a native rebuild, plus a test stub and the second `vitest.render.config.ts`
-the plan anticipated (vitest cannot parse the package).
+The founder was offered `react-native-svg` (true dual-line, matches the brief) or
+bars with no new dependency, and chose **bars**. `react-native-svg` is therefore
+still NOT a dependency of `apps/admin-native`; do not add it incidentally.
 
-`BarChart` cannot substitute: it takes one `{label, value}` series and
-`barWidths` scales to that series' own max, which is right for comparing
-categories and wrong for two metrics that must share an axis.
+The objection to two bar charts was never that bars are wrong — it is that each
+chart normalises to its own maximum, so payout renders at the same visual length
+as the GMV it is a fraction of, and the two look alike exactly when the margin
+between them matters. Both are in THB, so the fix needs no library: **one shared
+`scaleMax` across both charts**, plus the payout share stated numerically.
+
+Measured on identical data: GMV 44-100%, payout 3-7%. A test asserts the shared
+case AND asserts that the unshared case renders the two series identically, so the
+reason the parameter exists is pinned rather than just its effect.
+
+Two defects the browser caught that the tests could not have:
+
+- A payout of `1240 * 0.07` rendered `86.80000000000001 THB` — float artefact
+  presented as a settled figure. Now routed through the existing `formatAmount`.
+- `102.20 THB` wrapped in the 64pt value column, so rows with decimals rendered
+  taller than their neighbours. Widened to 104pt. 64 was fine while every caller
+  passed small integers; the money series is the first that is not.
 
 ## Next, in value order
 
-1. **D2 — decide the chart renderer.** See the Gate 1 note above. Blocked on a
-   founder call about `react-native-svg`, not on engineering.
-2. **Native dark-mode check** — see the caveat above.
-3. **D3+** — the rest of the analytics backfill, each item its own slice.
+1. **Native dark-mode check** — see the caveat above. Lower urgency than it looks:
+   the appearance picker gives operators a working manual override, so a device
+   whose OS-change signal never fired is an inconvenience, not a trap.
+2. **D3+** — the rest of the analytics backfill, each item its own slice. The
+   cheapest remaining is the leakage ratio: `intent.clicks` and `conversionCount`
+   both already exist and are never divided. Note the `statistics` bundle also
+   carries a **Clicks** series that nothing renders yet.
+3. **MAU** is the one to think hardest about before starting — PostHog gives a
+   consented-events floor, not MAU, and a zero must read as "the pipe broke".
 4. Phases E and G remain security-review gated; F stays not built, by decision.
