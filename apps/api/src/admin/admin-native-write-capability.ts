@@ -1,3 +1,5 @@
+import { SetMetadata } from '@nestjs/common';
+
 import { isAdminNativeWritesEnabled } from './session/admin-native-session';
 
 /**
@@ -16,6 +18,45 @@ export const ADMIN_NATIVE_WRITE_CAPABILITY_KEY =
   'admin_native_write_capability';
 export const ADMIN_NATIVE_WRITE_CAPABILITIES_FLAG =
   'ADMIN_NATIVE_WRITE_CAPABILITIES';
+
+/**
+ * Every capability an API handler may declare.
+ *
+ * One source of truth on purpose. The capability string has to match in three
+ * places — the handler's metadata, the committed approval below, and the
+ * environment allowlist — and only the third is a plain string an operator
+ * types. A typo between the first two would leave a screen refused forever
+ * while the approval artifact claimed it had been reviewed, so the first two
+ * both read from here and a test proves no approval names anything else.
+ *
+ * Names must survive the comma-separated environment flag: no commas, no
+ * whitespace. `<domain>.<verb>`, matching the shape already used in the
+ * capability spec's fixture.
+ */
+export const ADMIN_NATIVE_WRITE_CAPABILITIES = {
+  /** POST /admin/wallets/cashback-request/:conversionId — approve credits a wallet. */
+  CASHBACK_RESOLVE: 'cashback.resolve',
+  /** POST /point/admin-create-point — mints points onto a member's balance. */
+  POINT_GRANT: 'point.grant',
+} as const;
+
+export type AdminNativeWriteCapabilityName =
+  (typeof ADMIN_NATIVE_WRITE_CAPABILITIES)[keyof typeof ADMIN_NATIVE_WRITE_CAPABILITIES];
+
+/**
+ * Control 2: mark a handler as a CANDIDATE for native use.
+ *
+ * Inert on its own — it opens nothing. A declared route is still refused until
+ * the global switch is on, this file's approval list names the capability, and
+ * the environment allowlist enables it. Declaring is how a route becomes
+ * eligible to be reviewed, not how it becomes reachable.
+ *
+ * The parameter is the union rather than `string` so a handler cannot declare a
+ * capability that no approval could ever match.
+ */
+export const AdminNativeWriteCapability = (
+  capability: AdminNativeWriteCapabilityName,
+) => SetMetadata(ADMIN_NATIVE_WRITE_CAPABILITY_KEY, capability);
 
 export type AdminNativeWriteApproval = Readonly<{
   capability: string;

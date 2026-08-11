@@ -25,6 +25,10 @@ import {
   AuthAdminGuard,
 } from 'src/admin/jwt-auth-admin.guard';
 import {
+  ADMIN_NATIVE_WRITE_CAPABILITIES,
+  AdminNativeWriteCapability,
+} from 'src/admin/admin-native-write-capability';
+import {
   CloseQuestDto,
   CreateQuestRevisionDto,
   CreateQuestDto,
@@ -210,11 +214,17 @@ export class PointController {
    * first grant. See PointService.adminCreatePoint.
    *
    * Replaces a Next.js mock that reported success and wrote nothing.
+   *
+   * The native capability declaration marks this as a candidate for the
+   * admin-native screen. It opens nothing on its own: with no committed
+   * approval, a native session is still refused with
+   * ADMIN_NATIVE_WRITE_NOT_APPROVED.
    */
   @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Roles('superadmin')
+  @AdminNativeWriteCapability(ADMIN_NATIVE_WRITE_CAPABILITIES.POINT_GRANT)
   @Post('admin-create-point')
   @ApiBody({ type: AdminCreatePointDto })
   adminCreatePoint(

@@ -13,6 +13,10 @@ import {
 import { Request } from 'express';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
+import {
+  ADMIN_NATIVE_WRITE_CAPABILITIES,
+  AdminNativeWriteCapability,
+} from '../admin-native-write-capability';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
 import { WalletsService } from './wallets.service';
@@ -74,8 +78,14 @@ export class WalletsController {
    * must respond.
    *
    * Replaces a Next.js mock that reported success and wrote nothing.
+   *
+   * The native capability declaration marks this as a candidate for the
+   * admin-native screen. It opens nothing on its own: with no committed
+   * approval, a native session is still refused with
+   * ADMIN_NATIVE_WRITE_NOT_APPROVED.
    */
   @Roles('superadmin')
+  @AdminNativeWriteCapability(ADMIN_NATIVE_WRITE_CAPABILITIES.CASHBACK_RESOLVE)
   @Post('cashback-request/:conversionId')
   resolveCashbackRequest(
     @Param('conversionId') conversionId: string,
