@@ -102,5 +102,5 @@ export {
   type ThemeStoreDeps,
 } from "./themePreferenceStore";
 
-/** See `darkModeFlag.ts` for why this is off and what flips it. */
+/** On since #1681. See `darkModeFlag.ts` for the precondition and how to re-clamp. */
 export { DARK_MODE_ENABLED } from "./darkModeFlag";

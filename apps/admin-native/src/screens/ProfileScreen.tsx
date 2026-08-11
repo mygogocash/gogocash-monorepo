@@ -7,6 +7,7 @@ import {
 } from "react-native";
 
 import type { AdminSessionState } from "@admin/auth/useAdminSession";
+import { ThemePicker } from "@admin/settings/ThemePicker";
 import {
   buttonStyle,
   buttonTextStyle,
@@ -61,6 +62,8 @@ export function ProfileScreen({ state, onSignOut }: ProfileScreenProps) {
         Role is enforced by the API on every request. What you can see here is
         display only.
       </Text>
+
+      <ThemePicker />
 
       {state.error ? (
         <Text accessibilityRole="alert" style={styles.error}>

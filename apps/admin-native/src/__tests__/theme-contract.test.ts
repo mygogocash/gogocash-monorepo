@@ -139,6 +139,19 @@ describe("theme contract — the ratchet", () => {
     expect(UNMIGRATED.length).toBeLessThanOrEqual(UNMIGRATED_SEED_COUNT);
   });
 
+  it("is CLOSED at zero — a new file cannot buy itself an exemption", () => {
+    // The `<= 36` assertion above was the ratchet while the migration ran. It is
+    // not sufficient now the list is empty: `1 <= 36` passes, so a new file that
+    // failed the literal rules could be added here and CI would stay green while
+    // the docblock above kept claiming the ratchet is at zero. Dark mode depends on
+    // that claim being true — every screen must set an explicit text colour, or a
+    // #090D16 canvas renders black-on-black.
+    //
+    // Re-opening this is a deliberate act: delete this assertion in a commit that
+    // says why, rather than appending to the array and finding CI silently allows it.
+    expect(UNMIGRATED).toEqual([]);
+  });
+
   it("has no stale entries — every unmigrated file still exists", () => {
     const onDisk = new Set(FILES.map((f) => f.rel));
     const missing = UNMIGRATED.filter((rel) => !onDisk.has(rel));

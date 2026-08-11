@@ -8,12 +8,14 @@
  * It also makes the value reachable from `ThemedStack`'s `screenOptions`, which
  * sits outside every screen.
  *
- * DARK MODE IS CLAMPED, NOT DISABLED. `resolved` is computed honestly and is
- * observable in tests; only the COLOURS are held to day until
- * `DARK_MODE_ENABLED` flips. Not one of the 36 pre-migration screens sets a text
- * colour, and RN's default `Text` is black — so a dark canvas today would render
- * black-on-black and look like the design broke rather than like the migration is
- * unfinished.
+ * DARK MODE IS ON, AND THE CLAMP REMAINS AS THE OFF SWITCH. `resolved` is always
+ * computed honestly from the OS and the stored preference; `DARK_MODE_ENABLED`
+ * only overrides the COLOURS. It shipped `false` because none of the 36
+ * pre-migration screens set a text colour and RN's default `Text` is black, so a
+ * dark canvas rendered black-on-black — which reads as a broken design rather
+ * than an unfinished migration. It flipped to `true` in #1681 once the gate's
+ * `UNMIGRATED` ratchet reached zero. Setting it back to `false` re-clamps the
+ * palette to day without any screen losing its colours.
  */
 
 import {
