@@ -36,7 +36,10 @@ import {
   withdrawStatusTextClass,
   withdrawWalletLabel,
 } from "@/lib/withdrawRowDisplay";
-import { totalEarnedCashback } from "@/lib/cashbackTotals";
+import {
+  ggcWithdrawableDisplay,
+  totalEarnedCashback,
+} from "@/lib/cashbackTotals";
 import NoData from "@/components/common/NoData";
 import CashbackApprovalNotice from "@/components/wallet/CashbackApprovalNotice";
 import UserWalletPanel from "@/components/wallet/UserWalletPanel";
@@ -253,6 +256,25 @@ const WithdrawDetail = () => {
   const { data: MCBDetail, refetch: fetchMCBDetail } = useQuery<ResMCBDetail>({
     queryKey: ["MCBDetail", id],
     queryFn: () => fetcherPost(`/withdraw/check-my-cashback-admin/${id}`),
+  });
+
+  // The GoGoCash *withdrawable* figure, which the list-check payload does not
+  // carry. Only `checkWithdraw` nets out reserved amounts and applies wallet
+  // adjustments; subtracting withdrawals from the approved bucket client-side
+  // produces a third, wrong number. Same guards and param shape as the two queries
+  // above (AuthAdminGuard + RolesGuard, @Roles('viewer')).
+  //
+  // No retry: the dominant failure is a deliberate 503
+  // (MANUAL_CASHBACK_POLICY_UNRESOLVED) that will not clear on its own, so retrying
+  // only delays the honest "Unavailable" the tile is meant to show.
+  const {
+    data: ggcWithdrawable,
+    isPending: ggcWithdrawablePending,
+    isError: ggcWithdrawableError,
+  } = useQuery<{ netAmountTHB?: number | null }>({
+    queryKey: ["ggcWithdrawable", id],
+    queryFn: () => fetcherPost(`/withdraw/check-admin/${id}`),
+    retry: false,
   });
 
   const routeUserId = typeof id === "string" ? id : "";
@@ -1327,13 +1349,14 @@ const WithdrawDetail = () => {
                     >
                       <path d="M1 4.25a3.733 3.733 0 0 1 2.25-.75h13.5c.844 0 1.623.279 2.25.75A2.25 2.25 0 0 0 16.75 2H3.25A2.25 2.25 0 0 0 1 4.25ZM1 7.25a3.733 3.733 0 0 1 2.25-.75h13.5c.844 0 1.623.279 2.25.75A2.25 2.25 0 0 0 16.75 5H3.25A2.25 2.25 0 0 0 1 7.25ZM7 8a1 1 0 0 1 1 1 2 2 0 1 0 4 0 1 1 0 0 1 1-1h3.75A2.25 2.25 0 0 1 19 10.25v5.5A2.25 2.25 0 0 1 16.75 18H3.25A2.25 2.25 0 0 1 1 15.75v-5.5A2.25 2.25 0 0 1 3.25 8H7Z" />
                     </svg>
-                    GoGoCash Wallet
+                    GoGoCash withdrawable
                   </div>
                   <p className="mt-1 text-base font-semibold text-emerald-800 dark:text-emerald-300">
-                    {withdrawDetail?.totalsByStatusAndCurrency
-                      ?.find((item) => item.status === "approved")
-                      ?.totalTHB?.toFixed(2) ?? "0"}{" "}
-                    THB
+                    {ggcWithdrawableDisplay({
+                      netAmountTHB: ggcWithdrawable?.netAmountTHB,
+                      isPending: ggcWithdrawablePending,
+                      isError: ggcWithdrawableError,
+                    })}
                   </p>
                 </div>
                 <button
