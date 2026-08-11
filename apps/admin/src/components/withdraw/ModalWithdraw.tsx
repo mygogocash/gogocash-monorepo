@@ -17,6 +17,58 @@ import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isDirty } from "@/lib/isDirty";
 import { resolveBankPayoutAmount } from "@/lib/withdrawBankPayout";
+/** What an operator may SET from this menu. Deliberately not the full vocabulary. */
+const SETTABLE_STATUS_OPTIONS = [
+  { label: "Approve", value: "approved" },
+  { label: "Reject", value: "rejected" },
+  { label: "Pending", value: "pending" },
+] as const;
+
+/**
+ * Status options for a row, including a non-selectable entry for a current status
+ * this menu cannot set.
+ *
+ * The modal opens for EVERY row, not only pending ones — `WithdrawTable` calls
+ * `setOpenModal(list)` unconditionally and labels the action "View" for anything
+ * already settled. But the menu only ever offered approved/rejected/pending, so a
+ * `paid` or legacy `completed` row matched no option and the native select
+ * rendered **blank** (no option matches, `selectedIndex` is -1). An operator
+ * inspecting a settled payout saw an empty Status field — not "Paid", and not the
+ * placeholder either.
+ *
+ * The current status is therefore appended as a DISABLED option so the field shows
+ * the truth. It is deliberately not made selectable:
+ *
+ *   - `paid` is admin-settable server-side, but it is written by the mark-paid flow
+ *     with a verified tx hash (`markWithdrawPaid`). Offering it here would create a
+ *     second route to a payout state that bypasses that evidence.
+ *   - `completed` is legacy-only and excluded from the admin-settable set, so the
+ *     server would refuse it anyway.
+ *
+ * Nothing here can move money: the server still guards the transition, and Save is
+ * dirty-gated against the row's opening status.
+ */
+export function withdrawStatusSelectOptions(
+  currentStatus: unknown,
+): { label: string; value: string; disabled?: boolean }[] {
+  const options: { label: string; value: string; disabled?: boolean }[] =
+    SETTABLE_STATUS_OPTIONS.map((option) => ({ ...option }));
+
+  // The VALUE must be the raw stored string, because that is what `defaultValue`
+  // receives — a legacy `"  Paid  "` row would otherwise still render blank, since
+  // a trimmed option value would not match the untrimmed selected value. Only the
+  // LABEL is cleaned up for display.
+  const raw = typeof currentStatus === "string" ? currentStatus : "";
+  const canonical = raw.trim().toLowerCase();
+  if (!canonical) return options;
+  if (options.some((option) => option.value === canonical)) return options;
+
+  return [
+    ...options,
+    { label: `${raw.trim()} (current)`, value: raw, disabled: true },
+  ];
+}
+
 interface DataWithdrawsModal {
   openModal: DataWithdrawsList | boolean;
   setOpenModal: React.Dispatch<
@@ -232,8 +284,8 @@ const ModalWithdraw = ({
                   )}
                   {(openModal as DataWithdrawsList).withdraw_fee_discount
                     ? ` − ${formatPrice(
-                        (openModal as DataWithdrawsList).withdraw_fee_discount ??
-                          0,
+                        (openModal as DataWithdrawsList)
+                          .withdraw_fee_discount ?? 0,
                       )} coupon`
                     : ""}{" "}
                   →{" "}
@@ -242,9 +294,7 @@ const ModalWithdraw = ({
                   )}
                 </p>
                 {(openModal as DataWithdrawsList).coupon_code ? (
-                  <p>
-                    Coupon: {(openModal as DataWithdrawsList).coupon_code}
-                  </p>
+                  <p>Coupon: {(openModal as DataWithdrawsList).coupon_code}</p>
                 ) : null}
                 <p className="text-base font-semibold text-gray-800 dark:text-white/90">
                   Bank payout:{" "}
@@ -253,9 +303,7 @@ const ModalWithdraw = ({
                   (openModal as DataWithdrawsList).currency !== "cUSD" &&
                   (openModal as DataWithdrawsList).currency !== "CUSD"
                     ? formatPrice(
-                        resolveBankPayoutAmount(
-                          openModal as DataWithdrawsList,
-                        ),
+                        resolveBankPayoutAmount(openModal as DataWithdrawsList),
                       )
                     : `${resolveBankPayoutAmount(
                         openModal as DataWithdrawsList,
@@ -304,11 +352,9 @@ const ModalWithdraw = ({
               leave Pending.
             </p>
             <Select
-              options={[
-                { label: "Approve", value: "approved" },
-                { label: "Reject", value: "rejected" },
-                { label: "Pending", value: "pending" },
-              ]}
+              options={withdrawStatusSelectOptions(
+                openModal && (openModal as DataWithdrawsList).status,
+              )}
               onChange={(e) => {
                 setForm((prev) => ({
                   ...prev,

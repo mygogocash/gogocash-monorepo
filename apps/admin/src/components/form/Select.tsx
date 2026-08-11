@@ -4,6 +4,14 @@ import { twMerge } from "tailwind-merge";
 interface Option {
   value: string;
   label: string;
+  /**
+   * Renders the row but blocks selecting it. Use for a value the control must
+   * DISPLAY without offering as a choice — e.g. a withdrawal whose current status
+   * is `paid`, which an operator may see but must not set from this menu. Without
+   * it a `value` outside `options` leaves the native select showing nothing at
+   * all, because no option matches and `selectedIndex` is -1.
+   */
+  disabled?: boolean;
 }
 
 interface SelectProps {
@@ -69,6 +77,7 @@ const Select: React.FC<SelectProps> = ({
         <option
           key={option.value}
           value={option.value}
+          disabled={option.disabled}
           className="text-gray-700 dark:bg-gray-900 dark:text-gray-400"
         >
           {option.label}
