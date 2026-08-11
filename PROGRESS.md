@@ -31,8 +31,10 @@ the status rollup.
 | C3 | Catalog band — 13 files | merged into `feat/admin-native-design-system` | [#1678](https://github.com/mygogocash/gogocash-monorepo/pull/1678) | n/a (feature-branch base) | `[x] Completed` — merged via #1677; verified locally: tsc clean, 572 tests, gate 25/25 |
 | C4 | Money-path write screens — 5 files | merged, branch deleted | [#1679](https://github.com/mygogocash/gogocash-monorepo/pull/1679) | 11 SUCCESS / 9 skipped / 0 failed | `[x] Completed` — merged `6cf58997` on founder authorisation ("if ci pass merge it") |
 | C5 | Flip `DARK_MODE_ENABLED` | `feat/admin-native-enable-dark-mode` (deleted) | [#1681](https://github.com/mygogocash/gogocash-monorepo/pull/1681) | 9 pass / 9 skipping / 0 failed | `[x] Completed` — merged `42721c20`; dark verified by measurement on `main` |
-| C5b | Theme picker on Profile | — | — | — | `[ ] Pending` — the store and `setPreference` already ship; only the control is missing |
-| D | Read-only analytics backfill (API) | — | — | — | `[ ] Pending` |
+| C5b | Theme picker on Profile | `feat/admin-native-theme-picker` (deleted) | [#1683](https://github.com/mygogocash/gogocash-monorepo/pull/1683) | 9 pass / 9 skipping / 0 failed | `[x] Completed` — merged `67b11806`; full WAI-ARIA radio pattern, measured 44×109 |
+| D1 | Widen the client projection to keep the `statistics` series | `feat/admin-native-statistics-projection` | — | — | `[/] In Progress` — no backend work needed, confirmed |
+| D2 | Render the dual-line GMV/payout chart | — | — | — | `[ ] Pending` — **Gate 1**: needs `react-native-svg`, a new native dep here |
+| D3+ | 70/30 split, fee cap, USD, merchant dimension, leakage, funnel, MAU | — | — | — | `[ ] Pending` |
 | E | Region + settlement (schema) | — | — | — | `[ ] Pending` — security review |
 | F | Money-path batch | — | — | — | **Not built, by decision** |
 | G | Lending domain | — | — | — | `[ ] Pending` — new financial product |
@@ -124,15 +126,50 @@ auto-merges once Depot is green.
 `feat/admin-native-design-system` is fully merged and nothing depends on it. Safe
 to delete; left in place rather than removed unasked.
 
+## Phase D1: verified, and the backend really was free
+
+The plan said to check before building, and the check paid off.
+`GET /admin/dashboard/insights` **already returns** a top-level `statistics`
+bundle (`apps/api/src/admin/dashboard/dashboard.service.ts:1840`) with `day`,
+`week`, `month`, `quarter` and `year`, each
+`{categories: string[], series: [{name, data}] × 4, description}`. The series are
+**Clicks, Conversions, Sale Amount, Estimated Earnings** — Sale Amount is GMV and
+Estimated Earnings is payout. `dashboardApi.ts` projected only
+`growth.registrations` and dropped every bit of it, which is why the dashboard
+looked as though it had no time-series data at all.
+
+So the flagship dual-line chart needs **zero API work and no schema change**. D1
+widens the client projection; nothing else changes.
+
+Two things the projection encodes deliberately:
+
+1. **Absent values are `null`, never `0`.** "0 THB" and "no data" are different
+   claims, and only one of them is safe to draw. Coercing would invent a day of
+   zero revenue at the axis.
+2. **`conversions` and the money series legitimately disagree.** Server-side,
+   `saleAmount`/`payout` accrue only through `financiallyEligibleAmount()` —
+   currency THB **and** a financially-included status — while `conversions` is a
+   bare `$sum: 1` (`:1010`). A day with conversions > 0 and `saleAmount: 0` is
+   CORRECT: non-THB or excluded-status activity. Any chart showing both must label
+   the money series as THB-and-settled-only, or it reads as broken arithmetic and
+   gets "fixed" into a wrong number.
+
+## Phase D2 is a Gate 1 decision, not a task
+
+A true dual-line chart on one shared axis needs `react-native-svg`. It is pinned
+and already vetted at `15.15.5` in `apps/app`, but it is **not** a dependency of
+`apps/admin-native` — so this adds a native module here, which means a pod install
+and a native rebuild, plus a test stub and the second `vitest.render.config.ts`
+the plan anticipated (vitest cannot parse the package).
+
+`BarChart` cannot substitute: it takes one `{label, value}` series and
+`barWidths` scales to that series' own max, which is right for comparing
+categories and wrong for two metrics that must share an axis.
+
 ## Next, in value order
 
-1. **Phase D, first step only — and it may be free.** `dashboardApi.ts:129-159`
-   projects `growth.registrations` and drops everything else, while
-   `dashboard.service.ts:1840` already returns a `statistics` bundle built by
-   `statisticsFromTimeSeries` (`:639`) with day/week/month/quarter/year series
-   (`:673-689`). Widening the client projection could make the flagship dual-line
-   chart real with **zero** backend work. Confirm the series' actual fields
-   against `statisticsBundle` (`:567`) before building any chart on it.
-2. **C5b** — the theme picker control on Profile.
-3. **Native dark-mode check** — see the caveat above.
+1. **D2 — decide the chart renderer.** See the Gate 1 note above. Blocked on a
+   founder call about `react-native-svg`, not on engineering.
+2. **Native dark-mode check** — see the caveat above.
+3. **D3+** — the rest of the analytics backfill, each item its own slice.
 4. Phases E and G remain security-review gated; F stays not built, by decision.
