@@ -72,6 +72,7 @@
     "operate:quest-conversion-score:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/operate-quest-conversion-score.ts --dry-run",
     "reconcile:mycashback-companions": "node -r ./scripts/register-swc-runtime.cjs scripts/reconcile-legacy-mycashback-companions.ts",
     "reconcile:quest-task-events": "node -r ./scripts/register-swc-runtime.cjs scripts/reconcile-quest-task-events.ts",
+    "repair:poisoned-affiliate-adoptions": "node scripts/repair-poisoned-affiliate-adoptions.cjs",
     "seed:e2e": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-e2e.ts",
     "seed:e2e-fixtures": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-e2e-fixtures.ts",
     "seed:landing-rails": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-landing-rails.ts",

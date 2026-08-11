@@ -1,44 +1,44 @@
 #!/usr/bin/env node
-"use strict";
+'use strict';
 
-const { createHash, randomUUID } = require("node:crypto");
-const { isIP } = require("node:net");
-const { MongoClient } = require("mongodb");
-const { getDomain } = require("tldts");
-const reconciliation = require("./reconcile-affiliate-mint-reservations.cjs");
+const { createHash, randomUUID } = require('node:crypto');
+const { isIP } = require('node:net');
+const { MongoClient } = require('mongodb');
+const { getDomain } = require('tldts');
+const reconciliation = require('../../../scripts/reconcile-affiliate-mint-reservations.cjs');
 
-const REPORT_SCHEMA = "gogocash.affiliate-poisoned-adoption-repair.v1";
-const RESERVATION_COLLECTION = "affiliate_mint_reservations";
-const DEEPLINK_COLLECTION = "deeplinks";
-const ACTIVITY_COLLECTION = "admin_activity_events";
-const SENTINEL_COLLECTION = "environment_sentinels";
-const SENTINEL_ID = "gogocash-affiliate-poisoned-adoption-repair-v1";
-const SENTINEL_PURPOSE = "affiliate-poisoned-adoption-repair";
-const AUTO_ADOPT_ACTION = "affiliate.stuck_reservation.auto_adopted";
-const REPAIR_ACTION = "affiliate.stuck_reservation.poison_repaired";
-const REPAIR_AUTHORIZATION = "issue-1559-approved-poison-repair";
+const REPORT_SCHEMA = 'gogocash.affiliate-poisoned-adoption-repair.v1';
+const RESERVATION_COLLECTION = 'affiliate_mint_reservations';
+const DEEPLINK_COLLECTION = 'deeplinks';
+const ACTIVITY_COLLECTION = 'admin_activity_events';
+const SENTINEL_COLLECTION = 'environment_sentinels';
+const SENTINEL_ID = 'gogocash-affiliate-poisoned-adoption-repair-v1';
+const SENTINEL_PURPOSE = 'affiliate-poisoned-adoption-repair';
+const AUTO_ADOPT_ACTION = 'affiliate.stuck_reservation.auto_adopted';
+const REPAIR_ACTION = 'affiliate.stuck_reservation.poison_repaired';
+const REPAIR_AUTHORIZATION = 'issue-1559-approved-poison-repair';
 const DEFAULT_BATCH_SIZE = 100;
 const MAX_BATCH_SIZE = 500;
-const ALLOWED_ENVIRONMENTS = new Set(["dev", "staging", "production"]);
-const TARGET_FINGERPRINT_PREFIX = "gogocash-mongo-target/v1:sha256:";
+const ALLOWED_ENVIRONMENTS = new Set(['dev', 'staging', 'production']);
+const TARGET_FINGERPRINT_PREFIX = 'gogocash-mongo-target/v1:sha256:';
 const TARGET_FINGERPRINT_PATTERN =
   /^gogocash-mongo-target\/v1:sha256:[a-f0-9]{64}$/;
 
 class PoisonRepairError extends Error {
   constructor(code, message, report) {
     super(message);
-    this.name = "PoisonRepairError";
+    this.name = 'PoisonRepairError';
     this.code = code;
     this.report = report;
   }
 }
 
 function requireEnvironment(value) {
-  const environment = typeof value === "string" ? value.trim() : "";
+  const environment = typeof value === 'string' ? value.trim() : '';
   if (!ALLOWED_ENVIRONMENTS.has(environment)) {
     throw new PoisonRepairError(
-      "ENVIRONMENT_REQUIRED",
-      "Environment must be dev, staging, or production.",
+      'ENVIRONMENT_REQUIRED',
+      'Environment must be dev, staging, or production.',
     );
   }
   return environment;
@@ -46,24 +46,24 @@ function requireEnvironment(value) {
 
 function normalizeMode(value) {
   const mode =
-    typeof value === "string" && value.trim() ? value.trim() : "audit";
-  if (mode !== "audit" && mode !== "repair") {
+    typeof value === 'string' && value.trim() ? value.trim() : 'audit';
+  if (mode !== 'audit' && mode !== 'repair') {
     throw new PoisonRepairError(
-      "INVALID_MODE",
-      "Poisoned-adoption mode must be audit or repair.",
+      'INVALID_MODE',
+      'Poisoned-adoption mode must be audit or repair.',
     );
   }
   return mode;
 }
 
 function normalizeBatchSize(value) {
-  if (value === undefined || value === null || value === "") {
+  if (value === undefined || value === null || value === '') {
     return DEFAULT_BATCH_SIZE;
   }
   const size = Number(value);
   if (!Number.isInteger(size) || size < 1 || size > MAX_BATCH_SIZE) {
     throw new PoisonRepairError(
-      "INVALID_BATCH_SIZE",
+      'INVALID_BATCH_SIZE',
       `Batch size must be an integer from 1 to ${MAX_BATCH_SIZE}.`,
     );
   }
@@ -72,48 +72,48 @@ function normalizeBatchSize(value) {
 
 async function mongoTargetFingerprint(db) {
   const databaseName =
-    typeof db?.databaseName === "string" ? db.databaseName.trim() : "";
+    typeof db?.databaseName === 'string' ? db.databaseName.trim() : '';
   let hello;
   try {
     hello = await db?.admin?.().command({ hello: 1 });
   } catch {
     throw new PoisonRepairError(
-      "TARGET_REQUIRED",
-      "Mongo target topology could not be verified.",
+      'TARGET_REQUIRED',
+      'Mongo target topology could not be verified.',
     );
   }
   const setName =
-    typeof hello?.setName === "string" ? hello.setName.trim() : "";
+    typeof hello?.setName === 'string' ? hello.setName.trim() : '';
   const hosts = [
     ...(Array.isArray(hello?.hosts) ? hello.hosts : []),
     ...(Array.isArray(hello?.passives) ? hello.passives : []),
     ...(Array.isArray(hello?.arbiters) ? hello.arbiters : []),
   ]
-    .filter((host) => typeof host === "string" && host.trim())
+    .filter((host) => typeof host === 'string' && host.trim())
     .map((host) => host.trim().toLowerCase())
     .sort();
   const uniqueHosts = [...new Set(hosts)];
   if (!databaseName || !setName || uniqueHosts.length === 0) {
     throw new PoisonRepairError(
-      "TARGET_REQUIRED",
-      "Mongo target topology and explicit database are required.",
+      'TARGET_REQUIRED',
+      'Mongo target topology and explicit database are required.',
     );
   }
-  const digest = createHash("sha256")
+  const digest = createHash('sha256')
     .update(
       JSON.stringify({ databaseName, setName, hosts: uniqueHosts }),
-      "utf8",
+      'utf8',
     )
-    .digest("hex");
+    .digest('hex');
   return `${TARGET_FINGERPRINT_PREFIX}${digest}`;
 }
 
 function requireTargetFingerprint(value) {
-  const fingerprint = typeof value === "string" ? value.trim() : "";
+  const fingerprint = typeof value === 'string' ? value.trim() : '';
   if (!TARGET_FINGERPRINT_PATTERN.test(fingerprint)) {
     throw new PoisonRepairError(
-      "TARGET_REQUIRED",
-      "The opaque Mongo target fingerprint is required.",
+      'TARGET_REQUIRED',
+      'The opaque Mongo target fingerprint is required.',
     );
   }
   return fingerprint;
@@ -129,13 +129,13 @@ function expectedConfirmation(environment, targetFingerprint) {
 }
 
 function canonicalHttpUrl(value, allowEmpty = false) {
-  if (allowEmpty && value === "") return "";
-  if (typeof value !== "string" || !value.trim()) return null;
+  if (allowEmpty && value === '') return '';
+  if (typeof value !== 'string' || !value.trim()) return null;
   const trimmed = value.trim();
   try {
     const url = new URL(trimmed);
     if (
-      (url.protocol !== "https:" && url.protocol !== "http:") ||
+      (url.protocol !== 'https:' && url.protocol !== 'http:') ||
       url.username ||
       url.password ||
       url.toString() !== trimmed
@@ -154,26 +154,26 @@ function trustedInvolveLink(
 ) {
   const canonical = canonicalHttpUrl(value);
   if (!canonical) return null;
-  const host = new URL(canonical).hostname.toLowerCase().replace(/^www\./, "");
+  const host = new URL(canonical).hostname.toLowerCase().replace(/^www\./, '');
   const authorityHost = (value) => {
-    if (typeof value !== "string" || !value.trim()) return null;
-    const candidate = value.includes("://")
+    if (typeof value !== 'string' || !value.trim()) return null;
+    const candidate = value.includes('://')
       ? canonicalHttpUrl(value.trim())
       : canonicalHttpUrl(`https://${value.trim()}`);
     if (!candidate) return null;
     const authority = new URL(candidate).hostname
       .toLowerCase()
-      .replace(/^www\./, "");
+      .replace(/^www\./, '');
     return isIP(authority) === 0 &&
       getDomain(authority, { allowPrivateDomains: true })
       ? authority
       : null;
   };
-  const authorities = ["invol.co", "invl.me"];
-  if (typeof configuredHosts === "string") {
+  const authorities = ['invol.co', 'invl.me'];
+  if (typeof configuredHosts === 'string') {
     authorities.push(
       ...configuredHosts
-        .split(",")
+        .split(',')
         .map(authorityHost)
         .filter((entry) => entry !== null),
     );
@@ -198,13 +198,13 @@ function cacheIdentityFilter(row) {
 function classifyPoisonedReservation(row, caches, configuredHosts) {
   const destination = canonicalHttpUrl(row?.destination_url, true);
   const structurallySafe =
-    row?.status === "provider_succeeded" &&
+    row?.status === 'provider_succeeded' &&
     !canonicalHttpUrl(row?.tracked_deeplink) &&
-    row?.source === "involve" &&
+    row?.source === 'involve' &&
     row?.user_id &&
     Number.isFinite(row?.offer_id) &&
     Number.isFinite(row?.merchant_id) &&
-    typeof row?.destination_hash === "string" &&
+    typeof row?.destination_hash === 'string' &&
     destination !== null &&
     row.destination_hash ===
       reconciliation.destinationIdentityHash(destination) &&
@@ -242,25 +242,25 @@ function buildEvidencePlanHash({
   ];
   const plan = {
     schema: REPORT_SCHEMA,
-    target: "auto_adopted_provider_succeeded_missing_tracked_deeplink",
+    target: 'auto_adopted_provider_succeeded_missing_tracked_deeplink',
     environment,
     targetFingerprint,
     destinationIdentityIndexReady,
     candidates: candidates
       .map(({ row, trackedDeeplink, autoAdoption }) => [
         ...identity(row),
-        createHash("sha256").update(trackedDeeplink, "utf8").digest("hex"),
-        createHash("sha256")
-          .update(String(autoAdoption._id), "utf8")
-          .digest("hex"),
+        createHash('sha256').update(trackedDeeplink, 'utf8').digest('hex'),
+        createHash('sha256')
+          .update(String(autoAdoption._id), 'utf8')
+          .digest('hex'),
       ])
       .sort(),
     unrepairable: unrepairable.map(identity).sort(),
     notAutoAdopted: notAutoAdopted.map(identity).sort(),
   };
-  return createHash("sha256")
-    .update(JSON.stringify(plan), "utf8")
-    .digest("hex");
+  return createHash('sha256')
+    .update(JSON.stringify(plan), 'utf8')
+    .digest('hex');
 }
 
 async function assertRepairSentinel(db, options, session) {
@@ -277,8 +277,8 @@ async function assertRepairSentinel(db, options, session) {
     sentinel.target_fingerprint !== options.targetFingerprint
   ) {
     throw new PoisonRepairError(
-      "SENTINEL_REQUIRED",
-      "The exact poisoned-adoption repair sentinel, target, audit id, and evidence-plan hash are required.",
+      'SENTINEL_REQUIRED',
+      'The exact poisoned-adoption repair sentinel, target, audit id, and evidence-plan hash are required.',
     );
   }
 }
@@ -286,7 +286,7 @@ async function assertRepairSentinel(db, options, session) {
 async function assertRepairAuthorization(db, options) {
   if (options.authorization !== REPAIR_AUTHORIZATION) {
     throw new PoisonRepairError(
-      "AUTHORIZATION_REQUIRED",
+      'AUTHORIZATION_REQUIRED',
       `Repair requires REPAIR_AUTHORIZATION=${REPAIR_AUTHORIZATION}.`,
     );
   }
@@ -295,14 +295,14 @@ async function assertRepairAuthorization(db, options) {
     expectedConfirmation(options.environment, options.targetFingerprint)
   ) {
     throw new PoisonRepairError(
-      "CONFIRMATION_REQUIRED",
-      "Repair confirmation must bind the environment and opaque Mongo target.",
+      'CONFIRMATION_REQUIRED',
+      'Repair confirmation must bind the environment and opaque Mongo target.',
     );
   }
   if (!options.auditRunId) {
     throw new PoisonRepairError(
-      "APPROVED_AUDIT_REQUIRED",
-      "Repair requires the reviewed dry-run id for the repair audit trail.",
+      'APPROVED_AUDIT_REQUIRED',
+      'Repair requires the reviewed dry-run id for the repair audit trail.',
     );
   }
   if (
@@ -310,14 +310,14 @@ async function assertRepairAuthorization(db, options) {
     options.evidencePlanHash !== options.approvedEvidencePlanHash
   ) {
     throw new PoisonRepairError(
-      "APPROVED_EVIDENCE_PLAN_REQUIRED",
-      "Repair requires the reviewed deterministic evidence-plan hash.",
+      'APPROVED_EVIDENCE_PLAN_REQUIRED',
+      'Repair requires the reviewed deterministic evidence-plan hash.',
     );
   }
   if (options.approvedTargetFingerprint !== options.targetFingerprint) {
     throw new PoisonRepairError(
-      "APPROVED_TARGET_REQUIRED",
-      "Repair requires the reviewed opaque Mongo target fingerprint.",
+      'APPROVED_TARGET_REQUIRED',
+      'Repair requires the reviewed opaque Mongo target fingerprint.',
     );
   }
   await assertRepairSentinel(db, options);
@@ -326,7 +326,7 @@ async function assertRepairAuthorization(db, options) {
 function continuationReceipt(report, candidates, nextIndex) {
   return {
     schema: `${REPORT_SCHEMA}.continuation.v1`,
-    status: "partial",
+    status: 'partial',
     auditRunId: report.runId,
     targetFingerprint: report.targetFingerprint,
     evidencePlanHash: report.evidencePlanHash,
@@ -335,7 +335,7 @@ function continuationReceipt(report, candidates, nextIndex) {
     remainingOpaqueIds: candidates
       .slice(nextIndex)
       .map(({ row }) => reconciliation.opaqueId(row._id)),
-    instruction: "run_fresh_audit_before_continuing",
+    instruction: 'run_fresh_audit_before_continuing',
   };
 }
 
@@ -358,7 +358,7 @@ async function auditPoisonedAffiliateAdoptions({
   const mode = normalizeMode(requestedMode);
   const batchSize = normalizeBatchSize(requestedBatchSize);
   if (!(now instanceof Date) || !Number.isFinite(now.getTime())) {
-    throw new PoisonRepairError("INVALID_TIME", "Repair time is invalid.");
+    throw new PoisonRepairError('INVALID_TIME', 'Repair time is invalid.');
   }
 
   const reservations = db.collection(RESERVATION_COLLECTION);
@@ -369,7 +369,7 @@ async function auditPoisonedAffiliateAdoptions({
   );
   const poisonRows = await reservations
     .find({
-      status: "provider_succeeded",
+      status: 'provider_succeeded',
       tracked_deeplink: { $exists: false },
     })
     .sort({ _id: 1 })
@@ -381,7 +381,7 @@ async function auditPoisonedAffiliateAdoptions({
   const autoAdoptions = await activities
     .find({
       action: AUTO_ADOPT_ACTION,
-      entity_type: "affiliate_mint_reservation",
+      entity_type: 'affiliate_mint_reservation',
       entity_id: { $in: batchEntityIds },
     })
     .sort({ _id: 1 })
@@ -435,7 +435,7 @@ async function auditPoisonedAffiliateAdoptions({
     unrepairable,
     notAutoAdopted,
   });
-  const runId = mode === "repair" ? auditRunId : randomUUID();
+  const runId = mode === 'repair' ? auditRunId : randomUUID();
   const report = {
     schema: REPORT_SCHEMA,
     runId,
@@ -470,7 +470,7 @@ async function auditPoisonedAffiliateAdoptions({
     },
     postCommitReceipts: [],
   };
-  if (mode === "audit") return report;
+  if (mode === 'audit') return report;
 
   await assertRepairAuthorization(db, {
     environment,
@@ -484,22 +484,22 @@ async function auditPoisonedAffiliateAdoptions({
   });
   if (!destinationIdentityIndexReady) {
     throw new PoisonRepairError(
-      "DESTINATION_INDEX_REQUIRED",
-      "Repair requires the exact unique destination identity index.",
+      'DESTINATION_INDEX_REQUIRED',
+      'Repair requires the exact unique destination identity index.',
       report,
     );
   }
   if (unrepairable.length > 0 || notAutoAdopted.length > 0) {
     throw new PoisonRepairError(
-      "UNREPAIRABLE_ROWS_PRESENT",
-      "Repair refused because the audited batch contains unproven rows.",
+      'UNREPAIRABLE_ROWS_PRESENT',
+      'Repair refused because the audited batch contains unproven rows.',
       report,
     );
   }
-  if (typeof runInTransaction !== "function") {
+  if (typeof runInTransaction !== 'function') {
     throw new PoisonRepairError(
-      "TRANSACTION_REQUIRED",
-      "Repair requires a MongoDB transaction runner.",
+      'TRANSACTION_REQUIRED',
+      'Repair requires a MongoDB transaction runner.',
       report,
     );
   }
@@ -516,8 +516,8 @@ async function auditPoisonedAffiliateAdoptions({
         !currentIndexes.some(reconciliation.isExactDestinationIdentityIndex)
       ) {
         throw new PoisonRepairError(
-          "DESTINATION_INDEX_REQUIRED",
-          "Repair requires the exact unique destination identity index before every transaction.",
+          'DESTINATION_INDEX_REQUIRED',
+          'Repair requires the exact unique destination identity index before every transaction.',
           report,
         );
       }
@@ -537,7 +537,7 @@ async function auditPoisonedAffiliateAdoptions({
           .find(
             {
               action: AUTO_ADOPT_ACTION,
-              entity_type: "affiliate_mint_reservation",
+              entity_type: 'affiliate_mint_reservation',
               entity_id: String(row._id),
             },
             { session },
@@ -551,15 +551,15 @@ async function auditPoisonedAffiliateAdoptions({
             String(candidate.autoAdoption._id)
         ) {
           throw new PoisonRepairError(
-            "REPAIR_EVIDENCE_CHANGED",
-            "Exact auto-adoption evidence changed after approval.",
+            'REPAIR_EVIDENCE_CHANGED',
+            'Exact auto-adoption evidence changed after approval.',
             report,
           );
         }
         const fresh = await reservations.findOne(
           {
             _id: row._id,
-            status: "provider_succeeded",
+            status: 'provider_succeeded',
             source: row.source,
             user_id: row.user_id,
             offer_id: row.offer_id,
@@ -571,7 +571,7 @@ async function auditPoisonedAffiliateAdoptions({
           { session },
         );
         if (!fresh) {
-          return "raced";
+          return 'raced';
         }
         const caches = await deeplinks
           .find(cacheIdentityFilter(fresh), { session })
@@ -586,15 +586,15 @@ async function auditPoisonedAffiliateAdoptions({
         );
         if (!trackedDeeplink || trackedDeeplink !== candidate.trackedDeeplink) {
           throw new PoisonRepairError(
-            "REPAIR_EVIDENCE_CHANGED",
-            "Exact repair evidence changed after the dry run.",
+            'REPAIR_EVIDENCE_CHANGED',
+            'Exact repair evidence changed after the dry run.',
             report,
           );
         }
         const result = await reservations.updateOne(
           {
             _id: fresh._id,
-            status: "provider_succeeded",
+            status: 'provider_succeeded',
             source: fresh.source,
             user_id: fresh.user_id,
             offer_id: fresh.offer_id,
@@ -614,20 +614,20 @@ async function auditPoisonedAffiliateAdoptions({
         );
         if (result.matchedCount !== 1 || result.modifiedCount !== 1) {
           throw new PoisonRepairError(
-            "REPAIR_RACE",
-            "Poisoned reservation lost its repair fence.",
+            'REPAIR_RACE',
+            'Poisoned reservation lost its repair fence.',
             report,
           );
         }
         await activities.insertOne(
           {
             occurred_at: now,
-            actor_type: "system",
-            actor_id: "system:affiliate-poison-repair",
+            actor_type: 'system',
+            actor_id: 'system:affiliate-poison-repair',
             action: REPAIR_ACTION,
-            entity_type: "affiliate_mint_reservation",
+            entity_type: 'affiliate_mint_reservation',
             entity_id: String(fresh._id),
-            summary: "Repaired poisoned auto-adopted affiliate reservation",
+            summary: 'Repaired poisoned auto-adopted affiliate reservation',
             metadata: {
               audit_run_id: auditRunId,
               evidence_plan_hash: evidencePlanHash,
@@ -636,9 +636,9 @@ async function auditPoisonedAffiliateAdoptions({
           },
           { session },
         );
-        return "changed";
+        return 'changed';
       });
-      if (outcome === "changed") report.counts.changed += 1;
+      if (outcome === 'changed') report.counts.changed += 1;
       else report.counts.racedOrAlreadyRepaired += 1;
       report.postCommitReceipts.push({
         opaqueId: reconciliation.opaqueId(candidate.row._id),
@@ -656,11 +656,11 @@ async function auditPoisonedAffiliateAdoptions({
       }
       throw new PoisonRepairError(
         report.counts.changed > 0 || report.counts.racedOrAlreadyRepaired > 0
-          ? "REPAIR_PARTIAL"
-          : "REPAIR_TRANSACTION_FAILED",
+          ? 'REPAIR_PARTIAL'
+          : 'REPAIR_TRANSACTION_FAILED',
         report.counts.changed > 0 || report.counts.racedOrAlreadyRepaired > 0
-          ? "Repair stopped after a partial batch; run a fresh audit before continuing."
-          : "Repair transaction failed before the batch could continue.",
+          ? 'Repair stopped after a partial batch; run a fresh audit before continuing.'
+          : 'Repair transaction failed before the batch could continue.',
         report,
       );
     }
@@ -671,27 +671,27 @@ async function auditPoisonedAffiliateAdoptions({
 function requiredEnvironmentVariable(name) {
   const value = process.env[name]?.trim();
   if (!value) {
-    throw new PoisonRepairError("CONFIG_REQUIRED", `${name} is required.`);
+    throw new PoisonRepairError('CONFIG_REQUIRED', `${name} is required.`);
   }
   return value;
 }
 
 function sanitizedErrorContext(error) {
   const candidate =
-    error && typeof error === "object" ? error : Object.create(null);
+    error && typeof error === 'object' ? error : Object.create(null);
   const name =
-    typeof candidate.name === "string" && candidate.name.trim()
+    typeof candidate.name === 'string' && candidate.name.trim()
       ? candidate.name.trim()
-      : "unknown";
+      : 'unknown';
   const code =
-    typeof candidate.code === "number" || typeof candidate.code === "string"
+    typeof candidate.code === 'number' || typeof candidate.code === 'string'
       ? String(candidate.code)
-      : "unknown";
+      : 'unknown';
   return { name, code };
 }
 
 async function cli() {
-  const mongoUri = requiredEnvironmentVariable("MONGO_URI");
+  const mongoUri = requiredEnvironmentVariable('MONGO_URI');
   const client = new MongoClient(mongoUri);
   try {
     await client.connect();
@@ -706,7 +706,7 @@ async function cli() {
     };
     const report = await auditPoisonedAffiliateAdoptions({
       db,
-      environment: requiredEnvironmentVariable("QA_ENV"),
+      environment: requiredEnvironmentVariable('QA_ENV'),
       mode: process.env.POISON_REPAIR_MODE,
       batchSize: process.env.POISON_REPAIR_BATCH_SIZE,
       authorization: process.env.REPAIR_AUTHORIZATION,
@@ -750,11 +750,11 @@ if (require.main === module) {
       code:
         error instanceof PoisonRepairError
           ? error.code
-          : "POISON_REPAIR_FAILED",
+          : 'POISON_REPAIR_FAILED',
       message:
         error instanceof PoisonRepairError
           ? error.message
-          : "Poisoned affiliate adoption audit failed.",
+          : 'Poisoned affiliate adoption audit failed.',
       ...(error instanceof PoisonRepairError && error.report
         ? { report: error.report }
         : {}),

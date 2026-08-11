@@ -152,7 +152,7 @@ production is allowed only in this read-only mode:
 ```bash
 QA_ENV=production \
 MONGO_URI='<production Mongo URI with database path>' \
-node scripts/repair-poisoned-affiliate-adoptions.cjs
+npm --workspace apps/api run repair:poisoned-affiliate-adoptions
 ```
 
 The single JSON report contains aggregate counts, a random audit run id, a
