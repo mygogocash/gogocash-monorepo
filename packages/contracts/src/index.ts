@@ -52,6 +52,12 @@ export {
 } from "./manual-withdraw";
 export type { ManualWithdrawCurrency } from "./manual-withdraw";
 export {
+  canonicalWithdrawStatus,
+  isSettledWithdrawStatus,
+  WITHDRAW_SETTLED_STATUSES,
+} from "./withdraw-status";
+export type { WithdrawSettledStatus } from "./withdraw-status";
+export {
   assertRankBearingAllowed,
   canonicalizePartnerAction,
   canonicalizePartnerApp,

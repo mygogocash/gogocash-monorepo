@@ -18,6 +18,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
+  canonicalWithdrawStatus,
+  isSettledWithdrawStatus,
   WITHDRAW_ADMIN_SETTABLE_STATUSES,
   WITHDRAW_RESERVED_STATUSES,
   WITHDRAW_SETTLED_STATUSES,
@@ -27,6 +29,11 @@ import {
   isAllowedWithdrawStatusTransition,
 } from '../admin/restore-withdraw-fee-coupon';
 import { SETTLED_WITHDRAW_STATUSES } from '../user/mycashback-withdraw-history';
+import {
+  WITHDRAW_SETTLED_STATUSES as contractSettled,
+  canonicalWithdrawStatus as contractCanonical,
+  isSettledWithdrawStatus as contractIsSettled,
+} from '../../../../packages/contracts/src/index';
 
 const API_SRC = join(__dirname, '..');
 
@@ -136,5 +143,58 @@ describe('withdraw status downstream consumers agree with the source of truth', 
     expect(isAllowedWithdrawStatusTransition('completed', 'pending')).toBe(
       false,
     );
+  });
+});
+
+/**
+ * Fences the copy the OTHER apps consume.
+ *
+ * The describes above fence apps/api against itself. Nothing fenced apps/admin,
+ * which carried its own `["approved", "paid", "completed"]` literal in
+ * `lib/withdrawStatusFilter.ts` — correct at the time, and invisible to every
+ * test. A fourth settled spelling added to `WITHDRAW_SETTLED_STATUSES` would have
+ * left admin silently narrower, which is precisely the #1351 failure: a member
+ * who WAS paid showing a settled total of 0.
+ *
+ * The literal now lives once, in `@gogocash/contracts`, and admin re-exports the
+ * predicate from there. The API keeps its own copy because its SWC runtime cannot
+ * load the source-consumed contracts package — the same constraint documented in
+ * `banner-destination.contract-parity.spec.ts`. So the duplication is deliberate
+ * and this is the fence that makes it safe.
+ */
+describe('withdraw settled statuses match the shared contract', () => {
+  it('is the same set, in the same order, as the API source of truth', () => {
+    // Order matters as well as membership: both sides are `as const` tuples whose
+    // element order is part of the exported type.
+    expect([...contractSettled]).toEqual([...WITHDRAW_SETTLED_STATUSES]);
+  });
+
+  it('agrees on every status the two predicates classify', () => {
+    const cases = [
+      ...WITHDRAW_SETTLED_STATUSES,
+      // Settled-adjacent but NOT settled — a regression that folded any of these
+      // into the set would make reserved-but-unsent money look paid out.
+      'pending',
+      'rejected',
+      // Legacy padding and casing: both sides must trim BEFORE lowercasing.
+      '  PAID  ',
+      'Approved',
+      ' completed',
+      // Absent must stay absent rather than defaulting to a status.
+      '',
+      '   ',
+      'some_new_state',
+    ];
+
+    for (const value of cases) {
+      expect(contractIsSettled(value)).toBe(isSettledWithdrawStatus(value));
+    }
+  });
+
+  it('agrees on non-strings rather than throwing', () => {
+    for (const value of [null, undefined, 42, {}, [], true]) {
+      expect(contractIsSettled(value)).toBe(isSettledWithdrawStatus(value));
+      expect(contractCanonical(value)).toBe(canonicalWithdrawStatus(value));
+    }
   });
 });

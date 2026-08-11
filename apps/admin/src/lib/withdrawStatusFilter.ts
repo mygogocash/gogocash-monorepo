@@ -45,15 +45,6 @@ export function parseWithdrawStatusFilter(
 }
 
 /**
- * Statuses meaning the payout actually left GoGoCash. Mirrors
- * `WITHDRAW_SETTLED_STATUSES` in apps/api/src/withdraw/withdraw-status.ts.
- *
- * Wider than `WITHDRAW_STATUS_FILTERS` on purpose: `completed` must be READ as
- * settled (legacy rows carry it) but must not be offered as a browsable filter.
- */
-const SETTLED_WITHDRAW_STATUSES = ["approved", "paid", "completed"] as const;
-
-/**
  * True when a withdrawal's money has been sent.
  *
  * #1351: the "Total Withdrawn" tile matched `status === "approved"` exactly, so
@@ -61,13 +52,20 @@ const SETTLED_WITHDRAW_STATUSES = ["approved", "paid", "completed"] as const;
  * figure support checks when a customer reports a missing payout, so the tile
  * confirmed the complaint instead of refuting it. Trims and lowercases for the
  * same reason the customer app does — legacy rows carry padded/mixed-case values.
+ *
+ * The vocabulary now comes from `@gogocash/contracts` rather than a literal
+ * declared here. That literal was correct but UNFENCED: nothing compared it to
+ * `WITHDRAW_SETTLED_STATUSES` in apps/api, so a fourth settled spelling added on
+ * the API side would have turned nothing red in admin and this predicate would
+ * have quietly under-reported settled payouts all over again.
+ * `apps/api/src/withdraw/withdraw-status.contract-parity.spec.ts` now fences the
+ * contracts copy against the API's.
+ *
+ * Deliberately still wider than `WITHDRAW_STATUS_FILTERS`: `completed` must be
+ * READ as settled (legacy rows carry it) but must not be offered as a browsable
+ * filter.
  */
-export function isSettledWithdrawStatus(status: unknown): boolean {
-  const normalized = String(status ?? "")
-    .trim()
-    .toLowerCase();
-  return (SETTLED_WITHDRAW_STATUSES as readonly string[]).includes(normalized);
-}
+export { isSettledWithdrawStatus } from "@gogocash/contracts";
 
 /** Dashboard / KPI deep-link into Withdraw Management with an optional status filter. */
 export function withdrawListHref(status?: WithdrawStatusFilter): string {
