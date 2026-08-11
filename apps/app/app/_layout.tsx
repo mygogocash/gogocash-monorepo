@@ -13,6 +13,7 @@ import {
   startLineMiniAppSessionKeepAlive,
 } from "@mobile/auth/lineMiniApp";
 import { startMiniPaySiweAutoLogin } from "@mobile/auth/minipaySiwe";
+import { startReferralCapture } from "@mobile/auth/pendingReferral";
 import { startTelegramMiniAppAutoLogin } from "@mobile/auth/telegramMiniApp";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { CustomerDesktopRouteChrome } from "@mobile/components/CustomerDesktopRouteChrome";
@@ -46,6 +47,12 @@ startLineMiniAppSessionKeepAlive();
 // session so opening the app inside MiniPay lands signed in. No-op outside
 // MiniPay; never clobbers an existing session.
 void startMiniPaySiweAutoLogin();
+
+// Invite links land as `/?referral_id=<userId>` (web) or a deep link (native).
+// Stash the code before any auth surface mounts so the eventual signup can
+// credit the referrer — until 2026-08-11 nothing read the parameter at all and
+// every Firebase-path referral paid nobody. Never throws; no-op without a code.
+startReferralCapture();
 
 // Image download deterrent (founder request 2026-07-22): swallow right-click
 // "Save image" + drag-to-save on every image. Moved out of an inline

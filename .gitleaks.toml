@@ -99,6 +99,10 @@ paths = [
   # PDPA consent module: CONSENT_ID_KEY = "pdpa_consent_id_v1" is a localStorage
   # KEY NAME, not a credential; generic-api-key over-triggers on its entropy.
   '''(^|/)apps/app/src/pdpa/cookieConsentStorage\.ts$''',
+  # Same case: STORAGE_KEY = "gogocash.pendingReferral.v1" is a localStorage /
+  # AsyncStorage key name, readable in any user's devtools. The file holds a
+  # referrer's public user id, never a credential.
+  '''(^|/)apps/app/src/auth/pendingReferral\.ts$''',
 ]
 
 regexes = [

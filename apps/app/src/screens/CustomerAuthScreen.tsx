@@ -92,6 +92,10 @@ import {
   setPendingPrivacyAcceptance,
 } from "@mobile/auth/pendingAgeAttestation";
 import {
+  consumePendingReferralId,
+  peekPendingReferralId,
+} from "@mobile/auth/pendingReferral";
+import {
   AUTH_SOCIAL_TOAST_DURATION_MS,
   consumePendingLineAuthError,
   peekPendingLineAuthError,
@@ -976,6 +980,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           // phones with PHONE_LINK_REQUIRED.
           const phoneAgeAttested =
             ageAttested || peekPendingAgeAttestation();
+          const phoneReferralId = (await peekPendingReferralId()) ?? undefined;
           session = await exchangeFirebaseIdToken({
             ...(phoneAgeAttested
               ? { ageAttested: true, termsEvidence: registrationTermsEvidence }
@@ -984,9 +989,17 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             country: attempt.countryCode,
             idToken,
             intent: "register",
+            referralId: phoneReferralId,
           });
           if (phoneAgeAttested) {
             consumePendingAgeAttestation();
+          }
+          // Burn the invite only if we actually spent it AND the backend
+          // confirms a NEW account — this endpoint also logs in known numbers,
+          // and those must leave the referral intact for a genuine signup on
+          // the same device.
+          if (phoneReferralId && session.is_new_user === true) {
+            await consumePendingReferralId();
           }
           pendingSessionRef.current = session;
         }
@@ -1217,6 +1230,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           emailRegisterIntent &&
           (ageAttested || peekPendingAgeAttestation());
         const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
+        const emailReferralId = emailRegisterIntent
+          ? ((await peekPendingReferralId()) ?? undefined)
+          : undefined;
         const session = await exchangeFirebaseIdToken({
           ...(emailAgeAttested
             ? { ageAttested: true, termsEvidence: registrationTermsEvidence }
@@ -1225,9 +1241,13 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           country: selectedCountry.code,
           idToken,
           intent: emailRegisterIntent ? "register" : "login",
+          referralId: emailReferralId,
         });
         if (emailRegisterIntent) {
           consumePendingAgeAttestation();
+        }
+        if (emailReferralId && session.is_new_user === true) {
+          await consumePendingReferralId();
         }
         await completeSocialSession(session, intentGeneration);
       } catch (error) {
@@ -1621,6 +1641,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         // unknown identities mint accounts; existing ones still log in.
         const socialAgeAttested =
           ageAttested || peekPendingAgeAttestation();
+        const socialReferralId = (await peekPendingReferralId()) ?? undefined;
         const session = await exchangeFirebaseIdToken({
           ...(socialAgeAttested
             ? { ageAttested: true, termsEvidence: registrationTermsEvidence }
@@ -1629,9 +1650,13 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           country: selectedCountry.code,
           idToken,
           intent: "register",
+          referralId: socialReferralId,
         });
         if (socialAgeAttested) {
           consumePendingAgeAttestation();
+        }
+        if (socialReferralId && session.is_new_user === true) {
+          await consumePendingReferralId();
         }
         await completeSocialSession(session, intentGeneration);
       } catch (error) {
@@ -1736,6 +1761,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             // Redirect wiped React state — recover attestation from sessionStorage.
             const resumeAgeAttested =
               ageAttested || peekPendingAgeAttestation();
+            const resumeReferralId = (await peekPendingReferralId()) ?? undefined;
             const session = await exchangeFirebaseIdToken({
               ...(resumeAgeAttested
                 ? { ageAttested: true, termsEvidence: registrationTermsEvidence }
@@ -1744,9 +1770,13 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
               country: selectedCountry.code,
               idToken: pending.idToken,
               intent: "register",
+              referralId: resumeReferralId,
             });
             if (resumeAgeAttested) {
               consumePendingAgeAttestation();
+            }
+            if (resumeReferralId && session.is_new_user === true) {
+              await consumePendingReferralId();
             }
             await completeSocialSession(session, intentGeneration);
           } catch (error) {

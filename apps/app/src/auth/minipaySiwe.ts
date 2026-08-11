@@ -309,10 +309,22 @@ export function startMiniPaySiweAutoLogin(options?: {
         return false;
       }
 
+      // `referralId` has been plumbed through `exchangeMiniPaySiweAuth` all
+      // along, but no caller ever supplied it — MiniPay referrals credited
+      // nobody until 2026-08-11, same root cause as the Firebase paths.
+      const { consumePendingReferralId, peekPendingReferralId } = await import(
+        "@mobile/auth/pendingReferral"
+      );
+      const referralId = (await peekPendingReferralId()) ?? undefined;
       const session = await signInWithMiniPaySiwe({
         apiUrl,
         fetchImpl: options?.fetchImpl,
+        referralId,
       });
+      // Burn only what was actually spent, and only on a confirmed new account.
+      if (referralId && session.is_new_user === true) {
+        await consumePendingReferralId();
+      }
       return runMobileAuthTransition(async () => {
         if (!isMobileAuthIntentCurrent(intentGeneration)) {
           return false;

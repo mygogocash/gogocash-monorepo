@@ -153,6 +153,7 @@ export async function exchangeFirebaseIdToken({
   fetchImpl = fetch,
   idToken,
   intent = "login",
+  referralId,
   termsEvidence,
 }: {
   /** Thai majority attestation — required by the API for new registrations. */
@@ -162,16 +163,24 @@ export async function exchangeFirebaseIdToken({
   fetchImpl?: typeof fetch;
   idToken: string;
   intent?: "login" | "register";
+  /**
+   * Referrer id captured from the invite link (`auth/pendingReferral`). Only
+   * ever sent on `register` — `/auth/log-in` has no referral path, and an
+   * existing user signing in must not carry one.
+   */
+  referralId?: string;
   termsEvidence?: import("@mobile/legal/registrationTermsEvidence").RegistrationTermsEvidence;
 }): Promise<MobileSession> {
   const baseUrl = apiUrl.replace(/\/+$/, "");
   const endpoint = intent === "register" ? "register" : "log-in";
+  const referral = intent === "register" ? referralId?.trim() : undefined;
   const response = await fetchImpl(`${baseUrl}/auth/${endpoint}`, {
     body: JSON.stringify({
       token: idToken,
       ...(country ? { country } : {}),
       ...(ageAttested === true ? { age_attested: true } : {}),
       ...(ageAttested === true && termsEvidence ? termsEvidence : {}),
+      ...(referral ? { referral_id: referral } : {}),
     }),
     headers: {
       Accept: "application/json",
