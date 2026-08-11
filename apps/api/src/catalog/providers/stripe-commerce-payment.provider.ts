@@ -116,7 +116,7 @@ export class StripeCommercePaymentProvider implements CommercePaymentProvider {
           'Payments are temporarily unavailable. Please try again later or contact support.',
         );
       }
-      this.stripe = new Stripe(apiKey, { apiVersion: '2026-06-24.dahlia' });
+      this.stripe = new Stripe(apiKey, { apiVersion: '2026-07-29.dahlia' });
     }
     return this.stripe;
   }
