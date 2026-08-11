@@ -49,6 +49,34 @@ updates:
         update-types:
           - "version-update:semver-major"
           - "version-update:semver-minor"
+      # @babel/core 8 is INCOMPATIBLE with the installed Expo toolchain, not
+      # merely inconvenient. #1697 failed `admin-native · typecheck + tests` with
+      #   [BABEL] Requires Babel "^7.0.0-0", but was loaded with "8.0.1".
+      #   (While processing: ".../node_modules/babel-preset-expo/build/index.js")
+      # babel-preset-expo pins ^7, so no repo-side change can accept Babel 8 —
+      # both Expo apps break until Expo ships a Babel 8 preset. Revisit when
+      # babel-preset-expo declares support, not before.
+      - dependency-name: "@babel/core"
+        update-types: ["version-update:semver-major"]
+      # @sentry/react-native majors break TWO deliberate contracts at once, both
+      # observed on #1697:
+      #
+      #   1. apps/app/src/__tests__/expo-go-compatibility.test.ts:57 —
+      #      "native packages validated by this repo keep their pins fixed":
+      #      `expected '~8.21.0' to be '~7.11.0'`. That pin records a version
+      #      validated against Expo SDK 57 / Expo Go; moving it needs that
+      #      validation redone on a device, not the assertion edited.
+      #   2. scripts/dependency-hygiene.test.mjs:511 — Sentry 8 pulls
+      #      @sentry/cli 3.6.2 while package.json approves @sentry/cli@2.58.4 in
+      #      allowScripts. Under npm 12 an unapproved install script is BLOCKED,
+      #      and for an optional native package that fails SILENTLY: a missing
+      #      binary, no error. The allowScripts key must move in the same commit
+      #      as the version.
+      #
+      # Both are fixable together by a human doing the Expo Go validation.
+      # Neither is fixable by a weekly bump.
+      - dependency-name: "@sentry/react-native"
+        update-types: ["version-update:semver-major"]
 
   # ── GitHub Actions (also addresses #50) ───────────────────────────────────
   - package-ecosystem: github-actions
