@@ -168,6 +168,64 @@ suite('stuck reservation clear — real Mongo', () => {
     ).toBe(false);
   });
 
+  it('refuses a reservation-owned tracked link and leaves no path to downstream reclaim', async () => {
+    const id = `res-e2e-clear-${RUN}-owned-link`;
+    await reservationCollection.insertOne(
+      reservationFixture(id, { tracked_deeplink: TRACKED }) as never,
+    );
+
+    const listed = await service.listStuck();
+    const result = await service.clear([id], ACTOR);
+
+    expect(listed).toContainEqual(
+      expect.objectContaining({
+        reservation_id: id,
+        has_deeplink: true,
+        deeplink_evidence: 'review_required',
+        clearable: false,
+      }),
+    );
+    expect(result).toEqual({
+      cleared: 0,
+      refused: [{ reservation_id: id, reason: 'deeplink_review_required' }],
+    });
+
+    const after = await reservationCollection.findOne({ _id: id as never });
+    expect(after).toMatchObject({
+      status: 'provider_started',
+      tracked_deeplink: TRACKED,
+    });
+    await expect(
+      activityModel
+        .findOne({
+          entity_id: id,
+          action: 'affiliate.stuck_reservation.cleared',
+        })
+        .lean(),
+    ).resolves.toBeNull();
+
+    // This is the exact status gate used by
+    // InvolveService.reclaimProviderRejectedReservation. Because the clear
+    // stayed fail-closed, the row cannot become `reserved` and drive another
+    // paid provider mint.
+    const reclaimProbe = await reservationCollection.findOneAndUpdate(
+      {
+        _id: id as never,
+        status: 'provider_rejected',
+        lease_expires_at: { $lte: new Date() },
+      },
+      { $set: { status: 'reserved' } },
+      { returnDocument: 'after' },
+    );
+    expect(reclaimProbe).toBeNull();
+    await expect(
+      reservationCollection.findOne({ _id: id as never }),
+    ).resolves.toMatchObject({
+      status: 'provider_started',
+      tracked_deeplink: TRACKED,
+    });
+  });
+
   // The whole reason appendRequired + a session exist: if the audit write
   // fails inside the transaction, the reservation write must not survive
   // either. Only a real aborted transaction can prove that — a mock cannot,

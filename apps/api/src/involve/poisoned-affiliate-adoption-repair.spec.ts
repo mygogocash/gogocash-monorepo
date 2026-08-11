@@ -17,6 +17,8 @@ const reconciliation = require(
 );
 
 type Row = Record<string, any>;
+const TARGET_FINGERPRINT =
+  'gogocash-mongo-target/v1:sha256:a95c1bf5713a2b2a25043b75fa0e20a47f503e4096f3b6cc8dd7df4d26d0d41e';
 
 function sameValue(left: unknown, right: unknown): boolean {
   if (left instanceof Types.ObjectId || right instanceof Types.ObjectId) {
@@ -50,7 +52,10 @@ function matches(row: Row, filter: Row): boolean {
 class FakeCursor {
   private max = Number.POSITIVE_INFINITY;
 
-  constructor(private readonly rows: Row[]) {}
+  constructor(
+    private readonly rows: Row[],
+    private readonly recordHint?: (hint: string) => void,
+  ) {}
 
   sort() {
     this.rows.sort((left, right) =>
@@ -64,6 +69,11 @@ class FakeCursor {
     return this;
   }
 
+  hint(value: string) {
+    this.recordHint?.(value);
+    return this;
+  }
+
   async toArray() {
     return this.rows.slice(0, this.max);
   }
@@ -72,22 +82,40 @@ class FakeCursor {
 class FakeCollection {
   readonly updateCalls: Array<{ filter: Row; update: Row; options?: Row }> = [];
   readonly insertCalls: Array<{ row: Row; options?: Row }> = [];
+  readonly indexCalls: Row[] = [];
+  readonly findCalls: Array<{ filter: Row; options?: Row; hint?: string }> = [];
+  readonly findOneCalls: Array<{ filter: Row; options?: Row }> = [];
   failInsert = false;
 
   constructor(
     readonly rows: Row[],
-    private readonly indexRows: Row[] = [],
+    readonly indexRows: Row[] = [],
   ) {}
 
-  async indexes() {
+  async indexes(options: Row = {}) {
+    this.indexCalls.push(options);
     return this.indexRows;
   }
 
-  find(filter: Row) {
-    return new FakeCursor(this.rows.filter((row) => matches(row, filter)));
+  find(filter: Row, options?: Row) {
+    const call: { filter: Row; options?: Row; hint?: string } = {
+      filter,
+      options,
+    };
+    this.findCalls.push(call);
+    return new FakeCursor(
+      this.rows.filter((row) => matches(row, filter)),
+      (hint) => {
+        call.hint = hint;
+        if (!this.indexRows.some((index) => index.name === hint)) {
+          throw new Error('hinted index unavailable');
+        }
+      },
+    );
   }
 
-  async findOne(filter: Row) {
+  async findOne(filter: Row, options?: Row) {
+    this.findOneCalls.push({ filter, options });
     return this.rows.find((row) => matches(row, filter)) ?? null;
   }
 
@@ -169,6 +197,7 @@ function sentinel(
   environment: string,
   auditRunId: string,
   evidencePlanHash: string,
+  targetFingerprint = TARGET_FINGERPRINT,
 ) {
   return {
     _id: helper.SENTINEL_ID,
@@ -177,6 +206,7 @@ function sentinel(
     write_enabled: true,
     approved_audit_run_id: auditRunId,
     approved_evidence_plan_hash: evidencePlanHash,
+    target_fingerprint: targetFingerprint,
   };
 }
 
@@ -186,12 +216,19 @@ function makeDb({
   activities = [],
   sentinels = [],
   destinationIndexes = [destinationIndex()],
+  databaseName = 'gogocash-production',
+  hello = {
+    setName: 'rs0',
+    hosts: ['mongo-a.example:27017', 'mongo-b.example:27017'],
+  },
 }: {
   reservations?: Row[];
   deeplinks?: Row[];
   activities?: Row[];
   sentinels?: Row[];
   destinationIndexes?: Row[];
+  databaseName?: string;
+  hello?: Row;
 } = {}) {
   const collections = {
     affiliate_mint_reservations: new FakeCollection(reservations),
@@ -202,6 +239,10 @@ function makeDb({
   return {
     collections,
     db: {
+      databaseName,
+      admin: () => ({
+        command: async () => hello,
+      }),
       collection: (name: keyof typeof collections) => collections[name],
     },
   };
@@ -209,13 +250,15 @@ function makeDb({
 
 function transactionalRunner(
   collections: ReturnType<typeof makeDb>['collections'],
+  beforeWork?: (collections: ReturnType<typeof makeDb>['collections']) => void,
 ) {
-  return async (work: (session: Row) => Promise<void>) => {
+  return async (work: (session: Row) => Promise<unknown>) => {
+    beforeWork?.(collections);
     const snapshots = Object.values(collections).map((collection) =>
       collection.rows.map((row) => ({ ...row })),
     );
     try {
-      await work({ transaction: 'test-session' });
+      return await work({ transaction: 'test-session' });
     } catch (error) {
       Object.values(collections).forEach((collection, index) => {
         collection.rows.splice(snapshots[index].length);
@@ -229,6 +272,40 @@ function transactionalRunner(
     }
   };
 }
+
+describe('poisoned repair Mongo target attestation', () => {
+  it('hashes the live replica-set topology and database without exposing them', async () => {
+    const first = makeDb().db;
+    const reordered = makeDb({
+      hello: {
+        setName: 'rs0',
+        hosts: ['mongo-b.example:27017'],
+        passives: ['mongo-a.example:27017', 'mongo-a.example:27017'],
+      },
+    }).db;
+
+    const firstFingerprint = await helper.mongoTargetFingerprint(first);
+    const reorderedFingerprint = await helper.mongoTargetFingerprint(reordered);
+
+    expect(firstFingerprint).toBe(TARGET_FINGERPRINT);
+    expect(reorderedFingerprint).toBe(TARGET_FINGERPRINT);
+    expect(firstFingerprint).toMatch(
+      /^gogocash-mongo-target\/v1:sha256:[a-f0-9]{64}$/,
+    );
+    expect(firstFingerprint).not.toContain('mongo-a.example');
+    expect(firstFingerprint).not.toContain('gogocash-production');
+  });
+
+  it.each([
+    ['database name', { databaseName: '' }],
+    ['replica-set name', { hello: { hosts: ['mongo.example:27017'] } }],
+    ['replica-set hosts', { hello: { setName: 'rs0', hosts: [] } }],
+  ])('fails closed without a verified %s', async (_label, options) => {
+    await expect(
+      helper.mongoTargetFingerprint(makeDb(options).db),
+    ).rejects.toMatchObject({ code: 'TARGET_REQUIRED' });
+  });
+});
 
 describe('poisoned affiliate adoption audit and repair', () => {
   const now = new Date('2026-08-11T00:00:00.000Z');
@@ -253,6 +330,7 @@ describe('poisoned affiliate adoption audit and repair', () => {
 
     expect(report).toMatchObject({
       environment: 'production',
+      targetFingerprint: TARGET_FINGERPRINT,
       mode: 'audit',
       counts: {
         providerSucceededMissingTrackedDeeplink: 2,
@@ -296,6 +374,26 @@ describe('poisoned affiliate adoption audit and repair', () => {
     expect(report.counts.autoAdoptedAuditRowsScanned).toBe(1);
     expect(report.counts.repairCandidates).toBe(1);
     expect(report.activityTruncated).toBe(false);
+  });
+
+  it('refuses ambiguous duplicate auto-adoption evidence', async () => {
+    const poisoned = reservationFixture();
+    const { db } = makeDb({
+      reservations: [poisoned],
+      deeplinks: [cacheFixture(poisoned)],
+      activities: [activityFixture(poisoned), activityFixture(poisoned)],
+    });
+
+    const report = await helper.auditPoisonedAffiliateAdoptions({
+      db,
+      environment: 'production',
+      now,
+    });
+
+    expect(report.counts).toMatchObject({
+      repairCandidates: 0,
+      unrepairable: 1,
+    });
   });
 
   it.each([
@@ -345,7 +443,10 @@ describe('poisoned affiliate adoption audit and repair', () => {
       'approved dry run',
       {
         authorization: helper.REPAIR_AUTHORIZATION,
-        confirmation: helper.expectedConfirmation('production'),
+        confirmation: helper.expectedConfirmation(
+          'production',
+          TARGET_FINGERPRINT,
+        ),
         auditRunId: undefined,
       },
       'APPROVED_AUDIT_REQUIRED',
@@ -354,7 +455,10 @@ describe('poisoned affiliate adoption audit and repair', () => {
       'approved evidence plan',
       {
         authorization: helper.REPAIR_AUTHORIZATION,
-        confirmation: helper.expectedConfirmation('production'),
+        confirmation: helper.expectedConfirmation(
+          'production',
+          TARGET_FINGERPRINT,
+        ),
         approvedEvidencePlanHash: 'different',
       },
       'APPROVED_EVIDENCE_PLAN_REQUIRED',
@@ -380,6 +484,62 @@ describe('poisoned affiliate adoption audit and repair', () => {
     expect(collections.affiliate_mint_reservations.updateCalls).toHaveLength(0);
   });
 
+  it('cannot use target A approval and sentinel to repair target B', async () => {
+    const auditRunId = 'reviewed-audit-run';
+    const reviewedRow = reservationFixture();
+    const reviewedActivity = activityFixture(reviewedRow);
+    const targetA = makeDb({
+      reservations: [reviewedRow],
+      deeplinks: [cacheFixture(reviewedRow)],
+      activities: [reviewedActivity],
+    });
+    const audit = await helper.auditPoisonedAffiliateAdoptions({
+      db: targetA.db,
+      environment: 'production',
+      now,
+    });
+
+    const targetBRow = reservationFixture();
+    const targetB = makeDb({
+      databaseName: 'different-production-database',
+      reservations: [targetBRow],
+      deeplinks: [cacheFixture(targetBRow)],
+      activities: [{ ...reviewedActivity }],
+      sentinels: [
+        sentinel(
+          'production',
+          auditRunId,
+          audit.evidencePlanHash,
+          audit.targetFingerprint,
+        ),
+      ],
+    });
+    const targetBFingerprint = await helper.mongoTargetFingerprint(targetB.db);
+    expect(targetBFingerprint).not.toBe(audit.targetFingerprint);
+
+    await expect(
+      helper.auditPoisonedAffiliateAdoptions({
+        db: targetB.db,
+        environment: 'production',
+        mode: 'repair',
+        authorization: helper.REPAIR_AUTHORIZATION,
+        confirmation: helper.expectedConfirmation(
+          'production',
+          audit.targetFingerprint,
+        ),
+        auditRunId,
+        approvedEvidencePlanHash: audit.evidencePlanHash,
+        approvedTargetFingerprint: audit.targetFingerprint,
+        runInTransaction: transactionalRunner(targetB.collections),
+        now,
+      }),
+    ).rejects.toMatchObject({ code: 'CONFIRMATION_REQUIRED' });
+    expect(
+      targetB.collections.affiliate_mint_reservations.updateCalls,
+    ).toHaveLength(0);
+    expect(targetBRow.tracked_deeplink).toBeUndefined();
+  });
+
   it('transactionally repairs one approved exact row and appends a repair audit', async () => {
     const auditRunId = 'reviewed-audit-run';
     const poisoned = reservationFixture();
@@ -402,14 +562,24 @@ describe('poisoned affiliate adoption audit and repair', () => {
       environment: 'production',
       mode: 'repair',
       authorization: helper.REPAIR_AUTHORIZATION,
-      confirmation: helper.expectedConfirmation('production'),
+      confirmation: helper.expectedConfirmation(
+        'production',
+        TARGET_FINGERPRINT,
+      ),
       auditRunId,
       approvedEvidencePlanHash: audit.evidencePlanHash,
+      approvedTargetFingerprint: TARGET_FINGERPRINT,
       runInTransaction: transactionalRunner(setup.collections),
       now,
     });
 
     expect(report.counts.changed).toBe(1);
+    expect(report.postCommitReceipts).toEqual([
+      {
+        opaqueId: reconciliation.opaqueId(poisoned._id),
+        outcome: 'changed',
+      },
+    ]);
     expect(poisoned).toMatchObject({
       status: 'provider_succeeded',
       tracked_deeplink: 'https://invol.co/recovered',
@@ -424,9 +594,39 @@ describe('poisoned affiliate adoption audit and repair', () => {
         metadata: {
           audit_run_id: auditRunId,
           evidence_plan_hash: audit.evidencePlanHash,
+          target_fingerprint: TARGET_FINGERPRINT,
         },
       }),
       options: { session: { transaction: 'test-session' } },
+    });
+    expect(
+      setup.collections.environment_sentinels.findOneCalls[
+        setup.collections.environment_sentinels.findOneCalls.length - 1
+      ]?.options,
+    ).toEqual({ session: { transaction: 'test-session' } });
+    expect(
+      setup.collections.deeplinks.indexCalls[
+        setup.collections.deeplinks.indexCalls.length - 1
+      ],
+    ).toEqual({});
+    expect(setup.collections.deeplinks.indexCalls).toHaveLength(3);
+    expect(
+      setup.collections.deeplinks.indexCalls.every(
+        (options) => !Object.prototype.hasOwnProperty.call(options, 'session'),
+      ),
+    ).toBe(true);
+    expect(
+      setup.collections.admin_activity_events.findCalls[
+        setup.collections.admin_activity_events.findCalls.length - 1
+      ]?.options,
+    ).toEqual({ session: { transaction: 'test-session' } });
+    expect(
+      setup.collections.deeplinks.findCalls[
+        setup.collections.deeplinks.findCalls.length - 1
+      ],
+    ).toMatchObject({
+      options: { session: { transaction: 'test-session' } },
+      hint: reconciliation.DESTINATION_IDENTITY_INDEX,
     });
   });
 
@@ -455,9 +655,13 @@ describe('poisoned affiliate adoption audit and repair', () => {
         environment: 'production',
         mode: 'repair',
         authorization: helper.REPAIR_AUTHORIZATION,
-        confirmation: helper.expectedConfirmation('production'),
+        confirmation: helper.expectedConfirmation(
+          'production',
+          TARGET_FINGERPRINT,
+        ),
         auditRunId,
         approvedEvidencePlanHash: audit.evidencePlanHash,
+        approvedTargetFingerprint: TARGET_FINGERPRINT,
         runInTransaction: transactionalRunner(setup.collections),
         now,
       }),
@@ -466,6 +670,112 @@ describe('poisoned affiliate adoption audit and repair', () => {
       setup.collections.affiliate_mint_reservations.updateCalls,
     ).toHaveLength(0);
   });
+
+  it('refuses a trusted-link substitution after authorization but before the transaction', async () => {
+    const auditRunId = 'reviewed-audit-run';
+    const poisoned = reservationFixture();
+    const cache = cacheFixture(poisoned);
+    const setup = makeDb({
+      reservations: [poisoned],
+      deeplinks: [cache],
+      activities: [activityFixture(poisoned)],
+    });
+    const audit = await helper.auditPoisonedAffiliateAdoptions({
+      db: setup.db,
+      environment: 'production',
+      now,
+    });
+    setup.collections.environment_sentinels.rows.push(
+      sentinel('production', auditRunId, audit.evidencePlanHash),
+    );
+
+    await expect(
+      helper.auditPoisonedAffiliateAdoptions({
+        db: setup.db,
+        environment: 'production',
+        mode: 'repair',
+        authorization: helper.REPAIR_AUTHORIZATION,
+        confirmation: helper.expectedConfirmation(
+          'production',
+          TARGET_FINGERPRINT,
+        ),
+        auditRunId,
+        approvedEvidencePlanHash: audit.evidencePlanHash,
+        approvedTargetFingerprint: TARGET_FINGERPRINT,
+        runInTransaction: transactionalRunner(setup.collections, () => {
+          cache.deeplink = 'https://invol.co/substituted-after-approval';
+        }),
+        now,
+      }),
+    ).rejects.toMatchObject({ code: 'REPAIR_EVIDENCE_CHANGED' });
+    expect(poisoned.tracked_deeplink).toBeUndefined();
+  });
+
+  it.each([
+    [
+      'sentinel',
+      (collections: ReturnType<typeof makeDb>['collections']) => {
+        collections.environment_sentinels.rows.splice(0);
+      },
+      'SENTINEL_REQUIRED',
+    ],
+    [
+      'unique index',
+      (collections: ReturnType<typeof makeDb>['collections']) => {
+        collections.deeplinks.indexRows.splice(0);
+      },
+      'REPAIR_TRANSACTION_FAILED',
+    ],
+    [
+      'single auto-adoption event',
+      (collections: ReturnType<typeof makeDb>['collections']) => {
+        const existing = collections.admin_activity_events.rows[0];
+        collections.admin_activity_events.rows.push({
+          ...existing,
+          _id: new Types.ObjectId(),
+        });
+      },
+      'REPAIR_EVIDENCE_CHANGED',
+    ],
+  ])(
+    'refuses when the approved %s changes at the transaction boundary',
+    async (_label, mutate, expectedCode) => {
+      const auditRunId = 'reviewed-audit-run';
+      const poisoned = reservationFixture();
+      const setup = makeDb({
+        reservations: [poisoned],
+        deeplinks: [cacheFixture(poisoned)],
+        activities: [activityFixture(poisoned)],
+      });
+      const audit = await helper.auditPoisonedAffiliateAdoptions({
+        db: setup.db,
+        environment: 'production',
+        now,
+      });
+      setup.collections.environment_sentinels.rows.push(
+        sentinel('production', auditRunId, audit.evidencePlanHash),
+      );
+
+      await expect(
+        helper.auditPoisonedAffiliateAdoptions({
+          db: setup.db,
+          environment: 'production',
+          mode: 'repair',
+          authorization: helper.REPAIR_AUTHORIZATION,
+          confirmation: helper.expectedConfirmation(
+            'production',
+            TARGET_FINGERPRINT,
+          ),
+          auditRunId,
+          approvedEvidencePlanHash: audit.evidencePlanHash,
+          approvedTargetFingerprint: TARGET_FINGERPRINT,
+          runInTransaction: transactionalRunner(setup.collections, mutate),
+          now,
+        }),
+      ).rejects.toMatchObject({ code: expectedCode });
+      expect(poisoned.tracked_deeplink).toBeUndefined();
+    },
+  );
 
   it('rolls the repair write back when the repair audit insert fails', async () => {
     const auditRunId = 'reviewed-audit-run';
@@ -491,15 +801,232 @@ describe('poisoned affiliate adoption audit and repair', () => {
         environment: 'production',
         mode: 'repair',
         authorization: helper.REPAIR_AUTHORIZATION,
-        confirmation: helper.expectedConfirmation('production'),
+        confirmation: helper.expectedConfirmation(
+          'production',
+          TARGET_FINGERPRINT,
+        ),
         auditRunId,
         approvedEvidencePlanHash: audit.evidencePlanHash,
+        approvedTargetFingerprint: TARGET_FINGERPRINT,
         runInTransaction: transactionalRunner(setup.collections),
         now,
       }),
-    ).rejects.toThrow('audit insert failed');
+    ).rejects.toMatchObject({ code: 'REPAIR_TRANSACTION_FAILED' });
 
     expect(poisoned.tracked_deeplink).toBeUndefined();
     expect(poisoned.provider_succeeded_at).toBeUndefined();
+  });
+
+  it('records counters and receipts once after a retried transaction callback commits', async () => {
+    const auditRunId = 'reviewed-audit-run';
+    const poisoned = reservationFixture();
+    const setup = makeDb({
+      reservations: [poisoned],
+      deeplinks: [cacheFixture(poisoned)],
+      activities: [activityFixture(poisoned)],
+    });
+    const audit = await helper.auditPoisonedAffiliateAdoptions({
+      db: setup.db,
+      environment: 'production',
+      now,
+    });
+    setup.collections.environment_sentinels.rows.push(
+      sentinel('production', auditRunId, audit.evidencePlanHash),
+    );
+    const retryingRunner = async (work: (session: Row) => Promise<unknown>) => {
+      const snapshots = Object.values(setup.collections).map((collection) =>
+        collection.rows.map((row) => ({ ...row })),
+      );
+      await work({ transaction: 'aborted-attempt' });
+      Object.values(setup.collections).forEach((collection, index) => {
+        collection.rows.splice(snapshots[index].length);
+        snapshots[index].forEach((snapshot, rowIndex) => {
+          const row = collection.rows[rowIndex];
+          for (const key of Object.keys(row)) delete row[key];
+          Object.assign(row, snapshot);
+        });
+      });
+      return work({ transaction: 'committed-attempt' });
+    };
+
+    const report = await helper.auditPoisonedAffiliateAdoptions({
+      db: setup.db,
+      environment: 'production',
+      mode: 'repair',
+      authorization: helper.REPAIR_AUTHORIZATION,
+      confirmation: helper.expectedConfirmation(
+        'production',
+        TARGET_FINGERPRINT,
+      ),
+      auditRunId,
+      approvedEvidencePlanHash: audit.evidencePlanHash,
+      approvedTargetFingerprint: TARGET_FINGERPRINT,
+      runInTransaction: retryingRunner,
+      now,
+    });
+
+    expect(report.counts.changed).toBe(1);
+    expect(report.counts.racedOrAlreadyRepaired).toBe(0);
+    expect(report.postCommitReceipts).toEqual([
+      {
+        opaqueId: reconciliation.opaqueId(poisoned._id),
+        outcome: 'changed',
+      },
+    ]);
+  });
+
+  it('stops before row two when the unique index disappears after row one commits', async () => {
+    const auditRunId = 'reviewed-audit-run';
+    const first = reservationFixture({
+      offer_id: 5031,
+      destination_url: 'https://merchant.example/first',
+    });
+    const second = reservationFixture({
+      offer_id: 5032,
+      destination_url: 'https://merchant.example/second',
+    });
+    const setup = makeDb({
+      reservations: [first, second],
+      deeplinks: [cacheFixture(first), cacheFixture(second)],
+      activities: [activityFixture(first), activityFixture(second)],
+    });
+    const audit = await helper.auditPoisonedAffiliateAdoptions({
+      db: setup.db,
+      environment: 'production',
+      now,
+    });
+    setup.collections.environment_sentinels.rows.push(
+      sentinel('production', auditRunId, audit.evidencePlanHash),
+    );
+    const baseRunner = transactionalRunner(setup.collections);
+    let transactionCount = 0;
+    const dropIndexAfterFirstCommit = async (
+      work: (session: Row) => Promise<unknown>,
+    ) => {
+      transactionCount += 1;
+      const outcome = await baseRunner(work);
+      if (transactionCount === 1) {
+        setup.collections.deeplinks.indexRows.splice(0);
+      }
+      return outcome;
+    };
+
+    const failure = await helper
+      .auditPoisonedAffiliateAdoptions({
+        db: setup.db,
+        environment: 'production',
+        mode: 'repair',
+        authorization: helper.REPAIR_AUTHORIZATION,
+        confirmation: helper.expectedConfirmation(
+          'production',
+          TARGET_FINGERPRINT,
+        ),
+        auditRunId,
+        approvedEvidencePlanHash: audit.evidencePlanHash,
+        approvedTargetFingerprint: TARGET_FINGERPRINT,
+        runInTransaction: dropIndexAfterFirstCommit,
+        now,
+      })
+      .then(
+        () => null,
+        (error: Row) => error,
+      );
+
+    expect(failure).toMatchObject({
+      code: 'DESTINATION_INDEX_REQUIRED',
+      report: {
+        counts: { changed: 1 },
+        postCommitReceipts: [expect.objectContaining({ outcome: 'changed' })],
+        continuationReceipt: {
+          remainingOpaqueIds: [expect.stringMatching(/^[a-f0-9]{16}$/)],
+        },
+      },
+    });
+    expect(transactionCount).toBe(1);
+    expect(setup.collections.deeplinks.indexCalls).toHaveLength(4);
+    expect(
+      setup.collections.deeplinks.indexCalls.every(
+        (options) => !Object.prototype.hasOwnProperty.call(options, 'session'),
+      ),
+    ).toBe(true);
+    expect([first, second].filter((row) => row.tracked_deeplink).length).toBe(
+      1,
+    );
+  });
+
+  it('returns a redacted continuation receipt after row two fails post-commit', async () => {
+    const auditRunId = 'reviewed-audit-run';
+    const first = reservationFixture({
+      offer_id: 5031,
+      destination_url: 'https://merchant.example/first',
+    });
+    const second = reservationFixture({
+      offer_id: 5032,
+      destination_url: 'https://merchant.example/second',
+    });
+    const setup = makeDb({
+      reservations: [first, second],
+      deeplinks: [cacheFixture(first), cacheFixture(second)],
+      activities: [activityFixture(first), activityFixture(second)],
+    });
+    const audit = await helper.auditPoisonedAffiliateAdoptions({
+      db: setup.db,
+      environment: 'production',
+      now,
+    });
+    setup.collections.environment_sentinels.rows.push(
+      sentinel('production', auditRunId, audit.evidencePlanHash),
+    );
+    let transactionNumber = 0;
+    const baseRunner = transactionalRunner(setup.collections);
+    const failSecondRunner = async (
+      work: (session: Row) => Promise<unknown>,
+    ) => {
+      transactionNumber += 1;
+      if (transactionNumber === 2) throw new Error('row two unavailable');
+      return baseRunner(work);
+    };
+
+    const failure = await helper
+      .auditPoisonedAffiliateAdoptions({
+        db: setup.db,
+        environment: 'production',
+        mode: 'repair',
+        authorization: helper.REPAIR_AUTHORIZATION,
+        confirmation: helper.expectedConfirmation(
+          'production',
+          TARGET_FINGERPRINT,
+        ),
+        auditRunId,
+        approvedEvidencePlanHash: audit.evidencePlanHash,
+        approvedTargetFingerprint: TARGET_FINGERPRINT,
+        runInTransaction: failSecondRunner,
+        now,
+      })
+      .then(
+        () => null,
+        (error: Row) => error,
+      );
+
+    expect(failure).toMatchObject({
+      code: 'REPAIR_PARTIAL',
+      report: {
+        counts: { changed: 1 },
+        postCommitReceipts: [expect.objectContaining({ outcome: 'changed' })],
+        continuationReceipt: {
+          status: 'partial',
+          committed: 1,
+          remainingOpaqueIds: [expect.stringMatching(/^[a-f0-9]{16}$/)],
+          instruction: 'run_fresh_audit_before_continuing',
+        },
+      },
+    });
+    const serialized = JSON.stringify(failure.report);
+    for (const row of [first, second]) {
+      expect(serialized).not.toContain(String(row.user_id));
+      expect(serialized).not.toContain(row.destination_url);
+      expect(serialized).not.toContain(String(row._id));
+    }
+    expect(serialized).not.toContain('https://invol.co/recovered');
   });
 });

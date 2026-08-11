@@ -46,7 +46,7 @@ function refusalReason(reason: ClearRefusal): string {
     case "deeplink_exists":
       return "a link was already issued to this member — clearing could hand out a second one";
     case "deeplink_review_required":
-      return "matching cache evidence is ambiguous or malformed — investigate before changing this reservation";
+      return "reservation or matching cache evidence needs review — investigate before changing this reservation";
     case "auto_adoption_not_proven":
       return "automatic adoption could not prove one exact trusted link — manual review is required";
     case "not_found":

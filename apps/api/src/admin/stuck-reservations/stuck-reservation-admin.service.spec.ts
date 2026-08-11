@@ -323,6 +323,74 @@ describe('StuckReservationAdminService', () => {
     expect(updateOne).not.toHaveBeenCalled();
   });
 
+  it.each([TRACKED, '', null, undefined])(
+    'treats any reservation-owned tracked link field (%p) as review-required even when the cache is empty',
+    async (trackedDeeplink) => {
+      const row = reservation({ tracked_deeplink: trackedDeeplink });
+      const { service, updateOne, adminActivity, session } = harness({
+        reservations: [row],
+      });
+
+      const listed = await service.listStuck();
+      const result = await service.clear([row._id], ACTOR);
+
+      expect(listed[0]).toMatchObject({
+        has_deeplink: true,
+        deeplink_evidence: 'review_required',
+        clearable: false,
+      });
+      expect(result).toEqual({
+        cleared: 0,
+        refused: [
+          { reservation_id: row._id, reason: 'deeplink_review_required' },
+        ],
+      });
+      expect(session.withTransaction).not.toHaveBeenCalled();
+      expect(updateOne).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not auto-adopt over a reservation-owned tracked link even when the cache has an exact match', async () => {
+    const row = reservation({ tracked_deeplink: TRACKED });
+    const { service, updateOne, adminActivity } = harness({
+      reservations: [row],
+      deeplinks: [deeplink(row)],
+    });
+
+    await expect(service.autoClear()).resolves.toEqual({
+      adopted: 0,
+      cleared: 0,
+      refused: [
+        { reservation_id: row._id, reason: 'auto_adoption_not_proven' },
+      ],
+    });
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+  });
+
+  it('refuses when a tracked link appears before the transactional authorization read', async () => {
+    const row = reservation();
+    const { service, updateOne, adminActivity, reservationCollection } =
+      harness({ reservations: [row] });
+    reservationCollection.findOne
+      .mockResolvedValueOnce(row)
+      .mockImplementationOnce((filter: Row) => {
+        const racedRow = { ...row, tracked_deeplink: TRACKED };
+        return Promise.resolve(matches(racedRow, filter) ? racedRow : null);
+      });
+
+    await expect(service.clear([row._id], ACTOR)).resolves.toEqual({
+      cleared: 0,
+      refused: [{ reservation_id: row._id, reason: 'not_stuck' }],
+    });
+    expect(reservationCollection.findOne.mock.calls[1][0]).toMatchObject({
+      tracked_deeplink: { $exists: false },
+    });
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+  });
+
   it('keeps a missing cache match fenced for authenticated manual review', async () => {
     const row = reservation();
     const { service, updateOne } = harness({ reservations: [row] });
@@ -397,12 +465,21 @@ describe('StuckReservationAdminService', () => {
 
   it('manual clear status- and identity-fences its atomic audit/write', async () => {
     const row = reservation();
-    const { service, updateOne, adminActivity, session } = harness({
-      reservations: [row],
-    });
+    const {
+      service,
+      updateOne,
+      adminActivity,
+      reservationCollection,
+      session,
+    } = harness({ reservations: [row] });
 
     await service.clear([row._id], ACTOR);
 
+    expect(reservationCollection.findOne.mock.calls[1][0]).toMatchObject({
+      _id: row._id,
+      status: 'provider_started',
+      tracked_deeplink: { $exists: false },
+    });
     expect(updateOne.mock.calls[0][0]).toMatchObject({
       _id: row._id,
       status: 'provider_started',
@@ -411,6 +488,7 @@ describe('StuckReservationAdminService', () => {
       destination_hash: row.destination_hash,
       destination_url: row.destination_url,
       provider_status_code: { $exists: false },
+      tracked_deeplink: { $exists: false },
     });
     expect(adminActivity.appendRequired.mock.calls[0][1]).toBe(session);
   });

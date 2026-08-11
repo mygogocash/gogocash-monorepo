@@ -106,6 +106,18 @@ export class StuckReservationAdminService {
   }
 
   /**
+   * Field presence is the safety signal here, not URL validity. A provider
+   * result may already have been persisted on the reservation even when the
+   * cache write was lost (or the stored value is malformed). Releasing that
+   * row would make a later retry eligible to mint a second paid link.
+   */
+  private hasReservationTrackedDeeplink(
+    row: AffiliateMintReservation,
+  ): boolean {
+    return Object.prototype.hasOwnProperty.call(row, 'tracked_deeplink');
+  }
+
+  /**
    * Finds adoption evidence by the full bounded identity, then re-checks the
    * unbounded canonical URL and tracked link. Reading at most two rows makes a
    * missing/altered unique index fail closed instead of selecting an arbitrary
@@ -175,8 +187,13 @@ export class StuckReservationAdminService {
           typeof r.provider_status_code === 'number'
             ? r.provider_status_code
             : null;
-        const evidence = await this.cachedDeeplinkEvidence(r);
+        const reservationHasTrackedDeeplink =
+          this.hasReservationTrackedDeeplink(r);
+        const evidence: CachedDeeplinkEvidence = reservationHasTrackedDeeplink
+          ? { kind: 'review_required', hasCandidate: true }
+          : await this.cachedDeeplinkEvidence(r);
         const hasDeeplink =
+          reservationHasTrackedDeeplink ||
           evidence.kind === 'adoptable' ||
           (evidence.kind === 'review_required' && evidence.hasCandidate);
         const deeplinkEvidence =
@@ -270,7 +287,12 @@ export class StuckReservationAdminService {
           },
           { session },
         );
-        if (!row || typeof row.provider_status_code === 'number') return;
+        if (
+          !row ||
+          typeof row.provider_status_code === 'number' ||
+          this.hasReservationTrackedDeeplink(row)
+        )
+          return;
         const evidence = await this.cachedDeeplinkEvidence(row, session);
         if (evidence.kind !== 'adoptable') return;
 
@@ -423,6 +445,13 @@ export class StuckReservationAdminService {
         });
         continue;
       }
+      if (this.hasReservationTrackedDeeplink(row)) {
+        refused.push({
+          reservation_id: id,
+          reason: 'deeplink_review_required',
+        });
+        continue;
+      }
       // The manual clearing done during the 2026-08-06 incident left no
       // audit trail. This decides where real money attributes, so the
       // reservation write and its audit entry commit atomically: a failure
@@ -444,6 +473,7 @@ export class StuckReservationAdminService {
               destination_url: row.destination_url,
               lease_expires_at: row.lease_expires_at,
               ...this.providerStatusFence(row),
+              tracked_deeplink: { $exists: false },
             },
             { session },
           );
@@ -477,6 +507,7 @@ export class StuckReservationAdminService {
               destination_url: row.destination_url,
               lease_expires_at: row.lease_expires_at,
               ...this.providerStatusFence(row),
+              tracked_deeplink: { $exists: false },
             },
             {
               $set: { status: 'provider_rejected', updated_at: new Date() },

@@ -67,7 +67,7 @@ describe("StuckReservationsPanel", () => {
     expect(screen.getByText(/provider responded/i)).toBeInTheDocument();
   });
 
-  it("names exact-key ambiguous or malformed evidence as review-required", () => {
+  it("names reservation or cache evidence as review-required", () => {
     render(
       <StuckReservationsPanel
         rows={[
@@ -81,7 +81,9 @@ describe("StuckReservationsPanel", () => {
       />,
     );
     expect(screen.getByRole("button", { name: /clear/i })).toBeDisabled();
-    expect(screen.getByText(/ambiguous or malformed/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/reservation or matching cache evidence needs review/i),
+    ).toBeInTheDocument();
   });
 
   // Unreachable via the API today (clearable is derived from exactly these two

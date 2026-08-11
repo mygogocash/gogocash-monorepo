@@ -156,11 +156,16 @@ node scripts/repair-poisoned-affiliate-adoptions.cjs
 ```
 
 The single JSON report contains aggregate counts, a random audit run id, a
-deterministic evidence-plan hash, and 16-character opaque hashes only. It never
-emits raw user/reservation ids, destination URLs, tracked links, credentials, or
-audit summaries. A repair candidate requires all of the following:
+deterministic evidence-plan hash, an opaque target fingerprint, and 16-character
+opaque record hashes only. The target fingerprint is computed from the live
+replica-set name, member topology, and explicit database returned by MongoDB;
+raw topology is never emitted. Missing replica-set identity, hosts, or database
+name fails closed. The report never emits raw user/reservation ids, destination
+URLs, tracked links, credentials, topology, or audit summaries. A repair
+candidate requires all of the following:
 
-- an `affiliate.stuck_reservation.auto_adopted` audit event for the reservation;
+- exactly one `affiliate.stuck_reservation.auto_adopted` audit event for the
+  reservation;
 - status `provider_succeeded` with `tracked_deeplink` absent;
 - a structurally valid deterministic reservation identity;
 - exactly one cache row matching source, user, offer, merchant, destination hash,
@@ -175,21 +180,32 @@ are never repair candidates.
 
 Repair is a separate R0 operation. Audit first, attach the redacted report to the
 approved incident, and provision a purpose-specific sentinel containing the
-reviewed audit run id and evidence-plan hash. The hash binds the environment,
-target, index state, candidate set/count, exact identities, and tracked-link
-fingerprints; a caller-supplied run id alone is not authorization. Repair then
-requires all four independent inputs:
+reviewed audit run id, evidence-plan hash, and target fingerprint. The hash binds
+the environment, opaque Mongo target, index state, candidate set/count, exact
+identities, audit-event fingerprints, and tracked-link fingerprints; a
+caller-supplied run id alone is not authorization. Repair then requires all four
+independent inputs:
 
 1. `POISON_REPAIR_MODE=repair`
 2. `REPAIR_AUTHORIZATION=issue-1559-approved-poison-repair`
-3. `CONFIRM_REPAIR_WRITE=repair-poisoned-affiliate-adoptions-<environment>`
-4. the reviewed `AUDIT_RUN_ID` plus `APPROVED_EVIDENCE_PLAN_HASH`, matching the
-   sentinel's `approved_audit_run_id` and `approved_evidence_plan_hash`
+3. `CONFIRM_REPAIR_WRITE=repair-poisoned-affiliate-adoptions-<environment>-<first-12-target-hash-characters>`
+4. the reviewed `AUDIT_RUN_ID`, `APPROVED_EVIDENCE_PLAN_HASH`, and
+   `APPROVED_TARGET_FINGERPRINT`, matching the sentinel's
+   `approved_audit_run_id`, `approved_evidence_plan_hash`, and
+   `target_fingerprint`
 
 The sentinel id is `gogocash-affiliate-poisoned-adoption-repair-v1`, its purpose
 is `affiliate-poisoned-adoption-repair`, and it must name the exact environment
-with `write_enabled: true`. Each repair re-reads the exact evidence, copies the
-tracked link with a status/identity/count fence, and appends a repair audit in the
-same MongoDB transaction. Remove the sentinel after the separately approved
-maintenance window. Never run repair from an unreviewed audit or by weakening a
-guard.
+and immutable `target_fingerprint` with `write_enabled: true`. Each row
+operation attests the exact unique destination index immediately before opening
+each transaction; `listIndexes` is never issued inside a MongoDB transaction.
+Inside the transaction it rechecks the sentinel and single approved
+auto-adoption event, then reads cache evidence using the approved index name as
+an explicit hint and requires the exact approved tracked link before the
+compare-and-set write. The repair audit, including the target fingerprint, is
+inserted in the same transaction. Counters and opaque per-row receipts are added
+only after commit, so MongoDB callback retries cannot overcount. If a later row
+fails after earlier commits, the redacted error report lists completed outcomes
+and remaining opaque ids; run a fresh audit before continuing. Remove the
+sentinel after the separately approved maintenance window. Never run repair from
+an unreviewed audit or by weakening a guard.

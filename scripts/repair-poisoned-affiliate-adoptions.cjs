@@ -20,6 +20,9 @@ const REPAIR_AUTHORIZATION = "issue-1559-approved-poison-repair";
 const DEFAULT_BATCH_SIZE = 100;
 const MAX_BATCH_SIZE = 500;
 const ALLOWED_ENVIRONMENTS = new Set(["dev", "staging", "production"]);
+const TARGET_FINGERPRINT_PREFIX = "gogocash-mongo-target/v1:sha256:";
+const TARGET_FINGERPRINT_PATTERN =
+  /^gogocash-mongo-target\/v1:sha256:[a-f0-9]{64}$/;
 
 class PoisonRepairError extends Error {
   constructor(code, message, report) {
@@ -67,8 +70,62 @@ function normalizeBatchSize(value) {
   return size;
 }
 
-function expectedConfirmation(environment) {
-  return `repair-poisoned-affiliate-adoptions-${environment}`;
+async function mongoTargetFingerprint(db) {
+  const databaseName =
+    typeof db?.databaseName === "string" ? db.databaseName.trim() : "";
+  let hello;
+  try {
+    hello = await db?.admin?.().command({ hello: 1 });
+  } catch {
+    throw new PoisonRepairError(
+      "TARGET_REQUIRED",
+      "Mongo target topology could not be verified.",
+    );
+  }
+  const setName =
+    typeof hello?.setName === "string" ? hello.setName.trim() : "";
+  const hosts = [
+    ...(Array.isArray(hello?.hosts) ? hello.hosts : []),
+    ...(Array.isArray(hello?.passives) ? hello.passives : []),
+    ...(Array.isArray(hello?.arbiters) ? hello.arbiters : []),
+  ]
+    .filter((host) => typeof host === "string" && host.trim())
+    .map((host) => host.trim().toLowerCase())
+    .sort();
+  const uniqueHosts = [...new Set(hosts)];
+  if (!databaseName || !setName || uniqueHosts.length === 0) {
+    throw new PoisonRepairError(
+      "TARGET_REQUIRED",
+      "Mongo target topology and explicit database are required.",
+    );
+  }
+  const digest = createHash("sha256")
+    .update(
+      JSON.stringify({ databaseName, setName, hosts: uniqueHosts }),
+      "utf8",
+    )
+    .digest("hex");
+  return `${TARGET_FINGERPRINT_PREFIX}${digest}`;
+}
+
+function requireTargetFingerprint(value) {
+  const fingerprint = typeof value === "string" ? value.trim() : "";
+  if (!TARGET_FINGERPRINT_PATTERN.test(fingerprint)) {
+    throw new PoisonRepairError(
+      "TARGET_REQUIRED",
+      "The opaque Mongo target fingerprint is required.",
+    );
+  }
+  return fingerprint;
+}
+
+function expectedConfirmation(environment, targetFingerprint) {
+  const fingerprint = requireTargetFingerprint(targetFingerprint);
+  const shortFingerprint = fingerprint.slice(
+    TARGET_FINGERPRINT_PREFIX.length,
+    TARGET_FINGERPRINT_PREFIX.length + 12,
+  );
+  return `repair-poisoned-affiliate-adoptions-${environment}-${shortFingerprint}`;
 }
 
 function canonicalHttpUrl(value, allowEmpty = false) {
@@ -168,6 +225,7 @@ function classifyPoisonedReservation(row, caches, configuredHosts) {
 
 function buildEvidencePlanHash({
   environment,
+  targetFingerprint,
   destinationIdentityIndexReady,
   candidates,
   unrepairable,
@@ -186,11 +244,15 @@ function buildEvidencePlanHash({
     schema: REPORT_SCHEMA,
     target: "auto_adopted_provider_succeeded_missing_tracked_deeplink",
     environment,
+    targetFingerprint,
     destinationIdentityIndexReady,
     candidates: candidates
-      .map(({ row, trackedDeeplink }) => [
+      .map(({ row, trackedDeeplink, autoAdoption }) => [
         ...identity(row),
         createHash("sha256").update(trackedDeeplink, "utf8").digest("hex"),
+        createHash("sha256")
+          .update(String(autoAdoption._id), "utf8")
+          .digest("hex"),
       ])
       .sort(),
     unrepairable: unrepairable.map(identity).sort(),
@@ -201,6 +263,26 @@ function buildEvidencePlanHash({
     .digest("hex");
 }
 
+async function assertRepairSentinel(db, options, session) {
+  const sentinel = await db
+    .collection(SENTINEL_COLLECTION)
+    .findOne({ _id: SENTINEL_ID }, session ? { session } : undefined);
+  if (
+    !sentinel ||
+    sentinel.environment !== options.environment ||
+    sentinel.purpose !== SENTINEL_PURPOSE ||
+    sentinel.write_enabled !== true ||
+    sentinel.approved_audit_run_id !== options.auditRunId ||
+    sentinel.approved_evidence_plan_hash !== options.evidencePlanHash ||
+    sentinel.target_fingerprint !== options.targetFingerprint
+  ) {
+    throw new PoisonRepairError(
+      "SENTINEL_REQUIRED",
+      "The exact poisoned-adoption repair sentinel, target, audit id, and evidence-plan hash are required.",
+    );
+  }
+}
+
 async function assertRepairAuthorization(db, options) {
   if (options.authorization !== REPAIR_AUTHORIZATION) {
     throw new PoisonRepairError(
@@ -208,10 +290,13 @@ async function assertRepairAuthorization(db, options) {
       `Repair requires REPAIR_AUTHORIZATION=${REPAIR_AUTHORIZATION}.`,
     );
   }
-  if (options.confirmation !== expectedConfirmation(options.environment)) {
+  if (
+    options.confirmation !==
+    expectedConfirmation(options.environment, options.targetFingerprint)
+  ) {
     throw new PoisonRepairError(
       "CONFIRMATION_REQUIRED",
-      `Repair requires CONFIRM_REPAIR_WRITE=${expectedConfirmation(options.environment)}.`,
+      "Repair confirmation must bind the environment and opaque Mongo target.",
     );
   }
   if (!options.auditRunId) {
@@ -229,22 +314,29 @@ async function assertRepairAuthorization(db, options) {
       "Repair requires the reviewed deterministic evidence-plan hash.",
     );
   }
-  const sentinel = await db.collection(SENTINEL_COLLECTION).findOne({
-    _id: SENTINEL_ID,
-  });
-  if (
-    !sentinel ||
-    sentinel.environment !== options.environment ||
-    sentinel.purpose !== SENTINEL_PURPOSE ||
-    sentinel.write_enabled !== true ||
-    sentinel.approved_audit_run_id !== options.auditRunId ||
-    sentinel.approved_evidence_plan_hash !== options.evidencePlanHash
-  ) {
+  if (options.approvedTargetFingerprint !== options.targetFingerprint) {
     throw new PoisonRepairError(
-      "SENTINEL_REQUIRED",
-      "The exact poisoned-adoption repair sentinel, audit id, and evidence-plan hash are required.",
+      "APPROVED_TARGET_REQUIRED",
+      "Repair requires the reviewed opaque Mongo target fingerprint.",
     );
   }
+  await assertRepairSentinel(db, options);
+}
+
+function continuationReceipt(report, candidates, nextIndex) {
+  return {
+    schema: `${REPORT_SCHEMA}.continuation.v1`,
+    status: "partial",
+    auditRunId: report.runId,
+    targetFingerprint: report.targetFingerprint,
+    evidencePlanHash: report.evidencePlanHash,
+    committed: report.counts.changed,
+    racedOrAlreadyRepaired: report.counts.racedOrAlreadyRepaired,
+    remainingOpaqueIds: candidates
+      .slice(nextIndex)
+      .map(({ row }) => reconciliation.opaqueId(row._id)),
+    instruction: "run_fresh_audit_before_continuing",
+  };
 }
 
 async function auditPoisonedAffiliateAdoptions({
@@ -256,11 +348,13 @@ async function auditPoisonedAffiliateAdoptions({
   confirmation,
   auditRunId,
   approvedEvidencePlanHash,
+  approvedTargetFingerprint,
   runInTransaction,
   configuredHosts,
   now = new Date(),
 }) {
   const environment = requireEnvironment(requestedEnvironment);
+  const targetFingerprint = await mongoTargetFingerprint(db);
   const mode = normalizeMode(requestedMode);
   const batchSize = normalizeBatchSize(requestedBatchSize);
   if (!(now instanceof Date) || !Number.isFinite(now.getTime())) {
@@ -292,16 +386,26 @@ async function auditPoisonedAffiliateAdoptions({
     })
     .sort({ _id: 1 })
     .toArray();
-  const autoAdoptedIds = new Set(
-    autoAdoptions.map((activity) => String(activity.entity_id)),
-  );
+  const autoAdoptionsByEntityId = new Map();
+  for (const activity of autoAdoptions) {
+    const entityId = String(activity.entity_id);
+    const existing = autoAdoptionsByEntityId.get(entityId) ?? [];
+    existing.push(activity);
+    autoAdoptionsByEntityId.set(entityId, existing);
+  }
   const candidates = [];
   const unrepairable = [];
   const notAutoAdopted = [];
 
   for (const row of batch) {
-    if (!autoAdoptedIds.has(String(row._id))) {
+    const matchingAutoAdoptions =
+      autoAdoptionsByEntityId.get(String(row._id)) ?? [];
+    if (matchingAutoAdoptions.length === 0) {
       notAutoAdopted.push(row);
+      continue;
+    }
+    if (matchingAutoAdoptions.length !== 1) {
+      unrepairable.push(row);
       continue;
     }
     const caches = await deeplinks
@@ -314,12 +418,18 @@ async function auditPoisonedAffiliateAdoptions({
       caches,
       configuredHosts,
     );
-    if (trackedDeeplink) candidates.push({ row, trackedDeeplink });
-    else unrepairable.push(row);
+    if (trackedDeeplink) {
+      candidates.push({
+        row,
+        trackedDeeplink,
+        autoAdoption: matchingAutoAdoptions[0],
+      });
+    } else unrepairable.push(row);
   }
 
   const evidencePlanHash = buildEvidencePlanHash({
     environment,
+    targetFingerprint,
     destinationIdentityIndexReady,
     candidates,
     unrepairable,
@@ -331,6 +441,7 @@ async function auditPoisonedAffiliateAdoptions({
     runId,
     completedAt: now.toISOString(),
     environment,
+    targetFingerprint,
     mode,
     batchSize,
     truncated,
@@ -357,6 +468,7 @@ async function auditPoisonedAffiliateAdoptions({
         reconciliation.opaqueId(row._id),
       ),
     },
+    postCommitReceipts: [],
   };
   if (mode === "audit") return report;
 
@@ -367,6 +479,8 @@ async function auditPoisonedAffiliateAdoptions({
     auditRunId,
     evidencePlanHash,
     approvedEvidencePlanHash,
+    approvedTargetFingerprint,
+    targetFingerprint,
   });
   if (!destinationIdentityIndexReady) {
     throw new PoisonRepairError(
@@ -390,90 +504,166 @@ async function auditPoisonedAffiliateAdoptions({
     );
   }
 
-  for (const candidate of candidates) {
-    await runInTransaction(async (session) => {
-      const { row } = candidate;
-      const fresh = await reservations.findOne(
-        {
-          _id: row._id,
-          status: "provider_succeeded",
-          source: row.source,
-          user_id: row.user_id,
-          offer_id: row.offer_id,
-          merchant_id: row.merchant_id,
-          destination_hash: row.destination_hash,
-          destination_url: row.destination_url,
-          tracked_deeplink: { $exists: false },
-        },
-        { session },
-      );
-      if (!fresh) {
-        report.counts.racedOrAlreadyRepaired += 1;
-        return;
-      }
-      const caches = await deeplinks
-        .find(cacheIdentityFilter(fresh), { session })
-        .sort({ _id: 1 })
-        .limit(2)
-        .toArray();
-      const trackedDeeplink = classifyPoisonedReservation(
-        fresh,
-        caches,
-        configuredHosts,
-      );
-      if (!trackedDeeplink) {
+  for (
+    let candidateIndex = 0;
+    candidateIndex < candidates.length;
+    candidateIndex += 1
+  ) {
+    const candidate = candidates[candidateIndex];
+    try {
+      const currentIndexes = await deeplinks.indexes();
+      if (
+        !currentIndexes.some(reconciliation.isExactDestinationIdentityIndex)
+      ) {
         throw new PoisonRepairError(
-          "REPAIR_EVIDENCE_CHANGED",
-          "Exact repair evidence changed after the dry run.",
+          "DESTINATION_INDEX_REQUIRED",
+          "Repair requires the exact unique destination identity index before every transaction.",
           report,
         );
       }
-      const result = await reservations.updateOne(
-        {
-          _id: fresh._id,
-          status: "provider_succeeded",
-          source: fresh.source,
-          user_id: fresh.user_id,
-          offer_id: fresh.offer_id,
-          merchant_id: fresh.merchant_id,
-          destination_hash: fresh.destination_hash,
-          destination_url: fresh.destination_url,
-          tracked_deeplink: { $exists: false },
-        },
-        {
-          $set: {
-            tracked_deeplink: trackedDeeplink,
-            provider_succeeded_at: fresh.provider_succeeded_at ?? now,
-            updated_at: now,
+      const outcome = await runInTransaction(async (session) => {
+        await assertRepairSentinel(
+          db,
+          {
+            environment,
+            auditRunId,
+            evidencePlanHash,
+            targetFingerprint,
           },
-        },
-        { session },
-      );
-      if (result.matchedCount !== 1 || result.modifiedCount !== 1) {
-        throw new PoisonRepairError(
-          "REPAIR_RACE",
-          "Poisoned reservation lost its repair fence.",
-          report,
+          session,
         );
-      }
-      await activities.insertOne(
-        {
-          occurred_at: now,
-          actor_type: "system",
-          actor_id: "system:affiliate-poison-repair",
-          action: REPAIR_ACTION,
-          entity_type: "affiliate_mint_reservation",
-          entity_id: String(fresh._id),
-          summary: "Repaired poisoned auto-adopted affiliate reservation",
-          metadata: {
-            audit_run_id: auditRunId,
-            evidence_plan_hash: evidencePlanHash,
+        const { row } = candidate;
+        const currentAutoAdoptions = await activities
+          .find(
+            {
+              action: AUTO_ADOPT_ACTION,
+              entity_type: "affiliate_mint_reservation",
+              entity_id: String(row._id),
+            },
+            { session },
+          )
+          .sort({ _id: 1 })
+          .limit(2)
+          .toArray();
+        if (
+          currentAutoAdoptions.length !== 1 ||
+          String(currentAutoAdoptions[0]._id) !==
+            String(candidate.autoAdoption._id)
+        ) {
+          throw new PoisonRepairError(
+            "REPAIR_EVIDENCE_CHANGED",
+            "Exact auto-adoption evidence changed after approval.",
+            report,
+          );
+        }
+        const fresh = await reservations.findOne(
+          {
+            _id: row._id,
+            status: "provider_succeeded",
+            source: row.source,
+            user_id: row.user_id,
+            offer_id: row.offer_id,
+            merchant_id: row.merchant_id,
+            destination_hash: row.destination_hash,
+            destination_url: row.destination_url,
+            tracked_deeplink: { $exists: false },
           },
-        },
-        { session },
+          { session },
+        );
+        if (!fresh) {
+          return "raced";
+        }
+        const caches = await deeplinks
+          .find(cacheIdentityFilter(fresh), { session })
+          .sort({ _id: 1 })
+          .hint(reconciliation.DESTINATION_IDENTITY_INDEX)
+          .limit(2)
+          .toArray();
+        const trackedDeeplink = classifyPoisonedReservation(
+          fresh,
+          caches,
+          configuredHosts,
+        );
+        if (!trackedDeeplink || trackedDeeplink !== candidate.trackedDeeplink) {
+          throw new PoisonRepairError(
+            "REPAIR_EVIDENCE_CHANGED",
+            "Exact repair evidence changed after the dry run.",
+            report,
+          );
+        }
+        const result = await reservations.updateOne(
+          {
+            _id: fresh._id,
+            status: "provider_succeeded",
+            source: fresh.source,
+            user_id: fresh.user_id,
+            offer_id: fresh.offer_id,
+            merchant_id: fresh.merchant_id,
+            destination_hash: fresh.destination_hash,
+            destination_url: fresh.destination_url,
+            tracked_deeplink: { $exists: false },
+          },
+          {
+            $set: {
+              tracked_deeplink: trackedDeeplink,
+              provider_succeeded_at: fresh.provider_succeeded_at ?? now,
+              updated_at: now,
+            },
+          },
+          { session },
+        );
+        if (result.matchedCount !== 1 || result.modifiedCount !== 1) {
+          throw new PoisonRepairError(
+            "REPAIR_RACE",
+            "Poisoned reservation lost its repair fence.",
+            report,
+          );
+        }
+        await activities.insertOne(
+          {
+            occurred_at: now,
+            actor_type: "system",
+            actor_id: "system:affiliate-poison-repair",
+            action: REPAIR_ACTION,
+            entity_type: "affiliate_mint_reservation",
+            entity_id: String(fresh._id),
+            summary: "Repaired poisoned auto-adopted affiliate reservation",
+            metadata: {
+              audit_run_id: auditRunId,
+              evidence_plan_hash: evidencePlanHash,
+              target_fingerprint: targetFingerprint,
+            },
+          },
+          { session },
+        );
+        return "changed";
+      });
+      if (outcome === "changed") report.counts.changed += 1;
+      else report.counts.racedOrAlreadyRepaired += 1;
+      report.postCommitReceipts.push({
+        opaqueId: reconciliation.opaqueId(candidate.row._id),
+        outcome,
+      });
+    } catch (error) {
+      report.continuationReceipt = continuationReceipt(
+        report,
+        candidates,
+        candidateIndex,
       );
-      report.counts.changed += 1;
-    });
+      if (error instanceof PoisonRepairError) {
+        error.report = report;
+        throw error;
+      }
+      throw new PoisonRepairError(
+        report.counts.changed > 0 || report.counts.racedOrAlreadyRepaired > 0
+          ? "REPAIR_PARTIAL"
+          : "REPAIR_TRANSACTION_FAILED",
+        report.counts.changed > 0 || report.counts.racedOrAlreadyRepaired > 0
+          ? "Repair stopped after a partial batch; run a fresh audit before continuing."
+          : "Repair transaction failed before the batch could continue.",
+        report,
+      );
+    }
   }
   return report;
 }
@@ -501,14 +691,15 @@ function sanitizedErrorContext(error) {
 }
 
 async function cli() {
-  const client = new MongoClient(requiredEnvironmentVariable("MONGO_URI"));
+  const mongoUri = requiredEnvironmentVariable("MONGO_URI");
+  const client = new MongoClient(mongoUri);
   try {
     await client.connect();
     const db = client.db();
     const runInTransaction = async (work) => {
       const session = client.startSession();
       try {
-        await session.withTransaction(() => work(session));
+        return await session.withTransaction(() => work(session));
       } finally {
         await session.endSession();
       }
@@ -522,6 +713,7 @@ async function cli() {
       confirmation: process.env.CONFIRM_REPAIR_WRITE,
       auditRunId: process.env.AUDIT_RUN_ID,
       approvedEvidencePlanHash: process.env.APPROVED_EVIDENCE_PLAN_HASH,
+      approvedTargetFingerprint: process.env.APPROVED_TARGET_FINGERPRINT,
       runInTransaction,
     });
     process.stdout.write(`${JSON.stringify(report)}\n`);
@@ -544,6 +736,7 @@ module.exports = {
   canonicalHttpUrl,
   classifyPoisonedReservation,
   expectedConfirmation,
+  mongoTargetFingerprint,
   sanitizedErrorContext,
   trustedInvolveLink,
 };

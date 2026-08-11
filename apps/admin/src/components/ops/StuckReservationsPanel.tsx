@@ -20,7 +20,7 @@ function blockedReason(row: StuckReservationRow): string | null {
     return `Provider responded (${row.provider_status_code}) — this attempt is not uncertain.`;
   }
   if (row.deeplink_evidence === "review_required") {
-    return "Matching cache evidence is ambiguous or malformed — investigate before changing this reservation.";
+    return "Reservation or matching cache evidence needs review — investigate before changing this reservation.";
   }
   if (row.deeplink_evidence === "exact_trusted" || row.has_deeplink) {
     return "Link already issued to this member — clearing could produce a second one.";
