@@ -31,6 +31,24 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "firebase-admin"
         update-types: ["version-update:semver-major"]
+      # stripe carries a PAYMENT API VERSION with every release, so a routine
+      # bump is not routine. The SDK pins `apiVersion` as a literal type, so
+      # 22.3.2 -> 22.4.0 (a MINOR) failed `api · typecheck` with
+      #   Type '"2026-06-24.dahlia"' is not assignable to '"2026-07-29.dahlia"'
+      # against `new Stripe(apiKey, { apiVersion: '2026-06-24.dahlia' })` in
+      # stripe-commerce-payment.provider.ts — the version production actually
+      # talks to. Satisfying that compiler error would move production onto a
+      # Stripe API version five weeks newer, which can change payload shapes and
+      # behaviour. That is a migration with a changelog review and a security
+      # review, not a weekly PR.
+      #
+      # PATCH IS DELIBERATELY STILL ALLOWED: patches carry security fixes and do
+      # not move the pinned apiVersion. Blocking them on a payments SDK would
+      # trade a real risk for a theoretical one.
+      - dependency-name: "stripe"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
 
   # ── GitHub Actions (also addresses #50) ───────────────────────────────────
   - package-ecosystem: github-actions
