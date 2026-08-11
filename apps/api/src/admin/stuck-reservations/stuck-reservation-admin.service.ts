@@ -1,21 +1,26 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { Collection } from 'mongoose';
+import { createHash } from 'node:crypto';
+import type { ClientSession, Collection } from 'mongoose';
 import { Model } from 'mongoose';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { AppendActivityInput } from 'src/admin/activity/admin-activity.service';
+import { isTrustedInvolveTrackingLink } from 'src/affiliate/tracking-link-authority';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import {
   AFFILIATE_MINT_RESERVATION_COLLECTION,
   type AffiliateMintReservation,
 } from 'src/involve/schemas/affiliate-mint-reservation.schema';
 import { STUCK_RESERVATION_GRACE_MS } from 'src/ops-alert/stuck-mint-reservation-alert.service';
+import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 
 export type ClearRefusal =
   | 'not_stuck'
   | 'provider_status_code_present'
   | 'deeplink_exists'
+  | 'deeplink_review_required'
+  | 'auto_adoption_not_proven'
   | 'not_found';
 
 export interface StuckReservationRow {
@@ -27,6 +32,7 @@ export interface StuckReservationRow {
   stuck_for_hours: number;
   provider_status_code: number | null;
   has_deeplink: boolean;
+  deeplink_evidence: 'missing' | 'exact_trusted' | 'review_required';
   clearable: boolean;
 }
 
@@ -41,7 +47,6 @@ const CLEAR_ACTION = 'affiliate.stuck_reservation.cleared';
  * Distinct from CLEAR_ACTION on purpose: the money-path audit log has to be able to
  * answer "did a human decide this, or did the sweep?" without inference.
  */
-const AUTO_CLEAR_ACTION = 'affiliate.stuck_reservation.auto_cleared';
 const AUTO_CLEAR_ACTOR_ID = 'system:stuck-reservation-autoclear';
 /**
  * Adoption is a different event from clearing and must be separable in the audit
@@ -49,16 +54,22 @@ const AUTO_CLEAR_ACTOR_ID = 'system:stuck-reservation-autoclear';
  */
 const AUTO_ADOPT_ACTION = 'affiliate.stuck_reservation.auto_adopted';
 const CLEAR_ENTITY_TYPE = 'affiliate_mint_reservation';
+const GENERAL_DESTINATION_SENTINEL =
+  'gogocash:affiliate:general-destination:v1';
+
+type CachedDeeplinkEvidence =
+  | { kind: 'missing' }
+  | { kind: 'review_required'; hasCandidate: boolean }
+  | { kind: 'adoptable'; trackedDeeplink: string };
 
 /**
  * Lists reservations left uncertain by a dead provider call, WITH the evidence
- * that decides whether clearing one is safe, and clears the ones that qualify.
+ * that decides whether one exact cached result can be adopted. Automatic recovery
+ * never releases an unproven row; authenticated manual clear remains separate.
  *
- * The two refusals are the checks that were run by hand during the 2026-08-06
- * incident. Keeping them in code is the point of this service: the safety
- * argument is "no provider answer was recorded AND no link was ever stored,
- * therefore no link reached the member, therefore there is no click to
- * duplicate". If either half is false, that argument collapses.
+ * The two manual-clear refusals are the checks that were run by hand during the
+ * 2026-08-06 incident. The automatic path is deliberately stricter: only one
+ * exact, canonical, trusted cache row can move provider state.
  */
 @Injectable()
 export class StuckReservationAdminService {
@@ -74,15 +85,82 @@ export class StuckReservationAdminService {
     );
   }
 
-  private async hasDeeplink(
-    userId: unknown,
-    offerId: number,
-  ): Promise<boolean> {
-    const count = await this.deeplinkModel.countDocuments({
-      user_id: userId,
-      offer_id: offerId,
-    });
-    return count > 0;
+  private canonicalHttpUrl(value: unknown, allowEmpty = false): string | null {
+    if (allowEmpty && value === '') return '';
+    const safe = safeTrackingUrlOrNull(value);
+    if (!safe) return null;
+    const canonical = new URL(safe).toString();
+    return canonical === safe ? canonical : null;
+  }
+
+  private destinationHash(destination: string): string {
+    return createHash('sha256')
+      .update(destination || GENERAL_DESTINATION_SENTINEL, 'utf8')
+      .digest('hex');
+  }
+
+  private providerStatusFence(row: AffiliateMintReservation) {
+    return Object.prototype.hasOwnProperty.call(row, 'provider_status_code')
+      ? { provider_status_code: row.provider_status_code }
+      : { provider_status_code: { $exists: false } };
+  }
+
+  /**
+   * Finds adoption evidence by the full bounded identity, then re-checks the
+   * unbounded canonical URL and tracked link. Reading at most two rows makes a
+   * missing/altered unique index fail closed instead of selecting an arbitrary
+   * duplicate.
+   */
+  private async cachedDeeplinkEvidence(
+    row: AffiliateMintReservation,
+    session?: ClientSession,
+  ): Promise<CachedDeeplinkEvidence> {
+    const destination = this.canonicalHttpUrl(row.destination_url, true);
+    if (
+      row.source !== 'involve' ||
+      !row.user_id ||
+      !Number.isFinite(row.offer_id) ||
+      !Number.isFinite(row.merchant_id) ||
+      typeof row.destination_hash !== 'string' ||
+      destination === null ||
+      row.destination_hash !== this.destinationHash(destination)
+    ) {
+      return { kind: 'review_required', hasCandidate: false };
+    }
+
+    const candidates = await this.deeplinkModel.collection
+      .find(
+        {
+          source: row.source,
+          user_id: row.user_id,
+          offer_id: row.offer_id,
+          merchant_id: row.merchant_id,
+          destination_hash: row.destination_hash,
+        },
+        { session },
+      )
+      .limit(2)
+      .toArray();
+    if (candidates.length === 0) return { kind: 'missing' };
+    if (candidates.length !== 1) {
+      return { kind: 'review_required', hasCandidate: true };
+    }
+
+    const [candidate] = candidates;
+    const trackedDeeplink = this.canonicalHttpUrl(candidate.deeplink);
+    if (
+      candidate.source !== row.source ||
+      String(candidate.user_id) !== String(row.user_id) ||
+      candidate.offer_id !== row.offer_id ||
+      candidate.merchant_id !== row.merchant_id ||
+      candidate.destination_hash !== row.destination_hash ||
+      candidate.destination_url !== destination ||
+      !trackedDeeplink ||
+      !isTrustedInvolveTrackingLink(trackedDeeplink)
+    ) {
+      return { kind: 'review_required', hasCandidate: true };
+    }
+    return { kind: 'adoptable', trackedDeeplink };
   }
 
   async listStuck(): Promise<StuckReservationRow[]> {
@@ -97,7 +175,16 @@ export class StuckReservationAdminService {
           typeof r.provider_status_code === 'number'
             ? r.provider_status_code
             : null;
-        const hasDeeplink = await this.hasDeeplink(r.user_id, r.offer_id);
+        const evidence = await this.cachedDeeplinkEvidence(r);
+        const hasDeeplink =
+          evidence.kind === 'adoptable' ||
+          (evidence.kind === 'review_required' && evidence.hasCandidate);
+        const deeplinkEvidence =
+          evidence.kind === 'adoptable'
+            ? 'exact_trusted'
+            : evidence.kind === 'review_required'
+              ? 'review_required'
+              : 'missing';
         const lease = new Date(r.lease_expires_at);
         return {
           reservation_id: String(r._id),
@@ -109,7 +196,8 @@ export class StuckReservationAdminService {
             Math.round(((Date.now() - lease.getTime()) / 3_600_000) * 10) / 10,
           provider_status_code: code,
           has_deeplink: hasDeeplink,
-          clearable: code === null && !hasDeeplink,
+          deeplink_evidence: deeplinkEvidence,
+          clearable: code === null && evidence.kind === 'missing',
         };
       }),
     );
@@ -168,23 +256,53 @@ export class StuckReservationAdminService {
    * already in our database — clearing and reminting would spend a unit to obtain a
    * link we are holding.
    */
-  private async adoptExistingDeeplink(
-    id: string,
-    row: Pick<StuckReservationRow, 'offer_id' | 'merchant_id'>,
-  ): Promise<void> {
+  private async adoptExistingDeeplink(id: string): Promise<boolean> {
     const session = await this.deeplinkModel.db.startSession();
+    let adopted = false;
     try {
       await session.withTransaction(async () => {
-        await this.reservations().updateOne(
-          { _id: id, status: 'provider_started' },
+        const cutoff = new Date(Date.now() - STUCK_RESERVATION_GRACE_MS);
+        const row = await this.reservations().findOne(
           {
-            $set: { status: 'provider_succeeded', updated_at: new Date() },
+            _id: id,
+            status: 'provider_started',
+            lease_expires_at: { $lte: cutoff },
+          },
+          { session },
+        );
+        if (!row || typeof row.provider_status_code === 'number') return;
+        const evidence = await this.cachedDeeplinkEvidence(row, session);
+        if (evidence.kind !== 'adoptable') return;
+
+        const now = new Date();
+        const result = await this.reservations().updateOne(
+          {
+            _id: id,
+            status: 'provider_started',
+            source: row.source,
+            user_id: row.user_id,
+            offer_id: row.offer_id,
+            merchant_id: row.merchant_id,
+            destination_hash: row.destination_hash,
+            destination_url: row.destination_url,
+            lease_expires_at: { $lte: cutoff },
+            ...this.providerStatusFence(row),
+            tracked_deeplink: { $exists: false },
+          },
+          {
+            $set: {
+              status: 'provider_succeeded',
+              tracked_deeplink: evidence.trackedDeeplink,
+              provider_succeeded_at: now,
+              updated_at: now,
+            },
             // Same reasoning as the clear path: leaving this stamped makes a row
             // that gets stuck again permanently invisible to the alert sweep.
             $unset: { ops_alerted_at: '' },
           },
           { session },
         );
+        if (result.matchedCount !== 1 || result.modifiedCount !== 1) return;
         await this.adminActivity.appendRequired(
           {
             actor_type: 'system' as const,
@@ -200,10 +318,12 @@ export class StuckReservationAdminService {
           },
           session,
         );
+        adopted = true;
       });
     } finally {
       await session.endSession();
     }
+    return adopted;
   }
 
   /**
@@ -222,13 +342,9 @@ export class StuckReservationAdminService {
    * providing accountability, not safety. This runs the identical guards on a schedule
    * and supplies the accountability itself by recording as `system`.
    *
-   * Two outcomes, because the rows are not alike: a row with NO stored link is
-   * released, and a row WITH one is adopted (see `adoptExistingDeeplink`).
-   *
-   * Residual risk on the release path, stated rather than hidden: if Involve minted a
-   * link and OUR persist failed, `hasDeeplink` cannot see it, so a reclaim spends one
-   * extra unit of the 1,000/30-day budget. That is the price of not leaving a member
-   * permanently unable to earn — a trade the founder approved on 2026-08-07.
+   * Automatic recovery now has one outcome only: adopt one exact trustworthy cache
+   * row. Missing, non-exact, ambiguous, or malformed evidence stays fenced for an
+   * authenticated operator. The manual clear path remains available after review.
    */
   async autoClear(): Promise<{
     adopted: number;
@@ -237,35 +353,18 @@ export class StuckReservationAdminService {
   }> {
     const stuck = await this.listStuck();
 
-    // Partitioned BEFORE clearing, because the two groups need opposite actions: a
-    // row with a stored link gets adopted, a row without one gets released.
-    const adoptable = stuck.filter((row) => row.has_deeplink);
     let adopted = 0;
-    for (const row of adoptable) {
-      await this.adoptExistingDeeplink(row.reservation_id, row);
-      adopted += 1;
+    const refused: Array<{ reservation_id: string; reason: ClearRefusal }> = [];
+    for (const row of stuck) {
+      if (await this.adoptExistingDeeplink(row.reservation_id)) adopted += 1;
+      else {
+        refused.push({
+          reservation_id: row.reservation_id,
+          reason: 'auto_adoption_not_proven',
+        });
+      }
     }
-
-    const outcome = await this.clearRows(
-      stuck.filter((row) => !row.has_deeplink).map((row) => row.reservation_id),
-      (id, row) => ({
-        // Honest actor. `clear()` files under actor_type 'admin' and fails closed on
-        // a missing identity precisely so an automated write can never be attributed
-        // to a human who did not approve it.
-        actor_type: 'system' as const,
-        actor_id: AUTO_CLEAR_ACTOR_ID,
-        action: AUTO_CLEAR_ACTION,
-        entity_type: CLEAR_ENTITY_TYPE,
-        entity_id: id,
-        summary: `Auto-cleared stuck mint reservation for offer ${row.offer_id} merchant ${row.merchant_id}`,
-        metadata: {
-          merchant_id: row.merchant_id,
-          offer_id: row.offer_id,
-        },
-      }),
-    );
-
-    return { adopted, ...outcome };
+    return { adopted, cleared: 0, refused };
   }
 
   async clear(
@@ -324,21 +423,61 @@ export class StuckReservationAdminService {
         });
         continue;
       }
-      if (await this.hasDeeplink(row.user_id, row.offer_id)) {
-        refused.push({ reservation_id: id, reason: 'deeplink_exists' });
-        continue;
-      }
-
       // The manual clearing done during the 2026-08-06 incident left no
       // audit trail. This decides where real money attributes, so the
       // reservation write and its audit entry commit atomically: a failure
       // to record the audit rolls the reservation write back rather than
       // leaving a durably cleared row with no forensic record.
       const session = await this.deeplinkModel.db.startSession();
+      let transactionRefusal: ClearRefusal | null = null;
       try {
         await session.withTransaction(async () => {
-          await this.reservations().updateOne(
-            { _id: id },
+          const current = await this.reservations().findOne(
+            {
+              _id: id,
+              status: 'provider_started',
+              source: row.source,
+              user_id: row.user_id,
+              offer_id: row.offer_id,
+              merchant_id: row.merchant_id,
+              destination_hash: row.destination_hash,
+              destination_url: row.destination_url,
+              lease_expires_at: row.lease_expires_at,
+              ...this.providerStatusFence(row),
+            },
+            { session },
+          );
+          if (!current) {
+            transactionRefusal = 'not_stuck';
+            return;
+          }
+          // Read cache evidence in the same transaction as the clear so a newly
+          // inserted exact link cannot land between the safety check and release.
+          // Truly unrelated bounded identities remain invisible. One exact trusted
+          // row refuses as already issued; ambiguous/malformed exact-key evidence
+          // refuses with its own explicit manual-review reason.
+          const evidence = await this.cachedDeeplinkEvidence(current, session);
+          if (evidence.kind === 'adoptable') {
+            transactionRefusal = 'deeplink_exists';
+            return;
+          }
+          if (evidence.kind === 'review_required') {
+            transactionRefusal = 'deeplink_review_required';
+            return;
+          }
+          const result = await this.reservations().updateOne(
+            {
+              _id: id,
+              status: 'provider_started',
+              source: row.source,
+              user_id: row.user_id,
+              offer_id: row.offer_id,
+              merchant_id: row.merchant_id,
+              destination_hash: row.destination_hash,
+              destination_url: row.destination_url,
+              lease_expires_at: row.lease_expires_at,
+              ...this.providerStatusFence(row),
+            },
             {
               $set: { status: 'provider_rejected', updated_at: new Date() },
               // Nothing else in the codebase ever unsets this once the sweep
@@ -357,13 +496,20 @@ export class StuckReservationAdminService {
             },
             { session },
           );
+          if (result.matchedCount !== 1 || result.modifiedCount !== 1) {
+            throw new Error('Stuck reservation clear lost its identity fence');
+          }
           await this.adminActivity.appendRequired(
-            activityFor(id, row),
+            activityFor(id, current),
             session,
           );
         });
       } finally {
         await session.endSession();
+      }
+      if (transactionRefusal) {
+        refused.push({ reservation_id: id, reason: transactionRefusal });
+        continue;
       }
       cleared += 1;
     }

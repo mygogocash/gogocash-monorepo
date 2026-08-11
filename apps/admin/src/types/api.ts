@@ -1130,6 +1130,8 @@ export type ClearRefusal =
   | "not_stuck"
   | "provider_status_code_present"
   | "deeplink_exists"
+  | "deeplink_review_required"
+  | "auto_adoption_not_proven"
   | "not_found";
 
 /** One row from `GET /admin/affiliate/stuck-reservations`. */
@@ -1142,6 +1144,7 @@ export interface StuckReservationRow {
   stuck_for_hours: number;
   provider_status_code: number | null;
   has_deeplink: boolean;
+  deeplink_evidence: "missing" | "exact_trusted" | "review_required";
   clearable: boolean;
 }
 

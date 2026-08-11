@@ -19,7 +19,10 @@ function blockedReason(row: StuckReservationRow): string | null {
   if (row.provider_status_code !== null) {
     return `Provider responded (${row.provider_status_code}) — this attempt is not uncertain.`;
   }
-  if (row.has_deeplink) {
+  if (row.deeplink_evidence === "review_required") {
+    return "Matching cache evidence is ambiguous or malformed — investigate before changing this reservation.";
+  }
+  if (row.deeplink_evidence === "exact_trusted" || row.has_deeplink) {
     return "Link already issued to this member — clearing could produce a second one.";
   }
   if (!row.clearable) {
@@ -67,7 +70,7 @@ export default function StuckReservationsPanel({
               type="button"
               disabled={!row.clearable}
               onClick={() => onClear([row.reservation_id])}
-              className="mt-2 rounded-md bg-brand-500 px-3 py-1.5 text-xs font-medium text-white disabled:cursor-not-allowed disabled:bg-gray-300 dark:disabled:bg-gray-700"
+              className="bg-brand-500 mt-2 rounded-md px-3 py-1.5 text-xs font-medium text-white disabled:cursor-not-allowed disabled:bg-gray-300 dark:disabled:bg-gray-700"
             >
               Clear and allow retry
             </button>

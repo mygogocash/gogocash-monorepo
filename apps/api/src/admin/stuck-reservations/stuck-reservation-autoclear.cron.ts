@@ -21,14 +21,13 @@ export function isStuckReservationAutoClearEnabled(
 }
 
 /**
- * Resolves the fence that nothing else resolved.
+ * Resolves only the fence backed by one exact, trustworthy cached link.
  *
  * Runs at second 0, DELIBERATELY AHEAD of the alert sweep at second 30
  * (`stuck-mint-reservation.cron.ts`). The alert stamps `ops_alerted_at` and the
- * clear unsets it, so running after would page a human about a block that then
- * healed itself. Ahead, the alert only fires for rows this refused — a deeplink
- * exists, or the provider did answer — which are the only ones a human can actually
- * help with. Alerts stay actionable instead of becoming noise to filter.
+ * adoption unsets it, so running after would page a human about a block that then
+ * healed itself. Missing, mismatched, ambiguous, or malformed evidence is never
+ * auto-released; the alert remains the handoff to an authenticated operator.
  *
  * Same CRON_ENABLED gate as its sibling so the sweep stays single-owned across the
  * two Railway stacks that share one database.
@@ -49,16 +48,16 @@ export class StuckReservationAutoClearCron {
     try {
       const result = await this.stuckReservations.autoClear();
 
-      if (result.cleared > 0) {
+      if (result.adopted > 0) {
         this.logger.log(
-          `Stuck-reservation auto-clear: ${result.cleared} member(s) unblocked.`,
+          `Stuck-reservation auto-adoption: ${result.adopted} exact cached result(s) recovered.`,
         );
       }
       if (result.refused.length > 0) {
         // Not a failure. These are the rows where the safety argument does not
         // hold, so they are left for the alert sweep and a human.
         this.logger.log(
-          `Stuck-reservation auto-clear: ${result.refused.length} left for review (${result.refused
+          `Stuck-reservation auto-adoption: ${result.refused.length} left for review (${result.refused
             .map((r) => r.reason)
             .join(', ')}).`,
         );
@@ -67,7 +66,7 @@ export class StuckReservationAutoClearCron {
       // Swallowed on purpose: a failed tick must not take the API process with it.
       // The next tick retries, and the alert sweep still surfaces anything left.
       this.logger.error(
-        'Stuck-reservation auto-clear tick failed.',
+        'Stuck-reservation auto-adoption tick failed.',
         error instanceof Error ? error.stack : String(error),
       );
     }

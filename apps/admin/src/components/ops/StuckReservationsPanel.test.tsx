@@ -19,6 +19,7 @@ function row(
     stuck_for_hours: 42.5,
     provider_status_code: null,
     has_deeplink: false,
+    deeplink_evidence: "missing",
     clearable: true,
     ...overrides,
   };
@@ -41,7 +42,13 @@ describe("StuckReservationsPanel", () => {
   it("disables clearing and names the reason when a deeplink exists", () => {
     render(
       <StuckReservationsPanel
-        rows={[row({ has_deeplink: true, clearable: false })]}
+        rows={[
+          row({
+            has_deeplink: true,
+            deeplink_evidence: "exact_trusted",
+            clearable: false,
+          }),
+        ]}
         onClear={vi.fn()}
       />,
     );
@@ -58,6 +65,23 @@ describe("StuckReservationsPanel", () => {
     );
     expect(screen.getByRole("button", { name: /clear/i })).toBeDisabled();
     expect(screen.getByText(/provider responded/i)).toBeInTheDocument();
+  });
+
+  it("names exact-key ambiguous or malformed evidence as review-required", () => {
+    render(
+      <StuckReservationsPanel
+        rows={[
+          row({
+            has_deeplink: true,
+            deeplink_evidence: "review_required",
+            clearable: false,
+          }),
+        ]}
+        onClear={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /clear/i })).toBeDisabled();
+    expect(screen.getByText(/ambiguous or malformed/i)).toBeInTheDocument();
   });
 
   // Unreachable via the API today (clearable is derived from exactly these two

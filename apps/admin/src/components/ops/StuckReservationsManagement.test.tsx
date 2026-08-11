@@ -28,6 +28,7 @@ function row(overrides: Partial<Record<string, unknown>> = {}) {
     stuck_for_hours: 42.5,
     provider_status_code: null,
     has_deeplink: false,
+    deeplink_evidence: "missing",
     clearable: true,
     ...overrides,
   };

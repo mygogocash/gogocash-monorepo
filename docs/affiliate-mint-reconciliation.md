@@ -139,3 +139,57 @@ Also confirm `db.deeplinks.getIndexes()` contains the exact unique
 `affiliate_destination_identity_unique_v1` index before apply. If it is missing,
 resolve duplicate identities and let the API recreate it; never bypass the
 command's refusal.
+
+## Audit poisoned auto-adoptions (#1559)
+
+The committed-reservation command above remains nonproduction-only and does not
+repair the older defect where an `auto_adopted` audit event was written while the
+reservation moved to `provider_succeeded` without `tracked_deeplink`.
+
+Use the dedicated command for that shape. Its default is a read-only audit and
+production is allowed only in this read-only mode:
+
+```bash
+QA_ENV=production \
+MONGO_URI='<production Mongo URI with database path>' \
+node scripts/repair-poisoned-affiliate-adoptions.cjs
+```
+
+The single JSON report contains aggregate counts, a random audit run id, a
+deterministic evidence-plan hash, and 16-character opaque hashes only. It never
+emits raw user/reservation ids, destination URLs, tracked links, credentials, or
+audit summaries. A repair candidate requires all of the following:
+
+- an `affiliate.stuck_reservation.auto_adopted` audit event for the reservation;
+- status `provider_succeeded` with `tracked_deeplink` absent;
+- a structurally valid deterministic reservation identity;
+- exactly one cache row matching source, user, offer, merchant, destination hash,
+  and the full canonical destination URL;
+- a canonical credential-free HTTP(S) link under a trusted Involve authority;
+- the exact unique destination identity index.
+
+Ambiguous, malformed, untrusted, non-exact, or unaudited rows are reported but
+are never repair candidates.
+
+### Production repair gate — do not improvise
+
+Repair is a separate R0 operation. Audit first, attach the redacted report to the
+approved incident, and provision a purpose-specific sentinel containing the
+reviewed audit run id and evidence-plan hash. The hash binds the environment,
+target, index state, candidate set/count, exact identities, and tracked-link
+fingerprints; a caller-supplied run id alone is not authorization. Repair then
+requires all four independent inputs:
+
+1. `POISON_REPAIR_MODE=repair`
+2. `REPAIR_AUTHORIZATION=issue-1559-approved-poison-repair`
+3. `CONFIRM_REPAIR_WRITE=repair-poisoned-affiliate-adoptions-<environment>`
+4. the reviewed `AUDIT_RUN_ID` plus `APPROVED_EVIDENCE_PLAN_HASH`, matching the
+   sentinel's `approved_audit_run_id` and `approved_evidence_plan_hash`
+
+The sentinel id is `gogocash-affiliate-poisoned-adoption-repair-v1`, its purpose
+is `affiliate-poisoned-adoption-repair`, and it must name the exact environment
+with `write_enabled: true`. Each repair re-reads the exact evidence, copies the
+tracked link with a status/identity/count fence, and appends a repair audit in the
+same MongoDB transaction. Remove the sentinel after the separately approved
+maintenance window. Never run repair from an unreviewed audit or by weakening a
+guard.

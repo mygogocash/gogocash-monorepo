@@ -7,14 +7,15 @@ describe('StuckReservationAutoClearCron', () => {
   const build = (autoClear: jest.Mock) =>
     new StuckReservationAutoClearCron({ autoClear } as never);
 
-  const ok = () => jest.fn().mockResolvedValue({ cleared: 1, refused: [] });
+  const ok = () =>
+    jest.fn().mockResolvedValue({ adopted: 1, cleared: 0, refused: [] });
 
   afterEach(() => {
     delete process.env.CRON_ENABLED;
     delete process.env.STUCK_RESERVATION_AUTOCLEAR_ENABLED;
   });
 
-  it('clears on a tick when both gates allow it', async () => {
+  it('runs exact adoption on a tick when both gates allow it', async () => {
     const autoClear = ok();
     await build(autoClear).run();
 
@@ -61,9 +62,9 @@ describe('StuckReservationAutoClearCron', () => {
     await expect(build(autoClear).run()).resolves.toBeUndefined();
   });
 
-  it('runs ahead of the alert sweep so self-healing blocks are not paged', async () => {
-    // The alert stamps ops_alerted_at at second 30 and the clear unsets it, so
-    // clearing must happen first or a human is paged about a block that heals.
+  it('runs ahead of the alert sweep so exact recoveries are not paged', async () => {
+    // The alert stamps ops_alerted_at at second 30 and adoption unsets it, so
+    // adoption must happen first or a human is paged about a block that heals.
     const source = require('node:fs').readFileSync(
       require('node:path').join(
         __dirname,
