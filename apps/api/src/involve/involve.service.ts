@@ -2172,6 +2172,77 @@ export class InvolveService implements OnModuleInit {
     }
   }
 
+  /**
+   * Cached index of the provider catalogue, keyed by `offer_id`.
+   *
+   * WHY THIS EXISTS INSTEAD OF A FILTERED REQUEST. `/offers/all` ignores its
+   * `filter` object entirely. Verified against the live API on 2026-08-11: a
+   * request for one specific `offer_id` with `limit: 100` returns 100 rows, and a
+   * request with no filter at all returns the identical first row. Every filter
+   * spelling tried — `filter.offer_id`, `filter.offer_ids`, `filter.id`, a
+   * top-level `offer_id`, the id as a string — came back with the same offer.
+   *
+   * The consequence was silent and total: `findOfferByOfferId` asked for one offer,
+   * got the numerically-first offer of the whole catalogue, correctly rejected it
+   * on the identity guard below, and returned null. EVERY time, for every offer.
+   * So the admin commission fetch-best quietly stopped refreshing anything and the
+   * GoGoTrack mapping audit reported all 29 candidate brands as "identity unproven"
+   * — which read as a supply problem and was not one.
+   *
+   * Paging is what this endpoint can actually support. The whole catalogue is ~202
+   * offers over 3 pages of 100, so one fetch answers every lookup; doing it
+   * per-lookup would turn a 29-brand audit into 87 requests. Cached with a short
+   * TTL and coalesced, so a loop of lookups triggers exactly one fetch.
+   *
+   * The catalogue rows carry NO `application_status`, `offer_status` or
+   * `offer_type` field, so those three filter keys cannot be reproduced locally —
+   * they are simply unavailable from this endpoint. Do not add a local filter that
+   * pretends otherwise; the returned set is whatever the account can see, which
+   * demonstrably includes CPA offers despite `offer_type: 'cps'` being requested.
+   */
+  private offerIndexCache: {
+    at: number;
+    index: Map<number, Record<string, unknown>>;
+  } | null = null;
+  private offerIndexInFlight: Promise<
+    Map<number, Record<string, unknown>>
+  > | null = null;
+  private static readonly OFFER_INDEX_TTL_MS = 5 * 60 * 1000;
+
+  private async loadOfferIndex(): Promise<
+    Map<number, Record<string, unknown>>
+  > {
+    const fresh =
+      this.offerIndexCache &&
+      Date.now() - this.offerIndexCache.at < InvolveService.OFFER_INDEX_TTL_MS;
+    if (fresh) {
+      return this.offerIndexCache.index;
+    }
+    // Coalesce: 29 sequential lookups must not each page the catalogue.
+    if (this.offerIndexInFlight) {
+      return this.offerIndexInFlight;
+    }
+    this.offerIndexInFlight = (async () => {
+      const rows = await this.fetchInvolveCommercialOffers();
+      const index = new Map<number, Record<string, unknown>>();
+      for (const row of rows) {
+        const id = Number(row?.offer_id);
+        // First row wins: a duplicate id from the provider must not silently
+        // replace the one already indexed.
+        if (Number.isFinite(id) && !index.has(id)) {
+          index.set(id, row);
+        }
+      }
+      this.offerIndexCache = { at: Date.now(), index };
+      return index;
+    })();
+    try {
+      return await this.offerIndexInFlight;
+    } finally {
+      this.offerIndexInFlight = null;
+    }
+  }
+
   /** Live lookup of a single Involve offer (used by admin commission fetch-best). */
   async findOfferByOfferId(
     offerId: number,
@@ -2180,59 +2251,40 @@ export class InvolveService implements OnModuleInit {
       return null;
     }
     try {
-      let token = await this.cacheManager.get('access_token_involve');
-      if (!token) {
-        await this.signIn();
-        token = await this.cacheManager.get('access_token_involve');
-      }
-      const res = await axios.post(
-        `${this.endpoint}/offers/all`,
-        {
-          page: 1,
-          limit: 1,
-          filter: {
-            offer_id: offerId,
-            application_status: 'Approved',
-            offer_status: 'Active',
-            offer_type: 'cps',
-          },
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-          timeout: PROVIDER_TIMEOUT_MS,
-        },
-      );
-      const row = res.data?.data?.data?.[0] as
-        Record<string, unknown> | undefined;
+      const index = await this.loadOfferIndex();
+      const row = index.get(offerId);
       // `/offers/all` is a LIST endpoint — Involve has no per-offer route, so
       // identity is NOT structural here the way it is for optimise/accesstrade
-      // (GET /campaigns/{id}). If the `offer_id` filter is not honoured, row[0]
-      // is simply the first offer of the whole Approved/Active/CPS catalogue —
-      // the SAME merchant for every caller. That matters because the admin
-      // "Auto applying with N% fee" path PERSISTS what we return onto the brand
-      // being edited (commission-management mergePartnerFeed), so a mismatched
-      // row silently overwrites one brand's commissions AND tracking_link with
-      // another merchant's. Prove identity; never assume it.
+      // (GET /campaigns/{id}). The index above is keyed on `offer_id`, so this
+      // guard should now always hold — it stays because the cost of being wrong is
+      // severe: the admin "Auto applying with N% fee" path PERSISTS what we return
+      // onto the brand being edited (commission-management mergePartnerFeed), so a
+      // mismatched row would overwrite one brand's commissions AND tracking_link
+      // with another merchant's. Prove identity; never assume it.
       if (!row || Number(row.offer_id) !== offerId) {
         return null;
       }
       return row;
     } catch (error: any) {
+      // Expired-token recovery lives in `getOfferAll`, one level down, because
+      // that is where the provider's 401 actually surfaces — it re-authenticates
+      // and retries the SAME page once, then gives up. By the time a failure
+      // reaches here it has already been re-thrown as a plain Error carrying no
+      // `.response`, so a 401 branch at this level could never fire. There is no
+      // half-built index to discard either: `loadOfferIndex` only assigns the
+      // cache after a complete read.
       console.error(
         'Error findOfferByOfferId:',
         error.response?.data || error.message,
       );
-      if (error.response?.data?.status_code === 401) {
-        await this.signIn();
-        return this.findOfferByOfferId(offerId);
-      }
       return null;
     }
   }
 
-  async getOfferAll(pageFilter?: { page?: number; limit?: number }) {
+  async getOfferAll(
+    pageFilter?: { page?: number; limit?: number },
+    isRetry = false,
+  ) {
     try {
       let token = await this.cacheManager.get('access_token_involve');
       if (!token) {
@@ -2243,6 +2295,20 @@ export class InvolveService implements OnModuleInit {
         page: pageFilter?.page || 1,
         limit: pageFilter?.limit || 100,
       };
+      // THESE THREE FILTERS ARE NOT APPLIED BY THE PROVIDER. Verified against the
+      // live API on 2026-08-11: `/offers/all` ignores its `filter` object
+      // entirely — a request for a single `offer_id` with `limit: 100` returns 100
+      // rows, and a request with no filter returns the identical first row.
+      //
+      // They are left in place because removing them would imply the caller had
+      // decided the unfiltered catalogue is correct, which is a separate decision
+      // nobody has taken. Treat them as a statement of INTENT, not a guarantee:
+      // whatever this returns is the whole account-visible catalogue (~202 offers,
+      // 3 pages), and it demonstrably includes CPA offers despite `cps` here.
+      //
+      // Anything needing one specific offer must match locally — see
+      // `loadOfferIndex`. Do not add a local re-filter on these three keys: the
+      // returned rows carry none of them, so it cannot be reproduced.
       const filters = {};
       filters['application_status'] = 'Approved'; //Approved|Blocked|Pending|Rejected
       filters['offer_status'] = 'Active'; //Active|Paused
@@ -2254,15 +2320,24 @@ export class InvolveService implements OnModuleInit {
           headers: {
             Authorization: `Bearer ${token}`,
           },
+          timeout: PROVIDER_TIMEOUT_MS,
         },
       );
 
       return res.data;
     } catch (error: any) {
       console.error('Error get offers:', error.response?.data || error.message);
-      if (error.response?.data?.status_code === 401) {
+      if (error.response?.data?.status_code === 401 && !isRetry) {
+        // Retry the SAME page. The previous version re-invoked with no arguments,
+        // so a token expiring on page 2 re-read page 1 and handed it back as
+        // page 2 — `fetchInvolveCommercialOffers` then saw page 1's `nextPage`
+        // again, asked for page 3, got page 1 once more, and never terminated
+        // while the offer it was sent for stayed permanently out of reach.
+        //
+        // `isRetry` bounds it at one attempt: a credential the provider keeps
+        // rejecting now throws out to the caller instead of recursing forever.
         await this.signIn();
-        return this.getOfferAll();
+        return this.getOfferAll(pageFilter, true);
       }
       throw new Error(error.message || 'Failed to get offers');
     }

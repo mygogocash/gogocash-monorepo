@@ -2832,7 +2832,10 @@ describe('InvolveService', () => {
           offer_type: 'cps',
         },
       });
-      expect(config).toEqual({ headers: { Authorization: 'Bearer tok' } });
+      expect(config).toEqual({
+        headers: { Authorization: 'Bearer tok' },
+        timeout: 10_000,
+      });
     });
 
     it('getOfferAll > given no page filter > then defaults to page 1 limit 100', async () => {
@@ -3373,6 +3376,152 @@ describe('InvolveService', () => {
         offer_id: 1234,
         commissions: [{ Commission: '6.50%' }],
       });
+    });
+
+    // THE REGRESSION THE TWO TESTS ABOVE COULD NOT CATCH.
+    //
+    // Both of them mock a response whose row[0] IS the requested offer — i.e. they
+    // simulate a provider that honours the `offer_id` filter. It does not. Verified
+    // against the live API on 2026-08-11: `/offers/all` ignores its `filter` object
+    // entirely, so row[0] is always the numerically-first offer of the catalogue.
+    //
+    // Against the old implementation this test fails: it took row[0], saw offer 85,
+    // rejected it on the identity guard, and returned null — for every offer, every
+    // time. That silence is why the admin commission fetch-best had quietly stopped
+    // refreshing anything and the GoGoTrack mapping audit reported all 29 candidate
+    // brands as "identity unproven", which read as a supply problem and was not one.
+    it('findOfferByOfferId > given the provider ignores the offer_id filter and returns a whole page > then still finds the requested offer', async () => {
+      mockedAxios.post.mockResolvedValue({
+        data: {
+          data: {
+            // Shaped like the real catalogue: ascending offer_id, requested offer
+            // nowhere near index 0.
+            data: [
+              { offer_id: 85, offer_name: 'Poplook (MY)' },
+              { offer_id: 204, offer_name: 'Bus Online Ticket' },
+              { offer_id: 1234, offer_name: 'The requested merchant' },
+              { offer_id: 4341, offer_name: 'Central (TH) - CPS' },
+            ],
+          },
+        },
+      } as never);
+
+      await expect(service.findOfferByOfferId(1234)).resolves.toMatchObject({
+        offer_id: 1234,
+        offer_name: 'The requested merchant',
+      });
+    });
+
+    it('findOfferByOfferId > given the catalogue spans pages > then follows nextPage before concluding an offer is absent', async () => {
+      // A single-page read would report the offer missing, which is the same false
+      // negative in a different disguise.
+      mockedAxios.post
+        .mockResolvedValueOnce({
+          data: { data: { data: [{ offer_id: 85 }], nextPage: 2 } },
+        } as never)
+        .mockResolvedValueOnce({
+          data: { data: { data: [{ offer_id: 4341 }] } },
+        } as never);
+
+      await expect(service.findOfferByOfferId(4341)).resolves.toMatchObject({
+        offer_id: 4341,
+      });
+    });
+
+    it('findOfferByOfferId > given repeated lookups > then pages the catalogue once, not per lookup', async () => {
+      // The GoGoTrack audit calls this 29 times in a loop. Without coalescing and
+      // caching that is 87 provider requests for one audit.
+      mockedAxios.post.mockResolvedValue({
+        data: { data: { data: [{ offer_id: 85 }, { offer_id: 4341 }] } },
+      } as never);
+
+      await service.findOfferByOfferId(85);
+      await service.findOfferByOfferId(4341);
+      await service.findOfferByOfferId(85);
+
+      expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+    });
+
+    it('findOfferByOfferId > given an offer absent from the whole catalogue > then returns null', async () => {
+      mockedAxios.post.mockResolvedValue({
+        data: { data: { data: [{ offer_id: 85 }, { offer_id: 204 }] } },
+      } as never);
+
+      await expect(service.findOfferByOfferId(999999)).resolves.toBeNull();
+    });
+
+    // The catalogue read moved out of this method's own axios call — which carried
+    // `timeout: PROVIDER_TIMEOUT_MS` — and into `getOfferAll`, which carried none.
+    // A stalled provider socket would hang the operator mapping script and the
+    // admin fetch-best indefinitely, where it used to fail in ten seconds.
+    it('findOfferByOfferId > given the catalogue read > then bounds it with the provider timeout', async () => {
+      mockedAxios.post.mockResolvedValue({
+        data: { data: { data: [{ offer_id: 4341 }] } },
+      } as never);
+
+      await service.findOfferByOfferId(4341);
+
+      expect(mockedAxios.post).toHaveBeenCalledWith(
+        expect.stringContaining('/offers/all'),
+        expect.anything(),
+        expect.objectContaining({ timeout: 10_000 }),
+      );
+    });
+
+    // `getOfferAll`'s 401 handler re-invoked itself with no arguments, so a token
+    // expiring mid-paging silently re-read PAGE 1 and returned it as page 2. The
+    // pager then saw page 1's `nextPage` again and asked for page 3, got page 1
+    // once more — never terminating, and never reaching the offer it was sent for.
+    it('findOfferByOfferId > given the token expires on page 2 > then retries page 2, not page 1', async () => {
+      const unauthorized = Object.assign(new Error('Unauthenticated'), {
+        response: { status: 401, data: { status_code: 401 } },
+      });
+      jest.spyOn(service, 'signIn').mockResolvedValue(undefined);
+      mockedAxios.post
+        .mockResolvedValueOnce({
+          data: { data: { data: [{ offer_id: 85 }], nextPage: 2 } },
+        } as never)
+        .mockRejectedValueOnce(unauthorized)
+        .mockResolvedValueOnce({
+          data: { data: { data: [{ offer_id: 4341 }] } },
+        } as never);
+
+      await expect(service.findOfferByOfferId(4341)).resolves.toMatchObject({
+        offer_id: 4341,
+      });
+      expect(mockedAxios.post).toHaveBeenNthCalledWith(
+        3,
+        expect.any(String),
+        expect.objectContaining({ page: 2 }),
+        expect.anything(),
+      );
+    });
+
+    // The same 401 handler recursed with no bound. A credential the provider keeps
+    // rejecting meant sign-in, retry, reject, forever — with the pager
+    // concatenating another copy of page 1 on every turn.
+    it('findOfferByOfferId > given the credential is persistently rejected > then gives up instead of paging forever', async () => {
+      const unauthorized = Object.assign(new Error('Unauthenticated'), {
+        response: { status: 401, data: { status_code: 401 } },
+      });
+      jest.spyOn(service, 'signIn').mockResolvedValue(undefined);
+      let calls = 0;
+      mockedAxios.post.mockImplementation((async () => {
+        calls += 1;
+        if (calls === 1) {
+          return { data: { data: { data: [{ offer_id: 85 }], nextPage: 2 } } };
+        }
+        // Escape hatch so an unbounded implementation fails the call-count
+        // assertion below rather than starving the event loop and hanging the
+        // whole suite past Jest's timeout.
+        if (calls > 20) {
+          return { data: { data: { data: [] } } };
+        }
+        throw unauthorized;
+      }) as never);
+
+      await expect(service.findOfferByOfferId(4341)).resolves.toBeNull();
+      expect(mockedAxios.post.mock.calls.length).toBeLessThanOrEqual(4);
     });
   });
 });
