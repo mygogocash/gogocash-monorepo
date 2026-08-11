@@ -30,6 +30,7 @@ import {
   listWithdrawFeeCoupons,
 } from "@admin/api/moneyPathReadApi";
 import { type AdminWithdrawal, listWithdrawals } from "@admin/api/withdrawApi";
+import { formatDateTime } from "@admin/format/dateFormat";
 import { formatAmount, formatStatus, formatText } from "./formatMoney";
 import { MoneyPathListScreen } from "./MoneyPathListScreen";
 
@@ -45,7 +46,10 @@ export function WithdrawScreen() {
         { label: "Amount", render: (r) => formatAmount(r.amount, r.currency) },
         { label: "Status", render: (r) => formatStatus(r.status) },
         { label: "Method", render: (r) => formatText(r.method) },
-        { label: "Created", render: (r) => formatText(r.created_at) },
+        {
+          label: "Created",
+          render: (r) => formatDateTime(r.created_at, { seconds: false }),
+        },
       ]}
       fetch={listWithdrawals}
       keyOf={byId}
@@ -62,7 +66,10 @@ export function TransactionsScreen() {
         { label: "Type", render: (r) => formatText(r.type) },
         { label: "Amount", render: (r) => formatAmount(r.amount) },
         { label: "Status", render: (r) => formatStatus(r.status) },
-        { label: "Created", render: (r) => formatText(r.createdAt) },
+        {
+          label: "Created",
+          render: (r) => formatDateTime(r.createdAt, { seconds: false }),
+        },
       ]}
       fetch={listTransactions}
       keyOf={byId}
@@ -138,7 +145,10 @@ export function StuckReservationsScreen() {
         { label: "Amount", render: (r) => formatAmount(r.amount) },
         // Reserved-at IS the screen: a reservation is "stuck" by age, so the
         // timestamp is the field an operator reads, not decoration.
-        { label: "Reserved", render: (r) => formatText(r.reserved_at) },
+        {
+          label: "Reserved",
+          render: (r) => formatDateTime(r.reserved_at, { seconds: false }),
+        },
       ]}
       fetch={listStuckReservations}
       keyOf={byId}

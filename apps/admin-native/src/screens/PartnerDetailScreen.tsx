@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import { formatDateTime } from "@admin/format/dateFormat";
 import { type PartnerAppSummary, getPartner } from "@admin/api/partnersApi";
 import {
   screenContentStyle,
@@ -72,7 +73,9 @@ export function PartnerDetailScreen({ partnerKey }: PartnerDetailScreenProps) {
       {data.created_at ? (
         <>
           <Text style={styles.label}>Created</Text>
-          <Text style={styles.value}>{data.created_at}</Text>
+          <Text style={styles.value}>
+            {formatDateTime(data.created_at, { seconds: false })}
+          </Text>
         </>
       ) : null}
     </View>

@@ -9,6 +9,7 @@ import {
 } from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import { formatDateTime } from "@admin/format/dateFormat";
 import {
   type AdminActivityEvent,
   listAdminActivity,
@@ -61,7 +62,7 @@ export function ActivityScreen() {
             <Text style={styles.primary}>{item.summary}</Text>
             <Text style={styles.meta}>
               {item.actor_label ?? item.actor_type} · {item.action} ·{" "}
-              {item.occurred_at}
+              {formatDateTime(item.occurred_at, { seconds: false })}
             </Text>
           </View>
         )}
