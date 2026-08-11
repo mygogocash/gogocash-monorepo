@@ -50,6 +50,16 @@ apps/admin/public/env-manifest.json
 apps/app/public/robots.txt
 apps/app/public/sitemap.xml
 
+# Editor/tool backup copies. `packages/contracts/src/offer-display-tags.ts.bak`
+# reached main this way — swept in by the Phase 4 shared-packages migration
+# (ae5cb923c) and byte-identical to the real contract, so nothing failed and
+# nobody noticed. That is the hazard: a duplicate of a cross-app contract sitting
+# next to the original, guaranteed to drift the first time the real one changes,
+# and invisible to the parity spec that fences the real one. No .bak file was ever
+# deliberately tracked here, so ignoring the pattern outright costs nothing.
+*.bak
+*.orig
+
 # misc
 .DS_Store
 *.log
