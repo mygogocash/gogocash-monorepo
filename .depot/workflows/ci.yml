@@ -323,7 +323,6 @@ jobs:
       [
         changes,
         api,
-        admin-native,
         app,
         admin,
         mcp,
@@ -345,7 +344,6 @@ jobs:
             "${{ needs.api.result }}"
             "${{ needs.app.result }}"
             "${{ needs.admin.result }}"
-            "${{ needs.admin-native.result }}"
             "${{ needs.mcp.result }}"
             "${{ needs.packages.result }}"
             "${{ needs.gototrack.result }}"

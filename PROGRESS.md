@@ -244,6 +244,46 @@ Ordered by value per unit of effort, not by phase letter.
 8. **E and G** — both security-review gated. G is a net-new financial product.
    **F stays not built, by decision.**
 
+## admin-native is decoupled from production releases, not deleted
+
+Founder decision: **decouple, keep the code.** Deleting the app was considered and
+declined — the audit findings below explain why deletion would not have bought the
+safety it appeared to.
+
+**What changed**
+
+- `ci.yml` — admin-native is removed from `ci-gate`'s `needs` AND from its
+  `needs.*.result` inspection. Both halves, because
+  `scripts/ci-workflows.test.mjs:454` asserts the two lists are exactly equal.
+  **The job itself is deliberately kept**, so admin-native still typechecks and
+  tests on its own PRs — it simply can no longer block a production promote.
+- Deleted `Dockerfile.web.railway`, `nginx.conf.template` and
+  `apps/admin-native/railway.json` — the hosted web-preview trio. That Dockerfile
+  ran as root by necessity ("so nginx's envsubst entrypoint can write
+  /etc/nginx/conf.d") and `trivy fs` scans the repo root for misconfig, so it was
+  latent surface on a required release gate. Nothing referenced these files and no
+  test asserted them.
+
+**Still outstanding:** the `gogocash-admin-native-preview` Railway service. Removing
+it was blocked by a permission gate and needs a human. It has **no domain attached**
+in the linked environment, so it was not publicly reachable — the recurring cost is
+real, the exposure was not.
+
+**Why deleting the app would not have helped.** An adversarial audit found the
+production-adjacent surface lives in `apps/api`, not here:
+`AdminNativeWriteCapability` decorates `POST /point/admin-create-point` and the
+cashback-resolve endpoint, plus `jwt-auth-admin.guard.ts` and the native session
+service — roughly 10 source files that ship in the production API image. Native
+sign-in against production is an env-only flip (`ADMIN_NATIVE_SESSION_ENABLED=true`
+plus a valid generation); writes additionally need a source change, so they are not
+env-reachable. It is fail-closed today: the committed approval list is empty and both
+flags require the exact string `'true'`. **Deleting `apps/admin-native` would have
+left every bit of that in place.** Retiring it is its own change, with a security
+review.
+
+Verified after the decoupling: `node scripts/ci-workflows.test.mjs` 60/60,
+admin-native typecheck clean, 57 files / 642 tests.
+
 ## Backlog — parked with the founder, not forgotten
 
 ### 1. Dependabot #1680 — blocked on a Stripe payment-version decision
