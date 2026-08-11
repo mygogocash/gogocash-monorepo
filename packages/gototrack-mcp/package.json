@@ -16,9 +16,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.29.0",
-    "@posthog/mcp": "0.10.1",
-    "posthog-node": "5.46.1",
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "@posthog/mcp": "0.10.3",
+    "posthog-node": "5.47.7",
     "zod": "^4.4.3"
   },
   "devDependencies": {
