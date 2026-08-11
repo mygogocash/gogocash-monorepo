@@ -31,6 +31,17 @@ import { getSharedAdminApiClient } from "@admin/api/sharedClient";
 import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
 import { ConfirmWriteSheet } from "@admin/mutations/ConfirmWriteSheet";
 import { useConfirmedMutation } from "@admin/mutations/useConfirmedMutation";
+import {
+  buttonStyle,
+  buttonTextStyle,
+  listRowStyle,
+  screenContentStyle,
+  screenStyle,
+  space,
+  type as typeScale,
+  useThemedStyles,
+  type AdminTheme,
+} from "@admin/theme";
 
 /** Strip the server-owned fields the replace-set body must not carry back. */
 function toInput(popup: AppOpenPopup): AppOpenPopupInput {
@@ -43,6 +54,7 @@ export function AppOpenPopupSettingsScreen({
 }: {
   now?: () => Date;
 }) {
+  const styles = useThemedStyles(createPopupSettingsStyles);
   /** Server truth, as last read. The baseline the removal count is against. */
   const [saved, setSaved] = useState<readonly AppOpenPopup[]>([]);
   const [draft, setDraft] = useState<readonly AppOpenPopup[]>([]);
@@ -136,16 +148,21 @@ export function AppOpenPopupSettingsScreen({
               <Pressable
                 accessibilityRole="button"
                 onPress={() => toggle(item.id)}
+                style={styles.actionButton}
               >
-                <Text style={styles.action}>
+                <Text style={styles.actionText}>
                   {item.enabled ? "Disable" : "Enable"}
                 </Text>
               </Pressable>
+              {/* Removing a row only edits the draft — but the draft IS what the
+                  replace-set PUT sends, so this is destructive by one more tap
+                  and gets the danger button rather than a bare word. */}
               <Pressable
                 accessibilityRole="button"
                 onPress={() => remove(item.id)}
+                style={styles.removeButton}
               >
-                <Text style={styles.action}>Remove</Text>
+                <Text style={styles.removeText}>Remove</Text>
               </Pressable>
             </View>
           </View>
@@ -159,8 +176,9 @@ export function AppOpenPopupSettingsScreen({
         accessibilityState={{ disabled: !dirty }}
         disabled={!dirty}
         onPress={ask}
+        style={dirty ? styles.saveButton : styles.saveButtonOff}
       >
-        <Text style={styles.save}>Review changes</Text>
+        <Text style={styles.saveText}>Review changes</Text>
       </Pressable>
 
       <ConfirmWriteSheet
@@ -175,15 +193,40 @@ export function AppOpenPopupSettingsScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, gap: 8, padding: 16 },
-  heading: { fontSize: 16, fontWeight: "600" },
-  row: { gap: 4, paddingVertical: 10 },
-  title: { fontSize: 15, fontWeight: "500" },
-  status: { fontSize: 13 },
-  actions: { flexDirection: "row", gap: 20 },
-  action: { fontSize: 14, paddingVertical: 6 },
-  save: { fontSize: 15, fontWeight: "600", paddingVertical: 10 },
-  empty: { fontSize: 14, paddingVertical: 12 },
-  error: { fontSize: 13 },
-});
+/**
+ * Every control here was a bare `Text` inside a `Pressable` before the
+ * migration. Disable/Enable and Remove landed near 32pt and Review changes near
+ * 40pt — on a screen whose save DELETES anything missing from the set. All three
+ * now go through `buttonStyle`, which carries the 44pt floor
+ * (docs/UI_DESIGN_SYSTEM.md §1), and the disabled Review button is visibly dead
+ * rather than only `disabled`.
+ */
+function createPopupSettingsStyles(t: AdminTheme) {
+  return StyleSheet.create({
+    container: {
+      ...screenContentStyle(t.layout.screenPadding, t.layout.maxContentWidth),
+      ...screenStyle(t.colors),
+      gap: space.sm,
+    },
+    heading: { ...typeScale.subtitle, color: t.colors.ink },
+    /** Interactive: the row carries two buttons, so it takes the tap height. */
+    row: { ...listRowStyle(t.colors, { interactive: true }), gap: space.xs },
+    title: { ...typeScale.value, color: t.colors.ink },
+    status: { ...typeScale.body, color: t.colors.inkMuted },
+    actions: { alignItems: "center", flexDirection: "row", gap: space.md },
+    actionButton: buttonStyle(t.colors, "secondary"),
+    actionText: buttonTextStyle(t.colors, "secondary"),
+    removeButton: buttonStyle(t.colors, "danger"),
+    removeText: buttonTextStyle(t.colors, "danger"),
+    saveButton: buttonStyle(t.colors, "primary"),
+    /** A dead button must look dead; `disabled` alone is invisible. */
+    saveButtonOff: { ...buttonStyle(t.colors, "primary"), opacity: 0.45 },
+    saveText: buttonTextStyle(t.colors, "primary"),
+    empty: {
+      ...typeScale.value,
+      color: t.colors.inkMuted,
+      paddingVertical: space.md,
+    },
+    error: { ...typeScale.body, color: t.colors.dangerText },
+  });
+}

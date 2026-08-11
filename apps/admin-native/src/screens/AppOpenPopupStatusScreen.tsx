@@ -37,6 +37,17 @@ import {
   fetchBannerSurfaceData,
 } from "@admin/api/bannerSlotApi";
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import {
+  buttonStyle,
+  buttonTextStyle,
+  listRowStyle,
+  screenContentStyle,
+  screenStyle,
+  space,
+  type as typeScale,
+  useThemedStyles,
+  type AdminTheme,
+} from "@admin/theme";
 
 const SURFACE_ORDER = Object.keys(BANNER_SURFACES) as BannerSurfaceId[];
 
@@ -61,6 +72,7 @@ export function AppOpenPopupStatusScreen({
 }: {
   now?: () => Date;
 }) {
+  const styles = useThemedStyles(createPopupStatusStyles);
   const [popups, setPopups] = useState<readonly AppOpenPopup[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -210,31 +222,61 @@ export function AppOpenPopupStatusScreen({
           void load();
           void loadSlots();
         }}
+        style={styles.refreshButton}
       >
-        <Text style={styles.refresh}>Refresh</Text>
+        <Text style={styles.refreshText}>Refresh</Text>
       </Pressable>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, gap: 8, padding: 16 },
-  heading: { fontSize: 12, fontWeight: "500" },
-  summary: { fontSize: 14 },
-  row: {
-    flexDirection: "row",
-    gap: 8,
-    justifyContent: "space-between",
-    paddingVertical: 10,
-  },
-  title: { fontSize: 15, fontWeight: "500" },
-  status: { fontSize: 13 },
-  empty: { fontSize: 14, paddingVertical: 12 },
-  error: { fontSize: 13 },
-  refresh: { fontSize: 14, fontWeight: "500", paddingVertical: 8 },
-  section: { gap: 2, paddingTop: 4 },
-  sectionTitle: { fontSize: 13, fontWeight: "600" },
-  slotRow: { gap: 2, paddingVertical: 4 },
-  slotLabel: { fontSize: 14, fontWeight: "500" },
-  footnote: { fontSize: 12, paddingTop: 4 },
-});
+/**
+ * Refresh was a bare `Text` with 8pt of padding — around 36pt tall — and it is
+ * the only control on the screen. It now goes through `buttonStyle`, which
+ * carries the 44pt floor (docs/UI_DESIGN_SYSTEM.md §1).
+ *
+ * The section heads used a 12pt/500 face that read as a caption rather than as a
+ * heading; they now take the micro column-head treatment, which is what a
+ * "read only" band label actually is.
+ */
+function createPopupStatusStyles(t: AdminTheme) {
+  return StyleSheet.create({
+    container: {
+      ...screenContentStyle(t.layout.screenPadding, t.layout.maxContentWidth),
+      ...screenStyle(t.colors),
+      gap: space.sm,
+    },
+    heading: {
+      ...typeScale.micro,
+      color: t.colors.inkMuted,
+      textTransform: "uppercase",
+    },
+    summary: { ...typeScale.value, color: t.colors.ink },
+    /** Read-only rows, so they may be denser than the tap floor. */
+    row: {
+      ...listRowStyle(t.colors, { interactive: false }),
+      flexDirection: "row",
+      gap: space.sm,
+      justifyContent: "space-between",
+    },
+    title: { ...typeScale.value, color: t.colors.ink },
+    status: { ...typeScale.body, color: t.colors.inkMuted },
+    empty: {
+      ...typeScale.value,
+      color: t.colors.inkMuted,
+      paddingVertical: space.md,
+    },
+    error: { ...typeScale.body, color: t.colors.dangerText },
+    refreshButton: buttonStyle(t.colors, "secondary"),
+    refreshText: buttonTextStyle(t.colors, "secondary"),
+    section: { gap: space.hair, paddingTop: space.xs },
+    sectionTitle: { ...typeScale.bodyStrong, color: t.colors.ink },
+    slotRow: { gap: space.hair, paddingVertical: space.xs },
+    slotLabel: { ...typeScale.value, color: t.colors.ink },
+    footnote: {
+      ...typeScale.caption,
+      color: t.colors.inkSubtle,
+      paddingTop: space.xs,
+    },
+  });
+}
