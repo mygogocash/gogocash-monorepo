@@ -1383,3 +1383,41 @@ for (const [name, file] of [['restore-drill', DRILL]]) {
     }
   });
 }
+
+test('production config never enables the native admin session', () => {
+  // The native admin session is fail-closed in code: `isAdminNativeSessionEnabled`
+  // requires ADMIN_NATIVE_SESSION_ENABLED to be exactly 'true' AND a valid
+  // ADMIN_NATIVE_SESSION_GENERATION. There is no environment check behind it,
+  // because apps/api has no notion of "am I production" at all — so the only thing
+  // standing between a native admin build and the production API is those two
+  // variables never being set there.
+  //
+  // That makes their absence a contract worth asserting rather than a habit worth
+  // trusting. The failure it catches: somebody adds the pair to the production
+  // template while chasing a preview problem, and leaves it in.
+  //
+  // KEY NAMES ONLY. No value is read, printed, or asserted on.
+  const nativeKeys = [
+    ...read('.env.railway.production.example').matchAll(
+      /^(ADMIN_NATIVE_[A-Z0-9_]*)=/gm,
+    ),
+  ].map((match) => match[1]);
+  assert.deepEqual(
+    nativeKeys,
+    [],
+    'the production env template must declare no ADMIN_NATIVE_* key: setting ' +
+      'ADMIN_NATIVE_SESSION_ENABLED=true with a valid generation would let a ' +
+      'native admin build sign in against production. Enabling that is a ' +
+      'deliberate decision with a security review, not a template edit.',
+  );
+
+  // The same pair in the DEV template is expected and correct — that is how the
+  // preview lane runs. Asserting it survives keeps this test honest: if the dev
+  // template lost them, the test above would still pass while the guard had
+  // quietly stopped describing anything real.
+  assert.match(
+    read('apps/api/.env.example'),
+    /ADMIN_NATIVE_SESSION_ENABLED=/,
+    'apps/api/.env.example should still document the native session switch',
+  );
+});
