@@ -21,6 +21,7 @@ import {
   parseWithdrawStatusFilter,
   withdrawPathWithStatus,
 } from "@/lib/withdrawStatusFilter";
+import { withdrawWalletLabel } from "@/lib/withdrawRowDisplay";
 import type { WithdrawRequestForm } from "./types";
 
 export default function WithdrawTable() {
@@ -424,19 +425,7 @@ export default function WithdrawTable() {
                           Created At: {formatDate(list.createdAt.toString())}
                         </div>
                         <div className="text-xs text-gray-500 dark:text-gray-400">
-                          {/*
-                            Keyed off `mycashback_id`, not `conversion_id`: the
-                            MyCashback companion builder is the only writer of
-                            `mycashback_id`, whereas a GoGoCash row may carry no
-                            conversion ids at all. Inferring from `conversion_id`
-                            printed such a row as "MCB", so a GGC+MCB pair read
-                            as two MyCashback requests to the operator releasing
-                            the payout.
-                          */}
-                          ORDER:{" "}
-                          {(list?.mycashback_id?.length ?? 0) > 0
-                            ? "MCB"
-                            : "GGC"}
+                          ORDER: {withdrawWalletLabel(list?.mycashback_id)}
                         </div>
                         <div className="max-w-[300px] overflow-auto text-xs text-gray-500 dark:text-gray-400">
                           {(list.conversion_id?.length ?? 0) > 0
