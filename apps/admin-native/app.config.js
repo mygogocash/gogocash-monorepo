@@ -22,7 +22,13 @@ module.exports = ({ config }) => ({
   scheme: appIdentity.scheme,
   version: "0.1.0",
   orientation: "portrait",
-  userInterfaceStyle: "light",
+  // "automatic", not "light": `userInterfaceStyle: "light"` writes
+  // UIUserInterfaceStyle=Light to Info.plist, which pins useColorScheme() to
+  // "light" forever and also locks the native Stack header, keyboard appearance
+  // and scroll indicators. The operator's OS preference cannot be honoured
+  // without this. Dark COLOURS remain gated separately by DARK_MODE_ENABLED in
+  // src/theme/darkModeFlag.ts until the migration ratchet reaches zero.
+  userInterfaceStyle: "automatic",
   newArchEnabled: true,
   ios: {
     bundleIdentifier: appIdentity.iosBundleIdentifier,

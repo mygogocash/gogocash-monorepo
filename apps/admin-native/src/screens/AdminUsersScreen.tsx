@@ -2,7 +2,6 @@ import { useCallback } from "react";
 import {
   ActivityIndicator,
   FlatList,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -14,8 +13,10 @@ import {
   listAdminAccounts,
 } from "@admin/api/adminUsersApi";
 import { useListQuery } from "@admin/lists/useListQuery";
+import { createListScreenStyles, useThemedStyles } from "@admin/theme";
 
 export function AdminUsersScreen() {
+  const styles = useThemedStyles(createListScreenStyles);
   const fetcher = useCallback(
     async (args: { page: number; pageSize: number; search: string }) =>
       listAdminAccounts(await getSharedAdminApiClient(), args),
@@ -30,6 +31,7 @@ export function AdminUsersScreen() {
         autoCapitalize="none"
         onChangeText={list.setSearchInput}
         placeholder="Search"
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={list.searchInput}
       />
@@ -49,7 +51,7 @@ export function AdminUsersScreen() {
         }
         renderItem={({ item }) => (
           <View style={styles.row}>
-            <Text style={styles.name}>
+            <Text style={styles.primary}>
               {item.username ?? item.email ?? item._id}
             </Text>
             <Text style={styles.meta}>
@@ -63,12 +65,3 @@ export function AdminUsersScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, gap: 8, padding: 16 },
-  input: { borderRadius: 8, borderWidth: 1, padding: 10 },
-  row: { gap: 2, paddingVertical: 10 },
-  name: { fontSize: 15, fontWeight: "500" },
-  meta: { fontSize: 12 },
-  empty: { fontSize: 14, paddingVertical: 12 },
-  error: { fontSize: 13 },
-});

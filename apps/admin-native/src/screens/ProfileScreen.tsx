@@ -7,6 +7,16 @@ import {
 } from "react-native";
 
 import type { AdminSessionState } from "@admin/auth/useAdminSession";
+import {
+  buttonStyle,
+  buttonTextStyle,
+  screenContentStyle,
+  screenStyle,
+  space,
+  type as typeScale,
+  useThemedStyles,
+  type AdminTheme,
+} from "@admin/theme";
 
 export type ProfileScreenProps = {
   state: AdminSessionState;
@@ -26,6 +36,7 @@ export type ProfileScreenProps = {
  * or a support ticket.
  */
 export function ProfileScreen({ state, onSignOut }: ProfileScreenProps) {
+  const styles = useThemedStyles(createProfileStyles);
   if (state.status === "loading") {
     return <ActivityIndicator accessibilityLabel="Loading profile" />;
   }
@@ -69,13 +80,29 @@ export function ProfileScreen({ state, onSignOut }: ProfileScreenProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, gap: 6, padding: 16 },
-  label: { fontSize: 12, marginTop: 10 },
-  value: { fontSize: 16, fontWeight: "500" },
-  meta: { fontSize: 14 },
-  note: { fontSize: 12, marginTop: 16 },
-  error: { color: "#B42318", fontSize: 14, marginTop: 16 },
-  button: { alignItems: "center", borderRadius: 8, marginTop: 24, padding: 14 },
-  buttonText: { fontSize: 16, fontWeight: "600" },
-});
+function createProfileStyles(t: AdminTheme) {
+  return StyleSheet.create({
+    container: {
+      ...screenContentStyle(t.layout.screenPadding, t.layout.maxContentWidth),
+      ...screenStyle(t.colors),
+      gap: space.xs,
+    },
+    label: { ...typeScale.label, color: t.colors.inkMuted, marginTop: space.sm },
+    value: { ...typeScale.subtitle, color: t.colors.ink },
+    meta: { ...typeScale.value, color: t.colors.inkMuted },
+    note: {
+      ...typeScale.caption,
+      color: t.colors.inkSubtle,
+      marginTop: space.lg,
+    },
+    // Was a hardcoded crimson literal — the last real one outside the palette.
+    error: {
+      ...typeScale.value,
+      color: t.colors.dangerText,
+      marginTop: space.lg,
+    },
+    // Sign out is a 44pt control, not a 14pt-padded box.
+    button: { ...buttonStyle(t.colors, "secondary"), marginTop: space.xl },
+    buttonText: buttonTextStyle(t.colors, "secondary"),
+  });
+}

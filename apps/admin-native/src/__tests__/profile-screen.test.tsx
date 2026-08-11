@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
+// Themed components need a provider: useThemedStyles throws without one so
+// that unstyled UI fails loudly rather than silently.
+import { renderWithTheme as render } from "@admin/test-support/renderWithTheme";
 import { describe, expect, it, vi } from "vitest";
 
 import { ProfileScreen } from "@admin/screens/ProfileScreen";

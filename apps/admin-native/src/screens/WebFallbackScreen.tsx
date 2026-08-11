@@ -4,6 +4,15 @@ import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text } from "react-native";
 
 import { webAdminUrl } from "@admin/migration/migrationGate";
+import {
+  buttonStyle,
+  buttonTextStyle,
+  control,
+  space,
+  type as typeScale,
+  useThemedStyles,
+  type AdminTheme,
+} from "@admin/theme";
 
 export type WebFallbackScreenProps = {
   /** Registry pattern the gate refused, e.g. "/withdraw/[id]". */
@@ -28,6 +37,7 @@ export function WebFallbackScreen({
   pathname,
   webAdminBaseUrl,
 }: WebFallbackScreenProps) {
+  const styles = useThemedStyles(createWebFallbackStyles);
   const [openFailed, setOpenFailed] = useState(false);
   const url = webAdminUrl(pathname, webAdminBaseUrl);
   const handleOpenWebAdmin = async () => {
@@ -73,18 +83,30 @@ export function WebFallbackScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  container: { gap: 16, padding: 20 },
-  title: { fontSize: 22, fontWeight: "600" },
-  body: { fontSize: 14, lineHeight: 21 },
-  button: {
-    alignSelf: "flex-start",
-    backgroundColor: "#111",
-    borderRadius: 6,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  buttonLabel: { color: "#fff", fontSize: 15, fontWeight: "600" },
-  url: { fontSize: 13 },
-  back: { fontSize: 15, paddingVertical: 6 },
-});
+function createWebFallbackStyles(t: AdminTheme) {
+  return StyleSheet.create({
+    container: {
+      backgroundColor: t.colors.canvas,
+      flexGrow: 1,
+      gap: space.lg,
+      padding: t.layout.screenPadding,
+    },
+    title: { ...typeScale.sectionTitle, color: t.colors.ink },
+    body: { ...typeScale.value, color: t.colors.inkMuted },
+    // Was a hardcoded #111 slab with #fff text — the app's only styled button,
+    // and the last colour literal outside the palette.
+    button: { ...buttonStyle(t.colors, "primary"), alignSelf: "flex-start" },
+    buttonLabel: buttonTextStyle(t.colors, "primary"),
+    // Selectable so an operator can copy it when the browser handoff fails.
+    url: { ...typeScale.body, color: t.colors.inkMuted },
+    // An expo-router <Link> is a tap target even though it renders as text. This
+    // was ~27pt (15pt type + 6pt padding); the floor is 44.
+    back: {
+      ...typeScale.action,
+      color: t.colors.accentText,
+      minHeight: control.minTouch,
+      paddingVertical: space.md,
+      textDecorationLine: "underline",
+    },
+  });
+}

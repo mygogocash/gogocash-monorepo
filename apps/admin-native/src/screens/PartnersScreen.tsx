@@ -9,8 +9,17 @@ import {
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
 import { type PartnerAppSummary, listPartners } from "@admin/api/partnersApi";
+import {
+  insetStyle,
+  screenContentStyle,
+  space,
+  type as typeScale,
+  useThemedStyles,
+  type AdminTheme,
+} from "@admin/theme";
 
 export function PartnersScreen() {
+  const styles = useThemedStyles(createPartnersStyles);
   const { data, isPending, error } = useQuery<PartnerAppSummary[]>({
     queryKey: ["partners", "list"],
     queryFn: async () => listPartners(await getSharedAdminApiClient()),
@@ -55,11 +64,18 @@ export function PartnersScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { gap: 8, padding: 16 },
-  row: { borderRadius: 8, gap: 2, padding: 12 },
-  name: { fontSize: 16, fontWeight: "600" },
-  meta: { fontSize: 13 },
-  empty: { fontSize: 14 },
-  error: { fontSize: 14 },
-});
+function createPartnersStyles(t: AdminTheme) {
+  return StyleSheet.create({
+    container: {
+      ...screenContentStyle(t.layout.screenPadding, t.layout.maxContentWidth),
+      backgroundColor: t.colors.canvas,
+      gap: space.sm,
+    },
+    // Each partner is a card, not a table row.
+    row: insetStyle(t.colors),
+    name: { ...typeScale.subtitle, color: t.colors.ink },
+    meta: { ...typeScale.body, color: t.colors.inkMuted },
+    empty: { ...typeScale.value, color: t.colors.inkMuted },
+    error: { ...typeScale.value, color: t.colors.dangerText },
+  });
+}

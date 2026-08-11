@@ -1,5 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { ActivityIndicator, ScrollView, StyleSheet, Text } from "react-native";
+import {
+  ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
 import {
@@ -9,6 +15,16 @@ import {
 } from "@admin/api/dashboardApi";
 import { listPartners } from "@admin/api/partnersApi";
 import { BarChart } from "@admin/charts/BarChart";
+import {
+  insetStyle,
+  numericType,
+  screenContentStyle,
+  screenStyle,
+  space,
+  type as typeScale,
+  useThemedStyles,
+  type AdminTheme,
+} from "@admin/theme";
 
 /**
  * Executive summary from REAL endpoints.
@@ -48,6 +64,7 @@ const REGISTRATION_TREND_DAYS = 14;
 const TOP_OFFER_ROWS = 5;
 
 export function ExecutiveScreen() {
+  const styles = useThemedStyles(createExecutiveStyles);
   const client = () => getSharedAdminApiClient();
   const stats = useQuery({
     queryKey: ["dashboard", "stats"],
@@ -88,7 +105,11 @@ export function ExecutiveScreen() {
     .slice(0, TOP_OFFER_ROWS);
 
   return (
-    <ScrollView contentContainerStyle={styles.container} testID="executive-screen">
+    <ScrollView
+      contentContainerStyle={styles.container}
+      style={styles.screen}
+      testID="executive-screen"
+    >
       {failed > 0 ? (
         <Text accessibilityRole="alert" style={styles.error}>
           {failed} of 4 sources failed. Figures below exclude them.
@@ -159,24 +180,54 @@ export function ExecutiveScreen() {
       ) : null}
 
       <Text style={styles.heading}>Not shown — no data source</Text>
-      {UNSOURCED.map((metric) => (
-        <Text key={metric} style={styles.missing}>
-          {metric}
+      <View style={styles.unsourced}>
+        {UNSOURCED.map((metric) => (
+          <Text key={metric} style={styles.missing}>
+            {metric}
+          </Text>
+        ))}
+        <Text style={styles.note}>
+          The web executive dashboard renders these from fixtures, not from the
+          API. They are listed rather than invented.
         </Text>
-      ))}
-      <Text style={styles.note}>
-        The web executive dashboard renders these from fixtures, not from the
-        API. They are listed rather than invented.
-      </Text>
+      </View>
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { gap: 6, padding: 16 },
-  kpi: { fontSize: 15, paddingVertical: 4 },
-  heading: { fontSize: 14, fontWeight: "600", marginTop: 20 },
-  missing: { fontSize: 13, paddingVertical: 2 },
-  note: { fontSize: 12, marginTop: 10 },
-  error: { fontSize: 13 },
-});
+function createExecutiveStyles(t: AdminTheme) {
+  return StyleSheet.create({
+    screen: screenStyle(t.colors),
+    container: {
+      ...screenContentStyle(t.layout.screenPadding, t.layout.maxContentWidth),
+      gap: space.xs,
+    },
+    // Tabular: every KPI line here ends in a number, and they stack vertically.
+    kpi: {
+      ...numericType.value,
+      color: t.colors.ink,
+      paddingVertical: space.xs,
+    },
+    heading: {
+      ...typeScale.subtitle,
+      color: t.colors.ink,
+      marginTop: space.xl,
+    },
+    /**
+     * The unsourced block is deliberately CONTAINED and muted.
+     *
+     * A bare list of metric names in body ink reads like a list of values whose
+     * numbers failed to load. Inside a recessed panel with muted ink it reads as
+     * what it is: metrics with no data source. That distinction is the whole
+     * reason this section exists instead of the web screen's fixtures.
+     */
+    unsourced: { ...insetStyle(t.colors), marginTop: space.sm },
+    missing: {
+      ...typeScale.body,
+      color: t.colors.inkMuted,
+      paddingVertical: space.hair,
+    },
+    note: { ...typeScale.caption, color: t.colors.inkSubtle },
+    error: { ...typeScale.body, color: t.colors.dangerText },
+  });
+}

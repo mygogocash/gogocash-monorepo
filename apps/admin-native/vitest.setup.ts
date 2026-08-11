@@ -10,6 +10,12 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 
+import { __resetTestEnvironment } from "@admin/test-support/reactNativeStub";
+
 afterEach(() => {
   cleanup();
+  // Vitest isolates per FILE, not per test. Without this, a test that switches
+  // the OS scheme to dark or resizes the window leaks into the next test in the
+  // same file.
+  __resetTestEnvironment();
 });

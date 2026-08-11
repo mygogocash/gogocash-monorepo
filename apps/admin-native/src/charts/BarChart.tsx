@@ -1,5 +1,15 @@
 import { StyleSheet, Text, View } from "react-native";
 
+import {
+  barFillStyle,
+  barTrackStyle,
+  numericType,
+  space,
+  type as typeScale,
+  useThemedStyles,
+  type AdminTheme,
+} from "@admin/theme";
+
 /**
  * Bar chart drawn with flexbox Views. NO charting dependency.
  *
@@ -17,6 +27,11 @@ import { StyleSheet, Text, View } from "react-native";
  *
  * If a later screen genuinely needs axes, tooltips, or interaction, escalate
  * then — with a real requirement rather than an assumed one.
+ *
+ * FIXED HERE: the track and the bar both shipped without a `backgroundColor`, so
+ * every bar rendered transparent and the chart read as missing data rather than
+ * as a styling bug. Colours now come from `chartSeries`/`chartTrack`, which the
+ * theme gate asserts clear 3:1 against each other in both modes.
  */
 
 export type BarDatum = { label: string; value: number };
@@ -38,6 +53,9 @@ export type BarChartProps = {
  *
  * A non-finite or negative value contributes 0 rather than NaN, because a
  * width of "NaN%" silently collapses the bar and the row reads as zero.
+ *
+ * NOTE this is the wrong scale for a utilisation meter, where 100% must mean
+ * 100%. Use a dedicated meter for that rather than reusing this.
  */
 export function barWidths(data: readonly BarDatum[]): number[] {
   const safe = data.map((d) =>
@@ -49,6 +67,7 @@ export function barWidths(data: readonly BarDatum[]): number[] {
 }
 
 export function BarChart({ data, title, format }: BarChartProps) {
+  const styles = useThemedStyles(createBarChartStyles);
   const widths = barWidths(data);
   const render = format ?? ((v: number) => String(v));
 
@@ -80,13 +99,22 @@ export function BarChart({ data, title, format }: BarChartProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { gap: 6, paddingVertical: 8 },
-  title: { fontSize: 14, fontWeight: "600" },
-  row: { alignItems: "center", flexDirection: "row", gap: 8 },
-  label: { fontSize: 12, width: 96 },
-  track: { flex: 1, height: 10 },
-  bar: { borderRadius: 4, height: 10, minWidth: 2 },
-  value: { fontSize: 12, textAlign: "right", width: 64 },
-  empty: { fontSize: 13 },
-});
+function createBarChartStyles(t: AdminTheme) {
+  return StyleSheet.create({
+    container: { gap: space.xs, paddingVertical: space.sm },
+    title: { ...typeScale.value, color: t.colors.ink },
+    row: { alignItems: "center", flexDirection: "row", gap: space.sm },
+    label: { ...typeScale.caption, color: t.colors.inkMuted, width: 96 },
+    track: barTrackStyle(t.colors),
+    bar: barFillStyle(t.colors),
+    // Tabular figures: a right-aligned fixed-width value column is exactly the
+    // case proportional digits sit ragged in.
+    value: {
+      ...numericType.caption,
+      color: t.colors.ink,
+      textAlign: "right",
+      width: 64,
+    },
+    empty: { ...typeScale.body, color: t.colors.inkMuted },
+  });
+}

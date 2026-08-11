@@ -15,6 +15,15 @@ import { FlatList, StyleSheet, Text, View } from "react-native";
 
 import { approvedRoutes } from "@admin/migration/parallelRunApprovals";
 import {
+  control,
+  screenContentStyle,
+  screenStyle,
+  space,
+  type as typeScale,
+  useThemedStyles,
+  type AdminTheme,
+} from "@admin/theme";
+import {
   type RiskBand,
   SCREEN_REGISTRY,
   resolveScreenTarget,
@@ -61,6 +70,7 @@ function directory(): Row[] {
 }
 
 export default function IndexScreen() {
+  const styles = useThemedStyles(createIndexStyles);
   return (
     <View style={styles.container} testID="directory-screen">
       <Text style={styles.title}>GoGoCash Admin</Text>
@@ -110,11 +120,30 @@ export default function IndexScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, gap: 8, padding: 24 },
-  title: { fontSize: 24, fontWeight: "600" },
-  body: { fontSize: 13, lineHeight: 19 },
-  band: { fontSize: 12, fontWeight: "700", paddingTop: 14 },
-  link: { fontSize: 15, paddingVertical: 6 },
-  dynamic: { fontSize: 15 },
-});
+function createIndexStyles(t: AdminTheme) {
+  return StyleSheet.create({
+    container: {
+      ...screenContentStyle(t.layout.screenPadding, t.layout.maxContentWidth),
+      ...screenStyle(t.colors),
+      gap: space.sm,
+    },
+    title: { ...typeScale.screenTitle, color: t.colors.ink },
+    body: { ...typeScale.body, color: t.colors.inkMuted },
+    // Risk-band header: uppercase micro separates it from the routes beneath.
+    band: {
+      ...typeScale.micro,
+      color: t.colors.inkMuted,
+      paddingTop: space.md,
+      textTransform: "uppercase",
+    },
+    // An expo-router <Link> is a tap target even though it renders as text.
+    // This was ~27pt (15pt type + 6pt padding); the floor is 44.
+    link: {
+      ...typeScale.action,
+      color: t.colors.accentText,
+      minHeight: control.minTouch,
+      paddingVertical: space.md,
+    },
+    dynamic: { ...typeScale.value, color: t.colors.inkSubtle },
+  });
+}

@@ -1,4 +1,12 @@
 import { ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  screenContentStyle,
+  screenStyle,
+  space,
+  type as typeScale,
+  useThemedStyles,
+  type AdminTheme,
+} from "@admin/theme";
 
 export type InfoSection = { heading?: string; body: string };
 
@@ -15,6 +23,7 @@ export type StaticInfoScreenProps = {
  * layout three times, so the content is data and the layout is here once.
  */
 export function StaticInfoScreen({ title, sections }: StaticInfoScreenProps) {
+  const styles = useThemedStyles(createStaticInfoStyles);
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text accessibilityRole="header" style={styles.title}>
@@ -32,10 +41,16 @@ export function StaticInfoScreen({ title, sections }: StaticInfoScreenProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { gap: 16, padding: 20 },
-  title: { fontSize: 22, fontWeight: "600" },
-  section: { gap: 6 },
-  heading: { fontSize: 16, fontWeight: "600" },
-  body: { fontSize: 14, lineHeight: 21 },
-});
+function createStaticInfoStyles(t: AdminTheme) {
+  return StyleSheet.create({
+    container: {
+      ...screenContentStyle(t.layout.screenPadding, t.layout.maxContentWidth),
+      ...screenStyle(t.colors),
+      gap: space.lg,
+    },
+    title: { ...typeScale.screenTitle, color: t.colors.ink },
+    section: { gap: space.xs },
+    heading: { ...typeScale.subtitle, color: t.colors.ink },
+    body: { ...typeScale.value, color: t.colors.inkMuted },
+  });
+}

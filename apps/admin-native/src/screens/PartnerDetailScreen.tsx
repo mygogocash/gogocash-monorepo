@@ -3,6 +3,14 @@ import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
 import { type PartnerAppSummary, getPartner } from "@admin/api/partnersApi";
+import {
+  screenContentStyle,
+  screenStyle,
+  space,
+  type as typeScale,
+  useThemedStyles,
+  type AdminTheme,
+} from "@admin/theme";
 
 export type PartnerDetailScreenProps = { partnerKey: string };
 
@@ -14,6 +22,7 @@ export type PartnerDetailScreenProps = { partnerKey: string };
  * rather than a straight port.
  */
 export function PartnerDetailScreen({ partnerKey }: PartnerDetailScreenProps) {
+  const styles = useThemedStyles(createPartnerDetailStyles);
   const { data, isPending, error } = useQuery<PartnerAppSummary | null>({
     queryKey: ["partners", "detail", partnerKey],
     queryFn: async () =>
@@ -70,11 +79,21 @@ export function PartnerDetailScreen({ partnerKey }: PartnerDetailScreenProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, gap: 4, padding: 16 },
-  title: { fontSize: 20, fontWeight: "600", marginBottom: 8 },
-  label: { fontSize: 12, marginTop: 10 },
-  value: { fontSize: 16 },
-  meta: { fontSize: 14 },
-  error: { fontSize: 14 },
-});
+function createPartnerDetailStyles(t: AdminTheme) {
+  return StyleSheet.create({
+    container: {
+      ...screenContentStyle(t.layout.screenPadding, t.layout.maxContentWidth),
+      ...screenStyle(t.colors),
+      gap: space.xs,
+    },
+    title: {
+      ...typeScale.sectionTitle,
+      color: t.colors.ink,
+      marginBottom: space.sm,
+    },
+    label: { ...typeScale.label, color: t.colors.inkMuted, marginTop: space.sm },
+    value: { ...typeScale.subtitle, color: t.colors.ink },
+    meta: { ...typeScale.value, color: t.colors.inkMuted },
+    error: { ...typeScale.value, color: t.colors.dangerText },
+  });
+}

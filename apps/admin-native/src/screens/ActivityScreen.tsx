@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   FlatList,
   Pressable,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -15,8 +14,10 @@ import {
   listAdminActivity,
 } from "@admin/api/activityApi";
 import { useListQuery } from "@admin/lists/useListQuery";
+import { createListScreenStyles, useThemedStyles } from "@admin/theme";
 
 export function ActivityScreen() {
+  const styles = useThemedStyles(createListScreenStyles);
   const fetcher = useCallback(
     async (args: { page: number; pageSize: number; search: string }) =>
       listAdminActivity(await getSharedAdminApiClient(), args),
@@ -32,6 +33,7 @@ export function ActivityScreen() {
         autoCapitalize="none"
         onChangeText={list.setSearchInput}
         placeholder="Search"
+        placeholderTextColor={styles.placeholderColor.color}
         style={styles.input}
         value={list.searchInput}
       />
@@ -56,7 +58,7 @@ export function ActivityScreen() {
         }
         renderItem={({ item }) => (
           <View style={styles.row}>
-            <Text style={styles.summary}>{item.summary}</Text>
+            <Text style={styles.primary}>{item.summary}</Text>
             <Text style={styles.meta}>
               {item.actor_label ?? item.actor_type} · {item.action} ·{" "}
               {item.occurred_at}
@@ -90,18 +92,3 @@ export function ActivityScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, gap: 8, padding: 16 },
-  input: { borderRadius: 8, borderWidth: 1, padding: 10 },
-  row: { gap: 2, paddingVertical: 10 },
-  summary: { fontSize: 15, fontWeight: "500" },
-  meta: { fontSize: 12 },
-  empty: { fontSize: 14, paddingVertical: 12 },
-  error: { fontSize: 13 },
-  pager: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  pagerText: { fontSize: 14 },
-});

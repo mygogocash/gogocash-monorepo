@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@expo/metro-runtime": "~57.0.7",
+    "@gogocash/brand-shell": "0.1.0",
     "@gogocash/contracts": "0.1.0",
     "@tanstack/react-query": "5.101.4",
     "expo": "^57.0.8",

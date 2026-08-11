@@ -2,7 +2,6 @@ import { useCallback } from "react";
 import {
   ActivityIndicator,
   FlatList,
-  StyleSheet,
   Text,
   View,
 } from "react-native";
@@ -10,8 +9,10 @@ import {
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
 import { type RoleRow, listRoles } from "@admin/api/adminUsersApi";
 import { useListQuery } from "@admin/lists/useListQuery";
+import { createListScreenStyles, useThemedStyles } from "@admin/theme";
 
 export function RolesScreen() {
+  const styles = useThemedStyles(createListScreenStyles);
   // Roles are unpaginated and unsearched upstream; the hook still owns loading
   // and error state so this screen behaves like every other list.
   const fetcher = useCallback(
@@ -38,7 +39,7 @@ export function RolesScreen() {
         }
         renderItem={({ item }) => (
           <View style={styles.row}>
-            <Text style={styles.name}>
+            <Text style={styles.primary}>
               {item.label}
               {item.system ? " (built-in)" : ""}
             </Text>
@@ -51,11 +52,3 @@ export function RolesScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, gap: 8, padding: 16 },
-  row: { gap: 2, paddingVertical: 10 },
-  name: { fontSize: 15, fontWeight: "500" },
-  meta: { fontSize: 12 },
-  empty: { fontSize: 14, paddingVertical: 12 },
-  error: { fontSize: 13 },
-});

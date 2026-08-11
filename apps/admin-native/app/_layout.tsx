@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Redirect, Stack, usePathname, useSegments } from "expo-router";
+import { Redirect, usePathname, useSegments } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 
@@ -10,6 +10,10 @@ import {
 import { resolveRouteAccess } from "@admin/auth/routeAccess";
 import { resolveMigrationGate } from "@admin/migration/migrationGate";
 import { WebFallbackScreen } from "@admin/screens/WebFallbackScreen";
+import { ThemeProvider } from "@admin/theme";
+// Direct import, not via the barrel: this module pulls in expo-router, which the
+// node test environment cannot parse. See the note in src/theme/index.ts.
+import { ThemedStack } from "@admin/theme/ThemedStack";
 
 /**
  * Session gate for the whole app. Reads the SHARED session — a second
@@ -64,13 +68,25 @@ export default function RootLayout() {
   const [queryClient] = useState(() => new QueryClient());
   return (
     <QueryClientProvider client={queryClient}>
-      <AdminSessionProvider>
-        <SessionGate>
-          <MigrationGate>
-            <Stack screenOptions={{ headerShown: true }} />
-          </MigrationGate>
-        </SessionGate>
-      </AdminSessionProvider>
+      {/*
+        ThemeProvider sits ABOVE AdminSessionProvider on purpose: two surfaces
+        render before a session exists and both need colours — the
+        session-restore spinner in SessionGate, and WebFallbackScreen.
+      */}
+      <ThemeProvider>
+        <AdminSessionProvider>
+          <SessionGate>
+            <MigrationGate>
+              {/*
+                ThemedStack, not a bare Stack: `userInterfaceStyle: "automatic"`
+                hands the native header to the OS, so a dark-mode phone would
+                otherwise show a dark bar above a day-clamped body.
+              */}
+              <ThemedStack />
+            </MigrationGate>
+          </SessionGate>
+        </AdminSessionProvider>
+      </ThemeProvider>
     </QueryClientProvider>
   );
 }

@@ -5,6 +5,16 @@
  * money-path variant is visually and textually distinct because an operator
  * approving a payout and an operator renaming a banner are in different
  * situations, and a dialog that looks identical in both invites the same reflex.
+ *
+ * THE VISUAL HALF OF THAT PROMISE WAS MISSING UNTIL THE THEME MIGRATION. Both
+ * bands rendered with identical styles — only the wording differed. Worse, the
+ * sheet had no `backgroundColor` at all and a `borderWidth: 1` with no colour, so
+ * a payout confirmation drew a black hairline around transparent content, over
+ * whatever happened to be behind it. And Cancel/Approve were bare Text with 8pt
+ * of padding, landing near 35pt on the highest-risk control in the app.
+ *
+ * Now: money-path gets the danger border and a danger-filled confirm; catalog
+ * gets a neutral card. Both buttons are 44pt (docs/UI_DESIGN_SYSTEM.md §1).
  */
 import {
   ActivityIndicator,
@@ -13,6 +23,16 @@ import {
   Text,
   View,
 } from "react-native";
+
+import {
+  buttonStyle,
+  buttonTextStyle,
+  cardStyle,
+  space,
+  type as typeScale,
+  useThemedStyles,
+  type AdminTheme,
+} from "@admin/theme";
 
 import type { WriteFailure } from "./describeWriteFailure";
 import type { MutationIntent } from "./useConfirmedMutation";
@@ -35,12 +55,16 @@ export function ConfirmWriteSheet({
   onConfirm,
   onCancel,
 }: ConfirmWriteSheetProps) {
+  const styles = useThemedStyles(createConfirmSheetStyles);
   if (!intent) return null;
   const isMoney = intent.band === "money-path";
 
   return (
-    <View accessibilityRole="alert" style={styles.sheet}>
-      <Text style={styles.band}>
+    <View
+      accessibilityRole="alert"
+      style={[styles.sheet, isMoney ? styles.sheetMoney : styles.sheetCatalog]}
+    >
+      <Text style={isMoney ? styles.bandMoney : styles.bandCatalog}>
         {isMoney ? "Moves money" : "Changes what customers see"}
       </Text>
 
@@ -80,11 +104,21 @@ export function ConfirmWriteSheet({
         <View style={styles.actions}>
           {/* Cancel first in source order so it is the first focusable control
               for a screen reader, and so a mistap lands on the safe one. */}
-          <Pressable accessibilityRole="button" onPress={onCancel}>
-            <Text style={styles.cancel}>Cancel</Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onCancel}
+            style={styles.cancelButton}
+          >
+            <Text style={styles.cancelText}>Cancel</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" onPress={onConfirm}>
-            <Text style={styles.confirm}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onConfirm}
+            style={isMoney ? styles.confirmMoneyButton : styles.confirmButton}
+          >
+            <Text
+              style={isMoney ? styles.confirmMoneyText : styles.confirmText}
+            >
               {/* Never "Try again" when the outcome is unknown — that is the
                   wording that produces a double credit. */}
               {failure?.certainty === "unknown"
@@ -102,15 +136,40 @@ export function ConfirmWriteSheet({
   );
 }
 
-const styles = StyleSheet.create({
-  sheet: { borderRadius: 12, borderWidth: 1, gap: 8, padding: 16 },
-  band: { fontSize: 12, fontWeight: "600" },
-  effect: { fontSize: 16, fontWeight: "500" },
-  consequence: { fontSize: 14 },
-  irreversible: { fontSize: 13, fontWeight: "500" },
-  error: { fontSize: 13 },
-  retryWarning: { fontSize: 13, fontWeight: "600" },
-  actions: { flexDirection: "row", gap: 24, justifyContent: "flex-end" },
-  cancel: { fontSize: 15, paddingVertical: 8 },
-  confirm: { fontSize: 15, fontWeight: "600", paddingVertical: 8 },
-});
+function createConfirmSheetStyles(t: AdminTheme) {
+  return StyleSheet.create({
+    // "modal" elevation: this floats above the screen it is confirming.
+    sheet: cardStyle(t.colors, "modal"),
+    // The band is carried by the border, not only by the sentence.
+    sheetMoney: { borderColor: t.colors.dangerBorder },
+    sheetCatalog: { borderColor: t.colors.borderStrong },
+    bandMoney: {
+      ...typeScale.micro,
+      color: t.colors.dangerText,
+      textTransform: "uppercase",
+    },
+    bandCatalog: {
+      ...typeScale.micro,
+      color: t.colors.inkMuted,
+      textTransform: "uppercase",
+    },
+    effect: { ...typeScale.subtitle, color: t.colors.ink },
+    consequence: { ...typeScale.value, color: t.colors.inkMuted },
+    irreversible: { ...typeScale.bodyStrong, color: t.colors.dangerText },
+    error: { ...typeScale.body, color: t.colors.dangerText },
+    retryWarning: { ...typeScale.bodyStrong, color: t.colors.dangerText },
+    actions: {
+      flexDirection: "row",
+      gap: space.md,
+      justifyContent: "flex-end",
+      paddingTop: space.sm,
+    },
+    cancelButton: buttonStyle(t.colors, "secondary"),
+    cancelText: buttonTextStyle(t.colors, "secondary"),
+    confirmButton: buttonStyle(t.colors, "primary"),
+    confirmText: buttonTextStyle(t.colors, "primary"),
+    // A payout approval does not get the same button as "Save".
+    confirmMoneyButton: buttonStyle(t.colors, "danger"),
+    confirmMoneyText: buttonTextStyle(t.colors, "danger"),
+  });
+}

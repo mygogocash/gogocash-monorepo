@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { BarChart, barWidths } from "@admin/charts/BarChart";
+// The chart is themed now, so it needs a provider. `useThemedStyles` throws
+// without one on purpose — unstyled UI should fail loudly, not silently.
+import { renderWithTheme as render } from "@admin/test-support/renderWithTheme";
 
 describe("barWidths", () => {
   it("scales against the MAXIMUM, not the sum", () => {
