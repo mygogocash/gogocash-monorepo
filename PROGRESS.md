@@ -26,6 +26,11 @@ the status rollup.
 | A | Token foundation — palette, contrast, tokens, typography, breakpoints, elevation, numeric, gate test | `feat/admin-native-design-system` | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | CLEAN 17/17 | `[x] Completed` |
 | B1 | Provider slice — ThemeProvider, useThemedStyles, preference store, ThemedStack, stub extensions | same | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | CLEAN 17/17 | `[x] Completed` |
 | B2 | `surfaces.ts` composite recipes | same | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | CLEAN 17/17 | `[x] Completed` |
+| **B3** | **Shell and navigation** — `AppShell`, `NavSidebar` (+ icon rail), `TopUtilityBar` (search, currency, notifications, day/night), `Breadcrumb`, `SegmentedTabs`, `navSections()` derived from `SCREEN_REGISTRY` | — | — | — | `[ ] Pending` — unlocks the 5 `?tab=` destinations that are unreachable natively today |
+| **B4** | **`DataTable`** — real columns, sticky header, sticky action column, `visibleAt` per breakpoint, `fromMoneyPathColumns()`, selection cleared on page/search change | — | — | — | `[ ] Pending` — there is no table in this app today; rows are stacked label/value cells |
+| **B5** | **Form primitives + the section-save contract** — `Field`, `TextField`, `NumberField`, `SelectField`, `SwitchField`, `CheckboxField`, `TimeFieldHM`, `DateField`, `ImageUploadField`, `FormSection` + `SectionSaveBar`, `JumpNav` | — | — | — | `[ ] Pending` — **the largest single item in the whole plan**; see the note below |
+| **B6** | **Async, empty, error and feedback states** — `Skeleton`, `QueryError`, `EmptyState`, `UnavailableState`, `ErrorBoundary`, `PermissionDenied`, `Toast` host, `InlineError`, in-tree sheet | — | — | — | `[ ] Pending` |
+| **B7** | **Honest-metric plumbing and remaining charts** — `metricAvailability.ts` (`METRIC_SOURCES`), `Meter` (utilisation, NOT `BarChart`), `LineChart`, the `__DEV__` design gallery | — | — | — | `[ ] Pending` — `LineChart` needs the declined `react-native-svg`; `Meter` does not |
 | C1 | Shared primitives — BarChart, MoneyPathListScreen, ConfirmWriteSheet, WebFallbackScreen | same | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | CLEAN 17/17 | `[x] Completed` |
 | C2 | Read-only band — 14 files | same | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | CLEAN 17/17 | `[x] Completed` |
 | C3 | Catalog band — 13 files | merged into `feat/admin-native-design-system` | [#1678](https://github.com/mygogocash/gogocash-monorepo/pull/1678) | n/a (feature-branch base) | `[x] Completed` — merged via #1677; verified locally: tsc clean, 572 tests, gate 25/25 |
@@ -33,11 +38,46 @@ the status rollup.
 | C5 | Flip `DARK_MODE_ENABLED` | `feat/admin-native-enable-dark-mode` (deleted) | [#1681](https://github.com/mygogocash/gogocash-monorepo/pull/1681) | 9 pass / 9 skipping / 0 failed | `[x] Completed` — merged `42721c20`; dark verified by measurement on `main` |
 | C5b | Theme picker on Profile | `feat/admin-native-theme-picker` (deleted) | [#1683](https://github.com/mygogocash/gogocash-monorepo/pull/1683) | 9 pass / 9 skipping / 0 failed | `[x] Completed` — merged `67b11806`; full WAI-ARIA radio pattern, measured 44×109 |
 | D1 | Widen the client projection to keep the `statistics` series | `feat/admin-native-statistics-projection` (deleted) | [#1684](https://github.com/mygogocash/gogocash-monorepo/pull/1684) | 9 pass / 9 skipping / 0 failed | `[x] Completed` — merged `7a260874`; zero API work, as predicted |
-| D2 | Chart GMV and payout over time | `feat/admin-native-money-over-time` | [#1685](https://github.com/mygogocash/gogocash-monorepo/pull/1685) | — | `[/] In Progress` — **bars on a shared scale**; `react-native-svg` declined |
-| D3+ | 70/30 split, fee cap, USD, merchant dimension, leakage, funnel, MAU | — | — | — | `[ ] Pending` |
+| D2 | Chart GMV and payout over time | `feat/admin-native-money-over-time` (deleted) | [#1685](https://github.com/mygogocash/gogocash-monorepo/pull/1685) | 9 pass / 9 skipping / 0 failed | `[x] Completed` — merged `a48da1e2`; **bars on a shared scale**, `react-native-svg` declined |
+| D3+ | 70/30 split, fee cap, USD, merchant dimension, leakage, funnel, MAU | — | — | — | `[ ] Pending` — sliceable; cheapest first item is the leakage ratio |
+| **X** | **`formatDate` does not exist in this app** — money-path screens render `created_at` as a raw ISO string, a live §6.1 violation | — | — | — | `[ ] Pending` — small, cheap, and independent of every phase above |
 | E | Region + settlement (schema) | — | — | — | `[ ] Pending` — security review |
 | F | Money-path batch | — | — | — | **Not built, by decision** |
 | G | Lending domain | — | — | — | `[ ] Pending` — new financial product |
+
+## Read this before assuming the UI work is done
+
+**Phase C themed the screens that already existed. It did not add the UX that is
+missing.** The table above used to list B1 and B2 as the whole of Phase B, which
+read as though Phase B were complete. It is not: B1 and B2 were the theme
+plumbing, and the component library and shell were never started.
+
+Measured on `main` at `ab08dcdb` — every one of these is **absent** from `src/`
+and `app/`:
+
+```
+AppShell  NavSidebar  TopUtilityBar  BottomSheet  KpiReel  SegmentedTabs
+Breadcrumb  DataTable  MasterDetail  Skeleton  QueryError  EmptyState
+ErrorBoundary  Toast  InlineError  TextField  SelectField  SwitchField
+CheckboxField  DateField  FormSection  SectionSaveBar  JumpNav  Meter
+LineChart  metricAvailability  formatDate
+```
+
+27 of 27. That is not an oversight in the plan — B3 through B7 were always
+sequenced after the screens were themed — but a status table that showed "B2
+Completed" as the last B row invited the conclusion that the design system had
+landed in full, when what landed was the foundation plus a restyle.
+
+**B5 is the largest single item in the programme**, larger than D, E and G
+combined. The web offer editor is ~4,900 lines across 8 independently-saved
+sections against 214 lines native; the quest editor is ~4,400 against 324. The
+section-save contract those depend on is ten steps, and step 7 is the one that
+matters most: *a section Save must actually PATCH.* Locking the UI without
+issuing a request is not a save. Each large editor is its own slice.
+
+**The founder asked for full parity with the web admin.** Against that bar the
+honest position is: the foundation and the restyle are done, the missing UX is
+mostly still ahead.
 
 ## Migration ratchet
 
@@ -180,13 +220,26 @@ Two defects the browser caught that the tests could not have:
 
 ## Next, in value order
 
-1. **Native dark-mode check** — see the caveat above. Lower urgency than it looks:
-   the appearance picker gives operators a working manual override, so a device
-   whose OS-change signal never fired is an inconvenience, not a trap.
-2. **D3+** — the rest of the analytics backfill, each item its own slice. The
-   cheapest remaining is the leakage ratio: `intent.clicks` and `conversionCount`
-   both already exist and are never divided. Note the `statistics` bundle also
-   carries a **Clicks** series that nothing renders yet.
-3. **MAU** is the one to think hardest about before starting — PostHog gives a
-   consented-events floor, not MAU, and a zero must read as "the pipe broke".
-4. Phases E and G remain security-review gated; F stays not built, by decision.
+Ordered by value per unit of effort, not by phase letter.
+
+1. **`formatDate` (row X)** — smallest real defect on the board. Money-path
+   screens show raw ISO timestamps to operators today. Independent of everything
+   else.
+2. **B6 — states** — `Skeleton`, `QueryError`, `EmptyState`, `ErrorBoundary`,
+   `Toast`. Every screen benefits, nothing depends on it, and it is the cheapest
+   way to stop screens looking broken while they load or fail.
+3. **D3+ leakage ratio** — `intent.clicks` and `conversionCount` both already
+   exist and are never divided. The `statistics` bundle also carries a **Clicks**
+   series nothing renders yet, so this is largely wiring.
+4. **B3 — shell and navigation** — the single biggest jump in day-to-day
+   usability, and it unlocks the 5 `?tab=` destinations that cannot be reached
+   natively at all right now.
+5. **B4 — `DataTable`** — needed before any list screen reads like the web admin.
+6. **Native dark-mode check** — lower urgency than it looks: the appearance picker
+   gives operators a working manual override, so a device whose OS-change signal
+   never fires is an inconvenience, not a trap.
+7. **B5 — forms** — the biggest item; take one editor at a time, largest last.
+8. **MAU** — think hardest before starting. PostHog gives a consented-events
+   floor, not MAU, and a zero must read as "the pipe broke", never "usage fell".
+9. **E and G** — both security-review gated. G is a net-new financial product.
+   **F stays not built, by decision.**
