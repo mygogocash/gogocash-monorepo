@@ -30,7 +30,8 @@ the status rollup.
 | C2 | Read-only band — 14 files | same | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | CLEAN 17/17 | `[x] Completed` |
 | C3 | Catalog band — 13 files | merged into `feat/admin-native-design-system` | [#1678](https://github.com/mygogocash/gogocash-monorepo/pull/1678) | n/a (feature-branch base) | `[x] Completed` — merged via #1677; verified locally: tsc clean, 572 tests, gate 25/25 |
 | C4 | Money-path write screens — 5 files | merged, branch deleted | [#1679](https://github.com/mygogocash/gogocash-monorepo/pull/1679) | 11 SUCCESS / 9 skipped / 0 failed | `[x] Completed` — merged `6cf58997` on founder authorisation ("if ci pass merge it") |
-| C5 | Flip `DARK_MODE_ENABLED`, theme picker, ratchet → 0 | — | — | — | `[ ] Pending` — blocked on C3+C4 |
+| C5 | Flip `DARK_MODE_ENABLED` | `feat/admin-native-enable-dark-mode` (deleted) | [#1681](https://github.com/mygogocash/gogocash-monorepo/pull/1681) | 9 pass / 9 skipping / 0 failed | `[x] Completed` — merged `42721c20`; dark verified by measurement on `main` |
+| C5b | Theme picker on Profile | — | — | — | `[ ] Pending` — the store and `setPreference` already ship; only the control is missing |
 | D | Read-only analytics backfill (API) | — | — | — | `[ ] Pending` |
 | E | Region + settlement (schema) | — | — | — | `[ ] Pending` — security review |
 | F | Money-path batch | — | — | — | **Not built, by decision** |
@@ -47,11 +48,37 @@ progress bar. Seeded at the measured **36**; the count may only fall.
 | After C1 | 32 |
 | After C2 | 18 |
 | After C3 | 5 |
-| After C4 (#1679, unmerged) | **0** |
+| After C4 (#1679) | **0** |
 
-Ratchet reaches 0 when #1679 merges, which unblocks C5. C5 is deliberately not
-queued: flipping `DARK_MODE_ENABLED` is the first time any screen renders dark,
-and no test can tell you whether it looks right. That wants eyes on a device.
+The ratchet is at 0 and `UNMIGRATED` is empty, so the gate now fails the build for
+any *new* screen that omits an explicit themed text colour. That is the
+precondition C5 was waiting on, and it is the whole reason the flag could flip.
+
+## Dark mode: what is verified, and what is not
+
+`DARK_MODE_ENABLED = true` since `42721c20` (#1681). Verified by measuring the
+running web build rather than by reading the flag: canvas `rgb(9, 13, 22)`, card
+`rgb(17, 24, 39)`, links `rgb(0, 204, 153)`, and the day canvas absent from the
+tree — so the swap is complete rather than partial. The native Stack header
+follows too, which is `ThemedStack` pinning it from the theme.
+
+**The "needs a reload" observation was an instrument fault, not a bug.** Under
+Chrome DevTools media emulation the palette only applied on load. Diagnosed by
+registering an independent `prefers-color-scheme` listener on *both*
+`addEventListener` and the legacy `addListener`, then flipping the emulated
+scheme: `matchMedia().matches` flipped to `true` while **both** listeners fired
+**zero** times. The browser dispatches no `change` event under emulation, so
+nothing in the app could have reacted. react-native-web's own wiring is intact —
+`useColorScheme` → `Appearance.addChangeListener` →
+`query.addListener('(prefers-color-scheme: dark)')`, with cleanup
+(`node_modules/react-native-web/dist/exports/{useColorScheme,Appearance}/index.js`).
+
+Still **unverified**: a live OS-preference switch on an iOS or Android build,
+where `Appearance` is a native module rather than `matchMedia`. Not attempted
+because `apps/admin-native` has no `ios/` directory, so a native run means an
+`expo prebuild` writing `ios/` and `android/` into this **shared** worktree plus a
+first CocoaPods/Xcode build that has never run on this machine. Deferred as its
+own task rather than bundled into a styling change.
 
 #1679 was verified against `main` rather than taken on the subagent's word —
 `parallelRunApprovals.ts`, `screenRegistry.ts`, `darkModeFlag.ts` and
@@ -91,7 +118,21 @@ auto-merges once Depot is green.
 | Commit | Contents |
 |---|---|
 | `0131b10a` (#1677) | Phases A, B1, B2, C1, C2 + C3 (catalog band, via #1678). Verified on `main`: tsc clean, 53 files / 572 tests, ratchet at 5. |
+| `6cf58997` (#1679) | C4 money-path write screens. Ratchet to 0. |
+| `42721c20` (#1681) | C5 — `DARK_MODE_ENABLED = true`. Verified on `main`: tsc clean, 53 files / 574 tests. |
 
-`feat/admin-native-design-system` is deliberately NOT deleted: C4 is in flight
-against it. Once C4 lands, rebase onto `main` and open a fresh PR rather than
-re-merging a squashed branch.
+`feat/admin-native-design-system` is fully merged and nothing depends on it. Safe
+to delete; left in place rather than removed unasked.
+
+## Next, in value order
+
+1. **Phase D, first step only — and it may be free.** `dashboardApi.ts:129-159`
+   projects `growth.registrations` and drops everything else, while
+   `dashboard.service.ts:1840` already returns a `statistics` bundle built by
+   `statisticsFromTimeSeries` (`:639`) with day/week/month/quarter/year series
+   (`:673-689`). Widening the client projection could make the flagship dual-line
+   chart real with **zero** backend work. Confirm the series' actual fields
+   against `statisticsBundle` (`:567`) before building any chart on it.
+2. **C5b** — the theme picker control on Profile.
+3. **Native dark-mode check** — see the caveat above.
+4. Phases E and G remain security-review gated; F stays not built, by decision.
