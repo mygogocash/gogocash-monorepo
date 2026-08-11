@@ -75,7 +75,7 @@ describe("CustomerDiscoveryScreen (render)", () => {
   });
 
   it.each([
-    ["brand", "All Brands"],
+    ["brand", "Explore Brands"],
     ["shops", "All Shops"],
     ["discover", "Product Discovery"],
   ] as const)("renders the shared specific-page banner before the %s directory", (routeId, title) => {

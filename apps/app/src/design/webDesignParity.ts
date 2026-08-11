@@ -2373,7 +2373,7 @@ export const webBrandDirectory = {
   stores: webShopDirectory.stores,
   subtitle:
     "Discover every partner brand on GoGoCash. Search by name or browse by category to find the cashback offer that fits.",
-  title: "All Brands",
+  title: "Explore Brands",
   titleIcon: "✨",
 } as const;
 
