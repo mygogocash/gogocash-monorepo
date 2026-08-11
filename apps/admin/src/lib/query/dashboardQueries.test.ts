@@ -1,23 +1,33 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+/**
+ * `fetchDashboardWithdrawSummary` and `fetchDashboardUserStats` were removed
+ * once the real-data insights dashboard replaced the surfaces that consumed
+ * them, so their cases went with them. The production fail-closed case did not:
+ * `assertDashboardApiConfiguration` still guards the one live query here, and
+ * this was its only coverage. It is retargeted rather than deleted, because a
+ * missing API URL in production must never fall back to fixture numbers.
+ */
+
 const apiClientMock = vi.hoisted(() => ({
-  getDashboardStats: vi.fn(),
-  getDashboardSummary: vi.fn(),
-  getUsers: vi.fn(),
+  getDashboardInsights: vi.fn(),
 }));
 
 vi.mock("@/lib/api", () => ({
   apiClient: apiClientMock,
 }));
 
-describe("fetchDashboardWithdrawSummary", () => {
+const INSIGHTS = {
+  alerts: [],
+  range: "30d",
+} as const;
+
+describe("fetchDashboardInsights", () => {
   const originalApiUrl = process.env.NEXT_PUBLIC_API_URL;
 
   beforeEach(() => {
     vi.resetModules();
-    apiClientMock.getDashboardStats.mockReset();
-    apiClientMock.getDashboardSummary.mockReset();
-    apiClientMock.getUsers.mockReset();
+    apiClientMock.getDashboardInsights.mockReset();
   });
 
   afterEach(() => {
@@ -29,92 +39,72 @@ describe("fetchDashboardWithdrawSummary", () => {
     }
   });
 
-  it("given real API URL and API error > then rethrows instead of mock fallback", async () => {
-    process.env.NEXT_PUBLIC_API_URL = "http://localhost:8080";
-    const apiError = { message: "Dashboard summary unavailable" };
-    apiClientMock.getDashboardSummary.mockRejectedValue(apiError);
-
-    const { fetchDashboardWithdrawSummary } =
-      await import("./dashboardQueries");
-
-    await expect(fetchDashboardWithdrawSummary()).rejects.toEqual(apiError);
-  });
-
-  it("given real API URL and incompatible stats > then rethrows instead of fabricating user counts", async () => {
-    process.env.NEXT_PUBLIC_API_URL = "http://localhost:8080";
-    const compatibilityError = {
-      code: "DASHBOARD_API_INCOMPATIBLE",
-      message: "Dashboard API upgrade in progress",
-    };
-    apiClientMock.getDashboardStats.mockRejectedValue(compatibilityError);
-
-    const { fetchDashboardUserStats } = await import("./dashboardQueries");
-
-    await expect(fetchDashboardUserStats()).rejects.toEqual(compatibilityError);
-    expect(apiClientMock.getUsers).not.toHaveBeenCalled();
-  });
-
-  it("given no API URL and API error > then returns MOCK_DASHBOARD_SUMMARY", async () => {
-    delete process.env.NEXT_PUBLIC_API_URL;
-    apiClientMock.getDashboardSummary.mockRejectedValue(
-      new Error("mock route failed"),
-    );
-
-    const { fetchDashboardWithdrawSummary, MOCK_DASHBOARD_SUMMARY } =
-      await import("./dashboardQueries");
-
-    await expect(fetchDashboardWithdrawSummary()).resolves.toEqual(
-      MOCK_DASHBOARD_SUMMARY,
-    );
-  });
-
-  it("given a whitespace-only API URL and API error > then returns mock summary", async () => {
-    process.env.NEXT_PUBLIC_API_URL = "   ";
-    apiClientMock.getDashboardSummary.mockRejectedValue(
-      new Error("mock route failed"),
-    );
-
-    const { fetchDashboardWithdrawSummary, MOCK_DASHBOARD_SUMMARY } =
-      await import("./dashboardQueries");
-
-    await expect(fetchDashboardWithdrawSummary()).resolves.toEqual(
-      MOCK_DASHBOARD_SUMMARY,
-    );
-  });
-
-  it("given production without an API URL > then fails closed before any mock request", async () => {
+  it("given production without an API URL > then fails closed before any request", async () => {
     vi.stubEnv("NODE_ENV", "production");
     delete process.env.NEXT_PUBLIC_API_URL;
-    apiClientMock.getDashboardSummary.mockResolvedValue(
-      (await import("./dashboardQueries")).MOCK_DASHBOARD_SUMMARY,
-    );
+    apiClientMock.getDashboardInsights.mockResolvedValue(INSIGHTS);
 
-    const { fetchDashboardWithdrawSummary, isRealApiConfigured } =
-      await import("./dashboardQueries");
+    const { fetchDashboardInsights } = await import("./dashboardQueries");
 
-    expect(isRealApiConfigured()).toBe(true);
-    await expect(fetchDashboardWithdrawSummary()).rejects.toThrow(
+    await expect(fetchDashboardInsights()).rejects.toThrow(
       /Dashboard API is not configured/i,
     );
-    expect(apiClientMock.getDashboardSummary).not.toHaveBeenCalled();
+    expect(apiClientMock.getDashboardInsights).not.toHaveBeenCalled();
   });
 
-  it("given successful API response > then returns summary data", async () => {
+  it("given production with a whitespace-only API URL > then still fails closed", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    process.env.NEXT_PUBLIC_API_URL = "   ";
+    apiClientMock.getDashboardInsights.mockResolvedValue(INSIGHTS);
+
+    const { fetchDashboardInsights } = await import("./dashboardQueries");
+
+    await expect(fetchDashboardInsights()).rejects.toThrow(
+      /Dashboard API is not configured/i,
+    );
+    expect(apiClientMock.getDashboardInsights).not.toHaveBeenCalled();
+  });
+
+  it("given a configured API URL > then returns the insights payload", async () => {
     process.env.NEXT_PUBLIC_API_URL = "http://localhost:8080";
-    const summary = {
-      conversionCount: 10,
-      conversionTotalPayout: 100,
-      withdrawByStatus: {
-        pending: { count: 1, total: 50 },
-        approved: { count: 2, total: 75 },
-        rejected: { count: 0, total: 0 },
-      },
-    };
-    apiClientMock.getDashboardSummary.mockResolvedValue(summary);
+    apiClientMock.getDashboardInsights.mockResolvedValue(INSIGHTS);
 
-    const { fetchDashboardWithdrawSummary } =
-      await import("./dashboardQueries");
+    const { fetchDashboardInsights } = await import("./dashboardQueries");
 
-    await expect(fetchDashboardWithdrawSummary()).resolves.toEqual(summary);
+    await expect(fetchDashboardInsights("7d")).resolves.toEqual(INSIGHTS);
+    expect(apiClientMock.getDashboardInsights).toHaveBeenCalledWith({
+      range: "7d",
+    });
+  });
+
+  it("defaults the range to 30d", async () => {
+    process.env.NEXT_PUBLIC_API_URL = "http://localhost:8080";
+    apiClientMock.getDashboardInsights.mockResolvedValue(INSIGHTS);
+
+    const { fetchDashboardInsights } = await import("./dashboardQueries");
+
+    await fetchDashboardInsights();
+
+    expect(apiClientMock.getDashboardInsights).toHaveBeenCalledWith({
+      range: "30d",
+    });
+  });
+
+  it("given no API URL outside production > then still queries the API", async () => {
+    // The guard is production-only: local and preview builds are allowed to hit
+    // whatever the mock route serves.
+    delete process.env.NEXT_PUBLIC_API_URL;
+    apiClientMock.getDashboardInsights.mockResolvedValue(INSIGHTS);
+
+    const { fetchDashboardInsights } = await import("./dashboardQueries");
+
+    await expect(fetchDashboardInsights()).resolves.toEqual(INSIGHTS);
+    expect(apiClientMock.getDashboardInsights).toHaveBeenCalled();
+  });
+
+  it("exposes a stable query key for cache invalidation", async () => {
+    const { DASHBOARD_INSIGHTS_QUERY_KEY } = await import("./dashboardQueries");
+
+    expect(DASHBOARD_INSIGHTS_QUERY_KEY).toEqual(["dashboard", "insights"]);
   });
 });
