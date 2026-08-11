@@ -9,6 +9,7 @@ import {
 } from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import { QueryError } from "@admin/states/QueryError";
 import { formatDateTime } from "@admin/format/dateFormat";
 import {
   type AdminActivityEvent,
@@ -41,11 +42,7 @@ export function ActivityScreen() {
 
       {/* The error sits ABOVE the rows rather than replacing them: the previous
           page stays readable while the operator decides whether to retry. */}
-      {list.error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {list.error}
-        </Text>
-      ) : null}
+      <QueryError message={list.error} onRetry={list.refetch} />
 
       {list.isLoading && list.rows.length === 0 ? (
         <ActivityIndicator accessibilityLabel="Loading activity" />

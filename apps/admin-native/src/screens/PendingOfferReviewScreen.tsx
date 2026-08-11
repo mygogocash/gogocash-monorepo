@@ -20,6 +20,7 @@ import {
   rejectOffer,
 } from "@admin/api/pendingOfferApi";
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import { QueryError } from "@admin/states/QueryError";
 import { canApprove } from "@admin/auth/adminRole";
 import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
 import { useListQuery } from "@admin/lists/useListQuery";
@@ -94,11 +95,7 @@ export function PendingOfferReviewScreen() {
     <View style={styles.container} testID="pending-offer-screen">
       <Text style={styles.heading}>Offers awaiting review</Text>
 
-      {list.error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {list.error}
-        </Text>
-      ) : null}
+      <QueryError message={list.error} onRetry={list.refetch} />
 
       <FlatList
         data={list.rows as PendingOffer[]}
@@ -202,6 +199,5 @@ function createPendingOfferStyles(t: AdminTheme) {
       color: t.colors.inkMuted,
       paddingVertical: space.md,
     },
-    error: { ...typeScale.body, color: t.colors.dangerText },
   });
 }

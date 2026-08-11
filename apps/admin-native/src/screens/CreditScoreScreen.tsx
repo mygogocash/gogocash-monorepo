@@ -8,6 +8,7 @@ import {
 } from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import { QueryError } from "@admin/states/QueryError";
 import {
   type CreditScoreRow,
   listCreditScores,
@@ -35,11 +36,7 @@ export function CreditScoreScreen() {
         style={styles.input}
         value={list.searchInput}
       />
-      {list.error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {list.error}
-        </Text>
-      ) : null}
+      <QueryError message={list.error} onRetry={list.refetch} />
       {list.isLoading && list.rows.length === 0 ? (
         <ActivityIndicator accessibilityLabel="Loading credit scores" />
       ) : null}

@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { ActivityIndicator, FlatList, Text, View } from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import { QueryError } from "@admin/states/QueryError";
 import type { AdminApiClient } from "@admin/api/client";
 import { useListQuery } from "@admin/lists/useListQuery";
 import { createListScreenStyles, useThemedStyles } from "@admin/theme";
@@ -40,11 +41,7 @@ export function CatalogListScreen<T>({
 
   return (
     <View style={styles.container}>
-      {list.error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {list.error}
-        </Text>
-      ) : null}
+      <QueryError message={list.error} onRetry={list.refetch} />
       {list.isLoading && list.rows.length === 0 ? (
         <ActivityIndicator accessibilityLabel={loadingLabel} />
       ) : null}

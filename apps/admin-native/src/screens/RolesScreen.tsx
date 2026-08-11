@@ -7,6 +7,7 @@ import {
 } from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import { QueryError } from "@admin/states/QueryError";
 import { type RoleRow, listRoles } from "@admin/api/adminUsersApi";
 import { useListQuery } from "@admin/lists/useListQuery";
 import { createListScreenStyles, useThemedStyles } from "@admin/theme";
@@ -23,11 +24,7 @@ export function RolesScreen() {
 
   return (
     <View style={styles.container}>
-      {list.error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {list.error}
-        </Text>
-      ) : null}
+      <QueryError message={list.error} onRetry={list.refetch} />
       {list.isLoading && list.rows.length === 0 ? (
         <ActivityIndicator accessibilityLabel="Loading roles" />
       ) : null}
