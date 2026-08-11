@@ -244,6 +244,77 @@ Ordered by value per unit of effort, not by phase letter.
 8. **E and G** — both security-review gated. G is a net-new financial product.
    **F stays not built, by decision.**
 
+## Backlog — parked with the founder, not forgotten
+
+### 1. Dependabot #1680 — blocked on a Stripe payment-version decision
+
+[#1680](https://github.com/mygogocash/gogocash-monorepo/pull/1680) (40 minor/patch
+bumps) fails three checks. Two are mechanical; one is not.
+
+**NOT mechanical — needs a decision.** `api · typecheck` fails with:
+
+```
+apps/api/src/catalog/providers/stripe-commerce-payment.provider.ts(119,42):
+error TS2322: Type '"2026-06-24.dahlia"' is not assignable to type '"2026-07-29.dahlia"'.
+```
+
+Line 119 is `new Stripe(apiKey, { apiVersion: '2026-06-24.dahlia' })` — the API
+version the payments provider actually talks to. The Stripe SDK bump pins its
+types to a newer version, so satisfying the compiler moves production onto a
+Stripe API version five weeks newer, which can change payload shapes and
+behaviour. **Do not edit that string to make CI green.** It needs Stripe's
+changelog between `2026-06-24` and `2026-07-29` read against this provider, and it
+is a payments change, so it triggers security review under the mandate.
+
+**Mechanical, safe to do once the above is decided:**
+
+- `app · typecheck + tests` — `posthog-native-config.test.ts:45` pins `posthog-js`
+  to `/^1\.407\.\d+$/` and the bump moved it to `1.410.6`. The pin is deliberate
+  ("so `session_recording` config keys stay verifiable against a major") and also
+  asserts no caret/tilde. 1.407 → 1.410 is the same major, so the intent survives;
+  confirm `disable_session_recording` and `session_recording` still exist at
+  1.410.6, then move the pin and the assertion together. Do not widen the regex to
+  `1\.\d+` — that discards the guard.
+- `repo-wide · knip` — a dependency-tree guard: `node_modules/next` wants
+  `postcss@8.5.23` while the tree carries `8.5.24, 8.5.25`.
+
+### 2. Dependabot #1661 — 6 major bumps, needs security review
+
+[#1661](https://github.com/mygogocash/gogocash-monorepo/pull/1661) fails six
+checks including **`trivy · filesystem`** — a vulnerability scan going red on a
+dependency PR is the last thing to wave through. Six major-version boundaries in a
+monorepo whose API moves money is not an auto-merge on green: a passing run says
+the tests that exist still pass, not that a breaking API change is safe.
+
+Both PRs' checks ran against base `21e0b267`, which predates #1681–#1689. Re-run
+before diagnosing further; some failures may already be stale.
+
+### 3. Scope proposal — split the admin by shape of job
+
+Raised after building in `apps/admin-native` for a full session. Parked for a
+founder decision, not started.
+
+The native app earns its keep for phone-shaped work: approval queues, push
+notifications ("withdrawal awaiting approval"), dashboards, keychain-bound
+credentials. It is a poor trade for the heavy editors — the web offer editor is
+~4,900 lines across 8 independently-saved sections, and nobody edits an offer on a
+phone.
+
+**Proposal:** keep native for the phone-shaped jobs and leave offers, quests and
+policies on the web admin permanently. That deletes most of **B5**, the largest
+remaining item in the programme.
+
+Measured costs of the native path, for whoever weighs this:
+
+- The web build can never hold a session, so every UI change is verified by
+  temporarily mounting a component on a public route. A permanent tax.
+- 20 of 55 routes still render `WebFallbackScreen`, so "one app for operators" is
+  not true today — two admins are running.
+- Charting libraries do not work; bar charts were hand-built and a line chart needs
+  a native dependency that was declined.
+- Hover-only affordances on the web admin are the ONLY in-product render of KPI
+  formulas, mintability reasons and untruncated IDs. Each needs redesigning.
+
 ## Formatters: one home, eventually
 
 `src/format/dateFormat.ts` (added by #1688) is a deliberate port of
