@@ -25,6 +25,8 @@ type MaskedUserIdRowProps = {
   label?: string;
   labelStyle?: TextStyle;
   rowStyle?: StyleProp<ViewStyle>;
+  /** Owner redesign 2026-08-12: the wallet hero hides the reveal eye. */
+  showReveal?: boolean;
 };
 
 export function MaskedUserIdRow({
@@ -33,6 +35,7 @@ export function MaskedUserIdRow({
   labelStyle,
   maskedId,
   rowStyle,
+  showReveal = true,
   textStyle,
   userId,
 }: MaskedUserIdRowProps) {
@@ -41,7 +44,8 @@ export function MaskedUserIdRow({
   const [revealed, setRevealed] = useState(false);
   const styles = createStyles();
 
-  const displayValue = revealed ? userId : maskedId;
+  // With the reveal control hidden the id can never be un-masked here.
+  const displayValue = showReveal && revealed ? userId : maskedId;
 
   const copyUserId = async () => {
     const copied = await copyToClipboard(userId);
@@ -58,6 +62,7 @@ export function MaskedUserIdRow({
       <Text numberOfLines={1} style={[textStyle, styles.idText]}>
         {displayValue}
       </Text>
+      {showReveal ? (
       <Pressable
         accessibilityLabel={tc(
           revealed ? webProfileHeroCard.userIdHideAria : webProfileHeroCard.userIdRevealAria,
@@ -73,6 +78,7 @@ export function MaskedUserIdRow({
           <EyeIcon color={iconColor} size={14} strokeWidth={typography.iconStrokeWidth} />
         )}
       </Pressable>
+      ) : null}
       <Pressable
         accessibilityLabel={tc(webProfileHeroCard.userIdCopyAria)}
         accessibilityRole="button"

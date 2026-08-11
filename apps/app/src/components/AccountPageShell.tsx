@@ -3,6 +3,7 @@ import {
   Banknote as BanknoteIcon,
   ChevronDown as ChevronDownIcon,
   ChevronUp as ChevronUpIcon,
+  ArrowsClockwise as ArrowsClockwiseIcon,
   ExternalLink as ExternalLinkIcon,
   Hourglass as HourglassIcon,
   Info as InfoIcon,
@@ -29,6 +30,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Svg, { Path as SvgPath } from "react-native-svg";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { MaskedUserIdRow } from "@mobile/components/MaskedUserIdRow";
@@ -74,10 +76,6 @@ import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 
 export type AccountRouteId = "wallet" | "quest" | "profile";
 type WalletMetric = (typeof webWalletSummaryMetrics)[number];
-
-const walletHeroGlassGradientStyle = {
-  backgroundImage: webProfileWalletHeroSurface.glassBackgroundImage,
-} as unknown as ViewStyle;
 
 export function AccountPageShell({
   activeRouteId,
@@ -514,9 +512,27 @@ function DesktopProfileRail({ onLogoutPress }: { onLogoutPress: () => void }) {
   );
 }
 
+// ENG.svg (owner reference, approved 2026-08-12): the frosted panel's exact
+// masked outline — shoulders at y84.3, centre dip to y97.07, 19.63pt corner
+// radii. Stretched (preserveAspectRatio="none") so the curve tracks the box.
+// ENG.svg dip only: the panel is ONE uninterrupted gradient surface and the
+// notch is this flat header-green intrusion drawn over its top edge — no
+// gradient joint exists, so no seam can render at any width.
+const WALLET_HERO_NOTCH_VIEWBOX = "0.327 84.297 352.452 12.769";
+const WALLET_HERO_NOTCH_DIP_HEIGHT = 13;
+const WALLET_HERO_NOTCH_PATH =
+  "M113.301 84.2969C122.012 84.2969 129.379 91.3678 137.188 95.231C139.562 96.4054 142.235 97.0654 145.063 97.0654H207.589C210.417 97.0654 213.091 96.4053 215.464 95.231C223.273 91.3678 230.64 84.2969 239.352 84.2969L113.301 84.2969Z";
+
+const walletHeroPanelBodyGradient = {
+  // The approved frosted fade, on one surface — the notch dip is a flat green
+  // overlay, so there is no second gradient to join (and no seam to show).
+  backgroundImage:
+    "linear-gradient(180deg, #A9DBC6 0%, #D3EAE0 16%, #EDF3EF 45%, #F7F8F7 100%)",
+} as unknown as ViewStyle;
+
 const COMPACT_WALLET_HERO_MAX_WIDTH = 560;
-const COMPACT_WALLET_AVATAR_SIZE = 56;
-const DESKTOP_WALLET_AVATAR_SIZE = 72;
+const COMPACT_WALLET_AVATAR_SIZE = 52;
+const DESKTOP_WALLET_AVATAR_SIZE = 64;
 
 export function AccountWalletHeroCard({
   amount = "0.00",
@@ -546,94 +562,67 @@ export function AccountWalletHeroCard({
 
   return (
     <View style={styles.walletHeroCard}>
-      <View style={[styles.walletHeroTopBand, isCompact ? styles.walletHeroTopBandCompact : null]}>
-        <View style={[styles.walletHeroHeader, isCompact ? styles.walletHeroHeaderCompact : null]}>
-          <GoGoPassAvatar size={avatarSize} tier={tier}>
-            <ProfileAvatarImage
-              accessibilityLabel={tc("Profile avatar")}
-              avatarUrl={avatarUrl}
-              size={avatarSize}
-              style={[styles.walletAvatar, { height: avatarSize, width: avatarSize }]}
-            />
-          </GoGoPassAvatar>
-          <View style={[styles.walletHeroUser, isCompact ? styles.walletHeroUserCompact : null]}>
-            {isCompact ? (
-              <View style={styles.walletHeroIdentityCompact}>
-                <Text numberOfLines={2} style={[styles.walletHeroName, styles.walletHeroNameCompact]}>
-                  {title}
-                </Text>
-                <GoGoPassBadge tier={tier} />
-              </View>
-            ) : (
-              <>
-                <View style={styles.walletHeroNameRow}>
-                  <GoGoPassBadge tier={tier} />
-                  <Text style={styles.walletHeroName}>{title}</Text>
-                </View>
-                <MaskedUserIdRow
-                  iconColor="rgba(255,255,255,0.95)"
-                  label={tc("User ID")}
-                  labelStyle={styles.walletHeroIdLabel}
-                  maskedId={maskedId}
-                  rowStyle={[styles.walletHeroIdChip, styles.walletHeroIdRow]}
-                  textStyle={styles.walletHeroId}
-                  userId={userId}
-                />
-              </>
-            )}
+      <View style={styles.walletHeroTopBand}>
+        <GoGoPassAvatar size={avatarSize} tier={tier}>
+          <ProfileAvatarImage
+            accessibilityLabel={tc("Profile avatar")}
+            avatarUrl={avatarUrl}
+            size={avatarSize}
+            style={[styles.walletAvatar, { height: avatarSize, width: avatarSize }]}
+          />
+        </GoGoPassAvatar>
+        <View style={styles.walletHeroUser}>
+          <View style={styles.walletHeroNameRow}>
+            <GoGoPassBadge tier={tier} />
+            <Text
+              numberOfLines={2}
+              style={[styles.walletHeroName, isCompact ? styles.walletHeroNameCompact : null]}
+            >
+              {title}
+            </Text>
           </View>
-        </View>
-        {isCompact ? (
           <MaskedUserIdRow
-            iconColor="rgba(255,255,255,0.95)"
-            label={tc("User ID")}
-            labelStyle={styles.walletHeroIdLabel}
+            iconColor="#83F2D6"
             maskedId={maskedId}
-            rowStyle={[styles.walletHeroIdChip, styles.walletHeroIdRowCompact]}
+            rowStyle={styles.walletHeroIdRow}
+            showReveal={false}
             textStyle={styles.walletHeroId}
             userId={userId}
           />
-        ) : null}
-        <View
-          style={[
-            styles.walletHeroGlassPanel,
-            isCompact ? styles.walletHeroGlassPanelCompact : null,
-            walletHeroGlassGradientStyle,
-          ]}
-        >
-          <Text style={styles.walletKicker}>{tc("Accumulated cashback from GoGoCash")}</Text>
-          <View style={styles.walletAmountRow}>
-            <Text style={[styles.walletAmount, isCompact ? styles.walletAmountCompact : null]}>
-              {amount}
-            </Text>
-            <Text style={[styles.walletCurrency, isCompact ? styles.walletCurrencyCompact : null]}>
-              {currency}
-            </Text>
-          </View>
-          {lastUpdated ? <Text style={styles.walletUpdated}>{lastUpdated}</Text> : null}
-          <Link asChild href="/withdraw">
-            <MotionPressable
-              pressScale={0.98}
-              style={StyleSheet.flatten([
-                styles.walletWithdrawButton,
-                isCompact ? styles.walletWithdrawButtonCompact : null,
-              ])}
-            >
-              <Text
-                style={[
-                  styles.walletWithdrawText,
-                  isCompact ? styles.walletWithdrawTextCompact : null,
-                ]}
-              >
-                {tc("Withdraw")}
-              </Text>
-              <ExternalLinkIcon
-                color={colors.white}
-                size={16}
-                strokeWidth={typography.iconStrokeWidth}
-              />
-            </MotionPressable>
-          </Link>
+        </View>
+      </View>
+      <View style={styles.walletHeroPanel}>
+        <View style={[styles.walletHeroPanelBody, walletHeroPanelBodyGradient]}>
+          <Svg
+            height={WALLET_HERO_NOTCH_DIP_HEIGHT}
+            preserveAspectRatio="none"
+            style={styles.walletHeroNotchDip}
+            viewBox={WALLET_HERO_NOTCH_VIEWBOX}
+            width="100%"
+          >
+            <SvgPath
+              d={WALLET_HERO_NOTCH_PATH}
+              fill={webProfileWalletHeroSurface.headerColor}
+            />
+          </Svg>
+        <Text style={styles.walletKicker}>{tc("Total Cashback Available")}</Text>
+        <View style={styles.walletAmountRow}>
+          <Text style={[styles.walletAmount, isCompact ? styles.walletAmountCompact : null]}>
+            {amount}
+          </Text>
+          <Text style={styles.walletCurrency}>{currency}</Text>
+        </View>
+        {lastUpdated ? <Text style={styles.walletUpdated}>{lastUpdated}</Text> : null}
+        <Link asChild href="/withdraw">
+          <MotionPressable pressScale={0.98} style={styles.walletWithdrawButton}>
+            <Text style={styles.walletWithdrawText}>{tc("Withdraw")}</Text>
+            <ArrowsClockwiseIcon
+              color={colors.white}
+              size={16}
+              strokeWidth={typography.iconStrokeWidth}
+            />
+          </MotionPressable>
+        </Link>
         </View>
       </View>
     </View>
@@ -705,7 +694,6 @@ function useAccountPageShellStyles() {
 
 export function createAccountPageShellStyles(colors: ThemeColors, surfaces: ThemeSurfaces) {
   // Frosted wallet glass stays light in every theme; body copy stays #3B3B3B.
-  const walletGlassInk = "#3B3B3B";
 
   return StyleSheet.create({
   viewport: {
@@ -861,37 +849,33 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
     width: "100%",
   },
   walletHeroCard: {
+    // Owner redesign 2026-08-12 (ENG.svg): fixed reference palette in both
+    // themes — the card is a branded artifact, like the quest banner.
     backgroundColor: webProfileWalletHeroSurface.outerColor,
-    borderColor: "rgba(255,255,255,0.45)",
-    borderRadius: 18,
+    borderColor: "rgba(255,255,255,0.85)",
+    borderRadius: 20,
     borderWidth: 1,
-    boxShadow: "0 4px 24px rgba(12,20,18,0.12)",
+    boxShadow: "0 10px 30px rgba(12,20,18,0.22)",
     overflow: "hidden",
     width: "100%",
   },
   walletHeroTopBand: {
-    backgroundColor: webProfileWalletHeroSurface.headerColor,
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
-    paddingHorizontal: 18,
-    paddingTop: 18,
-  },
-  walletHeroTopBandCompact: {
-    paddingHorizontal: 14,
-    paddingTop: 14,
-  },
-  walletHeroHeader: {
     alignItems: "flex-start",
+    backgroundColor: webProfileWalletHeroSurface.headerColor,
+    // Top corners only: the bottom edge hides beneath the frosted panel, and
+    // rounded bottom corners peeked out as steps at wide card widths.
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
     flexDirection: "row",
     gap: spacing.md,
-    minHeight: 86,
-    paddingBottom: spacing.sm,
-  },
-  walletHeroHeaderCompact: {
-    // 0, not undefined — RN style merging SKIPS undefined, so the desktop
-    // minHeight (86) silently survived and forced a dead gap under the name.
-    minHeight: 0,
-    paddingBottom: spacing.xs,
+    justifyContent: "space-between",
+    margin: 14,
+    marginBottom: 0,
+    minHeight: 96,
+    padding: 17,
+    // Skirt beneath the frosted panel's notch strip (ENG.svg: the green block
+    // continues under the panel), deep enough that the dip never clears it.
+    paddingBottom: 48,
   },
   walletAvatar: {
     // Fallback tint behind transparent regions of the avatar PNG. The circular crop is
@@ -901,158 +885,118 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
   walletHeroUser: {
     alignItems: "flex-end",
     flex: 1,
+    gap: 3,
     minWidth: 0,
-  },
-  walletHeroUserCompact: {
-    alignItems: "flex-start",
-    justifyContent: "center",
-  },
-  walletHeroIdentityCompact: {
-    gap: 6,
-    minWidth: 0,
-    width: "100%",
   },
   walletHeroNameRow: {
     alignItems: "center",
     flexDirection: "row",
     gap: 6,
+    justifyContent: "flex-end",
+    minWidth: 0,
   },
   walletHeroName: {
     color: colors.white,
     fontFamily: typography.family,
-    fontSize: 20,
-    fontWeight: "600",
+    fontSize: 18,
+    fontWeight: "700",
+    textAlign: "right",
   },
   walletHeroNameCompact: {
-    fontSize: 18,
-    lineHeight: 24,
+    fontSize: 17,
+    lineHeight: 22,
   },
-  // Redesign 2026-07-11 (founder): the ID was 58%-alpha text lost on the green
-  // band — now a labeled chip with solid-white value so it reads at a glance.
+  // ENG.svg: the id sits under the username in reference mint, copy-only.
   walletHeroId: {
-    color: colors.white,
+    color: "#83F2D6",
     fontFamily: typography.family,
     fontSize: 13,
     fontVariant: ["tabular-nums"],
-    fontWeight: typography.labelWeight,
-  },
-  // Round 2 (founder): quiet chip — content-hugging, borderless, small type.
-  walletHeroIdChip: {
-    alignSelf: "flex-start",
-    backgroundColor: "rgba(255,255,255,0.14)",
-    borderRadius: radii.chip,
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-  },
-  walletHeroIdLabel: {
-    color: "rgba(255,255,255,0.72)",
-    fontFamily: typography.family,
-    fontSize: 11,
-    fontWeight: typography.labelWeight,
-    letterSpacing: 0.3,
+    fontWeight: "600",
+    letterSpacing: 0.4,
   },
   walletHeroIdRow: {
-    marginTop: spacing.sm,
+    justifyContent: "flex-end",
     maxWidth: "100%",
   },
-  walletHeroIdRowCompact: {
-    marginBottom: spacing.xs,
-    marginTop: spacing.xs,
+  walletHeroPanel: {
+    // Pull the notch strip up over the green band's skirt; the opaque body
+    // below the strip hides the band's straight bottom edge.
+    marginTop: -28,
   },
-  walletHeroGlassPanel: {
+  walletHeroNotchDip: {
+    left: 0,
+    pointerEvents: "none",
+    position: "absolute",
+    right: 0,
+    top: 0,
+  },
+  walletHeroPanelBody: {
     alignItems: "center",
-    backgroundColor: webProfileWalletHeroSurface.glassFallbackColor,
-    borderColor: webProfileWalletHeroSurface.glassBorderColor,
-    borderRadius: 18,
-    borderTopLeftRadius: 18,
-    borderTopRightRadius: 18,
-    borderWidth: 1,
-    boxShadow: "0 4px 24px rgba(24, 97, 144, 0.12)",
-    gap: spacing.sm,
-    marginHorizontal: -18,
-    marginTop: -10,
-    minHeight: 260,
+    backgroundColor: "#EDF3EF",
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    gap: 5,
     overflow: "hidden",
-    paddingHorizontal: 28,
-    paddingBottom: 40,
-    paddingTop: 24,
-  },
-  walletHeroGlassPanelCompact: {
-    marginHorizontal: -14,
-    marginTop: -6,
-    // 0, not undefined — same skip-merge pitfall as the header: the desktop
-    // minHeight (260) survived and left ~70px of empty gradient below the
-    // Withdraw button on phones.
-    minHeight: 0,
-    paddingBottom: 20,
-    paddingHorizontal: 16,
-    paddingTop: 18,
+    paddingBottom: 22,
+    paddingHorizontal: 24,
+    paddingTop: 30,
+    position: "relative",
   },
   walletKicker: {
-    color: walletGlassInk,
+    color: "#3B3B3B",
     fontFamily: typography.family,
-    fontSize: 15,
-    fontWeight: typography.bodyWeight,
+    fontSize: 13,
+    fontWeight: "500",
     textAlign: "center",
   },
   walletAmountRow: {
     alignItems: "flex-end",
     flexDirection: "row",
     gap: spacing.xs,
+    marginTop: 2,
   },
   walletAmount: {
-    color: walletGlassInk,
+    color: "#3B3B3B",
     fontFamily: typography.family,
-    fontSize: 48,
-    fontWeight: "600",
-    lineHeight: 56,
+    fontSize: 34,
+    fontWeight: "800",
+    lineHeight: 40,
   },
   walletAmountCompact: {
-    fontSize: 36,
-    lineHeight: 42,
+    fontSize: 32,
+    lineHeight: 38,
   },
   walletCurrency: {
-    color: walletGlassInk,
-    fontFamily: typography.family,
-    fontSize: 20,
-    fontWeight: "600",
-    paddingBottom: 7,
-  },
-  walletCurrencyCompact: {
-    fontSize: 16,
-    paddingBottom: 4,
-  },
-  walletUpdated: {
-    color: walletGlassInk,
+    color: "#3B3B3B",
     fontFamily: typography.family,
     fontSize: 14,
+    fontWeight: "800",
+    paddingBottom: 5,
+  },
+  walletUpdated: {
+    color: "rgba(59,59,59,0.8)",
+    fontFamily: typography.family,
+    fontSize: 11,
+    fontWeight: "500",
   },
   walletWithdrawButton: {
     alignItems: "center",
-    backgroundColor: colors.primary,
+    alignSelf: "center",
+    backgroundColor: "#00CC99",
     borderRadius: radii.chip,
     flexDirection: "row",
-    gap: spacing.xs,
+    gap: 7,
     justifyContent: "center",
-    marginTop: 18,
-    minHeight: 60,
-    paddingHorizontal: 28,
-    width: "100%",
-  },
-  walletWithdrawButtonCompact: {
-    marginTop: 12,
-    minHeight: 48,
-    paddingHorizontal: 20,
+    marginTop: 10,
+    minHeight: 40,
+    paddingHorizontal: 26,
   },
   walletWithdrawText: {
     color: colors.white,
     fontFamily: typography.family,
-    fontSize: 20,
+    fontSize: 15,
     fontWeight: "600",
-  },
-  walletWithdrawTextCompact: {
-    fontSize: 17,
   },
   cashbackSummaryCard: {
     backgroundColor: colors.card,

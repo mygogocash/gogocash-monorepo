@@ -35,32 +35,30 @@ const renderHero = (props: Parameters<typeof AccountWalletHeroCard>[0] = {}) =>
   );
 
 describe("AccountWalletHeroCard masked user id (render)", () => {
-  it("shows the masked id by default with reveal and copy controls", () => {
+  // Owner redesign 2026-08-12 (ENG.svg): the hero id is copy-only — the
+  // reveal eye is gone and the full id can never be un-masked here.
+  it("shows the masked id with a copy control and no reveal eye", () => {
     renderHero();
     expect(screen.getByText("***user")).toBeTruthy();
-    expect(screen.getByLabelText("Show User ID")).toBeTruthy();
+    expect(screen.queryByLabelText("Show User ID")).toBeNull();
     expect(screen.getByLabelText("Copy User ID")).toBeTruthy();
     expect(screen.queryByText("demo-user-id")).toBeNull();
   });
 
-  it("gives both compact identity controls a 44px mobile touch target", () => {
+  it("gives the copy control a 44px mobile touch target", () => {
     renderHero();
 
-    const revealStyle = getComputedStyle(screen.getByLabelText("Show User ID"));
     const copyStyle = getComputedStyle(screen.getByLabelText("Copy User ID"));
 
-    expect(revealStyle.height).toBe("44px");
-    expect(revealStyle.width).toBe("44px");
     expect(copyStyle.height).toBe("44px");
     expect(copyStyle.width).toBe("44px");
   });
 
-  it("reveals the full user id when the eye control is pressed", () => {
+  it("never reveals the full user id from the hero", () => {
     renderHero();
-    fireEvent.click(screen.getByLabelText("Show User ID"));
-    expect(screen.getByText("demo-user-id")).toBeTruthy();
-    expect(screen.getByLabelText("Hide User ID")).toBeTruthy();
-    expect(screen.queryByText("***user")).toBeNull();
+    fireEvent.click(screen.getByText("***user"));
+    expect(screen.queryByText("demo-user-id")).toBeNull();
+    expect(screen.getByText("***user")).toBeTruthy();
   });
 });
 

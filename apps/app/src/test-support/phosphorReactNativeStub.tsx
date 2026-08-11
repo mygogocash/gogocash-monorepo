@@ -14,6 +14,7 @@ export {
   StubIcon as Airplane,
   StubIcon as AirplaneTilt,
   StubIcon as ArrowRight,
+  StubIcon as ArrowsClockwise,
   StubIcon as ArrowSquareOut,
   StubIcon as ArrowsLeftRight,
   StubIcon as Bank,

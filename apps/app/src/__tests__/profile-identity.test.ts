@@ -52,9 +52,11 @@ describe("profileIdentity > resolveProfileDisplayName", () => {
 });
 
 describe("profileIdentity > resolveProfileLastUpdated", () => {
-  it("given backend mode > then returns null — there is no real timestamp to show", () => {
+  it("given backend mode > then stamps the data-load time (owner decision 2026-08-12)", () => {
     accountDataSource.current = "backend";
-    expect(resolveProfileLastUpdated()).toBeNull();
+    expect(resolveProfileLastUpdated(new Date(2026, 7, 12, 0, 52))).toBe(
+      "Last Updated: 12 Aug 2026 00:52",
+    );
   });
 
   it("given fixtures mode > then keeps the fixture timestamp for design parity", () => {

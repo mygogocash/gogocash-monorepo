@@ -135,8 +135,10 @@ describe("Account hub route parity", () => {
     // 260 glass) silently survived. Overrides must use 0, not undefined.
     const shellFile = readMobileFile("src/components/AccountPageShell.tsx");
     expect(shellFile).not.toContain("minHeight: undefined");
-    expect(shellFile).toMatch(/walletHeroHeaderCompact:[\s\S]*?minHeight: 0/);
-    expect(shellFile).toMatch(/walletHeroGlassPanelCompact:[\s\S]*?minHeight: 0/);
+    // Owner redesign 2026-08-12 (ENG.svg): one layout at every width — the
+    // compact minHeight overrides (and the bug class they carried) are gone.
+    expect(shellFile).not.toContain("walletHeroHeaderCompact");
+    expect(shellFile).not.toContain("walletHeroGlassPanelCompact");
   });
 
   it("quest page > given migrated account screen > then it renders quest tabs, task detail, and bottom nav", () => {
@@ -382,7 +384,7 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain('sourceAsset: "profile/back_wallet.svg"');
     expect(designFile).toContain('headerColor: "#00AA80"');
     expect(designFile).toContain('assetBaseColor: "#5D87FF"');
-    expect(designFile).toContain('outerColor: "#8ADBAE"');
+    expect(designFile).toContain('outerColor: "#E4E4E4"');
     expect(designFile).toContain('glassBorderColor: "rgba(255, 255, 255, 0.4)"');
     expect(designFile).toContain("glassBackgroundImage");
     expect(shellFile).toContain("profileSurfaceMobile");
@@ -395,45 +397,35 @@ describe("Account hub route parity", () => {
     expect(surfacesFile).toContain('profileContentInner: isDark ? "rgba(26,31,29,0.8)" : "rgba(255,255,255,0.8)"');
     expect(shellFile).toContain("padding: 16");
     expect(shellFile).toContain("walletHeroTopBand");
-    expect(shellFile).toContain("walletHeroGlassPanel");
-    expect(shellFile).toContain("walletHeroGlassGradientStyle");
-    expect(shellFile).toContain("webProfileWalletHeroSurface.glassBackgroundImage");
+    // Owner redesign 2026-08-12 (ENG.svg reference): frosted notch panel drawn
+    // from the reference's exact masked path; id in reference mint, copy-only.
+    expect(shellFile).toContain("walletHeroPanel");
+    expect(shellFile).toContain("WALLET_HERO_NOTCH_PATH");
+    expect(shellFile).not.toContain("walletHeroGlassGradientStyle");
     expect(shellFile).toContain("COMPACT_WALLET_HERO_MAX_WIDTH");
     expect(shellFile).toContain("DESKTOP_WALLET_AVATAR_SIZE");
-    expect(shellFile).toContain("walletHeroGlassPanelCompact");
-    expect(shellFile).toContain("walletHeroIdRowCompact");
-    // Redesign 2026-07-11 (founder): the masked USER ID was 58%-alpha text
-    // floating on the green band — now a labeled high-contrast chip.
-    expect(shellFile).toContain("walletHeroIdChip");
-    expect(shellFile).toMatch(/walletHeroId:[\s\S]*?color: colors\.white/);
-    expect(shellFile).toContain('label={tc("User ID")}');
-    // Round 2 (founder): quieter chip — hugs its content (no full-width
-    // stretch), no border, small 13pt value.
-    expect(shellFile).not.toMatch(/walletHeroIdChip: \{[^}]*borderWidth/);
+    expect(shellFile).not.toContain("walletHeroIdChip");
+    expect(shellFile).toMatch(/walletHeroId:[\s\S]*?color: "#83F2D6"/);
+    expect(shellFile).toContain("showReveal={false}");
     expect(shellFile).toMatch(/walletHeroId:[\s\S]*?fontSize: 13/);
-    expect(shellFile).not.toMatch(/walletHeroIdRowCompact: \{[^}]*width: "100%"/);
     const maskedRow = readMobileFile("src/components/MaskedUserIdRow.tsx");
-    expect(maskedRow).toContain("label");
+    expect(maskedRow).toContain("showReveal");
     expect(shellFile).toContain("profileContentMobile");
     expect(shellFile).toContain("profileContentDesktop");
     expect(shellFile).toContain("webProfileWalletHeroSurface.headerColor");
     expect(shellFile).toContain("webProfileWalletHeroSurface.outerColor");
-    expect(shellFile).toContain("webProfileWalletHeroSurface.glassFallbackColor");
-    expect(shellFile).toContain("webProfileWalletHeroSurface.glassBorderColor");
-    expect(shellFile).toContain('const walletGlassInk = "#3B3B3B"');
-    expect(shellFile).toContain("color: walletGlassInk");
+    // ENG.svg ink is applied directly on the panel copy.
+    expect(shellFile).toContain('color: "#3B3B3B"');
     expect(shellFile).not.toMatch(/walletKicker:\s*\{[^}]*color:\s*colors\.ink/);
     expect(shellFile).not.toContain('backgroundColor: "rgba(194, 232, 246, 0.88)"');
     expect(shellFile).not.toContain('backgroundColor: "rgba(112, 157, 255, 0.28)"');
-    expect(shellFile).toContain("marginTop: -10");
-    expect(shellFile).toContain("minHeight: 260");
-    expect(shellFile).toContain("DESKTOP_WALLET_AVATAR_SIZE = 72");
-    expect(shellFile).toContain("fontSize: 48");
-    expect(shellFile).toContain("lineHeight: 56");
-    expect(shellFile).toContain("minHeight: 60");
-    expect(shellFile).toContain("fontSize: 20");
-    expect(shellFile).toContain("borderTopLeftRadius: 18");
-    expect(shellFile).toContain("paddingHorizontal: 28");
+    // Owner redesign 2026-08-12 (ENG.svg): panel shoulders overlap the green
+    // band, 52/64pt avatars, 34pt amount, 40pt centered Withdraw pill.
+    expect(shellFile).toContain("marginTop: -28");
+    expect(shellFile).toContain("DESKTOP_WALLET_AVATAR_SIZE = 64");
+    expect(shellFile).toMatch(/walletAmount:[\s\S]*?fontSize: 34/);
+    expect(shellFile).toMatch(/walletWithdrawButton:[\s\S]*?minHeight: 40/);
+    expect(shellFile).toMatch(/walletWithdrawButton:[\s\S]*?alignSelf: "center"/);
     expect(profileFile).toContain("profileHubStack");
     expect(profileFile).toContain("profilePanelShell");
     expect(profileFile).toContain('backgroundColor: "transparent"');

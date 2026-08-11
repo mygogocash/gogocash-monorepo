@@ -1182,7 +1182,7 @@ export const webProfileWalletHeroSurface = {
   sourceAsset: "profile/back_wallet.svg",
   headerColor: "#00AA80",
   assetBaseColor: "#5D87FF",
-  outerColor: "#8ADBAE",
+  outerColor: "#E4E4E4",
   glassFallbackColor: "#BFEAF0",
   glassBorderColor: "rgba(255, 255, 255, 0.4)",
   glassBackgroundImage:

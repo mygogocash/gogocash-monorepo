@@ -71,8 +71,24 @@ export function resolveProfileInitials(session: MobileSession | null): string | 
 }
 
 /** Backend mode has no real balance timestamp — hide the row instead of faking one. */
-export function resolveProfileLastUpdated(): string | null {
-  return isBackendMode() ? null : webProfileWalletSummary.lastUpdated;
+const WALLET_UPDATED_MONTHS = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+] as const;
+
+/** ENG.svg reference format: "Last Updated: 18 Feb 2026 16:30". */
+export function formatWalletLastUpdated(at: Date): string {
+  const hh = String(at.getHours()).padStart(2, "0");
+  const mm = String(at.getMinutes()).padStart(2, "0");
+  return `Last Updated: ${at.getDate()} ${WALLET_UPDATED_MONTHS[at.getMonth()]} ${at.getFullYear()} ${hh}:${mm}`;
+}
+
+/** Backend mode stamps the data-load moment (owner decision 2026-08-12);
+ * fixtures keep the design-parity constant. */
+export function resolveProfileLastUpdated(now: Date = new Date()): string | null {
+  return isBackendMode()
+    ? formatWalletLastUpdated(now)
+    : webProfileWalletSummary.lastUpdated;
 }
 
 /** Hero "USER ID" chip value — the real account id in backend mode (it is also
