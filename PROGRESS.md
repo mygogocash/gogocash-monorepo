@@ -40,7 +40,7 @@ the status rollup.
 | D1 | Widen the client projection to keep the `statistics` series | `feat/admin-native-statistics-projection` (deleted) | [#1684](https://github.com/mygogocash/gogocash-monorepo/pull/1684) | 9 pass / 9 skipping / 0 failed | `[x] Completed` — merged `7a260874`; zero API work, as predicted |
 | D2 | Chart GMV and payout over time | `feat/admin-native-money-over-time` (deleted) | [#1685](https://github.com/mygogocash/gogocash-monorepo/pull/1685) | 9 pass / 9 skipping / 0 failed | `[x] Completed` — merged `a48da1e2`; **bars on a shared scale**, `react-native-svg` declined |
 | D3+ | 70/30 split, fee cap, USD, merchant dimension, leakage, funnel, MAU | — | — | — | `[ ] Pending` — sliceable; cheapest first item is the leakage ratio |
-| **X** | **`formatDate` does not exist in this app** — money-path screens render `created_at` as a raw ISO string, a live §6.1 violation | — | — | — | `[ ] Pending` — small, cheap, and independent of every phase above |
+| **X** | **Date display** — `src/format/dateFormat.ts`, ported from the web helper; 5 raw-ISO render sites fixed | `feat/admin-native-format-dates` (deleted) | [#1688](https://github.com/mygogocash/gogocash-monorepo/pull/1688) | 9 pass / 9 skipping / 0 failed | `[x] Completed` — merged `472277ec` |
 | E | Region + settlement (schema) | — | — | — | `[ ] Pending` — security review |
 | F | Money-path batch | — | — | — | **Not built, by decision** |
 | G | Lending domain | — | — | — | `[ ] Pending` — new financial product |
@@ -222,24 +222,38 @@ Two defects the browser caught that the tests could not have:
 
 Ordered by value per unit of effort, not by phase letter.
 
-1. **`formatDate` (row X)** — smallest real defect on the board. Money-path
-   screens show raw ISO timestamps to operators today. Independent of everything
-   else.
-2. **B6 — states** — `Skeleton`, `QueryError`, `EmptyState`, `ErrorBoundary`,
+1. **B6 — states** — `Skeleton`, `QueryError`, `EmptyState`, `ErrorBoundary`,
    `Toast`. Every screen benefits, nothing depends on it, and it is the cheapest
-   way to stop screens looking broken while they load or fail.
-3. **D3+ leakage ratio** — `intent.clicks` and `conversionCount` both already
+   way to stop screens looking broken while they load or fail. Note the web admin's
+   own versions carry defects to FIX rather than port: no focus trap, no focus
+   restore, a scroll-lock that hard-resets to `"unset"` so nested modals clobber
+   each other, and three visually distinct loading languages coexisting.
+2. **D3+ leakage ratio** — `intent.clicks` and `conversionCount` both already
    exist and are never divided. The `statistics` bundle also carries a **Clicks**
    series nothing renders yet, so this is largely wiring.
-4. **B3 — shell and navigation** — the single biggest jump in day-to-day
+3. **B3 — shell and navigation** — the single biggest jump in day-to-day
    usability, and it unlocks the 5 `?tab=` destinations that cannot be reached
    natively at all right now.
-5. **B4 — `DataTable`** — needed before any list screen reads like the web admin.
-6. **Native dark-mode check** — lower urgency than it looks: the appearance picker
+4. **B4 — `DataTable`** — needed before any list screen reads like the web admin.
+5. **Native dark-mode check** — lower urgency than it looks: the appearance picker
    gives operators a working manual override, so a device whose OS-change signal
    never fires is an inconvenience, not a trap.
-7. **B5 — forms** — the biggest item; take one editor at a time, largest last.
-8. **MAU** — think hardest before starting. PostHog gives a consented-events
+6. **B5 — forms** — the biggest item; take one editor at a time, largest last.
+7. **MAU** — think hardest before starting. PostHog gives a consented-events
    floor, not MAU, and a zero must read as "the pipe broke", never "usage fell".
-9. **E and G** — both security-review gated. G is a net-new financial product.
+8. **E and G** — both security-review gated. G is a net-new financial product.
    **F stays not built, by decision.**
+
+## Formatters: one home, eventually
+
+`src/format/dateFormat.ts` (added by #1688) is a deliberate port of
+`apps/admin/src/lib/dateFormat.ts`, not a reimplementation — money-path output is
+reconciled against the web admin character by character, so a merely-close
+formatter produces false positives that drown the real differences. **If the web
+helper changes, change this with it.** Both test suites assert the same cases so
+they fail on drift.
+
+`formatMoney.ts` still sits under `src/money-path/` and is already imported from
+`src/charts/`, so the app now has two formatter homes. Worth consolidating into
+`src/format/`; deliberately not done as a side effect of a display fix, because it
+would touch money-path tests.
