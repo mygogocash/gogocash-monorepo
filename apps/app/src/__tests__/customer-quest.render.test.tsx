@@ -398,9 +398,10 @@ describe("CustomerQuestScreen — Wave B (B5) foundations adopted (source signal
 
   it("fires the impact() haptic from the tab-strip selection handler", () => {
     // The tab MotionPressable onPress must both switch the tab and fire the haptic.
-    expect(questSource).toMatch(/setActiveTab\(tabId\)/);
+    // (2026-08-12: the restored inline segmented strip presses with tab.id.)
+    expect(questSource).toMatch(/setActiveTab\(tab\.id\)/);
     expect(questSource).toMatch(
-      /onValueChange=\{\(tabId\) => \{[\s\S]*?haptics\.impact\(\)[\s\S]*?\}\}/,
+      /onPress=\{\(\) => \{\s*haptics\.impact\(\);\s*setActiveTab\(tab\.id\);\s*\}\}/,
     );
   });
 

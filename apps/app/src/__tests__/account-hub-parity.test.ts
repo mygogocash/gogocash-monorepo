@@ -231,12 +231,13 @@ describe("Account hub route parity", () => {
     expect(questFile).not.toContain("USER 1");
     expect(questFile).not.toContain("1500 - index * 120");
 
-    // The mobile leaderboard selector now shares Wallet's calm folder-tab
-    // treatment. Keep the real rank panel and reject the old trophy-glyph proxy
-    // that made this section read like a separate navigation system.
-    expect(questFile).toContain("CustomerSectionTabs");
+    // 2026-08-12 owner direction: the quest strip is the owner-approved
+    // segmented control again (icons + outlined active pill — the design the
+    // native v0.4.0 build still ships), NOT Wallet's folder tabs. See
+    // quest-tab-segmented.test.ts for the full contract.
+    expect(questFile).not.toContain("CustomerSectionTabs");
     expect(questFile).toContain("webQuestTabs.map");
-    expect(questFile).not.toContain("TrophyIcon");
+    expect(questFile).toContain("questTabGlyphById");
   });
 
   it("quest tasks > given the Tasks tab is selected > then it matches the staging task rows", () => {
