@@ -23,12 +23,12 @@ the status rollup.
 
 | Phase | Scope | Branch | PR | CI | Status |
 |---|---|---|---|---|---|
-| A | Token foundation — palette, contrast, tokens, typography, breakpoints, elevation, numeric, gate test | `feat/admin-native-design-system` | #TBD | — | `[x] Completed` |
-| B1 | Provider slice — ThemeProvider, useThemedStyles, preference store, ThemedStack, stub extensions | same | #TBD | — | `[x] Completed` |
-| B2 | `surfaces.ts` composite recipes | same | #TBD | — | `[x] Completed` |
-| C1 | Shared primitives — BarChart, MoneyPathListScreen, ConfirmWriteSheet, WebFallbackScreen | same | #TBD | — | `[x] Completed` |
-| C2 | Read-only band — 14 files | same | #TBD | — | `[x] Completed` |
-| C3 | Catalog band — ~13 files | `feat/admin-native-catalog-band` | — | — | `[ ] Pending` |
+| A | Token foundation — palette, contrast, tokens, typography, breakpoints, elevation, numeric, gate test | `feat/admin-native-design-system` | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | running | `[PR Pending]` |
+| B1 | Provider slice — ThemeProvider, useThemedStyles, preference store, ThemedStack, stub extensions | same | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | running | `[PR Pending]` |
+| B2 | `surfaces.ts` composite recipes | same | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | running | `[PR Pending]` |
+| C1 | Shared primitives — BarChart, MoneyPathListScreen, ConfirmWriteSheet, WebFallbackScreen | same | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | running | `[PR Pending]` |
+| C2 | Read-only band — 14 files | same | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | running | `[PR Pending]` |
+| C3 | Catalog band — 13 files | `feat/admin-native-catalog-band` | — | — | `[/] In Progress` — subagent, isolated worktree, PR targets the design-system branch |
 | C4 | Money-path write screens — 5 files | `feat/admin-native-money-path-styles` | — | — | `[ ] Pending` — **founder gate, see below** |
 | C5 | Flip `DARK_MODE_ENABLED`, theme picker, ratchet → 0 | — | — | — | `[ ] Pending` — blocked on C3+C4 |
 | D | Read-only analytics backfill (API) | — | — | — | `[ ] Pending` |
