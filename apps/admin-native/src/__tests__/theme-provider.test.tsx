@@ -95,22 +95,45 @@ describe("ThemeProvider — resolution", () => {
   });
 });
 
-describe("ThemeProvider — the dark clamp", () => {
-  it("keeps colours on day while dark mode is gated", () => {
+describe("ThemeProvider — dark mode", () => {
+  it("renders the NIGHT palette when the OS asks for dark", () => {
     __setColorScheme("dark");
     const output = renderProbe();
-    // Honest about what the OS asked for...
     expect(output).toContain("resolved=dark");
-    // ...but the palette is still day, so unmigrated screens stay readable.
+    expect(output).toContain(`canvas=${nightColors.canvas}`);
+    expect(output).toContain("isDark=true");
+  });
+
+  it("renders the DAY palette when the OS asks for light", () => {
+    __setColorScheme("light");
+    const output = renderProbe();
+    expect(output).toContain("resolved=light");
     expect(output).toContain(`canvas=${dayColors.canvas}`);
     expect(output).toContain("isDark=false");
   });
 
-  it("documents the flag that lifts the clamp", () => {
-    // If this fails, dark mode was enabled — confirm the UNMIGRATED ratchet in
-    // theme-contract.test.ts is empty, then update this expectation.
-    expect(DARK_MODE_ENABLED).toBe(false);
+  it("lets an explicit light preference beat a dark OS", () => {
+    // The operator's choice outranks the system, which is the whole reason a
+    // preference is stored at all.
+    __setColorScheme("dark");
+    Platform.OS = "web"; // readSync is web-only
+    const store: ThemePreferenceStore = {
+      ...emptyStore(),
+      readSync: () => "light",
+    };
+    const output = renderProbe(store);
+    expect(output).toContain("resolved=light");
+    expect(output).toContain(`canvas=${dayColors.canvas}`);
+  });
+
+  it("has the kill switch ON, and the two palettes really differ", () => {
+    // Turned on once the UNMIGRATED ratchet reached zero — every screen now
+    // declares an explicit themed text colour, so the black-on-black failure
+    // mode this flag existed to prevent is gone. Set it back to `false` in
+    // darkModeFlag.ts to re-clamp; nothing else needs to change.
+    expect(DARK_MODE_ENABLED).toBe(true);
     expect(nightColors.canvas).not.toBe(dayColors.canvas);
+    expect(nightColors.ink).not.toBe(dayColors.ink);
   });
 });
 
