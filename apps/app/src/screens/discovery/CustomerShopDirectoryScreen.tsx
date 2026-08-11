@@ -51,7 +51,6 @@ import {
   getDesktopShellOffset,
   getResponsiveHomeLayoutMetrics,
   getShopDirectoryGridMetrics,
-  webHomeSearchPlaceholder,
   webShopDirectory,
   type WebShopDirectorySort,
   type WebShopType,
@@ -310,30 +309,6 @@ export function CustomerShopDirectoryScreen() {
     [gridMetrics.cardWidth, shopDirectoryRowHeight, styles],
   );
 
-  // Desktop search lives in the header (CustomerDesktopHeader); only mobile needs the sticky search.
-  const stickySearchHeader = homeLayout.isDesktop ? null : (
-    <View
-      style={[
-        styles.stickySearch,
-        {
-          paddingHorizontal: homeLayout.contentHorizontalPadding,
-          paddingTop: Math.max(8, insets.top + 8),
-        },
-      ]}
-    >
-      <View style={styles.searchPill}>
-        <SearchIcon
-          color={colors.primaryDark}
-          size={20}
-          strokeWidth={typography.iconStrokeWidth}
-        />
-        <Text numberOfLines={1} style={styles.searchText}>
-          {tc(webHomeSearchPlaceholder)}
-        </Text>
-      </View>
-    </View>
-  );
-
   const shopContent = (
     <>
       {specificPageBanner.promo ? (
@@ -538,7 +513,6 @@ export function CustomerShopDirectoryScreen() {
                 },
               ]}
             >
-              {stickySearchHeader}
               {shopContent}
             </View>
             <View
@@ -564,8 +538,6 @@ export function CustomerShopDirectoryScreen() {
       <View
         style={[styles.phoneFrame, { maxWidth: homeLayout.contentMaxWidth }]}
       >
-        {stickySearchHeader}
-
         <ScrollView
           {...bottomNavScrollProps}
           contentContainerStyle={[
@@ -573,6 +545,11 @@ export function CustomerShopDirectoryScreen() {
             {
               paddingBottom: homeLayout.pageBottomPadding,
               paddingHorizontal: homeLayout.contentHorizontalPadding,
+              // Was the removed decorative sticky-search pill's top inset; the
+              // scroll content now owns the status-bar->content gap (same form
+              // as the category directory screens). Keep the additive
+              // `insets.top + 8` shape — see search-header-top-inset.test.ts.
+              paddingTop: Math.max(8, insets.top + 8),
             },
           ]}
           refreshControl={

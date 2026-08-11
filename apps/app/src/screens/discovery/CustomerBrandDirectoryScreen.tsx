@@ -7,7 +7,6 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Search as SearchIcon } from "@mobile/theme/icons";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { useSpecificPageBanner } from "@mobile/account/specificPageBannerResource";
 import { useDirectoryOfferBrowse } from "@mobile/account/useDirectoryOfferBrowse";
@@ -29,7 +28,6 @@ import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { haptics } from "@mobile/lib/haptics";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
-import { typography } from "@mobile/theme/tokens";
 
 import { createDiscoveryScreenStyles } from "./customerDiscoveryStyles";
 
@@ -38,7 +36,6 @@ import {
   getDesktopShellOffset,
   getResponsiveHomeLayoutMetrics,
   webBrandDirectory,
-  webHomeSearchPlaceholder,
   type WebBrandDirectorySort,
 } from "@mobile/design/webDesignParity";
 
@@ -214,26 +211,6 @@ export function CustomerBrandDirectoryScreen() {
     [brandDirectoryRowHeight, gridMetrics.cardWidth]
   );
 
-  // Desktop search lives in the header (CustomerDesktopHeader); only mobile needs the sticky search.
-  const stickySearchHeader = homeLayout.isDesktop ? null : (
-    <View
-      style={[
-        styles.stickySearch,
-        {
-          paddingHorizontal: homeLayout.contentHorizontalPadding,
-          paddingTop: Math.max(8, insets.top + 8),
-        },
-      ]}
-    >
-      <View style={styles.searchPill}>
-        <SearchIcon color={colors.primaryDark} size={20} strokeWidth={typography.iconStrokeWidth} />
-        <Text numberOfLines={1} style={styles.searchText}>
-          {tc(webHomeSearchPlaceholder)}
-        </Text>
-      </View>
-    </View>
-  );
-
   const brandContent = (
     <>
       {specificPageBanner.promo ? (
@@ -344,7 +321,6 @@ export function CustomerBrandDirectoryScreen() {
                 },
               ]}
             >
-              {stickySearchHeader}
               {brandContent}
             </View>
             <View
@@ -368,8 +344,6 @@ export function CustomerBrandDirectoryScreen() {
   return (
     <View style={styles.viewport}>
       <View style={[styles.phoneFrame, { maxWidth: homeLayout.contentMaxWidth }]}>
-        {stickySearchHeader}
-
         <ScrollView
           {...bottomNavScrollProps}
           contentContainerStyle={[
@@ -377,6 +351,11 @@ export function CustomerBrandDirectoryScreen() {
             {
               paddingBottom: homeLayout.pageBottomPadding,
               paddingHorizontal: homeLayout.contentHorizontalPadding,
+              // Was the removed decorative sticky-search pill's top inset; the
+              // scroll content now owns the status-bar->content gap (same form
+              // as the category directory screens). Keep the additive
+              // `insets.top + 8` shape — see search-header-top-inset.test.ts.
+              paddingTop: Math.max(8, insets.top + 8),
             },
           ]}
           refreshControl={

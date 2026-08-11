@@ -228,9 +228,11 @@ describe("Thai locale sweep — render sites are tc()-wrapped", () => {
     expect(s).not.toContain("`${brand} logo`");
   });
 
-  it("BrandCard wraps the coupon chip and directories wrap the search pill", () => {
+  it("BrandCard wraps the coupon chip and directories dropped the dead search pill", () => {
     expect(read("components/BrandCard.tsx")).toMatch(/tc\((props\.label|label)\)/);
-    expect(read("screens/discovery/CustomerBrandDirectoryScreen.tsx")).toContain(
+    // The decorative (non-interactive) sticky search pill was removed from the
+    // discovery directories; nothing should reference its placeholder anymore.
+    expect(read("screens/discovery/CustomerBrandDirectoryScreen.tsx")).not.toContain(
       "tc(webHomeSearchPlaceholder)",
     );
   });
