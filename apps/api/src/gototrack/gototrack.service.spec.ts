@@ -1675,8 +1675,21 @@ describe('GototrackService — kill switch (A1)', () => {
 });
 
 describe('GoGoTrack merchant seed catalog', () => {
-  it('merchant seed > given MVP target > then defines 30 merchant mapping candidates', () => {
-    expect(defaultGototrackMerchants).toHaveLength(30);
+  it('merchant seed > given the TH-active involve catalogue > then every row is mappable', () => {
+    // 29 = the offers in the live catalogue that are involve-sourced, TH-scoped,
+    // active, AND have a Play-Store-verified consumer app. The count is pinned only
+    // to make a change deliberate; the assertion below is the one with teeth.
+    expect(defaultGototrackMerchants).toHaveLength(29);
+
+    // No unmappable placeholder rows. Previously the seed carried brands with no
+    // catalogue offer at all (temu, booking, grab, amazon, ebay…), which are
+    // indistinguishable from a brand merely awaiting mapping — so an operator could
+    // not tell "not done yet" from "can never be done". Every row now names a real
+    // offer_id that map-gototrack-merchants can resolve.
+    const withoutOffer = defaultGototrackMerchants
+      .filter((merchant) => !merchant.offer_id)
+      .map((merchant) => merchant.brand_slug);
+    expect(withoutOffer).toEqual([]);
     expect(defaultGototrackMerchants).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -1691,17 +1704,48 @@ describe('GoGoTrack merchant seed catalog', () => {
         }),
       ]),
     );
-    // #953 v1 — Shopee is the sole launch-ready seed; others stay off until
-    // ops maps Involve ids.
     const shopee = defaultGototrackMerchants.find(
       (merchant) => merchant.brand_slug === 'shopee',
     );
     expect(shopee?.enabled).toBe(true);
-    expect(
-      defaultGototrackMerchants
-        .filter((merchant) => merchant.brand_slug !== 'shopee')
-        .every((merchant) => merchant.enabled === false),
-    ).toBe(true);
+  });
+
+  /**
+   * Replaces the old "Shopee is the ONLY enabled row" assertion.
+   *
+   * That one encoded a moment in time rather than a safety property: it went red
+   * the instant a second brand shipped enabled, so onboarding meant editing the
+   * test per brand — churn that trains people to loosen assertions.
+   *
+   * This is the property that actually matters. An enabled row with placeholder
+   * zero ids is not harmlessly inert: it lists in the customer catalogue
+   * (`listMerchants` filters on `enabled` alone), its packages enter the client
+   * detection allowlist and burn the shared detect budget, `matchMerchant`
+   * downgrades it to `manual_review` so no nudge ever renders, and
+   * `resolveMintIdentity` rejects it outright with "not activatable yet". The
+   * brand appears supported and can never pay. Enabling before mapping is the
+   * ordering hazard, and this assertion is what makes it impossible to ship.
+   */
+  it('merchant seed > given any enabled row > then it carries real affiliate ids, never placeholder zeros', () => {
+    const enabledWithoutIds = defaultGototrackMerchants
+      .filter((merchant) => merchant.enabled)
+      .filter((merchant) => !merchant.offer_id || !merchant.network_merchant_id)
+      .map((merchant) => merchant.brand_slug);
+
+    expect(enabledWithoutIds).toEqual([]);
+  });
+
+  it('merchant seed > given a disabled row > then placeholder zeros are expected and fine', () => {
+    // The converse, stated so nobody "fixes" the zeros by inventing ids. A
+    // disabled row is invisible to customers and undetectable, so zeros there are
+    // the honest representation of "ops has not mapped this yet".
+    const disabled = defaultGototrackMerchants.filter(
+      (merchant) => !merchant.enabled,
+    );
+    for (const merchant of disabled) {
+      expect(typeof merchant.offer_id).toBe('number');
+      expect(typeof merchant.network_merchant_id).toBe('number');
+    }
   });
 });
 
