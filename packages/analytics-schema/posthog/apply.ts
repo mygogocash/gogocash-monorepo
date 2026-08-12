@@ -36,8 +36,10 @@ import { validateManifest } from "./validate.ts";
 
 export interface EntityApplyResult {
   key: string;
-  action: "created" | "updated" | "noop";
-  id: number | string;
+  action: "created" | "updated" | "noop" | "failed";
+  id?: number | string;
+  /** Only for `action: "failed"` — the message, never a payload echo. */
+  error?: string;
 }
 
 export interface ApplyResult {
@@ -76,18 +78,39 @@ async function applyEntityKind<Def extends KeyedDef>(
     if (!def) continue; // unreachable given `desired` is built from `defs` above.
     const payload = toPayload(def);
 
+    // #1581 — a per-entity failure (e.g. PostHog's free-tier alert cap 400ing
+    // the sixth alert) used to throw out of this loop and abort the ENTIRE
+    // apply: everything sequenced after the failing entity was silently never
+    // attempted. Record the casualty and keep going; applyManifest throws at
+    // the end with every failure named, so the run still fails loudly.
     if (entry.action === "create") {
-      const created = await create(payload);
-      idsByKey.set(entry.key, created.id);
-      results.push({ key: entry.key, action: "created", id: created.id });
+      try {
+        const created = await create(payload);
+        idsByKey.set(entry.key, created.id);
+        results.push({ key: entry.key, action: "created", id: created.id });
+      } catch (error) {
+        results.push({
+          key: entry.key,
+          action: "failed",
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
       continue;
     }
 
     if (entry.action === "update") {
       const remoteId = entry.remoteId as number | string;
-      await update(remoteId, payload);
-      idsByKey.set(entry.key, remoteId);
-      results.push({ key: entry.key, action: "updated", id: remoteId });
+      try {
+        await update(remoteId, payload);
+        idsByKey.set(entry.key, remoteId);
+        results.push({ key: entry.key, action: "updated", id: remoteId });
+      } catch (error) {
+        results.push({
+          key: entry.key,
+          action: "failed",
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
       continue;
     }
 
@@ -203,7 +226,7 @@ export async function applyManifest(
     }
   }
 
-  return {
+  const result: ApplyResult = {
     actions: actionsApply.results,
     cohorts: cohortsApply.results,
     insights: insightsApply.results,
@@ -211,4 +234,25 @@ export async function applyManifest(
     alerts: alertsApply.results,
     projectConfigApplied,
   };
+
+  // Fail loudly AFTER everything survivable has applied. Every casualty is
+  // named with its message, so an operator reads "what failed and why" instead
+  // of a stack trace truncating the run at the first 400 (#1581's cap case:
+  // five alerts apply, the sixth reports the plan limit, nothing else is lost).
+  const failures = [
+    ...result.actions,
+    ...result.cohorts,
+    ...result.insights,
+    ...result.dashboards,
+    ...result.alerts,
+  ].filter((entry) => entry.action === "failed");
+  if (failures.length > 0) {
+    throw new Error(
+      `Apply completed with ${failures.length} failure(s):\n${failures
+        .map((entry) => `  - ${entry.key}: ${entry.error}`)
+        .join("\n")}`,
+    );
+  }
+
+  return result;
 }

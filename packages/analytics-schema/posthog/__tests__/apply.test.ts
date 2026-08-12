@@ -339,3 +339,119 @@ describe("applyManifest", () => {
     expect(result.actions).toEqual([{ key: "activated_shopper", action: "updated", id: 99 }]);
   });
 });
+
+/**
+ * #1581's cap warning, made safe. The manifest syncs 6 alerts; PostHog's free
+ * tier caps at 5, so the 6th create 400s. applyEntityKind used to let that
+ * throw mid-loop, aborting the ENTIRE apply — anything sequenced after the
+ * failing entity (later alerts, the project config) was silently never
+ * attempted, and the operator got a stack trace instead of a result.
+ *
+ * The cap itself is a founder decision (drop an alert to a github target, or
+ * pay). Until then, apply must finish everything it CAN and fail loudly at the
+ * end with the exact casualties named.
+ */
+describe("applyManifest — a per-entity failure does not abort the run", () => {
+  function manifestWithTwoAlerts(): PosthogManifest {
+    return {
+      version: 1,
+      actions: [],
+      cohorts: [],
+      insights: [
+        {
+          key: "insight_a",
+          name: "Insight A",
+          description: "d",
+          kind: "trends",
+          series: [{ kind: "event", ref: "user_login", math: "total" }],
+          interval: "day",
+        },
+        {
+          key: "insight_b",
+          name: "Insight B",
+          description: "d",
+          kind: "trends",
+          series: [{ kind: "event", ref: "user_login", math: "total" }],
+          interval: "day",
+        },
+      ],
+      dashboards: [],
+      alerts: [
+        {
+          key: "alert_capped",
+          name: "Alert Capped",
+          owner: "finance",
+          description: "d",
+          syncTarget: "posthog",
+          subscribers: ["founder"],
+          insightKey: "insight_a",
+          condition: { type: "absolute_threshold", threshold: 1 },
+          calculationInterval: "daily",
+          runbookAnchor: "a",
+        },
+        {
+          key: "alert_survivor",
+          name: "Alert Survivor",
+          owner: "finance",
+          description: "d",
+          syncTarget: "posthog",
+          subscribers: ["founder"],
+          insightKey: "insight_b",
+          condition: { type: "absolute_threshold", threshold: 1 },
+          calculationInterval: "daily",
+          runbookAnchor: "b",
+        },
+      ],
+    } as unknown as PosthogManifest;
+  }
+
+  function projectWhereFirstAlertCreate400s() {
+    const project = fakeProject();
+    const inner = project.fetchImpl.getMockImplementation()!;
+    let alertPosts = 0;
+    project.fetchImpl.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes("/alerts/") && (init as { method: string }).method === "POST") {
+        alertPosts += 1;
+        if (alertPosts === 1) {
+          return {
+            ok: false,
+            status: 400,
+            json: async () => ({ detail: "Alert limit reached for your plan" }),
+          } as Response;
+        }
+      }
+      return inner(input, init);
+    });
+    return project;
+  }
+
+  it("applies every survivable entity, then rejects naming the casualty", async () => {
+    const project = projectWhereFirstAlertCreate400s();
+    const client = new PostHogClient({
+      apiKey: "k",
+      projectId: "1",
+      fetchImpl: project.fetchImpl as unknown as typeof fetch,
+    });
+
+    await expect(
+      applyManifest(manifestWithTwoAlerts(), client, SUBSCRIBER_IDS),
+    ).rejects.toThrow(/alert_capped/);
+
+    // The failure did not stop the second alert from applying.
+    expect(project.store.alerts).toHaveLength(1);
+    expect(project.store.insights).toHaveLength(2);
+  });
+
+  it("a clean manifest still resolves exactly as before", async () => {
+    const project = fakeProject();
+    const client = new PostHogClient({
+      apiKey: "k",
+      projectId: "1",
+      fetchImpl: project.fetchImpl as unknown as typeof fetch,
+    });
+
+    const result = await applyManifest(manifestWithTwoAlerts(), client, SUBSCRIBER_IDS);
+    expect(result.alerts.map((a) => a.action)).toEqual(["created", "created"]);
+  });
+});
