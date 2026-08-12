@@ -158,19 +158,30 @@ export interface InsightSeriesDef {
   math?: "dau" | "total" | "weekly_active" | "monthly_active";
 }
 
-export interface InsightPropertyFilterDef {
+export interface InsightEventOrPersonPropertyFilterDef {
+  key: string;
+  /** PostHog treats an exact array as OR across the listed values. */
+  value: string | readonly string[];
+  operator?: string;
+  /** Defaults to `"event"`. */
+  type?: "event" | "person";
+}
+
+export interface InsightCohortPropertyFilterDef {
   key: string;
   /**
-   * For `type: "cohort"` this is a manifest `CohortDef.key`, resolved to the
-   * live cohort id at translate time — never a raw numeric id, so the manifest
-   * stays readable and a renamed cohort fails loudly instead of silently
-   * filtering on a stale id.
+   * A manifest `CohortDef.key`, resolved to the live cohort id at translate
+   * time — never a raw numeric id, so a renamed cohort fails loudly instead
+   * of silently filtering on a stale id.
    */
   value: string;
   operator?: string;
-  /** Defaults to `"event"`. */
-  type?: "event" | "person" | "cohort";
+  type: "cohort";
 }
+
+export type InsightPropertyFilterDef =
+  | InsightEventOrPersonPropertyFilterDef
+  | InsightCohortPropertyFilterDef;
 
 export type RetentionPeriod = "Hour" | "Day" | "Week" | "Month";
 

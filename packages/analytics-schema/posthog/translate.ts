@@ -188,13 +188,12 @@ function insightPropertiesToPayload(
   cohortIdsByKey: ReadonlyMap<string, number>,
 ): Array<Record<string, unknown>> {
   return (insight.properties ?? []).map((prop) => {
-    const type = prop.type ?? "event";
-    if (type !== "cohort") {
+    if (prop.type !== "cohort") {
       return {
         key: prop.key,
         value: prop.value,
         operator: prop.operator ?? "exact",
-        type,
+        type: prop.type ?? "event",
       };
     }
 

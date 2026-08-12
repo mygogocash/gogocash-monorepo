@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { MANIFEST } from "../manifest.ts";
 import { validateManifest } from "../validate.ts";
@@ -142,6 +143,15 @@ describe("PH-3.2 — dashboards", () => {
       "weekly_approved_cashback_earners",
     ]);
   });
+
+  it("puts both consent paging signals and the full residual breakdown on Data Quality", () => {
+    const dashboard = MANIFEST.dashboards.find((d) => d.key === "data_quality_compliance");
+
+    expect(dashboard?.sourceEvents).toContain("analytics_consent_suppressed");
+    expect(dashboard?.insightKeys).toEqual(
+      expect.arrayContaining(["consent_paging_signal_daily", "consent_suppressed_daily"]),
+    );
+  });
 });
 
 describe("PH-3.2 — production filtering and money-path insight definitions", () => {
@@ -194,6 +204,36 @@ describe("PH-3.3 — alerts", () => {
     }
   });
 
+  it("pages only on consent linkage defects or lookup failures while retaining the full residual", () => {
+    const alert = MANIFEST.alerts.find((a) => a.key === "consent_gate_suppressing_analytics");
+    const pagingInsight = MANIFEST.insights.find((i) => i.key === "consent_paging_signal_daily");
+    const residualInsight = MANIFEST.insights.find((i) => i.key === "consent_suppressed_daily");
+
+    expect(alert).toMatchObject({
+      syncTarget: "posthog",
+      insightKey: "consent_paging_signal_daily",
+      condition: { type: "absolute_threshold", threshold: 100 },
+    });
+    expect(pagingInsight).toMatchObject({
+      series: [{ kind: "event", ref: "analytics_consent_suppressed", math: "total" }],
+      breakdown: "deny_reason",
+    });
+    expect(pagingInsight?.properties).toContainEqual({
+      key: "deny_reason",
+      value: ["missing_link_row", "lookup_error"],
+      operator: "exact",
+    });
+    expect(residualInsight).toMatchObject({
+      series: [{ kind: "event", ref: "analytics_consent_suppressed", math: "total" }],
+      breakdown: "deny_reason",
+    });
+    expect(residualInsight?.properties?.some((property) => property.key === "deny_reason")).toBe(false);
+
+    expect(
+      MANIFEST.alerts.filter((candidate) => candidate.key === "consent_gate_suppressing_analytics"),
+    ).toHaveLength(1);
+  });
+
   it("every posthog-synced alert declares at least one subscriber", () => {
     // #1501: a PostHog alert with an empty subscriber set still evaluates and
     // still records an AlertCheck — it just notifies nobody. That failure is
@@ -218,6 +258,30 @@ describe("PH-3.3 — alerts", () => {
     for (const alert of MANIFEST.alerts) {
       expect(alert.runbookAnchor.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("#1581 — consent alert runbook contract", () => {
+  const runbook = readFileSync(
+    new URL("../../../../docs/posthog-operating-system.md", import.meta.url),
+    "utf8",
+  );
+
+  it("documents the filtered paging insight and the separately unpaged residual", () => {
+    expect(runbook).toContain("`consent_paging_signal_daily`");
+    expect(runbook).toContain("`consent_suppressed_daily`");
+    expect(runbook).toMatch(/^\| `missing_link_row`[^\n]*\*\*Page\. Bug\.\*\*/m);
+    expect(runbook).toMatch(/^\| `lookup_error`[^\n]*\*\*Page\.\*\*/m);
+  });
+
+  it("documents purpose_denied as expected and warns that one event can suppress three destinations", () => {
+    expect(runbook).toMatch(/^\| `purpose_denied`[^\n]*\*\*Expected\.\*\*/m);
+    expect(runbook).toMatch(/one event.*three destination suppressions/is);
+  });
+
+  it("keeps threshold tuning gated on stable post-#1496 production evidence", () => {
+    expect(runbook).toMatch(/>100\/day/);
+    expect(runbook).toMatch(/threshold.*#1496.*production evidence/is);
   });
 });
 

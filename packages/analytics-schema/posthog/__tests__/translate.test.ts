@@ -236,6 +236,37 @@ describe("insightToPayload", () => {
     ]);
   });
 
+  it("given an exact-array event filter > then preserves the OR-valued filter for PostHog", () => {
+    const insight: InsightDef = {
+      key: "consent_paging_signal_daily",
+      name: "Consent Gate Paging Signals (Daily)",
+      description: "Only defect and infrastructure denial reasons",
+      kind: "trends",
+      series: [{ kind: "event", ref: "analytics_consent_suppressed", math: "total" }],
+      interval: "day",
+      properties: [
+        { key: "env", value: "production", operator: "exact" },
+        {
+          key: "deny_reason",
+          value: ["missing_link_row", "lookup_error"],
+          operator: "exact",
+        },
+      ],
+    };
+
+    const payload = insightToPayload(insight, new Map());
+
+    expect(payload.query.source.properties).toEqual([
+      { key: "env", value: "production", operator: "exact", type: "event" },
+      {
+        key: "deny_reason",
+        value: ["missing_link_row", "lookup_error"],
+        operator: "exact",
+        type: "event",
+      },
+    ]);
+  });
+
   it("given a funnel insight > then builds a FunnelsQuery", () => {
     const funnelInsight: InsightDef = {
       key: "withdraw_funnel",

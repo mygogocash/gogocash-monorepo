@@ -14,7 +14,7 @@ bottom for the commands.
 | [D14 deletion queue SLA](#d14-queue-sla) | Mongo `PosthogPersonDeletion` collection age/depth | Any row older than 14 days |
 | [Activation without deeplink](#activation-without-deeplink) | Alert fires in PostHog | Alert triggered |
 | Error and Release Quality dashboard | `$exception` volume, `api_request_failed` | Visible spike vs. prior day |
-| Data Quality & Compliance dashboard | consent grants, DSAR inflow | DSAR backlog growing |
+| Data Quality & Compliance dashboard | consent paging/residual signals, consent grants, DSAR inflow | Paging signal elevated or DSAR backlog growing |
 
 ## Weekly checklist
 
@@ -67,8 +67,16 @@ Check the withdrawal provider/rail status and recent withdraw-path deploys.
 The insight is broken down by `app_version` — identify which release regressed before rolling anything back.
 
 ### Consent gate suppressing analytics
-**Owner:** finance · **Insight:** `consent_suppressed_daily` · **Condition:** >100/day (absolute threshold) · **Subscribers:** `founder` (email + in-app)
-The enforce-mode server consent gate is dropping events. Broken down by `deny_reason`.
+**Owner:** finance · **Paging insight:** `consent_paging_signal_daily` · **Residual insight:** `consent_suppressed_daily` · **Condition:** >100/day (absolute threshold) · **Subscribers:** `founder` (email + in-app)
+
+The paging insight is filtered to `missing_link_row` and `lookup_error`; only
+those defect/infrastructure reasons page. The separate residual insight is an
+unpaged, full `deny_reason` breakdown on the Data Quality & Compliance dashboard
+for diagnosis, including expected consent enforcement.
+
+Keep the >100/day threshold unchanged until #1496 is deployed and stable
+production evidence provides a post-fix baseline. The filter makes the signal
+honest now; threshold tuning without that evidence would still be guesswork.
 
 Read this BEFORE reading any funnel: a suppressed money-path event leaves a zero that is indistinguishable from "nothing happened", so an elevated count here means the funnels below it are understated by an unknown amount — not that the product went quiet.
 
@@ -77,10 +85,15 @@ opposite responses (#1495):
 
 | `deny_reason` | Means | Response |
 |---|---|---|
-| `missing_link_row` | No `ACCOUNT_LINK` row for the userId — the account never linked an install | **Bug.** An auth route skipped `linkPdpaConsentIfPresent`, or its client never sent `X-PDPA-Consent-ID`. See #1496 |
+| `missing_link_row` | No `ACCOUNT_LINK` row for the userId — the account never linked an install | **Page. Bug.** An auth route skipped `linkPdpaConsentIfPresent`, or its client never sent `X-PDPA-Consent-ID`. See #1496 |
 | `missing_decision_row` | Identifiers resolved, but no banner / privacy-centre decision exists under any of them | **Expected.** The member was genuinely never asked |
-| `missing_consent_id` | Neither a consentId nor a valid userId reached the gate | Caller bug — the event has no identity at all |
-| `lookup_error` | Mongo unavailable | Infrastructure; fails closed by design |
+| `missing_consent_id` | Neither a consentId nor a valid userId reached the gate | Investigate from the unpaged residual; caller supplied no usable identity |
+| `lookup_error` | Mongo unavailable | **Page.** Infrastructure failed closed by design |
+| `purpose_denied` | The linked consent decision does not grant a destination's required purpose | **Expected.** Consent enforcement is working as intended; do not page |
+
+`purpose_denied` is emitted once per denied analytics destination. One event can
+therefore create up to three destination suppressions (PostHog, GA, and Ads), so
+the residual count is not a count of unique product events or people.
 
 Before #1495 these first two were one `missing_row`, which made a broken auth
 route and a legitimate residual indistinguishable — and therefore made "did the

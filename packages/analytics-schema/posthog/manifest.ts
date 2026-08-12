@@ -353,14 +353,32 @@ const insights: PosthogManifest["insights"] = [
   },
   {
     key: "consent_suppressed_daily",
-    name: "Analytics Suppressed by Consent Gate (Daily)",
+    name: "Analytics Consent Suppression Residual (Daily)",
     description:
-      "Daily count of analytics_consent_suppressed, broken down by deny_reason — how much telemetry the enforce-mode gate is dropping. A zero here means the gate is passing everything, NOT that nothing happened.",
+      "Full, unpaged daily count of analytics_consent_suppressed, broken down by deny_reason. Includes expected enforcement such as purpose_denied and missing_decision_row; use this for diagnosis, not paging.",
     kind: "trends",
     series: [{ kind: "event", ref: "analytics_consent_suppressed", math: "total" }],
     interval: "day",
     breakdown: "deny_reason",
     properties: [ENV_PRODUCTION],
+  },
+  {
+    key: "consent_paging_signal_daily",
+    name: "Consent Gate Paging Signals (Daily)",
+    description:
+      "Daily defect/infrastructure signal only: missing account-link rows or consent lookup errors. Expected consent enforcement is excluded from paging.",
+    kind: "trends",
+    series: [{ kind: "event", ref: "analytics_consent_suppressed", math: "total" }],
+    interval: "day",
+    breakdown: "deny_reason",
+    properties: [
+      ENV_PRODUCTION,
+      {
+        key: "deny_reason",
+        value: ["missing_link_row", "lookup_error"],
+        operator: "exact",
+      },
+    ],
   },
   {
     key: "login_failure_rate_daily",
@@ -696,11 +714,17 @@ const dashboards: PosthogManifest["dashboards"] = [
       "consent_granted",
       "consent_denied",
       "consent_revoked",
+      "analytics_consent_suppressed",
       "data_export_requested",
       "data_deletion_requested",
     ],
     freshness: "daily",
-    insightKeys: ["consent_grant_rate_daily", "data_deletion_requests_weekly"],
+    insightKeys: [
+      "consent_paging_signal_daily",
+      "consent_suppressed_daily",
+      "consent_grant_rate_daily",
+      "data_deletion_requests_weekly",
+    ],
   },
   {
     key: "founder_north_star",
@@ -830,10 +854,12 @@ const alerts: PosthogManifest["alerts"] = [
     name: "Consent Gate Is Suppressing Analytics",
     owner: "finance",
     description:
-      "The enforce-mode consent gate is dropping events. Money-path analytics denied at volume means a zero in conversion_recorded is a BLACKOUT, not a quiet week — check deny_reason before reading any funnel.",
+      "Pages only on missing account-link rows or consent lookup errors. Expected consent enforcement remains visible on the unpaged residual insight.",
     syncTarget: "posthog",
     subscribers: ["founder"],
-    insightKey: "consent_suppressed_daily",
+    insightKey: "consent_paging_signal_daily",
+    // Keep the current value until #1496 is live and a stable production
+    // baseline exists. Changing it now would guess around an auth-wiring defect.
     condition: { type: "absolute_threshold", threshold: 100 },
     calculationInterval: "daily",
     runbookAnchor: "consent-gate-suppressing-analytics",
