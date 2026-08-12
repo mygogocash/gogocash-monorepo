@@ -116,7 +116,11 @@ export class StripeCommercePaymentProvider implements CommercePaymentProvider {
           'Payments are temporarily unavailable. Please try again later or contact support.',
         );
       }
-      this.stripe = new Stripe(apiKey, { apiVersion: '2026-06-24.dahlia' });
+      // Pinned to the API version `stripe@22.4.0` targets — the SDK's types
+      // enforce the match, so this moves in lockstep with the package. Bumping
+      // the SDK changes which Stripe API version outbound calls use, so treat
+      // this line as part of the upgrade's blast radius, not a type fix.
+      this.stripe = new Stripe(apiKey, { apiVersion: '2026-07-29.dahlia' });
     }
     return this.stripe;
   }
