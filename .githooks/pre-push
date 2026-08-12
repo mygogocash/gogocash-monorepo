@@ -104,9 +104,10 @@ touched '^packages/gototrack-mcp/' && MCP=1
 PACKAGES=0
 touched '^packages/' && PACKAGES=1
 
-# The promote guard and the Railway secrets guard are the only things standing
-# between a mistyped lane / a stale template and a bad write to a live
-# environment. There is no CI, so if they are not wired here they never run.
+# The promote guard and the Railway secrets guard stand between a mistyped
+# lane / a stale template and a bad write to a live environment. Depot CI runs
+# the same suite (CI / delivery scripts · guards), but this local gate fails
+# minutes earlier and works offline — keep both wired.
 DELIVERY_SCRIPTS=0
 touched '^package\.json$' && DELIVERY_SCRIPTS=1
 touched '^\.githooks/pre-push$' && DELIVERY_SCRIPTS=1
