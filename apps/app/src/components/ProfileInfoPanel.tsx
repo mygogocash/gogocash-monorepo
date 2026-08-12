@@ -778,16 +778,19 @@ function ProfilePersonalInformationPanel({
   // The postcode is the source of truth: editing it re-derives State and City.
   // A manual pick afterwards stands until the postcode changes again, which is
   // the rule people already expect from address forms.
-  const shouldResolveThaiPostcode =
-    !country || country === "Thailand" || country === "TH";
+  const isThailand = country === webAuthPage.defaultCountry.label;
   const postcodeMatch = useMemo(
-    () => (shouldResolveThaiPostcode ? lookupThaiPostcode(zip) : null),
-    [shouldResolveThaiPostcode, zip],
+    () => (isThailand ? lookupThaiPostcode(zip) : null),
+    [isThailand, zip],
   );
   const cityOptions = useMemo(
     () =>
       (postcodeMatch?.districts ?? [])
-        .filter((district) => !state || district.provinceEn === state)
+        .filter(
+          (district) =>
+            !postcodeMatch?.provinceAmbiguous ||
+            (Boolean(state) && district.provinceEn === state),
+        )
         .map((district) => ({
           label: district.en,
           value: district.en,

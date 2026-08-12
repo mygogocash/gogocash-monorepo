@@ -5,6 +5,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // Save now awaits `PUT /user/profile` before it reports success (it used to
 // print "updated successfully!" without contacting the API at all). These
 // post-save assertions therefore need the request to resolve.
+const testSession = {
+  _id: "test-user",
+  access_token: "test-token",
+  username: "Mock User",
+};
+const getSession = async () => testSession;
+
 vi.mock("@mobile/api/sharedClient", () => ({
   getSharedMobileApiClient: async () => ({
     get: vi.fn(),
@@ -12,6 +19,12 @@ vi.mock("@mobile/api/sharedClient", () => ({
     put: vi.fn().mockResolvedValue({}),
   }),
   resetSharedMobileApiClientForTests: () => {},
+}));
+vi.mock("@mobile/auth/sharedSessionStore", () => ({
+  getSharedSessionStore: async () => ({ getSession }),
+}));
+vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
+  useMobileSessionSnapshot: () => testSession,
 }));
 
 vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({

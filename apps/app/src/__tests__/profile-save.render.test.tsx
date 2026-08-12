@@ -80,6 +80,13 @@ describe("Personal Information — Save actually persists", () => {
   it("sends the region fields the postcode derived", async () => {
     renderPanel();
     edit();
+    fireEvent.click(screen.getByLabelText("Country"));
+    fireEvent.click(await screen.findByText("Thailand"));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Country").textContent).toContain(
+        "Thailand",
+      ),
+    );
     type("Zip Code", "50000");
     await waitFor(() => {
       expect(screen.getByLabelText("State").textContent).toContain(
@@ -128,9 +135,8 @@ describe("Personal Information — Save actually persists", () => {
     const address = screen.getByPlaceholderText(
       "Legal Address",
     ) as HTMLInputElement;
-    // React Native Web maps TextInput editable=false to readonly (native uses
-    // the editable prop directly); either representation must freeze the field.
-    expect(address.readOnly || address.disabled).toBe(true);
+    expect(address.readOnly).toBe(true);
+    expect(address.value).toBe("12 Sukhumvit");
 
     release();
     expect(await screen.findByText(/updated successfully/i)).toBeTruthy();

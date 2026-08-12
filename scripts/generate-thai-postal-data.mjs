@@ -6,8 +6,8 @@
  *   node scripts/generate-thai-postal-data.mjs
  *
  * Source: https://github.com/thailand-geography-data/thailand-geography-json
- * Licence: MIT. The immutable source commit, copyright, and complete
- * permission notice are recorded in the generated file's metadata block.
+ * Licence: MIT (commercial use permitted; the licence and provenance are
+ * recorded in the generated file's `_meta` block).
  *
  * The upstream files total ~1.8 MB. We ship ~64 KB: postcode -> district codes,
  * plus province/district names in English and Thai. Subdistricts are dropped —
@@ -23,11 +23,9 @@ import { writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const SOURCE_COMMIT = "b8b3fb91c7df1129ff5b43cb46f7fcffadd2156b";
+const SOURCE_REVISION = "b8b3fb91c7df1129ff5b43cb46f7fcffadd2156b";
 const BASE =
-  "https://raw.githubusercontent.com/thailand-geography-data/thailand-geography-json/" +
-  SOURCE_COMMIT +
-  "/src";
+  `https://raw.githubusercontent.com/thailand-geography-data/thailand-geography-json/${SOURCE_REVISION}/src`;
 const LICENSE_TEXT = [
   "MIT License",
   "",
@@ -96,9 +94,10 @@ for (const key of Object.keys(postcodes)) postcodes[key].sort((a, b) => a - b);
 const output = {
   _meta: {
     source:
-      "https://github.com/thailand-geography-data/thailand-geography-json",
-    sourceCommit: SOURCE_COMMIT,
+      `https://github.com/thailand-geography-data/thailand-geography-json/tree/${SOURCE_REVISION}`,
+    sourceRevision: SOURCE_REVISION,
     license: "MIT",
+    licenseFile: "apps/app/src/data/thaiPostalCodes.LICENSE.txt",
     copyright: "Copyright (c) 2023-Present Joe Takara",
     licenseText: LICENSE_TEXT,
     note: "Trimmed to postcode -> district codes, plus province/district names (EN/TH). Regenerate with scripts/generate-thai-postal-data.mjs.",

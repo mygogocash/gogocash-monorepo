@@ -39,7 +39,7 @@ export type ProfileUpdatePayload = {
 };
 
 const clean = (value: string): string => value.trim();
-const digitsOnly = (value: string): string => clean(value).replace(/\D/g, "");
+const digitsOnly = (value: string): string => value.replace(/\D/g, "");
 
 export function buildProfileUpdatePayload(
   current: ProfileFormValues,
@@ -64,20 +64,22 @@ export function buildProfileUpdatePayload(
   put("country", current.country, baseline.country);
   put("state", current.state, baseline.state);
   put("city", current.city, baseline.city);
-  if (clean(current.zip) !== clean(baseline.zip)) {
-    payload.zip = digitsOnly(current.zip);
-  }
-  if (clean(current.birthdate) !== clean(baseline.birthdate)) {
-    payload.birthdate = current.birthdate ? dmyToIso(current.birthdate) : "";
-  }
+  put("zip", digitsOnly(current.zip), digitsOnly(baseline.zip));
+  put(
+    "birthdate",
+    clean(current.birthdate) ? dmyToIso(current.birthdate) : "",
+    clean(baseline.birthdate) ? dmyToIso(baseline.birthdate) : "",
+  );
 
   // One number, two possible homes. Only write when the number itself changed:
   // flipping the radio alone must not clear an id the form never loaded.
-  if (clean(current.idNumber) !== clean(baseline.idNumber)) {
-    const value =
-      current.idType === "national"
-        ? digitsOnly(current.idNumber)
-        : clean(current.idNumber);
+  const normalizeIdNumber = (value: string): string =>
+    current.idType === "national" ? digitsOnly(value) : clean(value);
+  if (
+    normalizeIdNumber(current.idNumber) !==
+    normalizeIdNumber(baseline.idNumber)
+  ) {
+    const value = normalizeIdNumber(current.idNumber);
     payload.id_card = current.idType === "national" ? value : "";
     payload.passport = current.idType === "passport" ? value : "";
   }
