@@ -83,6 +83,7 @@ export function PromoSection({
           <View style={[styles.brandGrid, { gap: homeLayout.topBrandGap, width: "100%" }]}>
             {sectionCards.map((card) => (
               <BrandCard
+                brandDetailSourceSection="home"
                 cardHeight={homeLayout.topBrandCardHeight}
                 cardWidth={gridCardWidth}
                 key={`${title}-${card.brand}`}
@@ -137,6 +138,7 @@ export function PromoSection({
                     >
                       {pageCards.map((card) => (
                         <BrandCard
+                          brandDetailSourceSection="home"
                           cardHeight={homeLayout.topBrandCardHeight}
                           cardWidth={homeLayout.topBrandCardWidth}
                           key={`${title}-${card.brand}`}
@@ -157,6 +159,7 @@ export function PromoSection({
                     >
                       {columnCards.map((card) => (
                         <BrandCard
+                          brandDetailSourceSection="home"
                           cardHeight={homeLayout.topBrandCardHeight}
                           cardWidth={homeLayout.topBrandCardWidth}
                           key={`${title}-${card.brand}`}

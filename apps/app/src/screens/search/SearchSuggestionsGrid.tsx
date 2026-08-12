@@ -70,6 +70,7 @@ export function SearchSuggestionsGrid({
             <BrandCard
               accessibilityLabel={item.brand}
               brand={item.brand}
+              brandDetailSourceSection="search"
               cardHeight={cardHeight}
               cardWidth={cardWidth}
               cashback={item.cashback}

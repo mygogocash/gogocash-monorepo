@@ -2,7 +2,9 @@ import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
 const repoRoot = path.resolve(__dirname, "../..");
-const seedPath = process.env.E2E_SEED_OUT ?? path.join(repoRoot, ".e2e/seed.json");
+const seedPath =
+  process.env.E2E_SEED_OUT ?? path.join(repoRoot, ".e2e/seed.json");
+const commerceCheckoutWebKitSpec = /commerce-checkout-webkit\.spec\.ts/;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -18,7 +20,7 @@ export default defineConfig({
   projects: [
     {
       name: "backend-desktop",
-      testIgnore: [/design-parity\.spec\.ts/],
+      testIgnore: [/design-parity\.spec\.ts/, commerceCheckoutWebKitSpec],
       use: {
         ...devices["Desktop Chrome"],
         viewport: { width: 2048, height: 1005 },
@@ -26,7 +28,7 @@ export default defineConfig({
     },
     {
       name: "backend-mobile",
-      testIgnore: [/design-parity\.spec\.ts/],
+      testIgnore: [/design-parity\.spec\.ts/, commerceCheckoutWebKitSpec],
       use: { ...devices["iPhone 12"] },
     },
     {
@@ -42,6 +44,14 @@ export default defineConfig({
       testMatch: [/design-parity\.spec\.ts/],
       use: { ...devices["iPhone 12"] },
     },
+    {
+      name: "commerce-checkout-webkit",
+      testMatch: [commerceCheckoutWebKitSpec],
+      use: {
+        ...devices["Desktop Safari"],
+        viewport: { width: 1280, height: 800 },
+      },
+    },
   ],
   ...(process.env.MOBILE_PLAYWRIGHT_NO_SERVER
     ? {}
@@ -52,7 +62,8 @@ export default defineConfig({
           timeout: 180_000,
           reuseExistingServer: !process.env.CI,
           env: {
-            EXPO_PUBLIC_API_URL: process.env.E2E_API_URL ?? "http://localhost:8080",
+            EXPO_PUBLIC_API_URL:
+              process.env.E2E_API_URL ?? "http://localhost:8080",
             EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
             EXPO_PUBLIC_FRONTEND_URL:
               process.env.MOBILE_PLAYWRIGHT_BASE_URL ?? "http://localhost:8081",

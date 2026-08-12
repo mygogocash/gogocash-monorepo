@@ -47,7 +47,7 @@ import { LegalDocumentModule } from 'src/legal-documents/legal-document.module';
     }),
     EmailModule, // Provides EmailService (Resend) — used by both OTP subsystems
     AnalyticsModule, // Provides AnalyticsService
-    PdpaModule, // PdpaConsentService for ACCOUNT_LINK after login/register
+    PdpaModule, // PdpaConsentService for ACCOUNT_LINK after session minting
     // AuthController injects NotificationService for the security.new_sign_in
     // alert. Asserted by notification.module.spec so a dropped import cannot
     // silently disable sign-in alerts.

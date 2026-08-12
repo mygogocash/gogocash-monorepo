@@ -97,18 +97,44 @@ describe("resolveWalletIdentity (#1335)", () => {
 });
 
 describe("resolveWalletHeroMoney (#1335)", () => {
-  it("uses the primary validated wallet metric", () => {
+  it("uses the withdrawable GoGoCash metric, not the lifetime primary metric (#1419)", () => {
+    expect(
+      resolveWalletHeroMoney("backend", [
+        {
+          amount: "9,876.54",
+          amountTHB: 9876.54,
+          currency: "THB",
+          hint: "Lifetime confirmed",
+          label: "Total earned cashback",
+          metricId: "totalEarned",
+          primary: true,
+        },
+        {
+          amount: "876.54",
+          amountTHB: 876.54,
+          currency: "THB",
+          hint: "Available now",
+          label: "Withdrawable — GoGoCash",
+          metricId: "gogocashWithdrawable",
+          primary: false,
+        },
+      ]),
+    ).toEqual({ amount: "876.54", currency: "THB" });
+  });
+
+  it("fails closed rather than substituting another metric when withdrawable is missing", () => {
     expect(
       resolveWalletHeroMoney("backend", [
         {
           amount: "9,876.54",
           currency: "THB",
-          hint: "Confirmed",
-          label: "Total Accumulated",
+          hint: "Lifetime confirmed",
+          label: "Total earned cashback",
+          metricId: "totalEarned",
           primary: true,
         },
       ]),
-    ).toEqual({ amount: "9,876.54", currency: "THB" });
+    ).toEqual({ amount: "—", currency: "THB" });
   });
 
   it("fails closed in backend mode when money is unavailable", () => {
@@ -119,13 +145,13 @@ describe("resolveWalletHeroMoney (#1335)", () => {
   });
 
   it("uses the design fixture only in fixtures mode", () => {
-    const primaryFixture = webWalletCashbackSummary.metrics.find(
-      (metric) => metric.primary,
+    const withdrawableFixture = webWalletCashbackSummary.metrics.find(
+      (metric) => metric.metricId === "gogocashWithdrawable",
     );
 
     expect(resolveWalletHeroMoney("fixtures", null)).toEqual({
-      amount: primaryFixture?.amount,
-      currency: primaryFixture?.currency,
+      amount: withdrawableFixture?.amount,
+      currency: withdrawableFixture?.currency,
     });
   });
 });

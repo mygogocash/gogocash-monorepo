@@ -119,6 +119,7 @@ const EVENT_PAYLOAD_KEYS: Record<EventName, EventPayloadKeyList> = {
   home_rail_scrolled: ["rail_id", "max_index_seen", "scroll_depth_pct"],
   brand_list_viewed: ["list_type", "item_count", "filter_applied", "sort_order"],
   brand_viewed: ["brand_id", "brand_name", "category", "cashback_rate", "position", "source_section"],
+  brand_detail_opened: ["brand_id", "source_section", "journey_id"],
   merchant_category_select: ["merchant_category", "source_section"],
   shop_view: ["shop_count", "source_section", "country"],
   shop_click: ["shop_id", "cashback", "shop_position", "source_section", "is_xtra"],

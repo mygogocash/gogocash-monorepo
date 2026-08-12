@@ -2,6 +2,10 @@ import { Platform } from "react-native";
 
 import type { BackendLoginResponse } from "@mobile/auth/firebaseLogin";
 import { mapLoginResponseToMobileSession } from "@mobile/auth/firebaseLogin";
+import {
+  readPdpaConsentHeaders,
+  type ConsentIdReader,
+} from "@mobile/pdpa/consentHeaders";
 import type { MobileSession, MobileSessionStore } from "@mobile/auth/session";
 import {
   captureMobileAuthIntent,
@@ -164,6 +168,7 @@ export async function exchangeMiniPaySiweAuth({
   address,
   apiUrl,
   fetchImpl = fetch,
+  getConsentId,
   message,
   ageAttested,
   referralId,
@@ -174,6 +179,7 @@ export async function exchangeMiniPaySiweAuth({
   ageAttested?: boolean;
   apiUrl: string;
   fetchImpl?: typeof fetch;
+  getConsentId?: ConsentIdReader;
   message: string;
   referralId?: string;
   signature: string;
@@ -193,11 +199,13 @@ export async function exchangeMiniPaySiweAuth({
     payload.referral_id = referralId.trim();
   }
 
+  const consentHeaders = await readPdpaConsentHeaders(getConsentId);
   const response = await fetchImpl(`${baseUrl}/auth/minipay-siwe`, {
     body: JSON.stringify(payload),
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
+      ...consentHeaders,
     },
     method: "POST",
   });

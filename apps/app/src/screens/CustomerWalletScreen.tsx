@@ -252,7 +252,11 @@ export function CustomerWalletScreen() {
           userId={walletIdentity.userId}
         />
       )}
-      <WalletCashbackSummary compact={!isDesktop} liveMetrics={liveMetrics} />
+      <WalletCashbackSummary
+        compact={!isDesktop}
+        liveMetrics={liveMetrics}
+        showWithdrawAction={isDesktop}
+      />
       <WalletTransactions pageScrollRef={pageScrollRef} rows={txRows} />
       {/* #1343 — support follows the self-service content instead of heading the
           page. It used to be the first thing above the cashback overview. */}
@@ -674,9 +678,11 @@ const cashbackHelpLines = [
 function WalletCashbackSummary({
   compact,
   liveMetrics,
+  showWithdrawAction,
 }: {
   compact: boolean;
   liveMetrics: WalletMetricView[] | null;
+  showWithdrawAction: boolean;
 }) {
   const styles = useThemedStyles(createWalletScreenStyles);
   const { colors } = useTheme();
@@ -698,9 +704,9 @@ function WalletCashbackSummary({
    * only tinted row on the page and this comment, as originally written, was
    * ahead of the code. Those reads are gone now.
    *
-   * The flag still selects the hero card's headline (resolveWalletHeroMoney);
-   * it no longer decides how a row is drawn. Emphasis belongs to the wallet
-   * card and its Withdraw button.
+   * #1419 also moved the hero to the semantic `gogocashWithdrawable` metric;
+   * the legacy flag no longer decides either money identity or row styling.
+   * Emphasis belongs to the wallet card and its Withdraw button.
    *
    * The MyCashback row is hidden for members with no linked MyCashback account —
    * a 0.00 row for a product they never signed up for is noise and makes the
@@ -759,7 +765,12 @@ function WalletCashbackSummary({
           style={useCompact ? styles.walletMetricColumn : styles.walletMetricRow}
         >
           {secondaryMetrics.map((metric) => (
-            <WalletMetricCard compact={useCompact} key={metric.label} metric={metric} />
+            <WalletMetricCard
+              compact={useCompact}
+              key={metric.label}
+              metric={metric}
+              showWithdrawAction={showWithdrawAction}
+            />
           ))}
         </View>
       </View>
@@ -772,11 +783,13 @@ function WalletMetricCard({
   featured = false,
   featuredCompact = false,
   metric,
+  showWithdrawAction,
 }: {
   compact: boolean;
   featured?: boolean;
   featuredCompact?: boolean;
   metric: WalletMetric;
+  showWithdrawAction: boolean;
 }) {
   const styles = useThemedStyles(createWalletScreenStyles);
   const { colors } = useTheme();
@@ -797,6 +810,7 @@ function WalletMetricCard({
   // from the fee doc (`resolveWithdrawFeeAndMin`), so duplicating a threshold
   // here would be a second, drifting copy of a money rule.
   const showWithdrawCta =
+    showWithdrawAction &&
     isWithdrawableGoGoCashMetric(metric.metricId) &&
     (metric.amountTHB === undefined || metric.amountTHB > 0);
   const metricTestID = resolveWalletMetricTestID(metric.metricId);

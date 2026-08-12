@@ -1,4 +1,11 @@
-import { Body, Controller, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Post,
+  Req,
+  UnauthorizedException,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
@@ -11,6 +18,7 @@ import { RequestDataExportDto } from './dto/request-data-export.dto';
 import { RecordConsentDto } from './dto/record-consent.dto';
 import { PdpaExportService } from './pdpa-export.service';
 import { PdpaConsentService } from './pdpa-consent.service';
+import { extractAnalyticsContext } from 'src/analytics/analytics-context';
 
 @ApiTags('pdpa')
 @Controller('pdpa')
@@ -35,6 +43,38 @@ export class PdpaController {
   recordConsent(@Req() req: Request, @Body() body: RecordConsentDto) {
     const user = req['user'] as { sub?: string } | undefined;
     return this.consentService.recordConsent(body, user?.sub);
+  }
+
+  /**
+   * Bounded repair for sessions minted before every auth exchange propagated
+   * the install consent id. Both identities are request-derived: the account
+   * comes only from the verified backend bearer token and the install comes
+   * only from X-PDPA-Consent-ID. Caller-supplied body ids are never read.
+   */
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({
+    windowMs: 60_000,
+    max: 6,
+    key: 'pdpa:consent-account-link',
+    authenticatedPrincipal: { maxPerClient: 60 },
+  })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Post('consent/account-link')
+  linkConsentToCurrentUser(@Req() req: Request) {
+    const user = req['user'] as { sub?: string } | undefined;
+    const userId = user?.sub?.trim();
+    if (!userId) {
+      throw new UnauthorizedException(
+        'Your session has expired. Please sign in again.',
+      );
+    }
+
+    const consentId = extractAnalyticsContext(req).consentId;
+    if (!consentId) {
+      return { linked: false };
+    }
+    return this.consentService.linkConsentToUser(consentId, userId);
   }
 
   /**

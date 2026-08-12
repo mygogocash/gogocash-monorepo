@@ -95,14 +95,9 @@ const actions: PosthogManifest["actions"] = [
     description:
       "Did something deliberate in the product. This is the project's activity event — the definition of an active user for DAU/WAU/MAU, stickiness, lifecycle, and retention. Bare app-opens are excluded on purpose: a launch-and-bounce is reach, not engagement.",
     steps: [
-      // shop_click has a producer (CustomerShopDirectoryScreen) but emitted ZERO
-      // events in the 30 days to 2026-08-05 and is absent from the project
-      // taxonomy, while the step it is supposed to precede,
-      // cashback_activation_started, is healthy at 881 events / 98 persons.
-      // Kept deliberately: an action ORs its steps, so a silent step costs
-      // nothing and this one starts counting the moment the producer is fixed.
-      // Tracked separately — do not read its presence as "this event works".
-      { event: "shop_click" },
+      // #1500 — emitted once when a known product surface crosses the internal
+      // /shop/:offerId boundary. This replaces Xtra-only shop_click coverage.
+      { event: "brand_detail_opened" },
       { event: "quest_task_clicked" },
       { event: "coupon_viewed" },
       { event: "wallet_viewed" },
@@ -807,7 +802,7 @@ const dashboards: PosthogManifest["dashboards"] = [
       "Is the product being used? Reach / Engaged / Intent DAU-WAU-MAU, the DAU÷MAU stickiness ratio, power users, lifecycle split, and 8-week retention. Read this before the money dashboards: engagement moves first, cashback follows.",
     sourceEvents: [
       "app_opened",
-      "shop_click",
+      "brand_detail_opened",
       "quest_task_clicked",
       "coupon_viewed",
       "wallet_viewed",

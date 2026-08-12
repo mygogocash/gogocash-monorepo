@@ -193,6 +193,7 @@ export function CustomerCategoryDetailScreen({ categoryName }: { categoryName?: 
                   <BrandCard
                     accessibilityLabel={store.brand}
                     brand={store.brand}
+                    brandDetailSourceSection="explore"
                     cardHeight={gridMetrics.cardHeight}
                     cardWidth={gridMetrics.cardWidth}
                     cashback={store.cashback}
@@ -209,6 +210,7 @@ export function CustomerCategoryDetailScreen({ categoryName }: { categoryName?: 
                   <BrandCard
                     accessibilityLabel={store.brand}
                     brand={store.brand}
+                    brandDetailSourceSection="explore"
                     cardHeight={gridMetrics.cardHeight}
                     cardWidth={gridMetrics.cardWidth}
                     cashback={store.cashback}

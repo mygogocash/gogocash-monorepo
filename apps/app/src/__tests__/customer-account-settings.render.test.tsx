@@ -17,6 +17,15 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+// #1665: SubscriptionSection can mount ManageSubscriptionRow (native-only).
+// The billing hook's import chain reaches expo-crypto's native module, so mock
+// the hook at the seam. On this web render the row never mounts (the web
+// Customer Center client reports unsupported), so the mock is never invoked —
+// customer-account-settings-manage.render.test.tsx covers the row itself.
+vi.mock("@mobile/billing/useGoGoPassPurchase", () => ({
+  useGoGoPassPurchase: vi.fn(),
+}));
+
 const clientPost = vi.fn();
 const clientGet = vi.fn();
 const clientPatch = vi.fn();

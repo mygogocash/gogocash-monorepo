@@ -1,4 +1,5 @@
 import { memo } from "react";
+import type { BrandDetailSourceSection } from "@gogocash/analytics-schema";
 import { useFavoriteBrands } from "@mobile/account/FavoriteBrandsProvider";
 import { resolveFavoriteOfferId } from "@mobile/account/resolveFavoriteOfferId";
 import { Link } from "expo-router";
@@ -15,6 +16,7 @@ import lazadaLogo from "../../assets/partner-lazada.png";
 import sheinLogo from "../../assets/partner-shein.png";
 import shopeeLogo from "../../assets/partner-shopee.png";
 import type { TopBrandCard } from "@mobile/account/topBrandResource";
+import { BrandDetailLink } from "@mobile/components/BrandDetailLink";
 import { BrandLogoTile, brandInitials } from "@mobile/components/BrandLogoTile";
 import {
   getScaledCompactBrandCardMetrics,
@@ -67,6 +69,8 @@ export type BrandCardProps =
       readonly accessibilityLabel?: string;
       readonly onPress?: () => void;
       readonly testID?: string;
+      /** Emits brand_detail_opened when this card crosses into /shop/:offerId. */
+      readonly brandDetailSourceSection?: BrandDetailSourceSection;
       /** Analytics source_section for favorite_added / favorite_removed. */
       readonly sourceSection?: string;
     })
@@ -94,6 +98,8 @@ export type BrandCardProps =
       readonly showGrabCoupon?: boolean;
       readonly expireInDays?: number | null;
       readonly testID?: string;
+      /** Emits brand_detail_opened when this card crosses into /shop/:offerId. */
+      readonly brandDetailSourceSection?: BrandDetailSourceSection;
       /** Analytics source_section for favorite_added / favorite_removed. */
       readonly sourceSection?: string;
     });
@@ -388,8 +394,20 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
     return card;
   }
 
+  const cardHref = href ?? brandHref(brand);
+  if (props.brandDetailSourceSection) {
+    return (
+      <BrandDetailLink
+        href={cardHref}
+        sourceSection={props.brandDetailSourceSection}
+      >
+        {card}
+      </BrandDetailLink>
+    );
+  }
+
   return (
-    <Link asChild href={(href ?? brandHref(brand)) as never}>
+    <Link asChild href={cardHref as never}>
       {card}
     </Link>
   );

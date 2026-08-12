@@ -442,8 +442,8 @@ describe('PdpaConsentService.getGrantedPurposes', () => {
     it('deduplicates repeated consentIds so one install cannot dominate the scan', async () => {
       const { service, consentModel, exec, findExec } = build();
       const userId = new Types.ObjectId().toHexString();
-      // linkConsentToUser appends a row on every login, so the same install
-      // legitimately appears many times.
+      // Historical linkConsentToUser versions appended on every login, so the
+      // same install can legitimately remain duplicated in production data.
       findExec.mockResolvedValue([
         { consentId: 'install-A' },
         { consentId: 'install-A' },
@@ -606,7 +606,8 @@ describe('PdpaConsentService.linkConsentToUser', () => {
   const build = () => {
     const created = { _id: new Types.ObjectId() };
     const consentModel = {
-      create: jest.fn().mockResolvedValue(created),
+      findOne: jest.fn(),
+      findOneAndUpdate: jest.fn().mockResolvedValue(created),
     };
     const decisionCache = {
       getOrCompute: jest.fn(
@@ -625,25 +626,102 @@ describe('PdpaConsentService.linkConsentToUser', () => {
     return { service, consentModel, created, decisionCache };
   };
 
-  it('appends an ACCOUNT_LINK row with consentId and userId (never mutates history)', async () => {
+  it('upserts one ACCOUNT_LINK row for the exact consentId and userId', async () => {
     const { service, consentModel, created, decisionCache } = build();
     const userId = new Types.ObjectId().toHexString();
 
     const result = await service.linkConsentToUser('install-abc', userId);
 
-    expect(consentModel.create).toHaveBeenCalledWith(
+    expect(consentModel.findOneAndUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         consentId: 'install-abc',
         method: 'ACCOUNT_LINK',
         userId: expect.any(Types.ObjectId),
       }),
+      {
+        $setOnInsert: expect.objectContaining({
+          _id: expect.any(Types.ObjectId),
+          consentId: 'install-abc',
+          method: 'ACCOUNT_LINK',
+          purposes: [{ purposeCode: 'ACCOUNT_LINK', granted: true }],
+          userId: expect.any(Types.ObjectId),
+        }),
+      },
+      expect.objectContaining({ returnDocument: 'after', upsert: true }),
     );
-    expect(String(consentModel.create.mock.calls[0][0].userId)).toBe(userId);
+    expect(String(consentModel.findOneAndUpdate.mock.calls[0][0].userId)).toBe(
+      userId,
+    );
     expect(decisionCache.invalidate).toHaveBeenCalledWith({
       consentId: 'install-abc',
       userId,
     });
     expect(result).toEqual({ linked: true, id: created._id.toString() });
+  });
+
+  it('uses the same deterministic insert id for repeated exact identities', async () => {
+    const { service, consentModel } = build();
+    const userId = new Types.ObjectId().toHexString();
+
+    await service.linkConsentToUser('install-abc', userId);
+    await service.linkConsentToUser('install-abc', userId);
+
+    const firstId = consentModel.findOneAndUpdate.mock.calls[0][1].$setOnInsert
+      ._id as Types.ObjectId;
+    const secondId = consentModel.findOneAndUpdate.mock.calls[1][1].$setOnInsert
+      ._id as Types.ObjectId;
+    expect(firstId.toHexString()).toBe(secondId.toHexString());
+  });
+
+  it('canonicalizes equivalent ObjectId casing before deriving the race key', async () => {
+    const { service, consentModel } = build();
+    const userId = new Types.ObjectId().toHexString();
+
+    await service.linkConsentToUser('install-abc', userId);
+    await service.linkConsentToUser('install-abc', userId.toUpperCase());
+
+    const firstId = consentModel.findOneAndUpdate.mock.calls[0][1].$setOnInsert
+      ._id as Types.ObjectId;
+    const secondId = consentModel.findOneAndUpdate.mock.calls[1][1].$setOnInsert
+      ._id as Types.ObjectId;
+    expect(firstId.toHexString()).toBe(secondId.toHexString());
+  });
+
+  it('resolves a cross-replica duplicate-key race only for the exact committed tuple', async () => {
+    const { service, consentModel } = build();
+    const userId = new Types.ObjectId().toHexString();
+    consentModel.findOneAndUpdate.mockRejectedValueOnce(
+      Object.assign(new Error('duplicate key'), { code: 11000 }),
+    );
+    consentModel.findOne.mockImplementationOnce(
+      async (filter: { _id: Types.ObjectId }) => ({ _id: filter._id }),
+    );
+
+    await expect(
+      service.linkConsentToUser('install-abc', userId),
+    ).resolves.toMatchObject({ linked: true });
+    expect(consentModel.findOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        _id: expect.any(Types.ObjectId),
+        consentId: 'install-abc',
+        method: 'ACCOUNT_LINK',
+        userId: expect.any(Types.ObjectId),
+      }),
+    );
+  });
+
+  it('does not hide a duplicate-key collision that is not the exact tuple', async () => {
+    const { service, consentModel } = build();
+    const userId = new Types.ObjectId().toHexString();
+    const duplicate = Object.assign(new Error('duplicate key'), {
+      code: 11000,
+    });
+    consentModel.findOneAndUpdate.mockRejectedValueOnce(duplicate);
+    consentModel.findOne.mockResolvedValueOnce(null);
+
+    await expect(service.linkConsentToUser('install-abc', userId)).rejects.toBe(
+      duplicate,
+    );
   });
 
   it('skips when consentId is blank', async () => {
@@ -653,7 +731,17 @@ describe('PdpaConsentService.linkConsentToUser', () => {
     await expect(service.linkConsentToUser('  ', userId)).resolves.toEqual({
       linked: false,
     });
-    expect(consentModel.create).not.toHaveBeenCalled();
+    expect(consentModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('skips an oversized consentId before it reaches Mongo', async () => {
+    const { service, consentModel } = build();
+    const userId = new Types.ObjectId().toHexString();
+
+    await expect(
+      service.linkConsentToUser('c'.repeat(201), userId),
+    ).resolves.toEqual({ linked: false });
+    expect(consentModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
   it('skips when userId is not a valid ObjectId', async () => {
@@ -662,6 +750,6 @@ describe('PdpaConsentService.linkConsentToUser', () => {
     await expect(
       service.linkConsentToUser('install-abc', 'not-an-objectid'),
     ).resolves.toEqual({ linked: false });
-    expect(consentModel.create).not.toHaveBeenCalled();
+    expect(consentModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 });

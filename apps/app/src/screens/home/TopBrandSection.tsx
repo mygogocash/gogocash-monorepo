@@ -118,6 +118,7 @@ export function TopBrandSection({
           >
             {topBrands.map((card) => (
               <BrandCard
+                brandDetailSourceSection="home"
                 cardHeight={gridMetrics.cardHeight}
                 cardWidth={gridMetrics.cardWidth}
                 key={card.id ?? card.brand}
@@ -165,6 +166,7 @@ export function TopBrandSection({
             >
               {columnCards.map((card) => (
                 <BrandCard
+                  brandDetailSourceSection="home"
                   cardHeight={homeLayout.topBrandCardHeight}
                   cardWidth={homeLayout.topBrandCardWidth}
                   key={card.id ?? card.brand}

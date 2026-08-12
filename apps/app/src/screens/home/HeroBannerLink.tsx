@@ -1,5 +1,4 @@
 import { type ReactNode } from "react";
-import { Link } from "expo-router";
 import {
   Linking,
   StyleSheet,
@@ -7,6 +6,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { type HomeHeroBanner } from "@mobile/account/homeBannerResource";
+import { BrandDetailLink } from "@mobile/components/BrandDetailLink";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { trackPromotionSelect } from "@mobile/analytics/events";
 import { motion } from "@mobile/theme/motion";
@@ -65,13 +65,17 @@ export function HeroBannerLink({
   }
 
   return (
-    <Link asChild href={banner.href as never} onPress={track}>
+    <BrandDetailLink
+      href={banner.href as never}
+      onPress={track}
+      sourceSection="home"
+    >
       <MotionPressable
         pressScale={motion.scale.subtlePress}
         style={StyleSheet.flatten(style)}
       >
         {children}
       </MotionPressable>
-    </Link>
+    </BrandDetailLink>
   );
 }

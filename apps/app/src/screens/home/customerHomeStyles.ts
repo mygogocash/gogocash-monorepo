@@ -144,10 +144,10 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     minWidth: 0,
     width: 0,
   },
-  // #497 — the explore bar now sits in the content stack between the banners and Top
-  // Brands, so it carries its own horizontal inset instead of inheriting the header's.
+  // #497 — the explore bar sits in the content stack between the banners and Top
+  // Brands. #1540 keeps the viewport flush with the sheet edge; the inner row owns
+  // the horizontal inset so a trailing pill can remain visibly clipped as a scroll cue.
   mobileTabletExploreBar: {
-    paddingHorizontal: 16,
     paddingVertical: 4,
   },
   mobileTabletLegacySearchHidden: {
@@ -452,7 +452,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     paddingTop: mobileShellLayout.contentTopGap,
   },
   // Owner call 2026-08-06 — the contentContainerStyle of a horizontal ScrollView.
-  // It used to wrap: 7 pills at flexGrow 1 landed on four lines, the last holding a
+  // It used to wrap: seven pills at flexGrow 1 landed on four lines, the last holding a
   // single pill stretched full width, and since every line stretched its own pills
   // to fill, no two lines shared a column edge. One row also reclaims 132pt above
   // the fold. The accepted cost is that only ~3 pills are visible on a phone.
@@ -460,6 +460,10 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     alignItems: "center",
     flexDirection: "row",
     gap: 8,
+    // #1540 — content padding preserves the first/last pill inset without shrinking
+    // the ScrollView viewport. On phones, the next pill now clips at the sheet edge
+    // and communicates that the row continues horizontally.
+    paddingHorizontal: 16,
   },
   shortcutPill: {
     alignItems: "center",
@@ -469,7 +473,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     borderWidth: 1,
     flexDirection: "row",
     // Content-sized: each pill is as wide as its own label. flexShrink 0 is what
-    // makes the row scroll instead of squeezing seven pills into one screen.
+    // makes the row scroll instead of squeezing every pill into one screen.
     flexShrink: 0,
     gap: spacing.xs,
     justifyContent: "center",

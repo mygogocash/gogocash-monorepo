@@ -2,6 +2,10 @@ import { Platform } from "react-native";
 
 import type { BackendLoginResponse } from "@mobile/auth/firebaseLogin";
 import { mapLoginResponseToMobileSession } from "@mobile/auth/firebaseLogin";
+import {
+  readPdpaConsentHeaders,
+  type ConsentIdReader,
+} from "@mobile/pdpa/consentHeaders";
 import type { MobileSession } from "@mobile/auth/session";
 
 export type TelegramAuthPayload = {
@@ -245,6 +249,7 @@ export async function exchangeTelegramAuth({
   ageAttested,
   apiUrl,
   fetchImpl = fetch,
+  getConsentId,
   payload,
   termsEvidence,
 }: {
@@ -252,10 +257,12 @@ export async function exchangeTelegramAuth({
   ageAttested?: boolean;
   apiUrl: string;
   fetchImpl?: typeof fetch;
+  getConsentId?: ConsentIdReader;
   payload: TelegramAuthPayload;
   termsEvidence?: import("@mobile/legal/registrationTermsEvidence").RegistrationTermsEvidence;
 }): Promise<MobileSession> {
   const baseUrl = apiUrl.replace(/\/+$/, "");
+  const consentHeaders = await readPdpaConsentHeaders(getConsentId);
   const response = await fetchImpl(`${baseUrl}/auth/log-in/telegram`, {
     // Telegram signs the widget fields only. `age_attested` is a GoGoCash sibling
     // the API excludes from HMAC verification.
@@ -267,6 +274,7 @@ export async function exchangeTelegramAuth({
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
+      ...consentHeaders,
     },
     method: "POST",
   });

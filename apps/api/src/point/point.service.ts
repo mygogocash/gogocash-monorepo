@@ -1268,7 +1268,20 @@ export class PointService {
     });
 
     // 4. 🟢 จัดเรียงคะแนน (Sort) ใหม่ทั้งหมด จากมากไปน้อย
-    pointsList.sort((a, b) => b.point - a.point);
+    // Mongo does not promise a stable order for equal-score aggregation rows.
+    // The legacy reward evidence generator reads this list twice and hashes
+    // the rank slice, so an explicit immutable identity tie-breaker prevents
+    // false snapshot drift without changing anybody's points. Funded ties
+    // remain a hard refuse in legacy-reward-evidence-generator.
+    pointsList.sort((a, b) => {
+      const pointOrder = Number(b.point) - Number(a.point);
+      if (pointOrder !== 0) return pointOrder;
+
+      const aUserId = String(a.user_id ?? a._id);
+      const bUserId = String(b.user_id ?? b._id);
+      if (aUserId === bUserId) return 0;
+      return aUserId < bUserId ? -1 : 1;
+    });
 
     return pointsList;
   }

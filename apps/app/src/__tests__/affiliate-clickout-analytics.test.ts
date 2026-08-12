@@ -61,7 +61,6 @@ import {
   trackAffiliateLinkOpened,
   trackCashbackActivationAbandoned,
   trackCashbackActivationStarted,
-  trackXtraShopClick,
 } from "@mobile/analytics/events";
 import {
   _resetAnalyticsAmbientForTesting,
@@ -256,18 +255,6 @@ describe("D9 affiliate click-out helpers", () => {
     expect(abandoned?.[1].journey_id).toBe(started?.[1].journey_id);
   });
 
-  it("trackXtraShopClick > includes is_xtra when supplied", () => {
-    const { capture } = makeAdapter();
-    trackXtraShopClick(null, {
-      shopId: "xtra-1",
-      source: "shop_directory",
-      isXtra: true,
-    });
-    expect(capture.mock.calls[0][1]).toMatchObject({
-      shop_id: "xtra-1",
-      is_xtra: true,
-    });
-  });
 });
 
 describe("openGoLinkTracked > D9 affiliate telemetry", () => {

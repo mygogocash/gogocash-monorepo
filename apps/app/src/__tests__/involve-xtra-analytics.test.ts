@@ -12,7 +12,6 @@ vi.mock("expo-constants", () => ({
 
 import {
   ANALYTICS_EVENTS,
-  trackXtraShopClick,
   trackXtraShopView,
 } from "@mobile/analytics/events";
 import {
@@ -25,9 +24,9 @@ import {
   _resetConsentCacheForTesting,
 } from "@mobile/pdpa/cookieConsentStorage";
 
-// #586 REQ-OBS-1 — Involve Xtra shop analytics. Coarse, PDPA-safe props only
-// (numeric-ish shop id / rate string, no PII). Helpers never throw; D2 stage 1
-// routes through the bus adapter path.
+// #586 REQ-OBS-1 — Involve Xtra directory impression analytics. Coarse,
+// PDPA-safe aggregate props only. Helpers never throw; D2 stage 1 routes
+// through the bus adapter path.
 function makeAdapter() {
   const capture = vi.fn();
   registerAnalyticsAdapter({
@@ -56,9 +55,9 @@ describe("Involve Xtra analytics events", () => {
     vi.unstubAllGlobals();
   });
 
-  it("declares shop_view / shop_click event names", () => {
+  it("keeps the Xtra directory impression but retires the unreachable click producer", () => {
     expect(ANALYTICS_EVENTS.xtraShopView).toBe("shop_view");
-    expect(ANALYTICS_EVENTS.xtraShopClick).toBe("shop_click");
+    expect("xtraShopClick" in ANALYTICS_EVENTS).toBe(false);
   });
 
   it("trackXtraShopView emits shop_view with a count + source (undefined dropped)", () => {
@@ -71,31 +70,9 @@ describe("Involve Xtra analytics events", () => {
     });
   });
 
-  it("trackXtraShopClick emits shop_click with coarse props", () => {
-    const { capture } = makeAdapter();
-    trackXtraShopClick(null, {
-      shopId: "xtra-1001",
-      cashback: "1.5%",
-      position: 3,
-      source: "shop_directory",
-      isXtra: true,
-    });
-    expect(capture.mock.calls[0][0]).toBe("shop_click");
-    expect(capture.mock.calls[0][1]).toMatchObject({
-      shop_id: "xtra-1001",
-      cashback: "1.5%",
-      shop_position: 3,
-      source_section: "shop_directory",
-      is_xtra: true,
-    });
-  });
-
   it("never throws on a null client", () => {
     expect(() =>
       trackXtraShopView(null, { count: 1, source: "shop_directory" }),
-    ).not.toThrow();
-    expect(() =>
-      trackXtraShopClick(undefined, { shopId: "xtra-1", source: "x" }),
     ).not.toThrow();
   });
 });

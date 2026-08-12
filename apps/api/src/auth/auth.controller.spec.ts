@@ -13,6 +13,7 @@ import { FirebaseAuthGuard } from './firebase-auth.guard';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import type { Request } from 'express';
 
 // Mocked collaborators — the controller is exercised over real HTTP (supertest)
 // so the route-level ValidationPipe wiring is what's under test, not the pipe in
@@ -31,6 +32,8 @@ const authService = {
   issueSiweNonce: jest.fn(),
   signIn: jest.fn(),
   signInFirebase: jest.fn(),
+  signInMiniPaySiwe: jest.fn(),
+  signInTelegram: jest.fn(),
   signInTelegramMiniApp: jest.fn(),
   signInLine: jest.fn(),
 };
@@ -221,6 +224,154 @@ describe('AuthController', () => {
         .send({ country: 'TH' });
 
       expect(consentService.linkConsentToUser).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      {
+        configure: () =>
+          authService.signInMiniPaySiwe.mockResolvedValue({
+            token: 'jwt-minipay',
+            user: { _id: 'user-minipay', provider: 'minipay' },
+          }),
+        path: '/auth/minipay-siwe',
+        body: {
+          address: `0x${'a'.repeat(40)}`,
+          message: 'signed-message',
+          signature: `0x${'1'.repeat(130)}`,
+        },
+        userId: 'user-minipay',
+      },
+      {
+        configure: () =>
+          authService.signInTelegram.mockResolvedValue({
+            token: 'jwt-telegram',
+            user: { _id: 'user-telegram', provider: 'telegram' },
+          }),
+        path: '/auth/log-in/telegram',
+        body: {
+          auth_date: 1_700_000_000,
+          first_name: 'GoGo',
+          hash: 'telegram-hash',
+          id: 12345,
+        },
+        userId: 'user-telegram',
+      },
+      {
+        configure: () =>
+          authService.signInTelegramMiniApp.mockResolvedValue({
+            token: 'jwt-telegram-miniapp',
+            user: { _id: 'user-telegram-miniapp', provider: 'telegram' },
+          }),
+        path: '/auth/log-in/telegram-miniapp',
+        body: { initData: 'query_id=AA&hash=telegram-hash' },
+        userId: 'user-telegram-miniapp',
+      },
+      {
+        configure: () =>
+          authService.signInLine.mockResolvedValue({
+            token: 'jwt-line',
+            user: { _id: 'user-line', provider: 'line' },
+          }),
+        path: '/auth/line-login',
+        body: { id_line: 'U123' },
+        userId: 'user-line',
+      },
+    ])(
+      '$path > given X-PDPA-Consent-ID > awaits an account link for the authenticated result',
+      async ({ configure, path, body, userId }) => {
+        configure();
+
+        const res = await request(app.getHttpServer())
+          .post(path)
+          .set('X-PDPA-Consent-ID', 'install-provider')
+          .send(body);
+
+        expect(res.status).toBe(201);
+        expect(consentService.linkConsentToUser).toHaveBeenCalledWith(
+          'install-provider',
+          userId,
+        );
+      },
+    );
+
+    it('given consent linking fails after a successful auth exchange > still returns the session', async () => {
+      authService.signInMiniPaySiwe.mockResolvedValue({
+        token: 'jwt-minipay',
+        user: { _id: 'user-minipay', provider: 'minipay' },
+      });
+      consentService.linkConsentToUser.mockRejectedValueOnce(
+        new Error('mongo unavailable'),
+      );
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/minipay-siwe')
+        .set('X-PDPA-Consent-ID', 'install-provider')
+        .send({
+          address: `0x${'a'.repeat(40)}`,
+          message: 'signed-message',
+          signature: `0x${'1'.repeat(130)}`,
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.token).toBe('jwt-minipay');
+    });
+
+    it('waits for the best-effort account-link write before returning the session', async () => {
+      authService.signInMiniPaySiwe.mockResolvedValue({
+        token: 'jwt-minipay',
+        user: { _id: 'user-minipay', provider: 'minipay' },
+      });
+      let releaseLink:
+        ((value: { linked: boolean; id: string }) => void) | undefined;
+      consentService.linkConsentToUser.mockReturnValueOnce(
+        new Promise((resolve) => {
+          releaseLink = resolve;
+        }),
+      );
+      const req = {
+        headers: { 'x-pdpa-consent-id': 'install-provider' },
+      } as unknown as Request;
+
+      let settled = false;
+      const response = controller
+        .loginMiniPaySiwe(req, {
+          address: `0x${'a'.repeat(40)}`,
+          message: 'signed-message',
+          signature: `0x${'1'.repeat(130)}`,
+        })
+        .finally(() => {
+          settled = true;
+        });
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(consentService.linkConsentToUser).toHaveBeenCalled();
+      expect(settled).toBe(false);
+      releaseLink?.({ linked: true, id: 'link-1' });
+      await expect(response).resolves.toMatchObject({ token: 'jwt-minipay' });
+    });
+
+    it('bounds a hung account-link write without withholding the authenticated session', async () => {
+      jest.useFakeTimers();
+      authService.signInMiniPaySiwe.mockResolvedValue({
+        token: 'jwt-minipay',
+        user: { _id: 'user-minipay', provider: 'minipay' },
+      });
+      consentService.linkConsentToUser.mockReturnValueOnce(
+        new Promise(() => undefined),
+      );
+      const req = {
+        headers: { 'x-pdpa-consent-id': 'install-provider' },
+      } as unknown as Request;
+
+      const response = controller.loginMiniPaySiwe(req, {
+        address: `0x${'a'.repeat(40)}`,
+        message: 'signed-message',
+        signature: `0x${'1'.repeat(130)}`,
+      });
+      await jest.advanceTimersByTimeAsync(750);
+
+      await expect(response).resolves.toMatchObject({ token: 'jwt-minipay' });
+      jest.useRealTimers();
     });
   });
 

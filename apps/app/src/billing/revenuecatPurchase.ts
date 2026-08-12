@@ -91,7 +91,7 @@ export function createGoGoPassPurchaseController({
   initialRetryableAttemptId?: string | null;
   retryAttemptPersistence?: GoGoPassRetryAttemptPersistence;
 }) {
-  let operation: Promise<PurchaseResult> | null = null;
+  let operation: Promise<unknown> | null = null;
   let retryableAttemptId: string | null = initialRetryableAttemptId;
   let retryAttemptPersisted = Boolean(
     initialRetryableAttemptId && retryAttemptPersistence,
@@ -129,9 +129,7 @@ export function createGoGoPassPurchaseController({
     }
   };
 
-  const runOperation = (
-    work: () => Promise<PurchaseResult>,
-  ): Promise<PurchaseResult> => {
+  const runOperation = <T,>(work: () => Promise<T>): Promise<T> => {
     if (operation) {
       return Promise.reject(
         new GoGoPassPurchaseError(
@@ -237,6 +235,41 @@ export function createGoGoPassPurchaseController({
 
     reconcileStatus() {
       return api.syncGoGoPassStatus();
+    },
+
+    /**
+     * Readies the store SDK for display-only surfaces (the embedded paywall
+     * reads the current offering from the configured SDK singleton). Purchases
+     * still only happen through purchase(), never through this path.
+     */
+    async configureForDisplay(): Promise<GoGoPassSubscriptionStatus> {
+      const configuration = await requireBillingConfiguration();
+      await client.configure({
+        apiKey: configuration.apiKey,
+        appUserId: configuration.appUserId,
+      });
+      return configuration.current;
+    },
+
+    /**
+     * Presents a subscription-management surface (the Customer Center) and
+     * reconciles afterwards. The synced status is returned as-is: management
+     * may legitimately end with an inactive membership (cancellation).
+     */
+    manage({
+      present,
+    }: {
+      present: () => Promise<void>;
+    }): Promise<GoGoPassSubscriptionStatus> {
+      return runOperation(async () => {
+        const { apiKey: configuredApiKey, appUserId } =
+          await requireBillingConfiguration();
+        assertOperationOwner();
+        await client.configure({ apiKey: configuredApiKey, appUserId });
+        assertOperationOwner();
+        await present();
+        return api.syncGoGoPassStatus();
+      });
     },
 
     purchase(period: GoGoPassBillingPeriod): Promise<PurchaseResult> {

@@ -6,7 +6,7 @@ import {
   Sparkles as SparklesIcon,
   Wallet as WalletIcon,
 } from "@mobile/theme/icons";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Linking,
   Pressable,
@@ -17,6 +17,10 @@ import {
 } from "react-native";
 
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import {
+  GoGoPassPaywall,
+  isGoGoPassPaywallSupported,
+} from "@mobile/billing/GoGoPassPaywall";
 import { useGoGoPassPurchase } from "@mobile/billing/useGoGoPassPurchase";
 import { isGoGoPassEnabled } from "@mobile/config/featureFlags";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -82,6 +86,17 @@ export function CustomerMembershipScreen() {
     membershipActive && billing.status?.benefits?.active === true;
   const purchaseBusy = billing.phase === "purchasing";
   const restoreBusy = billing.phase === "restoring";
+  // #1665: the RevenueCat paywall replaces the hand-rolled plan picker only
+  // once the SDK is configured for display. Until then (and always on web,
+  // where the UI package has no implementation) the custom checkout stays.
+  const showEmbeddedPaywall =
+    isGoGoPassPaywallSupported && billing.paywallReady && billing.canPurchase;
+  const canPreparePaywall =
+    isGoGoPassPaywallSupported && billing.canPurchase && !billing.paywallReady;
+  const { preparePaywall } = billing;
+  useEffect(() => {
+    if (canPreparePaywall) void preparePaywall();
+  }, [canPreparePaywall, preparePaywall]);
 
   // GoGoPass rollout flag: when hidden this landing is unreachable — bounce to
   // the profile hub. The guard sits BELOW the hooks so the hook order stays
@@ -143,6 +158,23 @@ export function CustomerMembershipScreen() {
               "Same membership - pick monthly flexibility or annual savings.",
             )}
           </Text>
+          {showEmbeddedPaywall ? (
+            <GoGoPassPaywall
+              performPurchase={async (period) => {
+                const outcome = await billing.purchaseWithOutcome(period);
+                if (outcome === "active" || outcome === "already_active") {
+                  await haptics.success();
+                }
+                return outcome;
+              }}
+              performRestore={async () => {
+                const restored = await billing.restore();
+                if (restored) await haptics.success();
+                return restored;
+              }}
+              style={styles.embeddedPaywall}
+            />
+          ) : (
           <View
             accessibilityLabel={tc("Billing period")}
             style={styles.toggleRow}
@@ -189,6 +221,7 @@ export function CustomerMembershipScreen() {
               </Text>
             </Pressable>
           </View>
+          )}
           {membershipActive ? (
             <View style={styles.activeNotice}>
               <CheckIcon
@@ -326,7 +359,7 @@ export function CustomerMembershipScreen() {
               </Text>
             </Pressable>
           ) : null}
-          {billing.canPurchase ? (
+          {billing.canPurchase && !showEmbeddedPaywall ? (
             <Pressable
               accessibilityLabel={tc(
                 billingAnnual ? "Get ฿490/year" : "Start for ฿49/month",
@@ -624,6 +657,13 @@ function createMembershipScreenStyles(colors: ThemeColors) {
     },
     toggleRow: {
       gap: spacing.md,
+    },
+    // Native-only surface: the RevenueCat paywall draws its own plan cards and
+    // needs bounded height inside the shell scroll view.
+    embeddedPaywall: {
+      borderRadius: radii.md,
+      minHeight: 560,
+      overflow: "hidden",
     },
     billingChoice: {
       backgroundColor: pickThemed(colors, "#F7FAF8", colors.fieldMuted),

@@ -42,7 +42,8 @@ describe("PH-3.3 — actions", () => {
     const action = MANIFEST.actions.find((a) => a.key === "engaged_user");
     expect(action).toBeDefined();
     const events = action!.steps.map((s) => s.event);
-    expect(events).toContain("shop_click");
+    expect(events).toContain("brand_detail_opened");
+    expect(events).not.toContain("shop_click");
     expect(events).not.toContain("app_opened");
   });
 

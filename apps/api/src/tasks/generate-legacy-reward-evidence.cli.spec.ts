@@ -287,6 +287,23 @@ describe('generate-legacy-reward-evidence > runGenerate drift refuse', () => {
       mode: 'dry-run',
     });
   });
+
+  it('refuses a stable rank-10/rank-11 tie before any evidence file can be written', async () => {
+    const leaderboard = [
+      1000, 900, 800, 700, 600, 500, 400, 300, 200, 100, 100,
+    ].map((point, index) => ({ user_id: uid(index + 1), point }));
+    const deps = makeDeps({
+      fetchLeaderboard: jest.fn(async () => leaderboard),
+      fetchSpecial: jest.fn(async () => [
+        { user_id: uid(10), special_point_next_round: 80 },
+      ]),
+    });
+
+    await expect(runGenerate(baseOptions(), deps)).rejects.toThrow(
+      'special top-10 tie-straddle',
+    );
+    expect(deps.writeFile).not.toHaveBeenCalled();
+  });
 });
 
 describe('generate-legacy-reward-evidence > dry-run is write-free + loud', () => {

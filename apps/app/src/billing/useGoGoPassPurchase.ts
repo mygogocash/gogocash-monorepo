@@ -15,6 +15,8 @@ import {
 import { getRevenueCatPublicApiKey } from "./revenuecatConfig";
 import { revenueCatPlatformClient } from "./revenuecatClient";
 import { RevenueCatClientError } from "./revenuecatClient.types";
+import { revenueCatCustomerCenterClient } from "./revenuecatCustomerCenter";
+import { RevenueCatCustomerCenterError } from "./revenuecatCustomerCenter.types";
 import { createGoGoPassPurchaseRetryStore } from "./gogopassPurchaseRetryStorage";
 import {
   createGoGoPassPurchaseController,
@@ -23,7 +25,18 @@ import {
 } from "./revenuecatPurchase";
 
 export type GoGoPassPurchasePhase =
-  "error" | "loading" | "purchasing" | "ready" | "restoring";
+  | "error"
+  | "loading"
+  | "managing"
+  | "purchasing"
+  | "ready"
+  | "restoring";
+
+export type GoGoPassPurchaseOutcome =
+  | "active"
+  | "already_active"
+  | "cancelled"
+  | "error";
 
 export type GoGoPassUnavailableReason =
   | "already_active"
@@ -37,6 +50,7 @@ export type GoGoPassUnavailableReason =
 
 export type GoGoPassUiErrorCode =
   | GoGoPassPurchaseErrorCode
+  | "management_unavailable"
   | "package_mismatch"
   | "package_unavailable"
   | "purchase_cancelled"
@@ -60,6 +74,9 @@ function sameSessionIdentity(
 
 function readUiErrorCode(error: unknown): GoGoPassUiErrorCode {
   if (error instanceof GoGoPassPurchaseError) return error.code;
+  if (error instanceof RevenueCatCustomerCenterError) {
+    return "management_unavailable";
+  }
   if (
     error instanceof RevenueCatClientError &&
     (error.code === "package_mismatch" || error.code === "package_unavailable")
@@ -75,7 +92,7 @@ function resolveUnavailableReason(
   apiKey: string | null,
 ): GoGoPassUnavailableReason | null {
   if (phase === "loading") return "status_loading";
-  if (phase === "purchasing" || phase === "restoring") {
+  if (phase === "managing" || phase === "purchasing" || phase === "restoring") {
     return "operation_in_progress";
   }
   if (phase === "error" || !status) return "status_error";
@@ -126,6 +143,8 @@ export function useGoGoPassPurchase() {
   const [phase, setPhase] = useState<GoGoPassPurchasePhase>("loading");
   const [errorCode, setErrorCode] = useState<GoGoPassUiErrorCode | null>(null);
   const [cancelledRetryOwner, setCancelledRetryOwner] =
+    useState<MobileSessionIdentity | null>(null);
+  const [paywallReadyOwner, setPaywallReadyOwner] =
     useState<MobileSessionIdentity | null>(null);
 
   const getController = useCallback(() => {
@@ -230,8 +249,8 @@ export function useGoGoPassPurchase() {
     void refresh();
   }, [refresh]);
 
-  const purchase = useCallback(
-    async (period: "annual" | "monthly"): Promise<boolean> => {
+  const purchaseWithOutcome = useCallback(
+    async (period: "annual" | "monthly"): Promise<GoGoPassPurchaseOutcome> => {
       const operationIdentity = renderedIdentity.current;
       const generation = ++stateOperationGeneration.current;
       const canCommit = () =>
@@ -243,7 +262,7 @@ export function useGoGoPassPurchase() {
       try {
         const controller = await getController();
         const result = await controller.purchase(period);
-        if (!canCommit() || !operationIdentity) return false;
+        if (!canCommit() || !operationIdentity) return "error";
         setOwnedStatus({ identity: operationIdentity, status: result.status });
         if (result.outcome === "cancelled") {
           setCancelledRetryOwner(operationIdentity);
@@ -252,15 +271,23 @@ export function useGoGoPassPurchase() {
           setCancelledRetryOwner(null);
         }
         setPhase("ready");
-        return result.outcome !== "cancelled";
+        return result.outcome;
       } catch (error) {
-        if (!canCommit()) return false;
+        if (!canCommit()) return "error";
         setErrorCode(readUiErrorCode(error));
         setPhase("error");
-        return false;
+        return "error";
       }
     },
     [getController],
+  );
+
+  const purchase = useCallback(
+    async (period: "annual" | "monthly"): Promise<boolean> => {
+      const outcome = await purchaseWithOutcome(period);
+      return outcome === "active" || outcome === "already_active";
+    },
+    [purchaseWithOutcome],
   );
 
   const restore = useCallback(async (): Promise<boolean> => {
@@ -287,6 +314,50 @@ export function useGoGoPassPurchase() {
     }
   }, [getController]);
 
+  const manageSubscription = useCallback(async (): Promise<boolean> => {
+    const operationIdentity = renderedIdentity.current;
+    const generation = ++stateOperationGeneration.current;
+    const canCommit = () =>
+      stateOperationGeneration.current === generation &&
+      sameSessionIdentity(renderedIdentity.current, operationIdentity);
+    setPhase("managing");
+    setErrorCode(null);
+    try {
+      const controller = await getController();
+      const nextStatus = await controller.manage({
+        present: () => revenueCatCustomerCenterClient.presentCustomerCenter(),
+      });
+      if (!canCommit() || !operationIdentity) return false;
+      setOwnedStatus({ identity: operationIdentity, status: nextStatus });
+      setPhase("ready");
+      return true;
+    } catch (error) {
+      if (!canCommit()) return false;
+      setErrorCode(readUiErrorCode(error));
+      setPhase("error");
+      return false;
+    }
+  }, [getController]);
+
+  const preparePaywall = useCallback(async (): Promise<boolean> => {
+    const operationIdentity = renderedIdentity.current;
+    if (!operationIdentity) return false;
+    try {
+      const controller = await getController();
+      await controller.configureForDisplay();
+      if (!sameSessionIdentity(renderedIdentity.current, operationIdentity)) {
+        return false;
+      }
+      setPaywallReadyOwner(operationIdentity);
+      return true;
+    } catch {
+      // Display preparation is best-effort: callers fall back to the custom
+      // checkout, and the underlying reason already surfaces through status.
+      setPaywallReadyOwner(null);
+      return false;
+    }
+  }, [getController]);
+
   const unavailableReason = resolveUnavailableReason(status, phase, apiKey);
   const cancelledRetryAvailable = Boolean(
     cancelledRetryOwner &&
@@ -294,24 +365,42 @@ export function useGoGoPassPurchase() {
     sameSessionIdentity(cancelledRetryOwner, requestIdentity) &&
     status?.purchaseBlockedReason === "purchase_reconciliation_pending",
   );
+  const operationBusy =
+    phase === "managing" || phase === "purchasing" || phase === "restoring";
   const supportsRestore = Boolean(
     revenueCatPlatformClient.supportsRestore &&
-    phase !== "purchasing" &&
-    phase !== "restoring" &&
+    !operationBusy &&
     apiKey &&
     status?.enabled &&
     status.appUserId?.trim(),
+  );
+  const supportsManageSubscription = Boolean(
+    revenueCatCustomerCenterClient.supportsCustomerCenter &&
+    !operationBusy &&
+    apiKey &&
+    status?.enabled &&
+    status.appUserId?.trim(),
+  );
+  const paywallReady = Boolean(
+    paywallReadyOwner &&
+    requestIdentity &&
+    sameSessionIdentity(paywallReadyOwner, requestIdentity),
   );
 
   return {
     canPurchase: unavailableReason === null || cancelledRetryAvailable,
     errorCode,
+    manageSubscription,
+    paywallReady,
     phase,
+    preparePaywall,
     purchase,
+    purchaseWithOutcome,
     reconcile,
     refresh,
     restore,
     status,
+    supportsManageSubscription,
     supportsRestore,
     unavailableReason,
   };

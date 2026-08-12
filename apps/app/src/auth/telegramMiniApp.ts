@@ -2,6 +2,10 @@ import { Platform } from "react-native";
 
 import type { BackendLoginResponse } from "@mobile/auth/firebaseLogin";
 import { mapLoginResponseToMobileSession } from "@mobile/auth/firebaseLogin";
+import {
+  readPdpaConsentHeaders,
+  type ConsentIdReader,
+} from "@mobile/pdpa/consentHeaders";
 import type { MobileSession, MobileSessionStore } from "@mobile/auth/session";
 import {
   captureMobileAuthIntent,
@@ -169,6 +173,7 @@ export async function exchangeTelegramMiniAppAuth({
   ageAttested,
   apiUrl,
   fetchImpl = fetch,
+  getConsentId,
   initData,
   termsEvidence,
 }: {
@@ -176,6 +181,7 @@ export async function exchangeTelegramMiniAppAuth({
   ageAttested?: boolean;
   apiUrl: string;
   fetchImpl?: typeof fetch;
+  getConsentId?: ConsentIdReader;
   initData: string;
   termsEvidence?: import("@mobile/legal/registrationTermsEvidence").RegistrationTermsEvidence;
 }): Promise<MobileSession> {
@@ -185,6 +191,7 @@ export async function exchangeTelegramMiniAppAuth({
   }
 
   const baseUrl = apiUrl.replace(/\/+$/, "");
+  const consentHeaders = await readPdpaConsentHeaders(getConsentId);
   const response = await fetchImpl(`${baseUrl}/auth/log-in/telegram-miniapp`, {
     body: JSON.stringify({
       initData: trimmed,
@@ -194,6 +201,7 @@ export async function exchangeTelegramMiniAppAuth({
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
+      ...consentHeaders,
     },
     method: "POST",
   });

@@ -187,12 +187,15 @@ describe('API route inventory', () => {
     // Idempotency-Key header is optional because neither existing client sends
     // one — the ledger key falls back to the grant's own effect and a repeat is
     // refused as a duplicate rather than replayed as a success.
+    // +1 authenticated path 2026-08-12: POST /pdpa/consent/account-link. The
+    // bearer token is the only account authority; the install id comes from the
+    // bounded PDPA header and the write is rate-limited and idempotent.
     expect(inventory.counts).toEqual({
-      total: 414,
+      total: 415,
       controllers: 56,
-      paths: 360,
+      paths: 361,
       public: 66,
-      authenticated: 95,
+      authenticated: 96,
       role_gated: 246,
       partner_scoped: 1,
       internal: 6,

@@ -76,6 +76,7 @@ const otpBodyValidation = new ValidationPipe({
   transform: true,
   whitelist: true,
 });
+const PDPA_ACCOUNT_LINK_TIMEOUT_MS = 750;
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -92,16 +93,42 @@ export class AuthController {
   ) {}
 
   /**
-   * After login/register, append an ACCOUNT_LINK consent row when the client
-   * sent X-PDPA-Consent-ID. Never throws — a link failure must not block auth.
+   * After a session-minting exchange, upsert the ACCOUNT_LINK identity when the
+   * client sent X-PDPA-Consent-ID. Never throws — a link failure cannot block auth.
    */
-  private linkPdpaConsentIfPresent(req: Request, userId?: string): void {
+  private async linkPdpaConsentIfPresent(
+    req: Request,
+    userId?: string,
+  ): Promise<void> {
     if (!userId) return;
     const consentId = extractAnalyticsContext(req).consentId;
     if (!consentId) return;
-    void this.consentService
-      .linkConsentToUser(consentId, userId)
-      .catch(() => undefined);
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        this.consentService.linkConsentToUser(consentId, userId),
+        new Promise<never>((_resolve, reject) => {
+          timeout = setTimeout(() => {
+            const error = new Error('PDPA account-link write timed out');
+            error.name = 'PdpaAccountLinkTimeoutError';
+            reject(error);
+          }, PDPA_ACCOUNT_LINK_TIMEOUT_MS);
+          timeout.unref?.();
+        }),
+      ]);
+    } catch (error: unknown) {
+      // Linking is observability plumbing, never auth authority. Wait for its
+      // short completion budget so ordinary writes settle before the response,
+      // while a hung Mongo call cannot withhold the authenticated session.
+      // Never log the account, install id, or upstream message.
+      this.logger.warn(
+        `PDPA account-link write failed after authentication: ${
+          error instanceof Error ? error.name : 'unknown error'
+        }`,
+      );
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
   }
 
   /**
@@ -235,7 +262,7 @@ export class AuthController {
     // Track login event
     if (user.user?._id) {
       const userId = user.user._id.toString();
-      this.linkPdpaConsentIfPresent(req, userId);
+      await this.linkPdpaConsentIfPresent(req, userId);
       const analyticsCtx = extractAnalyticsContext(req, {
         userId,
         region: body.country,
@@ -310,7 +337,7 @@ export class AuthController {
     // Track registration event
     if (user.user?._id) {
       const userId = user.user._id.toString();
-      this.linkPdpaConsentIfPresent(req, userId);
+      await this.linkPdpaConsentIfPresent(req, userId);
       const analyticsCtx = extractAnalyticsContext(req, {
         userId,
         region: body.country,
@@ -386,9 +413,10 @@ export class AuthController {
   @RateLimit({ windowMs: 60_000, max: 10 })
   @ApiBody({ type: MiniPaySiweDto })
   @ApiResponse({ status: 201, description: 'MiniPay SIWE login successful' })
-  async loginMiniPaySiwe(@Body() body: MiniPaySiweDto) {
+  async loginMiniPaySiwe(@Req() req: Request, @Body() body: MiniPaySiweDto) {
     const user = await this.auth.signInMiniPaySiwe(body);
     await this.notifyNewSignIn(user, 'minipay');
+    await this.linkPdpaConsentIfPresent(req, user.user?._id?.toString());
     return { message: 'Login successful!', ...user };
   }
 
@@ -402,6 +430,7 @@ export class AuthController {
     // the Telegram HMAC and freshness before any account lookup or mutation.
     const user = await this.auth.signInTelegram(body);
     await this.notifyNewSignIn(user, 'telegram');
+    await this.linkPdpaConsentIfPresent(req, user.user?._id?.toString());
     return { message: 'Login successful!', ...user };
   }
 
@@ -416,7 +445,10 @@ export class AuthController {
   @RateLimit({ windowMs: 60_000, max: 20 })
   @ApiBody({ type: TelegramMiniAppDto })
   @ApiResponse({ status: 201, description: 'User login successfully' })
-  async loginTelegramMiniApp(@Body() body: TelegramMiniAppDto) {
+  async loginTelegramMiniApp(
+    @Req() req: Request,
+    @Body() body: TelegramMiniAppDto,
+  ) {
     const user = await this.auth.signInTelegramMiniApp(
       body.initData,
       body.age_attested,
@@ -426,6 +458,7 @@ export class AuthController {
       },
     );
     await this.notifyNewSignIn(user, 'telegram_miniapp');
+    await this.linkPdpaConsentIfPresent(req, user.user?._id?.toString());
     return { message: 'Login successful!', ...user };
   }
 
@@ -687,6 +720,7 @@ export class AuthController {
 
     const result = await this.auth.signInLine(body, accessToken, tempToken);
     await this.notifyNewSignIn(result, 'line');
+    await this.linkPdpaConsentIfPresent(req, result.user?._id?.toString());
     return { message: 'Login successful!', ...result };
   }
 

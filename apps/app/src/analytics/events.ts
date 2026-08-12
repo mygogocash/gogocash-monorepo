@@ -14,8 +14,10 @@
 // production traffic hits the bus/schema path. Stage-3 deletes this file.
 
 import {
+  BRAND_DETAIL_SOURCE_SECTIONS,
   amountBand,
   queryLengthBand,
+  type BrandDetailSourceSection,
   type EventName,
 } from "@gogocash/analytics-schema";
 
@@ -27,7 +29,8 @@ import {
 import {
   identifyClientUser,
   resetClientUser,
-  startShoppingJourney,
+  startBrandDetailJourney,
+  startCashbackActivationJourney,
   trackClientEvent,
 } from "@mobile/analytics/bus";
 
@@ -47,9 +50,9 @@ export const ANALYTICS_EVENTS = {
   appBackgrounded: "app_backgrounded",
   appForegrounded: "app_foregrounded",
   // #586 — Involve Commission Xtra shops surface (Explore Shops directory).
-  // Coarse, PDPA-safe props only (numeric shop id / rate, no PII).
+  // Coarse, PDPA-safe aggregate impression props only.
   xtraShopView: "shop_view",
-  xtraShopClick: "shop_click",
+  brandDetailOpened: "brand_detail_opened",
   // D9 — affiliate click-out (shop detail / GoLink).
   cashbackActivationStarted: "cashback_activation_started",
   cashbackActivationAbandoned: "cashback_activation_abandoned",
@@ -150,26 +153,44 @@ export function trackXtraShopView(
   );
 }
 
-export function trackXtraShopClick(
+const BRAND_DETAIL_OFFER_ID_MAX_LENGTH = 128;
+const BRAND_DETAIL_OFFER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+function normalizeBrandDetailOfferId(value: string): string | null {
+  const trimmed = value.trim();
+  if (
+    trimmed !== value ||
+    trimmed.length === 0 ||
+    trimmed.length > BRAND_DETAIL_OFFER_ID_MAX_LENGTH ||
+    !BRAND_DETAIL_OFFER_ID_PATTERN.test(trimmed)
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
+export function trackBrandDetailOpened(
   _client: MobileAnalyticsClient | null | undefined,
   args: {
-    shopId: string;
-    cashback?: string;
-    position?: number;
-    source: string;
-    isXtra?: boolean;
+    brandId: string;
+    sourceSection: BrandDetailSourceSection;
   },
-): void {
+): boolean {
+  const brandId = normalizeBrandDetailOfferId(args.brandId);
+  if (!brandId || !BRAND_DETAIL_SOURCE_SECTIONS.includes(args.sourceSection)) {
+    return false;
+  }
+
+  const journeyId = startBrandDetailJourney(brandId);
   trackClientEvent(
-    ANALYTICS_EVENTS.xtraShopClick,
-    compact({
-      shop_id: args.shopId,
-      cashback: args.cashback,
-      shop_position: args.position,
-      source_section: args.source,
-      is_xtra: args.isXtra,
-    }),
+    ANALYTICS_EVENTS.brandDetailOpened,
+    {
+      brand_id: brandId,
+      source_section: args.sourceSection,
+      journey_id: journeyId,
+    },
   );
+  return true;
 }
 
 export function trackCashbackActivationStarted(
@@ -181,9 +202,9 @@ export function trackCashbackActivationStarted(
     source?: string;
   },
 ): void {
-  // PH-2.1: mints a fresh journey_id for this shopping intent — bus.ts
-  // auto-carries it through every subsequent event until the next start.
-  startShoppingJourney();
+  // #1500: the first activation after a same-brand detail navigation consumes
+  // that journey. Repeat, deep-link, cross-brand, and reset cases mint fresh.
+  startCashbackActivationJourney(args.brandId);
   trackClientEvent(
     ANALYTICS_EVENTS.cashbackActivationStarted,
     compact({

@@ -69,9 +69,9 @@ describe("firebase login > mapLoginResponseToMobileSession", () => {
   });
 
   it("given a response without a token > then throws (no session without the backend JWT)", () => {
-    expect(() => mapLoginResponseToMobileSession({ user: { _id: "abc" } })).toThrow(
-      /token/i
-    );
+    expect(() =>
+      mapLoginResponseToMobileSession({ user: { _id: "abc" } }),
+    ).toThrow(/token/i);
   });
 
   it("given a user provider from the backend > then maps it into the session", () => {
@@ -105,18 +105,89 @@ describe("firebase login > exchangeFirebaseIdToken", () => {
       apiUrl: "https://api-staging.gogocash.co/",
       country: "TH",
       fetchImpl,
+      getConsentId: async () => "install-firebase",
       idToken: "firebase-id-token",
     });
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://api-staging.gogocash.co/auth/log-in");
     expect(url).not.toContain("firebase-id-token");
     expect((init.headers as Record<string, string>).Authorization).toBe(
-      "Bearer firebase-id-token"
+      "Bearer firebase-id-token",
+    );
+    expect((init.headers as Record<string, string>)["X-PDPA-Consent-ID"]).toBe(
+      "install-firebase",
     );
     expect(JSON.parse(String(init.body))).toMatchObject({
       country: "TH",
       token: "firebase-id-token",
     });
+  });
+
+  it("given consent storage is unavailable > preserves auth and omits the consent header", async () => {
+    const fetchImpl = okFetch(fullResponse);
+
+    await expect(
+      exchangeFirebaseIdToken({
+        apiUrl: "https://api-staging.gogocash.co",
+        fetchImpl,
+        getConsentId: async () => {
+          throw new Error("storage unavailable");
+        },
+        idToken: "firebase-id-token",
+      }),
+    ).resolves.toMatchObject({ access_token: "backend-jwt-abc123" });
+
+    const headers = fetchImpl.mock.calls[0]?.[1]?.headers as Record<
+      string,
+      string
+    >;
+    expect(headers).not.toHaveProperty("X-PDPA-Consent-ID");
+  });
+
+  it("given a corrupted stored consent id > preserves auth and omits the unsafe header", async () => {
+    const fetchImpl = okFetch(fullResponse);
+
+    await expect(
+      exchangeFirebaseIdToken({
+        apiUrl: "https://api-staging.gogocash.co",
+        fetchImpl,
+        getConsentId: async () => "c_bad_abc\ndef",
+        idToken: "firebase-id-token",
+      }),
+    ).resolves.toMatchObject({ access_token: "backend-jwt-abc123" });
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const headers = fetchImpl.mock.calls[0]?.[1]?.headers as Record<
+      string,
+      string
+    >;
+    expect(headers).not.toHaveProperty("X-PDPA-Consent-ID");
+  });
+
+  it("given consent storage hangs > starts auth after the bounded header-read budget", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = okFetch(fullResponse);
+      const exchange = exchangeFirebaseIdToken({
+        apiUrl: "https://api-staging.gogocash.co",
+        fetchImpl,
+        getConsentId: () => new Promise(() => undefined),
+        idToken: "firebase-id-token",
+      });
+
+      expect(fetchImpl).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(500);
+      await expect(exchange).resolves.toMatchObject({
+        access_token: "backend-jwt-abc123",
+      });
+      const headers = fetchImpl.mock.calls[0]?.[1]?.headers as Record<
+        string,
+        string
+      >;
+      expect(headers).not.toHaveProperty("X-PDPA-Consent-ID");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("given registration intent > posts to the explicit /auth/register endpoint", async () => {
@@ -137,7 +208,9 @@ describe("firebase login > exchangeFirebaseIdToken", () => {
     expect(fetchImpl.mock.calls[0]?.[0]).toBe(
       "https://api-staging.gogocash.co/auth/register",
     );
-    expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toMatchObject({
+    expect(
+      JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body)),
+    ).toMatchObject({
       age_attested: true,
       token: "firebase-id-token",
     });

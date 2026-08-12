@@ -1,5 +1,6 @@
 import { Inject, Injectable, Optional, forwardRef } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { createHash } from 'node:crypto';
 import {
   normalizeConsentPurpose,
   purposeCodeAliases,
@@ -13,7 +14,10 @@ import {
 } from 'src/analytics/pdpa-consent-analytics.hooks';
 import { ConsentDecisionCacheService } from './consent-decision-cache.service';
 import { RecordConsentDto } from './dto/record-consent.dto';
-import { PdpaConsent } from './schemas/pdpa-consent.schema';
+import {
+  PdpaConsent,
+  type PdpaConsentDocument,
+} from './schemas/pdpa-consent.schema';
 
 /**
  * Lazy token: AnalyticsService already depends on PdpaConsentService for the
@@ -28,12 +32,27 @@ const ANALYTICS_SERVICE = forwardRef(
 /**
  * How many ACCOUNT_LINK rows the #1465 bridge will scan for one account.
  *
- * `linkConsentToUser` appends a row on every login and nothing prunes them, so
- * this is an unbounded-growth guard, not a product limit — a person with more
- * than this many *distinct* installs is not a real shape. Kept small so the
- * lookup stays a bounded index scan on the money path.
+ * Historical auth versions appended a row on every login and nothing pruned
+ * them. Current writes are idempotent, but the cap remains a migration-safe
+ * bound for old duplicates and accounts with many distinct installs.
  */
 const MAX_LINKED_INSTALL_SCAN = 25;
+const MAX_CONSENT_ID_LENGTH = 200;
+
+function accountLinkObjectId(
+  consentId: string,
+  userId: string,
+): Types.ObjectId {
+  // The built-in `_id` unique index is available on every collection, unlike a
+  // new compound unique index that historical duplicate ACCOUNT_LINK rows would
+  // prevent us from creating safely. A deterministic id makes concurrent
+  // first-writes for the same exact tuple race on `_id` across API replicas.
+  const digest = createHash('sha256')
+    .update(JSON.stringify(['pdpa-account-link:v1', userId, consentId]))
+    .digest('hex')
+    .slice(0, 24);
+  return new Types.ObjectId(digest);
+}
 
 /** Fail-closed reasons when purpose resolution cannot lawfully proceed. */
 export type ConsentDenyReason =
@@ -100,27 +119,69 @@ export class PdpaConsentService {
   }
 
   /**
-   * Append-only account link: when an anonymous install consentId becomes
-   * associated with a signed-in user (login/register), write a new
-   * ACCOUNT_LINK row. Never mutates prior consent history.
+   * Idempotent account link: when an anonymous install consentId becomes
+   * associated with a signed-in user, insert the exact ACCOUNT_LINK identity
+   * only when absent. Consent decisions remain append-only; identity plumbing
+   * does not need duplicate rows on every login or startup repair.
    */
   async linkConsentToUser(
     consentId: string,
     userId: string,
   ): Promise<{ linked: boolean; id?: string }> {
     const trimmed = consentId?.trim();
-    if (!trimmed || !userId || !Types.ObjectId.isValid(userId)) {
+    if (
+      !trimmed ||
+      trimmed.length > MAX_CONSENT_ID_LENGTH ||
+      !userId ||
+      !Types.ObjectId.isValid(userId)
+    ) {
       return { linked: false };
     }
 
-    const created = await this.consentModel.create({
+    const objectUserId = new Types.ObjectId(userId);
+    const identity = {
       consentId: trimmed,
-      userId: new Types.ObjectId(userId),
+      userId: objectUserId,
       method: 'ACCOUNT_LINK',
-      purposes: [{ purposeCode: 'ACCOUNT_LINK', granted: true }],
-    });
+    };
+    const deterministicId = accountLinkObjectId(
+      trimmed,
+      objectUserId.toHexString(),
+    );
+    let linked: PdpaConsentDocument | null;
+    try {
+      linked = await this.consentModel.findOneAndUpdate(
+        identity,
+        {
+          $setOnInsert: {
+            _id: deterministicId,
+            ...identity,
+            purposes: [{ purposeCode: 'ACCOUNT_LINK', granted: true }],
+          },
+        },
+        {
+          returnDocument: 'after',
+          setDefaultsOnInsert: true,
+          upsert: true,
+        },
+      );
+    } catch (error: unknown) {
+      if ((error as { code?: unknown })?.code !== 11000) throw error;
+
+      // A concurrent replica can win the deterministic `_id` insert after this
+      // replica's predicate read. Accept only that exact committed tuple. If the
+      // id belongs to anything else (cryptographic collision/corruption), keep
+      // the failure visible instead of treating it as linked.
+      linked = await this.consentModel.findOne({
+        _id: deterministicId,
+        ...identity,
+      });
+      if (!linked) throw error;
+    }
     this.decisionCache.invalidate({ consentId: trimmed, userId });
-    return { linked: true, id: created._id.toString() };
+    return linked?._id
+      ? { linked: true, id: linked._id.toString() }
+      : { linked: false };
   }
 
   /**
@@ -297,10 +358,9 @@ export class PdpaConsentService {
    * that structurally true rather than merely intended — `purposes` is not even
    * loaded, so it cannot leak into a grant set by accident.
    *
-   * Bounded because `linkConsentToUser` appends a row on every login and nothing
-   * prunes them, so an old account accumulates thousands. The cap is on links
-   * scanned, not installs resolved: duplicates collapse below, so a heavy
-   * single-install user still yields their one consentId.
+   * Bounded because historical versions appended one row per login and never
+   * pruned them. New links are idempotent, but old accounts can still carry
+   * duplicates. The cap is on links scanned, not installs resolved.
    */
   private async findLinkedConsentIds(
     userId: Types.ObjectId,

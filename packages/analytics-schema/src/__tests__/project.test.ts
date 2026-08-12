@@ -79,10 +79,11 @@ describe("projectEventPayload", () => {
   describe("given an active client event with a mix of known/unknown keys", () => {
     it("then drops keys not in the event's schema, super-prop allowlist, or PostHog specials", () => {
       const result = projectEventPayload(
-        "shop_click" as never,
+        "brand_detail_opened" as never,
         {
-          shop_id: "shop_1",
-          cashback: "5%",
+          brand_id: "shop_1",
+          source_section: "home",
+          journey_id: "j_abc",
           not_a_real_field: "should be dropped",
           platform: "ios",
           session_id: "s_abc",
@@ -95,8 +96,9 @@ describe("projectEventPayload", () => {
       );
 
       expect(result).toEqual({
-        shop_id: "shop_1",
-        cashback: "5%",
+        brand_id: "shop_1",
+        source_section: "home",
+        journey_id: "j_abc",
         platform: "ios",
         session_id: "s_abc",
         analytics_session_id: "s_abc",

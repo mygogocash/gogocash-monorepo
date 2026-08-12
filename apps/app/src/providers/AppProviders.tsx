@@ -46,6 +46,7 @@ import { gogoCashRuntimeFonts } from "@mobile/theme/appFonts";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 import { useOtaUpdateOnLaunch } from "@mobile/updates/useOtaUpdateOnLaunch";
 import { LegalReacceptanceGate } from "@mobile/legal/LegalReacceptanceGate";
+import { ConsentAccountLinkBridge } from "@mobile/pdpa/ConsentAccountLinkBridge";
 
 // Subscribe at module scope — the earliest JS moment — so a deep link that
 // arrives while the bootstrap gate below still withholds the router Stack is
@@ -135,6 +136,7 @@ export function AppProviders({ children }: PropsWithChildren) {
       <DeepLinkReplay />
       <RouteAnalyticsTracker />
       <AnalyticsIdentityBridge />
+      <ConsentAccountLinkBridge session={session} />
       {/* F5 — re-syncs the native GoGoTrack monitor with the fresh JWT when the
           customer has opted in, even if they never open the GoGoTrack tab. */}
       <GoGoTrackBackgroundPromptBridge />

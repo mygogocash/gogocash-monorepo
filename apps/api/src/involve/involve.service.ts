@@ -66,6 +66,7 @@ import {
   AFFILIATE_MINT_RESERVATION_TTL_INDEX,
   AffiliateMintReservation,
   type AffiliateMintReservationFailureCode,
+  type AffiliateMintReservationStatus,
 } from './schemas/affiliate-mint-reservation.schema';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import {
@@ -145,6 +146,42 @@ type DeeplinkCacheRow = {
   destination_hash?: string;
   destination_url?: string;
 };
+
+type AffiliateMintDiagnosticStage =
+  | 'provider_call_uncertain'
+  | 'provider_rejection_persist'
+  | 'provider_result_persist'
+  | 'provider_result_unavailable'
+  | 'completion_fence_lost'
+  | 'reservation_commit';
+
+type AffiliateMintDiagnosticStatus = AffiliateMintReservationStatus | 'unknown';
+
+type AffiliateMintDiagnosticErrorClass =
+  | 'provider_http_error'
+  | 'provider_response_error'
+  | 'provider_transport_error'
+  | 'reservation_write_error'
+  | 'reservation_cas_miss'
+  | 'unexpected_status'
+  | 'tracked_deeplink_missing'
+  | 'completion_fence_missing';
+
+function affiliateMintDiagnosticStatus(
+  status: unknown,
+): AffiliateMintDiagnosticStatus {
+  switch (status) {
+    case 'reserved':
+    case 'pre_mint_failed':
+    case 'provider_started':
+    case 'provider_rejected':
+    case 'provider_succeeded':
+    case 'committed':
+      return status;
+    default:
+      return 'unknown';
+  }
+}
 
 function sanitizedIndexErrorContext(error: unknown): string {
   const candidate =
@@ -1380,6 +1417,36 @@ export class InvolveService implements OnModuleInit {
     );
   }
 
+  private logAffiliateMintReservationDiagnostic(input: {
+    level: 'warn' | 'error';
+    identity: DestinationIdentity;
+    stage: AffiliateMintDiagnosticStage;
+    status: unknown;
+    errorClass: AffiliateMintDiagnosticErrorClass;
+    statusCode?: number | null;
+  }): void {
+    const fields = [
+      'affiliate_mint_reservation_diagnostic',
+      `reservation_id=${reservationId(input.identity)}`,
+      `stage=${input.stage}`,
+      `status=${affiliateMintDiagnosticStatus(input.status)}`,
+      `error_class=${input.errorClass}`,
+    ];
+    if (
+      Number.isInteger(input.statusCode) &&
+      Number(input.statusCode) >= 100 &&
+      Number(input.statusCode) <= 599
+    ) {
+      fields.push(`status_code=${input.statusCode}`);
+    }
+    const message = fields.join(' ');
+    if (input.level === 'warn') {
+      this.logger.warn(message);
+      return;
+    }
+    this.logger.error(message);
+  }
+
   private assertReservationMatches(
     reservation: AffiliateMintReservation,
     identity: DestinationIdentity,
@@ -1647,14 +1714,17 @@ export class InvolveService implements OnModuleInit {
     attemptToken: string,
     trackedDeeplink: string,
   ): Promise<AffiliateMintReservation> {
+    let terminalErrorClass: AffiliateMintDiagnosticErrorClass =
+      'reservation_cas_miss';
     for (
       let attempt = 0;
       attempt < PROVIDER_RESULT_PERSIST_ATTEMPTS;
       attempt++
     ) {
       const now = new Date();
+      let result: AffiliateMintReservation | null;
       try {
-        const result = await this.mintReservationCollection().findOneAndUpdate(
+        result = await this.mintReservationCollection().findOneAndUpdate(
           {
             _id: reservationId(identity),
             status: 'provider_started',
@@ -1673,15 +1743,28 @@ export class InvolveService implements OnModuleInit {
           },
           { returnDocument: 'after' },
         );
-        if (result) {
-          this.assertReservationMatches(result, identity);
-          return result;
-        }
-        break;
       } catch {
         // Retry only the durable result write. Never repeat the provider call.
+        terminalErrorClass = 'reservation_write_error';
+        continue;
       }
+      if (result) {
+        // Identity corruption is not a transient Mongo write failure. Keep the
+        // assertion outside the retry catch so it retains its fail-closed error
+        // instead of being retried and mislabeled as reservation_write_error.
+        this.assertReservationMatches(result, identity);
+        return result;
+      }
+      terminalErrorClass = 'reservation_cas_miss';
+      break;
     }
+    this.logAffiliateMintReservationDiagnostic({
+      level: 'error',
+      identity,
+      stage: 'provider_result_persist',
+      status: 'provider_started',
+      errorClass: terminalErrorClass,
+    });
     throw new ServiceUnavailableException(
       'Affiliate provider result could not be durably fenced; retry is unsafe',
     );
@@ -1700,6 +1783,17 @@ export class InvolveService implements OnModuleInit {
         reservation.status !== 'committed') ||
       !reservation.tracked_deeplink
     ) {
+      this.logAffiliateMintReservationDiagnostic({
+        level: 'error',
+        identity,
+        stage: 'provider_result_unavailable',
+        status: reservation.status,
+        errorClass:
+          reservation.status !== 'provider_succeeded' &&
+          reservation.status !== 'committed'
+            ? 'unexpected_status'
+            : 'tracked_deeplink_missing',
+      });
       throw new ServiceUnavailableException(
         'Affiliate provider result is not available for completion',
       );
@@ -1719,6 +1813,13 @@ export class InvolveService implements OnModuleInit {
         : {}),
     });
     if (!durableReservation) {
+      this.logAffiliateMintReservationDiagnostic({
+        level: 'error',
+        identity,
+        stage: 'completion_fence_lost',
+        status: reservation.status,
+        errorClass: 'completion_fence_missing',
+      });
       throw new ServiceUnavailableException(
         'Affiliate provider result completion fence was lost',
       );
@@ -1726,7 +1827,11 @@ export class InvolveService implements OnModuleInit {
     this.assertReservationMatches(durableReservation, identity);
     const existing = await this.findExactDestination(identity);
     if (existing) {
-      await this.markReservationCommitted(identity, trackedDeeplink);
+      await this.markReservationCommitted(
+        identity,
+        trackedDeeplink,
+        durableReservation.status,
+      );
       return this.touchExactDestination(identity, existing);
     }
     let cacheRow: DeeplinkCacheRow;
@@ -1754,16 +1859,22 @@ export class InvolveService implements OnModuleInit {
       cacheRow = winner;
     }
 
-    await this.markReservationCommitted(identity, trackedDeeplink);
+    await this.markReservationCommitted(
+      identity,
+      trackedDeeplink,
+      durableReservation.status,
+    );
     return cacheRow;
   }
 
   private async markReservationCommitted(
     identity: DestinationIdentity,
     trackedDeeplink: string,
+    reservationStatus: AffiliateMintReservationStatus,
   ): Promise<void> {
-    await this.mintReservationCollection()
-      .updateOne(
+    let result: { matchedCount: number };
+    try {
+      result = await this.mintReservationCollection().updateOne(
         {
           _id: reservationId(identity),
           status: { $in: ['provider_succeeded', 'committed'] },
@@ -1779,8 +1890,26 @@ export class InvolveService implements OnModuleInit {
             ),
           },
         },
-      )
-      .catch(() => undefined);
+      );
+    } catch {
+      this.logAffiliateMintReservationDiagnostic({
+        level: 'error',
+        identity,
+        stage: 'reservation_commit',
+        status: reservationStatus,
+        errorClass: 'reservation_write_error',
+      });
+      return;
+    }
+    if (result.matchedCount !== 1) {
+      this.logAffiliateMintReservationDiagnostic({
+        level: 'error',
+        identity,
+        stage: 'reservation_commit',
+        status: reservationStatus,
+        errorClass: 'reservation_cas_miss',
+      });
+    }
   }
 
   private async reconcileProviderSucceededReservationFromCache(
@@ -1865,19 +1994,56 @@ export class InvolveService implements OnModuleInit {
     } catch (error) {
       if (isDefinitiveProviderRejection(error)) {
         const status = providerHttpStatus(error) ?? 400;
-        const fenced = await this.markProviderRejected(
-          identity,
-          ownerToken,
-          attemptToken,
-          status,
-        ).catch(() => false);
+        let fenced: boolean;
+        try {
+          fenced = await this.markProviderRejected(
+            identity,
+            ownerToken,
+            attemptToken,
+            status,
+          );
+        } catch {
+          this.logAffiliateMintReservationDiagnostic({
+            level: 'error',
+            identity,
+            stage: 'provider_rejection_persist',
+            status: 'provider_started',
+            errorClass: 'reservation_write_error',
+            statusCode: status,
+          });
+          throw new ServiceUnavailableException(
+            'Affiliate provider rejection could not be durably fenced',
+          );
+        }
         if (!fenced) {
+          this.logAffiliateMintReservationDiagnostic({
+            level: 'error',
+            identity,
+            stage: 'provider_rejection_persist',
+            status: 'provider_started',
+            errorClass: 'reservation_cas_miss',
+            statusCode: status,
+          });
           throw new ServiceUnavailableException(
             'Affiliate provider rejection could not be durably fenced',
           );
         }
         throw providerRejectionException(status, error);
       }
+      const statusCode = providerHttpStatus(error);
+      this.logAffiliateMintReservationDiagnostic({
+        level: 'warn',
+        identity,
+        stage: 'provider_call_uncertain',
+        status: 'provider_started',
+        errorClass:
+          statusCode !== null
+            ? 'provider_http_error'
+            : error instanceof HttpException
+              ? 'provider_response_error'
+              : 'provider_transport_error',
+        statusCode,
+      });
       // Not a definitive rejection: a timeout, 5xx, or network drop where the
       // provider may already have minted. The reservation deliberately stays
       // `provider_started` (never auto-reminted, or a retry could double-spend

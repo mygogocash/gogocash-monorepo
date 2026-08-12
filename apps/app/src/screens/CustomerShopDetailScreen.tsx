@@ -1610,6 +1610,7 @@ function ShopExploreRelated({
           {stores.map((store) => (
             <BrandCard
               brand={store.brand}
+              brandDetailSourceSection="explore"
               cardHeight={relatedCardMetrics.cardHeight}
               cardWidth={FIXED_RELATED_CARD_WIDTH}
               cashback={store.cashback}

@@ -124,7 +124,7 @@ export type IdempotencyStrategy = "none" | "insert_id" | "dedupe_key";
 
 /**
  * The 5 fields every event has always had. Kept as its own type so
- * `EVENT_METADATA_RAW` — the 115 hand-authored entries — never needs to be
+ * `EVENT_METADATA_RAW` — the hand-authored entries — never needs to be
  * touched when the enriched `EventMetadata` contract grows a new field;
  * `enrichEventMetadata` fills the rest from policy, not per-event authoring.
  */
@@ -287,6 +287,24 @@ export interface BrandViewedProps {
   cashback_rate?: string;
   position?: number;
   source_section?: string;
+}
+
+export const BRAND_DETAIL_SOURCE_SECTIONS = [
+  "home",
+  "explore",
+  "search",
+  "favorites",
+  "xtra",
+] as const;
+
+export type BrandDetailSourceSection =
+  (typeof BRAND_DETAIL_SOURCE_SECTIONS)[number];
+
+export interface BrandDetailOpenedProps {
+  /** Bounded internal offer id only; never a merchant/Xtra id or URL. */
+  brand_id: string;
+  source_section: BrandDetailSourceSection;
+  journey_id: string;
 }
 
 export interface MerchantCategorySelectProps {
@@ -899,6 +917,7 @@ export interface EventPayloadMap {
   home_rail_scrolled: HomeRailScrolledProps;
   brand_list_viewed: BrandListViewedProps;
   brand_viewed: BrandViewedProps;
+  brand_detail_opened: BrandDetailOpenedProps;
   merchant_category_select: MerchantCategorySelectProps;
   shop_view: ShopViewProps;
   shop_click: ShopClickProps;
@@ -1066,6 +1085,7 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   home_rail_scrolled: ["PH"],
   brand_list_viewed: ["PH"],
   brand_viewed: ["PH"],
+  brand_detail_opened: ["PH"],
   merchant_category_select: ["PH"],
   shop_view: ["PH"],
   shop_click: ["PH", "GA"],
@@ -1181,7 +1201,7 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
  *    reviewed map of server call sites.
  *  - Every client event with a live call site under apps/app/src (event
  *    helpers in analytics/events.ts, gototrack/telemetry.ts,
- *    quest/questTaskTelemetry.ts), plus page_view/shop_click/search_submit/
+ *    quest/questTaskTelemetry.ts), plus page_view/search_submit/
  *    api_request_failed/api_slow_response/$exception/app_opened/app_installed
  *    called out explicitly (D1.1).
  *
@@ -1222,7 +1242,7 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "data_deletion_requested",
   // Explicit client-active call-outs (D1.1)
   "page_view",
-  "shop_click",
+  "brand_detail_opened",
   "search_submit",
   "api_request_failed",
   "api_slow_response",
@@ -1311,7 +1331,7 @@ function computeIdempotency(name: EventName): IdempotencyStrategy {
 /**
  * Fills the 5-field `EVENT_METADATA_RAW` entries out to the full
  * `EventMetadata` contract from policy (ACTIVE_EVENTS / consent / naming
- * convention), so the 115 hand-authored entries never need per-event edits
+ * convention), so the hand-authored entries never need per-event edits
  * when the contract grows a field.
  */
 export function enrichEventMetadata(
@@ -1496,6 +1516,13 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     pii: "none",
     owner: "product",
     description: "Brand details page viewed",
+  },
+  brand_detail_opened: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "product",
+    description: "Internal brand detail opened from a known product surface",
   },
   merchant_category_select: {
     source: "client",
