@@ -410,6 +410,25 @@ describe("D9 friction > observability choke point", () => {
     );
   });
 
+  it("captureHandledException > stamps env and app_version so release-quality insights can see $exception", () => {
+    // #1397: $exception events carried neither `env` nor `app_version`, so the
+    // exception_weekly_by_release insight (env=production filter, app_version
+    // breakdown) and both release alerts built on it had never matched a single
+    // event. These two keys must use the same derivations as the bus's global
+    // super properties, or exceptions land in a different "environment" than
+    // every other event from the same session.
+    const { captureException } = makeAdapter();
+    captureHandledException(new TypeError("boom"), { page_type: "withdraw" });
+
+    expect(captureException).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({
+        env: expect.stringMatching(/^(production|staging|development)$/),
+        app_version: "1.0.0",
+      }),
+    );
+  });
+
   it("captureHandledException > given non-Error > then uses adapter captureException with Unknown context", () => {
     const { capture, captureException } = makeAdapter();
     captureHandledException("string failure");

@@ -478,6 +478,50 @@ const insights: PosthogManifest["insights"] = [
     properties: [ENV_PRODUCTION],
   },
 
+  // --- #1397 — error blast radius ---
+  //
+  // The PostHog error-tracking alert that auto-files GitHub issues fires on
+  // $error_tracking_issue_created — the moment a new fingerprint first appears,
+  // when an issue has definitionally 1 occurrence and 1 user. No blast-radius
+  // threshold can be expressed on that trigger (the only others are
+  // issue_reopened and issue_spiking), so the founder-decided floor
+  // (2026-08-12: file a ticket only at >=3 affected users or >=10 occurrences,
+  // whichever comes first) is evaluated on these two per-issue insights
+  // instead, and the issue_created auto-file alert is disabled by hand — see
+  // docs/posthog-operating-system.md#error-blast-radius.
+  //
+  // NOT filtered to env=production, deliberately: $exception carried no `env`
+  // property before the #1397 capture fix (apps/app/src/observability/
+  // client.ts), and pre-fix builds stay in the field for a while — an exact
+  // production filter would zero both insights the way it zeroed
+  // exception_weekly_by_release. Instead each excludes env IS NOT
+  // staging/development: post-fix non-production builds are dropped (their
+  // retry loops must not page the founder), while pre-fix events (no env at
+  // all) and production events both pass. Tighten to exact env=production once
+  // pre-fix builds have aged out of the field.
+  {
+    key: "error_issue_affected_users_daily",
+    name: "Error Issue Affected Users (Daily)",
+    description:
+      "Daily unique users per error-tracking issue — $exception broken down by $exception_issue_id. Backing insight for the breadth branch of the error-blast-radius alert pair (>=3 affected users). PostHog is consent-gated, so every count here is a floor, not a measurement.",
+    kind: "trends",
+    series: [{ kind: "event", ref: "$exception", math: "dau" }],
+    interval: "day",
+    breakdown: "$exception_issue_id",
+    properties: [{ key: "env", value: ["staging", "development"], operator: "is_not" }],
+  },
+  {
+    key: "error_issue_occurrences_daily",
+    name: "Error Issue Occurrences (Daily)",
+    description:
+      "Daily total $exception volume per error-tracking issue — broken down by $exception_issue_id. Backing insight for the intensity branch of the error-blast-radius alert pair (>=10 occurrences), which catches single-session retry loops that user-count misses.",
+    kind: "trends",
+    series: [{ kind: "event", ref: "$exception", math: "total" }],
+    interval: "day",
+    breakdown: "$exception_issue_id",
+    properties: [{ key: "env", value: ["staging", "development"], operator: "is_not" }],
+  },
+
   // --- Quest, Referral & Retention ---
   {
     key: "quest_completion_weekly",
@@ -783,7 +827,12 @@ const dashboards: PosthogManifest["dashboards"] = [
     description: "Exception volume by release and client API failure rate.",
     sourceEvents: ["$exception", "api_request_failed"],
     freshness: "daily",
-    insightKeys: ["exception_weekly_by_release", "api_request_failed_daily"],
+    insightKeys: [
+      "exception_weekly_by_release",
+      "api_request_failed_daily",
+      "error_issue_affected_users_daily",
+      "error_issue_occurrences_daily",
+    ],
   },
   {
     key: "quest_referral_retention",
@@ -831,7 +880,14 @@ const dashboards: PosthogManifest["dashboards"] = [
 ];
 
 // -----------------------------------------------------------------------------
-// PH-3.3 — Alerts (7 required)
+// PH-3.3 — Alerts (10: 8 posthog-synced + 2 operational)
+//
+// NOTE (#1581, unresolved): PostHog's free tier caps insight alerts at 5. With
+// 8 posthog-synced alerts here, three creates will 400 on a free-tier apply —
+// apply.ts records each casualty and keeps going, and diffEntities preserves
+// manifest order, so the LAST alerts in this array are the ones that miss the
+// cap. Resolve the plan/cap question (upgrade vs. prioritize 5) before the
+// first full apply.
 // -----------------------------------------------------------------------------
 
 const alerts: PosthogManifest["alerts"] = [
@@ -922,6 +978,52 @@ const alerts: PosthogManifest["alerts"] = [
     condition: { type: "relative_increase", threshold: 50 },
     calculationInterval: "weekly",
     runbookAnchor: "error-regression-by-release",
+  },
+
+  // #1397 — founder decision 2026-08-12: an error-tracking issue deserves a
+  // ticket only at >=3 affected users or >=10 occurrences, whichever comes
+  // first. PostHog's error-tracking triggers cannot evaluate that (see the
+  // "#1397 — error blast radius" insight block above), so the two branches are
+  // encoded here as ordinary insight alerts and the issue_created GitHub
+  // auto-file alert is disabled.
+  //
+  // Threshold encoding: `absolute_threshold: N` becomes a PostHog upper bound
+  // that breaches only STRICTLY ABOVE N (calculated_value > bounds.upper —
+  // same convention the runbook documents as ">100/day" on the consent alert).
+  // The founder floor is inclusive (>=3, >=10), so the encoded values are 2
+  // and 9. Change these only in lockstep with the runbook and manifest tests.
+  //
+  // Timing: daily calculation over calendar-day buckets is the closest
+  // expressible approximation of "a rolling 24h window"; PostHog evaluates the
+  // last COMPLETED day, so worst-case notice lag is ~48h after first
+  // occurrence. PostHog triggers a breakdown insight's alert when ANY
+  // breakdown value breaches (docs/alerts, "Alerts on breakdowns"), which is
+  // what makes these per-issue.
+  {
+    key: "error_blast_radius_users",
+    name: "Error Blast Radius — Affected Users",
+    owner: "core",
+    description:
+      "Breadth branch: any single error-tracking issue ($exception_issue_id breakdown) reached 3+ unique users in a day (encoded as strictly-above-2) — cleared the founder-decided floor for filing a GitHub issue. Consent gating makes this a floor, not a measurement, which is why user count is an OR-branch and never a requirement.",
+    syncTarget: "posthog",
+    subscribers: ["founder"],
+    insightKey: "error_issue_affected_users_daily",
+    condition: { type: "absolute_threshold", threshold: 2 },
+    calculationInterval: "daily",
+    runbookAnchor: "error-blast-radius",
+  },
+  {
+    key: "error_blast_radius_occurrences",
+    name: "Error Blast Radius — Occurrences",
+    owner: "core",
+    description:
+      "Intensity branch: any single error-tracking issue ($exception_issue_id breakdown) reached 10+ occurrences in a day (encoded as strictly-above-9) — catches single-session retry loops (e.g. 12 failures in 24 seconds) that user-count misses. The branch most likely to false-positive; tune this one first if volume annoys.",
+    syncTarget: "posthog",
+    subscribers: ["founder"],
+    insightKey: "error_issue_occurrences_daily",
+    condition: { type: "absolute_threshold", threshold: 9 },
+    calculationInterval: "daily",
+    runbookAnchor: "error-blast-radius",
   },
   {
     key: "d14_queue_sla",

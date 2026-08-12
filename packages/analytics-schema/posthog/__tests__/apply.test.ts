@@ -341,8 +341,9 @@ describe("applyManifest", () => {
 });
 
 /**
- * #1581's cap warning, made safe. The manifest syncs 6 alerts; PostHog's free
- * tier caps at 5, so the 6th create 400s. applyEntityKind used to let that
+ * #1581's cap warning, made safe. The manifest syncs 8 alerts (#1397 added the
+ * two blast-radius ones); PostHog's free tier caps at 5, so every create past
+ * the 5th 400s. applyEntityKind used to let that
  * throw mid-loop, aborting the ENTIRE apply — anything sequenced after the
  * failing entity (later alerts, the project config) was silently never
  * attempted, and the operator got a stack trace instead of a result.

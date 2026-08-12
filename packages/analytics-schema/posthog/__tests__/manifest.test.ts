@@ -176,7 +176,7 @@ describe("PH-3.2 — production filtering and money-path insight definitions", (
 });
 
 describe("PH-3.3 — alerts", () => {
-  it("defines exactly the 8 requested alerts", () => {
+  it("defines exactly the 10 requested alerts", () => {
     const keys = MANIFEST.alerts.map((a) => a.key).sort();
     expect(keys).toEqual(
       [
@@ -188,6 +188,11 @@ describe("PH-3.3 — alerts", () => {
         "consent_gate_suppressing_analytics",
         "conversion_drift",
         "d14_queue_sla",
+        // #1397 — the founder-decided blast-radius floor for filing error
+        // tickets, encoded as insight alerts because no error-tracking trigger
+        // can evaluate it.
+        "error_blast_radius_occurrences",
+        "error_blast_radius_users",
         "error_regression_by_release",
         "ingestion_schema_warning",
         "volume_over_3x_baseline",
@@ -267,6 +272,77 @@ describe("PH-3.3 — alerts", () => {
   });
 });
 
+describe("#1397 — error blast-radius floor (founder decision 2026-08-12)", () => {
+  it("encodes both branches: >=3 affected users OR >=10 occurrences, daily", () => {
+    const users = MANIFEST.alerts.find((a) => a.key === "error_blast_radius_users");
+    const occurrences = MANIFEST.alerts.find((a) => a.key === "error_blast_radius_occurrences");
+
+    // absolute_threshold N maps to a PostHog upper bound that breaches only
+    // STRICTLY above N (the runbook documents the same convention as
+    // ">100/day" on the consent alert). The founder floor is inclusive
+    // (>=3 / >=10), so the encoded values must stay one below: 2 and 9.
+    expect(users).toMatchObject({
+      syncTarget: "posthog",
+      insightKey: "error_issue_affected_users_daily",
+      condition: { type: "absolute_threshold", threshold: 2 },
+      calculationInterval: "daily",
+    });
+    expect(occurrences).toMatchObject({
+      syncTarget: "posthog",
+      insightKey: "error_issue_occurrences_daily",
+      condition: { type: "absolute_threshold", threshold: 9 },
+      calculationInterval: "daily",
+    });
+  });
+
+  it("evaluates per issue: both insights break down $exception by $exception_issue_id", () => {
+    const usersInsight = MANIFEST.insights.find((i) => i.key === "error_issue_affected_users_daily");
+    const occInsight = MANIFEST.insights.find((i) => i.key === "error_issue_occurrences_daily");
+
+    expect(usersInsight).toMatchObject({
+      series: [{ kind: "event", ref: "$exception", math: "dau" }],
+      breakdown: "$exception_issue_id",
+      interval: "day",
+    });
+    expect(occInsight).toMatchObject({
+      series: [{ kind: "event", ref: "$exception", math: "total" }],
+      breakdown: "$exception_issue_id",
+      interval: "day",
+    });
+  });
+
+  it("excludes stamped non-production builds without dropping pre-fix events that carry no env at all", () => {
+    // An exact env=production filter would zero both insights until pre-fix
+    // builds age out (the exception_weekly_by_release failure). `is_not`
+    // passes events with NO env property while dropping post-fix
+    // staging/development builds, whose retry loops must not page the founder.
+    for (const key of ["error_issue_affected_users_daily", "error_issue_occurrences_daily"]) {
+      const insight = MANIFEST.insights.find((i) => i.key === key);
+      expect(insight?.properties, key).toEqual([
+        { key: "env", value: ["staging", "development"], operator: "is_not" },
+      ]);
+    }
+  });
+
+  it("surfaces both insights on the Error and Release Quality dashboard", () => {
+    const dashboard = MANIFEST.dashboards.find((d) => d.key === "error_release_quality");
+    expect(dashboard?.insightKeys).toEqual(
+      expect.arrayContaining(["error_issue_affected_users_daily", "error_issue_occurrences_daily"]),
+    );
+  });
+
+  it("documents the runbook response and the disabled issue_created auto-file", () => {
+    const runbook = readFileSync(
+      new URL("../../../../docs/posthog-operating-system.md", import.meta.url),
+      "utf8",
+    );
+    expect(runbook).toContain("### Error blast radius");
+    expect(runbook).toContain("$error_tracking_issue_created");
+    expect(runbook).toMatch(/>=3 affected users|≥3 affected users/);
+    expect(runbook).toMatch(/>=10 occurrences|≥10 occurrences/);
+  });
+});
+
 describe("#1581 — consent alert runbook contract", () => {
   const runbook = readFileSync(
     new URL("../../../../docs/posthog-operating-system.md", import.meta.url),
@@ -309,7 +385,12 @@ describe("PH-6 — engagement measurement guards", () => {
     }
   });
 
-  it("every non-Reach insight still filters to env=production", () => {
+  it("every non-Reach insight still carries exactly one env filter", () => {
+    // Reach is the only carve-out: it spans legacy SDK lifecycle events that
+    // never carry `env`. The #1397 blast-radius insights DO filter on env, but
+    // via `is_not` staging/development rather than exact production (see the
+    // dedicated #1397 test) — this test only guards that no insight silently
+    // loses env filtering altogether.
     const reachKeys = new Set(["dau_reach", "wau_reach", "mau_reach"]);
     for (const insight of MANIFEST.insights) {
       if (reachKeys.has(insight.key)) continue;

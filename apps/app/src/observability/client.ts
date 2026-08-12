@@ -4,6 +4,7 @@ import { Platform } from "react-native";
 import * as Sentry from "@sentry/react-native";
 
 import { getRegisteredAnalyticsAdapter } from "@mobile/analytics/adapters";
+import { resolveAnalyticsEnv } from "@mobile/analytics/bus";
 import { getMobileEnv } from "@mobile/config/env";
 
 let sentryStarted = false;
@@ -118,6 +119,16 @@ function emitExceptionTelemetry(
     const phAdapter = getRegisteredAnalyticsAdapter("PH");
     phAdapter?.captureException?.(error, {
       ...forwardedContext,
+      // #1397 — the SDK captureException path bypasses the bus, so `env` and
+      // `app_version` (GlobalSuperProperties) were never stamped and the
+      // release-quality insights filtering/breaking down on them matched
+      // nothing. `env` reuses the bus's own derivation (host evidence wins over
+      // EXPO_PUBLIC_APP_ENV); `app_version` reuses `release` above, which is
+      // the same expression as the bus's appVersion — kept local because
+      // getGlobalSuperProperties() would create an analytics session as a side
+      // effect.
+      env: resolveAnalyticsEnv(),
+      app_version: release,
       release,
       platform,
       severity: "error",

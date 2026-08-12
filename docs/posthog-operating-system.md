@@ -66,6 +66,59 @@ Check the withdrawal provider/rail status and recent withdraw-path deploys.
 **Owner:** core · **Insight:** `exception_weekly_by_release` · **Condition:** +50% week-over-week (relative increase) · **Subscribers:** `founder` (email + in-app)
 The insight is broken down by `app_version` — identify which release regressed before rolling anything back.
 
+Note: `$exception` events only carry `env`/`app_version` from app builds that
+include the #1397 capture fix (`apps/app/src/observability/client.ts`). Before
+that fix this alert had never matched a single event.
+
+### Error blast radius
+**Owner:** core · **Insights:** `error_issue_affected_users_daily`, `error_issue_occurrences_daily` · **Condition:** ≥3 affected users OR ≥10 occurrences per issue per day (`$exception_issue_id` breakdown; encoded as absolute thresholds 2 and 9 because PostHog upper bounds breach strictly above the value — same convention as ">100/day" on the consent alert) · **Subscribers:** `founder` (email + in-app)
+
+Founder decision 2026-08-12 (#1397): an error-tracking issue deserves a GitHub
+ticket only once it clears a minimum blast radius — **≥3 affected users** or
+**≥10 occurrences**, whichever comes first. Two branches because they catch
+different failure shapes: user count is breadth (and only ever a floor — PostHog
+is consent-gated), occurrence count is intensity (single-session retry loops,
+e.g. 12 failures in 24 seconds, that user count misses). PostHog fires a
+breakdown insight's alert when any breakdown value breaches, which is what makes
+these per-issue. Daily calendar-day buckets are the closest PostHog alerts can
+get to a rolling 24h window, and the daily check evaluates the last *completed*
+day — worst-case notice lag is ~48h after first occurrence. Both insights
+exclude `env` = staging/development via `is_not` (not an exact
+`env=production` filter) so pre-fix events that carry no `env` at all stay
+countable while post-fix non-production retry loops never page.
+
+**Free-tier cap (#1581, unresolved):** PostHog's free tier allows 5 insight
+alerts; the manifest now syncs 8. On a free-tier apply the last three creates
+400 (apply reports each casualty and continues) — and manifest order puts the
+two blast-radius alerts in that group. Resolve the plan/cap question before the
+first full apply, or these alerts will not exist in PostHog.
+
+**Why this is not configured on the error-tracking alert itself:** PostHog's
+error-tracking alerts (the hog functions that can auto-file GitHub issues) offer
+exactly three triggers — `$error_tracking_issue_created`,
+`$error_tracking_issue_reopened`, `$error_tracking_issue_spiking`. The
+`issue_created` trigger fires the first time a fingerprint appears, when an
+issue has definitionally 1 occurrence and 1 user, so no blast-radius threshold
+can be expressed there. The floor is therefore evaluated on the two insights
+above instead.
+
+**One-time PostHog-side step (not manifest-appliable):** in PostHog → Error
+tracking → Alerts, **disable the GitHub auto-file alert triggered on
+`$error_tracking_issue_created`** (it is what filed the 1-user/1-occurrence
+transients this decision exists to stop). Keep any `issue_reopened` alert — a
+resolved issue re-emitting is a regression and stays worth a ticket.
+
+**Response when this fires:** open the Error and Release Quality dashboard,
+identify the breaching `$exception_issue_id`, and file the GitHub issue from the
+PostHog issue page (Create external issue) so the link back to PostHog is
+preserved. Known-gap fingerprints (e.g. `Native phone sign-in is unavailable in
+this build`) are excluded by resolving/suppressing them in PostHog error
+tracking, not by tuning these thresholds down.
+
+**Deploy caveat:** for 48h after any mint-path deploy, check
+`affiliate_mint_fallback` fingerprints below the floor by hand — a higher floor
+can mask exactly the regression that ticket #1397 was opened about.
+
 ### Consent gate suppressing analytics
 **Owner:** finance · **Paging insight:** `consent_paging_signal_daily` · **Residual insight:** `consent_suppressed_daily` · **Condition:** >100/day (absolute threshold) · **Subscribers:** `founder` (email + in-app)
 

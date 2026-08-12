@@ -197,7 +197,7 @@ export function touchAnalyticsSession(now: number = Date.now()): void {
   lastActivityAt = now;
 }
 
-function resolveAnalyticsEnv(): GlobalSuperProperties["env"] {
+export function resolveAnalyticsEnv(): GlobalSuperProperties["env"] {
   const mobileEnv = getMobileEnv();
   // Beta production hosts often ship with EXPO_PUBLIC_APP_ENV=staging — host
   // evidence must win so live beta is not reported as staging (D1).
