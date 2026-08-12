@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   checkConclusions,
+  describeLaneGap,
   manifestFreshness,
   summarizeLaneRows,
 } from "./promote-status.mjs";
@@ -99,6 +100,58 @@ test("check conclusions mark checks that never ran as absent", () => {
   for (const check of conclusions) {
     assert.equal(check.conclusion, "absent");
   }
+});
+
+test("a pinned app whose deployment serves a different digest is flagged", () => {
+  // The 2026-08-12 incident shape: pin says one digest, the running
+  // deployment carries another. Status must not render this as healthy.
+  const payload = previewPayload();
+  payload.data.environment.serviceInstances.edges[0].node.latestDeployment.meta.image =
+    "ghcr.io/mygogocash/gogocash-app-web@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+  const rows = summarizeLaneRows(payload, LANES.preview);
+  const app = rows.find((row) => row.service === "gogocash-app-preview");
+  assert.equal(app.pinMismatch, true);
+});
+
+test("a pinned app serving its configured digest is not flagged", () => {
+  const rows = summarizeLaneRows(previewPayload(), LANES.preview);
+  const app = rows.find((row) => row.service === "gogocash-app-preview");
+  assert.equal(app.pinMismatch, false);
+});
+
+test("an absent REQUIRED check is not treated as green", () => {
+  const conclusions = checkConclusions([]);
+  const gate = conclusions.find((check) => check.name === "CI gate");
+  const readiness = conclusions.find(
+    (check) => check.name === "Release readiness · DevSecOps",
+  );
+  assert.equal(gate.required, true);
+  assert.equal(readiness.required, true);
+  // Path-filtered workflows may legitimately never run on a commit.
+  const images = conclusions.find((check) =>
+    check.name.startsWith("Images"),
+  );
+  assert.equal(images.required, false);
+});
+
+test("lane gap: behind the source is a problem", () => {
+  const gap = describeLaneGap({ behind: 3, ahead: 0, source: "main" });
+  assert.equal(gap.problems.length, 1);
+  assert.match(gap.label, /3 behind main/);
+});
+
+test("lane gap: ahead of the source is a problem, not up to date", () => {
+  // A direct commit on a lane branch breaks the ff-only promote model even
+  // though the lane is zero commits behind its source.
+  const gap = describeLaneGap({ behind: 0, ahead: 2, source: "main" });
+  assert.equal(gap.problems.length, 1);
+  assert.match(gap.label, /not in main/);
+});
+
+test("lane gap: identical refs are up to date", () => {
+  const gap = describeLaneGap({ behind: 0, ahead: 0, source: "main" });
+  assert.deepEqual(gap.problems, []);
+  assert.equal(gap.label, "up to date");
 });
 
 test("manifest freshness matches the lane SHA prefix", () => {

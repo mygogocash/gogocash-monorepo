@@ -22,11 +22,15 @@ import { pathToFileURL } from "node:url";
 
 import { LANES, readLiveLanePayload } from "./railway-lane-check.mjs";
 
+// required: absent is a failure. CI gate and DevSecOps run on every commit,
+// so a lane tip without them has lost its release evidence. Images and
+// Pre-deploy verify are path-filtered — absent is legitimate for a push that
+// touches none of their paths, so only a non-success conclusion fails them.
 const INTERESTING_CHECKS = [
-  "CI gate",
-  "Release readiness · DevSecOps",
-  "Images (Depot → GHCR)",
-  "Pre-deploy verify",
+  { name: "CI gate", required: true },
+  { name: "Release readiness · DevSecOps", required: true },
+  { name: "Images (Depot → GHCR)", required: false },
+  { name: "Pre-deploy verify", required: false },
 ];
 
 const LANE_APP_URLS = Object.freeze({
@@ -63,32 +67,58 @@ export function summarizeLaneRows(payload, expected) {
       return { service: serviceName, status: "MISSING", identity: "-" };
     }
     const deployment = instance.latestDeployment ?? {};
-    const identity = instance.source?.image
-      ? (shortDigest(deployment.meta?.image) ?? "no image recorded")
-      : ((deployment.meta?.commitHash ?? "").slice(0, 8) ||
-        "no commit recorded");
+    if (instance.source?.image) {
+      // The 2026-08-12 failure mode: the configured pin and the digest a
+      // deployment actually serves can diverge. Surface it per row.
+      const configured = shortDigest(instance.source.image);
+      const deployed = shortDigest(deployment.meta?.image);
+      return {
+        service: serviceName,
+        status: deployment.status ?? "UNKNOWN",
+        identity: deployed ?? "no image recorded",
+        pinMismatch: configured !== deployed,
+      };
+    }
     return {
       service: serviceName,
       status: deployment.status ?? "UNKNOWN",
-      identity,
+      identity:
+        (deployment.meta?.commitHash ?? "").slice(0, 8) || "no commit recorded",
+      pinMismatch: false,
     };
   });
+}
+
+/**
+ * A lane can be wrong in both directions: behind its source (promote
+ * pending), or AHEAD of it — a direct commit on the lane branch, which the
+ * ff-only promote model forbids. behind==0 alone is not "up to date".
+ */
+export function describeLaneGap({ behind, ahead, source }) {
+  const problems = [];
+  if (behind > 0) problems.push(`${behind} behind ${source}`);
+  if (ahead > 0) {
+    problems.push(`${ahead} commit(s) not in ${source} (direct push?)`);
+  }
+  return {
+    label: problems.length === 0 ? "up to date" : problems.join("; "),
+    problems,
+  };
 }
 
 /** Pick the newest run per interesting check name from a check-runs payload. */
 export function checkConclusions(checkRuns) {
   const runs = Array.isArray(checkRuns) ? checkRuns : [];
-  return INTERESTING_CHECKS.map((wanted) => {
+  return INTERESTING_CHECKS.map(({ name, required }) => {
     const matches = runs
-      .filter(
-        (run) => typeof run?.name === "string" && run.name.includes(wanted),
-      )
+      .filter((run) => typeof run?.name === "string" && run.name.includes(name))
       .sort((a, b) =>
         String(b.started_at ?? "").localeCompare(String(a.started_at ?? "")),
       );
     const newest = matches[0];
     return {
-      name: wanted,
+      name,
+      required,
       conclusion: newest
         ? (newest.conclusion ?? newest.status ?? "unknown")
         : "absent",
@@ -149,14 +179,17 @@ export async function main() {
     ["preview", "main"],
     ["production", "preview"],
   ]) {
-    const behind = git([
+    const [behind, ahead] = git([
       "rev-list",
+      "--left-right",
       "--count",
-      `origin/${lane}..origin/${source}`,
-    ]);
-    const gap = behind === "0" ? "up to date" : `${behind} behind ${source}`;
-    say(`${lane.padEnd(11)} ${sha[lane].slice(0, 8)}  ${gap}`);
-    if (behind !== "0") problems.push(`${lane} is ${behind} behind ${source}`);
+      `origin/${source}...origin/${lane}`,
+    ])
+      .split(/\s+/)
+      .map(Number);
+    const gap = describeLaneGap({ behind, ahead, source });
+    say(`${lane.padEnd(11)} ${sha[lane].slice(0, 8)}  ${gap.label}`);
+    for (const problem of gap.problems) problems.push(`${lane}: ${problem}`);
   }
 
   for (const lane of ["preview", "production"]) {
@@ -167,11 +200,17 @@ export async function main() {
         LANES[lane],
       );
       for (const row of rows) {
+        const mismatch = row.pinMismatch ? "  PIN≠DEPLOYED" : "";
         say(
-          `   ${row.service.padEnd(24)} ${row.status.padEnd(10)} ${row.identity}`,
+          `   ${row.service.padEnd(24)} ${row.status.padEnd(10)} ${row.identity}${mismatch}`,
         );
         if (row.status !== "SUCCESS" && row.status !== "SKIPPED") {
           problems.push(`${lane}/${row.service} is ${row.status}`);
+        }
+        if (row.pinMismatch) {
+          problems.push(
+            `${lane}/${row.service} configured pin differs from the deployed image`,
+          );
         }
       }
     } catch (error) {
@@ -203,7 +242,10 @@ export async function main() {
     try {
       for (const check of checkConclusions(githubCheckRuns(sha[lane]))) {
         say(`     ${check.name.padEnd(30)} ${check.conclusion}`);
-        if (!["success", "absent", "skipped"].includes(check.conclusion)) {
+        const acceptable = check.required
+          ? ["success"]
+          : ["success", "absent", "skipped"];
+        if (!acceptable.includes(check.conclusion)) {
           problems.push(`${lane} check '${check.name}' is ${check.conclusion}`);
         }
       }
