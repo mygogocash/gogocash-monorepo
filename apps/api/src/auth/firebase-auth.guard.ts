@@ -55,20 +55,53 @@ export class FirebaseAuthGuard implements CanActivate {
     }
 
     // Path 1: backend-issued JWT (existing behaviour, fast path).
+    //
+    // Verification and authorization are deliberately separated. They used to
+    // share one `try`, so a rejection thrown inside it was swallowed by the
+    // `catch` and only became a 401 because the Firebase path happened to fail
+    // too — the right status for the wrong reason. A credential that verifies
+    // but is not an access token is now refused outright.
+    let backendClaims: Record<string, unknown> | null = null;
     try {
-      const decoded = this.jwtService.verify(token, {
+      backendClaims = this.jwtService.verify(token, {
         secret: process.env.JWT_SECRET,
       });
-      // Refresh tokens share JWT_SECRET but must never authorize API calls.
-      if (decoded?.typ === 'refresh') {
+    } catch {
+      // Not a backend JWT — fall through to Firebase ID token verification.
+      backendClaims = null;
+    }
+
+    if (backendClaims) {
+      // Every credential minted with JWT_SECRET that is NOT an access token
+      // carries a `typ`; access tokens (`generateToken`) carry none. Requiring
+      // its ABSENCE, rather than denying `typ === 'refresh'` by name, is what
+      // stops the next token kind from silently authorizing API calls — the
+      // OTP temp token slipped through precisely because it marked itself with
+      // `type` rather than `typ` and the denylist could not see it.
+      if (backendClaims.typ !== undefined && backendClaims.typ !== null) {
         throw new UnauthorizedException(
           'Your session has expired. Please sign in again.',
         );
       }
-      request['user'] = { ...decoded, sub: decoded.userId };
+
+      // `sub` used to be assigned unconditionally from `userId`, and the guard
+      // returned true regardless. `AuthService.generateTempToken` signs
+      // `{ email, type: 'otp_verified' }` with this same secret and is handed
+      // to the client, so that token authenticated a request as
+      // `sub: undefined` — an authenticated principal with no user behind it.
+      // Endpoints that treat `sub` as optional would then act on it.
+      const subject =
+        typeof backendClaims.userId === 'string'
+          ? backendClaims.userId.trim()
+          : '';
+      if (!subject) {
+        throw new UnauthorizedException(
+          'Your session has expired. Please sign in again.',
+        );
+      }
+
+      request['user'] = { ...backendClaims, sub: subject, userId: subject };
       return true;
-    } catch {
-      // fall through to Firebase ID token verification
     }
 
     // Path 2: Firebase ID token. Auto-refreshed by Firebase SDK on the client,

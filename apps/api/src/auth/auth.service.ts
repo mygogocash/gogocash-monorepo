@@ -1997,6 +1997,14 @@ export class AuthService {
   async generateTempToken(email: string): Promise<string> {
     const payload = {
       email: email,
+      // `type` is the claim `verifyTempToken` reads, so it stays. `typ` is the
+      // canonical marker every non-access credential minted with JWT_SECRET
+      // carries, and FirebaseAuthGuard refuses any token that has one. Without
+      // it this credential was shaped exactly like an access token to the
+      // guard — it shares JWT_SECRET, and the guard's check read `typ` while
+      // this payload set only `type`. Defence in depth: the guard also rejects
+      // it for having no `userId`.
+      typ: 'otp',
       type: 'otp_verified',
     };
 
