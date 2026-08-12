@@ -100,15 +100,22 @@ jobs:
               checks="$(gh api "repos/$REPO/commits/$head_sha/check-runs?filter=latest&per_page=100" \
                 --jq '[.check_runs[] | select(.name | contains("Automerge") | not) | {name, status, conclusion}]')"
               pending="$(printf '%s' "$checks" | jq '[.[] | select(.status != "completed")] | length')"
-              failing="$(printf '%s' "$checks" | jq '[.[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out")] | length')"
+              # Allowlist, not denylist: any completed conclusion outside
+              # success/skipped/neutral (action_required, startup_failure,
+              # stale, failure, cancelled, timed_out, ...) blocks the merge.
+              failing="$(printf '%s' "$checks" | jq '[.[] | select(.status == "completed") | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")] | length')"
               gate_pass="$(printf '%s' "$checks" | jq '[.[] | select((.name | contains("CI gate")) and .conclusion == "success")] | length')"
               if [ "$failing" -gt 0 ]; then
                 echo "PR #$pr has $failing failing check(s) — leaving it for a human."
                 break
               fi
               if [ "$pending" -eq 0 ] && [ "$gate_pass" -ge 1 ]; then
-                GH_TOKEN="$AUTOMATION_PAT" gh pr merge "$pr" --repo "$REPO" --squash --delete-branch
-                echo "PR #$pr merged."
+                # --match-head-commit binds the merge to the SHA the checks
+                # ran on: a commit pushed mid-poll makes this refuse instead
+                # of merging an unchecked head (its own synchronize run will
+                # re-evaluate the new commit).
+                GH_TOKEN="$AUTOMATION_PAT" gh pr merge "$pr" --repo "$REPO" --squash --delete-branch --match-head-commit "$head_sha"
+                echo "PR #$pr merged at $head_sha."
                 merged=1
                 break
               fi
