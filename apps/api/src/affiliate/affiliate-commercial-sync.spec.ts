@@ -58,6 +58,7 @@ describe('buildManagedAffiliateSyncUpdate', () => {
     for (const field of AFFILIATE_SYNC_FORBIDDEN_FIELDS) {
       expect(update?.$set).not.toHaveProperty(field);
     }
+    expect(update?.$setOnInsert).not.toHaveProperty('merchant_domains');
   });
 
   it('refuses malformed provider identities instead of inventing one', () => {

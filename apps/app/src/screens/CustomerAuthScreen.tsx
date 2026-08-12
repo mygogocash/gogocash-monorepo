@@ -634,7 +634,6 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
    * (age is relaxed for an existing user), and one shared flag would newly dead-end
    * their Sign in button — the regression the ageGateSatisfied comment warns about.
    */
-  const phoneGateBlocks = isCreateAccountSurface && (!ageAttested || !privacyAccepted);
   // RENDER-ONLY widening of the age row. On the email sign-in phase the row is
   // hidden, yet social is still gated on it — a blocked tap there would otherwise
   // point at a row that does not exist, leaving the user no way to unblock. This
@@ -664,21 +663,10 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     "Please accept the required terms to continue",
   );
   /*
-   * Owner call 2026-08-06 — the consent gate becomes PREVENTIVE.
-   *
-   * #1477 kept a consent-blocked social button interactive so the tap could
-   * explain itself, and deliberately refused to dim it: an interactive control
-   * loses WCAG's inactive-component exemption, and `colors.muted` on card is only
-   * 4.00:1 before any dimming. That reasoning was correct for a tappable button.
-   *
-   * Making the button genuinely inert changes the maths rather than ignoring it —
-   * a truly inactive control IS exempt, so the 0.55 dim is now legitimate. The
-   * reason is carried by the hint line under the consent rows plus
-   * accessibilityState.disabled, not by the user discovering it through failure.
-   *
-   * #1477's refusal path is deliberately KEPT (owner: "no one can log in without
-   * complete consent"). It is now a second line of defence for any route that
-   * reaches sign-in without passing this gate.
+   * Owner call 2026-08-12 — the gate is INTERACTIVE again (#1477 pattern).
+   * A consent-blocked tap stays reachable so it can refuse loudly: red borders
+   * on both consent rows, the prompt in red, an a11y announcement, and a scroll
+   * to the blocking row. The tap never reaches the provider (Terms §3.1).
    */
   const consentBlockedHint = socialConsentMissing
     ? consentPromptMessage
@@ -820,6 +808,19 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   };
 
   const handlePhoneSubmit = () => {
+    // Owner 2026-08-12 — the field is typeable before consent, so an Enter-key
+    // submit must refuse the same way a social tap does, not die silently.
+    if (isCreateAccountSurface && (!ageAttested || !privacyAccepted)) {
+      setConsentErrorVisible(true);
+      AccessibilityInfo.announceForAccessibility(consentPromptMessage);
+      scrollBlockingConsentRowIntoView({
+        ageAttested,
+        onNativeScroll: scrollConsentRowNative,
+        privacyAccepted,
+        reducedMotion,
+      });
+      return;
+    }
     if (!canSubmitPhone || isAuthOperationInFlight()) {
       return;
     }
@@ -2306,7 +2307,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                           accessibilityLabel={tc(webAuthPage.phonePlaceholder)}
                           accessibilityState={{ disabled: authOperationBusy }}
                           autoComplete="tel"
-                          editable={!authOperationBusy && !phoneGateBlocks}
+                          editable={!authOperationBusy}
                           keyboardType="phone-pad"
                           onBlur={() => setPhoneFocused(false)}
                           onChangeText={handlePhoneChange}
@@ -2616,7 +2617,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                         <SocialProviderButton
                           blocked={socialConsentMissing}
                           blockedHint={consentBlockedHint}
-                          disabled={socialSignInDisabled || socialGateBlocks}
+                          disabled={socialSignInDisabled}
                           key={provider.id}
                           onPress={() => handleSocialSignIn(provider)}
                           provider={provider}
@@ -2630,7 +2631,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                         <SocialProviderButton
                           blocked={socialConsentMissing}
                           blockedHint={consentBlockedHint}
-                          disabled={socialSignInDisabled || socialGateBlocks}
+                          disabled={socialSignInDisabled}
                           isMobile
                           key={provider.id}
                           onPress={() => handleSocialSignIn(provider)}
@@ -3505,7 +3506,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
     color: colors.white,
     fontFamily: typography.family,
     fontSize: 14,
-    fontWeight: "500",
+    fontWeight: "400",
     lineHeight: 20,
   },
   primaryActionTextMobile: {

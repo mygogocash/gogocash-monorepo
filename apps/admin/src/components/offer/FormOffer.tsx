@@ -4565,7 +4565,7 @@ const FormOffer = ({
                 <div>
                   <FieldLabel
                     label="Merchant website domains"
-                    description="Reviewed advertiser hostnames for product links, separated by commas. Required for Accesstrade product-level tracking."
+                    description="Reviewed advertiser hostnames only (no URLs), separated by commas. These authorize product redirects; they are never inferred from tracking or preview links. Required for Accesstrade product-level tracking."
                   />
                   <Input
                     type="text"

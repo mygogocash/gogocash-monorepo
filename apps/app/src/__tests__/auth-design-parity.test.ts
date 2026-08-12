@@ -154,9 +154,10 @@ describe("Expo auth design parity", () => {
       "lineHeight: 19.25",
     ]);
     expectStyleBlock(authFile, "countryText", ['fontWeight: "400"', "lineHeight: 23"]);
+    // Owner 2026-08-12: the Sign in button label is normal weight.
     expectStyleBlock(authFile, "primaryActionText", [
       "fontSize: 14",
-      'fontWeight: "500"',
+      'fontWeight: "400"',
       "lineHeight: 20",
     ]);
     expectStyleBlock(authFile, "dividerText", [

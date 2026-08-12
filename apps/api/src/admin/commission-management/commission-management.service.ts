@@ -7,6 +7,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { isValidObjectId, Model, Types } from 'mongoose';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
+import { fenceAffiliateSyncPatch } from 'src/affiliate/affiliate-commercial-sync';
 import {
   affiliateNetworkIdForSource,
   affiliateNetworkName,
@@ -222,7 +223,8 @@ export class CommissionManagementService {
       return offer;
     }
 
-    const patch = await provider.refreshOffer(offer);
+    const refreshed = await provider.refreshOffer(offer);
+    const patch = refreshed ? fenceAffiliateSyncPatch(refreshed) : refreshed;
     if (!patch || Object.keys(patch).length === 0) {
       return offer;
     }

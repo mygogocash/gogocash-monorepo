@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
+import { DEEPLINK_OWNER_OFFER_MERCHANT_INDEX } from '../deeplink-identity-index.migration';
 
 export type DeeplinkDocument = HydratedDocument<Deeplink>;
 
@@ -76,3 +77,12 @@ DeeplinkSchema.index(
     },
   },
 );
+
+/**
+ * Inert declaration for tooling and fresh databases. Production keeps
+ * `autoIndex: false`; existing collections must use the audited #1466
+ * migration so index build, readback, and rollback are controlled.
+ */
+DeeplinkSchema.index(DEEPLINK_OWNER_OFFER_MERCHANT_INDEX.key, {
+  name: DEEPLINK_OWNER_OFFER_MERCHANT_INDEX.name,
+});

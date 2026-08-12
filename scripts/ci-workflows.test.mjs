@@ -866,13 +866,12 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * 2026-08-08: Trivy's fresh DB started reporting the two reviewed image-size
  * advisories and the newly published nanoid advisory. The image-size entries
  * are exact-version, build-time-only acceptances with a re-review deadline;
- * the nanoid entry expires immediately after 3.3.17 clears min-release-age=7.
+ * the nanoid entry was retired after 3.3.17 cleared min-release-age=7 and the
+ * root override plus lockfile were verified at the patched version.
  */
 const ACCEPTED_TRIVY_EXCEPTIONS = [
   { id: 'CVE-2025-71329', purls: ['pkg:npm/image-size@1.2.1'] },
   { id: 'CVE-2025-71330', purls: ['pkg:npm/image-size@1.2.1'] },
-  // CVE-2026-67213 (nanoid 3.3.16) retired 2026-08-12: the overrides block
-  // pins 3.3.17 and the tree's only copy resolves to it.
 ];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {

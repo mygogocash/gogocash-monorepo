@@ -1017,6 +1017,34 @@ describe('BrandService', () => {
       );
     });
 
+    it('updateIntegration > tracking_link edit does not mirror into the partner preview or presentation page', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme', brand_slug: 'acme' }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        tracking_link: 'https://provider.example/new-track',
+        preview_url: 'https://partner.example/store',
+        directory_page: 'https://directory.example/acme',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { tracking_link: 'https://provider.example/new-track' } as never,
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      const [, update] = offerModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set).toEqual({
+        tracking_link: 'https://provider.example/new-track',
+      });
+      expect(update.$set).not.toHaveProperty('preview_url');
+      expect(update.$set).not.toHaveProperty('directory_page');
+    });
+
     it('attachIntegration > unavailable managed candidate > rejects before claiming or enabling it', async () => {
       const brandId = new Types.ObjectId();
       const integrationId = new Types.ObjectId();

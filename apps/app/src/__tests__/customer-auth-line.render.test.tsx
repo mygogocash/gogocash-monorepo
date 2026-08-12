@@ -142,16 +142,18 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
    * handoff must never start without consent. LINE is the riskiest provider here
    * because a started handoff leaves the app entirely.
    */
-  it("login > without age attestation > LINE is inert and never hands off", () => {
+  it("login > without age attestation > a LINE tap is refused and never hands off", () => {
+    // Owner 2026-08-12: interactive refusal (#1477 pattern) — the tap lands,
+    // never reaches LINE, and answers with the red consent treatment.
     renderLogin();
     const line = screen.getByRole("button", { name: "LINE" });
-    expect(line.getAttribute("aria-disabled")).toBe("true");
     expect(screen.getByTestId("legal-consent-hint")).toBeTruthy();
 
     fireEvent.click(line);
 
     expect(requestLineLogin).not.toHaveBeenCalled();
     expect(openURL).not.toHaveBeenCalled();
+    expect(screen.getByTestId("legal-consent-error")).toBeTruthy();
   });
 
   it("native > tapping LINE after consent > reports web-only without opening a browser handoff", async () => {
