@@ -1,0 +1,156 @@
+# Native Depot CI — promote chain automation (main -> preview -> production).
+#
+# The fast-forward model from scripts/promote.sh is preserved exactly: no
+# force, no merge strategy, no branch that has its own commits. What changes
+# is who runs the mechanics:
+#
+#   main -> preview     AUTOMATIC on every main push, once release-readiness
+#                       evidence exists for the tip. Preview exists to absorb
+#                       risk; feeding it should not need a human.
+#   preview -> production  HUMAN-TRIGGERED ONLY (workflow_dispatch with the
+#                       exact preview SHA). The founder reviews the running
+#                       preview first; this job only automates the mechanics
+#                       after that decision.
+#
+# Pushes authenticate with GH_AUTOMATION_PAT (a user PAT), never the Depot
+# app token: an app-token push can be suppressed from triggering the lane
+# workflows (Images -> repin, Pre-deploy verify), which would leave the lane
+# deployed stale with green evidence — the exact failure class the repin
+# automation exists to prevent.
+name: Promote
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      production_from_preview_sha:
+        description: "Promote preview -> production: the exact 40-hex SHA currently on origin/preview (re-verified before any push)"
+        required: true
+        type: string
+
+concurrency:
+  group: promote-chain
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    name: Auto-promote main to preview
+    if: ${{ github.event_name == 'push' }}
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+      - name: Fast-forward preview once release evidence exists
+        env:
+          GH_TOKEN: ${{ secrets.GH_AUTOMATION_PAT }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::GH_AUTOMATION_PAT is not configured. Create a fine-grained PAT (this repo; Contents + Pull requests read/write) and set it with: depot ci secrets set GH_AUTOMATION_PAT"
+            exit 1
+          fi
+          git fetch --quiet origin main preview
+
+          if [ "$(git rev-parse origin/main)" != "$COMMIT_SHA" ]; then
+            echo "main moved past $COMMIT_SHA; the newer push's run owns the promote."
+            exit 0
+          fi
+          if [ "$(git rev-parse origin/preview)" = "$COMMIT_SHA" ]; then
+            echo "preview already at $COMMIT_SHA."
+            exit 0
+          fi
+          # promote.sh's safety rule verbatim: never touch a lane that has
+          # its own commits. That state needs a human reconciliation.
+          if ! git merge-base --is-ancestor origin/preview origin/main; then
+            echo "::error::origin/preview is not an ancestor of origin/main — someone committed directly to preview. Reconcile by hand (scripts/promote.sh explains how); refusing to push."
+            exit 1
+          fi
+
+          # CI on this very commit is still running while this job starts;
+          # poll release-readiness until the evidence lands or 20m passes.
+          ready=0
+          for attempt in $(seq 1 40); do
+            if node scripts/release-readiness.mjs --commit "$COMMIT_SHA"; then
+              ready=1
+              break
+            fi
+            echo "readiness not met yet (attempt ${attempt}/40)"
+            if [ "$attempt" -le 6 ]; then sleep 10; else sleep 30; fi
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "::error::release-readiness never passed for $COMMIT_SHA; not promoting."
+            exit 1
+          fi
+
+          gh auth setup-git
+          git push origin "refs/remotes/origin/main:refs/heads/preview"
+          echo "preview fast-forwarded to $COMMIT_SHA."
+
+  production:
+    name: Promote preview to production (human-triggered)
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+      - name: Verify the exact SHA and fast-forward production
+        env:
+          GH_TOKEN: ${{ secrets.GH_AUTOMATION_PAT }}
+          EXPECTED_SHA: ${{ inputs.production_from_preview_sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::GH_AUTOMATION_PAT is not configured. Create a fine-grained PAT (this repo; Contents + Pull requests read/write) and set it with: depot ci secrets set GH_AUTOMATION_PAT"
+            exit 1
+          fi
+          if ! printf '%s' "$EXPECTED_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::production_from_preview_sha must be the exact 40-hex SHA on origin/preview."
+            exit 1
+          fi
+          git fetch --quiet origin preview production
+
+          # The SHA input pins the human's decision: if preview moved after
+          # they looked at it, refuse instead of shipping something newer.
+          if [ "$(git rev-parse origin/preview)" != "$EXPECTED_SHA" ]; then
+            echo "::error::origin/preview is not at $EXPECTED_SHA — preview moved since you reviewed it. Re-review and dispatch again with the current SHA."
+            exit 1
+          fi
+          if [ "$(git rev-parse origin/production)" = "$EXPECTED_SHA" ]; then
+            echo "production already at $EXPECTED_SHA."
+            exit 0
+          fi
+          if ! git merge-base --is-ancestor origin/production origin/preview; then
+            echo "::error::origin/production is not an ancestor of origin/preview — someone committed directly to production. Reconcile by hand; refusing to push."
+            exit 1
+          fi
+
+          node scripts/release-readiness.mjs --commit "$EXPECTED_SHA"
+
+          # The preview lane must have PROVEN this SHA: Pre-deploy verify
+          # green on the exact commit (covers deploy identity, acceptance,
+          # and the repinned app's runtime marker).
+          verify_ok="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${EXPECTED_SHA}/check-runs?filter=latest&per_page=100" \
+            --jq '[.check_runs[] | select(.name | contains("Pre-deploy verify")) | select(.status == "completed" and .conclusion == "success")] | length')"
+          if [ "${verify_ok:-0}" -lt 1 ]; then
+            echo "::error::No successful 'Pre-deploy verify' check on $EXPECTED_SHA — preview has not proven this release."
+            exit 1
+          fi
+
+          gh auth setup-git
+          git push origin "refs/remotes/origin/preview:refs/heads/production"
+          echo "production fast-forwarded to $EXPECTED_SHA."

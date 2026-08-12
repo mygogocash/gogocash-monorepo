@@ -59,6 +59,17 @@ CREATE_CONTAINER / "unable to connect to the registry" class). Provisioning
 steps:
 [docs/railway-preview-service-split.md](../../docs/railway-preview-service-split.md).
 
+**The release path is one label and one button.** Labeling a PR `automerge`
+(.depot/workflows/automerge.yml) squash-merges it once every check is
+terminal and a passing `CI gate` exists on the head SHA. Every main push then
+auto-promotes to preview (.depot/workflows/promote.yml) after
+release-readiness passes on the tip. Production stays human-triggered: the
+`Promote` workflow's dispatch takes the exact preview SHA you reviewed,
+re-verifies readiness plus a green `Pre-deploy verify` on that commit, and
+fast-forwards production. Nothing in the chain can force-push, and both
+promote jobs refuse a lane that has its own commits. All three authenticate
+with `GH_AUTOMATION_PAT` and fail closed without it.
+
 **The preview digest advances automatically.** Since 2026-08-12 the
 `repin-preview` job in `.depot/workflows/images.yml` pins
 `gogocash-app-preview` to the digest the same run scanned, redeploys, and

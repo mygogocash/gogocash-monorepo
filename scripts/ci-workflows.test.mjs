@@ -149,6 +149,8 @@ const POSTHOG_CONTROL_PLANE = '.depot/workflows/posthog-control-plane.yml';
 const RAILWAY_DRIFT = '.depot/workflows/railway-config-drift.yml';
 const NATIVE_ANDROID = '.depot/workflows/native-android.yml';
 const NATIVE_IOS = '.depot/workflows/native-ios.yml';
+const AUTOMERGE = '.depot/workflows/automerge.yml';
+const PROMOTE = '.depot/workflows/promote.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
 const GH_WORKFLOWS_DIR = '.github/workflows';
@@ -169,6 +171,8 @@ const ACTIVE_DEPOT = [
   RAILWAY_DRIFT,
   NATIVE_ANDROID,
   NATIVE_IOS,
+  AUTOMERGE,
+  PROMOTE,
 ];
 
 test('all native Depot workflow files exist', () => {
@@ -495,6 +499,8 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
     POSTHOG_CONTROL_PLANE,
     RAILWAY_DRIFT,
     NATIVE_ANDROID,
+    AUTOMERGE,
+    PROMOTE,
   ]) {
     const body = stripComments(read(file));
     assert.match(body, depotRunner, `${file} must use a depot-ubuntu-24.04* runner`);
@@ -1222,6 +1228,73 @@ test('image publication cannot bypass the fast-forward promotion chain', () => {
     w.match(/Resolve and scan immutable candidate digests[\s\S]*?Promote exact scanned digests/)?.[0] ?? '',
     /images=\([^)]*(?:gogocash-api|gogocash-admin|gogocash-mongo-backup)/,
     'unaccepted service candidates must not enter exact-image release evidence',
+  );
+});
+
+test('release automation never forces, never skips evidence, and keeps production human-triggered', () => {
+  const automerge = stripComments(read(AUTOMERGE));
+  assert.match(
+    automerge,
+    /label\.name == 'automerge'/,
+    'automerge must be gated on the automerge label',
+  );
+  assert.match(
+    automerge,
+    /GH_AUTOMATION_PAT is not configured/,
+    'automerge must fail closed without the automation PAT',
+  );
+  assert.match(
+    automerge,
+    /CI gate/,
+    'automerge must require the CI gate check by name — all-green alone merges checkless PRs',
+  );
+  assert.match(automerge, /--squash/, 'automerge must squash-merge');
+  assert.doesNotMatch(automerge, /--admin/, 'automerge must never bypass requirements with --admin');
+  assert.doesNotMatch(automerge, /--rebase|--merge\b/, 'automerge must never use non-squash strategies');
+
+  const promote = stripComments(read(PROMOTE));
+  assert.doesNotMatch(promote, /--force|\+refs\//, 'promote must never force-push a lane');
+  assert.match(
+    promote,
+    /merge-base --is-ancestor origin\/preview origin\/main/,
+    'preview promote must keep the fast-forward-only model',
+  );
+  assert.match(
+    promote,
+    /merge-base --is-ancestor origin\/production origin\/preview/,
+    'production promote must keep the fast-forward-only model',
+  );
+  assert.match(
+    promote,
+    /release-readiness\.mjs/,
+    'both lanes must re-check release readiness before any push',
+  );
+  assert.match(
+    promote,
+    /github\.event_name == 'workflow_dispatch'/,
+    'production promote must be human-dispatched',
+  );
+  assert.match(
+    promote,
+    /\^\[0-9a-f\]\{40\}\$/,
+    'production dispatch must validate the exact 40-hex preview SHA',
+  );
+  assert.match(
+    promote,
+    /Pre-deploy verify/,
+    'production promote must require preview lane proof on the exact SHA',
+  );
+  assert.match(
+    promote,
+    /GH_AUTOMATION_PAT is not configured/,
+    'promote must fail closed without the automation PAT',
+  );
+  // The production job must never trigger on push — only the preview job may.
+  const productionJob = jobBlock(promote, 'production');
+  assert.match(
+    productionJob,
+    /if:.*workflow_dispatch/,
+    'the production job must be gated to workflow_dispatch',
   );
 });
 
