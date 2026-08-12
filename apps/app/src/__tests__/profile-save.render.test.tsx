@@ -87,6 +87,12 @@ describe("Personal Information — Save actually persists", () => {
     const [path, body] = put.mock.calls[0];
     expect(path).toBe("/user/profile");
     expect(body).toEqual({ legal_address: "12 Sukhumvit" });
+    expect(put.mock.calls[0][3]).toEqual({
+      expectedSessionIdentity: {
+        accessToken: "token",
+        accountId: "user-1",
+      },
+    });
   });
 
   it("sends the region fields the postcode derived", async () => {

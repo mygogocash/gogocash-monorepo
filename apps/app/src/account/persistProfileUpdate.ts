@@ -14,7 +14,7 @@ import type { ProfileUpdatePayload } from "./profileUpdatePayload";
 export async function persistProfileUpdate(
   apiUrl: string,
   payload: ProfileUpdatePayload,
-  requestIdentity?: MobileSessionIdentity,
+  requestIdentity: MobileSessionIdentity,
 ): Promise<void> {
   const client = await getSharedMobileApiClient(apiUrl);
   if (!client) {
@@ -25,6 +25,6 @@ export async function persistProfileUpdate(
     "/user/profile",
     payload,
     undefined,
-    requestIdentity ? { expectedSessionIdentity: requestIdentity } : undefined,
+    { expectedSessionIdentity: requestIdentity },
   );
 }
