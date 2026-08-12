@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { createElement } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -45,13 +49,30 @@ describe("AccountWalletHeroCard masked user id (render)", () => {
     expect(screen.queryByText("demo-user-id")).toBeNull();
   });
 
-  it("gives the copy control a 44px mobile touch target", () => {
+  // Owner call 2026-08-12: the frame is fitted to the 14px glyph instead of
+  // floating in a 44px box. 24px is the floor, not a design preference —
+  // react-native-web 0.21 implements hitSlop only on the legacy Touchable, so
+  // on web the painted box IS the tap target and WCAG 2.2 SC 2.5.8 requires
+  // 24x24. Native regains the full 44pt through hitSlop (asserted below).
+  it("fits the copy control to the icon at the 24px accessible minimum", () => {
     renderHero();
 
     const copyStyle = getComputedStyle(screen.getByLabelText("Copy User ID"));
 
-    expect(copyStyle.height).toBe("44px");
-    expect(copyStyle.width).toBe("44px");
+    expect(copyStyle.height).toBe("24px");
+    expect(copyStyle.width).toBe("24px");
+  });
+
+  it("keeps a 44pt native tap target via hitSlop", () => {
+    const source = readFileSync(
+      resolve(
+        dirname(fileURLToPath(import.meta.url)),
+        "../components/MaskedUserIdRow.tsx",
+      ),
+      "utf8",
+    );
+    // 24px box + 10px slop on each side = 44pt, the Apple HIG minimum.
+    expect(source).toContain("hitSlop={10}");
   });
 
   it("never reveals the full user id from the hero", () => {

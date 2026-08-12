@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import {
   AlertCircle as AlertIcon,
@@ -42,13 +42,21 @@ import {
 } from "@mobile/components/ProfileSocialBrandIcons";
 import type { MobileSession } from "@mobile/auth/session";
 import { haptics } from "@mobile/lib/haptics";
-import {
-  collectProfileSaveErrors,
-  type ProfileEditableFields,
-} from "@mobile/lib/profileSaveValidation";
+import { collectProfileSaveErrors } from "@mobile/lib/profileSaveValidation";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useToast } from "@mobile/hooks/useToast";
-import { mobileShellLayout, webProfileInfoCashbackCard } from "@mobile/design/webDesignParity";
+import { persistProfileUpdate } from "@mobile/account/persistProfileUpdate";
+import {
+  buildProfileUpdatePayload,
+  type ProfileFormValues,
+} from "@mobile/account/profileUpdatePayload";
+import { resolveMobileSessionIdentity } from "@mobile/auth/session";
+import { lookupThaiPostcode } from "@mobile/data/thaiPostalLookup";
+import {
+  mobileShellLayout,
+  webAuthPage,
+  webProfileInfoCashbackCard,
+} from "@mobile/design/webDesignParity";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -88,9 +96,12 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
   const [idType, setIdType] = useState<"national" | "passport">("national");
   const [idNumber, setIdNumber] = useState("");
   const [address, setAddress] = useState("");
-  const [country] = useState("");
-  const [state] = useState("");
-  const [city] = useState("");
+  // These three had no setters at all before the Country & region rework —
+  // permanently empty, unpickable and absent from the save payload, even though
+  // the API has accepted `country` / `state` / `city` all along.
+  const [country, setCountry] = useState("");
+  const [state, setState] = useState("");
+  const [city, setCity] = useState("");
   const [zip, setZip] = useState("");
   const [gender] = useState("");
   // The birth date the member already gave age verification, read back off
@@ -108,15 +119,20 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
       setBirthdate(verifiedBirthdate);
     }
   }, [verifiedBirthdate]);
-  // Baseline captured when entering edit — dirty/empty scope for #958 saves.
-  const [editBaseline, setEditBaseline] = useState<ProfileEditableFields>({
-    username: "",
-    idType: "national",
-    idNumber: "",
+  // Baseline captured when entering edit — dirty/empty scope for #958 saves,
+  // and the diff base for the PUT body (only changed fields are sent).
+  const [editBaseline, setEditBaseline] = useState<ProfileFormValues>({
     address: "",
-    zip: "",
     birthdate: "",
+    city: "",
+    country: "",
+    idNumber: "",
+    idType: "national",
+    state: "",
+    username: "",
+    zip: "",
   });
+  const [saving, setSaving] = useState(false);
   // Read-only display values — derived straight from the session on every render
   // rather than held in state, so they cannot get stuck on the pre-hydration
   // empty session (see the note above).
@@ -125,16 +141,44 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
   const [errors, setErrors] = useState<string[]>([]);
   const [successMsg, setSuccessMsg] = useState("");
 
-  const validateAndSave = () => {
+  const currentFormValues = (): ProfileFormValues => ({
+    address,
+    birthdate,
+    city,
+    country,
+    idNumber,
+    idType,
+    state,
+    username,
+    zip,
+  });
+
+  // "Changed" is defined by the payload builder, so the button state and the
+  // request body can never disagree: if Save is enabled, something will be sent.
+  const hasUnsavedChanges =
+    Object.keys(buildProfileUpdatePayload(currentFormValues(), editBaseline))
+      .length > 0;
+
+  const cancelEdit = () => {
+    // Restore the values captured when edit opened, so abandoned typing does
+    // not linger into the next edit session.
+    setUsername(editBaseline.username);
+    setIdType(editBaseline.idType);
+    setIdNumber(editBaseline.idNumber);
+    setAddress(editBaseline.address);
+    setCountry(editBaseline.country);
+    setState(editBaseline.state);
+    setCity(editBaseline.city);
+    setZip(editBaseline.zip);
+    setBirthdate(editBaseline.birthdate);
+    setErrors([]);
     setSuccessMsg("");
-    const current: ProfileEditableFields = {
-      username,
-      idType,
-      idNumber,
-      address,
-      zip,
-      birthdate,
-    };
+    setIsEditing(false);
+  };
+
+  const validateAndSave = async () => {
+    setSuccessMsg("");
+    const current = currentFormValues();
     const nextErrors = collectProfileSaveErrors(current, editBaseline);
 
     if (nextErrors.length > 0) {
@@ -143,8 +187,34 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
       void haptics.error();
       return;
     }
-
     setErrors([]);
+
+    // Only changed fields travel: the form never hydrates id_card /
+    // legal_address / zip, so sending the whole form would blank stored KYC
+    // data on every save.
+    const payload = buildProfileUpdatePayload(current, editBaseline);
+    if (Object.keys(payload).length === 0) {
+      setIsEditing(false);
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await persistProfileUpdate(
+        getMobileEnv().apiUrl,
+        payload,
+        resolveMobileSessionIdentity(session) ?? undefined,
+      );
+    } catch {
+      // Never claim success we did not get. The member keeps their typing and
+      // stays in edit mode so a retry costs nothing.
+      setErrors(["We couldn't save your changes. Please try again."]);
+      void haptics.error();
+      return;
+    } finally {
+      setSaving(false);
+    }
+
     setSuccessMsg("Personal information updated successfully!");
     setIsEditing(false);
     // Success haptic on a clean save (cosmetic, never throws).
@@ -167,25 +237,34 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
         isEditing={isEditing}
         onEditOrSave={() => {
           if (isEditing) {
-            validateAndSave();
+            void validateAndSave();
           } else {
             setEditBaseline({
-              username,
-              idType,
-              idNumber,
               address,
-              zip,
               birthdate,
+              city,
+              country,
+              idNumber,
+              idType,
+              state,
+              username,
+              zip,
             });
             setIsEditing(true);
             setSuccessMsg("");
           }
         }}
+        hasUnsavedChanges={hasUnsavedChanges}
+        onCancelEdit={cancelEdit}
         phone={phone}
+        saving={saving}
         setAddress={setAddress}
         setBirthdate={setBirthdate}
+        setCity={setCity}
+        setCountry={setCountry}
         setIdNumber={setIdNumber}
         setIdType={setIdType}
+        setState={setState}
         setUsername={setUsername}
         setZip={setZip}
         state={state}
@@ -545,11 +624,17 @@ function ProfilePersonalInformationPanel({
   idType,
   isEditing,
   onEditOrSave,
+  hasUnsavedChanges,
+  onCancelEdit,
   phone,
+  saving,
   setAddress,
   setBirthdate,
+  setCity,
+  setCountry,
   setIdNumber,
   setIdType,
+  setState,
   setUsername,
   setZip,
   state,
@@ -574,6 +659,12 @@ function ProfilePersonalInformationPanel({
   setIdNumber: (value: string) => void;
   setIdType: (value: "national" | "passport") => void;
   setUsername: (value: string) => void;
+  hasUnsavedChanges: boolean;
+  onCancelEdit: () => void;
+  saving: boolean;
+  setCity: (value: string) => void;
+  setCountry: (value: string) => void;
+  setState: (value: string) => void;
   setZip: (value: string) => void;
   state: string;
   successMsg: string;
@@ -588,28 +679,62 @@ function ProfilePersonalInformationPanel({
   const cellStyle = isDesktop ? styles.gridCellHalf : styles.gridCellFull;
   const [focusedField, setFocusedField] = useState<string | null>(null);
 
+  // --- Country & region ------------------------------------------------
+  // The postcode is the source of truth: editing it re-derives State and City.
+  // A manual pick afterwards stands until the postcode changes again, which is
+  // the rule people already expect from address forms.
+  const postcodeMatch = useMemo(() => lookupThaiPostcode(zip), [zip]);
+  const cityOptions = useMemo(
+    () =>
+      (postcodeMatch?.districts ?? []).map((district) => ({
+        label: district.en,
+        value: district.en,
+      })),
+    [postcodeMatch],
+  );
+  useEffect(() => {
+    if (!postcodeMatch) return;
+    // Ambiguous province -> leave both blank rather than put the wrong
+    // province on a legal address (8 Thai postcodes span two provinces).
+    if (postcodeMatch.province) setState(postcodeMatch.province.en);
+    setCity(
+      postcodeMatch.districts.length === 1 ? postcodeMatch.districts[0].en : "",
+    );
+  }, [postcodeMatch, setCity, setState]);
+
+  const countryOptions = useMemo(
+    () =>
+      webAuthPage.countries.map((entry) => ({
+        label: entry.label,
+        value: entry.label,
+      })),
+    [],
+  );
+  const stateOptions = useMemo(() => {
+    const names = new Set(
+      (postcodeMatch?.districts ?? []).map((district) => district.provinceEn),
+    );
+    return [...names].map((name) => ({ label: name, value: name }));
+  }, [postcodeMatch]);
+
   return (
     <View style={styles.personalInfoPanel}>
       <View style={styles.headerRow}>
         <Text style={styles.infoTitle}>{tc("Personal Information")}</Text>
-        <Pressable
-          onPress={onEditOrSave}
-          style={[styles.editBtn, isEditing ? styles.saveBtnActive : styles.editBtnActive]}
-        >
-          <Text
-            style={[
-              styles.editBtnText,
-              isEditing ? styles.saveBtnTextActive : styles.editBtnTextActive,
-            ]}
+        {/* Only the mode switch lives up here. Commit actions sit at the foot
+            of the section — see editActionsRow below. */}
+        {isEditing ? null : (
+          <Pressable
+            accessibilityLabel={tc("Edit")}
+            onPress={onEditOrSave}
+            style={[styles.editBtn, styles.editBtnActive]}
           >
-            {isEditing ? tc("Save") : tc("Edit")}
-          </Text>
-          {isEditing ? (
-            <SaveIcon color={colors.white} size={14} />
-          ) : (
+            <Text style={[styles.editBtnText, styles.editBtnTextActive]}>
+              {tc("Edit")}
+            </Text>
             <EditIcon color={colors.primary} size={14} />
-          )}
-        </Pressable>
+          </Pressable>
+        )}
       </View>
 
       {errors.length > 0 ? (
@@ -640,7 +765,7 @@ function ProfilePersonalInformationPanel({
         {isEditing ? (
           <>
         {/* Name — placeholder-only input, no label, no icon */}
-        <View style={[styles.inputBox, focusedField === "name" ? styles.inputBoxFocused : null]}>
+        <View style={[styles.inputBox, isDesktop ? styles.inputBoxDesktop : null, focusedField === "name" ? styles.inputBoxFocused : null]}>
           <TextInput
             editable={isEditing}
             onBlur={() => setFocusedField(null)}
@@ -678,7 +803,7 @@ function ProfilePersonalInformationPanel({
         </View>
 
         {/* Citizen or Passport ID — placeholder-only input */}
-        <View style={[styles.inputBox, focusedField === "id" ? styles.inputBoxFocused : null]}>
+        <View style={[styles.inputBox, isDesktop ? styles.inputBoxDesktop : null, focusedField === "id" ? styles.inputBoxFocused : null]}>
           <TextInput
             editable={isEditing}
             onBlur={() => setFocusedField(null)}
@@ -691,43 +816,34 @@ function ProfilePersonalInformationPanel({
           />
         </View>
 
-        {/* Legal Address — placeholder-only input */}
-        <View style={[styles.inputBox, focusedField === "address" ? styles.inputBoxFocused : null]}>
-          <TextInput
-            editable={isEditing}
-            onBlur={() => setFocusedField(null)}
-            onChangeText={setAddress}
-            onFocus={() => setFocusedField("address")}
-            placeholder={tc("Legal Address")}
-            placeholderTextColor={colors.placeholder}
-            style={styles.textInput}
-            value={address}
-          />
-        </View>
-
-        {/* Country & region grouped box */}
+        {/* Country & region — delimited by hairlines, not a nested card.
+            Order is Country -> Zip -> State -> City -> Legal Address: the
+            postcode is entered early because it derives the two below it, and
+            the street address closes the block it belongs to. */}
         <View style={styles.regionSection}>
+          <View style={styles.regionRule} />
           <Text style={styles.regionHeading}>{tc("Country & region")}</Text>
           <View style={styles.regionBox}>
             <View style={styles.regionGrid}>
+              {/* No visible label: each control already states its own name
+                  through the placeholder. accessibilityLabel carries that name
+                  for assistive tech, which the placeholder cannot once a value
+                  replaces it. */}
               <View style={[styles.regionCell, cellStyle]}>
-                <Text style={styles.regionLabel}>{tc("Country")}</Text>
-                <ProfileDropdownDisplay placeholder={tc("Country")} value={country} />
+                <ProfileDropdownDisplay
+                  accessibilityLabel={tc("Country")}
+                  onSelect={isEditing ? setCountry : undefined}
+                  options={countryOptions}
+                  placeholder={tc("Country")}
+                  value={country}
+                />
               </View>
               <View style={[styles.regionCell, cellStyle]}>
-                <Text style={styles.regionLabel}>{tc("State")}</Text>
-                <ProfileDropdownDisplay placeholder={tc("State")} value={state} />
-              </View>
-              <View style={[styles.regionCell, cellStyle]}>
-                <Text style={styles.regionLabel}>{tc("City")}</Text>
-                <ProfileDropdownDisplay placeholder={tc("City")} value={city} />
-              </View>
-              <View style={[styles.regionCell, cellStyle]}>
-                <Text style={styles.regionLabel}>{tc("Zip Code")}</Text>
                 <View
-                  style={[styles.inputBox, focusedField === "zip" ? styles.inputBoxFocused : null]}
+                  style={[styles.inputBox, isDesktop ? styles.inputBoxDesktop : null, focusedField === "zip" ? styles.inputBoxFocused : null]}
                 >
                   <TextInput
+                    accessibilityLabel={tc("Zip Code")}
                     editable={isEditing}
                     onBlur={() => setFocusedField(null)}
                     onChangeText={setZip}
@@ -739,8 +855,44 @@ function ProfilePersonalInformationPanel({
                   />
                 </View>
               </View>
+              <View style={[styles.regionCell, cellStyle]}>
+                <ProfileDropdownDisplay
+                  accessibilityLabel={tc("State")}
+                  onSelect={isEditing ? setState : undefined}
+                  options={stateOptions}
+                  placeholder={tc("State")}
+                  value={state}
+                />
+              </View>
+              <View style={[styles.regionCell, cellStyle]}>
+                <ProfileDropdownDisplay
+                  accessibilityLabel={tc("City")}
+                  onSelect={isEditing ? setCity : undefined}
+                  options={cityOptions}
+                  placeholder={tc("City")}
+                  value={city}
+                />
+              </View>
+              <View style={[styles.regionCell, styles.gridCellFull]}>
+                <View
+                  style={[styles.inputBox, isDesktop ? styles.inputBoxDesktop : null, focusedField === "address" ? styles.inputBoxFocused : null]}
+                >
+                  <TextInput
+                    accessibilityLabel={tc("Legal Address")}
+                    editable={isEditing}
+                    onBlur={() => setFocusedField(null)}
+                    onChangeText={setAddress}
+                    onFocus={() => setFocusedField("address")}
+                    placeholder={tc("Legal Address")}
+                    placeholderTextColor={colors.placeholder}
+                    style={styles.textInput}
+                    value={address}
+                  />
+                </View>
+              </View>
             </View>
           </View>
+          <View style={styles.regionRule} />
         </View>
 
         {/* Link Email / Link Phone Number */}
@@ -749,28 +901,46 @@ function ProfilePersonalInformationPanel({
             <Link asChild href="/profile/info">
               <Text style={styles.linkText}>{tc("Link Email")}</Text>
             </Link>
-            <View style={styles.inputBox}>
+            <View
+              style={[
+                styles.inputBox,
+                isDesktop ? styles.inputBoxDesktop : null,
+                styles.inputBoxLocked,
+              ]}
+            >
               <TextInput
                 editable={false}
                 placeholder={tc("Email")}
                 placeholderTextColor={colors.placeholder}
-                style={styles.textInput}
+                style={[styles.textInput, styles.lockedTextInput]}
                 value={email}
               />
+              <View style={styles.lockedTag}>
+                <Text style={styles.lockedTagText}>{tc("Locked")}</Text>
+              </View>
             </View>
           </View>
           <View style={[styles.linkCell, cellStyle]}>
             <Link asChild href="/profile/verify-phone">
               <Text style={styles.linkText}>{tc("Link Phone Number")}</Text>
             </Link>
-            <View style={styles.inputBox}>
+            <View
+              style={[
+                styles.inputBox,
+                isDesktop ? styles.inputBoxDesktop : null,
+                styles.inputBoxLocked,
+              ]}
+            >
               <TextInput
                 editable={false}
                 placeholder={tc("Phone Number")}
                 placeholderTextColor={colors.placeholder}
-                style={styles.textInput}
+                style={[styles.textInput, styles.lockedTextInput]}
                 value={phone}
               />
+              <View style={styles.lockedTag}>
+                <Text style={styles.lockedTagText}>{tc("Locked")}</Text>
+              </View>
             </View>
           </View>
         </View>
@@ -782,7 +952,7 @@ function ProfilePersonalInformationPanel({
           </View>
           <View style={cellStyle}>
             <View
-              style={[styles.inputBox, focusedField === "birthdate" ? styles.inputBoxFocused : null]}
+              style={[styles.inputBox, isDesktop ? styles.inputBoxDesktop : null, focusedField === "birthdate" ? styles.inputBoxFocused : null]}
             >
               <BirthDateField
                 accessibilityLabel={tc("Birthdate")}
@@ -841,6 +1011,44 @@ function ProfilePersonalInformationPanel({
             "We use this information only to verify your identity and process withdrawals, as described in our Privacy Notice.",
           )}
         </Text>
+
+        {/* Commit row at the foot of the section: you fill top-to-bottom and
+            commit where your hands already are. Measured before the move —
+            Save sat 520px above the viewport when the last field was in view. */}
+        {isEditing ? (
+          <View style={styles.editActionsRow}>
+            <Pressable
+              accessibilityLabel={tc("Cancel")}
+              accessibilityRole="button"
+              disabled={saving}
+              onPress={onCancelEdit}
+              style={styles.cancelBtn}
+            >
+              <Text style={styles.cancelBtnText}>{tc("Cancel")}</Text>
+            </Pressable>
+            <Pressable
+              accessibilityLabel={tc("Save")}
+              accessibilityState={{
+                busy: saving,
+                disabled: saving || !hasUnsavedChanges,
+              }}
+              disabled={saving || !hasUnsavedChanges}
+              onPress={onEditOrSave}
+              style={[
+                styles.editBtn,
+                styles.saveBtnActive,
+                !hasUnsavedChanges ? styles.editBtnDisabled : null,
+              ]}
+            >
+              <Text style={[styles.editBtnText, styles.saveBtnTextActive]}>
+                {tc("Save")}
+              </Text>
+              {/* Matches saveBtnTextActive — the glyph reads as part of the
+                  label, so a white icon beside dark text is the same failure. */}
+              <SaveIcon color={colors.onPrimaryDark} size={14} />
+            </Pressable>
+          </View>
+        ) : null}
       </View>
     </View>
   );
@@ -880,15 +1088,70 @@ function ProfileReadOnlyRow({
   );
 }
 
-function ProfileDropdownDisplay({ placeholder, value }: { placeholder: string; value: string }) {
+export type ProfileSelectOption = { label: string; value: string };
+
+/**
+ * The region controls were display-only Views: no press handler, no options,
+ * nothing could ever set them. This makes them real selects while keeping the
+ * exact same box styling, and stays inert (no chevron affordance change) when
+ * there is nothing to choose from — an empty list means the postcode has not
+ * resolved yet.
+ */
+function ProfileDropdownDisplay({
+  accessibilityLabel,
+  onSelect,
+  options,
+  placeholder,
+  value,
+}: {
+  accessibilityLabel?: string;
+  onSelect?: (value: string) => void;
+  options?: readonly ProfileSelectOption[];
+  placeholder: string;
+  value: string;
+}) {
   const styles = useThemedStyles(createProfileInfoPanelStyles);
   const { colors } = useTheme();
+  const { width } = useWindowDimensions();
+  const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
+  const [open, setOpen] = useState(false);
+  const selectable = Boolean(onSelect && options?.length);
+
   return (
-    <View style={styles.dropdownBox}>
-      <Text style={value ? styles.dropdownValue : styles.dropdownPlaceholder}>
-        {value || placeholder}
-      </Text>
-      <ChevronDown color={colors.muted} size={20} />
+    <View>
+      <Pressable
+        accessibilityLabel={accessibilityLabel ?? placeholder}
+        accessibilityRole={selectable ? "button" : undefined}
+        accessibilityState={{ disabled: !selectable, expanded: open }}
+        disabled={!selectable}
+        onPress={() => setOpen((previous) => !previous)}
+        style={[
+          styles.dropdownBox,
+          isDesktop ? styles.dropdownBoxDesktop : null,
+        ]}
+      >
+        <Text style={value ? styles.dropdownValue : styles.dropdownPlaceholder}>
+          {value || placeholder}
+        </Text>
+        <ChevronDown color={colors.muted} size={20} />
+      </Pressable>
+      {open && selectable ? (
+        <View style={styles.dropdownMenu}>
+          {options?.map((option) => (
+            <Pressable
+              accessibilityRole="button"
+              key={option.value}
+              onPress={() => {
+                onSelect?.(option.value);
+                setOpen(false);
+              }}
+              style={styles.dropdownOption}
+            >
+              <Text style={styles.dropdownOptionText}>{option.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -1100,6 +1363,10 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   },
   personalInfoPanel: {
     backgroundColor: colors.card,
+    // Shares the app-wide card token with every other section frame. This
+    // briefly carried a darker override to escape the field edges; Set A solved
+    // that by lifting the fields to #46524E instead, so the override only made
+    // this one card look different from the cards around it.
     borderColor: colors.border,
     borderRadius: 24,
     borderWidth: 1,
@@ -1324,6 +1591,40 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   saveBtnActive: {
     backgroundColor: colors.primaryDark,
   },
+  /** Commit row at the foot of the section, right-aligned to the card edge. */
+  editActionsRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
+    justifyContent: "flex-end",
+  },
+  /** Save greys out until the form actually differs from what was opened. */
+  editBtnDisabled: {
+    opacity: 0.45,
+  },
+  /**
+   * Outline pill, sized to the filled Save it sits beside. Neutral rather than
+   * brand green: a green outline next to a green fill reads as two primary
+   * actions, and Cancel is the one that must NOT be pressed by accident.
+   */
+  cancelBtn: {
+    alignItems: "center",
+    backgroundColor: "transparent",
+    borderColor: colors.border,
+    borderRadius: radii.chip,
+    borderWidth: 1,
+    height: 32,
+    justifyContent: "center",
+    paddingHorizontal: 16,
+  },
+  cancelBtnText: {
+    // Light grey: readable against the card without pulling attention from
+    // the primary action beside it. `muted` read as dim rather than secondary.
+    color: pickThemed(colors, colors.muted, "#C9D1CE"),
+    fontFamily: typography.family,
+    fontSize: 12,
+    fontWeight: "600",
+  },
   editBtnText: {
     fontFamily: typography.family,
     fontSize: 12,
@@ -1333,7 +1634,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     fontWeight: "500",
   },
   saveBtnTextActive: {
-    color: colors.white,
+    color: colors.onPrimaryDark,
     fontWeight: "600",
   },
   formCard: {
@@ -1341,15 +1642,50 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   },
   inputBox: {
     alignItems: "center",
-    backgroundColor: colors.field,
-    borderColor: colors.border,
+    // Set A "available": lifts off the card with a lighter fill and a clearly
+    // brighter edge, so "I can type here" reads at a glance.
+    backgroundColor: pickThemed(colors, colors.field, "#171E1C"),
+    borderColor: pickThemed(colors, colors.border, "#46524E"),
     borderRadius: 16,
-    borderWidth: 1,
+    // 44/1.5 mirrors the sign-in page (CustomerAuthScreen `phoneInput` +
+    // `phoneInputMobile`). The two screens previously disagreed — 56 at 1px
+    // here against 48/44 at 1.5 there — and read as different apps.
+    borderWidth: 1.5,
     flexDirection: "row",
-    minHeight: 56,
+    minHeight: 44,
     // Clip to the radius so the rounded corners don't rasterize "horns" under the focus layer.
     overflow: "hidden",
     paddingHorizontal: 16,
+  },
+  /**
+   * Set A "locked" — Email and Phone are `editable={false}`; before this they
+   * were pixel-identical to an editable field. Recedes toward the card and
+   * pairs with the `lockedTag` chip so the meaning survives without colour.
+   */
+  inputBoxLocked: {
+    backgroundColor: pickThemed(colors, colors.fieldMuted, "#141817"),
+    borderColor: pickThemed(colors, colors.border, "#1E2422"),
+  },
+  lockedTag: {
+    backgroundColor: pickThemed(colors, colors.fieldMuted, "rgba(255,255,255,0.06)"),
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  lockedTagText: {
+    color: pickThemed(colors, colors.muted, "#7C8A85"),
+    fontFamily: typography.family,
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 0.8,
+    textTransform: "uppercase",
+  },
+  lockedTextInput: {
+    color: pickThemed(colors, colors.muted, "#6E7B77"),
+  },
+  /** Sign-in grows its field to 48 above the desktop breakpoint; match it. */
+  inputBoxDesktop: {
+    minHeight: 48,
   },
   inputBoxFocused: {
     // Focus highlights the rounded wrapper (web parity) — the green border follows the box,
@@ -1361,7 +1697,8 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     flex: 1,
     fontFamily: typography.family,
     fontSize: typography.label,
-    minHeight: 52,
+    // Must stay under the 44 shell or it forces the box back open.
+    minHeight: 40,
     outlineColor: "transparent",
     outlineWidth: 0,
   },
@@ -1407,12 +1744,24 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     fontSize: 16,
     fontWeight: "600",
   },
+  /**
+   * Owner call 2026-08-12: this used to be a bordered, filled card. Nested
+   * inside the panel card and wrapping bordered fields, it made three frames
+   * deep. A hairline above and below the section groups it just as clearly
+   * with nothing boxed except the fields themselves.
+   */
   regionBox: {
-    backgroundColor: colors.fieldMuted,
-    borderColor: colors.border,
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 16,
+    paddingVertical: 4,
+  },
+  regionRule: {
+    // Its own value, deliberately between the card frame (#202624) and a field
+    // edge (#46524E): bright enough that the grouping actually reads, dim
+    // enough that a section line is never mistaken for a field outline — the
+    // collision this whole pass exists to remove.
+    backgroundColor: pickThemed(colors, colors.border, "#3A433F"),
+    // hairlineWidth resolves to 0.5 on retina, which is what made these vanish.
+    height: 1,
+    width: "100%",
   },
   regionGrid: {
     flexDirection: "row",
@@ -1432,24 +1781,44 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     flexGrow: 1,
     minWidth: 0,
   },
-  regionLabel: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: "500",
-  },
   dropdownBox: {
     alignItems: "center",
-    backgroundColor: colors.field,
-    borderColor: colors.border,
+    // Owner call: dropdowns are styled the same as any other input box.
+    backgroundColor: pickThemed(colors, colors.field, "#171E1C"),
+    borderColor: pickThemed(colors, colors.border, "#46524E"),
     borderRadius: 16,
-    borderWidth: 1,
+    // Matches inputBox exactly — a dropdown and a text field share rows, so a
+    // 1px difference in either dimension reads as a misaligned form.
+    borderWidth: 1.5,
     flexDirection: "row",
     justifyContent: "space-between",
-    minHeight: 56,
+    minHeight: 44,
     // Clip to the radius (same fix as inputBox) so rounded corners render cleanly.
     overflow: "hidden",
     paddingHorizontal: 16,
+  },
+  dropdownBoxDesktop: {
+    minHeight: 48,
+  },
+  // Inline list rather than a modal: the panel already scrolls, and a portal
+  // would need its own web/native branch for one short list of options.
+  dropdownMenu: {
+    backgroundColor: pickThemed(colors, colors.field, "#171E1C"),
+    borderColor: pickThemed(colors, colors.border, "#46524E"),
+    borderRadius: 16,
+    borderWidth: 1.5,
+    marginTop: 6,
+    overflow: "hidden",
+  },
+  dropdownOption: {
+    justifyContent: "center",
+    minHeight: 44,
+    paddingHorizontal: 16,
+  },
+  dropdownOptionText: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: 14,
   },
   dropdownValue: {
     color: colors.ink,

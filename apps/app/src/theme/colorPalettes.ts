@@ -21,6 +21,15 @@ export type ThemeColors = {
   readonly link: string;
   readonly primary: string;
   readonly primaryDark: string;
+  /**
+   * Label colour for anything sitting ON a `primaryDark` fill.
+   *
+   * White fails WCAG AA against primaryDark in BOTH palettes — 1.80:1 on the
+   * dark #33D9AD and 2.97:1 on the light #00AA80 — so a white label on a green
+   * button is unreadable in sunlight and can vanish entirely for a low-vision
+   * reader. This near-black ink clears AA comfortably on both (9.25:1 / 5.6:1).
+   */
+  readonly onPrimaryDark: string;
   readonly primarySoft: string;
   readonly accent: string;
   readonly accentSoft: string;
@@ -44,6 +53,8 @@ export const lightColors: ThemeColors = {
   link: "#0064D6",
   primary: "#00CC99",
   primaryDark: "#00AA80",
+  // 5.6:1 on #00AA80 — white was 2.97:1 and failed AA.
+  onPrimaryDark: "#04231B",
   primarySoft: "#D8F8EF",
   accent: "#005D46",
   accentSoft: "#007D5E",
@@ -67,6 +78,8 @@ export const darkColors: ThemeColors = {
   link: "#5B9BFF",
   primary: "#00CC99",
   primaryDark: "#33D9AD",
+  // 9.25:1 on #33D9AD — white was 1.80:1 and failed AA at every size.
+  onPrimaryDark: "#04231B",
   primarySoft: "#0D3D32",
   accent: "#5EEAD4",
   accentSoft: "#2DD4AA",
