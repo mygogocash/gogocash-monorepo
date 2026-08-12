@@ -38,7 +38,7 @@ export interface PlanEntry {
   changes: string[];
 }
 
-/** Deterministic stringify so key order and array-of-object member order never cause false drift. */
+/** Deterministic stringify so object key ORDER never causes false drift. Array order is preserved — see `satisfies`. */
 function stableSerialize(value: unknown): string {
   return JSON.stringify(sortDeep(value));
 }
@@ -56,13 +56,59 @@ function sortDeep(value: unknown): unknown {
   return value;
 }
 
+/**
+ * True when `actual` satisfies everything `desired` declares, recursively.
+ *
+ * #1728: PostHog does not echo an entity back in the shape we sent it, it
+ * enriches. An action step returns with `id`, `tag_name`, `text`, `href`,
+ * `selector`, `url`, `url_matching` and `name` — all null. An insight query
+ * returns with `dateRange`, `trendsFilter`, `filterTestAccounts` and a
+ * `math`/`name` on every series entry. A cohort's filter values gain
+ * `negation`, `event_type` and friends. A deep-equality check on `steps`,
+ * `filters` or `query` therefore never matched, so a production plan reported
+ * 45 updates and ZERO noops seconds after a clean apply — and the idempotent
+ * re-plan that `docs/posthog-operating-system.md` calls "the receipt" was
+ * unobtainable, which also made real hand-edits invisible in the noise.
+ *
+ * The manifest is a declarative controller: it owns the fields it declares and
+ * takes no position on the rest. So a value matches when every key the manifest
+ * specifies is present and matches, and remote-only keys are ignored. That
+ * boundary is deliberate — a field the manifest never mentions is not ours to
+ * call drift.
+ *
+ * Arrays are compared by length and position, NOT as sets: `series`, `steps`
+ * and cohort `values` are ordered, so a reordered, missing or extra member is
+ * real drift.
+ */
+function satisfies(desired: unknown, actual: unknown): boolean {
+  if (Array.isArray(desired)) {
+    return (
+      Array.isArray(actual) &&
+      desired.length === actual.length &&
+      desired.every((item, index) => satisfies(item, actual[index]))
+    );
+  }
+
+  if (desired !== null && typeof desired === "object") {
+    if (actual === null || typeof actual !== "object" || Array.isArray(actual)) {
+      return false;
+    }
+    const actualRecord = actual as Record<string, unknown>;
+    return Object.entries(desired as Record<string, unknown>).every(
+      ([key, value]) => key in actualRecord && satisfies(value, actualRecord[key]),
+    );
+  }
+
+  return stableSerialize(desired) === stableSerialize(actual);
+}
+
 function diffFields(
   desired: Record<string, unknown>,
   actual: Record<string, unknown>,
 ): string[] {
   const changed: string[] = [];
   for (const field of Object.keys(desired)) {
-    if (stableSerialize(desired[field]) !== stableSerialize(actual[field])) {
+    if (!satisfies(desired[field], actual[field])) {
       changed.push(field);
     }
   }
