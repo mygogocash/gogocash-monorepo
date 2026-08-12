@@ -40,6 +40,7 @@ function styleBlock(source: string, name: string): string {
 
 const hero = stripComments(readMobileFile("src/components/ProfileHeroCard.tsx"));
 const pill = stripComments(readMobileFile("src/components/ProfileStatusPill.tsx"));
+const contrastPalette = stripComments(readMobileFile("src/theme/profileHeroContrast.ts"));
 
 describe("hero card surface — the SVG's card rect", () => {
   it("uses the three-stop card gradient, verbatim", () => {
@@ -144,8 +145,8 @@ describe("owner amendment 2 — a paid member's pill reads only the product name
   });
 
   it("swaps the mint dot for the GoGoPass gold when the member pays", () => {
-    expect(pill).toContain("#18D49A"); // free: SVG dot
-    expect(pill).toContain("#D4AF37"); // paid: the GoGoPassBadge gold
+    expect(contrastPalette).toContain("#18D49A"); // free: SVG dot
+    expect(contrastPalette).toContain("#D4AF37"); // paid: the GoGoPassBadge gold
   });
 
   it("gates the paid treatment on the same rollout flag as the rest of GoGoPass", () => {

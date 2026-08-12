@@ -16,6 +16,7 @@ import { readMembershipTier } from "@mobile/lib/membershipTier";
 import { useToast } from "@mobile/hooks/useToast";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
+import { resolveProfileHeroForegroundColors } from "@mobile/theme/profileHeroContrast";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
@@ -80,9 +81,10 @@ export function ProfileHeroCard({ session }: { session: MobileSession }) {
 
   // Copy glyph sits on the solid #376C63 button in dark (6.0:1) and on the mint
   // wash in light, where the dark green reads instead.
-  const iconColor = pickThemed(colors, colors.primaryDark, colors.white);
+  const foregrounds = resolveProfileHeroForegroundColors(colors);
+  const iconColor = foregrounds.copyIcon;
   // Row badge glyph: #142C28 on the mint badge is the SVG's own pairing.
-  const badgeIconColor = pickThemed(colors, colors.primaryDark, "#142C28");
+  const badgeIconColor = foregrounds.badgeIcon;
   const badgeIconSize = isCompact ? 18 : 22;
   const rowStyle = [styles.metaRow, isCompact ? null : styles.metaRowWide, colors.isDark ? metaRowGradient : null];
 
@@ -263,6 +265,8 @@ const rowIconBadgeGradient = {
 } as unknown as ViewStyle;
 
 function createProfileHeroCardStyles(colors: ThemeColors) {
+  const foregrounds = resolveProfileHeroForegroundColors(colors);
+
   return StyleSheet.create({
     banner: {
       // Native ignores backgroundImage, so this flat colour is what iOS/Android
@@ -392,7 +396,7 @@ function createProfileHeroCardStyles(colors: ThemeColors) {
       minWidth: 0,
     },
     rowLabel: {
-      color: pickThemed(colors, colors.primaryDark, "#FAFAFA"),
+      color: foregrounds.rowLabel,
       fontFamily: typography.family,
       fontSize: 10, // 42
       fontWeight: "700",
@@ -403,7 +407,7 @@ function createProfileHeroCardStyles(colors: ThemeColors) {
       fontSize: 11,
     },
     rowValue: {
-      color: pickThemed(colors, colors.ink, "#FAFAFA"),
+      color: foregrounds.rowValue,
       fontFamily: typography.family,
       fontSize: 11.7, // 50
       fontVariant: ["tabular-nums"],

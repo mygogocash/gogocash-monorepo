@@ -6,6 +6,7 @@ import { isGoGoPassEnabled } from "@mobile/config/featureFlags";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { isGoGoPassSubscriber } from "@mobile/lib/membershipTier";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { resolveProfileStatusPillForegroundColors } from "@mobile/theme/profileHeroContrast";
 import { radii, typography } from "@mobile/theme/tokens";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
@@ -54,6 +55,8 @@ export function ProfileStatusPill({
 }
 
 function createProfileStatusPillStyles(colors: ThemeColors) {
+  const foregrounds = resolveProfileStatusPillForegroundColors(colors);
+
   return StyleSheet.create({
     pill: {
       alignItems: "center",
@@ -78,11 +81,11 @@ function createProfileStatusPillStyles(colors: ThemeColors) {
       paddingRight: 10,
     },
     dot: {
-      backgroundColor: pickThemed(colors, colors.primary, "#18D49A"),
+      backgroundColor: foregrounds.freeMarker,
       flexShrink: 0,
     },
     label: {
-      color: pickThemed(colors, colors.primaryDark, "#FAFAFA"),
+      color: foregrounds.label,
       flexShrink: 1,
       fontFamily: typography.family,
       fontSize: 9.5,
@@ -96,7 +99,7 @@ function createProfileStatusPillStyles(colors: ThemeColors) {
     // that is the GoGoPass #D4AF37; on the near-white light pill the same gold
     // sits at 1.9:1 and fails SC 1.4.11, so light uses a darker gold (6.2:1).
     starColor: {
-      color: pickThemed(colors, "#7A5C00", "#D4AF37"),
+      color: foregrounds.paidMarker,
     },
   });
 }
