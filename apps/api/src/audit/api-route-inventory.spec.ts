@@ -190,12 +190,15 @@ describe('API route inventory', () => {
     // +1 authenticated path 2026-08-12: POST /pdpa/consent/account-link. The
     // bearer token is the only account authority; the install id comes from the
     // bounded PDPA header and the write is rate-limited and idempotent.
+    // -1 authenticated path 2026-08-12: POST /offer/write-json deleted
+    // (#1761) — it let any signed-in customer dump 1000 offers to a publicly
+    // served file. Nothing called it; removing the route removes the surface.
     expect(inventory.counts).toEqual({
-      total: 415,
+      total: 414,
       controllers: 56,
-      paths: 361,
+      paths: 360,
       public: 66,
-      authenticated: 96,
+      authenticated: 95,
       role_gated: 246,
       partner_scoped: 1,
       internal: 6,
