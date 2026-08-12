@@ -26,7 +26,7 @@
     "test:flows": "vitest run --config vitest.config.ts src/__tests__/frontend-user-flow-parity.test.ts",
     "test:security": "vitest run --config vitest.config.ts src/__tests__/security-pentest.test.ts",
     "test:gototrack": "vitest run --config vitest.config.ts src/__tests__/gototrack-*.test.ts && vitest run --config vitest.render.config.ts src/__tests__/customer-gototrack.render.test.tsx src/__tests__/gototrack-*.render.test.tsx",
-    "test:gototrack:api": "npm run test -w gogocash-api -- --testPathPatterns=gototrack --runInBand",
+    "test:gototrack:api": "npm run test -w gogocash-api -- --testPathPatterns=gototrack",
     "test:render": "vitest run --config vitest.render.config.ts",
     "test:coverage": "vitest run --config vitest.coverage.config.ts --coverage",
     "test:watch": "vitest --config vitest.config.ts",

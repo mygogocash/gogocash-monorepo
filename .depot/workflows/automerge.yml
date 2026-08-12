@@ -1,0 +1,100 @@
+# Native Depot CI — label-gated auto-merge.
+#
+# GitHub's built-in auto-merge needs branch protection with required checks,
+# which the Free plan does not offer on private repos (.githooks/pre-push
+# documents this). This workflow is the substitute: labeling a PR `automerge`
+# is the standing instruction "squash-merge this when CI passes".
+#
+# Fail-closed rules:
+#   - Merges authenticate with GH_AUTOMATION_PAT (a user PAT), never the
+#     Depot app token: an app-token merge can be suppressed from triggering
+#     the downstream main-push workflows (CI on the squash commit,
+#     auto-promote), which would silently break release-readiness evidence.
+#   - The `CI gate` check must EXIST and pass on the head SHA. "Every check
+#     green" alone would merge a PR whose checks never started.
+#   - Drafts, non-main bases, and conflicting PRs are skipped, not forced.
+name: Automerge
+
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch: {}
+
+concurrency:
+  group: automerge-${{ github.event.pull_request.number || 'sweep' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  merge:
+    name: Merge labeled PRs when checks pass
+    # Label events for other labels exit in the first step, cheaply.
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'automerge' }}
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Merge every green automerge PR
+        env:
+          GH_TOKEN: ${{ secrets.GH_AUTOMATION_PAT }}
+          REPO: ${{ github.repository }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::GH_AUTOMATION_PAT is not configured. Create a fine-grained PAT (this repo; Contents + Pull requests read/write) and set it with: depot ci secrets set GH_AUTOMATION_PAT"
+            exit 1
+          fi
+
+          if [ -n "${EVENT_PR:-}" ]; then
+            prs="$EVENT_PR"
+          else
+            prs="$(gh pr list --repo "$REPO" --state open --base main \
+              --label automerge --json number --jq '.[].number')"
+          fi
+          if [ -z "$prs" ]; then
+            echo "No open automerge PRs."
+            exit 0
+          fi
+
+          for pr in $prs; do
+            echo "== PR #$pr =="
+            meta="$(gh pr view "$pr" --repo "$REPO" \
+              --json isDraft,baseRefName,labels,state \
+              --jq '{draft: .isDraft, base: .baseRefName, state: .state, labeled: ([.labels[].name] | index("automerge") != null)}')"
+            if [ "$(printf '%s' "$meta" | jq -r '.state')" != "OPEN" ] ||
+               [ "$(printf '%s' "$meta" | jq -r '.draft')" != "false" ] ||
+               [ "$(printf '%s' "$meta" | jq -r '.base')" != "main" ] ||
+               [ "$(printf '%s' "$meta" | jq -r '.labeled')" != "true" ]; then
+              echo "skip: not an open, non-draft, automerge-labeled PR into main"
+              continue
+            fi
+
+            # Poll until every check is terminal. 45m job timeout is the cap.
+            merged=0
+            for attempt in $(seq 1 80); do
+              checks="$(gh pr checks "$pr" --repo "$REPO" --json name,bucket 2>/dev/null || echo '[]')"
+              pending="$(printf '%s' "$checks" | jq '[.[] | select(.bucket == "pending")] | length')"
+              failing="$(printf '%s' "$checks" | jq '[.[] | select(.bucket == "fail" or .bucket == "cancel")] | length')"
+              gate_pass="$(printf '%s' "$checks" | jq '[.[] | select((.name | contains("CI gate")) and .bucket == "pass")] | length')"
+              if [ "$failing" -gt 0 ]; then
+                echo "PR #$pr has $failing failing check(s) — leaving it for a human."
+                break
+              fi
+              if [ "$pending" -eq 0 ] && [ "$gate_pass" -ge 1 ]; then
+                gh pr merge "$pr" --repo "$REPO" --squash --delete-branch
+                echo "PR #$pr merged."
+                merged=1
+                break
+              fi
+              if [ "$pending" -eq 0 ] && [ "$gate_pass" -eq 0 ]; then
+                echo "PR #$pr has no passing 'CI gate' check — refusing to merge without required evidence."
+                break
+              fi
+              if [ "$attempt" -le 6 ]; then sleep 10; else sleep 30; fi
+            done
+            if [ "$merged" -eq 0 ]; then
+              echo "PR #$pr not merged this run."
+            fi
+          done
