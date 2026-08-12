@@ -761,7 +761,7 @@ function createMembershipScreenStyles(colors: ThemeColors) {
       minHeight: 50,
     },
     primaryActionText: {
-      color: colors.white,
+      color: colors.onPrimaryDark,
       fontFamily: typography.family,
       fontSize: typography.body,
       fontWeight: "700",

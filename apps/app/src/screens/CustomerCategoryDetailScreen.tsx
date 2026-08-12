@@ -630,7 +630,7 @@ export function createCategoryDetailScreenStyles(colors: ThemeColors) {
     lineHeight: 20,
   },
   categoryNavTextActive: {
-    color: colors.white,
+    color: colors.onPrimaryDark,
     fontWeight: "600",
   },
   resultsColumn: {

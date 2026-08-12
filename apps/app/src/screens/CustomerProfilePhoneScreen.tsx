@@ -712,7 +712,7 @@ function createProfilePhoneScreenStyles(colors: ThemeColors) {
       backgroundColor: colors.border,
     },
     primaryActionText: {
-      color: colors.white,
+      color: colors.onPrimaryDark,
       fontFamily: typography.family,
       fontSize: typography.body,
       fontWeight: "700",

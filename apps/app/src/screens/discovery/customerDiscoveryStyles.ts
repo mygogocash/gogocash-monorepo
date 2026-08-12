@@ -1432,7 +1432,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       minHeight: 40,
     },
     productShopButtonText: {
-      color: colors.white,
+      color: colors.onPrimaryDark,
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "600",
