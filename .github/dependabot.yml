@@ -77,6 +77,33 @@ updates:
       # Neither is fixable by a weekly bump.
       - dependency-name: "@sentry/react-native"
         update-types: ["version-update:semver-major"]
+      # react-native PATCHES are native-ABI events, not routine bumps. The
+      # 0743c456 npm-minor-patch group moved 0.86.0 -> 0.86.2 and production
+      # 0.5.0 crashed AT LAUNCH on iOS with EXC_BAD_ACCESS (SIGBUS) in
+      # ShadowNodeFamily::setParent during the first Fabric shadow-tree build.
+      # Upstream's own 0.86.2 delta includes #52646, which adds a std::mutex
+      # DATA MEMBER to ShadowNodeFamily — an object-layout change inside a
+      # patch release, in exactly the class that crashed. The crash signature
+      # is publicly unreported and no upstream fix version exists (0.87.0
+      # still carries the known-UB yoga sentinel; the fix, PR #57761, is
+      # main-only).
+      # react-native-safe-area-context rode the same bump: 5.8.1 rewrote
+      # RNCSafeAreaViewShadowNode::adjustLayoutWithState to mutate Yoga style
+      # in place — the other live suspect in the same crash layer, and 5.8.x
+      # is already ahead of Expo SDK 57's expected ~5.7.0. Both are frozen at
+      # the device-validated line (0.86.0 / 5.8.0, exact pins, PR #1715).
+      # Every future move needs a device-verified build, then: update the pin,
+      # the expo-go-compatibility.test.ts records, and this ignore together.
+      - dependency-name: "react-native"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+      - dependency-name: "react-native-safe-area-context"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
 
   # ── GitHub Actions (also addresses #50) ───────────────────────────────────
   - package-ecosystem: github-actions

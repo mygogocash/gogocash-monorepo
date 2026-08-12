@@ -54,10 +54,18 @@ describe("mobile Expo SDK target", () => {
   });
 
   it("Expo SDK 57 compatibility > given native packages validated by this repo > then their compatibility pins stay fixed", () => {
-    expect(packageJson.dependencies["@sentry/react-native"]).toBe("~7.13.0");
+    // 2026-08-12: sentry and safe-area-context record the PRE-bump, device-
+    // validated line. The 0743c456 dependabot bump (which moved these plus
+    // react-native 0.86.0->0.86.2) shipped a launch crash in Fabric's shadow
+    // tree — EXC_BAD_ACCESS in ShadowNodeFamily::setParent — and safe-area-
+    // context 5.8.1 rewrote RNCSafeAreaViewShadowNode's layout-adjust in the
+    // same window. Both are exact pins (no tilde) so a lockfile regen cannot
+    // drift them back into the crash window. Do not advance either without a
+    // device-verified build; see PR #1715.
+    expect(packageJson.dependencies["@sentry/react-native"]).toBe("7.11.0");
     expect(packageJson.dependencies["@shopify/flash-list"]).toBe("2.3.2");
     expect(packageJson.dependencies["react-native-safe-area-context"]).toBe(
-      "~5.8.1",
+      "5.8.0",
     );
     expect(packageJson.dependencies["react-native-screens"]).toBe("4.26.2");
     expect(packageJson.dependencies["react-native-svg"]).toBe("15.15.5");
