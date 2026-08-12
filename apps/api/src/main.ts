@@ -16,6 +16,7 @@ import {
   isCorsOriginAllowed,
 } from './common/cors-origins';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from './common/validation-pipe.options';
+import { shouldExposeApiDocs } from './common/api-docs-exposure';
 import { describeSchedulerOwnership } from './common/scheduler-ownership';
 import { assertProductionClosedWithdrawalContainment } from './withdraw/withdraw-gate';
 import {
@@ -168,9 +169,19 @@ async function bootstrap() {
 
   app.useStaticAssets(path.join(__dirname, '../uploads'));
 
-  const document = SwaggerModule.createDocument(app, config);
-
-  SwaggerModule.setup('doc_68bf99fed9667685c1637607', app, document);
+  // The docs route mounts the whole API surface (every path + schema). Serving
+  // it in production leaks that map behind a URL that is documented in-repo, so
+  // it is not secret. Expose everywhere except production; production stays off
+  // unless ops opts in with ENABLE_API_DOCS=1. See common/api-docs-exposure.
+  if (
+    shouldExposeApiDocs({
+      nodeEnv: process.env.NODE_ENV,
+      enableApiDocs: process.env.ENABLE_API_DOCS,
+    })
+  ) {
+    const document = SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('doc_68bf99fed9667685c1637607', app, document);
+  }
 
   // prod-readiness F12: enable lifecycle shutdown hooks and drain gracefully on
   // SIGTERM/SIGINT. Without this, Nest never runs onModuleDestroy on an OS
