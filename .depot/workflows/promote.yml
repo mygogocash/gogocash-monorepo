@@ -70,6 +70,10 @@ jobs:
             echo "::error::GH_AUTOMATION_PAT is not configured. Create a fine-grained PAT (this repo; Contents + Pull requests read/write) and set it with: depot ci secrets set GH_AUTOMATION_PAT"
             exit 1
           fi
+          # persist-credentials is off, so EVERY git network call on this
+          # private repo needs explicit auth — the fetch below, not just the
+          # push. Inline helper reads the PAT from env; no secret in argv.
+          git config --local credential.helper '!f() { printf "username=x-access-token\npassword=%s\n" "$AUTOMATION_PAT"; }; f'
           git fetch --quiet origin main preview
 
           if [ "$(git rev-parse origin/main)" != "$COMMIT_SHA" ]; then
@@ -103,8 +107,7 @@ jobs:
             exit 1
           fi
 
-          GH_TOKEN="$AUTOMATION_PAT" gh auth setup-git
-          GH_TOKEN="$AUTOMATION_PAT" git push origin "refs/remotes/origin/main:refs/heads/preview"
+          git push origin "refs/remotes/origin/main:refs/heads/preview"
           echo "preview fast-forwarded to $COMMIT_SHA."
 
   production:
@@ -138,6 +141,10 @@ jobs:
             echo "::error::production_from_preview_sha must be the exact 40-hex SHA on origin/preview."
             exit 1
           fi
+          # persist-credentials is off, so EVERY git network call on this
+          # private repo needs explicit auth — the fetch below, not just the
+          # push. Inline helper reads the PAT from env; no secret in argv.
+          git config --local credential.helper '!f() { printf "username=x-access-token\npassword=%s\n" "$AUTOMATION_PAT"; }; f'
           git fetch --quiet origin preview production
 
           # The SHA input pins the human's decision: if preview moved after
@@ -167,6 +174,5 @@ jobs:
             exit 1
           fi
 
-          GH_TOKEN="$AUTOMATION_PAT" gh auth setup-git
-          GH_TOKEN="$AUTOMATION_PAT" git push origin "refs/remotes/origin/preview:refs/heads/production"
+          git push origin "refs/remotes/origin/preview:refs/heads/production"
           echo "production fast-forwarded to $EXPECTED_SHA."
