@@ -92,6 +92,11 @@ describe("Personal Information — Save actually persists", () => {
   it("sends the region fields the postcode derived", async () => {
     renderPanel();
     edit();
+    fireEvent.click(screen.getByLabelText("Country"));
+    fireEvent.click(await screen.findByText("Thailand"));
+    await waitFor(() => {
+      expect(screen.getByLabelText("Country").textContent).toContain("Thailand");
+    });
     type("Zip Code", "50000");
     await waitFor(() => {
       expect(screen.getByLabelText("State").textContent).toContain(
