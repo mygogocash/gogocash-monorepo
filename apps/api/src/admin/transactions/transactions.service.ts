@@ -1,4 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { AdminActivityService } from '../activity/admin-activity.service';
+import type { AdminActor } from '../activity/admin-activity.actor';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -34,6 +36,7 @@ export class TransactionsService {
     private readonly conversionModel: Model<Conversion>,
     @InjectModel(Withdraw.name)
     private readonly withdrawModel: Model<Withdraw>,
+    private readonly adminActivity: AdminActivityService,
   ) {}
 
   async findAll(query: {
@@ -171,6 +174,7 @@ export class TransactionsService {
     type: string,
     flagged: boolean,
     reason: string,
+    actor: AdminActor,
   ) {
     if (!Types.ObjectId.isValid(id)) {
       throw new NotFoundException(`Transaction ${id} not found`);
@@ -182,10 +186,35 @@ export class TransactionsService {
       'transaction type',
     );
 
+    // #1714 — the note is ADDITIVE. `flag_reason` is machine-owned forensic
+    // data (quarantine causes like amount_out_of_range): it is equality-matched
+    // by applyPostbackIntegrityQuarantine and hashed into the provisional
+    // score's source payload, so writing admin free text over it destroyed the
+    // forensic record and changed source_payload_hash on a routine note. This
+    // path must never carry a flag_reason key in any form.
+    const adminFlagReason = requireTrimmedString(reason, 500, 'flag reason');
     const update = mongoSetUpdate({
       flagged,
-      flag_reason: requireTrimmedString(reason, 500, 'flag reason'),
+      admin_flag_reason: adminFlagReason,
     });
+
+    // Durable forensic record BEFORE the mutation returns: actor, entity and
+    // note. append propagates failure by contract, so a privileged flag can
+    // never report success after silently losing its audit trail.
+    const audit = async () => {
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'transaction.flag',
+        entity_type: txType,
+        entity_id: id,
+        summary: flagged
+          ? `Flagged ${txType} with an admin note`
+          : `Unflagged ${txType} with an admin note`,
+        metadata: { flagged, admin_flag_reason: adminFlagReason },
+      });
+    };
 
     if (txType === 'conversion') {
       const result = await this.conversionModel
@@ -195,6 +224,7 @@ export class TransactionsService {
       if (!result) {
         throw new NotFoundException(`Conversion ${id} not found`);
       }
+      await audit();
       return this.mapConversion(result);
     }
 
@@ -206,6 +236,7 @@ export class TransactionsService {
       if (!result) {
         throw new NotFoundException(`Withdrawal ${id} not found`);
       }
+      await audit();
       return this.mapWithdrawal(result);
     }
 

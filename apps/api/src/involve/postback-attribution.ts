@@ -62,15 +62,16 @@ function quarantineConversion(
   // pre-quarantine status. Only added when a prior reason actually existed, so
   // unflagged rows don't gain an undefined-valued key.
   //
-  // `flag_reason` is NOT a machine-read field, and nothing matches these values
-  // exactly — treat them as ops-facing labels. The one other writer,
-  // `TransactionsService.flagTransaction`, $sets a free-text admin reason over
-  // whatever is here, so an admin who flags a quarantined conversion REPLACES
-  // the quarantine reason (it is not mirrored into `raw` — this branch only
-  // captures a reason that existed before the quarantine, not one written
-  // after). The machine verdict survives regardless, because that path never
-  // touches `conversion_status`, which stays 'quarantined' and keeps the row
-  // out of every balance query.
+  // `flag_reason` IS machine-read — two consumers depend on its exact value:
+  // `applyPostbackIntegrityQuarantine` below equality-matches it against
+  // OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON, and the provisional score hashes it
+  // into `source_payload_hash`. #1714: admin free text used to be $set over it
+  // by `TransactionsService.flagTransaction`, destroying the forensic record
+  // and changing the score hash on a routine note; admin notes now live in the
+  // separate additive `admin_flag_reason`, and nothing outside the machine
+  // paths writes `flag_reason`. The machine verdict survives regardless,
+  // because the admin path never touches `conversion_status`, which stays
+  // 'quarantined' and keeps the row out of every balance query.
   const hasOriginalFlagReason = typeof payload.flag_reason === 'string';
   return {
     ...payload,

@@ -148,6 +148,16 @@ export class Withdraw {
   flag_reason: string;
 
   /**
+   * #1714 — admin-authored note, additive and separate on purpose.
+   * `flag_reason` is machine-owned forensic data (quarantine causes like
+   * amount_out_of_range): it is equality-matched by
+   * applyPostbackIntegrityQuarantine and hashed into the provisional score's
+   * source payload, so admin free text must never overwrite it.
+   */
+  @Prop({ type: String, required: false })
+  admin_flag_reason: string;
+
+  /**
    * `"auto"` (default) — user signed an on-chain tx themselves; `tx_hash` is
    * populated immediately. `"manual"` — user submitted a request from a
    * custodial context (e.g. MiniPay); admin sends the payout externally and

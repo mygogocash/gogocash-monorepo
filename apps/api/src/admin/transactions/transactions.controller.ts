@@ -5,10 +5,12 @@ import {
   Param,
   Query,
   Body,
+  Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { Response } from 'express';
+import { Request, Response } from 'express';
+import { requireAdminActor } from '../activity/admin-activity.actor';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
@@ -54,12 +56,20 @@ export class TransactionsController {
 
   @Roles('approver')
   @Put(':id/flag')
-  flagTransaction(@Param('id') id: string, @Body() dto: FlagTransactionDto) {
+  flagTransaction(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Body() dto: FlagTransactionDto,
+  ) {
+    // #1714 — audit identity resolves from the guard's claims and fails closed,
+    // so a legacy token with no stable subject cannot flag anonymously.
+    const actor = requireAdminActor(req);
     return this.transactionsService.flagTransaction(
       id,
       dto.type,
       dto.flagged,
       dto.reason,
+      actor,
     );
   }
 }
