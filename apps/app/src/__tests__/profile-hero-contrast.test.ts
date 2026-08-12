@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -9,6 +12,16 @@ import {
   resolveProfileHeroForegroundColors,
   resolveProfileStatusPillForegroundColors,
 } from "@mobile/theme/profileHeroContrast";
+
+const testDir = path.dirname(fileURLToPath(import.meta.url));
+const profileHeroSource = fs.readFileSync(
+  path.resolve(testDir, "../components/ProfileHeroCard.tsx"),
+  "utf8",
+);
+const statusPillSource = fs.readFileSync(
+  path.resolve(testDir, "../components/ProfileStatusPill.tsx"),
+  "utf8",
+);
 
 function relativeLuminance(hex: string): number {
   const channels = [1, 3, 5]
@@ -108,3 +121,30 @@ describe.each(themes)(
     });
   },
 );
+
+describe("profile hero contrast implementation binding", () => {
+  it("binds every hero foreground to the audited palette", () => {
+    expect(profileHeroSource).toContain(
+      "const foregrounds = resolveProfileHeroForegroundColors(colors);",
+    );
+    expect(profileHeroSource).toContain(
+      "const iconColor = foregrounds.copyIcon;",
+    );
+    expect(profileHeroSource).toContain(
+      "const badgeIconColor = foregrounds.badgeIcon;",
+    );
+    expect(profileHeroSource).toContain("color: foregrounds.rowLabel");
+    expect(profileHeroSource).toContain("color: foregrounds.rowValue");
+  });
+
+  it("binds every status-pill foreground to the audited palette", () => {
+    expect(statusPillSource).toContain(
+      "const foregrounds = resolveProfileStatusPillForegroundColors(colors);",
+    );
+    expect(statusPillSource).toContain(
+      "backgroundColor: foregrounds.freeMarker",
+    );
+    expect(statusPillSource).toContain("color: foregrounds.label");
+    expect(statusPillSource).toContain("color: foregrounds.paidMarker");
+  });
+});

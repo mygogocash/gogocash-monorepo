@@ -54,6 +54,18 @@ function emptyLineColor(colors: ThemeColors): string {
   return value as string;
 }
 
+function styleColor(styleName: string, colors: ThemeColors): string {
+  const style = screenSource.match(
+    new RegExp(`${styleName}:\\s*\\{([\\s\\S]*?)\\n\\s*\\},`),
+  )?.[1];
+  expect(style).toBeDefined();
+  const token = style?.match(/color:\s*colors\.(\w+)/)?.[1];
+  expect(token).toBeDefined();
+  const value = colors[token as keyof ThemeColors];
+  expect(typeof value).toBe("string");
+  return value as string;
+}
+
 describe("withdraw-method empty-state copy contrast", () => {
   it("keeps the guidance at 15px body size", () => {
     expect(emptyLineStyle()).toContain("fontSize: typography.body");
@@ -71,6 +83,27 @@ describe("withdraw-method empty-state copy contrast", () => {
       expect(
         contrastRatio(emptyLineColor(colors), colors.card),
       ).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+
+  it.each([
+    ["light", lightColors],
+    ["dark", darkColors],
+  ] as const)(
+    "keeps primary action and default-badge content readable in %s mode",
+    (_theme, colors) => {
+      expect(
+        contrastRatio(styleColor("addButtonText", colors), colors.primary),
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(styleColor("defaultBadgeText", colors), colors.primary),
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(screenSource).toMatch(
+        /<AddIcon\s+color=\{colors\.onPrimaryDark\}/,
+      );
+      expect(
+        contrastRatio(colors.onPrimaryDark, colors.primary),
+      ).toBeGreaterThanOrEqual(3);
     },
   );
 });

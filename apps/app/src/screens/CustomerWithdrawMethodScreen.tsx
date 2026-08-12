@@ -78,7 +78,7 @@ function WithdrawMethodAddAction() {
   return (
     <Link asChild href="/method/create">
       <MotionPressable pressScale={0.98} style={styles.addButton}>
-        <AddIcon color={colors.white} size={16} strokeWidth={typography.iconStrokeWidth} />
+        <AddIcon color={colors.onPrimaryDark} size={16} strokeWidth={typography.iconStrokeWidth} />
         <Text style={styles.addButtonText}>{tc(webWithdrawMethodPage.addLabel)}</Text>
       </MotionPressable>
     </Link>
@@ -245,7 +245,7 @@ function createWithdrawMethodScreenStyles(colors: ThemeColors) {
     alignSelf: "center",
   },
   addButtonText: {
-    color: colors.white,
+    color: colors.onPrimaryDark,
     fontFamily: typography.family,
     fontSize: 16,
     fontWeight: "500",
@@ -317,7 +317,7 @@ function createWithdrawMethodScreenStyles(colors: ThemeColors) {
     top: 30,
   },
   defaultBadgeText: {
-    color: colors.white,
+    color: colors.onPrimaryDark,
     fontFamily: typography.family,
     fontSize: 14,
     fontWeight: "500",
