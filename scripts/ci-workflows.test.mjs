@@ -1249,6 +1249,11 @@ test('release automation never forces, never skips evidence, and keeps productio
     'automerge must require the CI gate check by name — all-green alone merges checkless PRs',
   );
   assert.match(automerge, /--squash/, 'automerge must squash-merge');
+  assert.match(
+    automerge,
+    /contains\("Automerge"\) \| not/,
+    'automerge must exclude its own check runs — the labeled-event run reports against the PR and would wait on itself, and a stale failure would poison the PR forever',
+  );
   assert.doesNotMatch(automerge, /--admin/, 'automerge must never bypass requirements with --admin');
   assert.doesNotMatch(automerge, /--rebase|--merge\b/, 'automerge must never use non-squash strategies');
 
