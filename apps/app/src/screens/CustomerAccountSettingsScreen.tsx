@@ -45,6 +45,8 @@ import {
 import { useToast } from "@mobile/hooks/useToast";
 import { useMobileLogout } from "@mobile/auth/useMobileLogout";
 import { createCustomerBillingApi } from "@mobile/billing/api";
+import { revenueCatCustomerCenterClient } from "@mobile/billing/revenuecatCustomerCenter";
+import { useGoGoPassPurchase } from "@mobile/billing/useGoGoPassPurchase";
 import { createPdpaApi } from "@mobile/pdpa/api";
 import {
   createNotificationsApi,
@@ -354,8 +356,50 @@ function SubscriptionSection() {
             </Text>
           </Pressable>
         </Link>
+        {/* #1665: only mounted where the RevenueCat Customer Center exists
+            (native). Mount-level gating keeps the billing hook — and its
+            status fetch — entirely off the web settings screen. */}
+        {revenueCatCustomerCenterClient.supportsCustomerCenter ? (
+          <ManageSubscriptionRow />
+        ) : null}
       </View>
     </View>
+  );
+}
+
+function ManageSubscriptionRow() {
+  const styles = useThemedStyles(createAccountSettingsScreenStyles);
+  const tc = useCopy();
+  const toast = useToast();
+  const billing = useGoGoPassPurchase();
+  const managing = billing.phase === "managing";
+  if (
+    !billing.supportsManageSubscription ||
+    billing.status?.isActive !== true
+  ) {
+    return null;
+  }
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ busy: managing, disabled: managing }}
+      disabled={managing}
+      onPress={() => {
+        void (async () => {
+          const managed = await billing.manageSubscription();
+          if (!managed) {
+            toast.show(
+              tc("Could not open subscription management. Please try again."),
+            );
+          }
+        })();
+      }}
+      style={styles.subscriptionButton}
+    >
+      <Text style={styles.subscriptionButtonText}>
+        {tc("Manage subscription")}
+      </Text>
+    </Pressable>
   );
 }
 

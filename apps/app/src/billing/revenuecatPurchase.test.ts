@@ -785,3 +785,134 @@ describe("createGoGoPassPurchaseController", () => {
     });
   });
 });
+
+describe("createGoGoPassPurchaseController > configureForDisplay", () => {
+  it("given a ready billing status > then configures the client and returns the status", async () => {
+    const { api, client, controller } = setup();
+
+    const result = await controller.configureForDisplay();
+
+    expect(api.getGoGoPassStatus).toHaveBeenCalledTimes(1);
+    expect(client.configure).toHaveBeenCalledWith({
+      apiKey: "test_public_key",
+      appUserId: "57f417c0-61a5-4d02-b699-8d17512c1c45",
+    });
+    expect(result).toEqual(status());
+  });
+
+  it("given billing disabled > then rejects billing_unavailable without configuring", async () => {
+    const { client, controller } = setup(status({ enabled: false }));
+
+    await expect(controller.configureForDisplay()).rejects.toMatchObject({
+      code: "billing_unavailable",
+    });
+    expect(client.configure).not.toHaveBeenCalled();
+  });
+
+  it("given a missing public key > then rejects sdk_unconfigured", async () => {
+    const { api, client } = setup();
+    const controller = createGoGoPassPurchaseController({
+      api,
+      apiKey: null,
+      assertOperationOwner: vi.fn(),
+      client,
+    });
+
+    await expect(controller.configureForDisplay()).rejects.toMatchObject({
+      code: "sdk_unconfigured",
+    });
+    expect(client.configure).not.toHaveBeenCalled();
+  });
+});
+
+describe("createGoGoPassPurchaseController > manage", () => {
+  it("given a presented Customer Center > then reconciles and returns the synced status even when inactive", async () => {
+    const cancelled = status({ isActive: false, status: "cancelled" });
+    const { api, client, controller } = setup(
+      status({ isActive: true, status: "active" }),
+      cancelled,
+    );
+    const present = vi.fn(async () => undefined);
+
+    const result = await controller.manage({ present });
+
+    expect(client.configure).toHaveBeenCalledWith({
+      apiKey: "test_public_key",
+      appUserId: "57f417c0-61a5-4d02-b699-8d17512c1c45",
+    });
+    expect(present).toHaveBeenCalledTimes(1);
+    expect(api.syncGoGoPassStatus).toHaveBeenCalledTimes(1);
+    expect(result).toEqual(cancelled);
+  });
+
+  it("given manage in flight > then a purchase rejects operation_in_progress", async () => {
+    const { controller } = setup();
+    let releasePresent: () => void = () => undefined;
+    const present = vi.fn(
+      () =>
+        new Promise<void>((resolvePresent) => {
+          releasePresent = resolvePresent;
+        }),
+    );
+
+    const managing = controller.manage({ present });
+    await vi.waitFor(() => {
+      expect(present).toHaveBeenCalledTimes(1);
+    });
+
+    await expect(controller.purchase("monthly")).rejects.toMatchObject({
+      code: "operation_in_progress",
+    });
+
+    releasePresent();
+    await managing;
+  });
+
+  it("given presentation fails > then the error propagates and no reconcile runs", async () => {
+    const failure = new Error("customer center unavailable");
+    const { api, controller } = setup();
+
+    await expect(
+      controller.manage({
+        present: async () => {
+          throw failure;
+        },
+      }),
+    ).rejects.toBe(failure);
+    expect(api.syncGoGoPassStatus).not.toHaveBeenCalled();
+  });
+
+  it("given the account changes before presentation > then rejects identity_unavailable and never presents", async () => {
+    const assertOperationOwner = vi.fn(() => {
+      throw new GoGoPassPurchaseError(
+        "identity_unavailable",
+        "The authenticated account changed during the billing operation.",
+      );
+    });
+    const { controller } = setup(status(), undefined, assertOperationOwner);
+    const present = vi.fn(async () => undefined);
+
+    await expect(controller.manage({ present })).rejects.toMatchObject({
+      code: "identity_unavailable",
+    });
+    expect(present).not.toHaveBeenCalled();
+  });
+
+  it("given configure fails > then the error propagates and never presents", async () => {
+    const failure = new Error("configure exploded");
+    const { api, client } = setup();
+    client.configure = vi.fn(async () => {
+      throw failure;
+    });
+    const controller = createGoGoPassPurchaseController({
+      api,
+      apiKey: "test_public_key",
+      assertOperationOwner: vi.fn(),
+      client,
+    });
+    const present = vi.fn(async () => undefined);
+
+    await expect(controller.manage({ present })).rejects.toBe(failure);
+    expect(present).not.toHaveBeenCalled();
+  });
+});
