@@ -46,6 +46,7 @@ import {
   walletMetricRowIsCramped,
 } from "@mobile/account/walletMetricRow";
 import { isWalletSummaryShellBlocking } from "@mobile/account/walletSummaryGate";
+import { shouldShowUnlinkedCashbackNotice } from "@mobile/account/walletUnclaimedCashbackNotice";
 import {
   isWithdrawableGoGoCashMetric,
   resolveWalletMetricTestID,
@@ -716,6 +717,22 @@ function WalletCashbackSummary({
   const secondaryMetrics = allMetrics.filter(
     (metric) => metric.metricId !== "myCashback" || myCashbackLinked,
   );
+  /*
+   * #1732 — a member whose MyCashback account carries no link sees every figure
+   * render 0.00: the MyCashback row is filtered out above, and their
+   * MyCashback-attributed conversions are unreachable from `user._id`, so the
+   * remaining rows are genuinely zero. Nothing on screen separated that from
+   * "you have earned nothing", and members read the difference as lost money.
+   *
+   * `liveMetrics == null` covers both the loading hold and fixtures mode: the
+   * notice is a statement about live data, so it must never fire on the design
+   * fixture (whose rows carry no `amountTHB` and would otherwise read as zero).
+   */
+  const showUnlinkedCashbackNotice = shouldShowUnlinkedCashbackNotice({
+    metrics: liveMetrics ?? [],
+    myCashbackLinked,
+    summaryBlocking: liveMetrics == null,
+  });
   const useCompact =
     compact || walletMetricRowIsCramped(metricRowWidth, secondaryMetrics.length);
   return (
@@ -774,6 +791,18 @@ function WalletCashbackSummary({
           ))}
         </View>
       </View>
+      {showUnlinkedCashbackNotice ? (
+        <View style={styles.cashbackHelpPanel} testID="wallet-unlinked-cashback-notice">
+          <Text style={styles.cashbackHelpLine}>
+            {tc("Not seeing cashback you expected?")}
+          </Text>
+          <Text style={styles.cashbackHelpLine}>
+            {tc(
+              "Cashback from a MyCashback account only appears here once that account is linked to your GoGoCash account. Contact support and we'll check it for you."
+            )}
+          </Text>
+        </View>
+      ) : null}
     </View>
   );
 }
