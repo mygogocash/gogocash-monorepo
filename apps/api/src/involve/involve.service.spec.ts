@@ -2090,6 +2090,426 @@ describe('InvolveService', () => {
         expect(reservationStore.get(reservation._id).status).toBe('committed');
       },
     );
+
+    describe('affiliate mint reservation diagnostics (#1559)', () => {
+      const expectForbiddenFieldsAbsent = (
+        diagnostic: string,
+        forbiddenValues: string[],
+      ) => {
+        for (const forbidden of forbiddenValues) {
+          expect(diagnostic).not.toContain(forbidden);
+        }
+      };
+
+      it('logs an uncertain provider failure without provider or reservation identity data', async () => {
+        const user = { _id: new Types.ObjectId() };
+        userModel.findOne.mockResolvedValue(user);
+        deeplinkModel.findOne.mockResolvedValue(null);
+        cache.get.mockResolvedValue('provider-token');
+        const providerMessage = 'private provider outage detail';
+        mockedAxios.post.mockRejectedValueOnce(
+          Object.assign(new Error(providerMessage), {
+            response: { status: 500, data: { status_code: 500 } },
+          }),
+        );
+        const requestedDeeplink =
+          'https://merchant.example/diagnostic-provider-call';
+        const dto = {
+          offer_id: 871,
+          merchant_id: 7871,
+          deeplink: requestedDeeplink,
+        } as never;
+        const warn = jest
+          .spyOn((service as any).logger, 'warn')
+          .mockImplementation(() => undefined);
+
+        await expect(
+          service.createAffiliate(dto, user._id.toString()),
+        ).rejects.toMatchObject({ status: 502 });
+
+        const reservation = Array.from(reservationStore.values())[0];
+        const diagnostic =
+          `affiliate_mint_reservation_diagnostic ` +
+          `reservation_id=${reservation._id} ` +
+          `stage=provider_call_uncertain status=provider_started ` +
+          `error_class=provider_http_error status_code=500`;
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn).toHaveBeenCalledWith(diagnostic);
+        expectForbiddenFieldsAbsent(JSON.stringify(warn.mock.calls), [
+          user._id.toString(),
+          requestedDeeplink,
+          reservation.owner_token,
+          reservation.attempt_token,
+          providerMessage,
+        ]);
+      });
+
+      it.each([
+        ['write failure', 'reservation_write_error'],
+        ['CAS miss', 'reservation_cas_miss'],
+      ])(
+        'logs a provider-rejection persist %s while preserving the uncertain fence',
+        async (failureMode, errorClass) => {
+          const user = { _id: new Types.ObjectId() };
+          userModel.findOne.mockResolvedValue(user);
+          deeplinkModel.findOne.mockResolvedValue(null);
+          cache.get.mockResolvedValue('provider-token');
+          const providerMessage = 'private definitive provider detail';
+          mockedAxios.post.mockRejectedValueOnce(
+            Object.assign(new Error(providerMessage), {
+              response: { status: 422, data: { status_code: 422 } },
+            }),
+          );
+          const requestedDeeplink =
+            'https://merchant.example/diagnostic-rejection-persist';
+          const dto = {
+            offer_id: 877,
+            merchant_id: 7877,
+            deeplink: requestedDeeplink,
+          } as never;
+          const updateReservation =
+            reservationCollection.updateOne.getMockImplementation()!;
+          const databaseMessage = 'private rejection write failure detail';
+          reservationCollection.updateOne.mockImplementation(
+            async (
+              filter: Record<string, any>,
+              update: Record<string, any>,
+            ) => {
+              if (filter.status === 'provider_started') {
+                if (failureMode === 'write failure') {
+                  throw new Error(databaseMessage);
+                }
+                return { matchedCount: 0 };
+              }
+              return updateReservation(filter, update);
+            },
+          );
+          const errorLog = jest
+            .spyOn((service as any).logger, 'error')
+            .mockImplementation(() => undefined);
+
+          await expect(
+            service.createAffiliate(dto, user._id.toString()),
+          ).rejects.toMatchObject({ status: 503 });
+
+          const reservation = Array.from(reservationStore.values())[0];
+          expect(reservation.status).toBe('provider_started');
+          const diagnostic =
+            `affiliate_mint_reservation_diagnostic ` +
+            `reservation_id=${reservation._id} ` +
+            `stage=provider_rejection_persist status=provider_started ` +
+            `error_class=${errorClass} status_code=422`;
+          expect(errorLog).toHaveBeenCalledTimes(1);
+          expect(errorLog).toHaveBeenCalledWith(diagnostic);
+          expectForbiddenFieldsAbsent(JSON.stringify(errorLog.mock.calls), [
+            user._id.toString(),
+            requestedDeeplink,
+            reservation.owner_token,
+            reservation.attempt_token,
+            providerMessage,
+            databaseMessage,
+          ]);
+        },
+      );
+
+      it('logs the terminal provider-result write failure after bounded retries', async () => {
+        const userId = new Types.ObjectId().toString();
+        const requestedDeeplink =
+          'https://merchant.example/diagnostic-persist-write';
+        const dto = {
+          offer_id: 872,
+          merchant_id: 7872,
+          deeplink: requestedDeeplink,
+        } as never;
+        const identity = (service as any).destinationIdentity(dto, userId);
+        const reservation = (service as any).newReservation(
+          identity,
+          'private-owner-token',
+          'private-attempt-token',
+        );
+        reservation.status = 'provider_started';
+        reservation.provider_started_at = new Date();
+        reservationStore.set(reservation._id, reservation);
+        const trackedDeeplink =
+          'https://track.example/diagnostic-persist-write';
+        const databaseMessage = 'private mongo write failure detail';
+        reservationCollection.findOneAndUpdate.mockRejectedValue(
+          new Error(databaseMessage),
+        );
+        const errorLog = jest
+          .spyOn((service as any).logger, 'error')
+          .mockImplementation(() => undefined);
+
+        await expect(
+          (service as any).persistProviderResult(
+            identity,
+            reservation.owner_token,
+            reservation.attempt_token,
+            trackedDeeplink,
+          ),
+        ).rejects.toMatchObject({ status: 503 });
+
+        expect(reservationCollection.findOneAndUpdate).toHaveBeenCalledTimes(3);
+        const diagnostic =
+          `affiliate_mint_reservation_diagnostic ` +
+          `reservation_id=${reservation._id} ` +
+          `stage=provider_result_persist status=provider_started ` +
+          `error_class=reservation_write_error`;
+        expect(errorLog).toHaveBeenCalledTimes(1);
+        expect(errorLog).toHaveBeenCalledWith(diagnostic);
+        expectForbiddenFieldsAbsent(JSON.stringify(errorLog.mock.calls), [
+          userId,
+          requestedDeeplink,
+          trackedDeeplink,
+          reservation.owner_token,
+          reservation.attempt_token,
+          databaseMessage,
+        ]);
+      });
+
+      it('logs a terminal provider-result CAS miss without retrying the provider', async () => {
+        const userId = new Types.ObjectId().toString();
+        const requestedDeeplink =
+          'https://merchant.example/diagnostic-persist-cas';
+        const dto = {
+          offer_id: 873,
+          merchant_id: 7873,
+          deeplink: requestedDeeplink,
+        } as never;
+        const identity = (service as any).destinationIdentity(dto, userId);
+        const reservation = (service as any).newReservation(
+          identity,
+          'current-private-owner',
+          'current-private-attempt',
+        );
+        reservation.status = 'provider_started';
+        reservation.provider_started_at = new Date();
+        reservationStore.set(reservation._id, reservation);
+        const trackedDeeplink = 'https://track.example/diagnostic-persist-cas';
+        const errorLog = jest
+          .spyOn((service as any).logger, 'error')
+          .mockImplementation(() => undefined);
+
+        await expect(
+          (service as any).persistProviderResult(
+            identity,
+            'stale-private-owner',
+            'stale-private-attempt',
+            trackedDeeplink,
+          ),
+        ).rejects.toMatchObject({ status: 503 });
+
+        expect(reservationCollection.findOneAndUpdate).toHaveBeenCalledTimes(1);
+        const diagnostic =
+          `affiliate_mint_reservation_diagnostic ` +
+          `reservation_id=${reservation._id} ` +
+          `stage=provider_result_persist status=provider_started ` +
+          `error_class=reservation_cas_miss`;
+        expect(errorLog).toHaveBeenCalledTimes(1);
+        expect(errorLog).toHaveBeenCalledWith(diagnostic);
+        expectForbiddenFieldsAbsent(JSON.stringify(errorLog.mock.calls), [
+          userId,
+          requestedDeeplink,
+          trackedDeeplink,
+          reservation.owner_token,
+          reservation.attempt_token,
+          'stale-private-owner',
+          'stale-private-attempt',
+        ]);
+      });
+
+      it('does not retry or mislabel a persisted reservation identity collision', async () => {
+        const userId = new Types.ObjectId().toString();
+        const dto = {
+          offer_id: 878,
+          merchant_id: 7878,
+          deeplink: 'https://merchant.example/diagnostic-identity-collision',
+        } as never;
+        const identity = (service as any).destinationIdentity(dto, userId);
+        const reservation = (service as any).newReservation(
+          identity,
+          'private-owner-token',
+          'private-attempt-token',
+        );
+        reservation.status = 'provider_succeeded';
+        reservation.tracked_deeplink =
+          'https://track.example/diagnostic-identity-collision';
+        reservation.merchant_id += 1;
+        reservationCollection.findOneAndUpdate.mockResolvedValueOnce(
+          reservation,
+        );
+        const errorLog = jest
+          .spyOn((service as any).logger, 'error')
+          .mockImplementation(() => undefined);
+
+        await expect(
+          (service as any).persistProviderResult(
+            identity,
+            'private-owner-token',
+            'private-attempt-token',
+            reservation.tracked_deeplink,
+          ),
+        ).rejects.toThrow('Affiliate mint reservation identity collision');
+
+        expect(reservationCollection.findOneAndUpdate).toHaveBeenCalledTimes(1);
+        expect(errorLog).not.toHaveBeenCalled();
+      });
+
+      it('logs the unavailable-result completion guard without the missing deeplink context', async () => {
+        const userId = new Types.ObjectId().toString();
+        const requestedDeeplink =
+          'https://merchant.example/diagnostic-result-unavailable';
+        const dto = {
+          offer_id: 874,
+          merchant_id: 7874,
+          deeplink: requestedDeeplink,
+        } as never;
+        const identity = (service as any).destinationIdentity(dto, userId);
+        const reservation = (service as any).newReservation(
+          identity,
+          'private-owner-token',
+          'private-attempt-token',
+        );
+        reservation.status = 'provider_succeeded';
+        const errorLog = jest
+          .spyOn((service as any).logger, 'error')
+          .mockImplementation(() => undefined);
+
+        await expect(
+          (service as any).finalizePersistedProviderResult(
+            dto,
+            userId,
+            identity,
+            reservation,
+          ),
+        ).rejects.toMatchObject({ status: 503 });
+
+        const diagnostic =
+          `affiliate_mint_reservation_diagnostic ` +
+          `reservation_id=${reservation._id} ` +
+          `stage=provider_result_unavailable status=provider_succeeded ` +
+          `error_class=tracked_deeplink_missing`;
+        expect(errorLog).toHaveBeenCalledTimes(1);
+        expect(errorLog).toHaveBeenCalledWith(diagnostic);
+        expectForbiddenFieldsAbsent(JSON.stringify(errorLog.mock.calls), [
+          userId,
+          requestedDeeplink,
+          reservation.owner_token,
+          reservation.attempt_token,
+        ]);
+      });
+
+      it('logs the lost completion fence without the persisted provider result', async () => {
+        const userId = new Types.ObjectId().toString();
+        const requestedDeeplink =
+          'https://merchant.example/diagnostic-fence-lost';
+        const dto = {
+          offer_id: 875,
+          merchant_id: 7875,
+          deeplink: requestedDeeplink,
+        } as never;
+        const identity = (service as any).destinationIdentity(dto, userId);
+        const reservation = (service as any).newReservation(
+          identity,
+          'private-owner-token',
+          'private-attempt-token',
+        );
+        reservation.status = 'provider_succeeded';
+        reservation.tracked_deeplink =
+          'https://track.example/diagnostic-fence-lost';
+        const errorLog = jest
+          .spyOn((service as any).logger, 'error')
+          .mockImplementation(() => undefined);
+
+        await expect(
+          (service as any).finalizePersistedProviderResult(
+            dto,
+            userId,
+            identity,
+            reservation,
+          ),
+        ).rejects.toMatchObject({ status: 503 });
+
+        const diagnostic =
+          `affiliate_mint_reservation_diagnostic ` +
+          `reservation_id=${reservation._id} ` +
+          `stage=completion_fence_lost status=provider_succeeded ` +
+          `error_class=completion_fence_missing`;
+        expect(errorLog).toHaveBeenCalledTimes(1);
+        expect(errorLog).toHaveBeenCalledWith(diagnostic);
+        expectForbiddenFieldsAbsent(JSON.stringify(errorLog.mock.calls), [
+          userId,
+          requestedDeeplink,
+          reservation.tracked_deeplink,
+          reservation.owner_token,
+          reservation.attempt_token,
+        ]);
+      });
+
+      it.each([
+        ['write failure', 'reservation_write_error'],
+        ['CAS miss', 'reservation_cas_miss'],
+      ])(
+        'logs a swallowed reservation-commit %s',
+        async (failureMode, errorClass) => {
+          const userId = new Types.ObjectId().toString();
+          const requestedDeeplink =
+            'https://merchant.example/diagnostic-commit';
+          const dto = {
+            offer_id: 876,
+            merchant_id: 7876,
+            deeplink: requestedDeeplink,
+          } as never;
+          const identity = (service as any).destinationIdentity(dto, userId);
+          const reservation = (service as any).newReservation(
+            identity,
+            'private-owner-token',
+            'private-attempt-token',
+          );
+          reservation.status = 'provider_succeeded';
+          reservation.tracked_deeplink =
+            'https://track.example/diagnostic-commit';
+          reservationStore.set(reservation._id, reservation);
+          const databaseMessage = 'private commit write failure detail';
+          if (failureMode === 'write failure') {
+            reservationCollection.updateOne.mockRejectedValueOnce(
+              new Error(databaseMessage),
+            );
+          } else {
+            reservationCollection.updateOne.mockResolvedValueOnce({
+              matchedCount: 0,
+            });
+          }
+          const errorLog = jest
+            .spyOn((service as any).logger, 'error')
+            .mockImplementation(() => undefined);
+
+          await expect(
+            (service as any).markReservationCommitted(
+              identity,
+              reservation.tracked_deeplink,
+              reservation.status,
+            ),
+          ).resolves.toBeUndefined();
+
+          const diagnostic =
+            `affiliate_mint_reservation_diagnostic ` +
+            `reservation_id=${reservation._id} ` +
+            `stage=reservation_commit status=provider_succeeded ` +
+            `error_class=${errorClass}`;
+          expect(errorLog).toHaveBeenCalledTimes(1);
+          expect(errorLog).toHaveBeenCalledWith(diagnostic);
+          expectForbiddenFieldsAbsent(JSON.stringify(errorLog.mock.calls), [
+            userId,
+            requestedDeeplink,
+            reservation.tracked_deeplink,
+            reservation.owner_token,
+            reservation.attempt_token,
+            databaseMessage,
+          ]);
+        },
+      );
+    });
   });
 
   describe('createAffiliateAi', () => {
