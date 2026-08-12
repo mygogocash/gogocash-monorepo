@@ -561,7 +561,7 @@ export function AccountWalletHeroCard({
   const avatarSize = isCompact ? COMPACT_WALLET_AVATAR_SIZE : DESKTOP_WALLET_AVATAR_SIZE;
 
   return (
-    <View style={styles.walletHeroCard}>
+    <View style={styles.walletHeroCard} testID="account-wallet-hero">
       <View style={styles.walletHeroTopBand}>
         <GoGoPassAvatar size={avatarSize} tier={tier}>
           <ProfileAvatarImage

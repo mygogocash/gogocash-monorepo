@@ -9,7 +9,7 @@ import {
 const mobileSessionStorageKey = "gogocash.mobile.session.v1";
 const corsHeaders = {
   "access-control-allow-headers": "authorization,content-type,x-region-code",
-  "access-control-allow-methods": "POST,OPTIONS",
+  "access-control-allow-methods": "GET,POST,OPTIONS",
   "access-control-allow-origin": "*",
 };
 
@@ -67,6 +67,13 @@ async function seedWalletLayoutState(page: Page): Promise<void> {
       totalMyCashbackUSD: 0,
     }),
   );
+  await page.route(/\/user\/profile(?:\?.*)?$/, (route) =>
+    fulfillWalletJson(route, {
+      _id: "wallet-layout-user",
+      provider: "e2e",
+      username: "Wallet Layout QA",
+    }),
+  );
 }
 
 async function requiredBox(locator: Locator, name: string) {
@@ -84,68 +91,73 @@ test.describe("wallet withdraw responsive layout", () => {
     await seedWalletLayoutState(page);
   });
 
-  test("keeps the Withdraw CTA inside its card without colliding with MyCashback", async ({
+  test("shows withdrawable money with one reachable Withdraw action (#1419)", async ({
     page,
-  }) => {
+  }, testInfo) => {
     await page.goto("/wallet", { waitUntil: "domcontentloaded" });
 
+    const hero = page.getByTestId("account-wallet-hero");
     const gogocashCard = page.getByTestId("wallet-metric-gogocash");
-    const myCashbackCard = page.getByTestId("wallet-metric-mycashback");
-    const withdrawCta = gogocashCard.getByRole("link", {
+
+    await expect(gogocashCard).toContainText("85.42");
+    await expect(
+      page.getByRole("link", { exact: true, name: "Withdraw" }),
+    ).toHaveCount(1);
+
+    if (testInfo.project.name === "backend-desktop") {
+      // Desktop intentionally has no wallet hero, so its one in-content action
+      // remains in the withdrawable row. This preserves the existing desktop
+      // affordance while mobile removes the duplicate below its visible hero.
+      await expect(hero).toHaveCount(0);
+      const rowWithdraw = gogocashCard.getByRole("link", {
+        exact: true,
+        name: "Withdraw",
+      });
+      const [cardBox, withdrawBox] = await Promise.all([
+        requiredBox(gogocashCard, "GoGoCash withdrawable card"),
+        requiredBox(rowWithdraw, "Desktop row Withdraw action"),
+      ]);
+      expect(withdrawBox.y).toBeGreaterThanOrEqual(cardBox.y - 1);
+      expect(withdrawBox.y + withdrawBox.height).toBeLessThanOrEqual(
+        cardBox.y + cardBox.height + 1,
+      );
+      await expect(gogocashCard).not.toContainText("185.42");
+      expect(cardBox.width).toBeGreaterThanOrEqual(170);
+      return;
+    }
+
+    const heroWithdraw = hero.getByRole("link", {
       exact: true,
       name: "Withdraw",
     });
 
-    const [gogocashBox, myCashbackBox, withdrawBox] = await Promise.all([
+    await expect(hero).toContainText("Total Cashback Available");
+    await expect(hero).toContainText("85.42");
+    await expect(hero).not.toContainText("185.42");
+    await expect(
+      gogocashCard.getByRole("link", { exact: true, name: "Withdraw" }),
+    ).toHaveCount(0);
+
+    const [heroBox, withdrawBox, gogocashBox] = await Promise.all([
+      requiredBox(hero, "Wallet hero"),
+      requiredBox(heroWithdraw, "Hero Withdraw action"),
       requiredBox(gogocashCard, "GoGoCash withdrawable card"),
-      requiredBox(myCashbackCard, "MyCashback withdrawable card"),
-      requiredBox(withdrawCta, "Withdraw CTA"),
     ]);
 
-    // The bug this test exists for: the CTA used to spill past the bottom edge
-    // of the card it belongs to.
+    // The single action belongs to the hero and is immediately reachable from
+    // the top of the page — removing the row duplicate must not bury the only
+    // way to act below the initial viewport.
+    expect(withdrawBox.y).toBeGreaterThanOrEqual(heroBox.y - 1);
     expect(withdrawBox.y + withdrawBox.height).toBeLessThanOrEqual(
-      gogocashBox.y + gogocashBox.height + 1,
+      heroBox.y + heroBox.height + 1,
     );
-    expect(withdrawBox.x).toBeGreaterThanOrEqual(gogocashBox.x - 1);
+    expect(withdrawBox.x).toBeGreaterThanOrEqual(heroBox.x - 1);
     expect(withdrawBox.x + withdrawBox.width).toBeLessThanOrEqual(
-      gogocashBox.x + gogocashBox.width + 1,
+      heroBox.x + heroBox.width + 1,
     );
-
-    // ...and the second half: the two withdrawable cards must not overlap,
-    // whichever way the row happens to be arranged.
-    //
-    // This assertion used to branch on a 1024px viewport and require the cards
-    // SIDE BY SIDE above it. That encoded a card count, not a rule: #1347
-    // re-sectioned the summary from four metrics to six, so the row now carries
-    // five secondary cards, and the #1226 anti-cramping guard
-    // (`walletMetricRowIsCramped`) correctly stacks them rather than squeezing
-    // each under WALLET_METRIC_MIN_CARD_WIDTH and breaking labels mid-word.
-    // Desktop stacking is the guard working, so the spec asserts the invariant
-    // — no overlap, readable width — instead of one particular arrangement.
-    const disjointHorizontally =
-      myCashbackBox.x >= gogocashBox.x + gogocashBox.width - 1 ||
-      gogocashBox.x >= myCashbackBox.x + myCashbackBox.width - 1;
-    const disjointVertically =
-      myCashbackBox.y >= gogocashBox.y + gogocashBox.height - 1 ||
-      gogocashBox.y >= myCashbackBox.y + myCashbackBox.height - 1;
-    expect(
-      disjointHorizontally || disjointVertically,
-      "withdrawable cards must not overlap",
-    ).toBe(true);
-
-    // Neither card may fall under the width floor that #1226 established, at
-    // any viewport — that floor is the whole point of the stacking fallback.
-    const MIN_CARD_WIDTH = 170;
-    expect(gogocashBox.width).toBeGreaterThanOrEqual(MIN_CARD_WIDTH);
-    expect(myCashbackBox.width).toBeGreaterThanOrEqual(MIN_CARD_WIDTH);
-
-    // Stacked cards share a left edge and a width; a row shares a top edge.
-    if (disjointVertically) {
-      expect(myCashbackBox.x).toBeCloseTo(gogocashBox.x, 0);
-      expect(myCashbackBox.width).toBeCloseTo(gogocashBox.width, 0);
-    } else {
-      expect(myCashbackBox.y).toBeCloseTo(gogocashBox.y, 0);
-    }
+    expect(withdrawBox.y + withdrawBox.height).toBeLessThanOrEqual(
+      page.viewportSize()!.height,
+    );
+    expect(gogocashBox.width).toBeGreaterThanOrEqual(170);
   });
 });

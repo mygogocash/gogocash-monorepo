@@ -1002,17 +1002,12 @@ export const webWalletAccessibleSummary =
 // resolve amounts by ARRAY INDEX, so row order was load-bearing on a money
 // surface. Keys make order presentation-only.
 //
-// `primary` stays on totalEarned: resolveWalletHeroMoney picks the primary
-// metric for the hero card's headline balance, so moving that flag would change
-// the number at the top of My Wallet.
-//
-// #1419 — `primary` is now HERO-ONLY. It used to double as "render this row as a
-// filled featured card", which gave the most visual weight to lifetime cashback:
-// a historical total the member cannot act on. The list renders every row with
-// one pattern now, so emphasis belongs to the wallet card and its Withdraw
-// button. Order below is the member's priority — what you can withdraw first,
-// history last — and is presentation-only because `metricId` keys the live
-// wiring.
+// #1419 — `primary` is retained only as legacy fixture metadata. It used to
+// double as "render this row as a filled featured card" and later selected the
+// hero amount, putting lifetime history under "Total Cashback Available". The
+// list now uses one visual pattern and the hero selects the semantic
+// `gogocashWithdrawable` id. Order below is presentation-only because `metricId`
+// keys all live money wiring.
 export const webWalletCashbackSummary = {
   title: "Your wallet",
   subtitle:

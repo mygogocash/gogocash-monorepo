@@ -231,11 +231,14 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
     expect(metricCardBlock).toContain("minWidth: WALLET_METRIC_MIN_CARD_WIDTH");
   });
 
-  it("gives the withdrawable card a Withdraw CTA gated on the numeric balance", () => {
-    // Routes through expo-router <Link asChild href> like the hero CTA — an
-    // imperative router.push() does not navigate from these cards on web.
+  it("keeps the row Withdraw CTA only as a desktop fallback when the hero is absent", () => {
+    // Mobile renders AccountWalletHeroCard, so a second action inside the first
+    // metric row is the #1419 duplicate. Desktop deliberately omits that hero,
+    // so the row action remains the in-content route to /withdraw.
     expect(walletSource).toContain('<Link asChild href="/withdraw">');
     expect(walletSource).toContain("showWithdrawCta");
+    expect(walletSource).toContain("showWithdrawAction={isDesktop}");
+    expect(walletSource).toContain("showWithdrawAction &&");
     // Gate on the unformatted figure. `amount` is locale formatted, so comparing
     // it against "0.00" would break under Thai digits and grouping separators.
     expect(walletSource).toContain("metric.amountTHB === undefined || metric.amountTHB > 0");
@@ -305,9 +308,8 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
    * the member cannot act on. Every amount shares one pattern now, so emphasis
    * belongs to the wallet card and its Withdraw button.
    *
-   * `primary` survives on totalEarned but is HERO-ONLY: resolveWalletHeroMoney
-   * still reads it for the headline balance, which this change deliberately does
-   * not move.
+   * `primary` survives as fixture metadata, but neither row styling nor the hero
+   * money identity depends on it.
    */
   it("renders every amount with one pattern, with no featured lifetime card", () => {
     const metricCardBlock = walletSource.slice(
@@ -355,22 +357,17 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
   });
 
   /*
-   * The hero headline must not move. `primary` drove BOTH the featured card and
-   * resolveWalletHeroMoney, so removing the card treatment without this guard
-   * could silently change the number at the top of Wallet and Profile — the one
-   * thing #1419 was explicitly told to leave alone.
+   * The hero label says "Total Cashback Available", so it must carry the amount
+   * the member can actually withdraw — not the lifetime primary metric. The
+   * selector is stable identity, never list order or display copy.
    */
-  it("keeps the hero headline sourced from the primary metric", () => {
+  it("sources the hero headline from the withdrawable GoGoCash metric", () => {
     expect(walletSource).toContain("resolveWalletHeroMoney");
-    const parity = readMobileFile("src/design/webDesignParity.ts");
-    const summary = parity.slice(
-      parity.indexOf("export const webWalletCashbackSummary"),
-      parity.indexOf("export const webWalletSummaryMetrics"),
+    const identity = readMobileFile("src/account/walletIdentity.ts");
+    expect(identity).toContain(
+      'metric.metricId === "gogocashWithdrawable"',
     );
-    // Exactly one primary, still on the lifetime total.
-    expect(summary.match(/primary: true/g)?.length).toBe(1);
-    const primaryAt = summary.indexOf("primary: true");
-    expect(summary.lastIndexOf('metricId: "totalEarned"', primaryAt)).toBeGreaterThan(-1);
+    expect(identity).not.toMatch(/metrics\.find\(\(metric\) => metric\.primary\)/);
   });
 
   /*

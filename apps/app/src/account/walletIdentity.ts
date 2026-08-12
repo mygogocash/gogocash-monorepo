@@ -71,10 +71,18 @@ export function resolveWalletHeroMoney(
   const metrics =
     liveMetrics ??
     (accountDataSource === "fixtures" ? webWalletCashbackSummary.metrics : []);
-  const primaryMetric = metrics.find((metric) => metric.primary) ?? metrics[0];
+  // #1419 — the shared hero says "Total Cashback Available", so its number is
+  // the API's actionable netAmountTHB. The old `primary` presentation flag sat
+  // on lifetime earnings and made /wallet disagree with /profile whenever a
+  // member had withdrawn before. Fail closed if this semantic row is missing;
+  // substituting the first/primary metric would put different money under the
+  // same label again.
+  const withdrawableMetric = metrics.find(
+    (metric) => metric.metricId === "gogocashWithdrawable",
+  );
 
   return {
-    amount: primaryMetric?.amount ?? "—",
-    currency: primaryMetric?.currency ?? "THB",
+    amount: withdrawableMetric?.amount ?? "—",
+    currency: withdrawableMetric?.currency ?? "THB",
   };
 }

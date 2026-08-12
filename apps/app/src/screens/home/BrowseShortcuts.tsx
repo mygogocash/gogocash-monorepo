@@ -1,6 +1,9 @@
 import { Link } from "expo-router";
 import { ScrollView, Text } from "react-native";
-import { webBrowseShortcuts, webHomeSectionOrder } from "@mobile/design/webDesignParity";
+import {
+  webBrowseShortcuts,
+  webHomeSectionOrder,
+} from "@mobile/design/webDesignParity";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { motion } from "@mobile/theme/motion";
@@ -16,7 +19,12 @@ import { useHomeScreenStyles } from "./homeScreenHooks";
  * pills' touch areas meet without overlapping. Any more and a tap aimed at the edge
  * of "Fashion" could land on "Travel".
  */
-const SHORTCUT_PILL_HIT_SLOP = { bottom: 8, left: 4, right: 4, top: 8 } as const;
+const SHORTCUT_PILL_HIT_SLOP = {
+  bottom: 8,
+  left: 4,
+  right: 4,
+  top: 8,
+} as const;
 
 export function BrowseShortcuts() {
   const styles = useHomeScreenStyles();
@@ -31,6 +39,7 @@ export function BrowseShortcuts() {
       contentContainerStyle={styles.shortcutRow}
       horizontal
       showsHorizontalScrollIndicator={false}
+      testID="browse-shortcuts-scroll-viewport"
     >
       {webBrowseShortcuts.map((shortcut) => (
         <Link asChild href={shortcut.href as never} key={shortcut.id}>
@@ -42,7 +51,11 @@ export function BrowseShortcuts() {
             style={styles.shortcutPill}
           >
             <ShortcutIcon name={shortcut.icon} />
-            <Text ellipsizeMode="tail" numberOfLines={1} style={styles.shortcutText}>
+            <Text
+              ellipsizeMode="tail"
+              numberOfLines={1}
+              style={styles.shortcutText}
+            >
               {tc(shortcut.label)}
             </Text>
           </MotionPressable>

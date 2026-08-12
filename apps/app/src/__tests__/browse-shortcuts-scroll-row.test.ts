@@ -39,14 +39,15 @@ function styleBlock(key: string): string {
  * Owner call 2026-08-06 — the explore bar becomes ONE horizontally scrolling row
  * (design option B of three reviewed).
  *
- * The wrapped layout put 7 pills at `flexGrow: 1` across four lines: the last line
+ * The wrapped layout put seven pills at `flexGrow: 1` across four lines: the last line
  * held a single pill stretched full width, and because each line stretched its own
  * pills to fill, no two lines shared a column edge. It also cost 176pt of vertical
  * space above the fold.
  *
  * Trade-off accepted by the owner and recorded here rather than hidden: only about
- * three pills are visible at a phone width, so four of seven categories now sit
- * behind a horizontal swipe.
+ * three pills are visible at a phone width, so the remaining categories now sit
+ * behind a horizontal swipe. The home self-link has since been removed (#1540),
+ * leaving six useful destinations.
  */
 describe("browse shortcuts explore bar", () => {
   it("component > given the explore bar > then it is one horizontally scrolling row", () => {
@@ -59,6 +60,17 @@ describe("browse shortcuts explore bar", () => {
     const row = styleBlock("shortcutRow");
     expect(row).toContain('flexDirection: "row"');
     expect(row).not.toMatch(/flexWrap:\s*"wrap"/);
+  });
+
+  it("scroll cue > given a phone viewport > then the viewport is flush while the row keeps its inset", () => {
+    const viewport = styleBlock("mobileTabletExploreBar");
+    const row = styleBlock("shortcutRow");
+
+    // Padding on the viewport hides the trailing pill. Moving the same inset to
+    // the content row preserves first-pill alignment but lets the next pill clip
+    // at the sheet edge, which is the affordance that the rail continues.
+    expect(viewport).not.toMatch(/paddingHorizontal:/);
+    expect(row).toMatch(/paddingHorizontal:\s*16/);
   });
 
   it("pill style > given the scroll row > then pills size to their label instead of stretching", () => {
