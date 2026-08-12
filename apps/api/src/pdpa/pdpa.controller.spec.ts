@@ -118,6 +118,7 @@ describe('PdpaController', () => {
     ) as Array<new (...args: never[]) => unknown>;
     expect(guards.map((guard) => guard.name)).toEqual([
       'FirebaseAuthGuard',
+      'TermsAcceptanceGuard',
       'RateLimitGuard',
     ]);
   });

@@ -647,7 +647,7 @@ describe('PdpaConsentService.linkConsentToUser', () => {
           userId: expect.any(Types.ObjectId),
         }),
       },
-      expect.objectContaining({ new: true, upsert: true }),
+      expect.objectContaining({ returnDocument: 'after', upsert: true }),
     );
     expect(String(consentModel.findOneAndUpdate.mock.calls[0][0].userId)).toBe(
       userId,

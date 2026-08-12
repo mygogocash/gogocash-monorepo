@@ -51,7 +51,7 @@ export class PdpaController {
    * comes only from the verified backend bearer token and the install comes
    * only from X-PDPA-Consent-ID. Caller-supplied body ids are never read.
    */
-  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
   @RateLimit({
     windowMs: 60_000,
     max: 6,

@@ -159,7 +159,11 @@ export class PdpaConsentService {
             purposes: [{ purposeCode: 'ACCOUNT_LINK', granted: true }],
           },
         },
-        { new: true, setDefaultsOnInsert: true, upsert: true },
+        {
+          returnDocument: 'after',
+          setDefaultsOnInsert: true,
+          upsert: true,
+        },
       );
     } catch (error: unknown) {
       if ((error as { code?: unknown })?.code !== 11000) throw error;
