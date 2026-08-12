@@ -17,7 +17,10 @@ name: Automerge
 
 on:
   pull_request:
-    types: [labeled]
+    # labeled: the human intent event. synchronize: new commits on an
+    # already-labeled PR re-arm the merge attempt, so one label survives
+    # follow-up pushes.
+    types: [labeled, synchronize]
   workflow_dispatch: {}
 
 concurrency:
@@ -31,7 +34,7 @@ jobs:
   merge:
     name: Merge labeled PRs when checks pass
     # Label events for other labels exit in the first step, cheaply.
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'automerge' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'automerge' || contains(github.event.pull_request.labels.*.name, 'automerge') }}
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -58,6 +61,7 @@ jobs:
             exit 0
           fi
 
+          any_unmerged=0
           for pr in $prs; do
             echo "== PR #$pr =="
             meta="$(gh pr view "$pr" --repo "$REPO" \
@@ -92,13 +96,19 @@ jobs:
                 merged=1
                 break
               fi
-              if [ "$pending" -eq 0 ] && [ "$gate_pass" -eq 0 ]; then
-                echo "PR #$pr has no passing 'CI gate' check — refusing to merge without required evidence."
-                break
-              fi
+              # No pending checks AND no passing gate is either "too early —
+              # the other workflows have not reported yet" (the PR-creation
+              # race that bit run #1) or a genuinely gateless PR. Keep
+              # polling; the loop bound is the refusal.
+              echo "attempt ${attempt}/80: pending=$pending gate_pass=$gate_pass — waiting"
               if [ "$attempt" -le 6 ]; then sleep 10; else sleep 30; fi
             done
             if [ "$merged" -eq 0 ]; then
-              echo "PR #$pr not merged this run."
+              # A refusal must be VISIBLE. Run #1 refused and reported green,
+              # which reads as "handled" while the PR silently stays open.
+              # Deferred so a sweep still processes its remaining PRs.
+              echo "::error::PR $pr was not merged — checks failing, or no passing 'CI gate' appeared within the polling window."
+              any_unmerged=1
             fi
           done
+          exit "$any_unmerged"
