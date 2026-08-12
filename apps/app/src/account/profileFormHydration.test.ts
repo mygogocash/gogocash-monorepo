@@ -57,13 +57,16 @@ describe("profile form hydration", () => {
 
   it("uses passport when no national ID exists and ignores non-string PII", () => {
     expect(
-      mapUserProfileToProfileFormValues({
-        _id: "user-a",
-        legal_address: 42 as unknown as string,
-        passport: "AB1234567",
-        provider: "phone",
-        username: null as unknown as string,
-      }, "Session name"),
+      mapUserProfileToProfileFormValues(
+        {
+          _id: "user-a",
+          legal_address: 42 as unknown as string,
+          passport: "AB1234567",
+          provider: "phone",
+          username: null as unknown as string,
+        },
+        "Session name",
+      ),
     ).toMatchObject({
       address: "",
       idNumber: "AB1234567",

@@ -1,5 +1,8 @@
 import { normalizeStoredBirthdateToDmy } from "@mobile/account/ageVerification";
-import type { ProfileFormValues, ProfileIdType } from "@mobile/account/profileUpdatePayload";
+import type {
+  ProfileFormValues,
+  ProfileIdType,
+} from "@mobile/account/profileUpdatePayload";
 import {
   mobileSessionMatchesIdentity,
   type MobileSession,
@@ -109,9 +112,6 @@ export function resolveOwnedProfileFormValues(
   return {
     ownerIdentity: resource.requestIdentity,
     profile: resource.data,
-    values: mapUserProfileToProfileFormValues(
-      resource.data,
-      fallbackUsername,
-    ),
+    values: mapUserProfileToProfileFormValues(resource.data, fallbackUsername),
   };
 }

@@ -48,8 +48,7 @@ function panel(
       profileResource: {
         data: profile,
         requestIdentity: {
-          accessToken:
-            requestAccountId === "user-a" ? "token-a" : "token-b",
+          accessToken: requestAccountId === "user-a" ? "token-a" : "token-b",
           accountId: requestAccountId,
         },
         status: "ready",
@@ -83,10 +82,7 @@ describe("Personal Information profile hydration", () => {
     first.unmount();
 
     render(
-      panel(
-        sessionA,
-        profileA({ legal_address: "44 Saved Account A Road" }),
-      ),
+      panel(sessionA, profileA({ legal_address: "44 Saved Account A Road" })),
     );
 
     expect(await screen.findByText("44 Saved Account A Road")).toBeTruthy();
