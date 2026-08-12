@@ -23,7 +23,7 @@ import { UpdateCouponDto } from './dto/update-offer.dto';
  *   - query-string parsing / defaulting for the paginated GET endpoints,
  *   - the admin endpoint forwarding `admin=true` plus the curation filters,
  *   - auth-gated endpoints extracting the caller id from `request.user.sub`,
- *   - the write-json endpoint unwrapping `.data` before re-delegating.
+ *   - the write-json endpoint staying deleted (#1761).
  *
  * Every OfferService method is mocked; no Mongoose, network, or filesystem is
  * touched, and the guards/interceptors are bypassed by instantiating the
@@ -67,7 +67,6 @@ function createOfferServiceMock(): OfferServiceMock {
     }),
     getCategoryList: jest.fn().mockResolvedValue([]),
     findMyOffer: jest.fn().mockResolvedValue([]),
-    writeJJsonToFile: jest.fn().mockResolvedValue({ written: true }),
     favoriteOfferByUser: jest.fn().mockResolvedValue({ favorited: true }),
     getFavoriteOfferByUser: jest.fn().mockResolvedValue({ data: [] }),
     saveMissingOrder: jest.fn().mockResolvedValue({ saved: true }),
@@ -426,25 +425,18 @@ describe('OfferController', () => {
     });
   });
 
-  describe('writeJJsonToFile', () => {
-    // The export endpoint first pulls a large page of offers, then hands ONLY
-    // the `.data` array to the writer. Passing the whole envelope instead would
-    // write malformed output.
-    it('writeJJsonToFile > given offers fetched > then writes only the data array (not the envelope)', async () => {
-      const offers = [{ _id: 'a' }, { _id: 'b' }];
-      service.findAll.mockResolvedValueOnce({
-        page: 1,
-        limit: 1000,
-        total: 2,
-        totalPages: 1,
-        data: offers,
-      });
-
-      await controller.writeJJsonToFile();
-
-      expect(service.findAll).toHaveBeenCalledWith(1, 1000, '', '');
-      expect(service.writeJJsonToFile).toHaveBeenCalledTimes(1);
-      expect(service.writeJJsonToFile).toHaveBeenCalledWith(offers);
+  describe('write-json (removed, #1761)', () => {
+    /**
+     * #1761 — POST /offer/write-json let ANY signed-in customer trigger a
+     * 1000-row DB read and write the result into uploads/data/offers.json,
+     * which main.ts serves publicly and unauthenticated. No client called it;
+     * its only other caller was a commented-out cron. Pure attack surface,
+     * deleted rather than admin-gated. This spec keeps it deleted.
+     */
+    it('the controller no longer exposes a write-json handler', () => {
+      expect(
+        (controller as unknown as Record<string, unknown>).writeJJsonToFile,
+      ).toBeUndefined();
     });
   });
 

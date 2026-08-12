@@ -23,9 +23,6 @@ export class TasksService {
   //   this.logger.debug(
   //     'Called when the current time is 12:00 PM on the 1st day of the month',
   //   );
-  //   const allOffers = await this.offerService.findAll(1, 1000, '', '');
-  //   await this.offerService.writeJJsonToFile(allOffers.data);
-  //   await delay(1000);
   // }
 
   // @Cron(CronExpression.EVERY_30_SECONDS)

@@ -404,15 +404,6 @@ export class OfferController {
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
-  @Post('write-json')
-  async writeJJsonToFile() {
-    const allOffers = await this.offerService.findAll(1, 1000, '', '');
-    return this.offerService.writeJJsonToFile(allOffers.data);
-  }
-
-  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
-  @ApiSecurity('access-token') // Apply the security scheme defined globally
-  @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('favorite/:offerId')
   async favoriteOffer(
     @Req() request: AuthenticatedRequest,

@@ -23,8 +23,6 @@ import { Brand } from 'src/brand/schemas/brand.schema';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
 import { User } from 'src/user/schemas/user.schema';
 import { GetMyOfferDto, SaveMissingOrderDto } from './dto/create-offer.dto';
-import { join } from 'path';
-import { promises as fs } from 'fs';
 import { Category } from './schemas/category.schema';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
@@ -669,7 +667,6 @@ function parseProductTypeRows(value: unknown): any[] {
 @Injectable()
 export class OfferService implements OnApplicationBootstrap {
   private readonly logger = new Logger(OfferService.name);
-  private filePath = join(process.cwd(), 'uploads', 'data', 'offers.json');
 
   constructor(
     @InjectModel(Offer.name) private offerModel: Model<Offer>,
@@ -1701,13 +1698,6 @@ export class OfferService implements OnApplicationBootstrap {
       }),
     );
     return dt;
-  }
-
-  async writeJJsonToFile(payload: any): Promise<any> {
-    const json = JSON.stringify(payload, null, 2);
-    await fs.mkdir(join(process.cwd(), 'uploads', 'data'), { recursive: true });
-    await fs.writeFile(this.filePath, json, 'utf8');
-    return payload;
   }
 
   async favoriteOfferByUser(
