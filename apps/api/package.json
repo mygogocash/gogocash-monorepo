@@ -105,8 +105,8 @@
     "migrate:quest-score-indexes": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-quest-score-indexes.ts"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1102.0",
-    "@aws-sdk/s3-request-presigner": "^3.1102.0",
+    "@aws-sdk/client-s3": "^3.1103.0",
+    "@aws-sdk/s3-request-presigner": "^3.1103.0",
     "@gogocash/analytics-schema": "0.1.0",
     "@nestjs/cache-manager": "^3.0.1",
     "@nestjs/common": "^11.1.28",
@@ -127,7 +127,7 @@
     "@opentelemetry/sdk-trace-base": "^2.10.0",
     "@opentelemetry/sdk-trace-node": "^2.10.0",
     "@opentelemetry/semantic-conventions": "^1.43.0",
-    "@posthog/core": "^1.46.5",
+    "@posthog/core": "^1.46.7",
     "@react-email/components": "^1.0.12",
     "@react-email/render": "^2.1.0",
     "@types/bcrypt": "^6.0.0",
@@ -154,7 +154,7 @@
     "nestjs-telegraf": "^2.9.1",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
-    "posthog-node": "^5.47.7",
+    "posthog-node": "^5.47.10",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "reflect-metadata": "^0.2.0",
