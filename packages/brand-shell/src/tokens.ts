@@ -14,7 +14,10 @@ export const brandColors = {
   ink: "#3B3B3B",
   muted: "#7F7F7F",
   textSoft: "#989898",
-  background: "#F6F6F6",
+  // Owner call 2026-08-12: one step darker than #F6F6F6, which sat 1.08:1 from
+  // the white card surface. Kept in lockstep with apps/app's lightColors —
+  // brand-palette-equality asserts the two never drift.
+  background: "#F1F1F1",
   card: "#FFFFFF",
   field: "#FFFFFF",
   fieldMuted: "#FAFAFA",

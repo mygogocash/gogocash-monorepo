@@ -66,7 +66,7 @@ import {
   webProfileWalletSummary,
   webWalletSummaryMetrics,
 } from "@mobile/design/webDesignParity";
-import type { ThemeColors } from "@mobile/theme/colorPalettes";
+import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { getThemeSurfaces, type ThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useUiFontFamilyVersion } from "@mobile/theme/uiFontFamily";
@@ -530,6 +530,14 @@ const walletHeroPanelBodyGradient = {
     "linear-gradient(180deg, #A9DBC6 0%, #D3EAE0 16%, #EDF3EF 45%, #F7F8F7 100%)",
 } as unknown as ViewStyle;
 
+// Light, owner call 2026-08-12 ("Option B · mint bezel"). The dark fade ends at
+// #F7F8F7, which is the light page background exactly, so the bottom of the card
+// dissolved into the page. This one stops in mint and stays part of the card.
+const walletHeroPanelBodyGradientLight = {
+  backgroundImage:
+    "linear-gradient(180deg, #A9DBC6 0%, #CFE9DE 18%, #E4F1EA 55%, #EDF6F1 100%)",
+} as unknown as ViewStyle;
+
 const COMPACT_WALLET_HERO_MAX_WIDTH = 560;
 const COMPACT_WALLET_AVATAR_SIZE = 52;
 const DESKTOP_WALLET_AVATAR_SIZE = 64;
@@ -592,7 +600,12 @@ export function AccountWalletHeroCard({
         </View>
       </View>
       <View style={styles.walletHeroPanel}>
-        <View style={[styles.walletHeroPanelBody, walletHeroPanelBodyGradient]}>
+        <View
+          style={[
+            styles.walletHeroPanelBody,
+            colors.isDark ? walletHeroPanelBodyGradient : walletHeroPanelBodyGradientLight,
+          ]}
+        >
           <Svg
             height={WALLET_HERO_NOTCH_DIP_HEIGHT}
             preserveAspectRatio="none"
@@ -849,13 +862,21 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
     width: "100%",
   },
   walletHeroCard: {
-    // Owner redesign 2026-08-12 (ENG.svg): fixed reference palette in both
-    // themes — the card is a branded artifact, like the quest banner.
-    backgroundColor: webProfileWalletHeroSurface.outerColor,
-    borderColor: "rgba(255,255,255,0.85)",
+    // Owner redesign 2026-08-12 (ENG.svg) set one fixed palette for both themes.
+    // Follow-up owner call the same day ("Option B · mint bezel"): the ENG.svg
+    // grey reads well on the dark page but has no edge on the light one — the
+    // page behind it is the light page grey, barely a step away, and the white
+    // ring is invisible on it. Light gets a mint bezel and a mint edge so it is
+    // one branded object; dark keeps the reference values untouched.
+    backgroundColor: pickThemed(colors, "#E3F4EC", webProfileWalletHeroSurface.outerColor),
+    borderColor: pickThemed(colors, "#BFE3D4", "rgba(255,255,255,0.85)"),
     borderRadius: 20,
     borderWidth: 1,
-    boxShadow: "0 10px 30px rgba(12,20,18,0.22)",
+    boxShadow: pickThemed(
+      colors,
+      "0 8px 24px rgba(0, 90, 66, 0.14)",
+      "0 10px 30px rgba(12,20,18,0.22)",
+    ),
     overflow: "hidden",
     width: "100%",
   },
@@ -933,7 +954,8 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
   },
   walletHeroPanelBody: {
     alignItems: "center",
-    backgroundColor: "#EDF3EF",
+    // Flat fallback beneath the gradient (native ignores backgroundImage).
+    backgroundColor: pickThemed(colors, "#E4F1EA", "#EDF3EF"),
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     gap: 5,
@@ -944,7 +966,7 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
     position: "relative",
   },
   walletKicker: {
-    color: "#3B3B3B",
+    color: pickThemed(colors, "#2F4A41", "#3B3B3B"),
     fontFamily: typography.family,
     fontSize: 13,
     fontWeight: "500",
@@ -957,7 +979,7 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
     marginTop: 2,
   },
   walletAmount: {
-    color: "#3B3B3B",
+    color: pickThemed(colors, "#123B30", "#3B3B3B"),
     fontFamily: typography.family,
     fontSize: 34,
     fontWeight: "800",
@@ -968,14 +990,14 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
     lineHeight: 38,
   },
   walletCurrency: {
-    color: "#3B3B3B",
+    color: pickThemed(colors, "#123B30", "#3B3B3B"),
     fontFamily: typography.family,
     fontSize: 14,
     fontWeight: "800",
     paddingBottom: 5,
   },
   walletUpdated: {
-    color: "rgba(59,59,59,0.8)",
+    color: pickThemed(colors, "rgba(47, 74, 65, 0.8)", "rgba(59,59,59,0.8)"),
     fontFamily: typography.family,
     fontSize: 11,
     fontWeight: "500",

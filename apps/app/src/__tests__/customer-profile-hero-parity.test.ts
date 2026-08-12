@@ -50,7 +50,11 @@ describe("Customer profile hero parity (web CardProfile)", () => {
     expect(heroFile).toContain("resolveProfileUserId(session)");
     expect(heroFile).not.toContain("{webProfileHeroCard.userId}");
     expect(heroFile).toContain("copyValue(userId,");
-    expect(heroFile).toContain("userIdValueRow");
+    // Owner redesign 2026-08-12 (GoGoCash_E2E_Customer_Card_Shadow.svg): the row
+    // went horizontal — icon badge, label over value, copy button pinned right —
+    // so the old `userIdValueRow` is now `metaRow` + `rowText`.
+    expect(heroFile).toContain("metaRow");
+    expect(heroFile).toContain("rowText");
     // A copy button with the a11y label, calling the cross-platform clipboard helper.
     expect(heroFile).toContain("webProfileHeroCard.userIdCopyAria");
     expect(heroFile).toContain("webProfileHeroCard.userIdCopiedToast");
@@ -72,10 +76,11 @@ describe("Customer profile hero parity (web CardProfile)", () => {
     expect(heroFile).not.toContain("{webProfileHeroCard.inviteLink}");
     expect(heroFile).toContain("webProfileHeroCard.inviteLinkCopyAria");
     expect(heroFile).toContain("webProfileHeroCard.inviteLinkCopiedToast");
-    expect(heroFile).toContain("inviteLinkRow");
-    expect(heroFile).toContain("inviteCopyIcon");
+    // Both rows now share one `metaRow` / `rowText` / `iconButton` treatment
+    // (owner redesign 2026-08-12) instead of a bespoke invite chip.
+    expect(heroFile).toContain("iconButton");
     expect(heroFile).toContain('ellipsizeMode="middle"');
-    expect(heroFile).toMatch(/inviteLabel:[\s\S]*textTransform: "uppercase"/);
+    expect(heroFile).toMatch(/rowLabel:[\s\S]*textTransform: "uppercase"/);
     // Copy feedback goes through the toast hook (success/failure message).
     expect(heroFile).toContain('from "@mobile/hooks/useToast"');
     expect(heroFile).toContain("useToast(");
@@ -88,9 +93,13 @@ describe("Customer profile hero parity (web CardProfile)", () => {
     const heroFile = readMobileFile("src/components/ProfileHeroCard.tsx");
     const badgeFile = readMobileFile("src/components/GoGoPassBadge.tsx");
 
-    // GOGOPASS badge (web CardProfile parity) — imported and gated on live tier.
-    expect(heroFile).toContain('from "@mobile/components/GoGoPassBadge"');
-    expect(heroFile).toContain("<GoGoPassBadge");
+    // Membership marker, gated on the live tier. Owner redesign 2026-08-12: the
+    // hero's standalone GOGOPASS chip folded into the status pill, which shows
+    // the product name INSTEAD of "GoGoCash User" for a paying member. The chip
+    // itself still ships — CustomerProfileMenu and AccountPageShell use it — so
+    // its own contract is still asserted below.
+    expect(heroFile).toContain('from "@mobile/components/ProfileStatusPill"');
+    expect(heroFile).toContain("<ProfileStatusPill");
     expect(heroFile).toContain('from "@mobile/lib/membershipTier"');
     expect(heroFile).toContain("readMembershipTier(session.membership_tier)");
     expect(heroFile).not.toContain("webProfileWalletSummary.membershipTier");
@@ -113,7 +122,7 @@ describe("Customer profile hero parity (web CardProfile)", () => {
 
     expect(heroFile).toContain("useWindowDimensions");
     expect(heroFile).toContain("metaStack");
-    expect(heroFile).toContain("userIdChip");
+    expect(heroFile).toContain("metaRow");
     expect(heroFile).toContain("bannerCompact");
   });
 
@@ -123,11 +132,16 @@ describe("Customer profile hero parity (web CardProfile)", () => {
     // Light web SVG gradient must not apply unconditionally in dark mode.
     expect(heroFile).toContain("colors.isDark");
     expect(heroFile).not.toContain("<View style={[styles.banner, bannerGradient]}>");
-    expect(heroFile).toMatch(/colors\.isDark\s*\?\s*null\s*:\s*bannerGradient/);
-    // Dark banner uses themed mint surface + border instead of the bright radial sheen.
-    expect(heroFile).toContain("colors.primarySoft");
-    expect(heroFile).toContain("colors.borderStrong");
-    expect(heroFile).toContain("pickThemed(colors, colors.ink, colors.white)");
+    // Owner redesign 2026-08-12: dark no longer falls back to a bare surface —
+    // it gets its own card gradient. Light keeps the web radial-sheen banner.
+    expect(heroFile).toMatch(/colors\.isDark\s*\?\s*\[styles\.bannerDark, bannerDarkGradient\]\s*:\s*bannerGradient/);
+    // Every themed surface still resolves through pickThemed, so a light-mode
+    // member never inherits the dark card's near-black text or vice versa.
+    expect(heroFile).toContain("pickThemed(colors, colors.ink,");
+    expect(heroFile).toContain("pickThemed(colors, colors.primarySoft,");
+    // The card's flat native fallback. Owner call 2026-08-12 moved the light
+    // banner to the svg.svg artwork, whose base is #00A148, not colors.primary.
+    expect(heroFile).toContain('pickThemed(colors, "#00A148", "#07594B")');
   });
 
   it("shared panel > given the rich profile panel > then it composes the hero above the cashback + personal sections", () => {

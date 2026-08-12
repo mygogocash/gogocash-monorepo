@@ -50,7 +50,10 @@ const mobileRoot = path.resolve(testDir, "../..");
 describe("GoGoCash web design parity", () => {
   it("design tokens > given web CSS variables > then mobile uses the same GoGoCash palette", () => {
     expect(colors).toMatchObject({
-      background: "#F6F6F6",
+      // Owner call 2026-08-12: darkened one step from #F6F6F6 so cards read as
+      // objects on the page. Locked with its rationale in
+      // light-page-background.test.ts.
+      background: "#F1F1F1",
       card: "#FFFFFF",
       ink: "#3B3B3B",
       muted: "#7F7F7F",

@@ -342,6 +342,10 @@ describe("i18n screen copy coverage — CustomerWithdrawMethodScreen", () => {
       webWithdrawMethodPage.heading,
       webWithdrawMethodPage.addLabel,
       webWithdrawMethodPage.defaultLabel,
+      // Empty state, owner design 2026-08-12 — mobile-only copy, so its Thai
+      // lives in mobile-overlay rather than the synced web catalog.
+      webWithdrawMethodPage.emptyLine1,
+      webWithdrawMethodPage.emptyLine2,
     ]);
   });
 });

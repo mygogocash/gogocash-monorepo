@@ -4,10 +4,11 @@ import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
+import { WithdrawMethodEmptyIllustration } from "@mobile/components/WithdrawMethodEmptyIllustration";
 import { haptics } from "@mobile/lib/haptics";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { mobileShellLayout, webWithdrawMethodPage } from "@mobile/design/webDesignParity";
-import { maskAccountNumber } from "@mobile/withdraw/payoutMethodModel";
+import { maskAccountNumber, type PayoutMethod } from "@mobile/withdraw/payoutMethodModel";
 import { usePayoutMethods } from "@mobile/withdraw/usePayoutMethods";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -25,6 +26,7 @@ type WithdrawMethodListItem = {
 export function CustomerWithdrawMethodScreen() {
   const styles = useThemedStyles(createWithdrawMethodScreenStyles);
   const tc = useCopy();
+  const { methods, status } = usePayoutMethods();
 
   return (
     <ProfileSubPageFrame contentStyle={styles.content} title={tc(webWithdrawMethodPage.title)}>
@@ -34,9 +36,28 @@ export function CustomerWithdrawMethodScreen() {
           screens it squeezed the title. Below the grid it reads as "here are
           your methods, add another". */}
       <WithdrawMethodHeader />
-      <WithdrawMethodGrid />
+      {/* Owner design 2026-08-12: a member with nothing saved gets the wallet
+          illustration and two lines of direction instead of a heading over
+          empty space. Gated on the hook's own `status` rather than on
+          `methods.length` — length is 0 while the request is in flight and
+          when it fails, and "add your first method" is wrong in both. */}
+      {status === "empty" ? <WithdrawMethodEmptyState /> : <WithdrawMethodGrid methods={methods} />}
       <WithdrawMethodAddAction />
     </ProfileSubPageFrame>
+  );
+}
+
+function WithdrawMethodEmptyState() {
+  const styles = useThemedStyles(createWithdrawMethodScreenStyles);
+  const tc = useCopy();
+  return (
+    <View style={styles.emptyState}>
+      <WithdrawMethodEmptyIllustration />
+      <View style={styles.emptyCopy}>
+        <Text style={styles.emptyLine}>{tc(webWithdrawMethodPage.emptyLine1)}</Text>
+        <Text style={styles.emptyLine}>{tc(webWithdrawMethodPage.emptyLine2)}</Text>
+      </View>
+    </View>
   );
 }
 
@@ -64,11 +85,10 @@ function WithdrawMethodAddAction() {
   );
 }
 
-function WithdrawMethodGrid() {
+function WithdrawMethodGrid({ methods }: { methods: readonly PayoutMethod[] }) {
   const styles = useThemedStyles(createWithdrawMethodScreenStyles);
   const { width } = useWindowDimensions();
   const twoColumn = width >= mobileShellLayout.desktopBreakpoint;
-  const { methods } = usePayoutMethods();
 
   return (
     <View style={styles.methodGrid}>
@@ -189,6 +209,26 @@ function createWithdrawMethodScreenStyles(colors: ThemeColors) {
     fontWeight: "600",
     lineHeight: 31,
     minWidth: 0,
+  },
+  // Owner design 2026-08-12: illustration centred over two lines of direction,
+  // with the Add Methods pill following below (kept there by #1427).
+  emptyState: {
+    alignItems: "center",
+    gap: spacing.lg,
+    paddingVertical: spacing.xl,
+    width: "100%",
+  },
+  emptyCopy: {
+    alignItems: "center",
+    gap: 2,
+  },
+  emptyLine: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: typography.body,
+    fontWeight: "400",
+    lineHeight: typography.bodyLineHeight,
+    textAlign: "center",
   },
   addButton: {
     alignItems: "center",

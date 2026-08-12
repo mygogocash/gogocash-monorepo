@@ -44,7 +44,11 @@ export type ThemeColors = {
 
 export const lightColors: ThemeColors = {
   isDark: false,
-  background: "#F6F6F6",
+  // Owner call 2026-08-12 (previewed as "Option A · subtle"): one step darker
+  // than the old #F6F6F6, which sat 1.08:1 from the white card surface — close
+  // enough that a card's edge was hard to find. 1.13:1 lets cards read as
+  // objects on a page without turning the page into a grey field.
+  background: "#F1F1F1",
   border: "#E4E4E4",
   borderStrong: "#D8E2D9",
   card: "#FFFFFF",
