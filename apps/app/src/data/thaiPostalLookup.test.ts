@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import thaiPostalCodes from "./thaiPostalCodes.json";
 import {
   lookupThaiPostcode,
   type ThaiDistrictMatch,
@@ -17,6 +18,17 @@ import {
  * autofills itself.
  */
 describe("lookupThaiPostcode", () => {
+  it("records the immutable upstream revision and bundled MIT notice", () => {
+    expect(thaiPostalCodes._meta).toMatchObject({
+      license: "MIT",
+      licenseFile: "apps/app/src/data/thaiPostalCodes.LICENSE.txt",
+      sourceRevision: "b8b3fb91c7df1129ff5b43cb46f7fcffadd2156b",
+    });
+    expect(thaiPostalCodes._meta.source).toContain(
+      thaiPostalCodes._meta.sourceRevision,
+    );
+  });
+
   it("given an unambiguous postcode > then resolves both province and district", () => {
     const result = lookupThaiPostcode("50000");
     expect(result?.province).toMatchObject({ en: "Chiang Mai" });

@@ -1,5 +1,11 @@
 import { createElement } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  type RenderResult,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("expo-localization", () => ({
@@ -7,9 +13,14 @@ vi.mock("expo-localization", () => ({
 }));
 
 const put = vi.fn();
+let activeSession: MobileSession | null = null;
+const getSession = vi.fn(async () => activeSession);
 vi.mock("@mobile/api/sharedClient", () => ({
   getSharedMobileApiClient: async () => ({ get: vi.fn(), post: vi.fn(), put }),
   resetSharedMobileApiClientForTests: () => {},
+}));
+vi.mock("@mobile/auth/sharedSessionStore", () => ({
+  getSharedSessionStore: async () => ({ getSession }),
 }));
 
 import { ToastProvider } from "@mobile/components/Toast";
@@ -22,11 +33,27 @@ const session = {
   email: "member@example.test",
   username: "Member",
 } as unknown as MobileSession;
+const otherSession = {
+  _id: "user-2",
+  access_token: "other-token",
+  email: "other@example.test",
+  username: "Other",
+} as unknown as MobileSession;
 
-const renderPanel = () =>
-  render(
-    createElement(ToastProvider, {}, createElement(ProfileInfoPanel, { session })),
+const panelTree = (panelSession: MobileSession) =>
+  createElement(
+    ToastProvider,
+    {},
+    createElement(ProfileInfoPanel, { session: panelSession }),
   );
+const renderPanel = (panelSession = session) => render(panelTree(panelSession));
+const switchSession = (
+  view: RenderResult,
+  panelSession: MobileSession,
+) => {
+  activeSession = panelSession;
+  view.rerender(panelTree(panelSession));
+};
 
 const edit = () => fireEvent.click(screen.getByText("Edit"));
 const save = () => fireEvent.click(screen.getByText("Save"));
@@ -36,6 +63,8 @@ const type = (placeholder: string, value: string) =>
   });
 
 beforeEach(() => {
+  activeSession = session;
+  getSession.mockClear();
   put.mockReset();
   put.mockResolvedValue({});
   vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "fixtures");
@@ -79,7 +108,7 @@ describe("Personal Information — Save actually persists", () => {
     });
   });
 
-  it("only reports success after the request resolves", async () => {
+  it("freezes the submitted snapshot until a delayed request resolves", async () => {
     let release: () => void = () => undefined;
     put.mockImplementation(
       () => new Promise<void>((resolve) => (release = resolve)),
@@ -90,11 +119,54 @@ describe("Personal Information — Save actually persists", () => {
     save();
 
     await waitFor(() => expect(put).toHaveBeenCalled());
-    // still in flight — no success claim yet
     expect(screen.queryByText(/updated successfully/i)).toBeNull();
+    const address = screen.getByPlaceholderText(
+      "Legal Address",
+    ) as HTMLInputElement;
+    expect(address.disabled).toBe(true);
+    fireEvent.change(address, { target: { value: "99 Changed Too Late" } });
+    expect(address.value).toBe("12 Sukhumvit");
 
     release();
     expect(await screen.findByText(/updated successfully/i)).toBeTruthy();
+    expect(screen.getByText("12 Sukhumvit")).toBeTruthy();
+    expect(screen.queryByText("99 Changed Too Late")).toBeNull();
+  });
+
+  it("rejects stale edits when the account switches before Save", async () => {
+    const view = renderPanel();
+    edit();
+    type("Legal Address", "12 Sukhumvit");
+
+    switchSession(view, otherSession);
+
+    expect(
+      await screen.findByText(/account changed while Personal Information was open/i),
+    ).toBeTruthy();
+    expect(screen.queryByText("Save")).toBeNull();
+    expect(screen.queryByText("12 Sukhumvit")).toBeNull();
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("never reports success when the account switches in flight", async () => {
+    let release: () => void = () => undefined;
+    put.mockImplementation(
+      () => new Promise<void>((resolve) => (release = resolve)),
+    );
+    const view = renderPanel();
+    edit();
+    type("Legal Address", "12 Sukhumvit");
+    save();
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+
+    switchSession(view, otherSession);
+    release();
+
+    expect(
+      await screen.findByText(/account changed while Personal Information was open/i),
+    ).toBeTruthy();
+    expect(screen.queryByText(/updated successfully/i)).toBeNull();
+    expect(screen.queryByText("12 Sukhumvit")).toBeNull();
   });
 
   it("given the request fails > then it says so and stays in edit mode", async () => {
