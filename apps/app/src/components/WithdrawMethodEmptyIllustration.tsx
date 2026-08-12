@@ -1,5 +1,5 @@
 import { View } from "react-native";
-import Svg, { Circle, Ellipse, G, Path } from "react-native-svg";
+import Svg, { Circle, Ellipse, G, Path, Rect } from "react-native-svg";
 
 import { pickThemed } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -7,27 +7,31 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 /**
  * Wallet-and-coins line art for the empty withdrawal-methods state.
  *
- * Traced verbatim from the owner's GoGoCash_Empty_Withdraw_Method_Illustration.svg
- * (2026-08-12). Two deliberate differences from the file:
+ * Drawn to match the owner's reference image (2026-08-12). The accompanying
+ * GoGoCash_Empty_Withdraw_Method_Illustration.svg was traced first and rejected:
+ * that file is a rough approximation of the reference, not a vector of it, and
+ * rendering it raw reproduces the same three faults the owner saw on screen —
+ * the floating coin is a scribble of offset ovals rather than a coin with a rim,
+ * the clasp sits inside the wallet body instead of protruding from its edge, and
+ * the coin stack tangles with the leaning coin into one unreadable shape.
  *
- *   - Its white background rect is dropped so the card colour shows through.
- *   - The viewBox is cropped to the drawing's own bounds plus a 40-unit margin.
- *     The file is a 1536x1024 canvas with the art inset; at that ratio the
- *     drawing would sit small inside a lot of empty space. A tighter crop was
- *     tried first and ran the ground shadow into the bottom edge.
+ * So the geometry here is authored against the picture: a coin with a rim and a
+ * back edge showing as a crescent, an arrow into the wallet, a wallet with a
+ * fold line and a clasp on its right edge, a three-disc stack, and a coin
+ * leaning against it. The file's palette and its decoration positions are kept.
  *
- * The file's greys were drawn for a white page and sit at 1.96-2.10:1 on it. On
- * the dark card they would be all but invisible, so dark lifts them to a single
- * grey at the same contrast against its own surface (owner call: "lighten the
- * strokes in dark"). Light keeps every original value.
+ * The greys were drawn for a white page and sit at ~2:1 on it. On the dark card
+ * they would be all but invisible, so dark lifts them to a single grey at the
+ * same contrast against its own surface (owner call: "lighten the strokes in
+ * dark"). Light keeps every original value.
  *
  * Decorative: the two lines of copy beside it carry the meaning, so it is hidden
  * from screen readers rather than given a label they would have to sit through.
  */
-const VIEW_BOX = "111 93 1182 895";
-const ASPECT_RATIO = 1182 / 895;
+const VIEW_BOX = "162 133 1109 848";
+const ASPECT_RATIO = 1109 / 848;
 
-/** One lifted grey for dark — the file's five greys differ by at most 6/255. */
+/** One lifted grey for dark — the palette's five greys differ by at most 6/255. */
 const DARK_STROKE = "#4A5250";
 
 export function WithdrawMethodEmptyIllustration({ width = 200 }: { readonly width?: number }) {
@@ -45,36 +49,34 @@ export function WithdrawMethodEmptyIllustration({ width = 200 }: { readonly widt
       <Svg height={height} viewBox={VIEW_BOX} width={width}>
         {/* Ground shadow. #efefef is 1.15:1 on white; the dark value matches. */}
         <Ellipse
-          cx="770"
-          cy="914"
+          cx="699"
+          cy="907"
           fill={pickThemed(colors, "#efefef", "#242A28")}
-          rx="410"
-          ry="34"
+          rx="393"
+          ry="30"
         />
 
         <G fill="none" stroke={stroke("#b9b9b9")} strokeWidth="10">
-          <Circle cx="304" cy="237" r="23" />
-          <Circle cx="451" cy="382" r="20" />
-          <Circle cx="293" cy="684" r="22" />
-          <Circle cx="1225" cy="469" r="23" />
+          <Circle cx="348" cy="278" r="22" />
+          <Circle cx="486" cy="406" r="20" />
+          <Circle cx="338" cy="692" r="22" />
+          <Circle cx="1204" cy="489" r="22" />
         </G>
 
         <G stroke={stroke("#b9b9b9")} strokeLinecap="round" strokeWidth="10">
-          <Path d="M182 489v52M156 515h52" />
-          <Path d="M1048 235v58M1019 264h58" />
-          <Path d="M1109 617v58M1080 646h58" />
+          <Path d="M233 512v52M207 538h52" />
+          <Path d="M1051 264v52M1025 290h52" />
+          <Path d="M1108 634v52M1082 660h52" />
         </G>
 
-        {/* Coin rising out of the wallet. */}
-        <G fill="none" stroke={stroke("#b4b4b4")} strokeLinejoin="round" strokeWidth="10">
-          <Ellipse cx="673" cy="251" rx="103" ry="113" />
-          <Ellipse cx="645" cy="251" rx="103" ry="113" />
-          <Ellipse cx="644" cy="251" rx="75" ry="86" />
-          <Path d="M728 148c32 7 49 20 66 36" />
-          <Path d="M727 354c30-8 51-21 67-41" />
+        {/* Coin rising out of the wallet: face, rim, and the back edge as a crescent. */}
+        <G fill="none" stroke={stroke("#b4b4b4")} strokeLinecap="round" strokeWidth="10">
+          <Path d="M781 187A118 118 0 0 1 781 405" />
+          <Circle cx="713" cy="296" r="118" />
+          <Circle cx="713" cy="296" r="89" />
         </G>
 
-        {/* Up arrow. */}
+        {/* Arrow, tipped clear of the coin. */}
         <G
           fill="none"
           stroke={stroke("#b7b7b7")}
@@ -82,11 +84,11 @@ export function WithdrawMethodEmptyIllustration({ width = 200 }: { readonly widt
           strokeLinejoin="round"
           strokeWidth="10"
         >
-          <Path d="M685 518V416" />
-          <Path d="M644 454l41-41 41 41" />
+          <Path d="M719 529V436" />
+          <Path d="M681 474l38-38 38 38" />
         </G>
 
-        {/* Wallet body and clasp. */}
+        {/* Wallet: body, fold line, and the clasp protruding from the right edge. */}
         <G
           fill="none"
           stroke={stroke("#b6b6b6")}
@@ -94,34 +96,33 @@ export function WithdrawMethodEmptyIllustration({ width = 200 }: { readonly widt
           strokeLinejoin="round"
           strokeWidth="10"
         >
-          <Path d="M450 521h194" />
-          <Path d="M722 521h126c30 0 52 22 52 52v279c0 28-22 50-50 50H502c-29 0-52-22-52-51V575c0-30 21-54 50-54" />
-          <Path d="M474 526c14 21 33 27 66 27h326" />
-          <Path d="M802 627h104c12 0 21 9 21 21v77c0 12-9 21-21 21H805c-28 0-51-23-51-51v-17c0-28 20-51 48-51z" />
-          <Circle cx="815" cy="686" r="22" />
+          <Rect height="373" rx="40" width="437" x="502" y="529" />
+          <Path d="M508 556c8 12 22 18 42 18h335" />
+          <Rect height="90" rx="45" width="151" x="798" y="640" />
+          <Circle cx="849" cy="685" r="18" />
         </G>
 
-        {/* Coin stack. */}
-        <G fill="none" stroke={stroke("#b4b4b4")} strokeLinejoin="round" strokeWidth="9">
-          <Path d="M691 865c0-17 42-31 94-31s94 14 94 31v37c0 17-42 31-94 31s-94-14-94-31z" />
-          <Ellipse cx="785" cy="865" rx="94" ry="31" />
-          <Path d="M716 808c0-16 37-29 83-29s83 13 83 29v41c0 16-37 29-83 29s-83-13-83-29z" />
-          <Ellipse cx="799" cy="808" rx="83" ry="29" />
+        {/* Three-disc stack, in front of the wallet's bottom-right. */}
+        <G fill="none" stroke={stroke("#b4b4b4")} strokeLinecap="round" strokeWidth="9">
+          <Path d="M731 790v114" />
+          <Path d="M921 790v114" />
+          <Path d="M731 904a95 32 0 0 0 190 0" />
+          <Path d="M731 866a95 32 0 0 0 190 0" />
+          <Path d="M731 828a95 32 0 0 0 190 0" />
+          <Ellipse cx="826" cy="790" rx="95" ry="32" />
         </G>
 
-        {/* Leaning coin. */}
+        {/* Coin leaning against the stack, top tilted right. */}
         <G
           fill="none"
           stroke={stroke("#b3b3b3")}
-          strokeLinejoin="round"
+          strokeLinecap="round"
           strokeWidth="9"
-          transform="translate(956 831) rotate(30)"
+          transform="translate(986 833) rotate(20)"
         >
-          <Ellipse cx="0" cy="0" rx="89" ry="112" />
-          <Ellipse cx="-20" cy="0" rx="89" ry="112" />
-          <Ellipse cx="-20" cy="0" rx="65" ry="84" />
-          <Path d="M55 -87c20 7 34 18 46 33" />
-          <Path d="M53 87c21-8 35-18 48-34" />
+          <Path d="M20 -92a64 98 0 0 1 0 190" />
+          <Ellipse cx="0" cy="0" rx="64" ry="98" />
+          <Ellipse cx="0" cy="0" rx="44" ry="74" />
         </G>
       </Svg>
     </View>

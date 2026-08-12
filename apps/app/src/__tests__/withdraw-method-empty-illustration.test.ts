@@ -6,14 +6,19 @@ import { describe, expect, it } from "vitest";
 import { darkColors, lightColors } from "@mobile/theme/colorPalettes";
 
 /**
- * The empty withdrawal-methods illustration, traced from the owner's
- * GoGoCash_Empty_Withdraw_Method_Illustration.svg (2026-08-12).
+ * The empty withdrawal-methods illustration.
  *
- * Light keeps every grey from the file. Dark lifts them, because the file was
- * drawn for a white page: its greys sit at ~2:1 there and would be all but
- * invisible on the dark card. The owner picked "lighten the strokes in dark",
- * so the dark value is chosen to land at the SAME contrast against its own
- * surface rather than to look arbitrarily brighter.
+ * Owner reference image, 2026-08-12. The accompanying
+ * GoGoCash_Empty_Withdraw_Method_Illustration.svg was traced first and rejected
+ * on sight: that file is a rough approximation of the reference rather than a
+ * vector of it. Rendered raw and untouched it reproduces exactly what the owner
+ * saw on screen — a floating coin drawn as offset ovals that reads as a
+ * scribble, a clasp inside the wallet body instead of on its edge, and a coin
+ * stack tangled into the leaning coin.
+ *
+ * The geometry is therefore authored against the picture. The file's palette and
+ * decoration positions are kept, so the colour and theming assertions below are
+ * unchanged from the traced version.
  */
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const source = fs.readFileSync(
@@ -39,30 +44,79 @@ function ratio(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-describe("empty-state illustration — the owner's drawing, verbatim in light", () => {
-  it("keeps every grey from the file", () => {
+describe("empty-state illustration — the shapes the reference shows", () => {
+  it("draws the floating coin as a face, a rim and a back-edge crescent", () => {
+    expect(source).toContain('<Circle cx="713" cy="296" r="118" />'); // face
+    expect(source).toContain('<Circle cx="713" cy="296" r="89" />'); // rim
+    expect(source).toContain('d="M781 187A118 118 0 0 1 781 405"'); // back edge
+  });
+
+  it("puts the clasp on the wallet's right edge, protruding past it", () => {
+    // Body spans x 502..939; the clasp runs to 949, so it breaks the edge.
+    expect(source).toContain('width="437" x="502"');
+    expect(source).toContain('width="151" x="798"');
+    const bodyRight = 502 + 437;
+    const claspRight = 798 + 151;
+    expect(claspRight).toBeGreaterThan(bodyRight);
+  });
+
+  it("gives the wallet its fold line", () => {
+    expect(source).toContain('d="M508 556c8 12 22 18 42 18h335"');
+  });
+
+  it("draws the stack as three discs with a flat top and a capped base", () => {
+    expect(source).toContain('<Ellipse cx="826" cy="790" rx="95" ry="32" />');
+    for (const seam of [828, 866, 904]) {
+      expect(source, `seam at ${seam} missing`).toContain(`d="M731 ${seam}a95 32 0 0 0 190 0"`);
+    }
+  });
+
+  it("leans the loose coin to the right of the stack, not through it", () => {
+    expect(source).toContain('transform="translate(986 833) rotate(20)"');
+    expect(source).toContain('<Ellipse cx="0" cy="0" rx="64" ry="98" />');
+    expect(source).toContain('<Ellipse cx="0" cy="0" rx="44" ry="74" />');
+  });
+
+  it("keeps the arrow clear of the coin above it", () => {
+    // Coin's lowest point is 296 + 118 = 414; the arrow tip stops at 436.
+    expect(source).toContain('d="M719 529V436"');
+    expect(296 + 118).toBeLessThan(436);
+  });
+});
+
+describe("empty-state illustration — the source file's faults must not return", () => {
+  it("does not reinstate the file's offset-oval coin", () => {
+    // Two rx103/ry113 ovals 28 units apart, plus two stray connecting arcs.
+    expect(source).not.toContain('rx="103" ry="113"');
+    expect(source).not.toContain("M728 148c32 7 49 20 66 36");
+    expect(source).not.toContain("M727 354c30-8 51-21 67-41");
+  });
+
+  it("does not reinstate the file's wallet, whose clasp sat inside the body", () => {
+    expect(source).not.toContain("M802 627h104c12 0 21 9 21 21v77");
+    expect(source).not.toContain("M474 526c14 21 33 27 66 27h326");
+  });
+
+  it("does not reinstate the file's tangled stack and coin", () => {
+    expect(source).not.toContain("M691 865c0-17 42-31 94-31s94 14 94 31");
+    expect(source).not.toContain("translate(956 831) rotate(30)");
+  });
+});
+
+describe("empty-state illustration — palette and canvas", () => {
+  it("keeps the reference palette's five greys", () => {
     for (const grey of FILE_GREYS) {
       expect(source, `${grey} missing`).toContain(`"${grey}"`);
     }
   });
 
-  it("keeps the drawing's own shapes, not a redrawn approximation", () => {
-    // A sample from each group. If the art is re-traced these change.
-    expect(source).toContain("M474 526c14 21 33 27 66 27h326"); // wallet fold
-    expect(source).toContain("M644 454l41-41 41 41"); // arrow head
-    expect(source).toContain("translate(956 831) rotate(30)"); // leaning coin
-    expect(source).toContain('cx="815"'); // clasp
-  });
-
-  it("drops the file's white page rect so the card shows through", () => {
+  it("has no white page rect, so the card shows through", () => {
     expect(source).not.toContain("#ffffff");
     expect(source).not.toContain('width="1536"');
   });
 
-  it("crops the viewBox to the art instead of keeping the 1536x1024 canvas", () => {
-    // 40 units of margin around the drawing's own bounds. A 10-unit crop was
-    // tried first and ran the ground shadow into the bottom edge.
-    expect(source).toContain('"111 93 1182 895"');
+  it("crops the viewBox to the art plus a margin", () => {
+    expect(source).toContain('"162 133 1109 848"');
     expect(source).not.toContain('"0 0 1536 1024"');
   });
 });
@@ -73,7 +127,7 @@ describe("empty-state illustration — dark lifts the strokes", () => {
     expect(source).toContain(`const DARK_STROKE = "${DARK_STROKE}"`);
   });
 
-  it("lands the dark stroke at the same contrast the file has on white", () => {
+  it("lands the dark stroke at the same contrast the greys have on white", () => {
     const lightRange = FILE_GREYS.map((grey) => ratio(grey, lightColors.white));
     const darkRatio = ratio(DARK_STROKE, darkColors.card);
 
@@ -96,7 +150,7 @@ describe("empty-state illustration — how it is presented", () => {
   });
 
   it("keeps its aspect ratio when sized", () => {
-    expect(source).toContain("const ASPECT_RATIO = 1182 / 895");
+    expect(source).toContain("const ASPECT_RATIO = 1109 / 848");
     expect(source).toContain("Math.round(width / ASPECT_RATIO)");
   });
 });
