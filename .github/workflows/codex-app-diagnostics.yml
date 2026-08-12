@@ -1,0 +1,30 @@
+name: Codex app CI diagnostics
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose-app:
+    name: app typecheck and tests with logs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - id: typecheck
+        name: App typecheck
+        continue-on-error: true
+        run: npm run typecheck -w @gogocash/mobile
+      - id: tests
+        name: App coverage tests
+        continue-on-error: true
+        run: npm run test:coverage -w @gogocash/mobile
+      - name: Require both diagnostics to pass
+        if: steps.typecheck.outcome != 'success' || steps.tests.outcome != 'success'
+        run: |
+          echo "::error::typecheck=${{ steps.typecheck.outcome }} tests=${{ steps.tests.outcome }}"
+          exit 1

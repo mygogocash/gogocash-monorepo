@@ -2,6 +2,8 @@ import { createElement } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { MobileSession } from "@mobile/auth/session";
+
 vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
@@ -14,8 +16,6 @@ vi.mock("@mobile/api/sharedClient", () => ({
 
 import { ToastProvider } from "@mobile/components/Toast";
 import { ProfileInfoPanel } from "@mobile/components/ProfileInfoPanel";
-import type { MobileSession } from "@mobile/auth/session";
-
 const session = {
   _id: "user-1",
   access_token: "token",
