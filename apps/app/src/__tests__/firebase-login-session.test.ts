@@ -144,6 +144,26 @@ describe("firebase login > exchangeFirebaseIdToken", () => {
     expect(headers).not.toHaveProperty("X-PDPA-Consent-ID");
   });
 
+  it("given a corrupted stored consent id > preserves auth and omits the unsafe header", async () => {
+    const fetchImpl = okFetch(fullResponse);
+
+    await expect(
+      exchangeFirebaseIdToken({
+        apiUrl: "https://api-staging.gogocash.co",
+        fetchImpl,
+        getConsentId: async () => "c_bad_abc\ndef",
+        idToken: "firebase-id-token",
+      }),
+    ).resolves.toMatchObject({ access_token: "backend-jwt-abc123" });
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const headers = fetchImpl.mock.calls[0]?.[1]?.headers as Record<
+      string,
+      string
+    >;
+    expect(headers).not.toHaveProperty("X-PDPA-Consent-ID");
+  });
+
   it("given consent storage hangs > starts auth after the bounded header-read budget", async () => {
     vi.useFakeTimers();
     try {
