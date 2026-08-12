@@ -57,7 +57,11 @@ import {
   resolveOwnedProfileFormValues,
   type ProfileResourceSnapshot,
 } from "@mobile/account/profileFormHydration";
-import { setCustomerProfileQueryData } from "@mobile/account/invalidateCustomerProfileQueries";
+import {
+  cancelCustomerProfileQueriesForIdentity,
+  invalidateCustomerProfileQueriesForIdentity,
+  setCustomerProfileQueryData,
+} from "@mobile/account/invalidateCustomerProfileQueries";
 import {
   buildProfileUpdatePayload,
   type ProfileFormValues,
@@ -303,36 +307,63 @@ export function ProfileInfoPanel({
       saveGenerationRef.current === saveGeneration &&
       mobileSessionMatchesIdentity(sessionRef.current, requestIdentity);
     try {
+      // Fence any pre-write GET for this exact account. Without this, its late
+      // response can replace the updated document in the shared query cache.
+      await cancelCustomerProfileQueriesForIdentity(
+        queryClient,
+        requestIdentity,
+      );
+      if (!ownsActiveSave()) {
+        return;
+      }
       const updatedProfile = await persistProfileUpdate(
         getMobileEnv().apiUrl,
         payload,
         requestIdentity,
       );
-      // Safe even if the visible session changed while the request was in
-      // flight: the predicate can update only the initiating account's cache.
+      if (!ownsActiveSave()) {
+        await invalidateCustomerProfileQueriesForIdentity(
+          queryClient,
+          requestIdentity,
+        );
+        return;
+      }
+
+      // A focus/refetch can start while the PUT is pending, so close that
+      // second race immediately before seeding the authoritative response.
+      await cancelCustomerProfileQueriesForIdentity(
+        queryClient,
+        requestIdentity,
+      );
+      if (!ownsActiveSave()) {
+        await invalidateCustomerProfileQueriesForIdentity(
+          queryClient,
+          requestIdentity,
+        );
+        return;
+      }
+
       setCustomerProfileQueryData(
         queryClient,
         requestIdentity,
         updatedProfile,
       );
-      if (ownsActiveSave()) {
-        const updatedValues = mapUserProfileToProfileFormValues(
-          updatedProfile,
-          current.username,
-        );
-        setUsername(updatedValues.username);
-        setIdType(updatedValues.idType);
-        setIdNumber(updatedValues.idNumber);
-        setAddress(updatedValues.address);
-        setCountry(updatedValues.country);
-        setState(updatedValues.state);
-        setCity(updatedValues.city);
-        setZip(updatedValues.zip);
-        setBirthdate(updatedValues.birthdate);
-        setEditBaseline(updatedValues);
-        setFormOwnerIdentity(requestIdentity);
-        hydratedProfileRef.current = updatedProfile;
-      }
+      const updatedValues = mapUserProfileToProfileFormValues(
+        updatedProfile,
+        current.username,
+      );
+      setUsername(updatedValues.username);
+      setIdType(updatedValues.idType);
+      setIdNumber(updatedValues.idNumber);
+      setAddress(updatedValues.address);
+      setCountry(updatedValues.country);
+      setState(updatedValues.state);
+      setCity(updatedValues.city);
+      setZip(updatedValues.zip);
+      setBirthdate(updatedValues.birthdate);
+      setEditBaseline(updatedValues);
+      setFormOwnerIdentity(requestIdentity);
+      hydratedProfileRef.current = updatedProfile;
     } catch {
       if (!ownsActiveSave()) {
         return;

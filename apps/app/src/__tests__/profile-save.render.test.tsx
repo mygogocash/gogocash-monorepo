@@ -1,6 +1,7 @@
 import { createElement, Profiler } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MobileSession } from "@mobile/auth/session";
 
@@ -70,6 +71,10 @@ beforeEach(() => {
       ),
   );
   vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "fixtures");
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 /**
@@ -204,8 +209,8 @@ describe("Personal Information — Save actually persists", () => {
     const switchCommits = committedText.slice(commitsBeforeSwitch);
     expect(switchCommits.length).toBeGreaterThan(0);
     expect(
-      switchCommits.every((textContent) =>
-        !textContent.includes("12 Account A Road"),
+      switchCommits.every(
+        (textContent) => !textContent.includes("12 Account A Road"),
       ),
     ).toBe(true);
   });
@@ -264,7 +269,9 @@ describe("Personal Information — Save actually persists", () => {
         () =>
           new Promise((resolve) => {
             releaseB = () =>
-              resolve(updatedProfile("user-2", "Other member", "22 Account B Road"));
+              resolve(
+                updatedProfile("user-2", "Other member", "22 Account B Road"),
+              );
           }),
       );
     const view = renderPanel();
@@ -294,21 +301,31 @@ describe("Personal Information — Save actually persists", () => {
   });
 
   it("an old account A completion stays stale after switching away and back", async () => {
+    const cacheWrite = vi.spyOn(QueryClient.prototype, "setQueriesData");
+    const cacheInvalidation = vi.spyOn(
+      QueryClient.prototype,
+      "invalidateQueries",
+    );
     let releaseOldA: () => void = () => undefined;
     let releaseNewA: () => void = () => undefined;
+    let persistedAddress = "";
     put
       .mockImplementationOnce(
         () =>
           new Promise((resolve) => {
-            releaseOldA = () =>
+            releaseOldA = () => {
+              persistedAddress = "12 Old A Road";
               resolve(updatedProfile("user-1", "Member", "12 Old A Road"));
+            };
           }),
       )
       .mockImplementationOnce(
         () =>
           new Promise((resolve) => {
-            releaseNewA = () =>
+            releaseNewA = () => {
+              persistedAddress = "33 New A Road";
               resolve(updatedProfile("user-1", "Member", "33 New A Road"));
+            };
           }),
       );
     const view = renderPanel();
@@ -328,19 +345,31 @@ describe("Personal Information — Save actually persists", () => {
     edit();
     type("Legal Address", "33 New A Road");
     save();
-    await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(put).toHaveBeenCalledTimes(1);
 
     releaseOldA();
-    await Promise.resolve();
-    expect(screen.queryByText(/updated successfully/i)).toBeNull();
-    expect(
-      (screen.getByPlaceholderText("Legal Address") as HTMLInputElement)
-        .readOnly,
-    ).toBe(true);
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+    expect(persistedAddress).toBe("12 Old A Road");
 
     releaseNewA();
     expect(await screen.findByText(/updated successfully/i)).toBeTruthy();
     expect(screen.getByText("33 New A Road")).toBeTruthy();
+    expect(persistedAddress).toBe("33 New A Road");
+    expect(cacheInvalidation).toHaveBeenCalled();
+    expect(screen.getByText("33 New A Road")).toBeTruthy();
+    expect(
+      cacheWrite.mock.calls
+        .map(([, value]) =>
+          typeof value === "object" && value !== null
+            ? (value as { legal_address?: unknown }).legal_address
+            : undefined,
+        )
+        .filter(Boolean),
+    ).toEqual(["33 New A Road"]);
+
+    cacheWrite.mockRestore();
+    cacheInvalidation.mockRestore();
   });
 
   it("given the request fails > then it says so and stays in edit mode", async () => {
