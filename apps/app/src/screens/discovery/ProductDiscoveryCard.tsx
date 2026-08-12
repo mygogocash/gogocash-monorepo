@@ -82,7 +82,7 @@ export const ProductDiscoveryCard = memo(function ProductDiscoveryCard({
           >
             <Text style={styles.productDiscoveryShopNowText}>{tc(product.shopNowLabel)}</Text>
             <ArrowRightIcon
-              color={colors.white}
+              color={colors.onPrimaryDark}
               size={16}
               strokeWidth={typography.iconStrokeWidth}
             />
