@@ -501,6 +501,51 @@ describe("insightToPayload > engagement kinds", () => {
     });
   });
 
+  // PostHog's RetentionQuery schema rejects unknown keys outright: sending
+  // `series` or `interval` fails the whole POST with a pydantic
+  // `extra_forbidden` 400, which blocks every asset queued behind it. The
+  // entities live in retentionFilter, and the period in retentionFilter.period.
+  it("given a retention insight > then the source omits series and interval (RetentionQuery forbids them)", () => {
+    const insight: InsightDef = {
+      key: "retention_engaged",
+      name: "Engaged Retention",
+      description: "Weekly retention of engaged users",
+      kind: "retention",
+      series: engagedSeries,
+      interval: "week",
+      retention: {
+        period: "Week",
+        totalIntervals: 8,
+        retentionType: "retention_first_time",
+      },
+    };
+
+    const payload = insightToPayload(insight, new Map([["engaged_user", 42]]));
+
+    expect(payload.query.source).not.toHaveProperty("series");
+    expect(payload.query.source).not.toHaveProperty("interval");
+    // the parts RetentionQuery does accept survive
+    expect(payload.query.source.kind).toBe("RetentionQuery");
+    expect(payload.query.source).toHaveProperty("retentionFilter");
+    expect(payload.query.source).toHaveProperty("properties");
+  });
+
+  it("given a non-retention insight > then series and interval are still sent", () => {
+    const insight: InsightDef = {
+      key: "dau_engaged",
+      name: "DAU — Engaged",
+      description: "Daily engaged users",
+      kind: "trends",
+      series: engagedSeries,
+      interval: "day",
+    };
+
+    const payload = insightToPayload(insight, new Map([["engaged_user", 42]]));
+
+    expect(payload.query.source).toHaveProperty("series");
+    expect(payload.query.source.interval).toBe("day");
+  });
+
   it("given a retention insight on a raw event > then the retention entities are event-typed", () => {
     const insight: InsightDef = {
       key: "retention_reach",

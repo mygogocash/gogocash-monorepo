@@ -261,10 +261,14 @@ export function insightToPayload(
 ): InsightPayload {
   const series = insight.series.map((s) => resolveInsightSeries(s, actionIdsByKey));
 
+  // RetentionQuery is the one kind that carries neither `series` nor
+  // `interval`: its entities live in retentionFilter.targetEntity /
+  // returningEntity and its cadence in retentionFilter.period. PostHog rejects
+  // unknown keys on the query schema, so sending them 400s the whole request.
+  const isRetention = insight.kind === "retention";
   const source: Record<string, unknown> = {
     kind: QUERY_KIND_BY_INSIGHT_KIND[insight.kind],
-    series,
-    interval: insight.interval,
+    ...(isRetention ? {} : { series, interval: insight.interval }),
     properties: insightPropertiesToPayload(insight, cohortIdsByKey),
   };
 
