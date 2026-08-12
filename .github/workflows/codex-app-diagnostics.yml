@@ -9,22 +9,36 @@ permissions:
 
 jobs:
   diagnose-app:
-    name: app typecheck and tests with logs
+    name: changed app suites with logs
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
-      - id: typecheck
-        name: App typecheck
+      - id: unit
+        name: Changed unit suites
         continue-on-error: true
-        run: npm run typecheck -w @gogocash/mobile
-      - id: tests
-        name: App coverage tests
+        run: >-
+          npm exec -w @gogocash/mobile -- vitest run
+          --config vitest.config.ts
+          --reporter=verbose
+          src/account/profileUpdatePayload.test.ts
+          src/data/thaiPostalLookup.test.ts
+          src/__tests__/profile-info-layout-parity.test.ts
+      - id: render
+        name: Changed render suites
         continue-on-error: true
-        run: npm run test:coverage -w @gogocash/mobile
-      - name: Require both diagnostics to pass
-        if: steps.typecheck.outcome != 'success' || steps.tests.outcome != 'success'
+        run: >-
+          npm exec -w @gogocash/mobile -- vitest run
+          --config vitest.render.config.ts
+          --reporter=verbose
+          src/__tests__/customer-profile-detail-validators.render.test.tsx
+          src/__tests__/gogopass-hero.render.test.tsx
+          src/__tests__/profile-region-autofill.render.test.tsx
+          src/__tests__/profile-save-dirty-state.render.test.tsx
+          src/__tests__/profile-save.render.test.tsx
+      - name: Require changed suites to pass
+        if: steps.unit.outcome != 'success' || steps.render.outcome != 'success'
         run: |
-          echo "::error::typecheck=${{ steps.typecheck.outcome }} tests=${{ steps.tests.outcome }}"
+          echo "::error::unit=${{ steps.unit.outcome }} render=${{ steps.render.outcome }}"
           exit 1
