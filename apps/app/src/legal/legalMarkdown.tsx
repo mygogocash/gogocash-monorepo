@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from "react";
-import { Linking, StyleSheet, Text, View } from "react-native";
+import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import {
   parseLegalMarkdown,
   type LegalMarkdownBlock,
@@ -8,6 +8,14 @@ import {
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { spacing, typography } from "@mobile/theme/tokens";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
+
+/**
+ * Narrowest a legal-table column may become before its cells stop being
+ * readable. #1748: five columns cannot be made legible inside a 320pt phone at
+ * any shrink factor, so the table reserves this much per column and scrolls
+ * horizontally instead of clipping what does not fit.
+ */
+const LEGAL_TABLE_MIN_COLUMN_WIDTH = 108;
 
 // Shared legal markdown parser used by Privacy Notice / Terms screens.
 // Adds ordered lists (`1. `), inline links (`[text](url)`), and inline code
@@ -167,14 +175,21 @@ export function createLegalMarkdownStyles(colors: ThemeColors) {
       marginVertical: 32,
       width: "100%",
     },
+    legalTableScroller: {
+      marginBottom: 16,
+      marginTop: 8,
+      width: "100%",
+    },
+    /** flexGrow so a table that fits still fills the width instead of hugging its minimum. */
+    legalTableScrollContent: {
+      flexGrow: 1,
+    },
     legalTable: {
       borderColor: "rgba(48, 65, 85, 0.14)",
       borderRadius: 8,
       borderWidth: 1,
-      marginBottom: 16,
-      marginTop: 8,
+      flexGrow: 1,
       overflow: "hidden",
-      width: "100%",
     },
     legalTableRow: {
       borderTopColor: "rgba(48, 65, 85, 0.1)",
@@ -198,6 +213,16 @@ export function createLegalMarkdownStyles(colors: ThemeColors) {
     legalTableCellDesktop: {
       fontSize: 14,
       lineHeight: 22,
+    },
+    /**
+     * Inside the horizontal scroller there is no width to flex against, so a
+     * fixed column width is what makes the cell wrap. Without it every row
+     * renders on one line and the table grows to thousands of points wide.
+     */
+    legalTableCellScrollable: {
+      flexBasis: LEGAL_TABLE_MIN_COLUMN_WIDTH,
+      flexGrow: 0,
+      width: LEGAL_TABLE_MIN_COLUMN_WIDTH,
     },
     legalTableHeaderCell: {
       fontWeight: "700",
@@ -361,10 +386,27 @@ export function LegalMarkdownBlockView({
   if (block.kind === "table") {
     const cellStyle = [
       styles.legalTableCell,
-      isDesktop ? styles.legalTableCellDesktop : null,
+      isDesktop ? styles.legalTableCellDesktop : styles.legalTableCellScrollable,
     ];
-    return (
-      <View accessibilityRole="summary" style={styles.legalTable}>
+    // #1748 — on a phone the table used to be `overflow: hidden` at 100% width,
+    // so on anything narrower than 400pt the outer columns were cut off with no
+    // gesture that reached them. Narrow screens now scroll the table sideways,
+    // with a fixed column width so each cell still wraps to a readable measure
+    // rather than stretching every row onto one very long line.
+    //
+    // Desktop keeps the original flex layout untouched: the content column is
+    // wide enough for the columns to share it, and wrapping it in a horizontal
+    // scroller would remove the width constraint and stop the cells wrapping.
+    const columnCount = Math.max(block.headers.length, 1);
+    const table = (
+      <View
+        accessibilityRole="summary"
+        style={[
+          styles.legalTable,
+          isDesktop ? null : { minWidth: columnCount * LEGAL_TABLE_MIN_COLUMN_WIDTH },
+        ]}
+        testID="legal-table"
+      >
         <View style={[styles.legalTableRow, styles.legalTableHeaderRow]}>
           {block.headers.map((header, index) => (
             <Text
@@ -385,6 +427,21 @@ export function LegalMarkdownBlockView({
           </View>
         ))}
       </View>
+    );
+
+    if (isDesktop) {
+      return table;
+    }
+
+    return (
+      <ScrollView
+        contentContainerStyle={styles.legalTableScrollContent}
+        horizontal
+        showsHorizontalScrollIndicator
+        style={styles.legalTableScroller}
+      >
+        {table}
+      </ScrollView>
     );
   }
 
