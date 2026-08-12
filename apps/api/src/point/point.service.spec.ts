@@ -27,6 +27,7 @@ import { legacyQuestPayoutConfigChecksum } from 'src/tasks/legacy-reward-manifes
 import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.schema';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import { computeLeaderboardSnapshotHash } from '../tasks/legacy-reward-evidence-generator';
 
 // #1300 — mid-campaign task edits write an admin activity record. These specs
 // assert quest behaviour, not the audit sink, so the sink is a no-op double.
@@ -3042,6 +3043,68 @@ describe('PointService', () => {
       );
       expect(rows).toHaveLength(1);
       expect(rows[0].point).toBe(200);
+    });
+
+    it('legacy_v1 > given equal points returned in different Mongo orders > then user-id tie ordering and the frozen snapshot checksum stay identical', async () => {
+      const lowerUserId = new Types.ObjectId('000000000000000000000002');
+      const higherUserId = new Types.ObjectId('000000000000000000000003');
+      const row = (userId: Types.ObjectId) => ({
+        _id: userId,
+        user_id: userId,
+        username: `user-${userId.toHexString()}`,
+        email: `${userId.toHexString()}@example.com`,
+        point: 400,
+        unique_merchants: [],
+        conversion: [],
+        extra_point_received: 0,
+        bonus_over_300_received: 0,
+      });
+
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          start_date: new Date('2026-07-01T00:00:00.000Z'),
+          end_date: new Date('2026-07-31T00:00:00.000Z'),
+          tasks: [],
+        }),
+      );
+      jest
+        .spyOn(
+          service as unknown as {
+            getQuestExtraPointTasksForRange: () => Promise<unknown[]>;
+          },
+          'getQuestExtraPointTasksForRange',
+        )
+        .mockResolvedValue([]);
+      pointModel.aggregate
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([row(higherUserId), row(lowerUserId)])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([row(lowerUserId), row(higherUserId)])
+        .mockResolvedValueOnce([]);
+
+      const first = await service.getQuestRankListOfPoint(startDate, endDate);
+      const second = await service.getQuestRankListOfPoint(startDate, endDate);
+      const identity = (entry: { user_id: unknown; point: number }) => ({
+        user_id: String(entry.user_id),
+        point: Number(entry.point),
+      });
+
+      expect(first.map((entry) => String(entry.user_id))).toEqual([
+        lowerUserId.toHexString(),
+        higherUserId.toHexString(),
+      ]);
+      expect(second.map((entry) => String(entry.user_id))).toEqual(
+        first.map((entry) => String(entry.user_id)),
+      );
+      const firstHash = computeLeaderboardSnapshotHash(first.map(identity));
+      const secondHash = computeLeaderboardSnapshotHash(second.map(identity));
+      expect(firstHash).toBe(secondHash);
+      expect(firstHash).toBe(
+        '180e74728db3b40ee20a803d26bfa7da5ab0bfcc0ad3c3ab91aa751ee75483cb',
+      );
     });
 
     it('getPublicQuestLeaderboard > given task_v2 covering quest > then strips PII from ledger ranks', async () => {

@@ -295,6 +295,29 @@ describe('buildLegacyRewardEvidence > refuse conditions', () => {
     expect(rank.recipients.map((r) => r.rank)).toEqual([1, 2]);
   });
 
+  it('refuses a tie crossing the special top-10 boundary even when rank 10 is not funded', () => {
+    expect(() =>
+      buildLegacyRewardEvidence({
+        quest: quest(), // only ranks 1 and 2 are funded
+        leaderboard: lb([
+          [1, 1000],
+          [2, 900],
+          [3, 800],
+          [4, 700],
+          [5, 600],
+          [6, 500],
+          [7, 400],
+          [8, 300],
+          [9, 200],
+          [10, 100],
+          [11, 100],
+        ]),
+        specialRows: [],
+        ...baseArgs,
+      }),
+    ).toThrow('special top-10 tie-straddle');
+  });
+
   it('refuses when reviewed_by is blank', () => {
     expect(() =>
       buildLegacyRewardEvidence({

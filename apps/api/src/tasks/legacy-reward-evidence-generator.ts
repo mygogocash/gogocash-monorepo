@@ -237,6 +237,19 @@ function assertNoTieStraddle(
           `Refuse: tie-straddle at funded rank(s); tied cohort points=${point} users=[${cohort.join(', ')}]`,
         );
       }
+
+      // getSpacialPointNextRound grants an additional 80 points by positional
+      // rank <= 10. A tied cohort that crosses positions 10/11 has no approved
+      // winner policy, so deterministic display ordering must not silently
+      // authorize one member while excluding the other from payout evidence.
+      if (i < 10 && j >= 10) {
+        const cohort = leaderboard
+          .slice(i, j + 1)
+          .map((row) => String(row.user_id));
+        throw new Error(
+          `Refuse: special top-10 tie-straddle; tied cohort points=${point} users=[${cohort.join(', ')}]`,
+        );
+      }
     }
     i = j + 1;
   }
