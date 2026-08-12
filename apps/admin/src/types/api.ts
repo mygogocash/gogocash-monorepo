@@ -706,7 +706,7 @@ export interface Offer {
   preview_url: string;
   special_commissions: unknown[];
   tracking_link: string;
-  /** Admin-reviewed public advertiser hosts for product-level redirects. */
+  /** Admin-reviewed hostname-only advertiser authority for product-level redirects; never derived from tracking or preview URLs. */
   merchant_domains?: string[];
   tracking_type: string;
   validation_terms: number;

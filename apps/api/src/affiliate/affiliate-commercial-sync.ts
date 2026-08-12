@@ -36,6 +36,9 @@ export const AFFILIATE_COMMERCIAL_SYNC_FIELDS = [
  * changed through the admin Brand APIs instead.
  */
 export const AFFILIATE_SYNC_FORBIDDEN_FIELDS = [
+  // Reviewed routing authority. Provider payloads must never manufacture or
+  // erase merchant authorization; #1516 backfills it only from reviewed proof.
+  'merchant_domains',
   'brand_id',
   'offer_name',
   'offer_name_display',
@@ -64,6 +67,21 @@ export const AFFILIATE_SYNC_FORBIDDEN_FIELDS = [
   'banner_mobile',
   'banner_asset',
 ] as const;
+
+/**
+ * Last-line fence for provider refresh paths that do not use the managed-sync
+ * builder (for example, commission "fetch best"). Keeping this adjacent to
+ * the allowlist means a new provider field cannot silently rewrite reviewed
+ * routing authority or Brand-owned catalogue state.
+ */
+export function fenceAffiliateSyncPatch(
+  patch: Record<string, unknown>,
+): Record<string, unknown> {
+  const forbidden = new Set<string>(AFFILIATE_SYNC_FORBIDDEN_FIELDS);
+  return Object.fromEntries(
+    Object.entries(patch).filter(([field]) => !forbidden.has(field)),
+  );
+}
 
 export type ManagedAffiliateSource = Exclude<OfferSource, 'manual'>;
 

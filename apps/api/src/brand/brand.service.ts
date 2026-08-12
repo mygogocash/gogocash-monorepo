@@ -1045,7 +1045,6 @@ export class BrandService {
     const patch: Record<string, unknown> = {};
     if (dto.tracking_link !== undefined) {
       patch.tracking_link = assertSafeTrackingLink(dto.tracking_link);
-      patch.preview_url = patch.tracking_link;
     }
     if (dto.partner_availability !== undefined) {
       patch.partner_availability = dto.partner_availability;

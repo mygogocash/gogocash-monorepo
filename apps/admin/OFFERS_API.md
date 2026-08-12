@@ -132,7 +132,15 @@ interface Offer {
   merchant_id: number;
   offer_name: string;
   offer_name_display: string;
+  // Provider/admin-owned customer tracking redirect. Never copied to preview_url.
   tracking_link: string;
+  // Partner-owned advertiser page; never used to derive redirect authorization.
+  preview_url: string;
+  // Presentation-only directory/store page.
+  directory_page: string;
+  // Admin-reviewed hostname-only authority for product redirects. Never derive
+  // this from a tracking link, preview URL, or a redirect chain.
+  merchant_domains?: string[];
   tracking_type: string;
   logo_desktop: string;
   logo_mobile: string;
