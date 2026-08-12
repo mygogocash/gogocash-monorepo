@@ -6,9 +6,9 @@ import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 
 export const MERCHANT_DOMAIN_AUTHORITY_MANIFEST_SCHEMA =
   'gogocash.merchant-domain-authority-manifest.v1';
-export const MERCHANT_DOMAIN_AUTHORITY_TARGET_PREFIX =
+const MERCHANT_DOMAIN_AUTHORITY_TARGET_PREFIX =
   'gogocash-mongo-target/v1:sha256:';
-export const MAX_REVIEW_REFERENCE_LENGTH = 512;
+const MAX_REVIEW_REFERENCE_LENGTH = 512;
 const REVIEW_REFERENCE_FINGERPRINT_CONTEXT =
   'gogocash/merchant-domain-authority/review-reference/v1\0';
 
