@@ -25,7 +25,9 @@
 # Optional authenticated customer data probe:
 #   CUSTOMER_JWT=<a valid customer Bearer token> ./scripts/railway-acceptance.sh
 #
-# This script is READ-ONLY against the platform. It performs HTTP GETs only.
+# This script is read-only against platform DATA. It performs HTTP GETs, with
+# one exception: when ADMIN_EMAIL/ADMIN_PASSWORD are set, A2 POSTs to
+# /admin/login (a credential check that mutates nothing but a session record).
 # The admin /tasks/* routes it can call are idempotent re-syncs (guarded by
 # add_point/conversion_status idempotency in the controller).
 

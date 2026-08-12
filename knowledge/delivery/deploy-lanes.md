@@ -59,6 +59,15 @@ CREATE_CONTAINER / "unable to connect to the registry" class). Provisioning
 steps:
 [docs/railway-preview-service-split.md](../../docs/railway-preview-service-split.md).
 
+**The preview digest advances automatically.** Since 2026-08-12 the
+`repin-preview` job in `.depot/workflows/images.yml` pins
+`gogocash-app-preview` to the digest the same run scanned, redeploys, and
+verifies the running deployment serves it (`scripts/railway-repin-preview-app.mjs`,
+fail-closed, using the preview-scoped `RAILWAY_PREVIEW_WRITE_TOKEN`). Production
+is never written by CI. Manual fallback:
+[docs/depot-railway-image-cutover.md](../../docs/depot-railway-image-cutover.md).
+One command reports the whole chain: `npm run promote:status`.
+
 Until the split is live, a green health endpoint or a branch pointer on a shared
 service is containment only — not exact-SHA isolation.
 

@@ -1,6 +1,9 @@
 # Native Depot CI — immutable candidate → scan → exact-digest lane tag.
-# Railway still builds from Dockerfiles until the founder flips each Source to
-# GHCR (docs/depot-railway-image-cutover.md). This workflow never writes Railway.
+# The publish job never writes Railway. The repin-preview job is the single,
+# deliberate exception (approved 2026-08-12): it pins gogocash-app-preview to
+# the exact digest this run scanned, using the preview-scoped
+# RAILWAY_PREVIEW_WRITE_TOKEN. Production is never written by CI — the R0
+# cutover in docs/depot-railway-image-cutover.md remains a human decision.
 name: Images (Depot → GHCR)
 
 on:
@@ -47,6 +50,10 @@ jobs:
     name: Candidate · scan · promote digest
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 60
+    outputs:
+      lane: ${{ steps.lane.outputs.group }}
+      app_image_ref: ${{ steps.evidence.outputs.app_image_ref }}
+      rollback_ref: ${{ steps.evidence.outputs.rollback_ref }}
     env:
       COMMIT_SHA: ${{ github.sha }}
       GHCR_PREFIX: ghcr.io/mygogocash
@@ -326,6 +333,24 @@ jobs:
               node scripts/deployment/release-envelope.mjs
           done < release-evidence/candidate-digests.tsv
 
+      # The repin job must receive the digest from THIS run's scanned
+      # evidence, never from a floating tag or a log scrape.
+      - name: Export authorized image reference
+        id: evidence
+        env:
+          LANE: ${{ steps.lane.outputs.group }}
+        run: |
+          set -euo pipefail
+          tsv="release-evidence/${LANE}-exact-image-refs.tsv"
+          app_image_ref="$(awk -F'\t' '$1 == "gogocash-app-web" { print $2; exit }' "$tsv")"
+          rollback_ref="$(awk -F'\t' '$1 == "gogocash-app-web" { print $3; exit }' "$tsv")"
+          if [ -z "$app_image_ref" ]; then
+            echo "::error::no gogocash-app-web row in exact-image evidence"
+            exit 1
+          fi
+          echo "app_image_ref=$app_image_ref" >> "$GITHUB_OUTPUT"
+          echo "rollback_ref=$rollback_ref" >> "$GITHUB_OUTPUT"
+
       - name: Upload release evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -338,3 +363,37 @@ jobs:
       - name: Logout from GHCR
         if: ${{ always() }}
         run: docker logout ghcr.io || true
+
+  # Preview lane only. Pins gogocash-app-preview to the digest this run
+  # scanned, redeploys, and proves the RUNNING deployment serves it. The
+  # script fails closed on the three silent failures observed 2026-08-12:
+  # a pin that does not persist, a redeploy of the old image, and a SUCCESS
+  # on the stale digest. Production is deliberately absent from this job.
+  repin-preview:
+    name: Repin preview app to the scanned digest
+    needs: publish
+    if: ${{ needs.publish.outputs.lane == 'preview' }}
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+      - name: Install pinned Railway CLI
+        run: npm install --global @railway/cli@5.28.1
+      - name: Repin, redeploy, and verify the served digest
+        env:
+          # Preview-environment-scoped write token. Never a production token:
+          # the promote chain's production writes stay human-driven.
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_PREVIEW_WRITE_TOKEN }}
+          RAILWAY_EXPECTED_PREVIEW_APP_IMAGE: ${{ needs.publish.outputs.app_image_ref }}
+          RELEASE_COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${RAILWAY_TOKEN:-}" ]; then
+            echo "::error::RAILWAY_PREVIEW_WRITE_TOKEN is not configured. Create a preview-scoped write token and set it with: depot ci secrets set RAILWAY_PREVIEW_WRITE_TOKEN"
+            exit 1
+          fi
+          node scripts/railway-repin-preview-app.mjs
+          echo "rollback reference: ${{ needs.publish.outputs.rollback_ref }}" >> "$GITHUB_STEP_SUMMARY"

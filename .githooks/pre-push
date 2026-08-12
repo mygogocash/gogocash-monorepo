@@ -52,7 +52,21 @@ fi
 
 if [ -z "$BASE" ]; then
   say 'no origin/main to compare against — running the full gate set'
-  CHANGED="apps/api/ apps/app/ apps/admin/ package.json"
+  # One pseudo-path per line: touched() matches ^-anchored patterns per line,
+  # so a single space-joined string used to light only the ^apps/api/ flag
+  # while claiming to be the full set. package.json trips ROOT_CONFIG (fans
+  # out to every workspace) plus the delivery and CI-workflow gates;
+  # .gitleaks.toml trips the security gate.
+  CHANGED="$(printf '%s\n' \
+    apps/api/ \
+    apps/app/ \
+    apps/admin/ \
+    apps/admin-native/ \
+    packages/gototrack-mcp/ \
+    packages/ \
+    knowledge/ \
+    .gitleaks.toml \
+    package.json)"
 else
   CHANGED="$(git diff --name-only "$BASE"..HEAD)"
 fi
@@ -103,6 +117,9 @@ touched '^scripts/promote' && DELIVERY_SCRIPTS=1
 touched '^scripts/release-readiness' && DELIVERY_SCRIPTS=1
 touched '^scripts/deployment/release-envelope' && DELIVERY_SCRIPTS=1
 touched '^scripts/railway-apply-secrets' && DELIVERY_SCRIPTS=1
+touched '^scripts/railway-lane-check' && DELIVERY_SCRIPTS=1
+touched '^scripts/railway-deployment-identity' && DELIVERY_SCRIPTS=1
+touched '^scripts/railway-repin-preview-app' && DELIVERY_SCRIPTS=1
 touched '^scripts/posthog-web-sourcemaps\.test\.mjs$' && DELIVERY_SCRIPTS=1
 touched '^scripts/probe-cloudflare-image-sources\.mjs$' && DELIVERY_SCRIPTS=1
 touched '^scripts/probe-cloudflare-image-sources\.test\.mjs$' && DELIVERY_SCRIPTS=1
@@ -166,12 +183,13 @@ Run it directly to see the output, or push with --no-verify if you are certain."
 }
 
 if [ "$API" = 1 ]; then
-  # test:cov, not test: it enforces the coverage thresholds in apps/api's jest
-  # config, and pins --maxWorkers/--workerIdleMemoryLimit so a large suite does
-  # not OOM (the fix from #853).
+  # tsc + lint stay local: they are the cfe33e63 gap (swc builds without
+  # typechecking) and they fail in seconds. The full api suite moved to CI's
+  # api-test job (2026-08-12) — 511 specs cost minutes per push locally while
+  # CI runs them on every push anyway. Run them yourself before risky work:
+  #   npm run test:cov -w gogocash-api
   run 'api  · typecheck'  npm exec -- tsc -p apps/api/tsconfig.json --noEmit
   run 'api  · lint'       npm run lint:ci -w gogocash-api
-  run 'api  · tests'      npm run test:cov -w gogocash-api
 fi
 
 if [ "$APP" = 1 ]; then

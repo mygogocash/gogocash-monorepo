@@ -20,7 +20,26 @@ manual (`npm run promote:preview|production`).
 4. Manual promote still owns branch movement — this cutover only changes _how_
    Railway gets the image after `preview` / `production` advances.
 
-## Preview cutover (do this first)
+## Preview repin — automated since 2026-08-12
+
+The publish → repin → verify sequence below no longer needs a human on the
+preview lane. On every `preview` push, the `repin-preview` job in
+[`.depot/workflows/images.yml`](../.depot/workflows/images.yml) reads the
+exact digest from the run's own scanned evidence, applies it via the
+environment-scoped `serviceInstanceUpdate` mutation (the CLI's
+`service source connect` silently drops the pin — observed 2026-08-12), reads
+the pin back, redeploys, and only reports success when a NEW deployment
+serves the authorized digest at SUCCESS and `env-manifest.json` identifies the
+release SHA. It authenticates with the preview-scoped
+`RAILWAY_PREVIEW_WRITE_TOKEN` (`depot ci secrets set`). Production is never
+written by CI.
+
+Check the whole chain any time with `npm run promote:status`.
+
+The manual sequence below remains the fallback when the job is red or the
+token is unavailable.
+
+## Preview cutover (manual fallback)
 
 For issue #1112, cut over only `gogocash-app-preview`. Other preview services
 need a separate reviewed change that adds their row to exact-image evidence:

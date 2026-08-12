@@ -523,7 +523,8 @@ test('native-android.yml runs eas build --local on 8-CPU Depot without leaking t
 
 test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () => {
   const ci = stripComments(read(CI));
-  for (const job of ['api', 'app', 'admin', 'repo-wide']) {
+  // api-test is the split-out heavy leg; api-typecheck/api-lint ride -4.
+  for (const job of ['api-test', 'app', 'admin', 'repo-wide']) {
     assert.match(
       ci,
       new RegExp(`^\\s{2}${job}:[\\s\\S]*?runs-on:\\s*depot-ubuntu-24\\.04-8`, 'm'),
@@ -1221,6 +1222,61 @@ test('image publication cannot bypass the fast-forward promotion chain', () => {
     w.match(/Resolve and scan immutable candidate digests[\s\S]*?Promote exact scanned digests/)?.[0] ?? '',
     /images=\([^)]*(?:gogocash-api|gogocash-admin|gogocash-mongo-backup)/,
     'unaccepted service candidates must not enter exact-image release evidence',
+  );
+});
+
+test('preview repin is the only Railway write and fails closed', () => {
+  const w = stripComments(read(IMAGES));
+  const repin = jobBlock(w, 'repin-preview');
+  assert.ok(repin.length > 0, 'images.yml must define the repin-preview job');
+  assert.match(repin, /needs:\s*publish/, 'repin must consume digests from the publish job it follows');
+  assert.match(
+    repin,
+    /if:.*outputs\.lane == 'preview'/,
+    'repin must be gated to the preview lane',
+  );
+  assert.match(
+    repin,
+    /RAILWAY_TOKEN:.*RAILWAY_PREVIEW_WRITE_TOKEN/,
+    'repin must authenticate with the preview-scoped write token',
+  );
+  assert.doesNotMatch(
+    repin,
+    /RAILWAY_PRODUCTION/,
+    'repin must never reference a production Railway token',
+  );
+  assert.match(
+    repin,
+    /railway-repin-preview-app\.mjs/,
+    'repin must run the fail-closed repin script',
+  );
+  assert.match(
+    repin,
+    /RAILWAY_EXPECTED_PREVIEW_APP_IMAGE:.*outputs\.app_image_ref/,
+    'the authorized digest must come from this run’s scanned evidence output',
+  );
+
+  // The publish job stays write-free: its only railway mention may be the
+  // repin wiring in its outputs block, never a CLI or API call.
+  const publish = jobBlock(w, 'publish');
+  assert.doesNotMatch(
+    publish,
+    /railway (api|redeploy|variable|up)/,
+    'the publish job must never write Railway',
+  );
+
+  const script = stripComments(read('scripts/railway-repin-preview-app.mjs'));
+  assert.match(
+    script,
+    /serviceInstanceUpdate/,
+    'repin must use the environment-scoped mutation; the service-level CLI silently drops the pin',
+  );
+  // The script's comments cite `railway service source connect` as the broken
+  // path, so match the executable argv form, not the prose.
+  assert.doesNotMatch(
+    script,
+    /"service",\s*"source",\s*"connect"/,
+    'the CLI source-connect path echoed pins without persisting them (2026-08-12)',
   );
 });
 

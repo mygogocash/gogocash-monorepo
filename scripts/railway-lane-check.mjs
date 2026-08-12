@@ -102,6 +102,7 @@ export const LANE_QUERY = `
               repo
             }
             latestDeployment {
+              id
               status
               meta
             }
@@ -376,7 +377,9 @@ export function railwayServiceContracts(lane) {
   throw new Error(`unknown lane: ${lane}`);
 }
 
-function readLiveLanePayload(expected) {
+// Exported for railway-repin-preview-app.mjs and promote-status.mjs, which
+// reuse the same narrow read-only query instead of defining their own.
+export function readLiveLanePayload(expected) {
   const output = execFileSync(
     "railway",
     [
