@@ -8,6 +8,9 @@ export const MERCHANT_DOMAIN_AUTHORITY_MANIFEST_SCHEMA =
   'gogocash.merchant-domain-authority-manifest.v1';
 export const MERCHANT_DOMAIN_AUTHORITY_TARGET_PREFIX =
   'gogocash-mongo-target/v1:sha256:';
+export const MAX_REVIEW_REFERENCE_LENGTH = 512;
+const REVIEW_REFERENCE_FINGERPRINT_CONTEXT =
+  'gogocash/merchant-domain-authority/review-reference/v1\0';
 
 type AuthoritySource = 'involve' | 'optimise' | 'accesstrade';
 type CurrentDomainsState = 'absent' | 'empty';
@@ -63,6 +66,18 @@ function canonicalJson(value: unknown): string {
 export function manifestChecksum(manifest: unknown): string {
   return createHash('sha256')
     .update(canonicalJson(manifest), 'utf8')
+    .digest('hex');
+}
+
+/**
+ * Review references remain inside the checksummed manifest but can be ticket
+ * URLs or private evidence pointers. Receipts bind them without disclosing
+ * their contents or any query-string credential.
+ */
+export function reviewReferenceFingerprint(reference: string): string {
+  return createHash('sha256')
+    .update(REVIEW_REFERENCE_FINGERPRINT_CONTEXT, 'utf8')
+    .update(reference, 'utf8')
     .digest('hex');
 }
 
@@ -288,10 +303,11 @@ function assertManifest(manifest: MerchantDomainAuthorityManifest): void {
       );
     if (
       typeof entry.review_reference !== 'string' ||
-      !entry.review_reference.trim()
+      !entry.review_reference.trim() ||
+      entry.review_reference.length > MAX_REVIEW_REFERENCE_LENGTH
     ) {
       throw new Error(
-        'Merchant-domain manifest requires a non-empty review reference.',
+        `Merchant-domain manifest requires a non-empty review reference of at most ${MAX_REVIEW_REFERENCE_LENGTH} characters.`,
       );
     }
   }
@@ -421,7 +437,9 @@ export async function applyReviewedMerchantDomainManifest(
     source: entry.source,
     offer_id: entry.offer_id,
     merchant_id: entry.merchant_id,
-    review_reference: entry.review_reference,
+    review_reference_fingerprint: reviewReferenceFingerprint(
+      entry.review_reference,
+    ),
   }));
   if (!options.apply) {
     return {

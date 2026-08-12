@@ -2,6 +2,7 @@ import {
   applyReviewedMerchantDomainManifest,
   inventoryMerchantDomainAuthorities,
   manifestChecksum,
+  reviewReferenceFingerprint,
 } from './merchant-domain-authority-backfill';
 
 const TARGET =
@@ -207,6 +208,54 @@ describe('reviewed merchant-domain manifest apply', () => {
         ...request({ expectedManifestChecksum: manifestChecksum(badManifest) }),
       }),
     ).rejects.toThrow(/hostname-only/i);
+    expect(collection.findOne).not.toHaveBeenCalled();
+    expect(collection.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('keeps a reviewed URL reference checksummed but emits only its domain-separated fingerprint', async () => {
+    const reviewReference =
+      'https://tickets.example/1516?review-token=not-for-a-receipt';
+    const reviewedManifest = {
+      ...manifest,
+      entries: [{ ...manifest.entries[0], review_reference: reviewReference }],
+    };
+    const collection = {
+      findOne: jest.fn(async () => row()),
+      updateOne: jest.fn(),
+    };
+
+    const receipt = await applyReviewedMerchantDomainManifest(
+      collection as never,
+      reviewedManifest,
+      {
+        ...request({ apply: false }),
+        expectedManifestChecksum: manifestChecksum(reviewedManifest),
+      },
+    );
+
+    expect(receipt.entries).toEqual([
+      expect.objectContaining({
+        review_reference_fingerprint:
+          reviewReferenceFingerprint(reviewReference),
+      }),
+    ]);
+    expect(JSON.stringify(receipt)).not.toContain(reviewReference);
+    expect(JSON.stringify(receipt)).not.toContain('review-token');
+    expect(receipt.entries[0]).not.toHaveProperty('review_reference');
+  });
+
+  it('refuses an oversized review reference before reading or writing', async () => {
+    const oversized = {
+      ...manifest,
+      entries: [{ ...manifest.entries[0], review_reference: 'a'.repeat(513) }],
+    };
+    const collection = { findOne: jest.fn(), updateOne: jest.fn() };
+
+    await expect(
+      applyReviewedMerchantDomainManifest(collection as never, oversized, {
+        ...request({ expectedManifestChecksum: manifestChecksum(oversized) }),
+      }),
+    ).rejects.toThrow(/review reference/i);
     expect(collection.findOne).not.toHaveBeenCalled();
     expect(collection.updateOne).not.toHaveBeenCalled();
   });

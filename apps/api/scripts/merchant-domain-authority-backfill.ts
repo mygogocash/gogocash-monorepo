@@ -5,6 +5,8 @@
  * writes reviewed hostname authorities after the exact target, checksum, and
  * second-review acknowledgement bind the operation. It never reads URL fields
  * to derive candidates and its receipts intentionally contain no URLs or URI.
+ * The manifest review_reference is checksummed but receipts emit only its
+ * domain-separated fingerprint, never the raw review reference.
  *
  * Inventory:
  *   npm run inventory:merchant-domain-authority
