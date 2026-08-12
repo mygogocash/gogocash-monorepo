@@ -40,7 +40,11 @@ import {
   ProfileSocialBrandIcon,
   type ProfileSocialBrand,
 } from "@mobile/components/ProfileSocialBrandIcons";
-import type { MobileSession, MobileSessionIdentity } from "@mobile/auth/session";
+import type {
+  MobileSession,
+  MobileSessionIdentity,
+  MobileSessionStore,
+} from "@mobile/auth/session";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import { haptics } from "@mobile/lib/haptics";
 import { collectProfileSaveErrors } from "@mobile/lib/profileSaveValidation";
@@ -197,7 +201,7 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
   const resetAfterAccountChange = useCallback(
     (nextSession: MobileSession | null | undefined) => {
       const cleared = emptyProfileFormValues(
-        resolveProfileDisplayName(nextSession ?? {}),
+        resolveProfileDisplayName(nextSession ?? null),
       );
       editGenerationRef.current += 1;
       restoreFormValues(cleared);
@@ -262,8 +266,7 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
     }
 
     const requestGeneration = editGenerationRef.current;
-    let sessionStore: Awaited<ReturnType<typeof getSharedSessionStore>> | null =
-      null;
+    let sessionStore: MobileSessionStore | null = null;
     setSaving(true);
     try {
       sessionStore = await getSharedSessionStore();
@@ -299,7 +302,14 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
       // The shared client also rejects if the account changes between our
       // preflight and its request dispatch. Re-read the authoritative store so
       // that race is reported as an account change, not as a network failure.
-      const sessionAtFailure = await sessionStore?.getSession().catch(() => null);
+      let sessionAtFailure: MobileSession | null | undefined;
+      if (sessionStore) {
+        try {
+          sessionAtFailure = await sessionStore.getSession();
+        } catch {
+          sessionAtFailure = null;
+        }
+      }
       if (
         sessionAtFailure !== undefined &&
         (!sessionAtFailure ||
