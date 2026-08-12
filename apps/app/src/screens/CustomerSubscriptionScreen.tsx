@@ -476,7 +476,7 @@ function createSubscriptionScreenStyles(colors: ThemeColors) {
       minHeight: 48,
     },
     primaryActionText: {
-      color: colors.white,
+      color: colors.onPrimaryDark,
       fontFamily: typography.family,
       fontSize: typography.body,
       fontWeight: "700",

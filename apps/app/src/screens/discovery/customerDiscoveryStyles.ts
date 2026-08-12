@@ -167,7 +167,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       lineHeight: 20,
     },
     productDiscoverySidebarTextActive: {
-      color: colors.white,
+      color: colors.onPrimaryDark,
       fontWeight: "500",
     },
     productDiscoveryFilterPanel: {
@@ -240,7 +240,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       lineHeight: 16,
     },
     productDiscoveryPillTextActive: {
-      color: colors.white,
+      color: colors.onPrimaryDark,
     },
     productDiscoveryCashbackPillTextActive: {
       color: colors.primaryDark,
@@ -375,7 +375,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.md,
     },
     productDiscoveryShopNowText: {
-      color: colors.white,
+      color: colors.onPrimaryDark,
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "700",
@@ -466,7 +466,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.lg,
     },
     productDiscoveryTermsCloseText: {
-      color: colors.white,
+      color: colors.onPrimaryDark,
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "700",
@@ -638,7 +638,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       lineHeight: 18,
     },
     shopDirectoryCategoryTextActive: {
-      color: colors.white,
+      color: colors.onPrimaryDark,
       fontWeight: "500",
     },
     shopDirectoryMain: {
@@ -702,7 +702,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       lineHeight: 16,
     },
     shopDirectoryPillTextActive: {
-      color: colors.white,
+      color: colors.onPrimaryDark,
     },
     // Unified sort-chip text (14 / 600) — mirrors the web app's text-sm font-semibold
     // sort pills and the category screen's sortPillText so every sort bar reads the same.
@@ -714,7 +714,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       lineHeight: 20,
     },
     directorySortPillTextActive: {
-      color: colors.white,
+      color: colors.onPrimaryDark,
     },
     shopDirectorySortBlock: {
       gap: spacing.sm,
@@ -1332,7 +1332,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       fontWeight: typography.bodyWeight,
     },
     discoverCategoryTextActive: {
-      color: colors.white,
+      color: colors.onPrimaryDark,
       fontWeight: "500",
     },
     productGrid: {
@@ -1432,7 +1432,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       minHeight: 40,
     },
     productShopButtonText: {
-      color: colors.white,
+      color: colors.onPrimaryDark,
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "600",

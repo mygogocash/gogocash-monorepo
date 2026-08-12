@@ -255,10 +255,10 @@ function ReferralEarnCard({
                   : `${tc(webReferralPage.earn.inviteLinkLabel)} : ${displayLink}`}
               </Text>
               {copied ? (
-                <CheckIcon color={colors.white} size={24} strokeWidth={typography.iconStrokeWidth} />
+                <CheckIcon color={colors.onPrimaryDark} size={24} strokeWidth={typography.iconStrokeWidth} />
               ) : (
                 <ContentCopyIcon
-                  color={colors.white}
+                  color={colors.onPrimaryDark}
                   size={24}
                   strokeWidth={typography.iconStrokeWidth}
                 />
@@ -678,14 +678,14 @@ function createReferralScreenStyles(colors: ThemeColors) {
     justifyContent: "space-between",
   },
   copyLabel: {
-    color: colors.white,
+    color: colors.onPrimaryDark,
     fontFamily: typography.family,
     fontSize: 20,
     fontWeight: "700",
     lineHeight: 26,
   },
   copyLink: {
-    color: colors.white,
+    color: colors.onPrimaryDark,
     flex: 1,
     fontFamily: typography.family,
     fontSize: 16,

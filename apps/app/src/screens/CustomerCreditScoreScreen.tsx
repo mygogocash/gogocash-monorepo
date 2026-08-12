@@ -899,7 +899,7 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
     minHeight: 48,
   },
   boostButtonText: {
-    color: colors.white,
+    color: colors.onPrimaryDark,
     fontFamily: typography.family,
     fontSize: 15,
     fontWeight: "700",
@@ -940,7 +940,7 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
     paddingHorizontal: 28,
   },
   stateButtonText: {
-    color: colors.white,
+    color: colors.onPrimaryDark,
     fontFamily: typography.family,
     fontSize: 15,
     fontWeight: "700",

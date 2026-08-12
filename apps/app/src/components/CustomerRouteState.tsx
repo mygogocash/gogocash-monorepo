@@ -431,7 +431,7 @@ function createRouteStateStyles(colors: ThemeColors) {
     backgroundColor: colors.card,
   },
   actionText: {
-    color: colors.white,
+    color: colors.onPrimaryDark,
     fontFamily: typography.family,
     fontSize: typography.action,
     fontWeight: typography.actionWeight,

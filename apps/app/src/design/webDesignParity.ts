@@ -1373,6 +1373,13 @@ export const webProfileHeroCard = {
   inviteLinkCopyAria: "Copy invite link",
   inviteLinkCopiedToast: "Invite link copied",
   copyFailedToast: toastErrorMessages.copyFailed,
+  // Status pill under the member name. Owner redesign 2026-08-12
+  // (GoGoCash_E2E_Customer_Card_Shadow.svg) — these three are NOT web parity,
+  // they are new to the mobile hero. A paid member sees only the product name:
+  // the pill swaps its label, it never appends one to the other.
+  statusLabel: "GoGoCash User",
+  gogoPassLabel: "GoGoPass",
+  gogoPassProLabel: "GoGoPass Pro",
 } as const;
 
 export const webMembershipLanding = {

@@ -49,7 +49,7 @@ export function ProductDiscoverySidebar({
               <View style={styles.productDiscoverySidebarIconCell}>
                 <CategoryGlyph
                   category={category.label}
-                  color={active ? colors.white : colors.accent}
+                  color={active ? colors.onPrimaryDark : colors.accent}
                   iconKey={categoryIconKeys?.[category.label]}
                   imageUrl={categoryIconImages?.[category.label]}
                   size={18}

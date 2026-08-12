@@ -414,8 +414,11 @@ describe("Account hub route parity", () => {
     expect(shellFile).toContain("profileContentDesktop");
     expect(shellFile).toContain("webProfileWalletHeroSurface.headerColor");
     expect(shellFile).toContain("webProfileWalletHeroSurface.outerColor");
-    // ENG.svg ink is applied directly on the panel copy.
-    expect(shellFile).toContain('color: "#3B3B3B"');
+    // ENG.svg ink still paints the panel copy on the dark card. Owner follow-up
+    // 2026-08-12 ("Option B · mint bezel") gave light its own deep green, so the
+    // reference value now sits behind pickThemed rather than being applied raw.
+    expect(shellFile).toContain('pickThemed(colors, "#123B30", "#3B3B3B")');
+    expect(shellFile).toContain('pickThemed(colors, "#2F4A41", "#3B3B3B")');
     expect(shellFile).not.toMatch(/walletKicker:\s*\{[^}]*color:\s*colors\.ink/);
     expect(shellFile).not.toContain('backgroundColor: "rgba(194, 232, 246, 0.88)"');
     expect(shellFile).not.toContain('backgroundColor: "rgba(112, 157, 255, 0.28)"');

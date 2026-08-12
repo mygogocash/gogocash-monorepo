@@ -1,13 +1,13 @@
 import { resolveProfileDisplayName, resolveProfileUserId } from "@mobile/account/profileIdentity";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
-import { Copy as CopyIcon } from "@mobile/theme/icons";
+import { Copy as CopyIcon, Link2 as LinkIcon, User as UserIcon } from "@mobile/theme/icons";
 
 import { resolveReferralInviteLink } from "@mobile/auth/referralInviteUrl";
 import type { MobileSession } from "@mobile/auth/session";
 import { getMobileEnv } from "@mobile/config/env";
 import { GoGoPassAvatar } from "@mobile/components/GoGoPassAvatar";
-import { GoGoPassBadge } from "@mobile/components/GoGoPassBadge";
 import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
+import { ProfileStatusPill } from "@mobile/components/ProfileStatusPill";
 import { mobileShellLayout, webProfileHeroCard } from "@mobile/design/webDesignParity";
 import { useProfileAvatarUpload } from "@mobile/hooks/useProfileAvatarUpload";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -19,16 +19,27 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
+// Owner redesign 2026-08-12, from GoGoCash_E2E_Customer_Card_Shadow.svg. The SVG
+// card is 1460 units wide and the phone card is 343pt, so every length below is
+// the SVG value / 4.256 and every colour is copied verbatim. The desktop column
+// scales the same design up; it is not a second design.
 const DESKTOP_AVATAR_SIZE = 96;
-const COMPACT_AVATAR_SIZE = 72;
+const COMPACT_AVATAR_SIZE = 66; // r 140
 const COMPACT_LAYOUT_MAX_WIDTH = 560;
 
 /**
- * Profile hero — parity with the Next.js web `CardProfile`
- * (src/features/profile/component/CardProfile.tsx): a mint banner with the
- * GoGoPass ring avatar, the member name + "GOGOPASS" badge, a "User ID" row with a
- * copy button, and a mint "invite link" chip with a copy button. Desktop/web
- * members can tap the avatar to upload a high-resolution profile photo.
+ * Profile hero — the owner's SVG card: a green gradient panel with the member
+ * avatar, name and status pill, then one row per copyable identifier. Each row
+ * carries a mint icon badge, its label over its value, and a copy button.
+ *
+ * Two owner amendments sit on top of the SVG:
+ *   1. glyphs come from `@mobile/theme/icons` (phosphor, the app's own set), not
+ *      the SVG's hand-drawn paths, so the card cannot drift from other screens;
+ *   2. the pill shows only the product name for a paying member — see
+ *      `ProfileStatusPill`.
+ *
+ * Behaviour is unchanged from the previous hero: avatar upload on desktop,
+ * copy-to-clipboard with a toast, middle-ellipsis on the long invite link.
  */
 export function ProfileHeroCard({ session }: { session: MobileSession }) {
   const tc = useCopy();
@@ -67,10 +78,22 @@ export function ProfileHeroCard({ session }: { session: MobileSession }) {
     toast.show(tc(copied ? successMessage : webProfileHeroCard.copyFailedToast));
   };
 
+  // Copy glyph sits on the solid #376C63 button in dark (6.0:1) and on the mint
+  // wash in light, where the dark green reads instead.
   const iconColor = pickThemed(colors, colors.primaryDark, colors.white);
+  // Row badge glyph: #142C28 on the mint badge is the SVG's own pairing.
+  const badgeIconColor = pickThemed(colors, colors.primaryDark, "#142C28");
+  const badgeIconSize = isCompact ? 18 : 22;
+  const rowStyle = [styles.metaRow, isCompact ? null : styles.metaRowWide, colors.isDark ? metaRowGradient : null];
 
   return (
-    <View style={[styles.banner, isCompact ? styles.bannerCompact : null, colors.isDark ? null : bannerGradient]}>
+    <View
+      style={[
+        styles.banner,
+        isCompact ? styles.bannerCompact : null,
+        colors.isDark ? [styles.bannerDark, bannerDarkGradient] : bannerGradient,
+      ]}
+    >
       <View style={[styles.headerBand, isCompact ? styles.headerBandCompact : null]}>
         <Pressable
           accessibilityHint={isDesktop ? tc("Upload a profile photo") : undefined}
@@ -115,44 +138,78 @@ export function ProfileHeroCard({ session }: { session: MobileSession }) {
           <Text numberOfLines={2} style={[styles.name, isCompact ? styles.nameCompact : null]}>
             {username}
           </Text>
-          <GoGoPassBadge tier={tier} />
+          <ProfileStatusPill compact={isCompact} tier={tier} />
         </View>
       </View>
 
-      <View style={styles.metaStack}>
-        <View style={styles.userIdChip}>
-          <Text style={styles.userIdLabel}>{tc(webProfileHeroCard.userIdLabel)}</Text>
-          <View style={styles.userIdValueRow}>
-            <Text numberOfLines={1} style={styles.userIdValue}>
+      <View style={[styles.metaStack, isCompact ? null : styles.metaStackWide]}>
+        <View style={rowStyle}>
+          <View
+            // Decorative: the row is named in words directly beside it.
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={[styles.rowIconBadge, isCompact ? null : styles.rowIconBadgeWide, colors.isDark ? rowIconBadgeGradient : null]}
+          >
+            <UserIcon
+              color={badgeIconColor}
+              size={badgeIconSize}
+              strokeWidth={typography.iconStrokeWidth}
+            />
+          </View>
+          <View style={styles.rowText}>
+            <Text style={[styles.rowLabel, isCompact ? null : styles.rowLabelWide]}>
+              {tc(webProfileHeroCard.userIdLabel)}
+            </Text>
+            <Text numberOfLines={1} style={[styles.rowValue, isCompact ? null : styles.rowValueWide]}>
               {userId}
             </Text>
-            <Pressable
-              accessibilityLabel={tc(webProfileHeroCard.userIdCopyAria)}
-              accessibilityRole="button"
-              onPress={() => void copyValue(userId, webProfileHeroCard.userIdCopiedToast)}
-              style={styles.iconButton}
-            >
-              <CopyIcon color={iconColor} size={16} strokeWidth={typography.iconStrokeWidth} />
-            </Pressable>
           </View>
+          <Pressable
+            accessibilityLabel={tc(webProfileHeroCard.userIdCopyAria)}
+            accessibilityRole="button"
+            // 28pt painted box clears WCAG 2.2 SC 2.5.8 (24pt) on web, where
+            // react-native-web 0.21 ignores hitSlop; +8 either side restores the
+            // 44pt Apple HIG target on native.
+            hitSlop={8}
+            onPress={() => void copyValue(userId, webProfileHeroCard.userIdCopiedToast)}
+            style={[styles.iconButton, isCompact ? null : styles.iconButtonWide]}
+          >
+            <CopyIcon color={iconColor} size={isCompact ? 16 : 19} strokeWidth={typography.iconStrokeWidth} />
+          </Pressable>
         </View>
 
         <Pressable
           accessibilityLabel={tc(webProfileHeroCard.inviteLinkCopyAria)}
           accessibilityRole="button"
+          hitSlop={8}
           onPress={() => void copyValue(invite.inviteUrl, webProfileHeroCard.inviteLinkCopiedToast)}
-          style={styles.inviteRow}
+          style={rowStyle}
         >
-          <Text numberOfLines={1} style={styles.inviteLabel}>
-            {tc(webProfileHeroCard.inviteLinkLabel)}
-          </Text>
-          <View style={styles.inviteLinkRow}>
-            <Text ellipsizeMode="middle" numberOfLines={1} style={styles.inviteValue}>
+          <View
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={[styles.rowIconBadge, isCompact ? null : styles.rowIconBadgeWide, colors.isDark ? rowIconBadgeGradient : null]}
+          >
+            <LinkIcon
+              color={badgeIconColor}
+              size={badgeIconSize}
+              strokeWidth={typography.iconStrokeWidth}
+            />
+          </View>
+          <View style={styles.rowText}>
+            <Text numberOfLines={1} style={[styles.rowLabel, isCompact ? null : styles.rowLabelWide]}>
+              {tc(webProfileHeroCard.inviteLinkLabel)}
+            </Text>
+            <Text
+              ellipsizeMode="middle"
+              numberOfLines={1}
+              style={[styles.rowValue, isCompact ? null : styles.rowValueWide]}
+            >
               {invite.displayLink}
             </Text>
-            <View style={styles.inviteCopyIcon}>
-              <CopyIcon color={iconColor} size={16} strokeWidth={typography.iconStrokeWidth} />
-            </View>
+          </View>
+          <View style={[styles.iconButton, isCompact ? null : styles.iconButtonWide]}>
+            <CopyIcon color={iconColor} size={isCompact ? 16 : 19} strokeWidth={typography.iconStrokeWidth} />
           </View>
         </Pressable>
       </View>
@@ -160,40 +217,77 @@ export function ProfileHeroCard({ session }: { session: MobileSession }) {
   );
 }
 
-// Web-only banner background — the EXACT web `CardProfile` banner
-// (public/profile/profile-banner-bg.svg): a #00CC99 base with a white radial sheen,
-// a faint #0064D6 top-left wash, and three white swoosh circles on the right. Inlined
-// as a data-URI (encoded at module load) and stretched to fill via backgroundSize.
-// Ignored on native, where the solid #00CC99 backgroundColor on `banner` stands in.
+// Web-only light banner background — the background layers of the owner's
+// Desktop/svg.svg (2026-08-12: "make the card background as smooth as the svg
+// file"). A #00A148 base, a #83F2D6→white radial sheen anchored top-right, and a
+// #0064D6 wash fading out toward the bottom-right. Both gradients are copied
+// verbatim, including their user-space transforms.
+//
+// Two deliberate differences from the file, and from the banner this replaces:
+//   - Only the background comes across. svg.svg's content (bank glyph, name,
+//     masked card number, the pink "Default" chip) belongs to a different card.
+//   - The artwork is full-bleed: the file's rounded card path is replaced by a
+//     plain rect over the same 336x183 drawing box, so the container's
+//     borderRadius is the only corner. The previous banner baked rx="24" and was
+//     stretched, so its corner ellipse never matched the clip and leaked a
+//     sliver of the flat base colour at the edges.
+//
+// The old banner also drew three large white circles clipped to the right edge —
+// the hard arcs on the card — and was authored 696x173 (4.02:1) for a card that
+// is roughly 1.73:1, which squashed its sheen to over twice the intended height.
+// At 336x183 (1.84:1) the same stretch is nearly 1:1, which is what makes this
+// read as smooth.
+//
+// Inlined as a data-URI (encoded at module load) and stretched to fill via
+// backgroundSize. Ignored on native, where the solid backgroundColor on `banner`
+// stands in. Light theme only: dark uses the owner's SVG gradient below.
 const PROFILE_BANNER_SVG =
-  `<svg width="696" height="173" viewBox="0 0 696 173" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"><g clip-path="url(#clip0_profile_banner)"><rect width="696" height="173" rx="24" fill="#00CC99"/><rect width="696" height="173" rx="24" fill="url(#paint0_radial_profile_banner)"/><rect width="696" height="173" rx="24" fill="url(#paint1_linear_profile_banner)"/><g clip-path="url(#clip1_profile_banner)"><path d="M603 339.5C705.725 339.5 789 256.225 789 153.5C789 50.775 705.725 -32.5 603 -32.5C500.275 -32.5 417 50.775 417 153.5C417 256.225 500.275 339.5 603 339.5Z" fill="white" fill-opacity="0.1"/><path d="M655 364.5C757.725 364.5 841 281.225 841 178.5C841 75.775 757.725 -7.5 655 -7.5C552.275 -7.5 469 75.775 469 178.5C469 281.225 552.275 364.5 655 364.5Z" fill="white" fill-opacity="0.2"/><path d="M706 406.5C808.725 406.5 892 323.225 892 220.5C892 117.775 808.725 34.5 706 34.5C603.275 34.5 520 117.775 520 220.5C520 323.225 603.275 406.5 706 406.5Z" fill="white" fill-opacity="0.4"/></g></g><defs><radialGradient id="paint0_radial_profile_banner" cx="0" cy="0" r="1" gradientTransform="matrix(-742.97 164.793 -740.267 -168.189 686.538 27.6257)" gradientUnits="userSpaceOnUse"><stop stop-color="#00CC99"/><stop offset="0.470937" stop-color="white"/></radialGradient><linearGradient id="paint1_linear_profile_banner" x1="-26.284" y1="0" x2="51.8972" y2="225.912" gradientUnits="userSpaceOnUse"><stop stop-color="#0064D6"/><stop offset="1" stop-color="#00CC99" stop-opacity="0"/></linearGradient><clipPath id="clip0_profile_banner"><rect width="696" height="173" rx="24" fill="white"/></clipPath><clipPath id="clip1_profile_banner"><rect width="279" height="218" fill="white" transform="translate(417 -13.5)"/></clipPath></defs></svg>`;
+  `<svg width="336" height="183" viewBox="4 4 336 183" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"><rect x="4" y="4" width="336" height="183" fill="#00A148"/><rect x="4" y="4" width="336" height="183" fill="url(#paint0_radial_profile_banner)"/><rect x="4" y="4" width="336" height="183" fill="url(#paint1_linear_profile_banner)"/><defs><radialGradient id="paint0_radial_profile_banner" cx="0" cy="0" r="1" gradientTransform="matrix(-358.675 174.318 -357.37 -177.911 335.432 33.2225)" gradientUnits="userSpaceOnUse"><stop stop-color="#83F2D6"/><stop offset="0.470937" stop-color="white"/></radialGradient><linearGradient id="paint1_linear_profile_banner" x1="-8.68882" y1="4" x2="120.143" y2="173.897" gradientUnits="userSpaceOnUse"><stop stop-color="#0064D6"/><stop offset="1" stop-color="#83F2D6" stop-opacity="0"/></linearGradient></defs></svg>`;
 const bannerGradient = {
   backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(PROFILE_BANNER_SVG)}")`,
   backgroundSize: "100% 100%",
 } as unknown as ViewStyle;
 
-function createProfileHeroCardStyles(colors: ThemeColors) {
-  const frostedChip = {
-    backgroundColor: pickThemed(colors, "rgba(255, 255, 255, 0.94)", "rgba(255, 255, 255, 0.08)"),
-    borderColor: pickThemed(colors, "rgba(255, 255, 255, 0.65)", colors.borderStrong),
-    borderRadius: radii.md,
-    borderWidth: 1,
-    boxShadow: pickThemed(colors, "0 2px 10px rgba(16, 53, 34, 0.08)", "none"),
-  } as const;
+// The SVG's three gradients, in the repo's web-gradient idiom (see
+// `mobileTabletHeaderGradient` in screens/home/homeAssets.ts). Native ignores
+// the string and falls back to the solid `backgroundColor` beneath it, so each
+// paired style below carries the gradient's midpoint as that fallback.
+const bannerDarkGradient = {
+  backgroundImage: "linear-gradient(135deg, #126958 0%, #07594B 52%, #034A40 100%)",
+} as unknown as ViewStyle;
+const metaRowGradient = {
+  backgroundImage: "linear-gradient(135deg, #2B675E 0%, #1E514A 100%)",
+} as unknown as ViewStyle;
+const rowIconBadgeGradient = {
+  backgroundImage: "linear-gradient(135deg, #F3FFFB 0%, #DDF8F0 100%)",
+} as unknown as ViewStyle;
 
+function createProfileHeroCardStyles(colors: ThemeColors) {
   return StyleSheet.create({
     banner: {
-      backgroundColor: pickThemed(colors, colors.primary, colors.primarySoft),
-      borderColor: colors.isDark ? colors.borderStrong : "transparent",
+      // Native ignores backgroundImage, so this flat colour is what iOS/Android
+      // paint: the light artwork's own base, and the dark card's mid stop.
+      backgroundColor: pickThemed(colors, "#00A148", "#07594B"),
+      // Light keeps radii.lg — the owner has not asked to change it, and the
+      // banner is now full-bleed so any radius clips cleanly. Dark overrides
+      // this with the SVG's rx 74.
       borderRadius: radii.lg,
-      borderWidth: colors.isDark ? 1 : 0,
       gap: spacing.md,
       overflow: "hidden",
       padding: spacing.lg,
       width: "100%",
     },
+    // Dark only: the owner's card rect — rx 74, stroke #4A665F at 3 units, drop
+    // shadow dy 18 / blur 22 / black 42%.
+    bannerDark: {
+      borderColor: "#4A665F",
+      borderRadius: 18,
+      borderWidth: 1,
+      boxShadow: "0 4px 10px rgba(0, 0, 0, 0.42)",
+    },
     bannerCompact: {
-      padding: spacing.md,
+      gap: 15, // avatar bottom -> first row = 65
+      padding: spacing.md, // 66 top / 77 left
     },
     headerBand: {
       alignItems: "center",
@@ -202,7 +296,7 @@ function createProfileHeroCardStyles(colors: ThemeColors) {
       width: "100%",
     },
     headerBandCompact: {
-      gap: spacing.md,
+      gap: 17, // 71
     },
     avatarPressable: {
       alignItems: "center",
@@ -227,104 +321,112 @@ function createProfileHeroCardStyles(colors: ThemeColors) {
       fontWeight: "600",
     },
     identityHeader: {
+      alignItems: "flex-start",
       flex: 1,
-      gap: spacing.sm,
+      gap: 5,
       justifyContent: "center",
       minWidth: 0,
     },
     name: {
-      color: pickThemed(colors, colors.ink, colors.white),
+      color: pickThemed(colors, colors.ink, "#FAFAFA"),
       fontFamily: typography.family,
-      fontSize: 24,
-      fontWeight: "600",
-      lineHeight: 30,
-    },
-    nameCompact: {
-      fontSize: 20,
+      fontSize: 21,
+      fontWeight: "700",
       lineHeight: 26,
     },
+    nameCompact: {
+      fontSize: 17.5, // 74
+      lineHeight: 22,
+    },
     metaStack: {
-      gap: spacing.sm,
+      gap: 7, // 29
       width: "100%",
     },
-    userIdChip: {
-      ...frostedChip,
-      gap: spacing.xs,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: spacing.sm,
-      width: "100%",
+    metaStackWide: {
+      gap: 9,
     },
-    userIdLabel: {
-      color: pickThemed(colors, colors.primaryDark, "rgba(255, 255, 255, 0.72)"),
-      fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontWeight: "700",
-      letterSpacing: 0.6,
-      textTransform: "uppercase",
-    },
-    userIdValueRow: {
+    // The SVG's field rect: gradient #2B675E -> #1E514A (midpoint #255C54 is the
+    // native fallback), stroke #4A6B64, rx 48, height 222, shadow dy 7 / blur 8.
+    metaRow: {
       alignItems: "center",
+      backgroundColor: pickThemed(colors, "rgba(255, 255, 255, 0.94)", "#255C54"),
+      borderColor: pickThemed(colors, "rgba(255, 255, 255, 0.65)", "#4A6B64"),
+      borderRadius: 11,
+      borderWidth: 1,
+      boxShadow: pickThemed(
+        colors,
+        "0 2px 10px rgba(16, 53, 34, 0.08)",
+        "0 2px 4px rgba(0, 29, 24, 0.32)",
+      ),
       flexDirection: "row",
-      gap: spacing.xs,
-      minWidth: 0,
+      gap: 10,
+      height: 52,
+      paddingHorizontal: 9,
       width: "100%",
     },
-    userIdValue: {
-      color: pickThemed(colors, colors.ink, colors.white),
-      flex: 1,
-      fontFamily: typography.family,
-      fontSize: 15,
-      fontVariant: ["tabular-nums"],
-      fontWeight: "600",
-      minWidth: 0,
+    metaRowWide: {
+      borderRadius: 13,
+      gap: 12,
+      height: 62,
+      paddingHorizontal: 11,
     },
-    iconButton: {
+    // r 70 mint disc: gradient #F3FFFB -> #DDF8F0, stroke #CFEDE5.
+    rowIconBadge: {
       alignItems: "center",
-      backgroundColor: pickThemed(colors, colors.primarySoft, "rgba(255, 255, 255, 0.12)"),
-      borderRadius: radii.sm,
+      backgroundColor: pickThemed(colors, colors.white, "#F3FFFB"),
+      borderColor: pickThemed(colors, "rgba(16, 53, 34, 0.10)", "#CFEDE5"),
+      borderRadius: radii.chip,
+      borderWidth: 1,
       flexShrink: 0,
-      height: 28,
+      height: 33,
       justifyContent: "center",
-      width: 28,
+      width: 33,
     },
-    inviteRow: {
-      ...frostedChip,
-      gap: spacing.xs,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: spacing.sm,
-      width: "100%",
+    rowIconBadgeWide: {
+      height: 40,
+      width: 40,
     },
-    inviteLabel: {
-      color: pickThemed(colors, colors.primaryDark, "rgba(255, 255, 255, 0.72)"),
+    rowText: {
+      flex: 1,
+      gap: 2,
+      minWidth: 0,
+    },
+    rowLabel: {
+      color: pickThemed(colors, colors.primaryDark, "#FAFAFA"),
       fontFamily: typography.family,
-      fontSize: typography.caption,
+      fontSize: 10, // 42
       fontWeight: "700",
-      letterSpacing: 0.6,
+      letterSpacing: 0.8,
       textTransform: "uppercase",
     },
-    inviteLinkRow: {
-      alignItems: "center",
-      flexDirection: "row",
-      gap: spacing.sm,
-      minWidth: 0,
-      width: "100%",
+    rowLabelWide: {
+      fontSize: 11,
     },
-    inviteValue: {
-      color: pickThemed(colors, colors.ink, colors.white),
-      flex: 1,
+    rowValue: {
+      color: pickThemed(colors, colors.ink, "#FAFAFA"),
       fontFamily: typography.family,
-      fontSize: typography.caption,
+      fontSize: 11.7, // 50
+      fontVariant: ["tabular-nums"],
       fontWeight: "500",
       minWidth: 0,
     },
-    inviteCopyIcon: {
+    rowValueWide: {
+      fontSize: 14,
+    },
+    // rx 28 solid button, 120x116.
+    iconButton: {
       alignItems: "center",
-      backgroundColor: pickThemed(colors, colors.primarySoft, "rgba(255, 255, 255, 0.12)"),
-      borderRadius: radii.sm,
+      backgroundColor: pickThemed(colors, colors.primarySoft, "#376C63"),
+      borderRadius: 7,
       flexShrink: 0,
       height: 28,
       justifyContent: "center",
       width: 28,
+    },
+    iconButtonWide: {
+      borderRadius: 8,
+      height: 34,
+      width: 34,
     },
   });
 }
