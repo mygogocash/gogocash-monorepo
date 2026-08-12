@@ -105,7 +105,7 @@
     "react-dom": "19.2.8"
   },
   "devDependencies": {
-    "@mui/material": "^9.2.0",
+    "@mui/material": "^9.3.0",
     "@mui/system": "^9.2.0",
     "@nestjs/common": "11.1.28",
     "@nestjs/core": "11.1.28",
