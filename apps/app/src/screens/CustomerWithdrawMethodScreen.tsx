@@ -223,7 +223,7 @@ function createWithdrawMethodScreenStyles(colors: ThemeColors) {
     gap: 2,
   },
   emptyLine: {
-    color: colors.muted,
+    color: colors.ink,
     fontFamily: typography.family,
     fontSize: typography.body,
     fontWeight: "400",
