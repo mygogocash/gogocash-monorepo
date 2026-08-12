@@ -168,4 +168,46 @@ describe("bounded consent account-link repair", () => {
     expect(state.store.setSession).not.toHaveBeenCalled();
     expect(state.store.clearSession).not.toHaveBeenCalled();
   });
+
+  it("aborts and settles a hung repair request without polling or changing auth", async () => {
+    vi.useFakeTimers();
+    try {
+      const session = {
+        _id: "665f1c2e9b3a7d0012345678",
+        access_token: "backend-token-a",
+      };
+      const state = createSessionStore(session);
+      const fetchImpl = vi.fn(
+        async (_url: string | URL | Request, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              const error = new Error("aborted");
+              error.name = "AbortError";
+              reject(error);
+            });
+          }),
+      );
+      const options = {
+        apiUrl: "https://api.gogocash.co",
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        getConsentId: async () => "install-a",
+        getSessionStore: async () => state.store,
+        requestTimeoutMs: 25,
+        session,
+      };
+
+      const repair = repairConsentAccountLinkOnce(options);
+      await vi.advanceTimersByTimeAsync(25);
+      await expect(repair).resolves.toBe(false);
+      await expect(repairConsentAccountLinkOnce(options)).resolves.toBe(false);
+
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      const signal = fetchImpl.mock.calls[0]?.[1]?.signal;
+      expect(signal?.aborted).toBe(true);
+      expect(state.store.setSession).not.toHaveBeenCalled();
+      expect(state.store.clearSession).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

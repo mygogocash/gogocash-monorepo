@@ -16,12 +16,14 @@ import {
 type Attempt = { generation: number; accessToken: string };
 const latestAttemptByAccount = new Map<string, Attempt>();
 let attemptGeneration = 0;
+const ACCOUNT_LINK_REQUEST_TIMEOUT_MS = 5_000;
 
 type ConsentAccountLinkRepairOptions = {
   apiUrl: string;
   fetchImpl?: typeof fetch;
   getConsentId?: ConsentIdReader;
   getSessionStore?: () => Promise<MobileSessionStore | null>;
+  requestTimeoutMs?: number;
   session: MobileSession | null;
 };
 
@@ -35,6 +37,7 @@ export async function repairConsentAccountLinkOnce({
   fetchImpl = fetch,
   getConsentId = getOrCreateConsentId,
   getSessionStore = getSharedSessionStore,
+  requestTimeoutMs = ACCOUNT_LINK_REQUEST_TIMEOUT_MS,
   session,
 }: ConsentAccountLinkRepairOptions): Promise<boolean> {
   const initialIdentity = resolveMobileSessionIdentity(session);
@@ -45,7 +48,8 @@ export async function repairConsentAccountLinkOnce({
 
   // Opaque legacy sessions share a private fallback bucket. A token change still
   // supersedes the prior attempt; raw credentials never leave this module.
-  const accountKey = resolveMobileSessionAccountScope(session) ?? "opaque-session";
+  const accountKey =
+    resolveMobileSessionAccountScope(session) ?? "opaque-session";
   const previous = latestAttemptByAccount.get(accountKey);
   if (previous?.accessToken === initialIdentity.accessToken) {
     return false;
@@ -82,13 +86,31 @@ export async function repairConsentAccountLinkOnce({
     // token only after proving it still belongs to the same account, and mark it
     // attempted so the session-change effect cannot duplicate this request.
     attempt.accessToken = currentIdentity.accessToken;
-    const response = await fetchImpl(`${baseUrl}/pdpa/consent/account-link`, {
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${currentIdentity.accessToken}`,
-        ...consentHeaders,
-      },
-      method: "POST",
+    const controller = new AbortController();
+    let requestTimeout: ReturnType<typeof setTimeout> | undefined;
+    const response = await Promise.race([
+      fetchImpl(`${baseUrl}/pdpa/consent/account-link`, {
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${currentIdentity.accessToken}`,
+          ...consentHeaders,
+        },
+        method: "POST",
+        signal: controller.signal,
+      }),
+      new Promise<never>((_resolve, reject) => {
+        requestTimeout = setTimeout(
+          () => {
+            controller.abort();
+            const error = new Error("Consent account-link request timed out");
+            error.name = "AbortError";
+            reject(error);
+          },
+          Math.max(1, requestTimeoutMs),
+        );
+      }),
+    ]).finally(() => {
+      if (requestTimeout) clearTimeout(requestTimeout);
     });
     if (!response.ok) {
       return false;
