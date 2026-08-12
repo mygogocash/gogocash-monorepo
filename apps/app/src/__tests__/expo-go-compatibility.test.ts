@@ -94,6 +94,7 @@ describe("mobile Expo SDK target", () => {
     expect(packageJson.dependencies["expo-modules-core"]).toBeUndefined();
 
     for (const modulePath of [
+      "modules/facebook-deferred-initializer/index.ts",
       "modules/gototrack-detector/index.ts",
       "modules/gototrack-live-activity/index.ts",
     ]) {

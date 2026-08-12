@@ -1,6 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { NATIVE_FACEBOOK_CLEANUP_PENDING_KEY } from "@mobile/auth/nativeFacebookSessionMarker";
+
 const platformState = { OS: "web" as "web" | "ios" | "android" };
+const secureStoreItems = new Map<string, string>();
+const secureStoreGetItem = vi.fn(
+  async (key: string) => secureStoreItems.get(key) ?? null,
+);
+const secureStoreSetItem = vi.fn(async (key: string, value: string) => {
+  secureStoreItems.set(key, value);
+});
+const secureStoreDeleteItem = vi.fn(async (key: string) => {
+  secureStoreItems.delete(key);
+});
 
 vi.mock("react-native", async () => {
   const actual =
@@ -12,6 +24,13 @@ vi.mock("react-native", async () => {
     },
   };
 });
+
+vi.mock("expo-secure-store", () => ({
+  deleteItemAsync: (key: string) => secureStoreDeleteItem(key),
+  getItemAsync: (key: string) => secureStoreGetItem(key),
+  isAvailableAsync: vi.fn(async () => true),
+  setItemAsync: (key: string, value: string) => secureStoreSetItem(key, value),
+}));
 
 const jsSignOut = vi.fn(async (_auth?: unknown) => {});
 const jsGetAuth = vi.fn((_app?: unknown) => ({
@@ -56,6 +75,14 @@ vi.mock("@react-native-google-signin/google-signin", () => ({
   },
 }));
 
+const initializeNativeFacebookSdk = vi.fn(async () => {});
+const logoutNativeFacebookSdk = vi.fn(async () => {});
+
+vi.mock("@mobile/auth/nativeFacebookSdkInitializer", () => ({
+  initializeNativeFacebookSdk: () => initializeNativeFacebookSdk(),
+  logoutNativeFacebookSdk: () => logoutNativeFacebookSdk(),
+}));
+
 describe("signOutFirebaseClient — dual SDK teardown", () => {
   beforeEach(() => {
     platformState.OS = "web";
@@ -77,6 +104,25 @@ describe("signOutFirebaseClient — dual SDK teardown", () => {
     googleConfigure.mockClear();
     googleHasPreviousSignIn.mockReset();
     googleHasPreviousSignIn.mockReturnValue(true);
+    initializeNativeFacebookSdk.mockReset();
+    initializeNativeFacebookSdk.mockResolvedValue(undefined);
+    logoutNativeFacebookSdk.mockReset();
+    logoutNativeFacebookSdk.mockResolvedValue(undefined);
+    secureStoreItems.clear();
+    secureStoreGetItem.mockReset();
+    secureStoreGetItem.mockImplementation(
+      async (key: string) => secureStoreItems.get(key) ?? null,
+    );
+    secureStoreSetItem.mockReset();
+    secureStoreSetItem.mockImplementation(
+      async (key: string, value: string) => {
+        secureStoreItems.set(key, value);
+      },
+    );
+    secureStoreDeleteItem.mockReset();
+    secureStoreDeleteItem.mockImplementation(async (key: string) => {
+      secureStoreItems.delete(key);
+    });
     getApps.mockReturnValue([]);
     vi.stubEnv(
       "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID",
@@ -86,6 +132,9 @@ describe("signOutFirebaseClient — dual SDK teardown", () => {
       "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID",
       "ios-client.apps.googleusercontent.com",
     );
+    vi.stubEnv("EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS", "facebook");
+    vi.stubEnv("EXPO_PUBLIC_FACEBOOK_APP_ID", "1234567890");
+    vi.stubEnv("EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN", "public-client-token");
     vi.resetModules();
   });
 
@@ -99,6 +148,7 @@ describe("signOutFirebaseClient — dual SDK teardown", () => {
     expect(jsSignOut).toHaveBeenCalledTimes(1);
     expect(rnfbSignOut).not.toHaveBeenCalled();
     expect(googleSignOut).not.toHaveBeenCalled();
+    expect(logoutNativeFacebookSdk).not.toHaveBeenCalled();
   });
 
   it("signOutFirebaseClient > given native never used JS Firebase > then tears down RNFB + Google without initializing JS SDK", async () => {
@@ -111,6 +161,7 @@ describe("signOutFirebaseClient — dual SDK teardown", () => {
     await signOutFirebaseClient();
 
     expect(googleSignOut).toHaveBeenCalledTimes(1);
+    expect(logoutNativeFacebookSdk).not.toHaveBeenCalled();
     expect(rnfbSignOut).toHaveBeenCalledTimes(1);
     expect(jsGetAuth).not.toHaveBeenCalled();
     expect(initializeApp).not.toHaveBeenCalled();
@@ -132,12 +183,14 @@ describe("signOutFirebaseClient — dual SDK teardown", () => {
     const cleanup = signOutFirebaseClient();
     await Promise.resolve();
     expect(googleSignOut).not.toHaveBeenCalled();
+    expect(logoutNativeFacebookSdk).not.toHaveBeenCalled();
     expect(rnfbSignOut).not.toHaveBeenCalled();
 
     releaseLogin();
     await login;
     await cleanup;
     expect(googleSignOut).toHaveBeenCalledOnce();
+    expect(logoutNativeFacebookSdk).not.toHaveBeenCalled();
     expect(rnfbSignOut).toHaveBeenCalledOnce();
   });
 
@@ -150,6 +203,7 @@ describe("signOutFirebaseClient — dual SDK teardown", () => {
     await expect(signOutFirebaseClient()).rejects.toThrow(
       "Firebase provider sign-out failed",
     );
+    expect(logoutNativeFacebookSdk).not.toHaveBeenCalled();
     expect(rnfbSignOut).toHaveBeenCalledTimes(1);
   });
 
@@ -171,10 +225,12 @@ describe("signOutFirebaseClient — dual SDK teardown", () => {
       googleSignOut.mock.invocationCallOrder[0]!,
     );
     expect(googleSignOut).toHaveBeenCalledTimes(1);
+    expect(logoutNativeFacebookSdk).not.toHaveBeenCalled();
   });
 
   it("signOutFirebaseClient > given Android after OTA reload > then configures Google and tears down both native sessions", async () => {
     platformState.OS = "android";
+    secureStoreItems.set(NATIVE_FACEBOOK_CLEANUP_PENDING_KEY, "1");
     const { signOutFirebaseClient } =
       await import("@mobile/auth/firebaseClient");
 
@@ -186,7 +242,34 @@ describe("signOutFirebaseClient — dual SDK teardown", () => {
     });
     expect(googleSignOut).toHaveBeenCalledTimes(1);
     expect(rnfbSignOut).toHaveBeenCalledTimes(1);
+    expect(logoutNativeFacebookSdk).toHaveBeenCalledTimes(1);
+    expect(initializeNativeFacebookSdk).toHaveBeenCalledTimes(1);
+    expect(secureStoreItems.size).toBe(0);
     expect(jsSignOut).not.toHaveBeenCalled();
+  });
+
+  it("keeps Facebook cleanup debt until awaited native logout completes", async () => {
+    platformState.OS = "android";
+    secureStoreItems.set(NATIVE_FACEBOOK_CLEANUP_PENDING_KEY, "1");
+    let releaseLogout!: () => void;
+    logoutNativeFacebookSdk.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseLogout = resolve;
+        }),
+    );
+    const { signOutFirebaseClient } =
+      await import("@mobile/auth/firebaseClient");
+
+    const signOut = signOutFirebaseClient();
+    await vi.waitFor(() => {
+      expect(logoutNativeFacebookSdk).toHaveBeenCalledOnce();
+    });
+    expect(secureStoreItems.get(NATIVE_FACEBOOK_CLEANUP_PENDING_KEY)).toBe("1");
+
+    releaseLogout();
+    await signOut;
+    expect(secureStoreItems.size).toBe(0);
   });
 
   it("signOutFirebaseClient > given no prior Google session > then skips Google signOut", async () => {
@@ -199,6 +282,7 @@ describe("signOutFirebaseClient — dual SDK teardown", () => {
 
     expect(googleConfigure).toHaveBeenCalled();
     expect(googleSignOut).not.toHaveBeenCalled();
+    expect(logoutNativeFacebookSdk).not.toHaveBeenCalled();
   });
 
   it("signOutFirebaseClient > given Google client IDs unset but a prior native session exists > then still configures and signs out", async () => {
@@ -211,6 +295,68 @@ describe("signOutFirebaseClient — dual SDK teardown", () => {
     await signOutFirebaseClient();
 
     expect(googleConfigure).toHaveBeenCalledWith({});
+    expect(googleSignOut).toHaveBeenCalledTimes(1);
+    expect(rnfbSignOut).toHaveBeenCalledTimes(1);
+    expect(logoutNativeFacebookSdk).not.toHaveBeenCalled();
+  });
+
+  it("still tears down RNFB when Facebook SDK logout throws", async () => {
+    platformState.OS = "android";
+    secureStoreItems.set(NATIVE_FACEBOOK_CLEANUP_PENDING_KEY, "1");
+    logoutNativeFacebookSdk.mockRejectedValueOnce(
+      new Error("facebook logout failed"),
+    );
+    const { signOutFirebaseClient } =
+      await import("@mobile/auth/firebaseClient");
+
+    await expect(signOutFirebaseClient()).rejects.toThrow(
+      "Firebase provider sign-out failed",
+    );
+    expect(googleSignOut).toHaveBeenCalledTimes(1);
+    expect(rnfbSignOut).toHaveBeenCalledTimes(1);
+    expect(secureStoreItems.size).toBe(1);
+  });
+
+  it("still clears an older Facebook session after Android OTA config is removed", async () => {
+    platformState.OS = "android";
+    secureStoreItems.set(NATIVE_FACEBOOK_CLEANUP_PENDING_KEY, "1");
+    vi.stubEnv("EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS", "");
+    const { signOutFirebaseClient } =
+      await import("@mobile/auth/firebaseClient");
+
+    await signOutFirebaseClient();
+
+    expect(logoutNativeFacebookSdk).toHaveBeenCalledTimes(1);
+    expect(googleSignOut).toHaveBeenCalledTimes(1);
+    expect(rnfbSignOut).toHaveBeenCalledTimes(1);
+    expect(secureStoreItems.size).toBe(0);
+  });
+
+  it("skips Meta safely in an unconfigured Android build with no cleanup debt", async () => {
+    platformState.OS = "android";
+    vi.stubEnv("EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS", "");
+    const { signOutFirebaseClient } =
+      await import("@mobile/auth/firebaseClient");
+
+    await signOutFirebaseClient();
+
+    expect(initializeNativeFacebookSdk).not.toHaveBeenCalled();
+    expect(logoutNativeFacebookSdk).not.toHaveBeenCalled();
+    expect(googleSignOut).toHaveBeenCalledTimes(1);
+    expect(rnfbSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports marker read failure but still tears down Google and RNFB", async () => {
+    platformState.OS = "android";
+    secureStoreGetItem.mockRejectedValueOnce(new Error("marker read failed"));
+    const { signOutFirebaseClient } =
+      await import("@mobile/auth/firebaseClient");
+
+    await expect(signOutFirebaseClient()).rejects.toThrow(
+      "Firebase provider sign-out failed",
+    );
+    expect(initializeNativeFacebookSdk).not.toHaveBeenCalled();
+    expect(logoutNativeFacebookSdk).not.toHaveBeenCalled();
     expect(googleSignOut).toHaveBeenCalledTimes(1);
     expect(rnfbSignOut).toHaveBeenCalledTimes(1);
   });

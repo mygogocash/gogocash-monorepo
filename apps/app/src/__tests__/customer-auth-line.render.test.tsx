@@ -156,20 +156,12 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
     expect(screen.getByTestId("legal-consent-error")).toBeTruthy();
   });
 
-  it("native > tapping LINE after consent > reports web-only without opening a browser handoff", async () => {
+  it("native > LINE stays hidden because no provider-native flow exists", () => {
     platformState.OS = "android";
 
     renderLogin();
-    attestAge();
-    fireEvent.click(screen.getByRole("button", { name: "LINE" }));
 
-    await waitFor(() => {
-      expect(
-        screen.getByText(
-          "Social sign-in isn't available in the app yet. Open GoGoCash in your web browser to continue.",
-        ),
-      ).toBeTruthy();
-    });
+    expect(screen.queryByRole("button", { name: "LINE" })).toBeNull();
     expect(openURL).not.toHaveBeenCalled();
     expect(isLineLoginConfigured).not.toHaveBeenCalled();
     expect(requestLineLogin).not.toHaveBeenCalled();

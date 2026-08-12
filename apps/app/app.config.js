@@ -129,6 +129,32 @@ const googleIosUrlScheme = googleIosClientId
   ? toGoogleIosUrlScheme(googleIosClientId)
   : undefined;
 
+const nativeOAuthProviders = new Set(
+  (process.env.EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS ?? "")
+    .split(",")
+    .map((provider) => provider.trim().toLowerCase())
+    .filter(Boolean),
+);
+const facebookAppId = process.env.EXPO_PUBLIC_FACEBOOK_APP_ID?.trim() ?? "";
+const facebookClientToken =
+  process.env.EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN?.trim() ?? "";
+const facebookNativeConfigured = Boolean(
+  nativeOAuthProviders.has("facebook") && facebookAppId && facebookClientToken,
+);
+
+const facebookSignInPlugin = [
+  "./plugins/withFacebookAndroidLogin",
+  {
+    advertiserIDCollectionEnabled: false,
+    appID: facebookAppId,
+    autoLogAppEventsEnabled: false,
+    clientToken: facebookClientToken,
+    displayName: appIdentity.displayName,
+    isAutoInitEnabled: false,
+    scheme: `fb${facebookAppId}`,
+  },
+];
+
 /** @type {string | [string, { iosUrlScheme: string }]} */
 const googleSignInPlugin = googleIosUrlScheme
   ? [
@@ -158,6 +184,10 @@ const mobileExpoConfig = ({ config }) => ({
   name: appIdentity.displayName,
   slug: "gogocash-mobile",
   scheme: appIdentity.scheme,
+  // 0.6.0: adds react-native-fbsdk-next so Android Facebook sign-in uses the
+  // Facebook Android SDK required by Meta instead of RNFirebase's unsupported
+  // hosted popup. Existing 0.5.x binaries do not contain that native bridge;
+  // this release requires a fresh native build and a separate OTA runtime.
   // 0.5.1: quarantines the 0.5.0 lineage after the launch-crash revert
   // (PR #1715, react-native 0.86.2 -> 0.86.0 + safe-area-context 5.8.1 ->
   // 5.8.0). Native ABI changed while `version` stayed 0.5.0, which runtime-
@@ -182,7 +212,7 @@ const mobileExpoConfig = ({ config }) => ({
   // 0.3.0: adds Google Sign-In native module (dormant until EXPO_PUBLIC_GOOGLE_*_CLIENT_ID).
   // 0.2.0: adds the @react-native-firebase native module (phone OTP) — a new
   // runtime; 0.1.0 binaries must not receive this JS.
-  version: "0.5.1",
+  version: "0.6.0",
   // OTA: native builds with the same app version receive eas update bundles.
   // `production-gogopass` is the exact exception: native release only until
   // its dedicated channel has guarded branch + RevenueCat environment tooling.
@@ -366,6 +396,21 @@ const mobileExpoConfig = ({ config }) => ({
     // Native Google Sign-In (dormant until EXPO_PUBLIC_GOOGLE_*_CLIENT_ID are set).
     // Always registered so the native module ships; iosUrlScheme only when iOS client id is set.
     googleSignInPlugin,
+    // Meta requires the Android Facebook SDK for native Facebook Login. This
+    // local plugin mutates Android only; package.json excludes the module from
+    // iOS autolinking until nonce-bound Limited Login is implemented there.
+    // Keep it absent unless the provider and both public SDK values are
+    // deliberately configured; production preflight enforces completeness.
+    // Auto-init, app-event logging, and advertiser-id collection stay OFF. The
+    // unconditional privacy plugin below also removes Meta's process-start
+    // initializer. A local Expo module performs sdkInitialize + fullyInitialize
+    // only after GoGoCash's consent gates (or to settle durable logout debt).
+    ...(facebookNativeConfigured ? [facebookSignInPlugin] : []),
+    // Facebook's Android libraries declare ad-ID and Privacy Sandbox
+    // permissions and a process-start initializer even when collection is
+    // disabled. Force-remove them from every merged Android manifest; Login
+    // needs neither ads nor audience APIs, and initialization is user-driven.
+    "./plugins/withFacebookStorePrivacy",
   ],
   extra: {
     accountDataSource:

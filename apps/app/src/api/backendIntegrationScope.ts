@@ -13,11 +13,11 @@ export const MOBILE_BACKEND_EXCLUDED_INTEGRATIONS = [
 ] as const;
 
 /** Prefixes still unused by native mobile; MiniPay web calls these directly. */
-export const MOBILE_BACKEND_EXCLUDED_API_PREFIXES = [
-  "/auth/sign-in",
-] as const;
+export const MOBILE_BACKEND_EXCLUDED_API_PREFIXES = ["/auth/sign-in"] as const;
 
-export function isWeb3ExcludedFromMobileBackend(source: AccountDataSource): boolean {
+export function isWeb3ExcludedFromMobileBackend(
+  source: AccountDataSource,
+): boolean {
   return source === "backend";
 }
 
@@ -35,7 +35,12 @@ const BACKEND_HIDDEN_PROVIDER_IDS = new Set([
 export function resolveAuthSocialProviders<T extends { id: string }>(
   providers: readonly T[],
   source: AccountDataSource,
-  options?: { minipayRuntime?: boolean },
+  options?: {
+    minipayRuntime?: boolean;
+    nativeFacebookEnabled?: boolean;
+    nativeGoogleEnabled?: boolean;
+    platform?: string;
+  },
 ): readonly T[] {
   if (!isWeb3ExcludedFromMobileBackend(source)) {
     return providers;
@@ -46,7 +51,26 @@ export function resolveAuthSocialProviders<T extends { id: string }>(
     hidden.delete("wallet");
   }
 
-  return providers.filter((provider) => !hidden.has(provider.id));
+  const sourceProviders = providers.filter(
+    (provider) => !hidden.has(provider.id),
+  );
+
+  if (!options?.platform || options.platform === "web") {
+    return sourceProviders;
+  }
+
+  // LINE and Telegram currently rely on browser-only OAuth/widget flows. A
+  // native surface should advertise only providers that can complete entirely
+  // through an installed, configured SDK.
+  return sourceProviders.filter((provider) => {
+    if (provider.id === "facebook") {
+      return options.nativeFacebookEnabled === true;
+    }
+    if (provider.id === "google") {
+      return options.nativeGoogleEnabled === true;
+    }
+    return false;
+  });
 }
 
 export const PAYOUT_METHOD_TABS = ["promptpay", "bank", "crypto"] as const;

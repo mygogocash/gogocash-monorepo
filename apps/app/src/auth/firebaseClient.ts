@@ -13,6 +13,14 @@ import {
   runAuthProviderLifecycle,
   type AuthProviderLifecycleLease,
 } from "@mobile/auth/authProviderLifecycle";
+import {
+  clearNativeFacebookCleanupPending,
+  hasPendingNativeFacebookCleanup,
+} from "@mobile/auth/nativeFacebookSessionMarker";
+import {
+  initializeNativeFacebookSdk,
+  logoutNativeFacebookSdk,
+} from "@mobile/auth/nativeFacebookSdkInitializer";
 
 // Mirrors the web's src/lib/firebaseClient.ts for the Expo app. Config comes from the
 // EXPO_PUBLIC_FIREBASE_* env (inlined by Metro at bundle time) with an expo-constants
@@ -154,8 +162,8 @@ export async function getFirebaseIdToken(
 }
 
 /**
- * Native phone / Google / Facebook / Apple sign in via RNFB (and Google
- * Sign-In). Tear those down on logout and report any SDK cleanup failure so
+ * Native phone / Google / Facebook sign in via RNFB plus provider SDKs. Tear
+ * those down on logout and report any SDK cleanup failure so
  * the caller cannot emit false-success telemetry.
  *
  * Google Sign-In's JS `configure()` state is process-local. An EAS OTA reload
@@ -166,6 +174,21 @@ export async function getFirebaseIdToken(
  */
 async function signOutNativeFirebaseClients(): Promise<unknown[]> {
   const errors: unknown[] = [];
+  if (Platform.OS === "android") {
+    try {
+      // The marker is written before any Meta login and survives OTA reloads.
+      // It avoids loading an unconfigured SDK in builds that never used
+      // Facebook while still cleaning a session created by an older bundle.
+      if (await hasPendingNativeFacebookCleanup()) {
+        await initializeNativeFacebookSdk();
+        await logoutNativeFacebookSdk();
+        await clearNativeFacebookCleanupPending();
+      }
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+
   try {
     const webClientId =
       process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() ?? "";
@@ -201,8 +224,8 @@ async function signOutNativeFirebaseClients(): Promise<unknown[]> {
 // complete logout. The caller clears the ID-token cache separately (that module
 // imports this one, so keep this cache-free to avoid a cycle).
 //
-// On native, phone/Google/FB/Apple use RNFB — not the JS SDK. Tear down RNFB
-// (+ Google Sign-In) first, and skip the unrelated JS auth client when it was
+// On native, phone/Google/Facebook use RNFB — not the JS SDK. Tear down RNFB
+// plus both provider SDKs first, and skip the unrelated JS auth client when it was
 // never used this process. Configuration-before-probe is defensive SDK state
 // restoration after an OTA reload; the native crash root cause remains subject
 // to physical-device stack-trace confirmation.

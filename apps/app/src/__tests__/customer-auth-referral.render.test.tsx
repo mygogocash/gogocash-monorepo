@@ -26,7 +26,10 @@ vi.mock("react-native", async () => {
       ...actual.AccessibilityInfo,
       announceForAccessibility: vi.fn(),
     },
-    Linking: { ...actual.Linking, openURL: vi.fn().mockResolvedValue(undefined) },
+    Linking: {
+      ...actual.Linking,
+      openURL: vi.fn().mockResolvedValue(undefined),
+    },
     get Platform() {
       return { ...actual.Platform, OS: platformState.OS };
     },
@@ -72,12 +75,6 @@ class GoogleSignInNotConfiguredError extends Error {}
 vi.mock("@mobile/auth/nativeGoogleAuth", () => ({
   GoogleSignInNotConfiguredError,
   signInWithNativeGoogle: vi.fn(),
-}));
-
-class NativeOAuthNotConfiguredError extends Error {}
-vi.mock("@mobile/auth/nativeOAuthSignIn", () => ({
-  NativeOAuthNotConfiguredError,
-  signInWithNativeOAuth: vi.fn(),
 }));
 
 const exchangeFirebaseIdToken = vi.fn();

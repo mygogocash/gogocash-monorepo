@@ -14,6 +14,8 @@ const testPublicValueFingerprints = Object.fromEntries(
   Object.entries({
     EXPO_PUBLIC_FIREBASE_API_KEY: "firebase-public-api-key",
     EXPO_PUBLIC_FIREBASE_APP_ID: "1:123:web:def456",
+    EXPO_PUBLIC_FACEBOOK_APP_ID: "1234567890",
+    EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN: "public-client-token",
     EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID:
       "production-web.apps.googleusercontent.com",
     EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID:
@@ -77,7 +79,10 @@ function validEnv(overrides = {}) {
     EXPO_PUBLIC_FIREBASE_APP_ID: "1:123:web:def456",
     EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: "gogocash-7518f.firebaseapp.com",
     EXPO_PUBLIC_FIREBASE_PROJECT_ID: "gogocash-7518f",
+    EXPO_PUBLIC_FACEBOOK_APP_ID: "1234567890",
+    EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN: "public-client-token",
     EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co",
+    EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "facebook",
     EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID:
       "production-web.apps.googleusercontent.com",
     EXPO_PUBLIC_POSTHOG_HOST: "https://us.i.posthog.com",
@@ -132,6 +137,92 @@ test("accepts a complete production-closed environment without exposing values",
     platform: "android",
     profile: "production-closed",
   });
+});
+
+test("accepts complete public Facebook SDK config when native Facebook is enabled", () => {
+  const result = validateProductionMobileBuildEnv({
+    env: validEnv(),
+    readFile,
+  });
+
+  assert.deepEqual(result, {
+    checked: true,
+    platform: "android",
+    profile: "production-closed",
+  });
+});
+
+test("fails closed until both public Meta identities have approved fingerprints", () => {
+  const unapprovedFingerprints = { ...testPublicValueFingerprints };
+  delete unapprovedFingerprints.EXPO_PUBLIC_FACEBOOK_APP_ID;
+  delete unapprovedFingerprints.EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN;
+
+  assert.throws(
+    () =>
+      validateProductionMobileBuildEnvRaw({
+        env: validEnv(),
+        expectedPublicValueFingerprints: unapprovedFingerprints,
+        readFile,
+      }),
+    (error) => {
+      assert.match(
+        error.message,
+        /EXPO_PUBLIC_FACEBOOK_APP_ID approved production identity fingerprint is required/,
+      );
+      assert.match(
+        error.message,
+        /EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN approved production identity fingerprint is required/,
+      );
+      assert.doesNotMatch(error.message, /public-client-token|1234567890/);
+      return true;
+    },
+  );
+});
+
+test("fails closed without complete public Facebook SDK config when native Facebook is enabled", () => {
+  assert.throws(
+    () =>
+      validateProductionMobileBuildEnv({
+        env: validEnv({
+          EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "facebook",
+          EXPO_PUBLIC_FACEBOOK_APP_ID: "",
+          EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN: "",
+        }),
+        readFile,
+      }),
+    (error) => {
+      assert.match(error.message, /EXPO_PUBLIC_FACEBOOK_APP_ID is required/);
+      assert.match(
+        error.message,
+        /EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN is required/,
+      );
+      assert.doesNotMatch(error.message, /public-client-token/);
+      return true;
+    },
+  );
+});
+
+test("rejects a malformed Facebook app id without exposing it", () => {
+  const malformedAppId = "facebook-app-not-numeric";
+  assert.throws(
+    () =>
+      validateProductionMobileBuildEnv({
+        env: validEnv({
+          EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "facebook",
+          EXPO_PUBLIC_FACEBOOK_APP_ID: malformedAppId,
+          EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN: "public-client-token",
+        }),
+        readFile,
+      }),
+    (error) => {
+      assert.match(
+        error.message,
+        /EXPO_PUBLIC_FACEBOOK_APP_ID must contain digits only/,
+      );
+      assert.doesNotMatch(error.message, new RegExp(malformedAppId));
+      return true;
+    },
+  );
 });
 
 test("accepts the explicit GoGoPass production profile with an Android public SDK key", () => {

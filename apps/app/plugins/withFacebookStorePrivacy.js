@@ -1,0 +1,123 @@
+// Facebook Login needs the provider SDK but does not need Android advertising
+// identifiers or Privacy Sandbox audiences. The upstream Android libraries
+// declare those permissions in their own manifests, so tools:node="remove"
+// entries must live in the app manifest and win at Gradle merge time.
+
+const {
+  withAndroidManifest,
+  withProjectBuildGradle,
+} = require("@expo/config-plugins");
+const { pinFacebookAndroidSdkVersion } = require("./withFacebookAndroidLogin");
+
+const TOOLS_NS = "http://schemas.android.com/tools";
+const FACEBOOK_AD_PERMISSIONS = [
+  "com.google.android.gms.permission.AD_ID",
+  "android.permission.ACCESS_ADSERVICES_AD_ID",
+  "android.permission.ACCESS_ADSERVICES_ATTRIBUTION",
+  "android.permission.ACCESS_ADSERVICES_CUSTOM_AUDIENCE",
+  "android.permission.ACCESS_ADSERVICES_TOPICS",
+];
+const FACEBOOK_DISABLED_METADATA = [
+  "com.facebook.sdk.AutoInitEnabled",
+  "com.facebook.sdk.AutoLogAppEventsEnabled",
+  "com.facebook.sdk.AdvertiserIDCollectionEnabled",
+];
+const FACEBOOK_INIT_PROVIDER = "com.facebook.internal.FacebookInitProvider";
+
+function getMainApplication(manifest) {
+  const mainApplication = manifest.application?.find((application) =>
+    application?.$?.["android:name"]?.endsWith(".MainApplication"),
+  );
+  if (!mainApplication) {
+    throw new Error(
+      "AndroidManifest.xml is missing the required MainApplication element",
+    );
+  }
+  return mainApplication;
+}
+
+function forceRemovePermission(manifest, name) {
+  manifest["uses-permission"] = manifest["uses-permission"] ?? [];
+  const entry = manifest["uses-permission"].find(
+    (permission) => permission?.$?.["android:name"] === name,
+  );
+  if (entry) {
+    entry.$["tools:node"] = "remove";
+  } else {
+    manifest["uses-permission"].push({
+      $: { "android:name": name, "tools:node": "remove" },
+    });
+  }
+}
+
+function forceDisableMetadata(manifest, name) {
+  const mainApplication = getMainApplication(manifest);
+  mainApplication["meta-data"] = mainApplication["meta-data"] ?? [];
+  const entry = mainApplication["meta-data"].find(
+    (metadata) => metadata?.$?.["android:name"] === name,
+  );
+  if (entry) {
+    entry.$["android:value"] = "false";
+  } else {
+    mainApplication["meta-data"].push({
+      $: { "android:name": name, "android:value": "false" },
+    });
+  }
+}
+
+function forceRemoveProcessStartInitializer(manifest) {
+  const mainApplication = getMainApplication(manifest);
+  mainApplication.provider = mainApplication.provider ?? [];
+  const entry = mainApplication.provider.find(
+    (provider) => provider?.$?.["android:name"] === FACEBOOK_INIT_PROVIDER,
+  );
+  const attributes = {
+    "android:authorities": "${applicationId}.FacebookInitProvider",
+    "android:exported": "false",
+    "android:name": FACEBOOK_INIT_PROVIDER,
+    "tools:node": "remove",
+  };
+  if (entry) {
+    entry.$ = attributes;
+  } else {
+    mainApplication.provider.push({ $: attributes });
+  }
+}
+
+function applyFacebookStorePrivacyManifest(manifest) {
+  manifest.$ = manifest.$ ?? {};
+  manifest.$["xmlns:tools"] = manifest.$["xmlns:tools"] ?? TOOLS_NS;
+  for (const permission of FACEBOOK_AD_PERMISSIONS) {
+    forceRemovePermission(manifest, permission);
+  }
+
+  for (const name of FACEBOOK_DISABLED_METADATA) {
+    forceDisableMetadata(manifest, name);
+  }
+  forceRemoveProcessStartInitializer(manifest);
+  return manifest;
+}
+
+function withFacebookStorePrivacy(config) {
+  config = withAndroidManifest(config, (cfg) => {
+    applyFacebookStorePrivacyManifest(cfg.modResults.manifest);
+    return cfg;
+  });
+  return withProjectBuildGradle(config, (cfg) => {
+    if (cfg.modResults.language !== "groovy") {
+      throw new Error("Facebook Android SDK pin requires Groovy build.gradle");
+    }
+    cfg.modResults.contents = pinFacebookAndroidSdkVersion(
+      cfg.modResults.contents,
+    );
+    return cfg;
+  });
+}
+
+module.exports = withFacebookStorePrivacy;
+module.exports.applyFacebookStorePrivacyManifest =
+  applyFacebookStorePrivacyManifest;
+module.exports.FACEBOOK_AD_PERMISSIONS = FACEBOOK_AD_PERMISSIONS;
+module.exports.FACEBOOK_DISABLED_METADATA = FACEBOOK_DISABLED_METADATA;
+module.exports.FACEBOOK_INIT_PROVIDER = FACEBOOK_INIT_PROVIDER;
+module.exports.pinFacebookAndroidSdkVersion = pinFacebookAndroidSdkVersion;

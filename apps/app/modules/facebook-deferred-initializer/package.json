@@ -1,0 +1,7 @@
+{
+  "name": "facebook-deferred-initializer",
+  "version": "0.1.0",
+  "description": "Consent-gated Android Meta SDK initializer (local Expo module)",
+  "main": "index.ts",
+  "private": true
+}

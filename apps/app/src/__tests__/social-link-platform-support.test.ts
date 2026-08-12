@@ -5,8 +5,9 @@ import { resolveSocialLinkProviderSupport } from "@mobile/account/socialLinkPlat
 describe("Profile social-link platform support", () => {
   const backend = {
     accountDataSource: "backend" as const,
+    googleIosClientId: "google-ios-client",
     googleWebClientId: "google-client",
-    nativeOAuthProviders: "facebook",
+    nativeFacebookConfigured: true,
   };
 
   it("supports every configured provider on web", () => {
@@ -25,7 +26,7 @@ describe("Profile social-link platform support", () => {
     }
   });
 
-  it("supports configured native Google/Facebook without advertising web-only providers", () => {
+  it("supports configured native Google/Android Facebook without advertising web-only providers", () => {
     expect(
       resolveSocialLinkProviderSupport("google", {
         ...backend,
@@ -38,6 +39,12 @@ describe("Profile social-link platform support", () => {
         platform: "android",
       }),
     ).toBe(true);
+    expect(
+      resolveSocialLinkProviderSupport("facebook", {
+        ...backend,
+        platform: "ios",
+      }),
+    ).toBe(false);
     expect(
       resolveSocialLinkProviderSupport("line", {
         ...backend,
@@ -56,6 +63,13 @@ describe("Profile social-link platform support", () => {
     expect(
       resolveSocialLinkProviderSupport("google", {
         ...backend,
+        googleIosClientId: "",
+        platform: "ios",
+      }),
+    ).toBe(false);
+    expect(
+      resolveSocialLinkProviderSupport("google", {
+        ...backend,
         googleWebClientId: "",
         platform: "ios",
       }),
@@ -63,7 +77,7 @@ describe("Profile social-link platform support", () => {
     expect(
       resolveSocialLinkProviderSupport("facebook", {
         ...backend,
-        nativeOAuthProviders: "",
+        nativeFacebookConfigured: false,
         platform: "android",
       }),
     ).toBe(false);

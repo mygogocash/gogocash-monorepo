@@ -17,28 +17,63 @@ describe("backendIntegrationScope", () => {
     expect(MOBILE_BACKEND_EXCLUDED_API_PREFIXES).toEqual(["/auth/sign-in"]);
   });
 
-  it("resolveAuthSocialProviders > backend > keeps Google, LINE, Facebook, Telegram", () => {
+  it("resolveAuthSocialProviders > backend web > keeps Google, LINE, Facebook, Telegram", () => {
     // Founder (2026-07-12): Apple, X, Microsoft disabled for launch; Wallet has no backend.
     // Facebook + Telegram RE-ENABLED 2026-07-22 (founder) — both sign-in seams were already
     // built (Facebook: Firebase FacebookAuthProvider; Telegram: /auth/log-in/telegram +
     // Login Widget). Order follows webAuthPage.socialProviders.
     expect(
-      resolveAuthSocialProviders(webAuthPage.socialProviders, "backend").map((p) => p.id),
+      resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+        platform: "web",
+      }).map((p) => p.id),
     ).toEqual(["facebook", "google", "line", "telegram"]);
+  });
+
+  it("resolveAuthSocialProviders > backend native > keeps only configured SDK providers", () => {
+    expect(
+      resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+        nativeFacebookEnabled: true,
+        nativeGoogleEnabled: true,
+        platform: "android",
+      }).map((p) => p.id),
+    ).toEqual(["facebook", "google"]);
+  });
+
+  it("resolveAuthSocialProviders > backend native > omits unavailable SDK providers", () => {
+    expect(
+      resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+        nativeFacebookEnabled: false,
+        nativeGoogleEnabled: false,
+        platform: "ios",
+      }),
+    ).toEqual([]);
   });
 
   it("resolveAuthSocialProviders > backend + MiniPay runtime > surfaces Connect Wallet", () => {
     expect(
       resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
         minipayRuntime: true,
+        platform: "web",
       }).map((p) => p.id),
     ).toEqual(["facebook", "google", "line", "telegram", "wallet"]);
   });
 
   it("resolveAuthSocialProviders > fixtures > keeps Connect Wallet for parity UI", () => {
     expect(
-      resolveAuthSocialProviders(webAuthPage.socialProviders, "fixtures").map((p) => p.id),
+      resolveAuthSocialProviders(webAuthPage.socialProviders, "fixtures").map(
+        (p) => p.id,
+      ),
     ).toContain("wallet");
+  });
+
+  it("resolveAuthSocialProviders > native fixtures > keeps the full parity provider set", () => {
+    expect(
+      resolveAuthSocialProviders(webAuthPage.socialProviders, "fixtures", {
+        nativeFacebookEnabled: false,
+        nativeGoogleEnabled: false,
+        platform: "android",
+      }),
+    ).toEqual(webAuthPage.socialProviders);
   });
 
   it("resolvePayoutMethodTabs > backend > omits crypto payout tab", () => {
@@ -46,14 +81,16 @@ describe("backendIntegrationScope", () => {
   });
 
   it("resolvePayoutMethodTabs > backend + MiniPay runtime > keeps crypto tab", () => {
-    expect(resolvePayoutMethodTabs("backend", { minipayRuntime: true })).toEqual([
+    expect(
+      resolvePayoutMethodTabs("backend", { minipayRuntime: true }),
+    ).toEqual(["promptpay", "bank", "crypto"]);
+  });
+
+  it("resolvePayoutMethodTabs > fixtures > keeps crypto tab", () => {
+    expect(resolvePayoutMethodTabs("fixtures")).toEqual([
       "promptpay",
       "bank",
       "crypto",
     ]);
-  });
-
-  it("resolvePayoutMethodTabs > fixtures > keeps crypto tab", () => {
-    expect(resolvePayoutMethodTabs("fixtures")).toEqual(["promptpay", "bank", "crypto"]);
   });
 });

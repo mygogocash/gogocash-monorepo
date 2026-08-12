@@ -28,6 +28,7 @@ import {
 } from "@mobile/account/socialLinkOutcome";
 import { resolveSocialLinkProviderSupport } from "@mobile/account/socialLinkPlatformSupport";
 import { getMobileEnv } from "@mobile/config/env";
+import { isNativeFacebookSignInEnabled } from "@mobile/auth/nativeFacebookAuth";
 
 /**
  * Owns the Profile social-link section's state: what is linked, what may be
@@ -123,9 +124,9 @@ async function acquireCredentialAndLink(
         await import("@mobile/auth/nativeGoogleAuth");
       ({ idToken } = await signInWithNativeGoogle());
     } else {
-      const { signInWithNativeOAuth } =
-        await import("@mobile/auth/nativeOAuthSignIn");
-      ({ idToken } = await signInWithNativeOAuth("facebook"));
+      const { signInWithNativeFacebook } =
+        await import("@mobile/auth/nativeFacebookAuth");
+      ({ idToken } = await signInWithNativeFacebook());
     }
     const context = await requireBackendSession(args.expectedIdentity);
     const next = await linkFirebaseSocialAccount({
@@ -282,10 +283,11 @@ export function useSocialLinks(): SocialLinkController {
     (provider: SocialLinkProvider) =>
       resolveSocialLinkProviderSupport(provider, {
         accountDataSource: env.accountDataSource,
+        googleIosClientId:
+          process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() ?? "",
         googleWebClientId:
           process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() ?? "",
-        nativeOAuthProviders:
-          process.env.EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS ?? "",
+        nativeFacebookConfigured: isNativeFacebookSignInEnabled(),
         platform: Platform.OS,
       }),
     [env.accountDataSource],

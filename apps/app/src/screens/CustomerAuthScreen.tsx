@@ -121,6 +121,7 @@ import { sanitizeCallbackPath } from "@mobile/auth/routeGuard";
 import {
   isBrowserSocialProviderId,
 } from "@mobile/auth/nativeSocialBrowserHandoff";
+import { isNativeFacebookSignInEnabled } from "@mobile/auth/nativeFacebookAuth";
 import { resolveAuthSocialProviders } from "@mobile/api/backendIntegrationScope";
 import {
   isMiniPayRuntime,
@@ -581,13 +582,23 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   // that falls back to the webDesignParity English when no catalog key matches the string.
   const tc = useCopy();
   const env = useMemo(() => getMobileEnv(), []);
-  const minipayRuntime = Platform.OS === "web" && isMiniPayRuntime();
+  const platform = Platform.OS;
+  const minipayRuntime = platform === "web" && isMiniPayRuntime();
+  const nativeFacebookEnabled = platform !== "web" && isNativeFacebookSignInEnabled();
+  const nativeGoogleEnabled = Boolean(
+    platform !== "web" &&
+    process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() &&
+    (platform !== "ios" || process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim()),
+  );
   const authSocialProviders = useMemo(
     () =>
       resolveAuthSocialProviders(webAuthPage.socialProviders, env.accountDataSource, {
         minipayRuntime,
+        nativeFacebookEnabled,
+        nativeGoogleEnabled,
+        platform,
       }),
-    [env.accountDataSource, minipayRuntime],
+    [env.accountDataSource, minipayRuntime, nativeFacebookEnabled, nativeGoogleEnabled, platform],
   );
   const title = tc(webAuthPage.titleByMode[mode]);
   const phoneDigits = phoneLocal.replace(/\D/g, "");
@@ -1364,6 +1375,11 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       return;
     }
 
+    // Retire any prior provider failure as soon as a new, legally permitted
+    // attempt starts. Unsupported/config guards below also clear stale copy so
+    // it cannot be mistaken for the result of the latest tap.
+    setProviderError(null);
+
     if (!liveAuth) {
       toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
       return;
@@ -1560,12 +1576,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       return;
     }
 
-    const isNativeGoogle = Platform.OS !== "web" && provider.id === "google";
-    // Facebook/Apple ride Firebase's hosted OAuth via RNFB signInWithPopup —
-    // native-capable without new modules. Microsoft/X stay web-only.
-    const isNativeOAuth =
-      Platform.OS !== "web" && (provider.id === "facebook" || provider.id === "apple");
-    if (Platform.OS !== "web" && !isNativeGoogle && !isNativeOAuth) {
+    const isNativeGoogle = platform !== "web" && provider.id === "google";
+    const isNativeFacebook = platform !== "web" && provider.id === "facebook";
+    if (platform !== "web" && !isNativeGoogle && !isNativeFacebook) {
       toastCtx?.show(tc(authSendErrorMessages.webOnly));
       return;
     }
@@ -1602,19 +1615,20 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             }
             throw error;
           }
-        } else if (isNativeOAuth) {
-          const { NativeOAuthNotConfiguredError, signInWithNativeOAuth } = await import(
-            "@mobile/auth/nativeOAuthSignIn"
+        } else if (isNativeFacebook) {
+          const { NativeFacebookNotConfiguredError, signInWithNativeFacebook } = await import(
+            "@mobile/auth/nativeFacebookAuth"
           );
           try {
-            ({ idToken } = await signInWithNativeOAuth(provider.id as "facebook" | "apple"));
+            ({ idToken } = await signInWithNativeFacebook());
           } catch (error) {
             if (
-              error instanceof NativeOAuthNotConfiguredError ||
-              (error instanceof Error && error.name === "NativeOAuthNotConfiguredError")
+              error instanceof NativeFacebookNotConfiguredError ||
+              (error instanceof Error && error.name === "NativeFacebookNotConfiguredError")
             ) {
-              toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
-              return;
+              throw Object.assign(error, {
+                code: FIREBASE_NOT_CONFIGURED_CODE,
+              });
             }
             throw error;
           }
@@ -1662,8 +1676,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         await completeSocialSession(session, intentGeneration);
       } catch (error) {
         const code = (error as { code?: string })?.code;
-        // Web popup cancels + RNFB hosted-flow cancels (Custom Tab dismissed)
-        // are user intent, not errors — stay silent.
+        // Web popup and native SDK cancellation are user intent, not errors.
         if (
           code === "auth/popup-closed-by-user" ||
           code === "auth/cancelled-popup-request" ||
@@ -1679,26 +1692,19 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         );
         const exchangeKind = getFirebaseLoginExchangeErrorKind(error);
         const kind = toSendErrorKind(error);
-        // Prefer mapped copy for known Firebase/config failures so raw SDK
-        // strings (e.g. referer-<empty>-are-blocked) never reach the banner.
-        // Exchange errors keep their typed message; unknown stays on Error.text.
+        // Prefer mapped copy for Firebase/config/SDK failures so native bridge
+        // internals (including HostFunction messages) never reach the member.
+        // Exchange errors keep their typed backend message.
         const body =
           exchangeKind !== null
             ? error instanceof Error && error.message.trim()
               ? error.message
               : sendErrorCopy[kind]
-            : kind !== "generic"
-              ? sendErrorCopy[kind]
-              : error instanceof Error && error.message.trim()
-                ? error.message
-                : sendErrorCopy[kind];
+            : sendErrorCopy[kind];
         setProviderError({
           body,
           kind: exchangeKind ?? kind,
           title: `Could not sign in with ${socialProviderLabel(provider.id)}`,
-        });
-        toastCtx?.show(tc(body), {
-          durationMs: AUTH_SOCIAL_TOAST_DURATION_MS,
         });
         emitLoginFailed(provider.id, kind);
         haptics.error();
@@ -2593,55 +2599,57 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                   </View>
                 )}
 
-                <View
-                  style={[
-                    styles.socialBlock,
-                    usesMobileFormLayout ? styles.socialBlockMobile : null,
-                  ]}
-                >
-                  <View style={styles.dividerRow}>
-                    <View style={styles.dividerLine} />
-                    <Text
-                      style={[
-                        styles.dividerText,
-                        usesMobileFormLayout ? styles.dividerTextMobile : null,
-                      ]}
-                    >
-                      {tc(dividerText)}
-                    </Text>
-                    <View style={styles.dividerLine} />
+                {authSocialProviders.length > 0 ? (
+                  <View
+                    style={[
+                      styles.socialBlock,
+                      usesMobileFormLayout ? styles.socialBlockMobile : null,
+                    ]}
+                  >
+                    <View style={styles.dividerRow}>
+                      <View style={styles.dividerLine} />
+                      <Text
+                        style={[
+                          styles.dividerText,
+                          usesMobileFormLayout ? styles.dividerTextMobile : null,
+                        ]}
+                      >
+                        {tc(dividerText)}
+                      </Text>
+                      <View style={styles.dividerLine} />
+                    </View>
+                    {usesDesktopSocialLayout ? (
+                      <View style={styles.socialStackDesktop}>
+                        {authSocialProviders.map((provider) => (
+                          <SocialProviderButton
+                            blocked={socialConsentMissing}
+                            blockedHint={consentBlockedHint}
+                            disabled={socialSignInDisabled}
+                            key={provider.id}
+                            onPress={() => handleSocialSignIn(provider)}
+                            provider={provider}
+                            variant="row"
+                          />
+                        ))}
+                      </View>
+                    ) : (
+                      <View style={styles.socialGridMobile}>
+                        {authSocialProviders.map((provider) => (
+                          <SocialProviderButton
+                            blocked={socialConsentMissing}
+                            blockedHint={consentBlockedHint}
+                            disabled={socialSignInDisabled}
+                            isMobile
+                            key={provider.id}
+                            onPress={() => handleSocialSignIn(provider)}
+                            provider={provider}
+                            variant="tile"
+                          />
+                        ))}
+                      </View>
+                    )}
                   </View>
-                  {usesDesktopSocialLayout ? (
-                    <View style={styles.socialStackDesktop}>
-                      {authSocialProviders.map((provider) => (
-                        <SocialProviderButton
-                          blocked={socialConsentMissing}
-                          blockedHint={consentBlockedHint}
-                          disabled={socialSignInDisabled}
-                          key={provider.id}
-                          onPress={() => handleSocialSignIn(provider)}
-                          provider={provider}
-                          variant="row"
-                        />
-                      ))}
-                    </View>
-                  ) : (
-                    <View style={styles.socialGridMobile}>
-                      {authSocialProviders.map((provider) => (
-                        <SocialProviderButton
-                          blocked={socialConsentMissing}
-                          blockedHint={consentBlockedHint}
-                          disabled={socialSignInDisabled}
-                          isMobile
-                          key={provider.id}
-                          onPress={() => handleSocialSignIn(provider)}
-                          provider={provider}
-                          variant="tile"
-                        />
-                      ))}
-                    </View>
-                  )}
-                </View>
+                ) : null}
 
                 {/* "Create new account" is disabled for launch (founder,
                     2026-07-12): only the register screen keeps its back-link

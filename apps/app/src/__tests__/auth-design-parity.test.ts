@@ -12,13 +12,35 @@ function readMobileFile(relativePath: string) {
   return fs.readFileSync(path.join(mobileRoot, relativePath), "utf8");
 }
 
-function expectStyleBlock(file: string, styleName: string, expected: string[]) {
-  const blockMatch = file.match(new RegExp(`${styleName}: \\{[\\s\\S]*?\\n  \\}`));
+function readStyleBlock(file: string, styleName: string): string {
+  const start = file.indexOf(`${styleName}: {`);
+  expect(start, `${styleName} style block`).toBeGreaterThanOrEqual(0);
 
-  expect(blockMatch?.[0], `${styleName} style block`).toBeDefined();
+  let depth = 0;
+  for (let index = start; index < file.length; index += 1) {
+    if (file[index] === "{") {
+      depth += 1;
+    } else if (file[index] === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return file.slice(start, index + 1);
+      }
+    }
+  }
+
+  throw new Error(`${styleName} style block is not balanced`);
+}
+
+function normalizeSourceWhitespace(source: string): string {
+  return source.replace(/\s+/g, " ").trim();
+}
+
+function expectStyleBlock(file: string, styleName: string, expected: string[]) {
+  const block = readStyleBlock(file, styleName);
+  const normalizedBlock = normalizeSourceWhitespace(block);
 
   for (const snippet of expected) {
-    expect(blockMatch?.[0]).toContain(snippet);
+    expect(normalizedBlock).toContain(normalizeSourceWhitespace(snippet));
   }
 }
 
@@ -47,7 +69,9 @@ describe("Expo auth design parity", () => {
         maxWidth: 1440,
       },
     });
-    expect(webAuthPage.socialProviders.map((provider) => provider.label)).toEqual([
+    expect(
+      webAuthPage.socialProviders.map((provider) => provider.label),
+    ).toEqual([
       "Facebook",
       "Google",
       "LINE",
@@ -61,7 +85,7 @@ describe("Expo auth design parity", () => {
     expect(authFile).toContain("CustomerCookieConsentBanner");
     expect(authFile).toContain("const authDesktopPageHorizontalPadding = 56;");
     expect(authFile).toContain(
-      "horizontalPadding={authDesktopPageHorizontalPadding}"
+      "horizontalPadding={authDesktopPageHorizontalPadding}",
     );
     expect(authFile).not.toContain("getDesktopFooterHorizontalPadding(");
     expect(authFile).toContain("authHeroImage");
@@ -127,7 +151,9 @@ describe("Expo auth design parity", () => {
 
   it("auth typography parity > given Next desktop login metrics > then Expo matches text scale weight and tracking", () => {
     const authFile = readMobileFile("src/screens/CustomerAuthScreen.tsx");
-    const desktopBrandLinkFile = readMobileFile("src/components/CustomerDesktopBrandLink.tsx");
+    const desktopBrandLinkFile = readMobileFile(
+      "src/components/CustomerDesktopBrandLink.tsx",
+    );
 
     expectStyleBlock(desktopBrandLinkFile, "logoText", [
       "fontSize: 20",
@@ -153,7 +179,10 @@ describe("Expo auth design parity", () => {
       'fontWeight: "500"',
       "lineHeight: 19.25",
     ]);
-    expectStyleBlock(authFile, "countryText", ['fontWeight: "400"', "lineHeight: 23"]);
+    expectStyleBlock(authFile, "countryText", [
+      'fontWeight: "400"',
+      "lineHeight: 23",
+    ]);
     // Owner 2026-08-12: the Sign in button label is normal weight.
     expectStyleBlock(authFile, "primaryActionText", [
       "fontSize: 14",
@@ -234,11 +263,15 @@ describe("Expo auth design parity", () => {
     expect(authFile).toContain("authSocialProviders.map");
     expect(authFile).toContain("{tc(dividerText)}");
     expect(authFile).toContain("webAuthPage.mobileSocialDividerByMode[mode]");
-    expect(authFile).toContain('showsVerticalScrollIndicator={!usesMobileFormLayout}');
     expect(authFile).toContain(
-      'tc(usesMobileFormLayout ? "Use email instead" : "Sign in with email")',
+      "showsVerticalScrollIndicator={!usesMobileFormLayout}",
     );
-    expect(authFile).toContain("<CustomerCookieConsentBanner isDesktop={isDesktopShell} />");
+    expect(normalizeSourceWhitespace(authFile)).toContain(
+      'usesMobileFormLayout ? "Use email instead" : "Sign in with email"',
+    );
+    expect(authFile).toContain(
+      "<CustomerCookieConsentBanner isDesktop={isDesktopShell} />",
+    );
     // Founder 2026-07-27 (Seeker): clearance + 24 still left Facebook/LINE under
     // the Wallet FAB. Auth needs clearance + FAB overhang so the social grid
     // stays fully tappable above the floating nav.
@@ -258,7 +291,10 @@ describe("Expo auth design parity", () => {
       "paddingHorizontal: 0",
       "paddingTop: 0",
     ]);
-    expectStyleBlock(authFile, "brandBlockMobile", ["gap: 4", "paddingBottom: 24"]);
+    expectStyleBlock(authFile, "brandBlockMobile", [
+      "gap: 4",
+      "paddingBottom: 24",
+    ]);
     expectStyleBlock(authFile, "countryRowMobile", [
       'alignItems: "stretch"',
       'flexDirection: "column"',
@@ -393,11 +429,13 @@ describe("Expo auth design parity", () => {
       "width: webAuthPage.desktop.formCardWidth",
     ]);
     // A fixed height would re-introduce the crop.
-    const cardDesktopBlock = authFile.match(/cardDesktop: \{[\s\S]*?\n {2}\}/)?.[0] ?? "";
-    expect(cardDesktopBlock).not.toMatch(/^\s+height:/m);
+    const cardDesktopBlock = readStyleBlock(authFile, "cardDesktop");
+    expect(cardDesktopBlock).not.toMatch(/^\s*height\s*:/m);
     // The hero keeps the fixed frame — it is an image, and stretching it would
     // distort the art.
-    expectStyleBlock(authFile, "heroFrame", ["height: webAuthPage.desktop.cardHeight"]);
+    expectStyleBlock(authFile, "heroFrame", [
+      "height: webAuthPage.desktop.cardHeight",
+    ]);
     // Mobile was never affected and must stay that way.
     expectStyleBlock(authFile, "cardMobile", ['overflow: "visible"']);
     // Register renders the same component (app/register.tsx -> CustomerAuthScreen),

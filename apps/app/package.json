@@ -83,6 +83,7 @@
     "react-dom": "19.2.8",
     "react-intl": "^10.1.18",
     "react-native": "0.86.0",
+    "react-native-fbsdk-next": "13.4.3",
     "react-native-purchases": "10.6.0",
     "react-native-purchases-ui": "10.6.0",
     "react-native-safe-area-context": "5.8.0",
@@ -105,6 +106,13 @@
     "vitest": "^4.1.10"
   },
   "expo": {
+    "autolinking": {
+      "ios": {
+        "exclude": [
+          "react-native-fbsdk-next"
+        ]
+      }
+    },
     "install": {
       "exclude": [
         "@shopify/flash-list",

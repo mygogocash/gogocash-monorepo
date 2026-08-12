@@ -19,10 +19,13 @@ function validEnv(overrides = {}) {
     EXPO_PUBLIC_ENABLE_GOTOTRACK: "0",
     EXPO_PUBLIC_FIREBASE_API_KEY: "AIza-public-mobile-key",
     EXPO_PUBLIC_FIREBASE_APP_ID: "1:123:web:abc123",
+    EXPO_PUBLIC_FACEBOOK_APP_ID: "1234567890",
+    EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN: "public-client-token",
     EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: "gogocash-7518f.firebaseapp.com",
     EXPO_PUBLIC_FIREBASE_PROJECT_ID: "gogocash-7518f",
     EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co",
     EXPO_PUBLIC_GOLINK_COMING_SOON: "0",
+    EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "facebook",
     EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID:
       "production-ios.apps.googleusercontent.com",
     EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID:
@@ -39,6 +42,8 @@ const testPublicValueFingerprints = Object.fromEntries(
   [
     "EXPO_PUBLIC_FIREBASE_API_KEY",
     "EXPO_PUBLIC_FIREBASE_APP_ID",
+    "EXPO_PUBLIC_FACEBOOK_APP_ID",
+    "EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN",
     "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID",
     "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID",
     "EXPO_PUBLIC_POSTHOG_KEY",
@@ -55,7 +60,7 @@ const validateProductionMobileOtaEnv = (options = {}) =>
 
 function validAppConfig(env) {
   return {
-    version: "0.3.2",
+    version: "0.6.0",
     runtimeVersion: { policy: "appVersion" },
     extra: {
       accountDataSource: env.EXPO_PUBLIC_ACCOUNT_DATA_SOURCE,
@@ -78,7 +83,7 @@ test("production OTA preflight > accepts the production all-platform lane", () =
       env,
       readAppConfig: () => validAppConfig(env),
     }),
-    { channel: "production", platform: "all", runtime: "0.3.2" },
+    { channel: "production", platform: "all", runtime: "0.6.0" },
   );
 });
 
@@ -96,7 +101,60 @@ test("production OTA preflight > accepts Android-only production-closed without 
     {
       channel: "production-closed",
       platform: "android",
-      runtime: "0.3.2",
+      runtime: "0.6.0",
+    },
+  );
+});
+
+test("production OTA preflight > rejects missing or drifted Facebook native config", () => {
+  const env = validEnv({
+    EXPO_PUBLIC_FACEBOOK_APP_ID: "",
+    EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN: "",
+    EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "",
+  });
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    (error) => {
+      assert.match(error.message, /EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS/);
+      assert.match(error.message, /EXPO_PUBLIC_FACEBOOK_APP_ID is required/);
+      assert.match(
+        error.message,
+        /EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN is required/,
+      );
+      return true;
+    },
+  );
+});
+
+test("production OTA preflight > requires approved Meta identity fingerprints", () => {
+  const env = validEnv();
+  const unapprovedFingerprints = { ...testPublicValueFingerprints };
+  delete unapprovedFingerprints.EXPO_PUBLIC_FACEBOOK_APP_ID;
+  delete unapprovedFingerprints.EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN;
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnvRaw({
+        env,
+        expectedPublicValueFingerprints: unapprovedFingerprints,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    (error) => {
+      assert.match(
+        error.message,
+        /EXPO_PUBLIC_FACEBOOK_APP_ID approved production identity fingerprint is required/,
+      );
+      assert.match(
+        error.message,
+        /EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN approved production identity fingerprint is required/,
+      );
+      assert.doesNotMatch(error.message, /public-client-token|1234567890/);
+      return true;
     },
   );
 });
@@ -137,7 +195,10 @@ test("production OTA preflight > rejects lane/platform drift and a non-appVersio
       }),
     (error) => {
       assert.match(error.message, /GOGOCASH_OTA_PLATFORM/);
-      assert.match(error.message, /runtimeVersion policy must equal appVersion/);
+      assert.match(
+        error.message,
+        /runtimeVersion policy must equal appVersion/,
+      );
       return true;
     },
   );
@@ -145,8 +206,7 @@ test("production OTA preflight > rejects lane/platform drift and a non-appVersio
 
 test("production OTA preflight > rejects shaped staging identities", () => {
   const env = validEnv({
-    EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID:
-      "staging-web.apps.googleusercontent.com",
+    EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: "staging-web.apps.googleusercontent.com",
   });
   assert.throws(
     () =>

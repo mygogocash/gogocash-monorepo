@@ -73,16 +73,22 @@ vi.mock("@mobile/auth/nativeGoogleAuth", () => ({
     signInWithNativeGoogle(...args),
 }));
 
-const signInWithNativeOAuth = vi.fn();
-class NativeOAuthNotConfiguredError extends Error {
-  constructor(message = "Native social sign-in is not configured") {
-    super(message);
-    this.name = "NativeOAuthNotConfiguredError";
-  }
-}
-vi.mock("@mobile/auth/nativeOAuthSignIn", () => ({
-  NativeOAuthNotConfiguredError,
-  signInWithNativeOAuth: (...args: unknown[]) => signInWithNativeOAuth(...args),
+const { isNativeFacebookSignInEnabled, signInWithNativeFacebook } = vi.hoisted(
+  () => ({
+    isNativeFacebookSignInEnabled: vi.fn(),
+    signInWithNativeFacebook: vi.fn(),
+  }),
+);
+vi.mock("@mobile/auth/nativeFacebookAuth", () => ({
+  NativeFacebookNotConfiguredError: class NativeFacebookNotConfiguredError extends Error {
+    constructor(message = "Native Facebook sign-in is not configured") {
+      super(message);
+      this.name = "NativeFacebookNotConfiguredError";
+    }
+  },
+  isNativeFacebookSignInEnabled: () => isNativeFacebookSignInEnabled(),
+  signInWithNativeFacebook: (...args: unknown[]) =>
+    signInWithNativeFacebook(...args),
 }));
 
 const exchangeFirebaseIdToken = vi.fn();
@@ -130,6 +136,11 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
     vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api.dev.gogocash.co");
     vi.stubEnv("EXPO_PUBLIC_FRONTEND_URL", "https://app-staging.gogocash.co");
+    vi.stubEnv("EXPO_PUBLIC_FACEBOOK_APP_ID", "facebook-app-id");
+    vi.stubEnv("EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN", "facebook-client-token");
+    vi.stubEnv("EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID", "google-web-client-id");
+    vi.stubEnv("EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID", "google-ios-client-id");
+    vi.stubEnv("EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS", "facebook");
     window.localStorage.clear();
     resetPendingAgeAttestationForTests();
     routerPush.mockClear();
@@ -138,7 +149,9 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     signInWithSocialProvider.mockReset();
     completeFirebaseSocialRedirect.mockReset();
     signInWithNativeGoogle.mockReset();
-    signInWithNativeOAuth.mockReset();
+    signInWithNativeFacebook.mockReset();
+    isNativeFacebookSignInEnabled.mockReset();
+    isNativeFacebookSignInEnabled.mockReturnValue(true);
     exchangeFirebaseIdToken.mockReset();
     signInWithSocialProvider.mockResolvedValue({ idToken: "google-id-token" });
     completeFirebaseSocialRedirect.mockResolvedValue(null);
@@ -406,25 +419,40 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     expect(signInWithSocialProvider).not.toHaveBeenCalled();
   });
 
-  it("native social > Telegram remains web-only and never opens a browser auth fallback", async () => {
+  it("native social > renders only configured providers with native SDK paths", () => {
     platformState.OS = "android";
 
     renderLogin();
-    acceptSocialConsents();
-    fireEvent.click(screen.getByRole("button", { name: "Telegram" }));
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(
-          "Social sign-in isn't available in the app yet. Open GoGoCash in your web browser to continue.",
-        ),
-      ).toBeTruthy();
-    });
+    expect(screen.queryByRole("button", { name: "Facebook" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Google" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "LINE" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Telegram" })).toBeNull();
     expect(openURL).not.toHaveBeenCalled();
-    expect(signInWithNativeGoogle).not.toHaveBeenCalled();
-    expect(signInWithNativeOAuth).not.toHaveBeenCalled();
-    expect(signInWithSocialProvider).not.toHaveBeenCalled();
-    expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
+  });
+
+  it("native social > omits providers whose native SDK configuration is unavailable", () => {
+    platformState.OS = "android";
+    vi.stubEnv("EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID", "");
+    isNativeFacebookSignInEnabled.mockReturnValue(false);
+
+    renderLogin();
+
+    expect(screen.queryByRole("button", { name: "Facebook" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Google" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "LINE" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Telegram" })).toBeNull();
+    expect(screen.queryByText("Other ways to sign in")).toBeNull();
+  });
+
+  it("native social > iOS omits Google when its iOS client ID is unavailable", () => {
+    platformState.OS = "ios";
+    vi.stubEnv("EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID", "");
+    isNativeFacebookSignInEnabled.mockReturnValue(false);
+
+    renderLogin();
+
+    expect(screen.queryByRole("button", { name: "Google" })).toBeNull();
+    expect(screen.queryByText("Other ways to sign in")).toBeNull();
   });
 
   it.each(["ios", "android"] as const)(
@@ -472,31 +500,125 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
       expect(
         screen.getAllByText(
           "Sign-in is temporarily unavailable. Please try again later.",
-        ).length,
-      ).toBeGreaterThanOrEqual(2);
+        ),
+      ).toHaveLength(1);
     });
     expect(openURL).not.toHaveBeenCalled();
     expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
   });
 
+  it("native social > tapping Facebook after age on Android > uses the Facebook SDK credential path", async () => {
+    platformState.OS = "android";
+    signInWithNativeFacebook.mockResolvedValue({
+      idToken: "native-facebook-id-token",
+    });
+
+    renderLogin();
+    acceptSocialConsents();
+    fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
+
+    await waitFor(() => {
+      expect(signInWithNativeFacebook).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
+        ageAttested: true,
+        termsEvidence: TERMS_EVIDENCE,
+        apiUrl: "https://api.dev.gogocash.co",
+        country: "TH",
+        idToken: "native-facebook-id-token",
+        intent: "register",
+      });
+    });
+    expect(openURL).not.toHaveBeenCalled();
+    expect(signInWithSocialProvider).not.toHaveBeenCalled();
+  });
+
+  it("native social > Facebook cannot initialize before both legal consents", () => {
+    platformState.OS = "android";
+
+    renderLogin();
+    fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
+
+    expect(signInWithNativeFacebook).not.toHaveBeenCalled();
+    expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
+    expect(screen.getByTestId("legal-consent-error")).toBeTruthy();
+  });
+
+  it("native social > keeps Facebook hidden on iOS until Limited Login is implemented", () => {
+    platformState.OS = "ios";
+    isNativeFacebookSignInEnabled.mockReturnValue(false);
+
+    renderLogin();
+
+    expect(screen.queryByRole("button", { name: "Facebook" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Google" })).not.toBeNull();
+  });
+
+  it("native social > cancelling Facebook sign-in remains silent", async () => {
+    platformState.OS = "android";
+    signInWithNativeFacebook.mockRejectedValue(
+      Object.assign(new Error("Facebook Sign-In was cancelled"), {
+        code: "auth/user-cancelled",
+      }),
+    );
+
+    renderLogin();
+    acceptSocialConsents();
+    fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
+
+    await waitFor(() => {
+      expect(signInWithNativeFacebook).toHaveBeenCalled();
+    });
+    expect(screen.queryByTestId("auth-provider-error-banner")).toBeNull();
+    expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
+  });
+
+  it("native social > an unknown Facebook SDK failure never exposes HostFunction internals", async () => {
+    platformState.OS = "android";
+    const hostileMessage =
+      "Exception in HostFunction: Facebook TOS says this raw SDK detail must not leak";
+    signInWithNativeFacebook.mockRejectedValueOnce(new Error(hostileMessage));
+
+    renderLogin();
+    acceptSocialConsents();
+    fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByText(
+          "Could not complete your request. Please try again.",
+        ),
+      ).toHaveLength(1);
+    });
+    expect(document.body.textContent).not.toContain(hostileMessage);
+    expect(screen.getByTestId("auth-provider-error-banner")).toBeTruthy();
+
+    signInWithNativeFacebook.mockResolvedValue({
+      idToken: "native-facebook-retry-id-token",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("auth-provider-error-banner")).toBeNull();
+    });
+  });
+
   it("disabled providers > Apple is not rendered in backend mode", () => {
-    // Founder (2026-07-12): Apple/X/Microsoft disabled for launch. The apple
-    // native OAuth seam stays covered by native-oauth-signin.test.ts for when
-    // the provider is re-enabled.
+    // Founder (2026-07-12): Apple/X/Microsoft disabled for launch.
     platformState.OS = "android";
 
     renderLogin();
     expect(screen.queryByRole("button", { name: "Apple" })).toBeNull();
   });
 
-  it("re-enabled providers > Facebook and Telegram render in backend mode", () => {
-    // Founder (2026-07-22): Facebook + Telegram re-enabled. Both sign-in seams were
-    // already built — Facebook via Firebase FacebookAuthProvider, Telegram via the
-    // /auth/log-in/telegram endpoint + Login Widget (web-only tap handler).
-    platformState.OS = "android";
+  it("web providers > Facebook, Google, LINE, and Telegram remain available", () => {
+    platformState.OS = "web";
 
     renderLogin();
     expect(screen.queryByRole("button", { name: "Facebook" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Google" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "LINE" })).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Telegram" })).not.toBeNull();
   });
 

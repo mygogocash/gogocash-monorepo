@@ -3,7 +3,7 @@ type: Policy
 title: Auth providers
 description: What sign-in is offered, sticky Google redirect-resume errors, and how /login creates accounts.
 tags: [audience:internal, identity]
-timestamp: 2026-07-28T00:00:00Z
+timestamp: 2026-08-12T00:00:00Z
 ---
 
 # Auth providers
@@ -167,7 +167,7 @@ native runtime and EAS build, not only an OTA.
 Native Google Sign-In uses `@react-native-google-signin/google-signin`, then
 exchanges the Google ID token through **`@react-native-firebase/auth`**
 (`GoogleAuthProvider.credential` + `signInWithCredential`) — the same native
-stack as phone OTP / Facebook / Apple. Do **not** route native Google through
+Firebase stack as phone OTP and Facebook. Do **not** route native Google through
 the Firebase JS SDK: after the #1058 browser-key HTTP referrer lockdown,
 Identity Toolkit rejects empty-Referer calls with
 `auth/requests-from-referer-<empty>-are-blocked` (seen on TestFlight 0.3.2).
@@ -195,7 +195,8 @@ eligible only when its platform and app-version runtime also match the installed
 binary.
 
 **Logout:** `clearMobileAppSession` → `signOutFirebaseClient` must tear down
-**RNFB** (+ `GoogleSignin.signOut`) on native. Do **not** initialize the Firebase
+**RNFB**, `GoogleSignin.signOut`, and Facebook `LoginManager.logOut` on native.
+Do **not** initialize the Firebase
 JS SDK solely for logout when it was never used that session — that path hits
 empty-Referer Identity Toolkit after #1058 and can hard-fail logout after a
 successful native Google/phone login.
@@ -207,8 +208,26 @@ closed. Staging/preview/closedtest/beta/gototrack
 pin both from the committed staging `GoogleService-Info.plist`. Production
 `gogocash-7518f` client IDs must be set on the EAS **production** environment
 (not staging IDs in `eas.json`) once production Firebase native files land.
-Facebook/Apple use their explicitly enabled native RNFirebase path. LINE and
-Telegram remain web-only/Coming soon on native. `/auth/mobile/init`,
+Android Facebook uses `react-native-fbsdk-next`'s Facebook SDK login, converts
+its access token with `FacebookAuthProvider.credential`, and completes the
+Firebase session through RNFB `signInWithCredential`. RNFB `signInWithPopup`
+is not supported for Facebook on Android and must not be reintroduced. The app
+manifest removes Meta's process-start initializer; GoGoCash's local Android
+bridge runs `sdkInitialize` and `fullyInitialize` only after both legal-consent
+boxes pass, or when a durable cleanup marker requires logout recovery. Automatic
+app events, advertiser-ID collection, ad permissions, and Privacy Sandbox
+permissions remain disabled or removed. iOS
+Facebook remains hidden until a nonce-bound Limited Login / AuthenticationToken
+flow is implemented and verified; the Android access-token path is not valid
+for iOS users without tracking permission. The Android native provider is
+enabled only when `EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS`
+contains `facebook` and both `EXPO_PUBLIC_FACEBOOK_APP_ID` and
+`EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN` are non-empty. Those two values are public
+mobile SDK identifiers; the Facebook App Secret must remain only in the
+provider consoles. The SDK/config plugin starts runtime `0.6.0`, so it requires
+a new native build and cannot be delivered to `0.5.x` binaries by OTA.
+
+LINE and Telegram remain web-only/Coming soon on native. `/auth/mobile/init`,
 `/auth/mobile/handoff`, `/auth/mobile/callback`, and web `nativeReturn` are
 disabled until GoGoCash uses verified HTTPS Universal/App Links or
 device-attested initiation; PKCE alone cannot authenticate a custom-scheme

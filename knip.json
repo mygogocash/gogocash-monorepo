@@ -181,6 +181,7 @@
         "app/**/*.{ts,tsx}",
         "src/**/*.{ts,tsx}"
       ],
+      "ignoreDependencies": ["react-native-fbsdk-next"],
       "project": [
         "src/**/*.{ts,tsx}",
         "app/**/*.{ts,tsx}",

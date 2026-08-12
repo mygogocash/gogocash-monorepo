@@ -3,7 +3,10 @@ import {
   LineLoginNotConfiguredError,
   LineLoginRedirectStartedError,
 } from "@mobile/auth/lineLogin";
-import { SocialLinkError, type SocialLinkErrorCode } from "@mobile/auth/socialLinkClient";
+import {
+  SocialLinkError,
+  type SocialLinkErrorCode,
+} from "@mobile/auth/socialLinkClient";
 
 /**
  * Outcome of one link/unlink attempt, as a code the UI maps to copy.
@@ -13,9 +16,7 @@ import { SocialLinkError, type SocialLinkErrorCode } from "@mobile/auth/socialLi
  */
 
 export type SocialLinkFailureCode =
-  | SocialLinkErrorCode
-  | "PROVIDER_NOT_CONFIGURED"
-  | "UNSUPPORTED_PLATFORM";
+  SocialLinkErrorCode | "PROVIDER_NOT_CONFIGURED" | "UNSUPPORTED_PLATFORM";
 
 export type SocialLinkOutcome =
   | { status: "cancelled" }
@@ -25,8 +26,11 @@ export type SocialLinkOutcome =
   | { status: "redirecting" }
   | { status: "unlinked" };
 
-/** Providers signal a closed popup/overlay with the Firebase cancellation code. */
-const POPUP_CANCELLED_CODE = "auth/popup-closed-by-user";
+/** Providers signal a dismissed popup/SDK picker with one of these auth codes. */
+const PROVIDER_CANCELLED_CODES = new Set([
+  "auth/popup-closed-by-user",
+  "auth/user-cancelled",
+]);
 
 function readErrorCode(error: unknown): string {
   const code = (error as { code?: unknown } | null | undefined)?.code;
@@ -45,7 +49,7 @@ export function toSocialLinkOutcome(error: unknown): SocialLinkOutcome {
   }
 
   const code = readErrorCode(error);
-  if (code === POPUP_CANCELLED_CODE) {
+  if (typeof code === "string" && PROVIDER_CANCELLED_CODES.has(code)) {
     return { status: "cancelled" };
   }
   if (code === FIREBASE_NOT_CONFIGURED_CODE) {
@@ -82,7 +86,8 @@ export const socialLinkFailureCopy: Record<SocialLinkFailureCode, string> = {
     "This sign-in method isn't available in this build yet. Try another option.",
   PROVIDER_UNAVAILABLE:
     "This sign-in method is temporarily unavailable. Please try again.",
-  SESSION_REAUTH_REQUIRED: "Your session expired. Sign in again, then link your account.",
+  SESSION_REAUTH_REQUIRED:
+    "Your session expired. Sign in again, then link your account.",
   UNSUPPORTED_PLATFORM:
     "Account linking is available on the GoGoCash website for now. Open your profile there to link this account.",
 };

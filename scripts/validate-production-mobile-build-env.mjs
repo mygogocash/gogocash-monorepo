@@ -21,6 +21,7 @@ const EXPECTED_VALUES = {
   EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: "gogocash-7518f.firebaseapp.com",
   EXPO_PUBLIC_FIREBASE_PROJECT_ID: "gogocash-7518f",
   EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co",
+  EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "facebook",
   EXPO_PUBLIC_POSTHOG_HOST: "https://us.i.posthog.com",
 };
 const COMMON_REQUIRED_VALUES = [
@@ -29,8 +30,19 @@ const COMMON_REQUIRED_VALUES = [
   "EXPO_PUBLIC_FIREBASE_APP_ID",
   "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN",
   "EXPO_PUBLIC_FIREBASE_PROJECT_ID",
+  "EXPO_PUBLIC_FACEBOOK_APP_ID",
+  "EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN",
   "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID",
   "EXPO_PUBLIC_POSTHOG_HOST",
+  "EXPO_PUBLIC_POSTHOG_KEY",
+];
+const FINGERPRINTED_PUBLIC_VALUES = [
+  "EXPO_PUBLIC_FIREBASE_API_KEY",
+  "EXPO_PUBLIC_FIREBASE_APP_ID",
+  "EXPO_PUBLIC_FACEBOOK_APP_ID",
+  "EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN",
+  "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID",
+  "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID",
   "EXPO_PUBLIC_POSTHOG_KEY",
 ];
 const PLATFORM_REQUIRED_VALUES = {
@@ -177,6 +189,10 @@ export function validateProductionMobileBuildEnv({
       "EXPO_PUBLIC_ENABLE_GOGOPASS must equal the production release contract",
     );
   }
+  const facebookAppId = trimmed(env, "EXPO_PUBLIC_FACEBOOK_APP_ID");
+  if (facebookAppId && !/^\d+$/.test(facebookAppId)) {
+    errors.push("EXPO_PUBLIC_FACEBOOK_APP_ID must contain digits only");
+  }
 
   for (const { name, prefix } of Object.values(
     PLATFORM_REVENUECAT_PUBLIC_KEYS,
@@ -203,15 +219,15 @@ export function validateProductionMobileBuildEnv({
     errors.push("EXPO_PUBLIC_POSTHOG_KEY must be a public project key");
   }
 
-  for (const [name, expectedFingerprint] of Object.entries(
-    expectedPublicValueFingerprints,
-  )) {
+  for (const name of FINGERPRINTED_PUBLIC_VALUES) {
+    if (!requiredValues.includes(name)) continue;
     const value = trimmed(env, name);
-    if (
-      requiredValues.includes(name) &&
-      value &&
-      sha256(value) !== expectedFingerprint
-    ) {
+    const expectedFingerprint = expectedPublicValueFingerprints[name];
+    if (!validSha256Fingerprint(expectedFingerprint ?? "")) {
+      errors.push(
+        `${name} approved production identity fingerprint is required`,
+      );
+    } else if (value && sha256(value) !== expectedFingerprint.toLowerCase()) {
       errors.push(`${name} must match the approved production identity`);
     }
   }

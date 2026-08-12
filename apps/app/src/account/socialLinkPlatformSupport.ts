@@ -6,8 +6,9 @@ export type SocialLinkPlatform =
 
 export type SocialLinkSupportContext = {
   accountDataSource: AccountDataSource;
+  googleIosClientId: string;
   googleWebClientId: string;
-  nativeOAuthProviders: string;
+  nativeFacebookConfigured: boolean;
   platform: SocialLinkPlatform;
 };
 
@@ -22,13 +23,13 @@ export function resolveSocialLinkProviderSupport(
     return true;
   }
   if (provider === "google") {
-    return Boolean(context.googleWebClientId.trim());
+    return Boolean(
+      context.googleWebClientId.trim() &&
+      (context.platform !== "ios" || context.googleIosClientId.trim()),
+    );
   }
   if (provider === "facebook") {
-    return context.nativeOAuthProviders
-      .split(",")
-      .map((entry) => entry.trim().toLowerCase())
-      .includes("facebook");
+    return context.platform === "android" && context.nativeFacebookConfigured;
   }
   return false;
 }

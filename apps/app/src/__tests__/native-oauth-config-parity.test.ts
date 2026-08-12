@@ -1,16 +1,21 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { createRequire } from "node:module";
+import { dirname, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const appRoot = resolve(__dirname, "../..");
+const requireFromApp = createRequire(resolve(appRoot, "package.json"));
 
 const readAppFile = (rel: string) =>
   readFileSync(resolve(appRoot, rel), "utf8");
 
 describe("native oauth config parity", () => {
-  it(".env.example documents the native OAuth dormancy env", () => {
+  it(".env.example documents the native Facebook SDK config contract", () => {
     const envExample = readAppFile(".env.example");
     expect(envExample).toContain("EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS=");
+    expect(envExample).toContain("EXPO_PUBLIC_FACEBOOK_APP_ID=");
+    expect(envExample).toContain("EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN=");
   });
 
   it("eas.json non-production store builds carry the Google web client id", () => {
@@ -74,22 +79,228 @@ describe("native oauth config parity", () => {
     }
   });
 
-  it("OTA-safety guard: the native Facebook/Apple flow must not add OAuth native modules", () => {
-    // The RNFB hosted-OAuth design rides native code already shipped in
-    // runtime 0.3.x binaries (vc44+). Feature-specific native packages may be
-    // added by a release that explicitly requires new store binaries (for
-    // example GoGoPass); this guard only bans alternate OAuth implementations.
+  it("pins the Facebook Android SDK bridge and moves to a fresh OTA runtime", () => {
     const pkg = JSON.parse(readAppFile("package.json")) as {
       dependencies?: Record<string, string>;
-      devDependencies?: Record<string, string>;
+      expo?: { autolinking?: { ios?: { exclude?: string[] } } };
     };
-    const allDeps = { ...pkg.dependencies, ...pkg.devDependencies };
-    for (const banned of [
-      "expo-auth-session",
-      "expo-web-browser",
+    expect(pkg.dependencies?.["react-native-fbsdk-next"]).toBe("13.4.3");
+    expect(pkg.expo?.autolinking?.ios?.exclude).toContain(
       "react-native-fbsdk-next",
-    ]) {
-      expect(allDeps[banned]).toBeUndefined();
-    }
+    );
+
+    const deferredModuleConfig = JSON.parse(
+      readAppFile(
+        "modules/facebook-deferred-initializer/expo-module.config.json",
+      ),
+    ) as {
+      android?: { modules?: string[] };
+      platforms?: string[];
+    };
+    expect(deferredModuleConfig.platforms).toEqual(["android"]);
+    expect(deferredModuleConfig.android?.modules).toEqual([
+      "co.gogocash.facebook.FacebookDeferredInitializerModule",
+    ]);
+    const deferredNativeSource = readAppFile(
+      "modules/facebook-deferred-initializer/android/src/main/java/co/gogocash/facebook/FacebookDeferredInitializerModule.kt",
+    );
+    expect(deferredNativeSource).toContain(
+      "FacebookSdk.sdkInitialize(context)",
+    );
+    expect(deferredNativeSource).toContain("FacebookSdk.fullyInitialize()");
+    expect(deferredNativeSource).toContain(
+      "LoginManager.getInstance().logOut()",
+    );
+
+    const androidPlugin = requireFromApp(
+      "./plugins/withFacebookAndroidLogin",
+    ) as {
+      FACEBOOK_ANDROID_SDK_VERSION: string;
+      pinFacebookAndroidSdkVersion: (source: string) => string;
+    };
+    expect(androidPlugin.FACEBOOK_ANDROID_SDK_VERSION).toBe("18.2.3");
+    const pinnedGradle = androidPlugin.pinFacebookAndroidSdkVersion(
+      "buildscript { repositories { google() } }",
+    );
+    expect(pinnedGradle).toContain('ext.facebookSdkVersion = "18.2.3"');
+    expect(
+      androidPlugin
+        .pinFacebookAndroidSdkVersion(pinnedGradle)
+        .match(/ext\.facebookSdkVersion/g),
+    ).toHaveLength(1);
+
+    const appConfigSource = readAppFile("app.config.js");
+    expect(appConfigSource).toContain('version: "0.6.0"');
+    expect(appConfigSource).toContain('policy: "appVersion"');
+  });
+
+  it("keeps the Facebook native bridge out of iOS while retaining Android autolinking", () => {
+    type AutolinkerOutput = {
+      dependencies?: Record<
+        string,
+        { platforms?: { android?: unknown; ios?: unknown } }
+      >;
+      modules?: Array<{ packageName?: string }>;
+    };
+    const autolinkerRoot = dirname(
+      requireFromApp.resolve("expo-modules-autolinking/package.json"),
+    );
+    const autolinker = resolve(
+      autolinkerRoot,
+      "bin/expo-modules-autolinking.js",
+    );
+    const runAutolinker = (...args: string[]) =>
+      JSON.parse(
+        execFileSync(process.execPath, [autolinker, ...args], {
+          cwd: appRoot,
+          encoding: "utf8",
+          env: { ...process.env, NO_COLOR: "1" },
+        }),
+      ) as AutolinkerOutput;
+
+    const appleModules = runAutolinker(
+      "resolve",
+      "--platform",
+      "apple",
+      "--project-root",
+      appRoot,
+      "--json",
+    );
+    expect(
+      appleModules.modules?.some(
+        (module) => module.packageName === "react-native-fbsdk-next",
+      ),
+    ).toBe(false);
+    expect(
+      appleModules.modules?.some(
+        (module) => module.packageName === "facebook-deferred-initializer",
+      ),
+    ).toBe(false);
+
+    const androidModules = runAutolinker(
+      "resolve",
+      "--platform",
+      "android",
+      "--project-root",
+      appRoot,
+      "--json",
+    );
+    expect(
+      androidModules.modules?.some(
+        (module) => module.packageName === "facebook-deferred-initializer",
+      ),
+    ).toBe(true);
+
+    const iosConfig = runAutolinker(
+      "react-native-config",
+      "--platform",
+      "ios",
+      "--project-root",
+      appRoot,
+      "--json",
+    );
+    expect(iosConfig.dependencies?.["react-native-fbsdk-next"]).toBeUndefined();
+
+    const androidConfig = runAutolinker(
+      "react-native-config",
+      "--platform",
+      "android",
+      "--project-root",
+      appRoot,
+      "--json",
+    );
+    expect(
+      androidConfig.dependencies?.["react-native-fbsdk-next"]?.platforms
+        ?.android,
+    ).toBeTruthy();
+  });
+
+  it("registers the privacy-restricted Android Facebook plugin only with complete config", () => {
+    const configPath = requireFromApp.resolve("./app.config.js");
+    const facebookEnvNames = [
+      "EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS",
+      "EXPO_PUBLIC_FACEBOOK_APP_ID",
+      "EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN",
+    ] as const;
+    const evaluateConfig = (
+      env: Partial<Record<(typeof facebookEnvNames)[number], string>>,
+    ) => {
+      const previous = Object.fromEntries(
+        facebookEnvNames.map((name) => [name, process.env[name]]),
+      );
+      try {
+        for (const name of facebookEnvNames) {
+          const value = env[name];
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+        }
+        delete requireFromApp.cache[configPath];
+        const factory = requireFromApp(configPath) as (context: {
+          config: Record<string, unknown>;
+        }) => { plugins?: Array<string | [string, Record<string, unknown>]> };
+        return factory({ config: {} });
+      } finally {
+        delete requireFromApp.cache[configPath];
+        for (const name of facebookEnvNames) {
+          const value = previous[name];
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+        }
+      }
+    };
+    const facebookPlugin = (config: ReturnType<typeof evaluateConfig>) =>
+      config.plugins?.find(
+        (plugin) =>
+          Array.isArray(plugin) &&
+          plugin[0] === "./plugins/withFacebookAndroidLogin",
+      );
+
+    expect(
+      facebookPlugin(
+        evaluateConfig({
+          EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "facebook",
+        }),
+      ),
+    ).toBeUndefined();
+    expect(evaluateConfig({}).plugins).toContain(
+      "./plugins/withFacebookStorePrivacy",
+    );
+    expect(
+      facebookPlugin(
+        evaluateConfig({
+          EXPO_PUBLIC_FACEBOOK_APP_ID: "1234567890",
+          EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN: "public-client-token",
+        }),
+      ),
+    ).toBeUndefined();
+    expect(
+      facebookPlugin(
+        evaluateConfig({
+          EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "google, facebook",
+          EXPO_PUBLIC_FACEBOOK_APP_ID: "1234567890",
+          EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN: "public-client-token",
+        }),
+      ),
+    ).toEqual([
+      "./plugins/withFacebookAndroidLogin",
+      {
+        advertiserIDCollectionEnabled: false,
+        appID: "1234567890",
+        autoLogAppEventsEnabled: false,
+        clientToken: "public-client-token",
+        displayName: "GoGoCash",
+        isAutoInitEnabled: false,
+        scheme: "fb1234567890",
+      },
+    ]);
+
+    const enabledConfig = evaluateConfig({
+      EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "facebook",
+      EXPO_PUBLIC_FACEBOOK_APP_ID: "1234567890",
+      EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN: "public-client-token",
+    });
+    expect(enabledConfig.plugins).toContain(
+      "./plugins/withFacebookStorePrivacy",
+    );
   });
 });

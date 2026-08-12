@@ -27,6 +27,16 @@ describe("toSocialLinkOutcome", () => {
     ).toEqual({ status: "cancelled" });
   });
 
+  it("given a dismissed native provider picker > then it reports cancelled", () => {
+    expect(
+      toSocialLinkOutcome(
+        Object.assign(new Error("Facebook Sign-In was cancelled"), {
+          code: "auth/user-cancelled",
+        }),
+      ),
+    ).toEqual({ status: "cancelled" });
+  });
+
   it("given LINE is not configured > then it reports PROVIDER_NOT_CONFIGURED", () => {
     expect(toSocialLinkOutcome(new LineLoginNotConfiguredError())).toEqual({
       status: "failed",
@@ -45,7 +55,9 @@ describe("toSocialLinkOutcome", () => {
   });
 
   it("given an API refusal > then it carries the server's code through", () => {
-    expect(toSocialLinkOutcome(new SocialLinkError("LAST_METHOD", 409))).toEqual({
+    expect(
+      toSocialLinkOutcome(new SocialLinkError("LAST_METHOD", 409)),
+    ).toEqual({
       status: "failed",
       code: "LAST_METHOD",
     });

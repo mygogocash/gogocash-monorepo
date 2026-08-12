@@ -22,13 +22,26 @@ const EXPECTED_VALUES = Object.freeze({
   // but OTA publishes read this environment instead, so an omission here
   // silently un-ships the feature on every update. Pinned so it cannot.
   EXPO_PUBLIC_GOLINK_COMING_SOON: "0",
+  EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "facebook",
   EXPO_PUBLIC_POSTHOG_HOST: "https://us.i.posthog.com",
 });
 
 const REQUIRED_PUBLIC_VALUES = Object.freeze([
   "EXPO_PUBLIC_FIREBASE_API_KEY",
   "EXPO_PUBLIC_FIREBASE_APP_ID",
+  "EXPO_PUBLIC_FACEBOOK_APP_ID",
+  "EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN",
   "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID",
+  "EXPO_PUBLIC_POSTHOG_KEY",
+]);
+
+const FINGERPRINTED_PUBLIC_VALUES = Object.freeze([
+  "EXPO_PUBLIC_FIREBASE_API_KEY",
+  "EXPO_PUBLIC_FIREBASE_APP_ID",
+  "EXPO_PUBLIC_FACEBOOK_APP_ID",
+  "EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN",
+  "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID",
+  "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID",
   "EXPO_PUBLIC_POSTHOG_KEY",
 ]);
 
@@ -46,6 +59,10 @@ function trimmed(env, name) {
 
 function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
+}
+
+function validSha256Fingerprint(value) {
+  return /^[a-f0-9]{64}$/i.test(value);
 }
 
 function readCurrentAppConfig() {
@@ -115,33 +132,41 @@ export function validateProductionMobileOtaEnv({
   if (firebaseAppId && !/^1:\d+:web:[A-Za-z0-9]+$/.test(firebaseAppId)) {
     errors.push("EXPO_PUBLIC_FIREBASE_APP_ID must be a Firebase web app id");
   }
+  const facebookAppId = trimmed(env, "EXPO_PUBLIC_FACEBOOK_APP_ID");
+  if (facebookAppId && !/^\d+$/.test(facebookAppId)) {
+    errors.push("EXPO_PUBLIC_FACEBOOK_APP_ID must contain digits only");
+  }
   const googleWebClientId = trimmed(env, "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID");
   if (
     googleWebClientId &&
     !googleWebClientId.endsWith(".apps.googleusercontent.com")
   ) {
-    errors.push("EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID must be a Google OAuth client id");
+    errors.push(
+      "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID must be a Google OAuth client id",
+    );
   }
   const googleIosClientId = trimmed(env, "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID");
   if (
     googleIosClientId &&
     !googleIosClientId.endsWith(".apps.googleusercontent.com")
   ) {
-    errors.push("EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID must be a Google OAuth client id");
+    errors.push(
+      "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID must be a Google OAuth client id",
+    );
   }
   const posthogKey = trimmed(env, "EXPO_PUBLIC_POSTHOG_KEY");
   if (posthogKey && !posthogKey.startsWith("phc_")) {
     errors.push("EXPO_PUBLIC_POSTHOG_KEY must be a public project key");
   }
-  for (const [name, expectedFingerprint] of Object.entries(
-    expectedPublicValueFingerprints,
-  )) {
+  for (const name of FINGERPRINTED_PUBLIC_VALUES) {
+    if (!requiredValues.includes(name)) continue;
     const value = trimmed(env, name);
-    if (
-      requiredValues.includes(name) &&
-      value &&
-      sha256(value) !== expectedFingerprint
-    ) {
+    const expectedFingerprint = expectedPublicValueFingerprints[name];
+    if (!validSha256Fingerprint(expectedFingerprint ?? "")) {
+      errors.push(
+        `${name} approved production identity fingerprint is required`,
+      );
+    } else if (value && sha256(value) !== expectedFingerprint.toLowerCase()) {
       errors.push(`${name} must match the approved production identity`);
     }
   }
@@ -153,7 +178,9 @@ export function validateProductionMobileOtaEnv({
   try {
     config = readAppConfig();
   } catch {
-    errors.push("app.config.js must evaluate with the reviewed EAS environment");
+    errors.push(
+      "app.config.js must evaluate with the reviewed EAS environment",
+    );
   }
 
   if (config) {
