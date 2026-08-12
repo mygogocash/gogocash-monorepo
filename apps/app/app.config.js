@@ -158,6 +158,15 @@ const mobileExpoConfig = ({ config }) => ({
   name: appIdentity.displayName,
   slug: "gogocash-mobile",
   scheme: appIdentity.scheme,
+  // 0.5.1: quarantines the 0.5.0 lineage after the launch-crash revert
+  // (PR #1715, react-native 0.86.2 -> 0.86.0 + safe-area-context 5.8.1 ->
+  // 5.8.0). Native ABI changed while `version` stayed 0.5.0, which runtime-
+  // aliased two incompatible native surfaces: the fixed binaries would have
+  // background-downloaded the already-published 0.5.0 update (JS exported
+  // from the 0.86.2 tree) and run it against 0.86.0 native — the exact
+  // mixed-version fault the revert removes. The crashing vc69/build-12
+  // binaries stay on the dead-end 0.5.0 runtime and can never receive
+  // 0.5.1 JS.
   // 0.5.0: adds the RevenueCat native purchase SDK. Existing 0.4.x binaries do
   // not contain its StoreKit / Play Billing bridge, so this release requires a
   // fresh native build and must not be delivered to them by OTA.
@@ -173,7 +182,7 @@ const mobileExpoConfig = ({ config }) => ({
   // 0.3.0: adds Google Sign-In native module (dormant until EXPO_PUBLIC_GOOGLE_*_CLIENT_ID).
   // 0.2.0: adds the @react-native-firebase native module (phone OTP) — a new
   // runtime; 0.1.0 binaries must not receive this JS.
-  version: "0.5.0",
+  version: "0.5.1",
   // OTA: native builds with the same app version receive eas update bundles.
   // `production-gogopass` is the exact exception: native release only until
   // its dedicated channel has guarded branch + RevenueCat environment tooling.
