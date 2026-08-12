@@ -69,6 +69,7 @@ export function MaskedUserIdRow({
         )}
         accessibilityRole="button"
         accessibilityState={{ expanded: revealed }}
+        hitSlop={10}
         onPress={() => setRevealed((open) => !open)}
         style={styles.iconButton}
       >
@@ -82,6 +83,7 @@ export function MaskedUserIdRow({
       <Pressable
         accessibilityLabel={tc(webProfileHeroCard.userIdCopyAria)}
         accessibilityRole="button"
+        hitSlop={10}
         onPress={() => void copyUserId()}
         style={styles.iconButton}
       >
@@ -104,12 +106,17 @@ function createStyles() {
       flexShrink: 1,
       minWidth: 0,
     },
+    // Fitted to the 14px glyph rather than floating inside a 44px box.
+    // 24 is a floor, not a taste call: react-native-web 0.21 implements
+    // hitSlop only on the legacy Touchable, so on web this painted box IS the
+    // tap target and WCAG 2.2 SC 2.5.8 requires 24x24. Native recovers the
+    // full 44pt Apple HIG target from hitSlop on the Pressables below.
     iconButton: {
       alignItems: "center",
       borderRadius: 6,
-      height: 44,
+      height: 24,
       justifyContent: "center",
-      width: 44,
+      width: 24,
     },
   });
 }

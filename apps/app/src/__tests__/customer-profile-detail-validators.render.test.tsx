@@ -1,6 +1,31 @@
 import { createElement, type ReactElement } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+// Save now awaits `PUT /user/profile` before it reports success (it used to
+// print "updated successfully!" without contacting the API at all). These
+// post-save assertions therefore need the request to resolve.
+const testSession = {
+  _id: "test-user",
+  access_token: "test-token",
+  username: "Mock User",
+};
+const getSession = async () => testSession;
+
+vi.mock("@mobile/api/sharedClient", () => ({
+  getSharedMobileApiClient: async () => ({
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn().mockResolvedValue({}),
+  }),
+  resetSharedMobileApiClientForTests: () => {},
+}));
+vi.mock("@mobile/auth/sharedSessionStore", () => ({
+  getSharedSessionStore: async () => ({ getSession }),
+}));
+vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
+  useMobileSessionSnapshot: () => testSession,
+}));
 
 import { ToastProvider } from "@mobile/components/Toast";
 import { haptics } from "@mobile/lib/haptics";
@@ -136,7 +161,7 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
       expect(screen.getByPlaceholderText("Legal Address")).toBeTruthy();
     });
 
-    it("returns to view mode after a successful Save, showing the new value", () => {
+    it("returns to view mode after a successful Save, showing the new value", async () => {
       renderInfoScreen(
         createElement(CustomerProfileDetailScreen, { mode: "info" }),
       );
@@ -145,13 +170,15 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
       fireEvent.click(screen.getByText("Save"));
 
       // Back to read-only, and the edited value is presented as plain text.
-      expect(screen.getByTestId("personal-information-view")).toBeTruthy();
+      expect(
+        await screen.findByTestId("personal-information-view"),
+      ).toBeTruthy();
       expect(screen.queryByPlaceholderText("Legal Address")).toBeNull();
       expect(screen.getByText("123 Example Road, Bangkok")).toBeTruthy();
     });
   });
 
-  it("fires haptics.success on a clean save (all required fields valid)", () => {
+  it("fires haptics.success on a clean save (all required fields valid)", async () => {
     const successSpy = vi.spyOn(haptics, "success").mockResolvedValue();
     const errorSpy = vi.spyOn(haptics, "error").mockResolvedValue();
     renderInfoScreen(
@@ -161,7 +188,7 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
     enterEditAndFillValid();
     fireEvent.click(screen.getByText("Save"));
 
-    expect(successSpy).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(successSpy).toHaveBeenCalledTimes(1));
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
@@ -185,7 +212,7 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
   });
 
   // #958 — name-only edit with empty address / zip / birthdate / id must succeed.
-  it("#958 > saves a name-only change without requiring address, zip, birthdate, or id", () => {
+  it("#958 > saves a name-only change without requiring address, zip, birthdate, or id", async () => {
     const successSpy = vi.spyOn(haptics, "success").mockResolvedValue();
     const errorSpy = vi.spyOn(haptics, "error").mockResolvedValue();
     renderInfoScreen(
@@ -198,7 +225,7 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
     });
     fireEvent.click(screen.getByText("Save"));
 
-    expect(successSpy).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(successSpy).toHaveBeenCalledTimes(1));
     expect(errorSpy).not.toHaveBeenCalled();
     expect(
       screen.queryByText("Address must be at least 10 characters."),

@@ -60,6 +60,7 @@
     "verify:android-signing": "node scripts/verify-android-signing-fingerprint.mjs",
     "test:store-release-l0-01-firebase-files": "node --test scripts/store-release-l0-01-firebase-files.test.mjs",
     "firebase:staging:auth-setup": "node scripts/firebase-staging-auth-setup.mjs",
+    "gen:thai-postal-data": "node scripts/generate-thai-postal-data.mjs",
     "figma:brand-logos": "node scripts/figma-brand-logos/download-brand-logos.mjs",
     "figma:brand-logos:dry-run": "node scripts/figma-brand-logos/download-brand-logos.mjs --dry-run",
     "figma:brand-logos:sync-offers": "node scripts/figma-brand-logos/sync-offer-media-from-manifest.mjs --dry-run",
