@@ -871,7 +871,8 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
 const ACCEPTED_TRIVY_EXCEPTIONS = [
   { id: 'CVE-2025-71329', purls: ['pkg:npm/image-size@1.2.1'] },
   { id: 'CVE-2025-71330', purls: ['pkg:npm/image-size@1.2.1'] },
-  { id: 'CVE-2026-67213', purls: ['pkg:npm/nanoid@3.3.16'] },
+  // CVE-2026-67213 (nanoid 3.3.16) retired 2026-08-12: the overrides block
+  // pins 3.3.17 and the tree's only copy resolves to it.
 ];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
