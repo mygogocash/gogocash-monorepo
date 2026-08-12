@@ -1,5 +1,12 @@
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
-import type { MobileSessionIdentity } from "@mobile/auth/session";
+import {
+  resolveMobileSessionAccountScope,
+  type MobileSessionIdentity,
+} from "@mobile/auth/session";
+import {
+  isUserProfileResponse,
+  type UserProfileResponse,
+} from "@mobile/api/profileTypes";
 import type { ProfileUpdatePayload } from "./profileUpdatePayload";
 
 /**
@@ -15,13 +22,28 @@ export async function persistProfileUpdate(
   apiUrl: string,
   payload: ProfileUpdatePayload,
   requestIdentity: MobileSessionIdentity,
-): Promise<void> {
+): Promise<UserProfileResponse> {
   const client = await getSharedMobileApiClient(apiUrl);
   if (!client) {
     throw new Error("No mobile session store is available.");
   }
 
-  await client.put("/user/profile", payload, undefined, {
+  const updated = await client.put<unknown>("/user/profile", payload, undefined, {
     expectedSessionIdentity: requestIdentity,
   });
+  if (!isUserProfileResponse(updated)) {
+    throw new Error("The profile update returned an invalid response.");
+  }
+
+  const ownerScope = resolveMobileSessionAccountScope(requestIdentity);
+  const responseId = updated._id.trim();
+  if (
+    !ownerScope ||
+    !responseId ||
+    (ownerScope !== responseId && ownerScope !== `jwt-sub:${responseId}`)
+  ) {
+    throw new Error("The profile update returned a different account.");
+  }
+
+  return updated;
 }

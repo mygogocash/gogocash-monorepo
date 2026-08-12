@@ -1,7 +1,10 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 
-import { invalidateCustomerProfileQueries } from "@mobile/account/invalidateCustomerProfileQueries";
+import {
+  invalidateCustomerProfileQueries,
+  setCustomerProfileQueryData,
+} from "@mobile/account/invalidateCustomerProfileQueries";
 import { resolveCustomerAccountResourceQueryKey } from "@mobile/account/customerAccountResourceQueryKey";
 
 describe("invalidateCustomerProfileQueries", () => {
@@ -32,5 +35,62 @@ describe("invalidateCustomerProfileQueries", () => {
 
     expect(predicate?.({ queryKey: profileKey })).toBe(true);
     expect(predicate?.({ queryKey: walletKey })).toBe(false);
+  });
+
+  it("updates only the initiating account profile cache", () => {
+    const queryClient = new QueryClient();
+    const profileAKey = resolveCustomerAccountResourceQueryKey({
+      apiUrl: "https://api.test",
+      endpoint: "/user/profile",
+      regionCode: "TH",
+      resourceId: "profile",
+      sessionScope: "user-a",
+    });
+    const profileBKey = resolveCustomerAccountResourceQueryKey({
+      apiUrl: "https://api.test",
+      endpoint: "/user/profile",
+      regionCode: "TH",
+      resourceId: "profile",
+      sessionScope: "user-b",
+    });
+    const oldA = { _id: "user-a", provider: "phone", username: "Old A" };
+    const oldB = { _id: "user-b", provider: "phone", username: "Old B" };
+    const updatedA = {
+      _id: "user-a",
+      provider: "phone",
+      username: "Updated A",
+    };
+    queryClient.setQueryData(profileAKey, oldA);
+    queryClient.setQueryData(profileBKey, oldB);
+
+    setCustomerProfileQueryData(
+      queryClient,
+      { accessToken: "token-a", accountId: "user-a" },
+      updatedA,
+    );
+
+    expect(queryClient.getQueryData(profileAKey)).toEqual(updatedA);
+    expect(queryClient.getQueryData(profileBKey)).toEqual(oldB);
+  });
+
+  it("refuses to cache a response whose id differs from the initiating account", () => {
+    const queryClient = new QueryClient();
+    const profileAKey = resolveCustomerAccountResourceQueryKey({
+      apiUrl: "https://api.test",
+      endpoint: "/user/profile",
+      regionCode: "TH",
+      resourceId: "profile",
+      sessionScope: "user-a",
+    });
+    const oldA = { _id: "user-a", provider: "phone", username: "Old A" };
+    queryClient.setQueryData(profileAKey, oldA);
+
+    setCustomerProfileQueryData(
+      queryClient,
+      { accessToken: "token-a", accountId: "user-a" },
+      { _id: "user-b", provider: "phone", username: "Wrong owner" },
+    );
+
+    expect(queryClient.getQueryData(profileAKey)).toEqual(oldA);
   });
 });

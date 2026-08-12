@@ -121,7 +121,10 @@ export function CustomerProfileScreen() {
       title={tc("Profile")}
     >
       {isDesktop ? (
-        <ProfileInfoPanel session={session ?? {}} />
+        <ProfileInfoPanel
+          profileResource={profileResource}
+          session={session ?? {}}
+        />
       ) : (
       <View style={styles.profileHubStack}>
         <AccountWalletHeroCard

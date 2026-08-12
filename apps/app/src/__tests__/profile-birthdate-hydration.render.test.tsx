@@ -8,53 +8,56 @@ import type { MobileSession } from "@mobile/auth/session";
 
 // Same seams the sibling ProfileInfoPanel render suite mocks.
 vi.mock("@mobile/config/env", () => ({
-  getMobileEnv: () => ({ accountDataSource: "backend" }),
+  getMobileEnv: () => ({
+    accountDataSource: "backend",
+    apiUrl: "https://api.test",
+    frontendUrl: "https://app.test",
+  }),
 }));
 vi.mock("@mobile/account/useLinkedMyCashbackAccountRows", () => ({
   useLinkedMyCashbackAccountRows: () => [],
 }));
 
-const storedAgeVerification = vi.hoisted(() => ({
-  current: { isLoading: false, verifiedBirthdate: null as string | null },
-}));
-
-vi.mock("@mobile/account/useStoredAgeVerification", () => ({
-  useStoredAgeVerification: () => storedAgeVerification.current,
+const storedProfile = vi.hoisted(() => ({
+  current: null as { _id: string; birthdate?: string; provider: string } | null,
 }));
 
 const VERIFIED_BIRTHDATE = "14-03-1994";
 
 /*
- * #1425 asks to "move the birth date to the Personal Information page". It is
- * ALREADY there — `ProfileReadOnlyRow label={tc("Birthdate")}` — and has never
- * shown anything: the panel seeds it with `useState("")` and nothing ever fills
- * it, so the row renders the empty-value dash for every member, including one
- * who has completed age verification.
- *
- * So the work is HYDRATION, not relocation.
- *
- * The trap it has to avoid is the one this file's subject already documents for
- * #411: the session and the profile read behind useStoredAgeVerification land
- * AFTER mount with no remount, so a one-shot useState initializer freezes at its
- * empty value forever. `username` handles that with an effect keyed on the
- * resolved value; birthdate had no effect at all.
+ * The account-owned profile response lands after the first render. The panel
+ * must adopt its ISO birthdate without relying on a one-shot state initializer.
  */
 function renderPanel(
-  session: MobileSession = { username: "Mock User" },
+  session: MobileSession = {
+    _id: "user-1",
+    access_token: "token",
+    username: "Mock User",
+  },
 ): ReturnType<typeof render> {
-  const panel: ReactElement = createElement(ProfileInfoPanel, { session });
+  const panel: ReactElement = createElement(ProfileInfoPanel, {
+    profileResource: storedProfile.current
+      ? {
+          data: storedProfile.current,
+          requestIdentity: { accessToken: "token", accountId: "user-1" },
+          status: "ready",
+        }
+      : undefined,
+    session,
+  });
   return render(createElement(ToastProvider, {}, panel));
 }
 
 beforeEach(() => {
-  storedAgeVerification.current = { isLoading: false, verifiedBirthdate: null };
+  storedProfile.current = null;
 });
 
 describe("profile > Personal Information birthdate", () => {
   it("shows the stored birth date once the profile read lands", () => {
-    storedAgeVerification.current = {
-      isLoading: false,
-      verifiedBirthdate: VERIFIED_BIRTHDATE,
+    storedProfile.current = {
+      _id: "user-1",
+      birthdate: "1994-03-14",
+      provider: "phone",
     };
 
     renderPanel();
@@ -68,15 +71,27 @@ describe("profile > Personal Information birthdate", () => {
     const { rerender } = renderPanel();
     expect(screen.queryAllByText(VERIFIED_BIRTHDATE)).toHaveLength(0);
 
-    storedAgeVerification.current = {
-      isLoading: false,
-      verifiedBirthdate: VERIFIED_BIRTHDATE,
+    storedProfile.current = {
+      _id: "user-1",
+      birthdate: "1994-03-14",
+      provider: "phone",
     };
     rerender(
       createElement(
         ToastProvider,
         {},
-        createElement(ProfileInfoPanel, { session: { username: "Mock User" } }),
+        createElement(ProfileInfoPanel, {
+          profileResource: {
+            data: storedProfile.current,
+            requestIdentity: { accessToken: "token", accountId: "user-1" },
+            status: "ready",
+          },
+          session: {
+            _id: "user-1",
+            access_token: "token",
+            username: "Mock User",
+          },
+        }),
       ),
     );
 

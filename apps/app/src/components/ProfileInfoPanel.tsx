@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import {
   AlertCircle as AlertIcon,
@@ -28,7 +29,6 @@ import {
   resolveProfileCashbackTotalTHB,
 } from "@mobile/account/resolveProfileWalletAmount";
 import { useLinkedMyCashbackAccountRows } from "@mobile/account/useLinkedMyCashbackAccountRows";
-import { useStoredAgeVerification } from "@mobile/account/useStoredAgeVerification";
 import {
   useLinkedMyCashbackAvailableTHB,
   useProfileWalletAmount,
@@ -51,6 +51,13 @@ import { collectProfileSaveErrors } from "@mobile/lib/profileSaveValidation";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useToast } from "@mobile/hooks/useToast";
 import { persistProfileUpdate } from "@mobile/account/persistProfileUpdate";
+import {
+  emptyProfileFormValues,
+  mapUserProfileToProfileFormValues,
+  resolveOwnedProfileFormValues,
+  type ProfileResourceSnapshot,
+} from "@mobile/account/profileFormHydration";
+import { setCustomerProfileQueryData } from "@mobile/account/invalidateCustomerProfileQueries";
 import {
   buildProfileUpdatePayload,
   type ProfileFormValues,
@@ -81,7 +88,14 @@ export {
  * `/profile/info` (CustomerProfileDetailScreen) and `/profile` on desktop so the
  * two surfaces share one source and cannot drift.
  */
-export function ProfileInfoPanel({ session }: { session: MobileSession }) {
+export function ProfileInfoPanel({
+  profileResource,
+  session,
+}: {
+  profileResource?: ProfileResourceSnapshot;
+  session: MobileSession;
+}) {
+  const queryClient = useQueryClient();
   const [isEditing, setIsEditing] = useState(false);
   const sessionRef = useRef(session);
   sessionRef.current = session;
@@ -95,11 +109,6 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
   // showed a fixture (and then, once the fixture was removed, nothing at all).
   const resolvedUsername = resolveProfileDisplayName(session);
   const [username, setUsername] = useState(resolvedUsername);
-  // Adopt the real name once the session lands. Keyed on the resolved value, not
-  // on `isEditing`, so leaving edit mode never reverts what the user just typed.
-  useEffect(() => {
-    setUsername(resolvedUsername);
-  }, [resolvedUsername]);
   const [idType, setIdType] = useState<"national" | "passport">("national");
   const [idNumber, setIdNumber] = useState("");
   const [address, setAddress] = useState("");
@@ -111,21 +120,7 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
   const [city, setCity] = useState("");
   const [zip, setZip] = useState("");
   const [gender] = useState("");
-  // The birth date the member already gave age verification, read back off
-  // GET /user/profile. Without this the row below renders the empty-value dash
-  // for everyone — the field has been on this page all along with nothing in it.
-  //
-  // Adopted through an effect for the same reason `username` is: the profile
-  // read lands AFTER mount with no remount, so a useState initializer would
-  // freeze at "" forever (#411). Keyed on the resolved value, so entering or
-  // leaving edit mode never reverts what the member just typed.
-  const { verifiedBirthdate } = useStoredAgeVerification();
   const [birthdate, setBirthdate] = useState("");
-  useEffect(() => {
-    if (verifiedBirthdate) {
-      setBirthdate(verifiedBirthdate);
-    }
-  }, [verifiedBirthdate]);
   // Baseline captured when entering edit — dirty/empty scope for #958 saves,
   // and the diff base for the PUT body (only changed fields are sent).
   const [editBaseline, setEditBaseline] = useState<ProfileFormValues>({
@@ -153,6 +148,47 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
   const phone = resolveProfilePhone(session);
   const [errors, setErrors] = useState<string[]>([]);
   const [successMsg, setSuccessMsg] = useState("");
+  const hydratedProfileRef = useRef<unknown>(null);
+
+  const ownedProfile = resolveOwnedProfileFormValues(
+    profileResource,
+    session,
+    resolvedUsername,
+  );
+
+  // Adopt the account-owned profile only while the form is clean. A ref keeps
+  // the same cached response from resetting local state after each panel render.
+  useEffect(() => {
+    if (
+      isEditing ||
+      saving ||
+      !ownedProfile ||
+      hydratedProfileRef.current === ownedProfile.profile
+    ) {
+      return;
+    }
+    const values = ownedProfile.values;
+    setUsername(values.username);
+    setIdType(values.idType);
+    setIdNumber(values.idNumber);
+    setAddress(values.address);
+    setCountry(values.country);
+    setState(values.state);
+    setCity(values.city);
+    setZip(values.zip);
+    setBirthdate(values.birthdate);
+    setEditBaseline(values);
+    setFormOwnerIdentity(ownedProfile.ownerIdentity);
+    hydratedProfileRef.current = ownedProfile.profile;
+  }, [isEditing, ownedProfile, saving]);
+
+  // Fixture/slow-session fallback. Never let a session refresh overwrite a
+  // dirty edit or outrank an owned profile response.
+  useEffect(() => {
+    if (!isEditing && !saving && !ownedProfile) {
+      setUsername(resolvedUsername);
+    }
+  }, [isEditing, ownedProfile, resolvedUsername, saving]);
 
   // All local form state belongs to one account, including read-only values
   // after Save/Cancel. Drop it on every account transition so account A's PII
@@ -190,6 +226,7 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
     setIsEditing(false);
     setEditOwnerIdentity(null);
     setFormOwnerIdentity(nextIdentity);
+    hydratedProfileRef.current = null;
   }, [formOwnerIdentity, resolvedUsername, session]);
 
   const currentFormValues = (): ProfileFormValues => ({
@@ -251,9 +288,8 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
     }
     setErrors([]);
 
-    // Only changed fields travel: the form never hydrates id_card /
-    // legal_address / zip, so sending the whole form would blank stored KYC
-    // data on every save.
+    // Only changed fields travel so partial/legacy profile responses cannot
+    // blank fields that were absent from the read.
     const payload = buildProfileUpdatePayload(current, editBaseline);
     if (Object.keys(payload).length === 0) {
       setIsEditing(false);
@@ -267,11 +303,36 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
       saveGenerationRef.current === saveGeneration &&
       mobileSessionMatchesIdentity(sessionRef.current, requestIdentity);
     try {
-      await persistProfileUpdate(
+      const updatedProfile = await persistProfileUpdate(
         getMobileEnv().apiUrl,
         payload,
         requestIdentity,
       );
+      // Safe even if the visible session changed while the request was in
+      // flight: the predicate can update only the initiating account's cache.
+      setCustomerProfileQueryData(
+        queryClient,
+        requestIdentity,
+        updatedProfile,
+      );
+      if (ownsActiveSave()) {
+        const updatedValues = mapUserProfileToProfileFormValues(
+          updatedProfile,
+          current.username,
+        );
+        setUsername(updatedValues.username);
+        setIdType(updatedValues.idType);
+        setIdNumber(updatedValues.idNumber);
+        setAddress(updatedValues.address);
+        setCountry(updatedValues.country);
+        setState(updatedValues.state);
+        setCity(updatedValues.city);
+        setZip(updatedValues.zip);
+        setBirthdate(updatedValues.birthdate);
+        setEditBaseline(updatedValues);
+        setFormOwnerIdentity(requestIdentity);
+        hydratedProfileRef.current = updatedProfile;
+      }
     } catch {
       if (!ownsActiveSave()) {
         return;
@@ -297,22 +358,29 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
     void haptics.success();
   };
 
+  const canRenderOwnedForm =
+    !formOwnerIdentity ||
+    mobileSessionMatchesIdentity(session, formOwnerIdentity);
+  const visibleForm = canRenderOwnedForm
+    ? currentFormValues()
+    : emptyProfileFormValues(resolvedUsername);
+
   return (
     <>
       <ProfileHeroCard session={session} />
       <ProfilePersonalInformationPanel
-        address={address}
-        birthdate={birthdate}
-        city={city}
-        country={country}
+        address={visibleForm.address}
+        birthdate={visibleForm.birthdate}
+        city={visibleForm.city}
+        country={visibleForm.country}
         email={email}
-        errors={errors}
+        errors={canRenderOwnedForm ? errors : []}
         gender={gender}
-        idNumber={idNumber}
-        idType={idType}
-        isEditing={isEditing}
+        idNumber={visibleForm.idNumber}
+        idType={visibleForm.idType}
+        isEditing={canRenderOwnedForm && isEditing}
         onEditOrSave={() => {
-          if (isEditing) {
+          if (canRenderOwnedForm && isEditing) {
             void validateAndSave();
           } else {
             const requestIdentity = resolveMobileSessionIdentity(session);
@@ -362,10 +430,10 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
         setState={setState}
         setUsername={setUsername}
         setZip={setZip}
-        state={state}
-        successMsg={successMsg}
-        username={username}
-        zip={zip}
+        state={visibleForm.state}
+        successMsg={canRenderOwnedForm ? successMsg : ""}
+        username={visibleForm.username}
+        zip={visibleForm.zip}
       />
       <ProfileMyCashbackSetupEntry />
       <ProfileSocialLinkSection />
@@ -797,19 +865,23 @@ function ProfilePersonalInformationPanel({
         })),
     [postcodeMatch, state],
   );
-  useEffect(() => {
-    if (!postcodeMatch) {
+  const deriveRegionForInput = (nextCountry: string, nextZip: string) => {
+    const nextMatch =
+      nextCountry === webAuthPage.defaultCountry.label
+        ? lookupThaiPostcode(nextZip)
+        : null;
+    if (!nextMatch) {
       setState("");
       setCity("");
       return;
     }
     // Ambiguous province -> leave both blank rather than put the wrong
     // province on a legal address (8 Thai postcodes span two provinces).
-    setState(postcodeMatch.province?.en ?? "");
+    setState(nextMatch.province?.en ?? "");
     setCity(
-      postcodeMatch.districts.length === 1 ? postcodeMatch.districts[0].en : "",
+      nextMatch.districts.length === 1 ? nextMatch.districts[0].en : "",
     );
-  }, [postcodeMatch, setCity, setState]);
+  };
 
   const countryOptions = useMemo(
     () =>
@@ -948,7 +1020,14 @@ function ProfilePersonalInformationPanel({
               <View style={[styles.regionCell, cellStyle]}>
                 <ProfileDropdownDisplay
                   accessibilityLabel={tc("Country")}
-                  onSelect={isEditing && !saving ? setCountry : undefined}
+                  onSelect={
+                    isEditing && !saving
+                      ? (nextCountry) => {
+                          setCountry(nextCountry);
+                          deriveRegionForInput(nextCountry, zip);
+                        }
+                      : undefined
+                  }
                   options={countryOptions}
                   placeholder={tc("Country")}
                   value={country}
@@ -962,7 +1041,10 @@ function ProfilePersonalInformationPanel({
                     accessibilityLabel={tc("Zip Code")}
                     editable={isEditing && !saving}
                     onBlur={() => setFocusedField(null)}
-                    onChangeText={setZip}
+                    onChangeText={(nextZip) => {
+                      setZip(nextZip);
+                      deriveRegionForInput(country, nextZip);
+                    }}
                     onFocus={() => setFocusedField("zip")}
                     placeholder={tc("Zip Code")}
                     placeholderTextColor={colors.placeholder}

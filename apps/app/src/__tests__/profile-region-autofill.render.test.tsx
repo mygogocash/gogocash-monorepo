@@ -8,7 +8,10 @@ vi.mock("expo-localization", () => ({
 
 import { ToastProvider } from "@mobile/components/Toast";
 import { ProfileInfoPanel } from "@mobile/components/ProfileInfoPanel";
-import type { MobileSession } from "@mobile/auth/session";
+import {
+  resolveMobileSessionIdentity,
+  type MobileSession,
+} from "@mobile/auth/session";
 
 const session = {
   _id: "user-1",
@@ -17,12 +20,21 @@ const session = {
   username: "Member",
 } as unknown as MobileSession;
 
-function renderPanel() {
+function renderPanel(profileData?: Record<string, unknown>) {
   return render(
     createElement(
       ToastProvider,
       {},
-      createElement(ProfileInfoPanel, { session }),
+      createElement(ProfileInfoPanel, {
+        profileResource: profileData
+          ? {
+              data: profileData,
+              requestIdentity: resolveMobileSessionIdentity(session) ?? undefined,
+              status: "ready" as const,
+            }
+          : undefined,
+        session,
+      }),
     ),
   );
 }
@@ -193,6 +205,30 @@ describe("Country & region — zip drives State and City", () => {
     fireEvent.click(screen.getByLabelText("City"));
 
     expect(await screen.findByText("Mueang Phuket")).toBeTruthy();
+    expect(screen.queryByText("Ko Yao")).toBeNull();
+  });
+
+  it("Cancel restores a manually selected district for an ambiguous postcode", async () => {
+    renderPanel({
+      _id: "user-1",
+      city: "Mueang Phuket",
+      country: "TH",
+      provider: "phone",
+      state: "Phuket",
+      username: "Member",
+      zip: "83000",
+    });
+
+    expect(await screen.findByText("Mueang Phuket")).toBeTruthy();
+    enterEditMode();
+    fireEvent.click(screen.getByLabelText("State"));
+    fireEvent.click(await screen.findByText("Phangnga"));
+    fireEvent.click(screen.getByLabelText("City"));
+    fireEvent.click(await screen.findByText("Ko Yao"));
+    fireEvent.click(screen.getByText("Cancel"));
+
+    await waitFor(() => expect(screen.getByText("Edit")).toBeTruthy());
+    expect(screen.getByText("Mueang Phuket")).toBeTruthy();
     expect(screen.queryByText("Ko Yao")).toBeNull();
   });
 

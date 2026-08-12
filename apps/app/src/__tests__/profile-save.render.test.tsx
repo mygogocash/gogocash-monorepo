@@ -1,4 +1,4 @@
-import { createElement } from "react";
+import { createElement, Profiler } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -39,6 +39,17 @@ const panel = (value: MobileSession) =>
 
 const renderPanel = () => render(panel(session));
 
+const updatedProfile = (
+  accountId: string,
+  username: string,
+  legalAddress: string,
+) => ({
+  _id: accountId,
+  legal_address: legalAddress,
+  provider: "phone",
+  username,
+});
+
 const edit = () => fireEvent.click(screen.getByText("Edit"));
 const save = () => fireEvent.click(screen.getByText("Save"));
 const type = (placeholder: string, value: string) =>
@@ -48,7 +59,16 @@ const type = (placeholder: string, value: string) =>
 
 beforeEach(() => {
   put.mockReset();
-  put.mockResolvedValue({});
+  put.mockImplementation(
+    (_path: string, body: { legal_address?: string; username?: string }) =>
+      Promise.resolve(
+        updatedProfile(
+          "user-1",
+          body.username ?? "Member",
+          body.legal_address ?? "",
+        ),
+      ),
+  );
   vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "fixtures");
 });
 
@@ -106,7 +126,11 @@ describe("Personal Information — Save actually persists", () => {
   it("only reports success after the request resolves", async () => {
     let release: () => void = () => undefined;
     put.mockImplementation(
-      () => new Promise<void>((resolve) => (release = resolve)),
+      () =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve(updatedProfile("user-1", "Member", "12 Sukhumvit"));
+        }),
     );
     renderPanel();
     edit();
@@ -124,7 +148,11 @@ describe("Personal Information — Save actually persists", () => {
   it("freezes editable fields while the request is pending", async () => {
     let release: () => void = () => undefined;
     put.mockImplementation(
-      () => new Promise<void>((resolve) => (release = resolve)),
+      () =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve(updatedProfile("user-1", "Member", "12 Sukhumvit"));
+        }),
     );
     renderPanel();
     edit();
@@ -155,10 +183,41 @@ describe("Personal Information — Save actually persists", () => {
     expect(put).not.toHaveBeenCalled();
   });
 
+  it("never commits account A PII when the active account switches to B", () => {
+    const committedText: string[] = [];
+    const profiledPanel = (value: MobileSession) =>
+      createElement(
+        Profiler,
+        {
+          id: "profile-info",
+          onRender: () => committedText.push(document.body.textContent ?? ""),
+        },
+        panel(value),
+      );
+    const view = render(profiledPanel(session));
+    edit();
+    type("Legal Address", "12 Account A Road");
+    const commitsBeforeSwitch = committedText.length;
+
+    view.rerender(profiledPanel(otherSession));
+
+    const switchCommits = committedText.slice(commitsBeforeSwitch);
+    expect(switchCommits.length).toBeGreaterThan(0);
+    expect(
+      switchCommits.every((textContent) =>
+        !textContent.includes("12 Account A Road"),
+      ),
+    ).toBe(true);
+  });
+
   it("does not claim success for account B when account A's save resolves", async () => {
     let release: () => void = () => undefined;
     put.mockImplementation(
-      () => new Promise<void>((resolve) => (release = resolve)),
+      () =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve(updatedProfile("user-1", "Member", "12 Account A Road"));
+        }),
     );
     const view = renderPanel();
     edit();
@@ -195,10 +254,18 @@ describe("Personal Information — Save actually persists", () => {
     let releaseB: () => void = () => undefined;
     put
       .mockImplementationOnce(
-        () => new Promise<void>((resolve) => (releaseA = resolve)),
+        () =>
+          new Promise((resolve) => {
+            releaseA = () =>
+              resolve(updatedProfile("user-1", "Member", "12 Account A Road"));
+          }),
       )
       .mockImplementationOnce(
-        () => new Promise<void>((resolve) => (releaseB = resolve)),
+        () =>
+          new Promise((resolve) => {
+            releaseB = () =>
+              resolve(updatedProfile("user-2", "Other member", "22 Account B Road"));
+          }),
       );
     const view = renderPanel();
     edit();
@@ -231,10 +298,18 @@ describe("Personal Information — Save actually persists", () => {
     let releaseNewA: () => void = () => undefined;
     put
       .mockImplementationOnce(
-        () => new Promise<void>((resolve) => (releaseOldA = resolve)),
+        () =>
+          new Promise((resolve) => {
+            releaseOldA = () =>
+              resolve(updatedProfile("user-1", "Member", "12 Old A Road"));
+          }),
       )
       .mockImplementationOnce(
-        () => new Promise<void>((resolve) => (releaseNewA = resolve)),
+        () =>
+          new Promise((resolve) => {
+            releaseNewA = () =>
+              resolve(updatedProfile("user-1", "Member", "33 New A Road"));
+          }),
       );
     const view = renderPanel();
     edit();
@@ -280,6 +355,22 @@ describe("Personal Information — Save actually persists", () => {
     ).toBeTruthy();
     expect(screen.queryByText(/updated successfully/i)).toBeNull();
     // the member keeps their typing and can retry
+    expect(screen.getByText("Save")).toBeTruthy();
+  });
+
+  it("rejects a successful response that belongs to another account", async () => {
+    put.mockResolvedValue(
+      updatedProfile("user-2", "Other member", "22 Account B Road"),
+    );
+    renderPanel();
+    edit();
+    type("Legal Address", "12 Account A Road");
+    save();
+
+    expect(
+      await screen.findByText(/could not save|couldn't save/i),
+    ).toBeTruthy();
+    expect(screen.queryByText(/updated successfully/i)).toBeNull();
     expect(screen.getByText("Save")).toBeTruthy();
   });
 

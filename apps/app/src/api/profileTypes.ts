@@ -8,9 +8,15 @@ export type UserProfileResponse = {
   _id: string;
   provider: string;
   country?: string;
+  city?: string;
   credit_tier?: string;
+  id_card?: string;
+  legal_address?: string;
   membership_tier?: string;
+  passport?: string;
+  state?: string;
   username?: string;
+  zip?: string;
   /**
    * Self-declared birth date, stored as ISO YYYY-MM-DD (admin edits the same field with an
    * <input type="date">). Doubles as the persisted PDPA age verification — see
