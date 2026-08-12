@@ -1,4 +1,3 @@
-import { Link } from "expo-router";
 import { memo } from "react";
 import { Image } from "expo-image";
 import { StyleSheet, Text, View } from "react-native";
@@ -8,6 +7,7 @@ import {
 } from "@mobile/theme/icons";
 import homeBannerImage from "../../../assets/home-banner.png";
 import { webProductDiscovery, type WebProductDiscoveryProduct } from "@mobile/design/webDesignParity";
+import { BrandDetailLink } from "@mobile/components/BrandDetailLink";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { motion } from "@mobile/theme/motion";
@@ -74,7 +74,7 @@ export const ProductDiscoveryCard = memo(function ProductDiscoveryCard({
             </Text>
           </View>
         </View>
-        <Link asChild href={product.href as never}>
+        <BrandDetailLink href={product.href} sourceSection="explore">
           <MotionPressable
             accessibilityRole="link"
             pressScale={motion.scale.subtlePress}
@@ -87,7 +87,7 @@ export const ProductDiscoveryCard = memo(function ProductDiscoveryCard({
               strokeWidth={typography.iconStrokeWidth}
             />
           </MotionPressable>
-        </Link>
+        </BrandDetailLink>
         <MotionPressable
           accessibilityRole="button"
           onPress={onOpenTerms}

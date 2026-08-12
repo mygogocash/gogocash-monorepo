@@ -193,6 +193,7 @@ export function CustomerBrandDirectoryScreen() {
       <BrandCard
         accessibilityLabel={`${store.brand} ${store.cashback} cashback`}
         brand={store.brand}
+        brandDetailSourceSection="explore"
         cardHeight={brandDirectoryRowHeight}
         cardWidth={gridMetrics.cardWidth}
         cashback={store.cashback}

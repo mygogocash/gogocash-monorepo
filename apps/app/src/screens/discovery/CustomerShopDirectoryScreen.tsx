@@ -16,10 +16,7 @@ import {
 } from "@mobile/account/exploreShopsResource";
 import { useSpecificPageBanner } from "@mobile/account/specificPageBannerResource";
 import { useDirectoryOfferSearch } from "@mobile/account/useDirectoryOfferSearch";
-import {
-  trackXtraShopClick,
-  trackXtraShopView,
-} from "@mobile/analytics/events";
+import { trackXtraShopView } from "@mobile/analytics/events";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import {
   filterShopDirectoryStores,
@@ -262,6 +259,7 @@ export function CustomerShopDirectoryScreen() {
         <BrandCard
           accessibilityLabel={`${store.brand} ${store.cashback} cashback`}
           brand={store.brand}
+          brandDetailSourceSection={store.isXtra ? "xtra" : "explore"}
           cardHeight={shopDirectoryRowHeight}
           cardWidth={gridMetrics.cardWidth}
           cashback={store.cashback}
@@ -269,18 +267,6 @@ export function CustomerShopDirectoryScreen() {
           id={store.id}
           label={store.label}
           logoUri={store.logoUri}
-          onPress={
-            store.isXtra
-              ? () =>
-                  trackXtraShopClick(null, {
-                    shopId: store.id,
-                    cashback: store.cashback,
-                    position: store.position,
-                    source: "shop_directory",
-                    isXtra: true,
-                  })
-              : undefined
-          }
           showGrabCoupon={store.showGrabCoupon}
           expireInDays={store.expireInDays}
           scaleWithWidth={Boolean(cardScaleOptions)}

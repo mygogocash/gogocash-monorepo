@@ -168,9 +168,11 @@ describe("search_result_clicked wiring (SearchResultsSections + HomeSearchPopula
   const popoverSource = readSource("src/screens/home/HomeSearchPopularPopover.tsx");
   const rowSource = readSource("src/screens/home/HomeSearchResultRow.tsx");
 
-  it("HomeSearchResultRow accepts an optional onPress and wires it onto Link (asChild)", () => {
+  it("HomeSearchResultRow composes search intent with the brand-detail boundary", () => {
     expect(rowSource).toMatch(/onPress\?:\s*\(\)\s*=>\s*void/);
-    expect(rowSource).toMatch(/<Link\s+asChild[\s\S]*?onPress=\{onPress\}/);
+    expect(rowSource).toContain("<BrandDetailLink");
+    expect(rowSource).toContain("onPress={onPress}");
+    expect(rowSource).toContain('sourceSection="search"');
   });
 
   it("mobile search results (SearchResultsSections) fire search_result_clicked with bounded props", () => {

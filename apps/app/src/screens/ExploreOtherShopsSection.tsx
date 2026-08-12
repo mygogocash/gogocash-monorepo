@@ -82,6 +82,7 @@ export function ExploreOtherShopsSection({ contentWidth }: { contentWidth: numbe
           >
             {row.map((card) => (
               <BrandCard
+                brandDetailSourceSection="explore"
                 cardHeight={scaledCard.cardHeight}
                 cardWidth={gridMetrics.cardWidth}
                 key={card.brand}

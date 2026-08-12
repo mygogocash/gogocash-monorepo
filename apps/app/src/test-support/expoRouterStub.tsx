@@ -22,9 +22,13 @@ function passthrough({ children }: StubProps) {
 
 export function Link(props: StubProps) {
   if (props.asChild && isValidElement(props.children)) {
+    const linkOnPress = props.onPress;
     return cloneElement(
       props.children as ReactElement<Record<string, unknown>>,
-      { href: props.href },
+      {
+        href: props.href,
+        ...(typeof linkOnPress === "function" ? { onPress: linkOnPress } : {}),
+      },
     );
   }
 

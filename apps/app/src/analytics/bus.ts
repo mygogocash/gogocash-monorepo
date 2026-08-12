@@ -110,6 +110,7 @@ export function resetAnalyticsSessionId(): void {
   const rand = () => Math.random().toString(36).slice(2);
   activeSessionId = `s_${Date.now().toString(36)}_${rand()}`;
   lastActivityAt = null;
+  endShoppingJourney();
 }
 
 /**
@@ -121,11 +122,51 @@ export function resetAnalyticsSessionId(): void {
  * two brands browsed in the same session never share a journey_id.
  */
 let currentJourneyId: string | null = null;
+let pendingBrandDetailJourney: {
+  brandId: string;
+  journeyId: string;
+} | null = null;
 
-export function startShoppingJourney(): string {
+function mintShoppingJourney(): string {
   const rand = () => Math.random().toString(36).slice(2);
   currentJourneyId = `j_${Date.now().toString(36)}_${rand()}`;
   return currentJourneyId;
+}
+
+export function startShoppingJourney(): string {
+  pendingBrandDetailJourney = null;
+  return mintShoppingJourney();
+}
+
+/**
+ * Start the journey at the internal brand-detail navigation boundary. The
+ * pending brand binding is memory-only and contains the bounded internal offer
+ * id; it is consumed once by the first matching cashback activation.
+ */
+export function startBrandDetailJourney(brandId: string): string {
+  // Rotate an idle analytics session before creating the journey. Otherwise a
+  // track immediately after this call could rotate the session and erase the
+  // just-created handoff before the member reaches Shop Now.
+  touchAnalyticsSession();
+  const journeyId = mintShoppingJourney();
+  pendingBrandDetailJourney = { brandId, journeyId };
+  return journeyId;
+}
+
+/**
+ * Reuse and consume one same-brand detail journey. A repeat activation, a
+ * different brand, a direct deep link, or any session reset mints fresh.
+ */
+export function startCashbackActivationJourney(brandId: string): string {
+  touchAnalyticsSession();
+  const pending = pendingBrandDetailJourney;
+  pendingBrandDetailJourney = null;
+
+  if (pending?.brandId === brandId && currentJourneyId === pending.journeyId) {
+    return pending.journeyId;
+  }
+
+  return mintShoppingJourney();
 }
 
 export function getCurrentJourneyId(): string | undefined {
@@ -134,6 +175,7 @@ export function getCurrentJourneyId(): string | undefined {
 
 export function endShoppingJourney(): void {
   currentJourneyId = null;
+  pendingBrandDetailJourney = null;
 }
 
 /**

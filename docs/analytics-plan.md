@@ -13,7 +13,7 @@ with a subsequent `conversion_recorded` within 14 days.
 
 | Funnel | Steps (schema events) |
 |---|---|
-| Affiliate click-out | `shop_click` → `cashback_activation_started` → `affiliate_deeplink_generated` → `affiliate_link_opened` → (`conversion_recorded`) |
+| Affiliate click-out | `brand_detail_opened` → `cashback_activation_started` → `affiliate_deeplink_generated` → `affiliate_link_opened` → (`conversion_recorded`) |
 | Withdraw | `withdraw_started` → `withdraw_method_selected` → `withdraw_requested` → `cashback_withdraw_success` \| `withdraw_failed` |
 | Auth | `signup_started` → `complete_registration` / server `user_login` |
 | Retention | quest + referral + favorites (secondary) |

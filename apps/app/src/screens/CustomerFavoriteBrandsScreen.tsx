@@ -229,6 +229,7 @@ function FavoriteBrandsVirtualizedGrid({
     (brand: FavoriteBrand) => (
       <BrandCard
         brand={brand.name}
+        brandDetailSourceSection="favorites"
         cardHeight={cardHeight}
         cardWidth={metrics.cardWidth}
         cashback={brand.cashback}

@@ -1,7 +1,7 @@
 import { Image } from "expo-image";
-import { Link } from "expo-router";
 import { StyleSheet, Text, View } from "react-native";
 import { webHomeSearchPopularPanel } from "@mobile/design/webDesignParity";
+import { BrandDetailLink } from "@mobile/components/BrandDetailLink";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { motion } from "@mobile/theme/motion";
@@ -32,7 +32,7 @@ export function HomeSearchResultRow({
   const logoBackground = item.logoUri ? colors.card : item.logoBackground;
 
   return (
-    <Link asChild href={href as never} onPress={onPress}>
+    <BrandDetailLink href={href} onPress={onPress} sourceSection="search">
       <MotionPressable
         pressScale={motion.scale.subtlePress}
         style={StyleSheet.flatten([
@@ -108,6 +108,6 @@ export function HomeSearchResultRow({
           </Text>
         </View>
       </MotionPressable>
-    </Link>
+    </BrandDetailLink>
   );
 }

@@ -20,6 +20,12 @@ const shop_view = {
   country: "TH",
 } satisfies EventPayloadMap["shop_view"];
 
+const brand_detail_opened = {
+  brand_id: "offer-42",
+  source_section: "explore",
+  journey_id: "j_42",
+} satisfies EventPayloadMap["brand_detail_opened"];
+
 const shop_click = {
   shop_id: "42",
   cashback: "5%",
@@ -216,6 +222,7 @@ void [
   page_view,
   merchant_category_select,
   shop_view,
+  brand_detail_opened,
   shop_click,
   search_open,
   search_submit,

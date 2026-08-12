@@ -9,11 +9,11 @@ import {
   type ViewStyle,
 } from "react-native";
 import { Image } from "expo-image";
-import { Link } from "expo-router";
 
 import shopPromoGogoQuestImage from "../../../assets/shop-promo-gogoquest.png";
 import type { SpecificPageBannerTarget } from "@mobile/account/specificPageBannerResource";
 import { trackPromotionSelect } from "@mobile/analytics/events";
+import { BrandDetailLink } from "@mobile/components/BrandDetailLink";
 import { CarouselDots, getCarouselPageMotionStyle } from "@mobile/components/CarouselDots";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
@@ -73,9 +73,8 @@ function SpecificPageBannerSlideAction({
   }
 
   return (
-    <Link
-      asChild
-      href={href as never}
+    <BrandDetailLink
+      href={href}
       onPress={() =>
         trackPromotionSelect(null, {
           creativeSlot: `${pageTarget}:${slot}`,
@@ -84,6 +83,7 @@ function SpecificPageBannerSlideAction({
           promotionName,
         })
       }
+      sourceSection="explore"
     >
       <MotionPressable
         accessibilityRole="link"
@@ -93,7 +93,7 @@ function SpecificPageBannerSlideAction({
       >
         {children}
       </MotionPressable>
-    </Link>
+    </BrandDetailLink>
   );
 }
 
