@@ -76,16 +76,23 @@ jobs:
             fi
 
             # Poll until every check is terminal. 45m job timeout is the cap.
+            # REST, not `gh pr checks`: the GraphQL rollup returns nothing
+            # useful under a fine-grained PAT ("Checks" no longer exists as a
+            # grantable permission; REST check-runs work with the granted
+            # set), and errors must surface — a swallowed error reads as
+            # "zero checks" and merges nothing, silently.
             # Automerge's OWN check runs are excluded from both counts: the
             # labeled-event run reports itself against the PR (it would wait
             # on itself forever), and a previous failed run — e.g. before the
             # PAT existed — would otherwise poison the PR permanently.
+            head_sha="$(gh pr view "$pr" --repo "$REPO" --json headRefOid --jq .headRefOid)"
             merged=0
             for attempt in $(seq 1 80); do
-              checks="$(gh pr checks "$pr" --repo "$REPO" --json name,bucket 2>/dev/null | jq '[.[] | select(.name | contains("Automerge") | not)]' || echo '[]')"
-              pending="$(printf '%s' "$checks" | jq '[.[] | select(.bucket == "pending")] | length')"
-              failing="$(printf '%s' "$checks" | jq '[.[] | select(.bucket == "fail" or .bucket == "cancel")] | length')"
-              gate_pass="$(printf '%s' "$checks" | jq '[.[] | select((.name | contains("CI gate")) and .bucket == "pass")] | length')"
+              checks="$(gh api "repos/$REPO/commits/$head_sha/check-runs?filter=latest&per_page=100" \
+                --jq '[.check_runs[] | select(.name | contains("Automerge") | not) | {name, status, conclusion}]')"
+              pending="$(printf '%s' "$checks" | jq '[.[] | select(.status != "completed")] | length')"
+              failing="$(printf '%s' "$checks" | jq '[.[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out")] | length')"
+              gate_pass="$(printf '%s' "$checks" | jq '[.[] | select((.name | contains("CI gate")) and .conclusion == "success")] | length')"
               if [ "$failing" -gt 0 ]; then
                 echo "PR #$pr has $failing failing check(s) — leaving it for a human."
                 break
