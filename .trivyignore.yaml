@@ -49,27 +49,11 @@ vulnerabilities:
       replaces the dependency; do not extend it without re-deriving
       reachability.
 
-  - id: CVE-2026-67213
-    purls:
-      - "pkg:npm/nanoid@3.3.16"
-    expired_at: 2026-08-12
-    statement: >-
-      Security/CTO temporary exception for GHSA-2v37-7h3g-55p8: custom nanoid
-      generators can loop when explicitly invoked with size zero. The affected
-      3.3.16 copy is pulled by expo-router and postcss; neither path invokes the
-      vulnerable custom-generator API with a zero size.
-
-      The fix is 3.3.17, published 2026-08-03T10:39:22Z. The root .npmrc sets
-      min-release-age=7, a deliberate supply-chain control, so the fixed
-      version is not safely resolvable until 2026-08-10T10:39:22Z. Do not
-      weaken or bypass that control to pull a newer package early.
-
-      Residual risk accepted only for the hold window: application-owned call
-      paths do not supply the triggering arguments. Expires 2026-08-12. Replace
-      this entry with a lockfile/override bump to at least 3.3.17 as soon as the
-      release ages in; do not extend it.
-
 # Empty is the goal state.
+#
+# GHSA-2v37-7h3g-55p8 (nanoid 3.3.16, CVE-2026-67213) retired 2026-08-12.
+# The root override and lockfile now resolve nanoid 3.3.17, so the temporary
+# release-age carve-out and Trivy exception were removed instead of extended.
 #
 # GHSA-5p4m-2wfm-xmqj (js-yaml 4.3.0, CVE-2026-59870) retired 2026-08-07. Its
 # own statement said the patch was held only by min-release-age=7 and that both
