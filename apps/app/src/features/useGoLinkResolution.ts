@@ -20,6 +20,7 @@ import {
   type GoLinkProductPreview,
 } from "@mobile/api/golinkPreview";
 import { safeHttpUrl } from "../api/safeHttpUrl";
+import { resolveGoLinkMintTarget } from "@mobile/features/goLinkMintTarget";
 import { getMobileEnv } from "@mobile/config/env";
 import {
   buildGoLinkCatalogQuery,
@@ -364,7 +365,7 @@ export async function openGoLinkTracked(
   // capture across three networks that the provider ignores that param, so it
   // is display/parity only and changing it would move nothing. The deeplink
   // here is the one input that decides where the member lands.
-  const mintTarget = safeHttpUrl(resolvedUrl ?? "") ?? pastedUrl;
+  const mintTarget = resolveGoLinkMintTarget(pastedUrl, resolvedUrl);
   const minted = await mintUserTrackingLink({
     apiUrl,
     deeplink: mintTarget,
