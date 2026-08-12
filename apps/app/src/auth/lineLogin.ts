@@ -7,6 +7,10 @@ import {
 import { resolveLineLoginOrigin } from "@mobile/auth/canonicalWebOrigin";
 import type { BackendLoginResponse } from "@mobile/auth/firebaseLogin";
 import { mapLoginResponseToMobileSession } from "@mobile/auth/firebaseLogin";
+import {
+  readPdpaConsentHeaders,
+  type ConsentIdReader,
+} from "@mobile/pdpa/consentHeaders";
 import { sanitizeCallbackPath } from "@mobile/auth/routeGuard";
 import type { MobileSession } from "@mobile/auth/session";
 
@@ -654,6 +658,7 @@ export async function exchangeLineAuth({
   apiUrl,
   country,
   fetchImpl = fetch,
+  getConsentId,
   profile,
   termsEvidence,
 }: {
@@ -663,10 +668,12 @@ export async function exchangeLineAuth({
   apiUrl: string;
   country?: string;
   fetchImpl?: typeof fetch;
+  getConsentId?: ConsentIdReader;
   profile: LineProfilePayload;
   termsEvidence?: import("@mobile/legal/registrationTermsEvidence").RegistrationTermsEvidence;
 }): Promise<MobileSession> {
   const baseUrl = apiUrl.replace(/\/+$/, "");
+  const consentHeaders = await readPdpaConsentHeaders(getConsentId);
   let response: Response;
   try {
     response = await fetchImpl(`${baseUrl}/auth/line-login`, {
@@ -682,6 +689,7 @@ export async function exchangeLineAuth({
         Accept: "application/json",
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
+        ...consentHeaders,
       },
       method: "POST",
     });

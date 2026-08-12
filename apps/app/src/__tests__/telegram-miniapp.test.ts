@@ -92,6 +92,7 @@ describe("telegram mini app auth exchange", () => {
     await exchangeTelegramMiniAppAuth({
       apiUrl: "https://api.gogocash.co/",
       fetchImpl: fetchImpl as unknown as typeof fetch,
+      getConsentId: async () => "install-telegram-miniapp",
       initData: RAW_INIT_DATA,
     });
 
@@ -100,6 +101,9 @@ describe("telegram mini app auth exchange", () => {
     // Trailing slash on apiUrl must not double up.
     expect(url).toBe("https://api.gogocash.co/auth/log-in/telegram-miniapp");
     expect(init.method).toBe("POST");
+    expect(
+      (init.headers as Record<string, string>)["X-PDPA-Consent-ID"],
+    ).toBe("install-telegram-miniapp");
     // Forwarded verbatim — re-encoding would break the server-side HMAC.
     expect(JSON.parse(String(init.body))).toEqual({ initData: RAW_INIT_DATA });
   });

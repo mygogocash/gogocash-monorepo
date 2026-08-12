@@ -52,11 +52,15 @@ describe("telegram login > exchangeTelegramAuth", () => {
       apiUrl: "https://api.dev.gogocash.co",
       country: "TH",
       fetchImpl,
+      getConsentId: async () => "install-telegram",
       payload: telegramPayload,
     } as Parameters<typeof exchangeTelegramAuth>[0] & { country: string });
 
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://api.dev.gogocash.co/auth/log-in/telegram");
+    expect(
+      (init.headers as Record<string, string>)["X-PDPA-Consent-ID"],
+    ).toBe("install-telegram");
     expect(JSON.parse(String(init.body))).toEqual(telegramPayload);
   });
 

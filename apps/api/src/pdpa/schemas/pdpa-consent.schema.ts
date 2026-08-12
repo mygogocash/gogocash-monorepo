@@ -52,8 +52,8 @@ PdpaConsentSchema.index({ consentId: 1, createdAt: -1 });
  * `{ userId, method: 'ACCOUNT_LINK' }` and sorts by `createdAt` descending, on
  * the money path. The single-field `userId` index alone would make that an
  * index scan of every row the account owns, an in-memory `method` filter, and a
- * blocking in-memory sort — and since a row is appended on every login and
- * nothing prunes them, that scan grows with account age. This compound index
- * turns it into a bounded, already-ordered range read.
+ * blocking in-memory sort. Historical versions appended on every login, so old
+ * accounts may still carry many duplicates even though current writes upsert.
+ * This compound index turns the bridge into a bounded, ordered range read.
  */
 PdpaConsentSchema.index({ userId: 1, method: 1, createdAt: -1 });

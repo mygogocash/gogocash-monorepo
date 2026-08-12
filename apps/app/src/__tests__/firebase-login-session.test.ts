@@ -105,6 +105,7 @@ describe("firebase login > exchangeFirebaseIdToken", () => {
       apiUrl: "https://api-staging.gogocash.co/",
       country: "TH",
       fetchImpl,
+      getConsentId: async () => "install-firebase",
       idToken: "firebase-id-token",
     });
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
@@ -113,10 +114,34 @@ describe("firebase login > exchangeFirebaseIdToken", () => {
     expect((init.headers as Record<string, string>).Authorization).toBe(
       "Bearer firebase-id-token"
     );
+    expect(
+      (init.headers as Record<string, string>)["X-PDPA-Consent-ID"],
+    ).toBe("install-firebase");
     expect(JSON.parse(String(init.body))).toMatchObject({
       country: "TH",
       token: "firebase-id-token",
     });
+  });
+
+  it("given consent storage is unavailable > preserves auth and omits the consent header", async () => {
+    const fetchImpl = okFetch(fullResponse);
+
+    await expect(
+      exchangeFirebaseIdToken({
+        apiUrl: "https://api-staging.gogocash.co",
+        fetchImpl,
+        getConsentId: async () => {
+          throw new Error("storage unavailable");
+        },
+        idToken: "firebase-id-token",
+      }),
+    ).resolves.toMatchObject({ access_token: "backend-jwt-abc123" });
+
+    const headers = fetchImpl.mock.calls[0]?.[1]?.headers as Record<
+      string,
+      string
+    >;
+    expect(headers).not.toHaveProperty("X-PDPA-Consent-ID");
   });
 
   it("given registration intent > posts to the explicit /auth/register endpoint", async () => {

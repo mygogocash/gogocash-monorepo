@@ -481,6 +481,7 @@ describe("lineLogin", () => {
       apiUrl: "https://api.example",
       country: "TH",
       fetchImpl: fetchImpl as unknown as typeof fetch,
+      getConsentId: async () => "install-line",
       profile: {
         userId: "U123",
         displayName: "LINE User",
@@ -500,6 +501,7 @@ describe("lineLogin", () => {
         method: "POST",
         headers: expect.objectContaining({
           Authorization: "Bearer line-access",
+          "X-PDPA-Consent-ID": "install-line",
         }),
         body: JSON.stringify({
           id_line: "U123",

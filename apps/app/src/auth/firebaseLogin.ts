@@ -1,4 +1,8 @@
 import type { MobileSession } from "@mobile/auth/session";
+import {
+  readPdpaConsentHeaders,
+  type ConsentIdReader,
+} from "@mobile/pdpa/consentHeaders";
 
 // Backend login envelope (POST /auth/log-in | /auth/register) — mirrors the web's
 // IResponseLogin (src/interfaces/auth.ts): the GoGoCash JWT in `token` plus the user
@@ -151,6 +155,7 @@ export async function exchangeFirebaseIdToken({
   apiUrl,
   country,
   fetchImpl = fetch,
+  getConsentId,
   idToken,
   intent = "login",
   referralId,
@@ -161,6 +166,7 @@ export async function exchangeFirebaseIdToken({
   apiUrl: string;
   country?: string;
   fetchImpl?: typeof fetch;
+  getConsentId?: ConsentIdReader;
   idToken: string;
   intent?: "login" | "register";
   /**
@@ -174,6 +180,7 @@ export async function exchangeFirebaseIdToken({
   const baseUrl = apiUrl.replace(/\/+$/, "");
   const endpoint = intent === "register" ? "register" : "log-in";
   const referral = intent === "register" ? referralId?.trim() : undefined;
+  const consentHeaders = await readPdpaConsentHeaders(getConsentId);
   const response = await fetchImpl(`${baseUrl}/auth/${endpoint}`, {
     body: JSON.stringify({
       token: idToken,
@@ -186,6 +193,7 @@ export async function exchangeFirebaseIdToken({
       Accept: "application/json",
       Authorization: `Bearer ${idToken}`,
       "Content-Type": "application/json",
+      ...consentHeaders,
     },
     method: "POST",
   });

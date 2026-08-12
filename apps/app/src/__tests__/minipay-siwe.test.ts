@@ -78,13 +78,19 @@ describe("MiniPay SIWE message + exchange", () => {
       address: `0x${"a".repeat(40)}`,
       apiUrl: "https://api.gogocash.co",
       fetchImpl: fetchImpl as unknown as typeof fetch,
+      getConsentId: async () => "install-minipay",
       message: "msg",
       signature: `0x${"1".repeat(130)}`,
     });
 
     expect(fetchImpl).toHaveBeenCalledWith(
       "https://api.gogocash.co/auth/minipay-siwe",
-      expect.objectContaining({ method: "POST" }),
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          "X-PDPA-Consent-ID": "install-minipay",
+        }),
+        method: "POST",
+      }),
     );
     expect(session).toMatchObject({
       access_token: "jwt-minipay",
