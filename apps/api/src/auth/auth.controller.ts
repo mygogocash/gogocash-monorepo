@@ -303,8 +303,18 @@ export class AuthController {
   @ApiBody({ type: RefreshTokenDto })
   @ApiOperation({ summary: 'Refresh backend access token' })
   @ApiResponse({ status: 201, description: 'New access + refresh tokens' })
-  async refreshSession(@Body() body: RefreshTokenDto) {
-    return this.auth.refreshSession(body.refresh_token);
+  async refreshSession(@Req() req: Request, @Body() body: RefreshTokenDto) {
+    const { userId, ...tokens } = await this.auth.refreshSession(
+      body.refresh_token,
+    );
+    // #1496 — the self-healing half. Every session-MINTING route already
+    // links, so the members stuck at deny_reason=missing_row are those whose
+    // sessions predate the linking. Refresh is the one route every existing
+    // member revisits, so linking here heals the backlog organically on the
+    // next token rotation — no backfill required. Same contract as the minting
+    // routes: the helper never throws, a link failure cannot block auth.
+    await this.linkPdpaConsentIfPresent(req, userId);
+    return tokens;
   }
 
   @Post('register')

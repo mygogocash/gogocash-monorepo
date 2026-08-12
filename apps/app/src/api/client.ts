@@ -230,12 +230,26 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
           return null;
         }
 
+        // #1496 — the consent-heal pair's client half. The API links
+        // X-PDPA-Consent-ID to the token's owner on refresh, which is the
+        // self-healing path for members whose sessions predate consent
+        // linking. Fail-open: a broken consent store must never break refresh.
+        let refreshConsentId: string | null = null;
+        try {
+          refreshConsentId = (await options.getConsentId?.()) ?? null;
+        } catch {
+          refreshConsentId = null;
+        }
+        const refreshHeaders: Record<string, string> = {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        };
+        if (refreshConsentId) {
+          refreshHeaders["X-PDPA-Consent-ID"] = refreshConsentId;
+        }
         const response = await fetchImpl(buildUrl(baseUrl, "/auth/refresh"), {
           body: JSON.stringify({ refresh_token: refreshToken }),
-          headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-          },
+          headers: refreshHeaders,
           method: "POST",
         });
         const responseBody = await parseResponseBody(response);

@@ -29,6 +29,7 @@ const otpService = {
 const emailService = { sendOtp: jest.fn() };
 const authService = {
   generateTempToken: jest.fn(),
+  refreshSession: jest.fn(),
   issueSiweNonce: jest.fn(),
   signIn: jest.fn(),
   signInFirebase: jest.fn(),
@@ -210,6 +211,90 @@ describe('AuthController', () => {
         'install-xyz',
         'user-2',
       );
+    });
+
+    /**
+     * #1496 — the self-healing half. Every session-MINTING route already
+     * links, so the members stuck at deny_reason=missing_row are those whose
+     * sessions predate the linking. Refresh is the one route every existing
+     * member revisits, so linking there heals the backlog organically on the
+     * next token rotation — no backfill required.
+     */
+    it('POST /auth/refresh > given X-PDPA-Consent-ID > then links consent to the token owner', async () => {
+      authService.refreshSession.mockResolvedValue({
+        token: 'new-jwt',
+        refresh_token: 'new-refresh',
+        userId: 'user-9',
+      });
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/refresh')
+        .set('X-PDPA-Consent-ID', 'install-heal')
+        .send({ refresh_token: 'old-refresh' });
+
+      expect(res.status).toBe(201);
+      expect(consentService.linkConsentToUser).toHaveBeenCalledWith(
+        'install-heal',
+        'user-9',
+      );
+    });
+
+    it('POST /auth/refresh > then the response body carries only the token pair', async () => {
+      // userId rides the service return for the link above; leaking it into
+      // the response would silently widen the wire contract.
+      authService.refreshSession.mockResolvedValue({
+        token: 'new-jwt',
+        refresh_token: 'new-refresh',
+        userId: 'user-9',
+      });
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/refresh')
+        .set('X-PDPA-Consent-ID', 'install-heal')
+        .send({ refresh_token: 'old-refresh' });
+
+      expect(res.body).toEqual({
+        token: 'new-jwt',
+        refresh_token: 'new-refresh',
+      });
+    });
+
+    it('POST /auth/refresh > given no consent header > then refreshes without linking', async () => {
+      authService.refreshSession.mockResolvedValue({
+        token: 'new-jwt',
+        refresh_token: 'new-refresh',
+        userId: 'user-9',
+      });
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/refresh')
+        .send({ refresh_token: 'old-refresh' });
+
+      expect(res.status).toBe(201);
+      expect(consentService.linkConsentToUser).not.toHaveBeenCalled();
+    });
+
+    it('POST /auth/refresh > given the link write fails > then the refresh still succeeds', async () => {
+      // Same contract as every minting route: a link failure cannot block auth.
+      authService.refreshSession.mockResolvedValue({
+        token: 'new-jwt',
+        refresh_token: 'new-refresh',
+        userId: 'user-9',
+      });
+      consentService.linkConsentToUser.mockRejectedValueOnce(
+        new Error('mongo down'),
+      );
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/refresh')
+        .set('X-PDPA-Consent-ID', 'install-heal')
+        .send({ refresh_token: 'old-refresh' });
+
+      expect(res.status).toBe(201);
+      expect(res.body).toEqual({
+        token: 'new-jwt',
+        refresh_token: 'new-refresh',
+      });
     });
 
     it('POST /auth/log-in > given no consent header > then does not link consent', async () => {

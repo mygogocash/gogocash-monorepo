@@ -1560,7 +1560,7 @@ export class AuthService {
    */
   async refreshSession(
     refreshToken: string,
-  ): Promise<{ token: string; refresh_token: string }> {
+  ): Promise<{ token: string; refresh_token: string; userId: string }> {
     const raw = String(refreshToken ?? '').trim();
     if (!raw) {
       throw new UnauthorizedException('Invalid or expired refresh token');
@@ -1595,10 +1595,13 @@ export class AuthService {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
 
-    return this.issueSessionTokens({
+    const tokens = await this.issueSessionTokens({
       userId: user._id.toString(),
       firebaseId: String(user.id_firebase ?? decoded.firebaseId ?? ''),
     });
+    // #1496 — the controller links X-PDPA-Consent-ID to this owner and then
+    // strips userId from the response, so the wire contract is unchanged.
+    return { ...tokens, userId: user._id.toString() };
   }
 
   /**

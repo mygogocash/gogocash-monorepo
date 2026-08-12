@@ -1016,3 +1016,75 @@ describe("428 terms re-acceptance", () => {
     unsubscribe();
   });
 });
+
+/**
+ * #1496 — the client half of the consent-heal pair.
+ *
+ * /auth/refresh was the ONE request that did not attach X-PDPA-Consent-ID:
+ * the normal request paths read the consent id and set the header, but the
+ * refresh POST built its own minimal header set. The API now links the consent
+ * id to the token's owner on refresh — the self-healing path for members stuck
+ * at deny_reason=missing_row — which only works if the client actually sends
+ * the header there.
+ */
+describe("createMobileApiClient consent header on refresh (#1496)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function refreshCapturingFetch() {
+    let refreshHeaders: Record<string, string> | undefined;
+    const fetchImpl = vi.fn(
+      async (url: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+        if (String(url).endsWith("/auth/refresh")) {
+          refreshHeaders = init?.headers as Record<string, string>;
+          return Response.json(
+            { token: "fresh-access", refresh_token: "fresh-refresh" },
+            { status: 201 },
+          );
+        }
+        const auth = (init?.headers as Record<string, string> | undefined)
+          ?.Authorization;
+        if (auth === "Bearer fresh-access") {
+          return Response.json({ ok: true }, { status: 200 });
+        }
+        return Response.json({ message: "expired" }, { status: 401 });
+      },
+    );
+    return { fetchImpl, headers: () => refreshHeaders };
+  }
+
+  it("given a consent id > then the refresh request carries X-PDPA-Consent-ID", async () => {
+    const { fetchImpl, headers } = refreshCapturingFetch();
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      getConsentId: async () => "install-heal",
+      sessionStore: makeStore("stale-access", "old-refresh"),
+    });
+
+    await client.get("/offer");
+
+    expect(headers()).toBeDefined();
+    expect(headers()?.["X-PDPA-Consent-ID"]).toBe("install-heal");
+  });
+
+  it("given no consent reader is wired > then refresh proceeds without the header", async () => {
+    // The heal is a bonus. The production reader is fail-closed and never
+    // throws (readPdpaConsentHeaders), so the absent-reader case is the
+    // realistic degraded path; the refresh code additionally guards a throwing
+    // reader with its own catch.
+    const { fetchImpl, headers } = refreshCapturingFetch();
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      sessionStore: makeStore("stale-access", "old-refresh"),
+    });
+
+    const result = await client.get<{ ok: boolean }>("/offer");
+
+    expect(result.ok).toBe(true);
+    expect(headers()).toBeDefined();
+    expect(headers()?.["X-PDPA-Consent-ID"]).toBeUndefined();
+  });
+});

@@ -3117,6 +3117,9 @@ describe('AuthService', () => {
       });
 
       await expect(service.refreshSession('old.refresh')).resolves.toEqual({
+        // #1496 — the controller consumes userId for the consent link and
+        // strips it before the response; the controller spec pins that.
+        userId: USER_ID,
         token: 'signed.jwt.token',
         refresh_token: 'signed.refresh.token',
       });
