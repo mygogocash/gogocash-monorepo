@@ -27,8 +27,15 @@ concurrency:
   group: automerge-${{ github.event.pull_request.number || 'sweep' }}
   cancel-in-progress: false
 
+# Reads (PR metadata, check runs) use the workflow's app token — the
+# fine-grained PAT gets HTTP 403 on check-runs and GitHub no longer offers a
+# "Checks" permission to grant. The PAT is used ONLY for the merge itself,
+# where it matters: a PAT-authored merge triggers the downstream main-push
+# workflows that an app-token merge can be suppressed from.
 permissions:
   contents: read
+  checks: read
+  pull-requests: read
 
 jobs:
   merge:
@@ -40,12 +47,14 @@ jobs:
     steps:
       - name: Merge every green automerge PR
         env:
-          GH_TOKEN: ${{ secrets.GH_AUTOMATION_PAT }}
+          # App token for reads; PAT only for the merge (see header comment).
+          GH_TOKEN: ${{ github.token }}
+          AUTOMATION_PAT: ${{ secrets.GH_AUTOMATION_PAT }}
           REPO: ${{ github.repository }}
           EVENT_PR: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          if [ -z "${GH_TOKEN:-}" ]; then
+          if [ -z "${AUTOMATION_PAT:-}" ]; then
             echo "::error::GH_AUTOMATION_PAT is not configured. Create a fine-grained PAT (this repo; Contents + Pull requests read/write) and set it with: depot ci secrets set GH_AUTOMATION_PAT"
             exit 1
           fi
@@ -98,7 +107,7 @@ jobs:
                 break
               fi
               if [ "$pending" -eq 0 ] && [ "$gate_pass" -ge 1 ]; then
-                gh pr merge "$pr" --repo "$REPO" --squash --delete-branch
+                GH_TOKEN="$AUTOMATION_PAT" gh pr merge "$pr" --repo "$REPO" --squash --delete-branch
                 echo "PR #$pr merged."
                 merged=1
                 break

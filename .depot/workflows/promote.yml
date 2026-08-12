@@ -33,8 +33,14 @@ concurrency:
   group: promote-chain
   cancel-in-progress: false
 
+# Reads (release readiness, check runs) use the workflow's app token — the
+# fine-grained PAT gets HTTP 403 on check-runs. The PAT is used ONLY for the
+# lane pushes, where a PAT-authored push guarantees the downstream lane
+# workflows (Images -> repin, Pre-deploy verify) actually trigger.
 permissions:
   contents: read
+  checks: read
+  pull-requests: read
 
 jobs:
   preview:
@@ -51,11 +57,12 @@ jobs:
           node-version: "26.5.1"
       - name: Fast-forward preview once release evidence exists
         env:
-          GH_TOKEN: ${{ secrets.GH_AUTOMATION_PAT }}
+          GH_TOKEN: ${{ github.token }}
+          AUTOMATION_PAT: ${{ secrets.GH_AUTOMATION_PAT }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          if [ -z "${GH_TOKEN:-}" ]; then
+          if [ -z "${AUTOMATION_PAT:-}" ]; then
             echo "::error::GH_AUTOMATION_PAT is not configured. Create a fine-grained PAT (this repo; Contents + Pull requests read/write) and set it with: depot ci secrets set GH_AUTOMATION_PAT"
             exit 1
           fi
@@ -92,8 +99,8 @@ jobs:
             exit 1
           fi
 
-          gh auth setup-git
-          git push origin "refs/remotes/origin/main:refs/heads/preview"
+          GH_TOKEN="$AUTOMATION_PAT" gh auth setup-git
+          GH_TOKEN="$AUTOMATION_PAT" git push origin "refs/remotes/origin/main:refs/heads/preview"
           echo "preview fast-forwarded to $COMMIT_SHA."
 
   production:
@@ -110,11 +117,12 @@ jobs:
           node-version: "26.5.1"
       - name: Verify the exact SHA and fast-forward production
         env:
-          GH_TOKEN: ${{ secrets.GH_AUTOMATION_PAT }}
+          GH_TOKEN: ${{ github.token }}
+          AUTOMATION_PAT: ${{ secrets.GH_AUTOMATION_PAT }}
           EXPECTED_SHA: ${{ inputs.production_from_preview_sha }}
         run: |
           set -euo pipefail
-          if [ -z "${GH_TOKEN:-}" ]; then
+          if [ -z "${AUTOMATION_PAT:-}" ]; then
             echo "::error::GH_AUTOMATION_PAT is not configured. Create a fine-grained PAT (this repo; Contents + Pull requests read/write) and set it with: depot ci secrets set GH_AUTOMATION_PAT"
             exit 1
           fi
@@ -151,6 +159,6 @@ jobs:
             exit 1
           fi
 
-          gh auth setup-git
-          git push origin "refs/remotes/origin/preview:refs/heads/production"
+          GH_TOKEN="$AUTOMATION_PAT" gh auth setup-git
+          GH_TOKEN="$AUTOMATION_PAT" git push origin "refs/remotes/origin/preview:refs/heads/production"
           echo "production fast-forwarded to $EXPECTED_SHA."
