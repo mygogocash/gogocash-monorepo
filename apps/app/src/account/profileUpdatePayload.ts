@@ -1,3 +1,5 @@
+import { dmyToIso } from "@mobile/lib/birthdate";
+
 /**
  * Builds the body for `PUT /user/profile` from the Personal Information form.
  *
@@ -37,6 +39,7 @@ export type ProfileUpdatePayload = {
 };
 
 const clean = (value: string): string => value.trim();
+const digitsOnly = (value: string): string => clean(value).replace(/\D/g, "");
 
 export function buildProfileUpdatePayload(
   current: ProfileFormValues,
@@ -61,13 +64,20 @@ export function buildProfileUpdatePayload(
   put("country", current.country, baseline.country);
   put("state", current.state, baseline.state);
   put("city", current.city, baseline.city);
-  put("zip", current.zip, baseline.zip);
-  put("birthdate", current.birthdate, baseline.birthdate);
+  if (clean(current.zip) !== clean(baseline.zip)) {
+    payload.zip = digitsOnly(current.zip);
+  }
+  if (clean(current.birthdate) !== clean(baseline.birthdate)) {
+    payload.birthdate = current.birthdate ? dmyToIso(current.birthdate) : "";
+  }
 
   // One number, two possible homes. Only write when the number itself changed:
   // flipping the radio alone must not clear an id the form never loaded.
   if (clean(current.idNumber) !== clean(baseline.idNumber)) {
-    const value = clean(current.idNumber);
+    const value =
+      current.idType === "national"
+        ? digitsOnly(current.idNumber)
+        : clean(current.idNumber);
     payload.id_card = current.idType === "national" ? value : "";
     payload.passport = current.idType === "passport" ? value : "";
   }

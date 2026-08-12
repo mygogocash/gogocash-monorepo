@@ -6,8 +6,8 @@
  *   node scripts/generate-thai-postal-data.mjs
  *
  * Source: https://github.com/thailand-geography-data/thailand-geography-json
- * Licence: MIT (commercial use permitted; the licence and provenance are
- * recorded in the generated file's `_meta` block).
+ * Licence: MIT. The immutable source commit, copyright, and complete
+ * permission notice are recorded in the generated file's metadata block.
  *
  * The upstream files total ~1.8 MB. We ship ~64 KB: postcode -> district codes,
  * plus province/district names in English and Thai. Subdistricts are dropped —
@@ -23,8 +23,32 @@ import { writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
+const SOURCE_COMMIT = "b8b3fb91c7df1129ff5b43cb46f7fcffadd2156b";
 const BASE =
-  "https://raw.githubusercontent.com/thailand-geography-data/thailand-geography-json/main/src";
+  "https://raw.githubusercontent.com/thailand-geography-data/thailand-geography-json/" +
+  SOURCE_COMMIT +
+  "/src";
+const LICENSE_TEXT = [
+  "MIT License",
+  "",
+  "Copyright (c) 2023-Present Joe Takara",
+  "",
+  "Permission is hereby granted, free of charge, to any person obtaining a copy",
+  'of this software and associated documentation files (the "Software"), to deal',
+  "in the Software without restriction, including without limitation the rights",
+  "to use, copy, modify, merge, publish, distribute, sublicense, and/or sell",
+  "copies of the Software, and to permit persons to whom the Software is",
+  "furnished to do so, subject to the following conditions:",
+  "The above copyright notice and this permission notice shall be included in all",
+  "copies or substantial portions of the Software.",
+  'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR',
+  "IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,",
+  "FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE",
+  "AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER",
+  "LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,",
+  "OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE",
+  "SOFTWARE.",
+].join("\n");
 
 async function fetchJson(name) {
   const response = await fetch(`${BASE}/${name}.json`);
@@ -73,7 +97,10 @@ const output = {
   _meta: {
     source:
       "https://github.com/thailand-geography-data/thailand-geography-json",
+    sourceCommit: SOURCE_COMMIT,
     license: "MIT",
+    copyright: "Copyright (c) 2023-Present Joe Takara",
+    licenseText: LICENSE_TEXT,
     note: "Trimmed to postcode -> district codes, plus province/district names (EN/TH). Regenerate with scripts/generate-thai-postal-data.mjs.",
     counts: {
       provinces: Object.keys(provinces).length,

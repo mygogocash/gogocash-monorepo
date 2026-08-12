@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  lookupThaiPostcode,
-  type ThaiDistrictMatch,
-} from "./thaiPostalLookup";
+import { lookupThaiPostcode, type ThaiDistrictMatch } from "./thaiPostalLookup";
+import thaiPostalCodes from "./thaiPostalCodes.json";
 
 /**
  * Slice 1 of the Country & region rework: resolve a Thai postcode to its
@@ -17,6 +15,17 @@ import {
  * autofills itself.
  */
 describe("lookupThaiPostcode", () => {
+  it("ships immutable source provenance and the complete MIT notice", () => {
+    expect(thaiPostalCodes._meta).toMatchObject({
+      copyright: "Copyright (c) 2023-Present Joe Takara",
+      license: "MIT",
+      sourceCommit: "b8b3fb91c7df1129ff5b43cb46f7fcffadd2156b",
+    });
+    expect(thaiPostalCodes._meta.licenseText).toContain(
+      "The above copyright notice and this permission notice shall be included",
+    );
+  });
+
   it("given an unambiguous postcode > then resolves both province and district", () => {
     const result = lookupThaiPostcode("50000");
     expect(result?.province).toMatchObject({ en: "Chiang Mai" });
@@ -54,7 +63,15 @@ describe("lookupThaiPostcode", () => {
   });
 
   it("given anything that is not a known 5-digit postcode > then returns null", () => {
-    for (const input of ["", "1020", "102000", "abcde", "00000", "99999", " "]) {
+    for (const input of [
+      "",
+      "1020",
+      "102000",
+      "abcde",
+      "00000",
+      "99999",
+      " ",
+    ]) {
       expect(lookupThaiPostcode(input)).toBeNull();
     }
   });

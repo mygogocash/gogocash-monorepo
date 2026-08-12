@@ -14,6 +14,16 @@ vi.mock("@mobile/api/sharedClient", () => ({
   resetSharedMobileApiClientForTests: () => {},
 }));
 
+vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
+  useMobileSessionSnapshot: () => ({
+    _id: "mock-user-0001",
+    access_token: "profile-render-test-token",
+    email: "mock.user@gogocash.test",
+    mobile: "+66123456789",
+    username: "Mock User",
+  }),
+}));
+
 import { ToastProvider } from "@mobile/components/Toast";
 import { haptics } from "@mobile/lib/haptics";
 import {

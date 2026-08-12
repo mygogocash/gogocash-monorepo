@@ -23,10 +23,21 @@ const session = {
   username: "Member",
 } as unknown as MobileSession;
 
-const renderPanel = () =>
-  render(
-    createElement(ToastProvider, {}, createElement(ProfileInfoPanel, { session })),
+const otherSession = {
+  _id: "user-2",
+  access_token: "other-token",
+  email: "other@example.test",
+  username: "Other member",
+} as unknown as MobileSession;
+
+const panel = (value: MobileSession) =>
+  createElement(
+    ToastProvider,
+    {},
+    createElement(ProfileInfoPanel, { session: value }),
   );
+
+const renderPanel = () => render(panel(session));
 
 const edit = () => fireEvent.click(screen.getByText("Edit"));
 const save = () => fireEvent.click(screen.getByText("Save"));
@@ -58,6 +69,12 @@ describe("Personal Information — Save actually persists", () => {
     const [path, body] = put.mock.calls[0];
     expect(path).toBe("/user/profile");
     expect(body).toEqual({ legal_address: "12 Sukhumvit" });
+    expect(put.mock.calls[0][3]).toEqual({
+      expectedSessionIdentity: {
+        accessToken: "token",
+        accountId: "user-1",
+      },
+    });
   });
 
   it("sends the region fields the postcode derived", async () => {
@@ -95,6 +112,154 @@ describe("Personal Information — Save actually persists", () => {
 
     release();
     expect(await screen.findByText(/updated successfully/i)).toBeTruthy();
+  });
+
+  it("freezes editable fields while the request is pending", async () => {
+    let release: () => void = () => undefined;
+    put.mockImplementation(
+      () => new Promise<void>((resolve) => (release = resolve)),
+    );
+    renderPanel();
+    edit();
+    type("Legal Address", "12 Sukhumvit");
+    save();
+
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    const address = screen.getByPlaceholderText(
+      "Legal Address",
+    ) as HTMLInputElement;
+    // React Native Web maps TextInput editable=false to readonly (native uses
+    // the editable prop directly); either representation must freeze the field.
+    expect(address.readOnly || address.disabled).toBe(true);
+
+    release();
+    expect(await screen.findByText(/updated successfully/i)).toBeTruthy();
+    expect(screen.getByText("12 Sukhumvit")).toBeTruthy();
+  });
+
+  it("drops an unsaved form when the active account changes", async () => {
+    const view = renderPanel();
+    edit();
+    type("Legal Address", "12 Account A Road");
+
+    view.rerender(panel(otherSession));
+
+    await waitFor(() => expect(screen.getByText("Edit")).toBeTruthy());
+    expect(screen.queryByText("12 Account A Road")).toBeNull();
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("does not claim success for account B when account A's save resolves", async () => {
+    let release: () => void = () => undefined;
+    put.mockImplementation(
+      () => new Promise<void>((resolve) => (release = resolve)),
+    );
+    const view = renderPanel();
+    edit();
+    type("Legal Address", "12 Account A Road");
+    save();
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+
+    view.rerender(panel(otherSession));
+    release();
+
+    await waitFor(() => expect(screen.getByText("Edit")).toBeTruthy());
+    expect(screen.queryByText(/updated successfully/i)).toBeNull();
+    expect(screen.queryByText("12 Account A Road")).toBeNull();
+  });
+
+  it("clears account A's saved local profile when view mode switches to account B", async () => {
+    const view = renderPanel();
+    edit();
+    type("Legal Address", "12 Account A Road");
+    save();
+    expect(await screen.findByText(/updated successfully/i)).toBeTruthy();
+    expect(screen.getByText("12 Account A Road")).toBeTruthy();
+
+    view.rerender(panel(otherSession));
+
+    await waitFor(() => {
+      expect(screen.queryByText("12 Account A Road")).toBeNull();
+      expect(screen.getAllByText("Other member").length).toBeGreaterThan(0);
+    });
+  });
+
+  it("an old account A completion cannot unlock account B's active save", async () => {
+    let releaseA: () => void = () => undefined;
+    let releaseB: () => void = () => undefined;
+    put
+      .mockImplementationOnce(
+        () => new Promise<void>((resolve) => (releaseA = resolve)),
+      )
+      .mockImplementationOnce(
+        () => new Promise<void>((resolve) => (releaseB = resolve)),
+      );
+    const view = renderPanel();
+    edit();
+    type("Legal Address", "12 Account A Road");
+    save();
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+
+    view.rerender(panel(otherSession));
+    await waitFor(() => expect(screen.getByText("Edit")).toBeTruthy());
+    edit();
+    type("Legal Address", "22 Account B Road");
+    save();
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+
+    releaseA();
+    await Promise.resolve();
+    const address = screen.getByPlaceholderText(
+      "Legal Address",
+    ) as HTMLInputElement;
+    expect(address.readOnly || address.disabled).toBe(true);
+    expect(screen.queryByText(/updated successfully/i)).toBeNull();
+
+    releaseB();
+    expect(await screen.findByText(/updated successfully/i)).toBeTruthy();
+    expect(screen.getByText("22 Account B Road")).toBeTruthy();
+  });
+
+  it("an old account A completion stays stale after switching away and back", async () => {
+    let releaseOldA: () => void = () => undefined;
+    let releaseNewA: () => void = () => undefined;
+    put
+      .mockImplementationOnce(
+        () => new Promise<void>((resolve) => (releaseOldA = resolve)),
+      )
+      .mockImplementationOnce(
+        () => new Promise<void>((resolve) => (releaseNewA = resolve)),
+      );
+    const view = renderPanel();
+    edit();
+    type("Legal Address", "12 Old A Road");
+    save();
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+
+    view.rerender(panel(otherSession));
+    await waitFor(() =>
+      expect(screen.getAllByText("Other member").length).toBeGreaterThan(0),
+    );
+    view.rerender(panel(session));
+    await waitFor(() =>
+      expect(screen.getAllByText("Member").length).toBeGreaterThan(0),
+    );
+    edit();
+    type("Legal Address", "33 New A Road");
+    save();
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+
+    releaseOldA();
+    await Promise.resolve();
+    expect(screen.queryByText(/updated successfully/i)).toBeNull();
+    expect(
+      (screen.getByPlaceholderText("Legal Address") as HTMLInputElement)
+        .readOnly,
+    ).toBe(true);
+
+    releaseNewA();
+    expect(await screen.findByText(/updated successfully/i)).toBeTruthy();
+    expect(screen.getByText("33 New A Road")).toBeTruthy();
   });
 
   it("given the request fails > then it says so and stays in edit mode", async () => {

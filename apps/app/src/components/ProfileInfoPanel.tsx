@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import {
   AlertCircle as AlertIcon,
@@ -40,7 +40,12 @@ import {
   ProfileSocialBrandIcon,
   type ProfileSocialBrand,
 } from "@mobile/components/ProfileSocialBrandIcons";
-import type { MobileSession } from "@mobile/auth/session";
+import {
+  mobileSessionMatchesIdentity,
+  resolveMobileSessionIdentity,
+  type MobileSession,
+  type MobileSessionIdentity,
+} from "@mobile/auth/session";
 import { haptics } from "@mobile/lib/haptics";
 import { collectProfileSaveErrors } from "@mobile/lib/profileSaveValidation";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -50,7 +55,6 @@ import {
   buildProfileUpdatePayload,
   type ProfileFormValues,
 } from "@mobile/account/profileUpdatePayload";
-import { resolveMobileSessionIdentity } from "@mobile/auth/session";
 import { lookupThaiPostcode } from "@mobile/data/thaiPostalLookup";
 import {
   mobileShellLayout,
@@ -79,6 +83,9 @@ export {
  */
 export function ProfileInfoPanel({ session }: { session: MobileSession }) {
   const [isEditing, setIsEditing] = useState(false);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const saveGenerationRef = useRef(0);
   // `session` hydrates AFTER mount: useMobileSessionSnapshot starts at null and
   // fills in from an effect, and CustomerProfileDetailScreen renders this panel
   // ungated as `session={session ?? {}}`. So the first render always sees an
@@ -133,6 +140,12 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
     zip: "",
   });
   const [saving, setSaving] = useState(false);
+  const [formOwnerIdentity, setFormOwnerIdentity] =
+    useState<MobileSessionIdentity | null>(() =>
+      resolveMobileSessionIdentity(session),
+    );
+  const [editOwnerIdentity, setEditOwnerIdentity] =
+    useState<MobileSessionIdentity | null>(null);
   // Read-only display values — derived straight from the session on every render
   // rather than held in state, so they cannot get stuck on the pre-hydration
   // empty session (see the note above).
@@ -140,6 +153,44 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
   const phone = resolveProfilePhone(session);
   const [errors, setErrors] = useState<string[]>([]);
   const [successMsg, setSuccessMsg] = useState("");
+
+  // All local form state belongs to one account, including read-only values
+  // after Save/Cancel. Drop it on every account transition so account A's PII
+  // cannot surface in account B's view or become B's next edit baseline.
+  useEffect(() => {
+    const nextIdentity = resolveMobileSessionIdentity(session);
+    if (!formOwnerIdentity && nextIdentity) {
+      setFormOwnerIdentity(nextIdentity);
+      return;
+    }
+    if (
+      (!formOwnerIdentity && !nextIdentity) ||
+      (formOwnerIdentity &&
+        nextIdentity &&
+        mobileSessionMatchesIdentity(session, formOwnerIdentity))
+    ) {
+      return;
+    }
+
+    // Invalidate any request from the prior account. Its catch/finally/success
+    // continuation must not mutate a newer account's form.
+    saveGenerationRef.current += 1;
+    setUsername(resolvedUsername);
+    setIdType("national");
+    setIdNumber("");
+    setAddress("");
+    setCountry("");
+    setState("");
+    setCity("");
+    setZip("");
+    setBirthdate("");
+    setErrors(["Your account changed. Please edit your information again."]);
+    setSuccessMsg("");
+    setSaving(false);
+    setIsEditing(false);
+    setEditOwnerIdentity(null);
+    setFormOwnerIdentity(nextIdentity);
+  }, [formOwnerIdentity, resolvedUsername, session]);
 
   const currentFormValues = (): ProfileFormValues => ({
     address,
@@ -174,10 +225,21 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
     setErrors([]);
     setSuccessMsg("");
     setIsEditing(false);
+    setEditOwnerIdentity(null);
   };
 
   const validateAndSave = async () => {
     setSuccessMsg("");
+    const requestIdentity = editOwnerIdentity;
+    if (
+      !requestIdentity ||
+      !mobileSessionMatchesIdentity(sessionRef.current, requestIdentity)
+    ) {
+      setErrors(["Your account changed. Please edit your information again."]);
+      setIsEditing(false);
+      setEditOwnerIdentity(null);
+      return;
+    }
     const current = currentFormValues();
     const nextErrors = collectProfileSaveErrors(current, editBaseline);
 
@@ -195,28 +257,42 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
     const payload = buildProfileUpdatePayload(current, editBaseline);
     if (Object.keys(payload).length === 0) {
       setIsEditing(false);
+      setEditOwnerIdentity(null);
       return;
     }
 
     setSaving(true);
+    const saveGeneration = ++saveGenerationRef.current;
+    const ownsActiveSave = () =>
+      saveGenerationRef.current === saveGeneration &&
+      mobileSessionMatchesIdentity(sessionRef.current, requestIdentity);
     try {
       await persistProfileUpdate(
         getMobileEnv().apiUrl,
         payload,
-        resolveMobileSessionIdentity(session) ?? undefined,
+        requestIdentity,
       );
     } catch {
+      if (!ownsActiveSave()) {
+        return;
+      }
       // Never claim success we did not get. The member keeps their typing and
       // stays in edit mode so a retry costs nothing.
       setErrors(["We couldn't save your changes. Please try again."]);
       void haptics.error();
       return;
     } finally {
-      setSaving(false);
+      if (ownsActiveSave()) {
+        setSaving(false);
+      }
     }
 
+    if (!ownsActiveSave()) {
+      return;
+    }
     setSuccessMsg("Personal information updated successfully!");
     setIsEditing(false);
+    setEditOwnerIdentity(null);
     // Success haptic on a clean save (cosmetic, never throws).
     void haptics.success();
   };
@@ -239,6 +315,22 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
           if (isEditing) {
             void validateAndSave();
           } else {
+            const requestIdentity = resolveMobileSessionIdentity(session);
+            if (!requestIdentity) {
+              setErrors(["Please sign in again before editing your information."]);
+              void haptics.error();
+              return;
+            }
+            if (
+              formOwnerIdentity &&
+              !mobileSessionMatchesIdentity(session, formOwnerIdentity)
+            ) {
+              saveGenerationRef.current += 1;
+              setErrors([
+                "Your account changed. Please edit your information again.",
+              ]);
+              return;
+            }
             setEditBaseline({
               address,
               birthdate,
@@ -250,7 +342,10 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
               username,
               zip,
             });
+            setEditOwnerIdentity(requestIdentity);
+            setFormOwnerIdentity(requestIdentity);
             setIsEditing(true);
+            setErrors([]);
             setSuccessMsg("");
           }
         }}
@@ -683,20 +778,31 @@ function ProfilePersonalInformationPanel({
   // The postcode is the source of truth: editing it re-derives State and City.
   // A manual pick afterwards stands until the postcode changes again, which is
   // the rule people already expect from address forms.
-  const postcodeMatch = useMemo(() => lookupThaiPostcode(zip), [zip]);
+  const shouldResolveThaiPostcode =
+    !country || country === "Thailand" || country === "TH";
+  const postcodeMatch = useMemo(
+    () => (shouldResolveThaiPostcode ? lookupThaiPostcode(zip) : null),
+    [shouldResolveThaiPostcode, zip],
+  );
   const cityOptions = useMemo(
     () =>
-      (postcodeMatch?.districts ?? []).map((district) => ({
-        label: district.en,
-        value: district.en,
-      })),
-    [postcodeMatch],
+      (postcodeMatch?.districts ?? [])
+        .filter((district) => !state || district.provinceEn === state)
+        .map((district) => ({
+          label: district.en,
+          value: district.en,
+        })),
+    [postcodeMatch, state],
   );
   useEffect(() => {
-    if (!postcodeMatch) return;
+    if (!postcodeMatch) {
+      setState("");
+      setCity("");
+      return;
+    }
     // Ambiguous province -> leave both blank rather than put the wrong
     // province on a legal address (8 Thai postcodes span two provinces).
-    if (postcodeMatch.province) setState(postcodeMatch.province.en);
+    setState(postcodeMatch.province?.en ?? "");
     setCity(
       postcodeMatch.districts.length === 1 ? postcodeMatch.districts[0].en : "",
     );
@@ -726,6 +832,7 @@ function ProfilePersonalInformationPanel({
         {isEditing ? null : (
           <Pressable
             accessibilityLabel={tc("Edit")}
+            accessibilityRole="button"
             onPress={onEditOrSave}
             style={[styles.editBtn, styles.editBtnActive]}
           >
@@ -767,7 +874,7 @@ function ProfilePersonalInformationPanel({
         {/* Name — placeholder-only input, no label, no icon */}
         <View style={[styles.inputBox, isDesktop ? styles.inputBoxDesktop : null, focusedField === "name" ? styles.inputBoxFocused : null]}>
           <TextInput
-            editable={isEditing}
+            editable={isEditing && !saving}
             onBlur={() => setFocusedField(null)}
             onChangeText={setUsername}
             onFocus={() => setFocusedField("name")}
@@ -781,7 +888,10 @@ function ProfilePersonalInformationPanel({
         {/* National ID / Passport ID radio row */}
         <View style={styles.idTypeRow}>
           <Pressable
-            disabled={!isEditing}
+            accessibilityLabel={tc("National ID")}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: idType === "national", disabled: !isEditing || saving }}
+            disabled={!isEditing || saving}
             onPress={() => setIdType("national")}
             style={styles.idTypeBtn}
           >
@@ -791,7 +901,10 @@ function ProfilePersonalInformationPanel({
             <Text style={styles.idTypeBtnText}>{tc("National ID")}</Text>
           </Pressable>
           <Pressable
-            disabled={!isEditing}
+            accessibilityLabel={tc("Passport ID")}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: idType === "passport", disabled: !isEditing || saving }}
+            disabled={!isEditing || saving}
             onPress={() => setIdType("passport")}
             style={styles.idTypeBtn}
           >
@@ -805,7 +918,7 @@ function ProfilePersonalInformationPanel({
         {/* Citizen or Passport ID — placeholder-only input */}
         <View style={[styles.inputBox, isDesktop ? styles.inputBoxDesktop : null, focusedField === "id" ? styles.inputBoxFocused : null]}>
           <TextInput
-            editable={isEditing}
+            editable={isEditing && !saving}
             onBlur={() => setFocusedField(null)}
             onChangeText={setIdNumber}
             onFocus={() => setFocusedField("id")}
@@ -832,7 +945,7 @@ function ProfilePersonalInformationPanel({
               <View style={[styles.regionCell, cellStyle]}>
                 <ProfileDropdownDisplay
                   accessibilityLabel={tc("Country")}
-                  onSelect={isEditing ? setCountry : undefined}
+                  onSelect={isEditing && !saving ? setCountry : undefined}
                   options={countryOptions}
                   placeholder={tc("Country")}
                   value={country}
@@ -844,7 +957,7 @@ function ProfilePersonalInformationPanel({
                 >
                   <TextInput
                     accessibilityLabel={tc("Zip Code")}
-                    editable={isEditing}
+                    editable={isEditing && !saving}
                     onBlur={() => setFocusedField(null)}
                     onChangeText={setZip}
                     onFocus={() => setFocusedField("zip")}
@@ -858,7 +971,14 @@ function ProfilePersonalInformationPanel({
               <View style={[styles.regionCell, cellStyle]}>
                 <ProfileDropdownDisplay
                   accessibilityLabel={tc("State")}
-                  onSelect={isEditing ? setState : undefined}
+                  onSelect={
+                    isEditing && !saving
+                      ? (nextState) => {
+                          setState(nextState);
+                          setCity("");
+                        }
+                      : undefined
+                  }
                   options={stateOptions}
                   placeholder={tc("State")}
                   value={state}
@@ -867,7 +987,7 @@ function ProfilePersonalInformationPanel({
               <View style={[styles.regionCell, cellStyle]}>
                 <ProfileDropdownDisplay
                   accessibilityLabel={tc("City")}
-                  onSelect={isEditing ? setCity : undefined}
+                  onSelect={isEditing && !saving ? setCity : undefined}
                   options={cityOptions}
                   placeholder={tc("City")}
                   value={city}
@@ -879,7 +999,7 @@ function ProfilePersonalInformationPanel({
                 >
                   <TextInput
                     accessibilityLabel={tc("Legal Address")}
-                    editable={isEditing}
+                    editable={isEditing && !saving}
                     onBlur={() => setFocusedField(null)}
                     onChangeText={setAddress}
                     onFocus={() => setFocusedField("address")}
@@ -956,7 +1076,7 @@ function ProfilePersonalInformationPanel({
             >
               <BirthDateField
                 accessibilityLabel={tc("Birthdate")}
-                editable={isEditing}
+                editable={isEditing && !saving}
                 onBlur={() => setFocusedField(null)}
                 onChange={setBirthdate}
                 onFocus={() => setFocusedField("birthdate")}
@@ -1028,6 +1148,7 @@ function ProfilePersonalInformationPanel({
             </Pressable>
             <Pressable
               accessibilityLabel={tc("Save")}
+              accessibilityRole="button"
               accessibilityState={{
                 busy: saving,
                 disabled: saving || !hasUnsavedChanges,
@@ -1139,7 +1260,9 @@ function ProfileDropdownDisplay({
         <View style={styles.dropdownMenu}>
           {options?.map((option) => (
             <Pressable
+              accessibilityLabel={option.label}
               accessibilityRole="button"
+              accessibilityState={{ selected: option.value === value }}
               key={option.value}
               onPress={() => {
                 onSelect?.(option.value);

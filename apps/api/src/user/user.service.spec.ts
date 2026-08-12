@@ -222,6 +222,42 @@ describe('UserService', () => {
       });
     });
 
+    it.each([
+      ['id_card', '1-2345-67890-12-3'],
+      ['passport', 'AB12!345'],
+      ['zip', '50-000'],
+      ['birthdate', '02-05-1990'],
+      ['birthdate', '1990-02-31'],
+    ])(
+      'updateProfile > given non-canonical %s > then it rejects before persistence',
+      async (field, value) => {
+        await expect(
+          service.updateProfile(id, { [field]: value } as never),
+        ).rejects.toMatchObject({ status: 400 });
+        expect(findByIdAndUpdate).not.toHaveBeenCalled();
+      },
+    );
+
+    it('updateProfile > given canonical identity and profile formats > then it preserves them', async () => {
+      await service.updateProfile(id, {
+        birthdate: '1990-05-02',
+        id_card: '1234567890123',
+        passport: '',
+        zip: '50000',
+      } as never);
+
+      expect(findByIdAndUpdate).toHaveBeenCalledWith(
+        id,
+        expect.objectContaining({
+          birthdate: '1990-05-02',
+          id_card: '1234567890123',
+          passport: '',
+          zip: '50000',
+        }),
+        { returnDocument: 'after' },
+      );
+    });
+
     it('updateProfile > given the legacy { data } envelope > then it is unwrapped and still allowlisted', async () => {
       await service.updateProfile(id, {
         data: { username: 'bob', privilege: 'premium' },
@@ -233,6 +269,16 @@ describe('UserService', () => {
       >;
       expect(persisted).toMatchObject({ username: 'bob' });
       expect(persisted).not.toHaveProperty('privilege');
+    });
+
+    it('updateProfile > given malformed KYC data in the legacy envelope > then it rejects before persistence', async () => {
+      await expect(
+        service.updateProfile(id, {
+          data: { zip: '50-000' },
+        } as never),
+      ).rejects.toMatchObject({ status: 400 });
+
+      expect(findByIdAndUpdate).not.toHaveBeenCalled();
     });
 
     it('updateProfile > given avatar_url in the body > then it is stripped (upload-only field)', async () => {

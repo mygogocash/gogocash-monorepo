@@ -17,7 +17,9 @@ const empty: ProfileFormValues = {
   zip: "",
 };
 
-const baseline = (over: Partial<ProfileFormValues> = {}): ProfileFormValues => ({
+const baseline = (
+  over: Partial<ProfileFormValues> = {},
+): ProfileFormValues => ({
   ...empty,
   ...over,
 });
@@ -68,7 +70,7 @@ describe("buildProfileUpdatePayload", () => {
         city: "Mueang Chiang Mai",
         country: "Thailand",
         state: "Chiang Mai",
-        zip: "50000",
+        zip: "50-000",
       }),
       empty,
     );
@@ -82,7 +84,7 @@ describe("buildProfileUpdatePayload", () => {
 
   it("given the national type > then the number goes to id_card and passport is cleared", () => {
     const payload = buildProfileUpdatePayload(
-      baseline({ idNumber: "1234567890123", idType: "national" }),
+      baseline({ idNumber: "1-2345-67890-12-3", idType: "national" }),
       empty,
     );
     expect(payload).toEqual({ id_card: "1234567890123", passport: "" });
@@ -105,9 +107,9 @@ describe("buildProfileUpdatePayload", () => {
     expect(payload).toEqual({});
   });
 
-  it("sends birthdate when it changes", () => {
+  it("converts the display birthdate to the API's canonical ISO date", () => {
     expect(
-      buildProfileUpdatePayload(baseline({ birthdate: "1990-05-02" }), empty),
+      buildProfileUpdatePayload(baseline({ birthdate: "02-05-1990" }), empty),
     ).toEqual({ birthdate: "1990-05-02" });
   });
 
