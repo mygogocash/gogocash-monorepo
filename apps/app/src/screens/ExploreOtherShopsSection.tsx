@@ -6,6 +6,10 @@ import { resolveLiveBrandCards } from "@mobile/account/brandCatalogResource";
 import { BrandCard } from "@mobile/components/BrandCard";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
+  minimumTapTargetStyle,
+  TAP_TARGET_HIT_SLOP,
+} from "@mobile/theme/tapTarget";
+import {
   getResponsiveHomeLayoutMetrics,
   getScaledCompactBrandCardMetrics,
   getShopDirectoryGridMetrics,
@@ -69,7 +73,11 @@ export function ExploreOtherShopsSection({ contentWidth }: { contentWidth: numbe
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>{tc("Explore other Shops")}</Text>
         <Link asChild href={exploreOtherShops.link as never}>
-          <MotionPressable pressScale={0.98}>
+          <MotionPressable
+            hitSlop={TAP_TARGET_HIT_SLOP}
+            pressScale={0.98}
+            style={minimumTapTargetStyle}
+          >
             <Text style={styles.viewAll}>{`${tc("View all")} →`}</Text>
           </MotionPressable>
         </Link>

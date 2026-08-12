@@ -9,6 +9,10 @@ import { useCustomerAccountResource } from "@mobile/account/customerAccountResou
 import { BrandCard } from "@mobile/components/BrandCard";
 import { CarouselRail } from "@mobile/components/CarouselRail";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import {
+  minimumTapTargetStyle,
+  TAP_TARGET_HIT_SLOP,
+} from "@mobile/theme/tapTarget";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
@@ -96,7 +100,11 @@ export function TopBrandSection({
           <Text style={styles.topBrandEmoji}>🔥</Text>
         </View>
         <Link asChild href="/brand">
-          <MotionPressable pressScale={motion.scale.subtlePress}>
+          <MotionPressable
+            hitSlop={TAP_TARGET_HIT_SLOP}
+            pressScale={motion.scale.subtlePress}
+            style={minimumTapTargetStyle}
+          >
             {/* Only the words go through tc — the arrow suffix breaks the catalog match. */}
             <Text style={styles.sectionAction}>{`${tc("View all")}  →`}</Text>
           </MotionPressable>

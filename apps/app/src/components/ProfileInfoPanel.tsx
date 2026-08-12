@@ -49,6 +49,7 @@ import {
 import { haptics } from "@mobile/lib/haptics";
 import { collectProfileSaveErrors } from "@mobile/lib/profileSaveValidation";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { minimumTapTargetStyle } from "@mobile/theme/tapTarget";
 import { useToast } from "@mobile/hooks/useToast";
 import { persistProfileUpdate } from "@mobile/account/persistProfileUpdate";
 import {
@@ -2081,6 +2082,13 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     gap: 4,
   },
   linkText: {
+    // #1749 — standalone controls in a grid, not links inline in a sentence, so
+    // SC 2.5.8's inline exception does not cover them. They painted 19pt boxes.
+    // The painted box carries the whole target here: these are `Link asChild`
+    // over a Text with no Pressable to hang hitSlop on, so native gets 24pt
+    // rather than the 44pt HIG ideal. Restructuring the grid for the extra
+    // 20pt is not worth the churn; 24 is the accessibility floor and is met.
+    ...minimumTapTargetStyle,
     color: colors.link,
     fontFamily: typography.family,
     fontSize: 14,

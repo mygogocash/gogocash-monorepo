@@ -4,6 +4,10 @@ import { Animated, Text, View } from "react-native";
 import { BrandCard } from "@mobile/components/BrandCard";
 import { CarouselDots } from "@mobile/components/CarouselDots";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import {
+  minimumTapTargetStyle,
+  TAP_TARGET_HIT_SLOP,
+} from "@mobile/theme/tapTarget";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { motion } from "@mobile/theme/motion";
 import {
@@ -73,7 +77,12 @@ export function PromoSection({
           {icon ? <Text style={styles.sectionEmoji}>{icon}</Text> : null}
         </View>
         <Link asChild href={link as never}>
-          <MotionPressable pressScale={motion.scale.subtlePress}>
+          {/* #1749 — the label alone painted a 20pt box; on web that IS the tap target. */}
+          <MotionPressable
+            hitSlop={TAP_TARGET_HIT_SLOP}
+            pressScale={motion.scale.subtlePress}
+            style={minimumTapTargetStyle}
+          >
             <Text style={styles.sectionAction}>{`${tc("View all")}  →`}</Text>
           </MotionPressable>
         </Link>

@@ -78,6 +78,10 @@ import {
 import { ContactSupportSection } from "@mobile/components/ContactSupportSection";
 import { CustomerSectionTabs } from "@mobile/components/CustomerSectionTabs";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import {
+  minimumTapTargetStyle,
+  TAP_TARGET_HIT_SLOP,
+} from "@mobile/theme/tapTarget";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
@@ -311,7 +315,7 @@ function WalletTxIdentifierSlots({
           <MotionPressable
             accessibilityLabel={`${tc("Copied to clipboard")} ${tc(slot.title)}`}
             accessibilityRole="button"
-            hitSlop={12}
+            hitSlop={TAP_TARGET_HIT_SLOP}
             onPress={() => {
               void copyToClipboard(slot.value).then((copied) => {
                 if (!copied) return;
@@ -320,6 +324,9 @@ function WalletTxIdentifierSlots({
               });
             }}
             pressScale={0.96}
+            // #1749 — the glyph stays 14pt, the CONTROL does not: it painted a
+            // 14x14 box, well under half the 24pt SC 2.5.8 area.
+            style={[minimumTapTargetStyle, styles.txIdCopyButton]}
           >
             <CopyIcon
               color={colors.muted}
@@ -1431,6 +1438,10 @@ function createWalletScreenStyles(colors: ThemeColors) {
     flexShrink: 1,
     gap: 4,
     minWidth: 0,
+  },
+  txIdCopyButton: {
+    alignItems: "center",
+    minWidth: 24,
   },
   txIdSep: {
     color: colors.muted,

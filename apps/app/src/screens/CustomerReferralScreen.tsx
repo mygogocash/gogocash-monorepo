@@ -231,7 +231,10 @@ function ReferralEarnCard({
           </Text>
           <View style={styles.rewardPill}>
             <Text style={styles.rewardPillEmoji}>🎁</Text>
-            <Text numberOfLines={1} style={styles.rewardPillText}>
+            {/* #1750 — this used to be numberOfLines={1} inside a pill sized to
+                its content, so at 320pt the sentence stating the reward ran off
+                the right edge with no way to read it. It wraps now. */}
+            <Text style={styles.rewardPillText}>
               {tc("Earn ฿20 for every friend who joins")}
             </Text>
           </View>
@@ -676,6 +679,9 @@ function createReferralScreenStyles(colors: ThemeColors) {
     alignItems: "center",
     flexDirection: "row",
     justifyContent: "space-between",
+    // #1750 — without this the flex child keeps its intrinsic width and the
+    // end of the referral link sat under the right edge at 320pt.
+    minWidth: 0,
   },
   copyLabel: {
     color: colors.onPrimaryDark,
@@ -687,6 +693,7 @@ function createReferralScreenStyles(colors: ThemeColors) {
   copyLink: {
     color: colors.onPrimaryDark,
     flex: 1,
+    minWidth: 0,
     fontFamily: typography.family,
     fontSize: 16,
     lineHeight: 22,
@@ -706,6 +713,12 @@ function createReferralScreenStyles(colors: ThemeColors) {
   },
   codeChip: {
     alignItems: "center",
+    // #1750 — the chip hugged the 24-character code, so at 320pt its last
+    // characters sat under the right edge. It shrinks now and the code
+    // ellipsises; the copy button beside it still yields the whole value.
+    flexShrink: 1,
+    maxWidth: "100%",
+    minWidth: 0,
     backgroundColor: pickThemed(colors, "#E6F7ED", colors.primarySoft),
     borderColor: pickThemed(colors, "rgba(0, 170, 128, 0.28)", colors.border),
     borderRadius: 999,
@@ -718,6 +731,8 @@ function createReferralScreenStyles(colors: ThemeColors) {
     paddingVertical: 8,
   },
   codeChipText: {
+    flexShrink: 1,
+    minWidth: 0,
     color: colors.primaryDark,
     fontFamily: typography.family,
     fontSize: 14,
@@ -884,6 +899,8 @@ function createReferralScreenStyles(colors: ThemeColors) {
   rewardPill: {
     alignItems: "center",
     alignSelf: "flex-start",
+    // Hugs its content, but never past the column it sits in (#1750).
+    maxWidth: "100%",
     backgroundColor: pickThemed(colors, "#E6F7ED", colors.primarySoft),
     borderRadius: 999,
     flexDirection: "row",
@@ -897,6 +914,8 @@ function createReferralScreenStyles(colors: ThemeColors) {
   },
   rewardPillText: {
     color: pickThemed(colors, "#00875A", colors.accentSoft),
+    flexShrink: 1,
+    minWidth: 0,
     fontFamily: typography.family,
     fontSize: 14,
     fontWeight: "400",

@@ -59,6 +59,10 @@ import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { ContactSupportSection } from "@mobile/components/ContactSupportSection";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
+import {
+  minimumTapTargetStyle,
+  TAP_TARGET_HIT_SLOP,
+} from "@mobile/theme/tapTarget";
 import { haptics } from "@mobile/lib/haptics";
 import {
   mobileShellLayout,
@@ -1188,6 +1192,7 @@ function MissingOrdersFaqSection() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ expanded: open }}
+                hitSlop={TAP_TARGET_HIT_SLOP}
                 onPress={() => setOpenIndex(open ? -1 : index)}
                 style={styles.faqQuestionRow}
               >
@@ -1788,6 +1793,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       paddingVertical: 12,
     },
     faqQuestionRow: {
+      ...minimumTapTargetStyle,
       alignItems: "center",
       flexDirection: "row",
       gap: 8,
