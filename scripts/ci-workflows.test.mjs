@@ -149,6 +149,8 @@ const POSTHOG_CONTROL_PLANE = '.depot/workflows/posthog-control-plane.yml';
 const RAILWAY_DRIFT = '.depot/workflows/railway-config-drift.yml';
 const NATIVE_ANDROID = '.depot/workflows/native-android.yml';
 const NATIVE_IOS = '.depot/workflows/native-ios.yml';
+const AUTOMERGE = '.depot/workflows/automerge.yml';
+const PROMOTE = '.depot/workflows/promote.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
 const GH_WORKFLOWS_DIR = '.github/workflows';
@@ -169,6 +171,8 @@ const ACTIVE_DEPOT = [
   RAILWAY_DRIFT,
   NATIVE_ANDROID,
   NATIVE_IOS,
+  AUTOMERGE,
+  PROMOTE,
 ];
 
 test('all native Depot workflow files exist', () => {
@@ -495,6 +499,8 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
     POSTHOG_CONTROL_PLANE,
     RAILWAY_DRIFT,
     NATIVE_ANDROID,
+    AUTOMERGE,
+    PROMOTE,
   ]) {
     const body = stripComments(read(file));
     assert.match(body, depotRunner, `${file} must use a depot-ubuntu-24.04* runner`);
@@ -523,7 +529,8 @@ test('native-android.yml runs eas build --local on 8-CPU Depot without leaking t
 
 test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () => {
   const ci = stripComments(read(CI));
-  for (const job of ['api', 'app', 'admin', 'repo-wide']) {
+  // api-test is the split-out heavy leg; api-typecheck/api-lint ride -4.
+  for (const job of ['api-test', 'app', 'admin', 'repo-wide']) {
     assert.match(
       ci,
       new RegExp(`^\\s{2}${job}:[\\s\\S]*?runs-on:\\s*depot-ubuntu-24\\.04-8`, 'm'),
@@ -1221,6 +1228,143 @@ test('image publication cannot bypass the fast-forward promotion chain', () => {
     w.match(/Resolve and scan immutable candidate digests[\s\S]*?Promote exact scanned digests/)?.[0] ?? '',
     /images=\([^)]*(?:gogocash-api|gogocash-admin|gogocash-mongo-backup)/,
     'unaccepted service candidates must not enter exact-image release evidence',
+  );
+});
+
+test('release automation never forces, never skips evidence, and keeps production human-triggered', () => {
+  const automerge = stripComments(read(AUTOMERGE));
+  assert.match(
+    automerge,
+    /label\.name == 'automerge'/,
+    'automerge must be gated on the automerge label',
+  );
+  assert.match(
+    automerge,
+    /GH_AUTOMATION_PAT is not configured/,
+    'automerge must fail closed without the automation PAT',
+  );
+  assert.match(
+    automerge,
+    /CI gate/,
+    'automerge must require the CI gate check by name — all-green alone merges checkless PRs',
+  );
+  assert.match(automerge, /--squash/, 'automerge must squash-merge');
+  assert.match(
+    automerge,
+    /contains\("Automerge"\) \| not/,
+    'automerge must exclude its own check runs — the labeled-event run reports against the PR and would wait on itself, and a stale failure would poison the PR forever',
+  );
+  assert.match(
+    automerge,
+    /types: \[labeled, synchronize\]/,
+    'new commits on a labeled PR must re-arm the merge attempt',
+  );
+  assert.match(
+    automerge,
+    /was not merged/,
+    'a refusal must fail the job visibly — run #1 refused and reported green',
+  );
+  assert.doesNotMatch(automerge, /--admin/, 'automerge must never bypass requirements with --admin');
+  assert.doesNotMatch(automerge, /--rebase|--merge\b/, 'automerge must never use non-squash strategies');
+
+  const promote = stripComments(read(PROMOTE));
+  assert.doesNotMatch(promote, /--force|\+refs\//, 'promote must never force-push a lane');
+  assert.match(
+    promote,
+    /merge-base --is-ancestor origin\/preview origin\/main/,
+    'preview promote must keep the fast-forward-only model',
+  );
+  assert.match(
+    promote,
+    /merge-base --is-ancestor origin\/production origin\/preview/,
+    'production promote must keep the fast-forward-only model',
+  );
+  assert.match(
+    promote,
+    /release-readiness\.mjs/,
+    'both lanes must re-check release readiness before any push',
+  );
+  assert.match(
+    promote,
+    /github\.event_name == 'workflow_dispatch'/,
+    'production promote must be human-dispatched',
+  );
+  assert.match(
+    promote,
+    /\^\[0-9a-f\]\{40\}\$/,
+    'production dispatch must validate the exact 40-hex preview SHA',
+  );
+  assert.match(
+    promote,
+    /Pre-deploy verify/,
+    'production promote must require preview lane proof on the exact SHA',
+  );
+  assert.match(
+    promote,
+    /GH_AUTOMATION_PAT is not configured/,
+    'promote must fail closed without the automation PAT',
+  );
+  // The production job must never trigger on push — only the preview job may.
+  const productionJob = jobBlock(promote, 'production');
+  assert.match(
+    productionJob,
+    /if:.*workflow_dispatch/,
+    'the production job must be gated to workflow_dispatch',
+  );
+});
+
+test('preview repin is the only Railway write and fails closed', () => {
+  const w = stripComments(read(IMAGES));
+  const repin = jobBlock(w, 'repin-preview');
+  assert.ok(repin.length > 0, 'images.yml must define the repin-preview job');
+  assert.match(repin, /needs:\s*publish/, 'repin must consume digests from the publish job it follows');
+  assert.match(
+    repin,
+    /if:.*outputs\.lane == 'preview'/,
+    'repin must be gated to the preview lane',
+  );
+  assert.match(
+    repin,
+    /RAILWAY_TOKEN:.*RAILWAY_PREVIEW_WRITE_TOKEN/,
+    'repin must authenticate with the preview-scoped write token',
+  );
+  assert.doesNotMatch(
+    repin,
+    /RAILWAY_PRODUCTION/,
+    'repin must never reference a production Railway token',
+  );
+  assert.match(
+    repin,
+    /railway-repin-preview-app\.mjs/,
+    'repin must run the fail-closed repin script',
+  );
+  assert.match(
+    repin,
+    /RAILWAY_EXPECTED_PREVIEW_APP_IMAGE:.*outputs\.app_image_ref/,
+    'the authorized digest must come from this run’s scanned evidence output',
+  );
+
+  // The publish job stays write-free: its only railway mention may be the
+  // repin wiring in its outputs block, never a CLI or API call.
+  const publish = jobBlock(w, 'publish');
+  assert.doesNotMatch(
+    publish,
+    /railway (api|redeploy|variable|up)/,
+    'the publish job must never write Railway',
+  );
+
+  const script = stripComments(read('scripts/railway-repin-preview-app.mjs'));
+  assert.match(
+    script,
+    /serviceInstanceUpdate/,
+    'repin must use the environment-scoped mutation; the service-level CLI silently drops the pin',
+  );
+  // The script's comments cite `railway service source connect` as the broken
+  // path, so match the executable argv form, not the prose.
+  assert.doesNotMatch(
+    script,
+    /"service",\s*"source",\s*"connect"/,
+    'the CLI source-connect path echoed pins without persisting them (2026-08-12)',
   );
 });
 

@@ -105,10 +105,27 @@ describe("buildProfileUpdatePayload", () => {
     expect(payload).toEqual({});
   });
 
-  it("sends birthdate when it changes", () => {
+  it("converts the DD-MM-YYYY display birthdate to canonical ISO", () => {
     expect(
-      buildProfileUpdatePayload(baseline({ birthdate: "1990-05-02" }), empty),
+      buildProfileUpdatePayload(baseline({ birthdate: "02-05-1990" }), empty),
     ).toEqual({ birthdate: "1990-05-02" });
+  });
+
+  it("normalizes validated national ID and zip values before storage", () => {
+    expect(
+      buildProfileUpdatePayload(
+        baseline({
+          idNumber: "1-2345-67890-12-3",
+          idType: "national",
+          zip: "50 000",
+        }),
+        empty,
+      ),
+    ).toEqual({
+      id_card: "1234567890123",
+      passport: "",
+      zip: "50000",
+    });
   });
 
   it("sends a cleared value when the user deliberately empties a field they had filled", () => {

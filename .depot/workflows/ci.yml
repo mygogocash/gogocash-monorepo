@@ -135,8 +135,33 @@ jobs:
               - '.depot/**'
               - 'scripts/ci-workflows.test.mjs'
 
-  api:
-    name: api · typecheck + lint:ci + tests
+  # The api gates run as three parallel jobs: serialized they were the
+  # longest job in CI (~118s); split, wall clock tracks the slowest leg.
+  api-typecheck:
+    name: api · typecheck
+    needs: changes
+    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      # swc build skips typechecking, so tsc must run separately (the cfe33e63 lesson).
+      - run: npx tsc -p apps/api/tsconfig.json --noEmit
+
+  api-lint:
+    name: api · lint
+    needs: changes
+    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run lint:ci -w gogocash-api
+
+  api-test:
+    name: api · tests
     needs: changes
     if: needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
     runs-on: depot-ubuntu-24.04-8
@@ -144,9 +169,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
-      # swc build skips typechecking, so tsc must run separately (the cfe33e63 lesson).
-      - run: npx tsc -p apps/api/tsconfig.json --noEmit
-      - run: npm run lint:ci -w gogocash-api
+      # test:cov, never plain test: coverage carries the #853 OOM guards.
       - run: npm run test:cov -w gogocash-api
 
   app:
@@ -322,7 +345,9 @@ jobs:
     needs:
       [
         changes,
-        api,
+        api-typecheck,
+        api-lint,
+        api-test,
         app,
         admin,
         mcp,
@@ -341,7 +366,9 @@ jobs:
           set -euo pipefail
           results=(
             "${{ needs.changes.result }}"
-            "${{ needs.api.result }}"
+            "${{ needs.api-typecheck.result }}"
+            "${{ needs.api-lint.result }}"
+            "${{ needs.api-test.result }}"
             "${{ needs.app.result }}"
             "${{ needs.admin.result }}"
             "${{ needs.mcp.result }}"

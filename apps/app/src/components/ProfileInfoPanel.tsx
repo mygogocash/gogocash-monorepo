@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import {
   AlertCircle as AlertIcon,
@@ -40,7 +40,12 @@ import {
   ProfileSocialBrandIcon,
   type ProfileSocialBrand,
 } from "@mobile/components/ProfileSocialBrandIcons";
-import type { MobileSession } from "@mobile/auth/session";
+import type {
+  MobileSession,
+  MobileSessionIdentity,
+  MobileSessionStore,
+} from "@mobile/auth/session";
+import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import { haptics } from "@mobile/lib/haptics";
 import { collectProfileSaveErrors } from "@mobile/lib/profileSaveValidation";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -50,7 +55,10 @@ import {
   buildProfileUpdatePayload,
   type ProfileFormValues,
 } from "@mobile/account/profileUpdatePayload";
-import { resolveMobileSessionIdentity } from "@mobile/auth/session";
+import {
+  mobileSessionMatchesIdentity,
+  resolveMobileSessionIdentity,
+} from "@mobile/auth/session";
 import { lookupThaiPostcode } from "@mobile/data/thaiPostalLookup";
 import {
   mobileShellLayout,
@@ -70,6 +78,30 @@ export {
   type ProfileEditableFields,
 } from "@mobile/lib/profileSaveValidation";
 
+const PROFILE_EDIT_SESSION_CHANGED =
+  "Your account changed while Personal Information was open. Reopen the form before editing.";
+
+class ProfileEditOwnerChangedError extends Error {
+  constructor(readonly currentSession: MobileSession | null) {
+    super(PROFILE_EDIT_SESSION_CHANGED);
+    this.name = "ProfileEditOwnerChangedError";
+  }
+}
+
+function emptyProfileFormValues(username = ""): ProfileFormValues {
+  return {
+    address: "",
+    birthdate: "",
+    city: "",
+    country: "",
+    idNumber: "",
+    idType: "national",
+    state: "",
+    username,
+    zip: "",
+  };
+}
+
 /**
  * Shared rich profile panel (web `ProfileInfo` parity). Renders, in order:
  * the `ProfileHeroCard` (avatar + name + User ID/invite copy), the cashback
@@ -79,6 +111,9 @@ export {
  */
 export function ProfileInfoPanel({ session }: { session: MobileSession }) {
   const [isEditing, setIsEditing] = useState(false);
+  const [editOwnerIdentity, setEditOwnerIdentity] =
+    useState<MobileSessionIdentity | null>(null);
+  const editGenerationRef = useRef(0);
   // `session` hydrates AFTER mount: useMobileSessionSnapshot starts at null and
   // fills in from an effect, and CustomerProfileDetailScreen renders this panel
   // ungated as `session={session ?? {}}`. So the first render always sees an
@@ -121,17 +156,9 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
   }, [verifiedBirthdate]);
   // Baseline captured when entering edit — dirty/empty scope for #958 saves,
   // and the diff base for the PUT body (only changed fields are sent).
-  const [editBaseline, setEditBaseline] = useState<ProfileFormValues>({
-    address: "",
-    birthdate: "",
-    city: "",
-    country: "",
-    idNumber: "",
-    idType: "national",
-    state: "",
-    username: "",
-    zip: "",
-  });
+  const [editBaseline, setEditBaseline] = useState<ProfileFormValues>(() =>
+    emptyProfileFormValues(),
+  );
   const [saving, setSaving] = useState(false);
   // Read-only display values — derived straight from the session on every render
   // rather than held in state, so they cannot get stuck on the pre-hydration
@@ -159,22 +186,56 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
     Object.keys(buildProfileUpdatePayload(currentFormValues(), editBaseline))
       .length > 0;
 
-  const cancelEdit = () => {
+  const restoreFormValues = useCallback((values: ProfileFormValues) => {
+    setUsername(values.username);
+    setIdType(values.idType);
+    setIdNumber(values.idNumber);
+    setAddress(values.address);
+    setCountry(values.country);
+    setState(values.state);
+    setCity(values.city);
+    setZip(values.zip);
+    setBirthdate(values.birthdate);
+  }, []);
+
+  const resetAfterAccountChange = useCallback(
+    (nextSession: MobileSession | null | undefined) => {
+      const cleared = emptyProfileFormValues(
+        resolveProfileDisplayName(nextSession ?? null),
+      );
+      editGenerationRef.current += 1;
+      restoreFormValues(cleared);
+      setEditBaseline(cleared);
+      setEditOwnerIdentity(null);
+      setSuccessMsg("");
+      setErrors([PROFILE_EDIT_SESSION_CHANGED]);
+      setIsEditing(false);
+      void haptics.error();
+    },
+    [restoreFormValues],
+  );
+
+  const cancelEdit = useCallback(() => {
     // Restore the values captured when edit opened, so abandoned typing does
     // not linger into the next edit session.
-    setUsername(editBaseline.username);
-    setIdType(editBaseline.idType);
-    setIdNumber(editBaseline.idNumber);
-    setAddress(editBaseline.address);
-    setCountry(editBaseline.country);
-    setState(editBaseline.state);
-    setCity(editBaseline.city);
-    setZip(editBaseline.zip);
-    setBirthdate(editBaseline.birthdate);
+    editGenerationRef.current += 1;
+    restoreFormValues(editBaseline);
+    setEditOwnerIdentity(null);
     setErrors([]);
     setSuccessMsg("");
     setIsEditing(false);
-  };
+  }, [editBaseline, restoreFormValues]);
+
+  useEffect(() => {
+    if (
+      !isEditing ||
+      !editOwnerIdentity ||
+      mobileSessionMatchesIdentity(session, editOwnerIdentity)
+    ) {
+      return;
+    }
+    resetAfterAccountChange(session);
+  }, [editOwnerIdentity, isEditing, resetAfterAccountChange, session]);
 
   const validateAndSave = async () => {
     setSuccessMsg("");
@@ -198,14 +259,66 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
       return;
     }
 
+    const ownerIdentity = editOwnerIdentity;
+    if (!ownerIdentity) {
+      resetAfterAccountChange(session);
+      return;
+    }
+
+    const requestGeneration = editGenerationRef.current;
+    let sessionStore: MobileSessionStore | null = null;
     setSaving(true);
     try {
+      sessionStore = await getSharedSessionStore();
+      const sessionBeforeSave = await sessionStore?.getSession();
+      if (
+        !sessionStore ||
+        !sessionBeforeSave ||
+        !mobileSessionMatchesIdentity(sessionBeforeSave, ownerIdentity)
+      ) {
+        throw new ProfileEditOwnerChangedError(sessionBeforeSave ?? null);
+      }
+
       await persistProfileUpdate(
         getMobileEnv().apiUrl,
         payload,
-        resolveMobileSessionIdentity(session) ?? undefined,
+        ownerIdentity,
       );
-    } catch {
+
+      const sessionAfterSave = await sessionStore.getSession();
+      if (
+        editGenerationRef.current !== requestGeneration ||
+        !sessionAfterSave ||
+        !mobileSessionMatchesIdentity(sessionAfterSave, ownerIdentity)
+      ) {
+        throw new ProfileEditOwnerChangedError(sessionAfterSave);
+      }
+    } catch (error) {
+      if (error instanceof ProfileEditOwnerChangedError) {
+        resetAfterAccountChange(error.currentSession);
+        return;
+      }
+
+      // The shared client also rejects if the account changes between our
+      // preflight and its request dispatch. Re-read the authoritative store so
+      // that race is reported as an account change, not as a network failure.
+      let sessionAtFailure: MobileSession | null | undefined;
+      if (sessionStore) {
+        try {
+          sessionAtFailure = await sessionStore.getSession();
+        } catch {
+          sessionAtFailure = null;
+        }
+      }
+      if (
+        sessionAtFailure !== undefined &&
+        (!sessionAtFailure ||
+          !mobileSessionMatchesIdentity(sessionAtFailure, ownerIdentity))
+      ) {
+        resetAfterAccountChange(sessionAtFailure);
+        return;
+      }
+
       // Never claim success we did not get. The member keeps their typing and
       // stays in edit mode so a retry costs nothing.
       setErrors(["We couldn't save your changes. Please try again."]);
@@ -215,6 +328,8 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
       setSaving(false);
     }
 
+    editGenerationRef.current += 1;
+    setEditOwnerIdentity(null);
     setSuccessMsg("Personal information updated successfully!");
     setIsEditing(false);
     // Success haptic on a clean save (cosmetic, never throws).
@@ -239,6 +354,13 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
           if (isEditing) {
             void validateAndSave();
           } else {
+            const ownerIdentity = resolveMobileSessionIdentity(session);
+            if (!ownerIdentity) {
+              resetAfterAccountChange(session);
+              return;
+            }
+            editGenerationRef.current += 1;
+            setEditOwnerIdentity(ownerIdentity);
             setEditBaseline({
               address,
               birthdate,
@@ -251,6 +373,7 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
               zip,
             });
             setIsEditing(true);
+            setErrors([]);
             setSuccessMsg("");
           }
         }}
@@ -683,22 +806,34 @@ function ProfilePersonalInformationPanel({
   // The postcode is the source of truth: editing it re-derives State and City.
   // A manual pick afterwards stands until the postcode changes again, which is
   // the rule people already expect from address forms.
-  const postcodeMatch = useMemo(() => lookupThaiPostcode(zip), [zip]);
+  const isThailand = country === webAuthPage.defaultCountry.label;
+  const postcodeMatch = useMemo(
+    () => (isThailand ? lookupThaiPostcode(zip) : null),
+    [isThailand, zip],
+  );
   const cityOptions = useMemo(
     () =>
-      (postcodeMatch?.districts ?? []).map((district) => ({
-        label: district.en,
-        value: district.en,
-      })),
-    [postcodeMatch],
+      (postcodeMatch?.districts ?? [])
+        .filter(
+          (district) =>
+            !postcodeMatch?.provinceAmbiguous ||
+            (Boolean(state) && district.provinceEn === state),
+        )
+        .map((district) => ({
+          label: district.en,
+          value: district.en,
+        })),
+    [postcodeMatch, state],
   );
   useEffect(() => {
-    if (!postcodeMatch) return;
-    // Ambiguous province -> leave both blank rather than put the wrong
-    // province on a legal address (8 Thai postcodes span two provinces).
-    if (postcodeMatch.province) setState(postcodeMatch.province.en);
+    // Postcode-derived values are dependent data. Changing away from Thailand,
+    // entering an unknown postcode, or moving to a cross-province postcode must
+    // clear the previous province/city instead of silently retaining them.
+    setState(postcodeMatch?.province?.en ?? "");
     setCity(
-      postcodeMatch.districts.length === 1 ? postcodeMatch.districts[0].en : "",
+      postcodeMatch?.districts.length === 1
+        ? postcodeMatch.districts[0].en
+        : "",
     );
   }, [postcodeMatch, setCity, setState]);
 
@@ -726,6 +861,8 @@ function ProfilePersonalInformationPanel({
         {isEditing ? null : (
           <Pressable
             accessibilityLabel={tc("Edit")}
+            accessibilityState={{ disabled: saving }}
+            disabled={saving}
             onPress={onEditOrSave}
             style={[styles.editBtn, styles.editBtnActive]}
           >
@@ -767,7 +904,7 @@ function ProfilePersonalInformationPanel({
         {/* Name — placeholder-only input, no label, no icon */}
         <View style={[styles.inputBox, isDesktop ? styles.inputBoxDesktop : null, focusedField === "name" ? styles.inputBoxFocused : null]}>
           <TextInput
-            editable={isEditing}
+            editable={isEditing && !saving}
             onBlur={() => setFocusedField(null)}
             onChangeText={setUsername}
             onFocus={() => setFocusedField("name")}
@@ -781,7 +918,7 @@ function ProfilePersonalInformationPanel({
         {/* National ID / Passport ID radio row */}
         <View style={styles.idTypeRow}>
           <Pressable
-            disabled={!isEditing}
+            disabled={!isEditing || saving}
             onPress={() => setIdType("national")}
             style={styles.idTypeBtn}
           >
@@ -791,7 +928,7 @@ function ProfilePersonalInformationPanel({
             <Text style={styles.idTypeBtnText}>{tc("National ID")}</Text>
           </Pressable>
           <Pressable
-            disabled={!isEditing}
+            disabled={!isEditing || saving}
             onPress={() => setIdType("passport")}
             style={styles.idTypeBtn}
           >
@@ -805,7 +942,7 @@ function ProfilePersonalInformationPanel({
         {/* Citizen or Passport ID — placeholder-only input */}
         <View style={[styles.inputBox, isDesktop ? styles.inputBoxDesktop : null, focusedField === "id" ? styles.inputBoxFocused : null]}>
           <TextInput
-            editable={isEditing}
+            editable={isEditing && !saving}
             onBlur={() => setFocusedField(null)}
             onChangeText={setIdNumber}
             onFocus={() => setFocusedField("id")}
@@ -832,7 +969,7 @@ function ProfilePersonalInformationPanel({
               <View style={[styles.regionCell, cellStyle]}>
                 <ProfileDropdownDisplay
                   accessibilityLabel={tc("Country")}
-                  onSelect={isEditing ? setCountry : undefined}
+                  onSelect={isEditing && !saving ? setCountry : undefined}
                   options={countryOptions}
                   placeholder={tc("Country")}
                   value={country}
@@ -844,7 +981,7 @@ function ProfilePersonalInformationPanel({
                 >
                   <TextInput
                     accessibilityLabel={tc("Zip Code")}
-                    editable={isEditing}
+                    editable={isEditing && !saving}
                     onBlur={() => setFocusedField(null)}
                     onChangeText={setZip}
                     onFocus={() => setFocusedField("zip")}
@@ -858,7 +995,14 @@ function ProfilePersonalInformationPanel({
               <View style={[styles.regionCell, cellStyle]}>
                 <ProfileDropdownDisplay
                   accessibilityLabel={tc("State")}
-                  onSelect={isEditing ? setState : undefined}
+                  onSelect={
+                    isEditing && !saving
+                      ? (value) => {
+                          setState(value);
+                          setCity("");
+                        }
+                      : undefined
+                  }
                   options={stateOptions}
                   placeholder={tc("State")}
                   value={state}
@@ -867,7 +1011,7 @@ function ProfilePersonalInformationPanel({
               <View style={[styles.regionCell, cellStyle]}>
                 <ProfileDropdownDisplay
                   accessibilityLabel={tc("City")}
-                  onSelect={isEditing ? setCity : undefined}
+                  onSelect={isEditing && !saving ? setCity : undefined}
                   options={cityOptions}
                   placeholder={tc("City")}
                   value={city}
@@ -879,7 +1023,7 @@ function ProfilePersonalInformationPanel({
                 >
                   <TextInput
                     accessibilityLabel={tc("Legal Address")}
-                    editable={isEditing}
+                    editable={isEditing && !saving}
                     onBlur={() => setFocusedField(null)}
                     onChangeText={setAddress}
                     onFocus={() => setFocusedField("address")}
@@ -956,7 +1100,7 @@ function ProfilePersonalInformationPanel({
             >
               <BirthDateField
                 accessibilityLabel={tc("Birthdate")}
-                editable={isEditing}
+                editable={isEditing && !saving}
                 onBlur={() => setFocusedField(null)}
                 onChange={setBirthdate}
                 onFocus={() => setFocusedField("birthdate")}

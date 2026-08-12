@@ -117,6 +117,7 @@ import {
   runMobileAuthTransition,
   type MobileSession,
 } from "@mobile/auth/session";
+import { buildMockSession, isMockSignInEnabled } from "@mobile/auth/mockSignIn";
 import { sanitizeCallbackPath } from "@mobile/auth/routeGuard";
 import {
   isBrowserSocialProviderId,
@@ -1196,6 +1197,24 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     });
   };
 
+  // Local developer shortcut (see mockSignIn.ts). Resolved once per render; the
+  // guards read build-time-inlined env, so this is constant for a given build.
+  const mockSignInAvailable = isMockSignInEnabled();
+  const [mockSignInBusy, setMockSignInBusy] = useState(false);
+  const handleMockSignIn = () => {
+    void (async () => {
+      const session = buildMockSession();
+      if (!session) return;
+      setMockSignInBusy(true);
+      try {
+        await persistSessionForIntent(session, beginMobileAuthIntent());
+        router.replace(postLoginPathForSession(session) as never);
+      } finally {
+        setMockSignInBusy(false);
+      }
+    })();
+  };
+
   const completeSocialSession = async (
     session: MobileSession,
     intentGeneration: number,
@@ -2199,6 +2218,33 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                   </View>
                 ) : null}
 
+                {/* Local developer shortcut. Renders only when every guard in
+                    isMockSignInEnabled() passes — opt-in flag, a token supplied
+                    by the environment, a non-production build and a loopback or
+                    private-network API host. Absent from every shipped build. */}
+                {mockSignInAvailable ? (
+                  <View style={styles.mockSignInCard} testID="mock-sign-in">
+                    <Text style={styles.mockSignInKicker}>
+                      QUICK ACCESS (INTERNAL USE)
+                    </Text>
+                    <Pressable
+                      accessibilityLabel="Sign in with mock account"
+                      accessibilityRole="button"
+                      accessibilityState={{ busy: mockSignInBusy }}
+                      disabled={mockSignInBusy}
+                      onPress={handleMockSignIn}
+                      style={styles.mockSignInButton}
+                    >
+                      <Text style={styles.mockSignInButtonText}>
+                        Sign in with mock account
+                      </Text>
+                    </Pressable>
+                    <Text style={styles.mockSignInHint}>
+                      Local build only — not available in staging or production
+                    </Text>
+                  </View>
+                ) : null}
+
                 {authPhase === "phone" ? (
                   <View
                     style={[
@@ -3072,6 +3118,45 @@ function createAuthScreenStyles(colors: ThemeColors) {
   cardStackedTablet: {
     maxWidth: "100%",
     width: "100%",
+  },
+  // Deliberately warning-coloured and unmistakably "not product UI" — this card
+  // only ever renders on a local developer build (see mockSignIn.ts).
+  mockSignInCard: {
+    alignItems: "center",
+    borderColor: "#B45309",
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 8,
+    marginBottom: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    width: "100%",
+  },
+  mockSignInKicker: {
+    color: "#D97706",
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 0.6,
+  },
+  mockSignInButton: {
+    alignItems: "center",
+    borderColor: "#B45309",
+    borderRadius: 999,
+    borderWidth: 1,
+    justifyContent: "center",
+    minHeight: 40,
+    paddingHorizontal: 20,
+    width: "100%",
+  },
+  mockSignInButtonText: {
+    color: "#D97706",
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  mockSignInHint: {
+    color: colors.muted,
+    fontSize: 11,
+    textAlign: "center",
   },
   cardInner: {
     alignItems: "center",

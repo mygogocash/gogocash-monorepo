@@ -28,6 +28,14 @@ function enterEditMode() {
   fireEvent.click(edit);
 }
 
+async function selectCountry(country = "Thailand") {
+  fireEvent.click(screen.getByLabelText("Country"));
+  fireEvent.click(await screen.findByText(country));
+  await waitFor(() => {
+    expect(screen.getByLabelText("Country").textContent).toContain(country);
+  });
+}
+
 function typeZip(value: string) {
   const zip = screen.getByPlaceholderText("Zip Code");
   fireEvent.change(zip, { target: { value } });
@@ -47,6 +55,7 @@ describe("Country & region — zip drives State and City", () => {
   it("given a Thai zip with one district > then State and City fill in", async () => {
     renderPanel();
     enterEditMode();
+    await selectCountry();
     typeZip("50000");
 
     await waitFor(() => {
@@ -60,6 +69,7 @@ describe("Country & region — zip drives State and City", () => {
   it("given a zip covering several districts > then State fills but City waits for a choice", async () => {
     renderPanel();
     enterEditMode();
+    await selectCountry();
     typeZip("10120");
 
     await waitFor(() => {
@@ -73,6 +83,7 @@ describe("Country & region — zip drives State and City", () => {
   it("given a zip spanning two provinces > then neither is guessed", async () => {
     renderPanel();
     enterEditMode();
+    await selectCountry();
     typeZip("83000");
 
     // 83000 = Mueang Phuket (Phuket) + Ko Yao (Phangnga).
@@ -85,6 +96,7 @@ describe("Country & region — zip drives State and City", () => {
   it("given an unknown zip > then nothing is filled in", async () => {
     renderPanel();
     enterEditMode();
+    await selectCountry();
     typeZip("99999");
 
     await waitFor(() => {
@@ -95,6 +107,7 @@ describe("Country & region — zip drives State and City", () => {
   it("City can still be re-selected after autofill", async () => {
     renderPanel();
     enterEditMode();
+    await selectCountry();
     typeZip("10120");
 
     await waitFor(() => {
@@ -112,6 +125,7 @@ describe("Country & region — zip drives State and City", () => {
   it("the City list offers only districts served by the entered zip", async () => {
     renderPanel();
     enterEditMode();
+    await selectCountry();
     typeZip("10120");
     await waitFor(() => {
       expect(screen.getByLabelText("State").textContent).toContain("Bangkok");
@@ -124,15 +138,58 @@ describe("Country & region — zip drives State and City", () => {
     expect(screen.queryByText("Phra Nakhon")).toBeNull();
   });
 
+  it("clears State and City when a resolved zip changes to a cross-province zip", async () => {
+    renderPanel();
+    enterEditMode();
+    await selectCountry();
+    typeZip("50000");
+    await waitFor(() => {
+      expect(screen.getByLabelText("State").textContent).toContain("Chiang Mai");
+      expect(screen.getByLabelText("City").textContent).toContain(
+        "Mueang Chiang Mai",
+      );
+    });
+
+    typeZip("83000");
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("State").textContent).toContain("State");
+      expect(screen.getByLabelText("City").textContent).toContain("City");
+    });
+  });
+
+  it("clears State and City when a resolved zip changes to an unknown zip", async () => {
+    renderPanel();
+    enterEditMode();
+    await selectCountry();
+    typeZip("50000");
+    await waitFor(() => {
+      expect(screen.getByLabelText("State").textContent).toContain("Chiang Mai");
+    });
+
+    typeZip("99999");
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("State").textContent).toContain("State");
+      expect(screen.getByLabelText("City").textContent).toContain("City");
+    });
+  });
+
+  it("does not apply the Thai postcode dataset to another selected country", async () => {
+    renderPanel();
+    enterEditMode();
+    await selectCountry("Singapore");
+    typeZip("50000");
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("State").textContent).toContain("State");
+      expect(screen.getByLabelText("City").textContent).toContain("City");
+    });
+  });
+
   it("Country is selectable", async () => {
     renderPanel();
     enterEditMode();
-
-    fireEvent.click(screen.getByLabelText("Country"));
-    fireEvent.click(await screen.findByText("Thailand"));
-
-    await waitFor(() => {
-      expect(screen.getByLabelText("Country").textContent).toContain("Thailand");
-    });
+    await selectCountry();
   });
 });

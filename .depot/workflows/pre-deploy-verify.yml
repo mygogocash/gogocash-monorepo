@@ -17,8 +17,10 @@ name: Pre-deploy verify
 #   manual -> preview   : require the exact authorized app-web digest at SUCCESS,
 #                         then prove env-manifest.json identifies the release SHA.
 #
-# The only secret is an environment-scoped Railway read token used for deployment
-# provenance. HTTP acceptance remains unauthenticated and read-only.
+# Secrets: an environment-scoped Railway read token for deployment provenance,
+# plus (preview lane only) the ACCEPTANCE_ADMIN_* credentials for the A2
+# admin-login probe — a POST to /admin/login with a dedicated low-privilege
+# acceptance account. Everything else stays unauthenticated and read-only.
 
 on:
   push:
@@ -296,7 +298,9 @@ jobs:
               echo "any=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            sleep 15
+            # Most green runs converge in well under a minute; poll fast
+            # first, then back off to spare the Railway API.
+            if [ "$attempt" -le 6 ]; then sleep 5; else sleep 15; fi
           done
           echo "::error::Railway never reported every changed service at the authorized SUCCESS identity for $EXPECTED_SHA"
           exit 1
@@ -317,7 +321,7 @@ jobs:
               exit 0
             fi
             echo "try ${attempt}/40: runtime release=${live_commit:-none}"
-            sleep 15
+            if [ "$attempt" -le 6 ]; then sleep 5; else sleep 15; fi
           done
           echo "::error::Preview app runtime manifest never matched release $expected_commit."
           exit 1
@@ -337,8 +341,8 @@ jobs:
               echo "deployment-proof matches $EXPECTED_SHA after ${i} tries."
               exit 0
             fi
-            echo "  try ${i}/60: live revision='${revision:-none}' — sleeping 15s"
-            sleep 15
+            echo "  try ${i}/60: live revision='${revision:-none}'"
+            if [ "$i" -le 6 ]; then sleep 5; else sleep 15; fi
           done
           echo "::error::Staging never reported commit ${EXPECTED_SHA} within ~15m"
           exit 1
@@ -357,8 +361,8 @@ jobs:
           for i in $(seq 1 40); do
             code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$API_URL/health" || echo 000)"
             if [ "$code" = "200" ]; then echo "health 200 after ${i} tries."; exit 0; fi
-            echo "  try ${i}/40: /health=${code} — sleeping 15s"
-            sleep 15
+            echo "  try ${i}/40: /health=${code}"
+            if [ "$i" -le 6 ]; then sleep 5; else sleep 15; fi
           done
           echo "::error::$API_URL/health never returned 200 within ~10m"
           exit 1
@@ -375,12 +379,13 @@ jobs:
           for i in $(seq 1 60); do
             code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$API_URL/health" || echo 000)"
             if [ "$code" = "200" ]; then
-              echo "health 200 after ${i} tries; settle 30s."
-              sleep 30
+              # Brief settle so the LB converges before acceptance probes it.
+              echo "health 200 after ${i} tries; settle 10s."
+              sleep 10
               exit 0
             fi
-            echo "  try ${i}/60: /health=${code} — sleeping 15s"
-            sleep 15
+            echo "  try ${i}/60: /health=${code}"
+            if [ "$i" -le 6 ]; then sleep 5; else sleep 15; fi
           done
           echo "::error::$API_URL/health never returned 200 within ~15m"
           exit 1
@@ -405,8 +410,8 @@ jobs:
               echo "legal readiness ok after ${i} tries."
               exit 0
             fi
-            echo "  try ${i}/20: $(printf '%s' "$body" | jq -c '.blockers // "unreachable"' 2>/dev/null || echo unreachable) — sleeping 15s"
-            sleep 15
+            echo "  try ${i}/20: $(printf '%s' "$body" | jq -c '.blockers // "unreachable"' 2>/dev/null || echo unreachable)"
+            if [ "$i" -le 6 ]; then sleep 5; else sleep 15; fi
           done
           echo "::error::$API_URL/legal-documents/readiness never reported ready. Remediate from apps/api with 'npm run seed:legal-documents' (dry run), then 'seed:legal-documents:apply' against the target database."
           exit 1
@@ -424,6 +429,11 @@ jobs:
           # Per railway-acceptance.sh: the API host that belongs to the OTHER
           # environment, so the cross-env build-reuse guard (#646) can fail closed.
           FOREIGN_API_HOSTS: ${{ steps.env.outputs.foreign_api_hosts }}
+          # A2 admin-login check, preview lane only: a dedicated low-privilege
+          # acceptance account. Empty on production, so A2 SKIPs there — the
+          # smoke stays GET-only against the canonical hosts.
+          ADMIN_EMAIL: ${{ steps.env.outputs.lane == 'preview' && secrets.ACCEPTANCE_ADMIN_EMAIL || '' }}
+          ADMIN_PASSWORD: ${{ steps.env.outputs.lane == 'preview' && secrets.ACCEPTANCE_ADMIN_PASSWORD || '' }}
         run: bash scripts/railway-acceptance.sh
 
       - name: Hard-gate public source maps (production)
