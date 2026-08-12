@@ -123,7 +123,7 @@ describe("Personal Information — Save actually persists", () => {
     const address = screen.getByPlaceholderText(
       "Legal Address",
     ) as HTMLInputElement;
-    expect(address.disabled).toBe(true);
+    expect(address.readOnly).toBe(true);
     // A disabled native/web input cannot accept value B while payload A is in
     // flight, so the displayed value remains the exact submitted snapshot.
     expect(address.value).toBe("12 Sukhumvit");
