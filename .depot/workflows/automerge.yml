@@ -17,32 +17,44 @@ name: Automerge
 
 on:
   pull_request:
-    types: [labeled]
+    # labeled: the human intent event. synchronize: new commits on an
+    # already-labeled PR re-arm the merge attempt, so one label survives
+    # follow-up pushes.
+    types: [labeled, synchronize]
   workflow_dispatch: {}
 
 concurrency:
   group: automerge-${{ github.event.pull_request.number || 'sweep' }}
   cancel-in-progress: false
 
+# Reads (PR metadata, check runs) use the workflow's app token — the
+# fine-grained PAT gets HTTP 403 on check-runs and GitHub no longer offers a
+# "Checks" permission to grant. The PAT is used ONLY for the merge itself,
+# where it matters: a PAT-authored merge triggers the downstream main-push
+# workflows that an app-token merge can be suppressed from.
 permissions:
   contents: read
+  checks: read
+  pull-requests: read
 
 jobs:
   merge:
     name: Merge labeled PRs when checks pass
     # Label events for other labels exit in the first step, cheaply.
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'automerge' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'automerge' || contains(github.event.pull_request.labels.*.name, 'automerge') }}
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Merge every green automerge PR
         env:
-          GH_TOKEN: ${{ secrets.GH_AUTOMATION_PAT }}
+          # App token for reads; PAT only for the merge (see header comment).
+          GH_TOKEN: ${{ github.token }}
+          AUTOMATION_PAT: ${{ secrets.GH_AUTOMATION_PAT }}
           REPO: ${{ github.repository }}
           EVENT_PR: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          if [ -z "${GH_TOKEN:-}" ]; then
+          if [ -z "${AUTOMATION_PAT:-}" ]; then
             echo "::error::GH_AUTOMATION_PAT is not configured. Create a fine-grained PAT (this repo; Contents + Pull requests read/write) and set it with: depot ci secrets set GH_AUTOMATION_PAT"
             exit 1
           fi
@@ -58,6 +70,7 @@ jobs:
             exit 0
           fi
 
+          any_unmerged=0
           for pr in $prs; do
             echo "== PR #$pr =="
             meta="$(gh pr view "$pr" --repo "$REPO" \
@@ -72,29 +85,46 @@ jobs:
             fi
 
             # Poll until every check is terminal. 45m job timeout is the cap.
+            # REST, not `gh pr checks`: the GraphQL rollup returns nothing
+            # useful under a fine-grained PAT ("Checks" no longer exists as a
+            # grantable permission; REST check-runs work with the granted
+            # set), and errors must surface — a swallowed error reads as
+            # "zero checks" and merges nothing, silently.
+            # Automerge's OWN check runs are excluded from both counts: the
+            # labeled-event run reports itself against the PR (it would wait
+            # on itself forever), and a previous failed run — e.g. before the
+            # PAT existed — would otherwise poison the PR permanently.
+            head_sha="$(gh pr view "$pr" --repo "$REPO" --json headRefOid --jq .headRefOid)"
             merged=0
             for attempt in $(seq 1 80); do
-              checks="$(gh pr checks "$pr" --repo "$REPO" --json name,bucket 2>/dev/null || echo '[]')"
-              pending="$(printf '%s' "$checks" | jq '[.[] | select(.bucket == "pending")] | length')"
-              failing="$(printf '%s' "$checks" | jq '[.[] | select(.bucket == "fail" or .bucket == "cancel")] | length')"
-              gate_pass="$(printf '%s' "$checks" | jq '[.[] | select((.name | contains("CI gate")) and .bucket == "pass")] | length')"
+              checks="$(gh api "repos/$REPO/commits/$head_sha/check-runs?filter=latest&per_page=100" \
+                --jq '[.check_runs[] | select(.name | contains("Automerge") | not) | {name, status, conclusion}]')"
+              pending="$(printf '%s' "$checks" | jq '[.[] | select(.status != "completed")] | length')"
+              failing="$(printf '%s' "$checks" | jq '[.[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out")] | length')"
+              gate_pass="$(printf '%s' "$checks" | jq '[.[] | select((.name | contains("CI gate")) and .conclusion == "success")] | length')"
               if [ "$failing" -gt 0 ]; then
                 echo "PR #$pr has $failing failing check(s) — leaving it for a human."
                 break
               fi
               if [ "$pending" -eq 0 ] && [ "$gate_pass" -ge 1 ]; then
-                gh pr merge "$pr" --repo "$REPO" --squash --delete-branch
+                GH_TOKEN="$AUTOMATION_PAT" gh pr merge "$pr" --repo "$REPO" --squash --delete-branch
                 echo "PR #$pr merged."
                 merged=1
                 break
               fi
-              if [ "$pending" -eq 0 ] && [ "$gate_pass" -eq 0 ]; then
-                echo "PR #$pr has no passing 'CI gate' check — refusing to merge without required evidence."
-                break
-              fi
+              # No pending checks AND no passing gate is either "too early —
+              # the other workflows have not reported yet" (the PR-creation
+              # race that bit run #1) or a genuinely gateless PR. Keep
+              # polling; the loop bound is the refusal.
+              echo "attempt ${attempt}/80: pending=$pending gate_pass=$gate_pass — waiting"
               if [ "$attempt" -le 6 ]; then sleep 10; else sleep 30; fi
             done
             if [ "$merged" -eq 0 ]; then
-              echo "PR #$pr not merged this run."
+              # A refusal must be VISIBLE. Run #1 refused and reported green,
+              # which reads as "handled" while the PR silently stays open.
+              # Deferred so a sweep still processes its remaining PRs.
+              echo "::error::PR $pr was not merged — checks failing, or no passing 'CI gate' appeared within the polling window."
+              any_unmerged=1
             fi
           done
+          exit "$any_unmerged"
