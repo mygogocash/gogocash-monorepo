@@ -3529,6 +3529,12 @@ export const webWithdrawMethodPage = {
   title: "Withdraw Method",
   heading: "My withdrawal methods",
   addLabel: "Add Methods",
+  // Empty state, owner design 2026-08-12. Mobile-only copy with no web
+  // equivalent, so the Thai lives in mobile-overlay rather than the synced
+  // web catalog. Two lines rather than one string with a newline: Thai wraps
+  // differently and the mock centres each line on its own.
+  emptyLine1: "Choose how you'd like to get paid.",
+  emptyLine2: "Add your preferred payout method below.",
   defaultLabel: "[Default]",
   methods: [
     {

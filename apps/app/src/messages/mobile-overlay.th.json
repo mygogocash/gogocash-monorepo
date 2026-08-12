@@ -646,5 +646,7 @@
   "mobileRatingErrorTitle": "ไม่สามารถโหลดคะแนนเรตติ้งของคุณได้",
   "mobileRatingErrorBody": "คะแนนของคุณยังอยู่ครบ — นี่เป็นปัญหาการเชื่อมต่อ ไม่ใช่การเปลี่ยนแปลงคะแนน",
   "mobileRatingRetry": "ลองอีกครั้ง",
-  "walletTotalCashbackAvailable": "ยอดเงินคืนที่ถอนได้"
+  "walletTotalCashbackAvailable": "ยอดเงินคืนที่ถอนได้",
+  "withdrawMethodEmptyLine1": "เลือกวิธีรับเงินที่คุณต้องการ",
+  "withdrawMethodEmptyLine2": "เพิ่มช่องทางรับเงินของคุณด้านล่าง"
 }

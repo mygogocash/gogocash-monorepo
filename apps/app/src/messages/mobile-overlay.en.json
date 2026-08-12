@@ -646,5 +646,7 @@
   "mobileRatingErrorTitle": "We could not load your rating score",
   "mobileRatingErrorBody": "Your points are safe — this was a connection problem, not a change to your score.",
   "mobileRatingRetry": "Try again",
-  "walletTotalCashbackAvailable": "Total Cashback Available"
+  "walletTotalCashbackAvailable": "Total Cashback Available",
+  "withdrawMethodEmptyLine1": "Choose how you'd like to get paid.",
+  "withdrawMethodEmptyLine2": "Add your preferred payout method below."
 }
