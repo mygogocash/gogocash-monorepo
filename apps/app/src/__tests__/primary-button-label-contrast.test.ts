@@ -51,6 +51,7 @@ const onPrimaryDarkStyles = [
   ["src/screens/CustomerMembershipScreen.tsx", "primaryActionText"],
   ["src/screens/CustomerProfilePhoneScreen.tsx", "primaryActionText"],
   ["src/screens/CustomerQuestScreen.tsx", "historyChipTextActive"],
+  ["src/screens/CustomerReferralScreen.tsx", "copyLabel"],
   ["src/screens/CustomerReferralScreen.tsx", "copyLink"],
   ["src/screens/CustomerSubscriptionScreen.tsx", "primaryActionText"],
   ["src/screens/discovery/customerDiscoveryStyles.ts", "productDiscoverySidebarTextActive"],
@@ -68,6 +69,15 @@ const crossFileIconContracts = [
   [
     "src/screens/CustomerCategoryDetailScreen.tsx",
     "active ? colors.onPrimaryDark : colors.accent",
+  ],
+  [
+    "src/screens/CustomerReferralScreen.tsx",
+    "<CheckIcon color={colors.onPrimaryDark}",
+  ],
+  [
+    "src/screens/CustomerReferralScreen.tsx",
+    `<ContentCopyIcon
+                  color={colors.onPrimaryDark}`,
   ],
   [
     "src/screens/discovery/BrandDirectoryCategoryAside.tsx",

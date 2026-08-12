@@ -678,7 +678,7 @@ function createReferralScreenStyles(colors: ThemeColors) {
     justifyContent: "space-between",
   },
   copyLabel: {
-    color: colors.white,
+    color: colors.onPrimaryDark,
     fontFamily: typography.family,
     fontSize: 20,
     fontWeight: "700",
