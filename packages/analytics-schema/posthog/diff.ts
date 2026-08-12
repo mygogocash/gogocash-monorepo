@@ -94,9 +94,18 @@ function satisfies(desired: unknown, actual: unknown): boolean {
       return false;
     }
     const actualRecord = actual as Record<string, unknown>;
-    return Object.entries(desired as Record<string, unknown>).every(
-      ([key, value]) => key in actualRecord && satisfies(value, actualRecord[key]),
-    );
+    return Object.entries(desired as Record<string, unknown>).every(([key, value]) => {
+      // An undefined-valued key was never sent: JSON.stringify drops it from
+      // the request body, so PostHog never saw it and comparing it against
+      // whatever the API derived is manufacturing drift. (Second production
+      // plan: 13 action-ref insights kept drifting on exactly this — their
+      // series carried `name: undefined` while event-ref series, which default
+      // the name, were clean.)
+      if (value === undefined) {
+        return true;
+      }
+      return key in actualRecord && satisfies(value, actualRecord[key]);
+    });
   }
 
   return stableSerialize(desired) === stableSerialize(actual);

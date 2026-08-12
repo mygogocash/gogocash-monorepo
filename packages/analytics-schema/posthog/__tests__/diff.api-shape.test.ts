@@ -245,3 +245,61 @@ describe("#1728 — real drift is still caught", () => {
     expect(plan[0].action).toBe("update");
   });
 });
+
+/**
+ * Second production plan after the `satisfies` fix (run gp27n2wqvp): 45 false
+ * updates fell to 13, all insights whose series reference an ACTION. Their
+ * payload carries `name: series.name` with `series.name` undefined —
+ * `JSON.stringify` drops undefined-valued keys, so the field was never sent to
+ * PostHog, but the differ still compared it against the name PostHog derived.
+ * Event-ref series default the name and were clean, which is why exactly the
+ * action-ref insights kept drifting.
+ */
+describe("#1728 — an undefined declared key was never sent, so it is not drift", () => {
+  it("insight: ActionsNode with name: undefined re-plans as a noop", () => {
+    const desired: DesiredEntity[] = [
+      {
+        key: "weekly_activated_shoppers",
+        name: "Weekly Activated Shoppers",
+        payload: {
+          name: "Weekly Activated Shoppers",
+          query: {
+            kind: "TrendsQuery",
+            interval: "week",
+            series: [{ kind: "ActionsNode", id: 4821, name: undefined, math: "dau" }],
+          },
+        },
+      },
+    ];
+    const remote: RemoteEntity[] = [
+      {
+        id: 5150,
+        name: "Weekly Activated Shoppers",
+        query: {
+          kind: "TrendsQuery",
+          interval: "week",
+          series: [
+            { kind: "ActionsNode", id: 4821, name: "Activated Shopper", math: "dau" },
+          ],
+        },
+      },
+    ];
+    expect(diffEntities("insight", desired, remote)[0].action).toBe("noop");
+  });
+
+  it("but a DEFINED name that differs is still drift", () => {
+    const desired: DesiredEntity[] = [
+      {
+        key: "k",
+        name: "N",
+        payload: {
+          query: { series: [{ kind: "ActionsNode", id: 1, name: "Declared Name" }] },
+        },
+      },
+    ];
+    const remote: RemoteEntity[] = [
+      { id: 9, name: "N", query: { series: [{ kind: "ActionsNode", id: 1, name: "Other" }] } },
+    ];
+    expect(diffEntities("insight", desired, remote)[0].action).toBe("update");
+  });
+});

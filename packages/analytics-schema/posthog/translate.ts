@@ -178,7 +178,10 @@ export function resolveInsightSeries(
   return {
     kind: "ActionsNode",
     id: actionId,
-    name: series.name,
+    // Only when declared: `name: undefined` is dropped by JSON.stringify on
+    // the wire, so emitting the key only misleads anything that inspects the
+    // payload shape (#1728's second round of false drift).
+    ...(series.name ? { name: series.name } : {}),
     ...(series.math ? { math: series.math } : {}),
   };
 }
