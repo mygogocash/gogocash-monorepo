@@ -33,6 +33,10 @@ function parseArgs(argv) {
       usage();
       process.exit(0);
     }
+    if (argument === '--strict') {
+      options.strict = true;
+      continue;
+    }
     const key = {
       '--commit': 'commit',
       '--repository': 'repository',
@@ -351,11 +355,20 @@ function main() {
   }
   if (checkResult.failures.length > 0) {
     // Admin/maintain PR authors may waive red/missing CI + DevSecOps (same
-    // class of unlock as admin-author approval attestation).
-    const pullRequest = loadPullRequest(repository, options.commit);
-    const authorIsAdmin = isElevatedRepoRole(
-      loadCollaboratorPermission(repository, pullRequest.user.login),
-    );
+    // class of unlock as admin-author approval attestation). The waiver is a
+    // HUMAN override: it assumes someone read this output and chose to
+    // proceed. --strict disables it for unattended callers — the automated
+    // promote observed the waiver "readying" a commit whose required checks
+    // were still QUEUED (2026-08-12), which would have promoted unproven
+    // code. Unattended callers must poll until the checks genuinely pass.
+    const pullRequest = options.strict
+      ? null
+      : loadPullRequest(repository, options.commit);
+    const authorIsAdmin =
+      pullRequest != null &&
+      isElevatedRepoRole(
+        loadCollaboratorPermission(repository, pullRequest.user.login),
+      );
     if (authorIsAdmin) {
       for (const failure of checkResult.failures) {
         console.warn(`WAIVED required check: ${failure} (admin-author)`);

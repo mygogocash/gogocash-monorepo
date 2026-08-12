@@ -1281,8 +1281,13 @@ test('release automation never forces, never skips evidence, and keeps productio
   );
   assert.match(
     promote,
-    /release-readiness\.mjs/,
-    'both lanes must re-check release readiness before any push',
+    /release-readiness\.mjs --strict/,
+    'unattended promotes must use strict readiness — the admin-author waiver "readied" queued checks on 2026-08-12',
+  );
+  assert.match(
+    promote,
+    /persist-credentials: false/,
+    'checkout must not persist the app token: its extraheader outranks the PAT helper and 403s the lane push',
   );
   assert.match(
     promote,
