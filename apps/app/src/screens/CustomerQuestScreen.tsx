@@ -1603,7 +1603,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
       fontWeight: "600",
     },
     historyChipTextActive: {
-      color: colors.white,
+      color: colors.onPrimaryDark,
     },
     historyPickerSelected: {
       color: colors.muted,

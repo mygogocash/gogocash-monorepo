@@ -254,7 +254,14 @@ function PhoneNumberScreen() {
               : null,
           ]}
         >
-          <Text style={styles.primaryActionText}>
+          <Text
+            style={[
+              styles.primaryActionText,
+              !isPhoneLinkSupported || !isValid || isSubmitting || !formReady
+                ? styles.primaryActionTextDisabled
+                : null,
+            ]}
+          >
             {tc(isSubmitting ? "Sending..." : "Continue")}
           </Text>
         </Pressable>
@@ -484,7 +491,12 @@ function PhoneOtpScreen() {
             !canSubmit ? styles.primaryActionDisabled : null,
           ]}
         >
-          <Text style={styles.primaryActionText}>
+          <Text
+            style={[
+              styles.primaryActionText,
+              !canSubmit ? styles.primaryActionTextDisabled : null,
+            ]}
+          >
             {tc(isSubmitting ? "Linking..." : "Continue")}
           </Text>
         </Pressable>
@@ -709,13 +721,16 @@ function createProfilePhoneScreenStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.lg,
     },
     primaryActionDisabled: {
-      backgroundColor: colors.border,
+      backgroundColor: colors.disabledAction,
     },
     primaryActionText: {
-      color: colors.white,
+      color: colors.onPrimaryDark,
       fontFamily: typography.family,
       fontSize: typography.body,
       fontWeight: "700",
+    },
+    primaryActionTextDisabled: {
+      color: colors.onDisabledAction,
     },
     resendText: {
       color: colors.danger,

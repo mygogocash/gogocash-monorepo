@@ -30,6 +30,9 @@ export type ThemeColors = {
    * reader. This near-black ink clears AA comfortably on both (9.25:1 / 5.6:1).
    */
   readonly onPrimaryDark: string;
+  /** Disabled action surface and its readable foreground (4.5:1 minimum). */
+  readonly disabledAction: string;
+  readonly onDisabledAction: string;
   readonly primarySoft: string;
   readonly accent: string;
   readonly accentSoft: string;
@@ -41,7 +44,11 @@ export type ThemeColors = {
 
 export const lightColors: ThemeColors = {
   isDark: false,
-  background: "#F6F6F6",
+  // Owner call 2026-08-12 (previewed as "Option A · subtle"): one step darker
+  // than the old #F6F6F6, which sat 1.08:1 from the white card surface — close
+  // enough that a card's edge was hard to find. 1.13:1 lets cards read as
+  // objects on a page without turning the page into a grey field.
+  background: "#F1F1F1",
   border: "#E4E4E4",
   borderStrong: "#D8E2D9",
   card: "#FFFFFF",
@@ -55,6 +62,8 @@ export const lightColors: ThemeColors = {
   primaryDark: "#00AA80",
   // 5.6:1 on #00AA80 — white was 2.97:1 and failed AA.
   onPrimaryDark: "#04231B",
+  disabledAction: "#E4E4E4",
+  onDisabledAction: "#5A5A5A",
   primarySoft: "#D8F8EF",
   accent: "#005D46",
   accentSoft: "#007D5E",
@@ -80,6 +89,8 @@ export const darkColors: ThemeColors = {
   primaryDark: "#33D9AD",
   // 9.25:1 on #33D9AD — white was 1.80:1 and failed AA at every size.
   onPrimaryDark: "#04231B",
+  disabledAction: "#2A302E",
+  onDisabledAction: "#AEB7B4",
   primarySoft: "#0D3D32",
   accent: "#5EEAD4",
   accentSoft: "#2DD4AA",

@@ -74,7 +74,7 @@ export function BrandDirectoryCategoryAside({
               <View style={styles.shopDirectoryCategoryIconCell}>
                 <CategoryGlyph
                   category={category}
-                  color={active ? colors.white : colors.accent}
+                  color={active ? colors.onPrimaryDark : colors.accent}
                   iconKey={categoryIconKeys?.[category]}
                   imageUrl={categoryIconImages?.[category]}
                   size={isDesktop ? 18 : 16}

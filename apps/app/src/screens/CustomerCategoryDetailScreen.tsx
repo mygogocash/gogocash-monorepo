@@ -446,7 +446,7 @@ function CategoryNavItem({
   const styles = useThemedStyles(createCategoryDetailScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
-  const iconColor = active ? colors.white : colors.accent;
+  const iconColor = active ? colors.onPrimaryDark : colors.accent;
 
   return (
     <Link asChild href={categoryHref(category) as never}>
@@ -630,7 +630,7 @@ export function createCategoryDetailScreenStyles(colors: ThemeColors) {
     lineHeight: 20,
   },
   categoryNavTextActive: {
-    color: colors.white,
+    color: colors.onPrimaryDark,
     fontWeight: "600",
   },
   resultsColumn: {
@@ -710,7 +710,7 @@ export function createCategoryDetailScreenStyles(colors: ThemeColors) {
     lineHeight: 20,
   },
   sortPillTextActive: {
-    color: colors.white,
+    color: colors.onPrimaryDark,
   },
   storeCount: {
     color: colors.muted,

@@ -1311,7 +1311,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
       width: "100%",
     },
     pdpaPrimaryButtonText: {
-      color: colors.white,
+      color: colors.onPrimaryDark,
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "600",
