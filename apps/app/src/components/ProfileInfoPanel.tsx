@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import {
   AlertCircle as AlertIcon,
@@ -28,7 +29,6 @@ import {
   resolveProfileCashbackTotalTHB,
 } from "@mobile/account/resolveProfileWalletAmount";
 import { useLinkedMyCashbackAccountRows } from "@mobile/account/useLinkedMyCashbackAccountRows";
-import { useStoredAgeVerification } from "@mobile/account/useStoredAgeVerification";
 import {
   useLinkedMyCashbackAvailableTHB,
   useProfileWalletAmount,
@@ -40,25 +40,32 @@ import {
   ProfileSocialBrandIcon,
   type ProfileSocialBrand,
 } from "@mobile/components/ProfileSocialBrandIcons";
-import type {
-  MobileSession,
-  MobileSessionIdentity,
-  MobileSessionStore,
+import {
+  mobileSessionMatchesIdentity,
+  resolveMobileSessionIdentity,
+  type MobileSession,
+  type MobileSessionIdentity,
 } from "@mobile/auth/session";
-import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import { haptics } from "@mobile/lib/haptics";
 import { collectProfileSaveErrors } from "@mobile/lib/profileSaveValidation";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useToast } from "@mobile/hooks/useToast";
 import { persistProfileUpdate } from "@mobile/account/persistProfileUpdate";
 import {
+  emptyProfileFormValues,
+  mapUserProfileToProfileFormValues,
+  resolveOwnedProfileFormValues,
+  type ProfileResourceSnapshot,
+} from "@mobile/account/profileFormHydration";
+import {
+  cancelCustomerProfileQueriesForIdentity,
+  invalidateCustomerProfileQueriesForIdentity,
+  setCustomerProfileQueryData,
+} from "@mobile/account/invalidateCustomerProfileQueries";
+import {
   buildProfileUpdatePayload,
   type ProfileFormValues,
 } from "@mobile/account/profileUpdatePayload";
-import {
-  mobileSessionMatchesIdentity,
-  resolveMobileSessionIdentity,
-} from "@mobile/auth/session";
 import { lookupThaiPostcode } from "@mobile/data/thaiPostalLookup";
 import {
   mobileShellLayout,
@@ -78,30 +85,6 @@ export {
   type ProfileEditableFields,
 } from "@mobile/lib/profileSaveValidation";
 
-const PROFILE_EDIT_SESSION_CHANGED =
-  "Your account changed while Personal Information was open. Reopen the form before editing.";
-
-class ProfileEditOwnerChangedError extends Error {
-  constructor(readonly currentSession: MobileSession | null) {
-    super(PROFILE_EDIT_SESSION_CHANGED);
-    this.name = "ProfileEditOwnerChangedError";
-  }
-}
-
-function emptyProfileFormValues(username = ""): ProfileFormValues {
-  return {
-    address: "",
-    birthdate: "",
-    city: "",
-    country: "",
-    idNumber: "",
-    idType: "national",
-    state: "",
-    username,
-    zip: "",
-  };
-}
-
 /**
  * Shared rich profile panel (web `ProfileInfo` parity). Renders, in order:
  * the `ProfileHeroCard` (avatar + name + User ID/invite copy), the cashback
@@ -109,11 +92,18 @@ function emptyProfileFormValues(username = ""): ProfileFormValues {
  * `/profile/info` (CustomerProfileDetailScreen) and `/profile` on desktop so the
  * two surfaces share one source and cannot drift.
  */
-export function ProfileInfoPanel({ session }: { session: MobileSession }) {
+export function ProfileInfoPanel({
+  profileResource,
+  session,
+}: {
+  profileResource?: ProfileResourceSnapshot;
+  session: MobileSession;
+}) {
+  const queryClient = useQueryClient();
   const [isEditing, setIsEditing] = useState(false);
-  const [editOwnerIdentity, setEditOwnerIdentity] =
-    useState<MobileSessionIdentity | null>(null);
-  const editGenerationRef = useRef(0);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const saveGenerationRef = useRef(0);
   // `session` hydrates AFTER mount: useMobileSessionSnapshot starts at null and
   // fills in from an effect, and CustomerProfileDetailScreen renders this panel
   // ungated as `session={session ?? {}}`. So the first render always sees an
@@ -123,11 +113,6 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
   // showed a fixture (and then, once the fixture was removed, nothing at all).
   const resolvedUsername = resolveProfileDisplayName(session);
   const [username, setUsername] = useState(resolvedUsername);
-  // Adopt the real name once the session lands. Keyed on the resolved value, not
-  // on `isEditing`, so leaving edit mode never reverts what the user just typed.
-  useEffect(() => {
-    setUsername(resolvedUsername);
-  }, [resolvedUsername]);
   const [idType, setIdType] = useState<"national" | "passport">("national");
   const [idNumber, setIdNumber] = useState("");
   const [address, setAddress] = useState("");
@@ -139,27 +124,27 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
   const [city, setCity] = useState("");
   const [zip, setZip] = useState("");
   const [gender] = useState("");
-  // The birth date the member already gave age verification, read back off
-  // GET /user/profile. Without this the row below renders the empty-value dash
-  // for everyone — the field has been on this page all along with nothing in it.
-  //
-  // Adopted through an effect for the same reason `username` is: the profile
-  // read lands AFTER mount with no remount, so a useState initializer would
-  // freeze at "" forever (#411). Keyed on the resolved value, so entering or
-  // leaving edit mode never reverts what the member just typed.
-  const { verifiedBirthdate } = useStoredAgeVerification();
   const [birthdate, setBirthdate] = useState("");
-  useEffect(() => {
-    if (verifiedBirthdate) {
-      setBirthdate(verifiedBirthdate);
-    }
-  }, [verifiedBirthdate]);
   // Baseline captured when entering edit — dirty/empty scope for #958 saves,
   // and the diff base for the PUT body (only changed fields are sent).
-  const [editBaseline, setEditBaseline] = useState<ProfileFormValues>(() =>
-    emptyProfileFormValues(),
-  );
+  const [editBaseline, setEditBaseline] = useState<ProfileFormValues>({
+    address: "",
+    birthdate: "",
+    city: "",
+    country: "",
+    idNumber: "",
+    idType: "national",
+    state: "",
+    username: "",
+    zip: "",
+  });
   const [saving, setSaving] = useState(false);
+  const [formOwnerIdentity, setFormOwnerIdentity] =
+    useState<MobileSessionIdentity | null>(() =>
+      resolveMobileSessionIdentity(session),
+    );
+  const [editOwnerIdentity, setEditOwnerIdentity] =
+    useState<MobileSessionIdentity | null>(null);
   // Read-only display values — derived straight from the session on every render
   // rather than held in state, so they cannot get stuck on the pre-hydration
   // empty session (see the note above).
@@ -167,6 +152,86 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
   const phone = resolveProfilePhone(session);
   const [errors, setErrors] = useState<string[]>([]);
   const [successMsg, setSuccessMsg] = useState("");
+  const hydratedProfileRef = useRef<unknown>(null);
+
+  const ownedProfile = resolveOwnedProfileFormValues(
+    profileResource,
+    session,
+    resolvedUsername,
+  );
+
+  // Adopt the account-owned profile only while the form is clean. A ref keeps
+  // the same cached response from resetting local state after each panel render.
+  useEffect(() => {
+    if (
+      isEditing ||
+      saving ||
+      !ownedProfile ||
+      hydratedProfileRef.current === ownedProfile.profile
+    ) {
+      return;
+    }
+    const values = ownedProfile.values;
+    setUsername(values.username);
+    setIdType(values.idType);
+    setIdNumber(values.idNumber);
+    setAddress(values.address);
+    setCountry(values.country);
+    setState(values.state);
+    setCity(values.city);
+    setZip(values.zip);
+    setBirthdate(values.birthdate);
+    setEditBaseline(values);
+    setFormOwnerIdentity(ownedProfile.ownerIdentity);
+    hydratedProfileRef.current = ownedProfile.profile;
+  }, [isEditing, ownedProfile, saving]);
+
+  // Fixture/slow-session fallback. Never let a session refresh overwrite a
+  // dirty edit or outrank an owned profile response.
+  useEffect(() => {
+    if (!isEditing && !saving && !ownedProfile) {
+      setUsername(resolvedUsername);
+    }
+  }, [isEditing, ownedProfile, resolvedUsername, saving]);
+
+  // All local form state belongs to one account, including read-only values
+  // after Save/Cancel. Drop it on every account transition so account A's PII
+  // cannot surface in account B's view or become B's next edit baseline.
+  useEffect(() => {
+    const nextIdentity = resolveMobileSessionIdentity(session);
+    if (!formOwnerIdentity && nextIdentity) {
+      setFormOwnerIdentity(nextIdentity);
+      return;
+    }
+    if (
+      (!formOwnerIdentity && !nextIdentity) ||
+      (formOwnerIdentity &&
+        nextIdentity &&
+        mobileSessionMatchesIdentity(session, formOwnerIdentity))
+    ) {
+      return;
+    }
+
+    // Invalidate any request from the prior account. Its catch/finally/success
+    // continuation must not mutate a newer account's form.
+    saveGenerationRef.current += 1;
+    setUsername(resolvedUsername);
+    setIdType("national");
+    setIdNumber("");
+    setAddress("");
+    setCountry("");
+    setState("");
+    setCity("");
+    setZip("");
+    setBirthdate("");
+    setErrors(["Your account changed. Please edit your information again."]);
+    setSuccessMsg("");
+    setSaving(false);
+    setIsEditing(false);
+    setEditOwnerIdentity(null);
+    setFormOwnerIdentity(nextIdentity);
+    hydratedProfileRef.current = null;
+  }, [formOwnerIdentity, resolvedUsername, session]);
 
   const currentFormValues = (): ProfileFormValues => ({
     address,
@@ -186,59 +251,36 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
     Object.keys(buildProfileUpdatePayload(currentFormValues(), editBaseline))
       .length > 0;
 
-  const restoreFormValues = useCallback((values: ProfileFormValues) => {
-    setUsername(values.username);
-    setIdType(values.idType);
-    setIdNumber(values.idNumber);
-    setAddress(values.address);
-    setCountry(values.country);
-    setState(values.state);
-    setCity(values.city);
-    setZip(values.zip);
-    setBirthdate(values.birthdate);
-  }, []);
-
-  const resetAfterAccountChange = useCallback(
-    (nextSession: MobileSession | null | undefined) => {
-      const cleared = emptyProfileFormValues(
-        resolveProfileDisplayName(nextSession ?? null),
-      );
-      editGenerationRef.current += 1;
-      restoreFormValues(cleared);
-      setEditBaseline(cleared);
-      setEditOwnerIdentity(null);
-      setSuccessMsg("");
-      setErrors([PROFILE_EDIT_SESSION_CHANGED]);
-      setIsEditing(false);
-      void haptics.error();
-    },
-    [restoreFormValues],
-  );
-
-  const cancelEdit = useCallback(() => {
+  const cancelEdit = () => {
     // Restore the values captured when edit opened, so abandoned typing does
     // not linger into the next edit session.
-    editGenerationRef.current += 1;
-    restoreFormValues(editBaseline);
-    setEditOwnerIdentity(null);
+    setUsername(editBaseline.username);
+    setIdType(editBaseline.idType);
+    setIdNumber(editBaseline.idNumber);
+    setAddress(editBaseline.address);
+    setCountry(editBaseline.country);
+    setState(editBaseline.state);
+    setCity(editBaseline.city);
+    setZip(editBaseline.zip);
+    setBirthdate(editBaseline.birthdate);
     setErrors([]);
     setSuccessMsg("");
     setIsEditing(false);
-  }, [editBaseline, restoreFormValues]);
-
-  useEffect(() => {
-    if (
-      !isEditing ||
-      !editOwnerIdentity ||
-      mobileSessionMatchesIdentity(session, editOwnerIdentity)
-    ) {
-      return;
-    }
-    resetAfterAccountChange(session);
-  }, [editOwnerIdentity, isEditing, resetAfterAccountChange, session]);
+    setEditOwnerIdentity(null);
+  };
 
   const validateAndSave = async () => {
     setSuccessMsg("");
+    const requestIdentity = editOwnerIdentity;
+    if (
+      !requestIdentity ||
+      !mobileSessionMatchesIdentity(sessionRef.current, requestIdentity)
+    ) {
+      setErrors(["Your account changed. Please edit your information again."]);
+      setIsEditing(false);
+      setEditOwnerIdentity(null);
+      return;
+    }
     const current = currentFormValues();
     const nextErrors = collectProfileSaveErrors(current, editBaseline);
 
@@ -250,117 +292,144 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
     }
     setErrors([]);
 
-    // Only changed fields travel: the form never hydrates id_card /
-    // legal_address / zip, so sending the whole form would blank stored KYC
-    // data on every save.
+    // Only changed fields travel so partial/legacy profile responses cannot
+    // blank fields that were absent from the read.
     const payload = buildProfileUpdatePayload(current, editBaseline);
     if (Object.keys(payload).length === 0) {
       setIsEditing(false);
+      setEditOwnerIdentity(null);
       return;
     }
 
-    const ownerIdentity = editOwnerIdentity;
-    if (!ownerIdentity) {
-      resetAfterAccountChange(session);
-      return;
-    }
-
-    const requestGeneration = editGenerationRef.current;
-    let sessionStore: MobileSessionStore | null = null;
     setSaving(true);
+    const saveGeneration = ++saveGenerationRef.current;
+    const ownsActiveSave = () =>
+      saveGenerationRef.current === saveGeneration &&
+      mobileSessionMatchesIdentity(sessionRef.current, requestIdentity);
     try {
-      sessionStore = await getSharedSessionStore();
-      const sessionBeforeSave = await sessionStore?.getSession();
-      if (
-        !sessionStore ||
-        !sessionBeforeSave ||
-        !mobileSessionMatchesIdentity(sessionBeforeSave, ownerIdentity)
-      ) {
-        throw new ProfileEditOwnerChangedError(sessionBeforeSave ?? null);
+      // Fence any pre-write GET for this exact account. Without this, its late
+      // response can replace the updated document in the shared query cache.
+      await cancelCustomerProfileQueriesForIdentity(
+        queryClient,
+        requestIdentity,
+      );
+      if (!ownsActiveSave()) {
+        return;
       }
-
-      await persistProfileUpdate(
+      const updatedProfile = await persistProfileUpdate(
         getMobileEnv().apiUrl,
         payload,
-        ownerIdentity,
+        requestIdentity,
       );
-
-      const sessionAfterSave = await sessionStore.getSession();
-      if (
-        editGenerationRef.current !== requestGeneration ||
-        !sessionAfterSave ||
-        !mobileSessionMatchesIdentity(sessionAfterSave, ownerIdentity)
-      ) {
-        throw new ProfileEditOwnerChangedError(sessionAfterSave);
-      }
-    } catch (error) {
-      if (error instanceof ProfileEditOwnerChangedError) {
-        resetAfterAccountChange(error.currentSession);
+      if (!ownsActiveSave()) {
+        await invalidateCustomerProfileQueriesForIdentity(
+          queryClient,
+          requestIdentity,
+        );
         return;
       }
 
-      // The shared client also rejects if the account changes between our
-      // preflight and its request dispatch. Re-read the authoritative store so
-      // that race is reported as an account change, not as a network failure.
-      let sessionAtFailure: MobileSession | null | undefined;
-      if (sessionStore) {
-        try {
-          sessionAtFailure = await sessionStore.getSession();
-        } catch {
-          sessionAtFailure = null;
-        }
-      }
-      if (
-        sessionAtFailure !== undefined &&
-        (!sessionAtFailure ||
-          !mobileSessionMatchesIdentity(sessionAtFailure, ownerIdentity))
-      ) {
-        resetAfterAccountChange(sessionAtFailure);
+      // A focus/refetch can start while the PUT is pending, so close that
+      // second race immediately before seeding the authoritative response.
+      await cancelCustomerProfileQueriesForIdentity(
+        queryClient,
+        requestIdentity,
+      );
+      if (!ownsActiveSave()) {
+        await invalidateCustomerProfileQueriesForIdentity(
+          queryClient,
+          requestIdentity,
+        );
         return;
       }
 
+      setCustomerProfileQueryData(
+        queryClient,
+        requestIdentity,
+        updatedProfile,
+      );
+      const updatedValues = mapUserProfileToProfileFormValues(
+        updatedProfile,
+        current.username,
+      );
+      setUsername(updatedValues.username);
+      setIdType(updatedValues.idType);
+      setIdNumber(updatedValues.idNumber);
+      setAddress(updatedValues.address);
+      setCountry(updatedValues.country);
+      setState(updatedValues.state);
+      setCity(updatedValues.city);
+      setZip(updatedValues.zip);
+      setBirthdate(updatedValues.birthdate);
+      setEditBaseline(updatedValues);
+      setFormOwnerIdentity(requestIdentity);
+      hydratedProfileRef.current = updatedProfile;
+    } catch {
+      if (!ownsActiveSave()) {
+        return;
+      }
       // Never claim success we did not get. The member keeps their typing and
       // stays in edit mode so a retry costs nothing.
       setErrors(["We couldn't save your changes. Please try again."]);
       void haptics.error();
       return;
     } finally {
-      setSaving(false);
+      if (ownsActiveSave()) {
+        setSaving(false);
+      }
     }
 
-    editGenerationRef.current += 1;
-    setEditOwnerIdentity(null);
+    if (!ownsActiveSave()) {
+      return;
+    }
     setSuccessMsg("Personal information updated successfully!");
     setIsEditing(false);
+    setEditOwnerIdentity(null);
     // Success haptic on a clean save (cosmetic, never throws).
     void haptics.success();
   };
+
+  const canRenderOwnedForm =
+    !formOwnerIdentity ||
+    mobileSessionMatchesIdentity(session, formOwnerIdentity);
+  const visibleForm = canRenderOwnedForm
+    ? currentFormValues()
+    : emptyProfileFormValues(resolvedUsername);
 
   return (
     <>
       <ProfileHeroCard session={session} />
       <ProfilePersonalInformationPanel
-        address={address}
-        birthdate={birthdate}
-        city={city}
-        country={country}
+        address={visibleForm.address}
+        birthdate={visibleForm.birthdate}
+        city={visibleForm.city}
+        country={visibleForm.country}
         email={email}
-        errors={errors}
+        errors={canRenderOwnedForm ? errors : []}
         gender={gender}
-        idNumber={idNumber}
-        idType={idType}
-        isEditing={isEditing}
+        idNumber={visibleForm.idNumber}
+        idType={visibleForm.idType}
+        isEditing={canRenderOwnedForm && isEditing}
         onEditOrSave={() => {
-          if (isEditing) {
+          if (canRenderOwnedForm && isEditing) {
             void validateAndSave();
           } else {
-            const ownerIdentity = resolveMobileSessionIdentity(session);
-            if (!ownerIdentity) {
-              resetAfterAccountChange(session);
+            const requestIdentity = resolveMobileSessionIdentity(session);
+            if (!requestIdentity) {
+              setErrors(["Please sign in again before editing your information."]);
+              void haptics.error();
               return;
             }
-            editGenerationRef.current += 1;
-            setEditOwnerIdentity(ownerIdentity);
+            if (
+              formOwnerIdentity &&
+              !mobileSessionMatchesIdentity(session, formOwnerIdentity)
+            ) {
+              saveGenerationRef.current += 1;
+              setErrors([
+                "Your account changed. Please edit your information again.",
+              ]);
+              return;
+            }
             setEditBaseline({
               address,
               birthdate,
@@ -372,6 +441,8 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
               username,
               zip,
             });
+            setEditOwnerIdentity(requestIdentity);
+            setFormOwnerIdentity(requestIdentity);
             setIsEditing(true);
             setErrors([]);
             setSuccessMsg("");
@@ -390,10 +461,10 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
         setState={setState}
         setUsername={setUsername}
         setZip={setZip}
-        state={state}
-        successMsg={successMsg}
-        username={username}
-        zip={zip}
+        state={visibleForm.state}
+        successMsg={canRenderOwnedForm ? successMsg : ""}
+        username={visibleForm.username}
+        zip={visibleForm.zip}
       />
       <ProfileMyCashbackSetupEntry />
       <ProfileSocialLinkSection />
@@ -825,17 +896,23 @@ function ProfilePersonalInformationPanel({
         })),
     [postcodeMatch, state],
   );
-  useEffect(() => {
-    // Postcode-derived values are dependent data. Changing away from Thailand,
-    // entering an unknown postcode, or moving to a cross-province postcode must
-    // clear the previous province/city instead of silently retaining them.
-    setState(postcodeMatch?.province?.en ?? "");
+  const deriveRegionForInput = (nextCountry: string, nextZip: string) => {
+    const nextMatch =
+      nextCountry === webAuthPage.defaultCountry.label
+        ? lookupThaiPostcode(nextZip)
+        : null;
+    if (!nextMatch) {
+      setState("");
+      setCity("");
+      return;
+    }
+    // Ambiguous province -> leave both blank rather than put the wrong
+    // province on a legal address (8 Thai postcodes span two provinces).
+    setState(nextMatch.province?.en ?? "");
     setCity(
-      postcodeMatch?.districts.length === 1
-        ? postcodeMatch.districts[0].en
-        : "",
+      nextMatch.districts.length === 1 ? nextMatch.districts[0].en : "",
     );
-  }, [postcodeMatch, setCity, setState]);
+  };
 
   const countryOptions = useMemo(
     () =>
@@ -861,8 +938,7 @@ function ProfilePersonalInformationPanel({
         {isEditing ? null : (
           <Pressable
             accessibilityLabel={tc("Edit")}
-            accessibilityState={{ disabled: saving }}
-            disabled={saving}
+            accessibilityRole="button"
             onPress={onEditOrSave}
             style={[styles.editBtn, styles.editBtnActive]}
           >
@@ -918,6 +994,9 @@ function ProfilePersonalInformationPanel({
         {/* National ID / Passport ID radio row */}
         <View style={styles.idTypeRow}>
           <Pressable
+            accessibilityLabel={tc("National ID")}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: idType === "national", disabled: !isEditing || saving }}
             disabled={!isEditing || saving}
             onPress={() => setIdType("national")}
             style={styles.idTypeBtn}
@@ -928,6 +1007,9 @@ function ProfilePersonalInformationPanel({
             <Text style={styles.idTypeBtnText}>{tc("National ID")}</Text>
           </Pressable>
           <Pressable
+            accessibilityLabel={tc("Passport ID")}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: idType === "passport", disabled: !isEditing || saving }}
             disabled={!isEditing || saving}
             onPress={() => setIdType("passport")}
             style={styles.idTypeBtn}
@@ -969,7 +1051,14 @@ function ProfilePersonalInformationPanel({
               <View style={[styles.regionCell, cellStyle]}>
                 <ProfileDropdownDisplay
                   accessibilityLabel={tc("Country")}
-                  onSelect={isEditing && !saving ? setCountry : undefined}
+                  onSelect={
+                    isEditing && !saving
+                      ? (nextCountry) => {
+                          setCountry(nextCountry);
+                          deriveRegionForInput(nextCountry, zip);
+                        }
+                      : undefined
+                  }
                   options={countryOptions}
                   placeholder={tc("Country")}
                   value={country}
@@ -983,7 +1072,10 @@ function ProfilePersonalInformationPanel({
                     accessibilityLabel={tc("Zip Code")}
                     editable={isEditing && !saving}
                     onBlur={() => setFocusedField(null)}
-                    onChangeText={setZip}
+                    onChangeText={(nextZip) => {
+                      setZip(nextZip);
+                      deriveRegionForInput(country, nextZip);
+                    }}
                     onFocus={() => setFocusedField("zip")}
                     placeholder={tc("Zip Code")}
                     placeholderTextColor={colors.placeholder}
@@ -997,8 +1089,8 @@ function ProfilePersonalInformationPanel({
                   accessibilityLabel={tc("State")}
                   onSelect={
                     isEditing && !saving
-                      ? (value) => {
-                          setState(value);
+                      ? (nextState) => {
+                          setState(nextState);
                           setCity("");
                         }
                       : undefined
@@ -1172,6 +1264,7 @@ function ProfilePersonalInformationPanel({
             </Pressable>
             <Pressable
               accessibilityLabel={tc("Save")}
+              accessibilityRole="button"
               accessibilityState={{
                 busy: saving,
                 disabled: saving || !hasUnsavedChanges,
@@ -1283,7 +1376,9 @@ function ProfileDropdownDisplay({
         <View style={styles.dropdownMenu}>
           {options?.map((option) => (
             <Pressable
+              accessibilityLabel={option.label}
               accessibilityRole="button"
+              accessibilityState={{ selected: option.value === value }}
               key={option.value}
               onPress={() => {
                 onSelect?.(option.value);

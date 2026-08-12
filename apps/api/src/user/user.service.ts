@@ -1,5 +1,6 @@
 /* eslint-disable prettier/prettier */
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   Logger,
@@ -91,6 +92,65 @@ function pickSelfEditableFields(
       safe[key] = dto[key];
     }
   }
+  return safe;
+}
+
+const CANONICAL_PROFILE_PATTERNS = {
+  id_card: /^\d{13}$/,
+  passport: /^[A-Za-z0-9]{7,15}$/,
+  zip: /^\d{5}$/,
+} as const;
+
+/**
+ * Validate canonical storage formats after the self-edit allowlist is applied.
+ * This service-level fence also covers the legacy data envelope, which does
+ * not receive nested DTO validation.
+ */
+function validateCanonicalSelfEditableFields(
+  dto: Record<string, unknown>,
+): Record<string, unknown> {
+  const safe = { ...dto };
+
+  for (const field of Object.keys(
+    CANONICAL_PROFILE_PATTERNS,
+  ) as (keyof typeof CANONICAL_PROFILE_PATTERNS)[]) {
+    if (!Object.prototype.hasOwnProperty.call(safe, field)) {
+      continue;
+    }
+    if (typeof safe[field] !== 'string') {
+      throw new BadRequestException(field + ' must be a string');
+    }
+    const value = safe[field].trim();
+    if (value && !CANONICAL_PROFILE_PATTERNS[field].test(value)) {
+      throw new BadRequestException(field + ' has an invalid format');
+    }
+    safe[field] = value;
+  }
+
+  if (Object.prototype.hasOwnProperty.call(safe, 'birthdate')) {
+    if (typeof safe.birthdate !== 'string') {
+      throw new BadRequestException('birthdate must be a string');
+    }
+    const value = safe.birthdate.trim();
+    if (value) {
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+      const parsed = match
+        ? new Date(
+            Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+          )
+        : null;
+      if (
+        !parsed ||
+        Number.isNaN(parsed.getTime()) ||
+        parsed.toISOString().slice(0, 10) !== value ||
+        parsed.getTime() > Date.now()
+      ) {
+        throw new BadRequestException('birthdate has an invalid format');
+      }
+    }
+    safe.birthdate = value;
+  }
+
   return safe;
 }
 
@@ -297,7 +357,9 @@ export class UserService {
     }
     // Fail-closed allowlist: drop every server-controlled / unknown field
     // before it can reach the document.
-    const safe = pickSelfEditableFields(body);
+    const safe = validateCanonicalSelfEditableFields(
+      pickSelfEditableFields(body),
+    );
     return this.userModel.findByIdAndUpdate(id, withCanonicalCountry(safe), {
       returnDocument: 'after',
     });

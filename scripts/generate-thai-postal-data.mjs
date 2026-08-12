@@ -26,6 +26,27 @@ import { fileURLToPath } from "node:url";
 const SOURCE_REVISION = "b8b3fb91c7df1129ff5b43cb46f7fcffadd2156b";
 const BASE =
   `https://raw.githubusercontent.com/thailand-geography-data/thailand-geography-json/${SOURCE_REVISION}/src`;
+const LICENSE_TEXT = [
+  "MIT License",
+  "",
+  "Copyright (c) 2023-Present Joe Takara",
+  "",
+  "Permission is hereby granted, free of charge, to any person obtaining a copy",
+  'of this software and associated documentation files (the "Software"), to deal',
+  "in the Software without restriction, including without limitation the rights",
+  "to use, copy, modify, merge, publish, distribute, sublicense, and/or sell",
+  "copies of the Software, and to permit persons to whom the Software is",
+  "furnished to do so, subject to the following conditions:",
+  "The above copyright notice and this permission notice shall be included in all",
+  "copies or substantial portions of the Software.",
+  'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR',
+  "IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,",
+  "FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE",
+  "AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER",
+  "LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,",
+  "OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE",
+  "SOFTWARE.",
+].join("\n");
 
 async function fetchJson(name) {
   const response = await fetch(`${BASE}/${name}.json`);
@@ -77,6 +98,8 @@ const output = {
     sourceRevision: SOURCE_REVISION,
     license: "MIT",
     licenseFile: "apps/app/src/data/thaiPostalCodes.LICENSE.txt",
+    copyright: "Copyright (c) 2023-Present Joe Takara",
+    licenseText: LICENSE_TEXT,
     note: "Trimmed to postcode -> district codes, plus province/district names (EN/TH). Regenerate with scripts/generate-thai-postal-data.mjs.",
     counts: {
       provinces: Object.keys(provinces).length,

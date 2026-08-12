@@ -6,6 +6,7 @@ import { ProfileInfoPanel } from "@mobile/components/ProfileInfoPanel";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { mobileShellLayout, profileHubSubNavItems } from "@mobile/design/webDesignParity";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -105,6 +106,11 @@ export function CustomerProfileDetailScreen({ mode }: { mode: ProfileDetailMode 
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   const session = useMobileSessionSnapshot();
+  const profileResource = useCustomerAccountResource({
+    enabled: mode === "info",
+    fixtureData: {},
+    resourceId: "profile",
+  });
   const model = models[mode];
 
   if (mode === "info") {
@@ -115,7 +121,10 @@ export function CustomerProfileDetailScreen({ mode }: { mode: ProfileDetailMode 
         keyboardAware
         title={tc(PROFILE_INFO_TITLE)}
       >
-        <ProfileInfoPanel session={session ?? {}} />
+        <ProfileInfoPanel
+          profileResource={profileResource}
+          session={session ?? {}}
+        />
       </ProfileSubPageFrame>
     );
   }
@@ -263,4 +272,3 @@ function createProfileDetailScreenStyles(colors: ThemeColors) {
   },
 });
 }
-

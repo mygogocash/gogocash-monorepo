@@ -6,8 +6,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // print "updated successfully!" without contacting the API at all). These
 // post-save assertions therefore need the request to resolve.
 const testSession = {
-  _id: "test-user",
-  access_token: "test-token",
+  _id: "mock-user-0001",
+  access_token: "profile-render-test-token",
+  email: "mock.user@gogocash.test",
+  mobile: "+66123456789",
   username: "Mock User",
 };
 const getSession = async () => testSession;
@@ -16,7 +18,16 @@ vi.mock("@mobile/api/sharedClient", () => ({
   getSharedMobileApiClient: async () => ({
     get: vi.fn(),
     post: vi.fn(),
-    put: vi.fn().mockResolvedValue({}),
+    put: vi.fn().mockImplementation(
+      (_path: string, body: Record<string, unknown>) =>
+        Promise.resolve({
+          _id: "mock-user-0001",
+          ...body,
+          provider: "phone",
+          username:
+            typeof body.username === "string" ? body.username : "Mock User",
+        }),
+    ),
   }),
   resetSharedMobileApiClientForTests: () => {},
 }));

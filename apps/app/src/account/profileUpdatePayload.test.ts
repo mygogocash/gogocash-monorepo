@@ -105,6 +105,30 @@ describe("buildProfileUpdatePayload", () => {
     expect(payload).toEqual({});
   });
 
+  it("moves a hydrated national ID to passport when only the selected type changes", () => {
+    const payload = buildProfileUpdatePayload(
+      baseline({ idNumber: "1234567890123", idType: "passport" }),
+      baseline({ idNumber: "1234567890123", idType: "national" }),
+    );
+
+    expect(payload).toEqual({
+      id_card: "",
+      passport: "1234567890123",
+    });
+  });
+
+  it("moves a hydrated passport to national ID when only the selected type changes", () => {
+    const payload = buildProfileUpdatePayload(
+      baseline({ idNumber: "1234567890123", idType: "national" }),
+      baseline({ idNumber: "1234567890123", idType: "passport" }),
+    );
+
+    expect(payload).toEqual({
+      id_card: "1234567890123",
+      passport: "",
+    });
+  });
+
   it("converts the DD-MM-YYYY display birthdate to canonical ISO", () => {
     expect(
       buildProfileUpdatePayload(baseline({ birthdate: "02-05-1990" }), empty),

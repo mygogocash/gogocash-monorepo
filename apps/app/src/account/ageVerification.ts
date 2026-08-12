@@ -109,7 +109,7 @@ export function planAgeVerificationSubmit({
 }
 
 /** Accept the canonical ISO value and tolerate a legacy DD-MM-YYYY string; "" when neither. */
-function normalizeStoredBirthdateToDmy(stored: string): string {
+export function normalizeStoredBirthdateToDmy(stored: string): string {
   const trimmed = stored.trim();
   const isoMatch = ISO_DATE_PATTERN.exec(trimmed);
   if (isoMatch) {

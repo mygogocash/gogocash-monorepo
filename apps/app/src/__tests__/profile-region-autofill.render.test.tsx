@@ -8,7 +8,10 @@ vi.mock("expo-localization", () => ({
 
 import { ToastProvider } from "@mobile/components/Toast";
 import { ProfileInfoPanel } from "@mobile/components/ProfileInfoPanel";
-import type { MobileSession } from "@mobile/auth/session";
+import {
+  resolveMobileSessionIdentity,
+  type MobileSession,
+} from "@mobile/auth/session";
 
 const session = {
   _id: "user-1",
@@ -17,9 +20,22 @@ const session = {
   username: "Member",
 } as unknown as MobileSession;
 
-function renderPanel() {
+function renderPanel(profileData?: Record<string, unknown>) {
   return render(
-    createElement(ToastProvider, {}, createElement(ProfileInfoPanel, { session })),
+    createElement(
+      ToastProvider,
+      {},
+      createElement(ProfileInfoPanel, {
+        profileResource: profileData
+          ? {
+              data: profileData,
+              requestIdentity: resolveMobileSessionIdentity(session) ?? undefined,
+              status: "ready" as const,
+            }
+          : undefined,
+        session,
+      }),
+    ),
   );
 }
 
@@ -59,7 +75,9 @@ describe("Country & region — zip drives State and City", () => {
     typeZip("50000");
 
     await waitFor(() => {
-      expect(screen.getByLabelText("State").textContent).toContain("Chiang Mai");
+      expect(screen.getByLabelText("State").textContent).toContain(
+        "Chiang Mai",
+      );
     });
     expect(screen.getByLabelText("City").textContent).toContain(
       "Mueang Chiang Mai",
@@ -91,6 +109,44 @@ describe("Country & region — zip drives State and City", () => {
       expect(screen.getByLabelText("State").textContent).toContain("State");
     });
     expect(screen.getByLabelText("City").textContent).toContain("City");
+  });
+
+  it("clears a previous region when the next postcode spans two provinces", async () => {
+    renderPanel();
+    enterEditMode();
+    await selectCountry();
+    typeZip("50000");
+    await waitFor(() => {
+      expect(screen.getByLabelText("State").textContent).toContain(
+        "Chiang Mai",
+      );
+    });
+
+    typeZip("83000");
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("State").textContent).toBe("State");
+      expect(screen.getByLabelText("City").textContent).toBe("City");
+    });
+  });
+
+  it("clears a previous region when the next postcode is unknown", async () => {
+    renderPanel();
+    enterEditMode();
+    await selectCountry();
+    typeZip("50000");
+    await waitFor(() => {
+      expect(screen.getByLabelText("State").textContent).toContain(
+        "Chiang Mai",
+      );
+    });
+
+    typeZip("99999");
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("State").textContent).toBe("State");
+      expect(screen.getByLabelText("City").textContent).toBe("City");
+    });
   });
 
   it("given an unknown zip > then nothing is filled in", async () => {
@@ -138,52 +194,53 @@ describe("Country & region — zip drives State and City", () => {
     expect(screen.queryByText("Phra Nakhon")).toBeNull();
   });
 
-  it("clears State and City when a resolved zip changes to a cross-province zip", async () => {
+  it("a cross-province postcode filters City choices to the selected State", async () => {
     renderPanel();
     enterEditMode();
     await selectCountry();
-    typeZip("50000");
-    await waitFor(() => {
-      expect(screen.getByLabelText("State").textContent).toContain("Chiang Mai");
-      expect(screen.getByLabelText("City").textContent).toContain(
-        "Mueang Chiang Mai",
-      );
-    });
-
     typeZip("83000");
 
-    await waitFor(() => {
-      expect(screen.getByLabelText("State").textContent).toContain("State");
-      expect(screen.getByLabelText("City").textContent).toContain("City");
-    });
+    fireEvent.click(screen.getByLabelText("State"));
+    fireEvent.click(await screen.findByText("Phuket"));
+    fireEvent.click(screen.getByLabelText("City"));
+
+    expect(await screen.findByText("Mueang Phuket")).toBeTruthy();
+    expect(screen.queryByText("Ko Yao")).toBeNull();
   });
 
-  it("clears State and City when a resolved zip changes to an unknown zip", async () => {
-    renderPanel();
+  it("Cancel restores a manually selected district for an ambiguous postcode", async () => {
+    renderPanel({
+      _id: "user-1",
+      city: "Mueang Phuket",
+      country: "TH",
+      provider: "phone",
+      state: "Phuket",
+      username: "Member",
+      zip: "83000",
+    });
+
+    expect(await screen.findByText("Mueang Phuket")).toBeTruthy();
     enterEditMode();
-    await selectCountry();
-    typeZip("50000");
-    await waitFor(() => {
-      expect(screen.getByLabelText("State").textContent).toContain("Chiang Mai");
-    });
+    fireEvent.click(screen.getByLabelText("State"));
+    fireEvent.click(await screen.findByText("Phangnga"));
+    fireEvent.click(screen.getByLabelText("City"));
+    fireEvent.click(await screen.findByText("Ko Yao"));
+    fireEvent.click(screen.getByText("Cancel"));
 
-    typeZip("99999");
-
-    await waitFor(() => {
-      expect(screen.getByLabelText("State").textContent).toContain("State");
-      expect(screen.getByLabelText("City").textContent).toContain("City");
-    });
+    await waitFor(() => expect(screen.getByText("Edit")).toBeTruthy());
+    expect(screen.getByText("Mueang Phuket")).toBeTruthy();
+    expect(screen.queryByText("Ko Yao")).toBeNull();
   });
 
-  it("does not apply the Thai postcode dataset to another selected country", async () => {
+  it("does not derive a Thai region after another country is selected", async () => {
     renderPanel();
     enterEditMode();
     await selectCountry("Singapore");
     typeZip("50000");
 
     await waitFor(() => {
-      expect(screen.getByLabelText("State").textContent).toContain("State");
-      expect(screen.getByLabelText("City").textContent).toContain("City");
+      expect(screen.getByLabelText("State").textContent).toBe("State");
+      expect(screen.getByLabelText("City").textContent).toBe("City");
     });
   });
 

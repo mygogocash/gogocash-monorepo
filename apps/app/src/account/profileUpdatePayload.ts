@@ -3,11 +3,9 @@ import { dmyToIso } from "@mobile/lib/birthdate";
 /**
  * Builds the body for `PUT /user/profile` from the Personal Information form.
  *
- * Diff-based on purpose. The form does not hydrate `id_card`, `legal_address`,
- * `zip` (and others) from the stored profile, so those inputs are empty even
- * for a member who already has them saved. Sending the whole form would blank
- * real KYC data on every save, so only fields the member actually changed are
- * included — an empty payload means there is nothing to send.
+ * Diff-based on purpose. Only fields the member actually changed are included;
+ * an empty payload means there is nothing to send. This also keeps a partial or
+ * legacy profile response from blanking fields that were absent from the read.
  *
  * The backend allowlists exactly these keys in `SELF_EDITABLE_PROFILE_FIELDS`
  * (apps/api/src/user/user.service.ts); anything else is dropped server-side.
@@ -71,17 +69,22 @@ export function buildProfileUpdatePayload(
     clean(baseline.birthdate) ? dmyToIso(baseline.birthdate) : "",
   );
 
-  // One number, two possible homes. Only write when the number itself changed:
-  // flipping the radio alone must not clear an id the form never loaded.
-  const normalizeIdNumber = (value: string): string =>
-    current.idType === "national" ? digitsOnly(value) : clean(value);
+  // One number, two possible homes. A type-only switch with a visible/hydrated
+  // number is a real move and must clear the old field. An empty type-only
+  // switch remains inert so a partial profile read cannot clear an unseen ID.
+  const normalizeIdNumber = (value: string, idType: ProfileIdType): string =>
+    idType === "national" ? digitsOnly(value) : clean(value);
+  const currentIdNumber = normalizeIdNumber(current.idNumber, current.idType);
+  const baselineIdNumber = normalizeIdNumber(
+    baseline.idNumber,
+    baseline.idType,
+  );
   if (
-    normalizeIdNumber(current.idNumber) !==
-    normalizeIdNumber(baseline.idNumber)
+    currentIdNumber !== baselineIdNumber ||
+    (current.idType !== baseline.idType && Boolean(currentIdNumber))
   ) {
-    const value = normalizeIdNumber(current.idNumber);
-    payload.id_card = current.idType === "national" ? value : "";
-    payload.passport = current.idType === "passport" ? value : "";
+    payload.id_card = current.idType === "national" ? currentIdNumber : "";
+    payload.passport = current.idType === "passport" ? currentIdNumber : "";
   }
 
   return payload;

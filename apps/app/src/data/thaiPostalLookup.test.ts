@@ -27,6 +27,12 @@ describe("lookupThaiPostcode", () => {
     expect(thaiPostalCodes._meta.source).toContain(
       thaiPostalCodes._meta.sourceRevision,
     );
+    expect(thaiPostalCodes._meta.copyright).toBe(
+      "Copyright (c) 2023-Present Joe Takara",
+    );
+    expect(thaiPostalCodes._meta.licenseText).toContain(
+      "The above copyright notice and this permission notice shall be included",
+    );
   });
 
   it("given an unambiguous postcode > then resolves both province and district", () => {
