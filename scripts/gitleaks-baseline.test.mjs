@@ -333,3 +333,35 @@ test("regression canary > a scanner launch failure cannot pass as detection", ()
   assert.equal(result.status, null);
   assert.ok(result.error);
 });
+
+/**
+ * #1760 — the scan reported 33 findings on a clean checkout, every one in a
+ * git-ignored, GENERATED path (.next build chunks, coverage HTML, .expo dev
+ * logs, local env files, the E2E seed). A scan that is red on a clean tree is
+ * worthless: real drift would be buried in permanent noise. These assertions
+ * pin the allowlist entries that keep the clean-tree run at zero findings.
+ */
+test("#1760: generated and local-only paths are allowlisted", () => {
+  const config = readFileSync(configPath, "utf8");
+  for (const marker of [
+    "\\.next/",
+    "coverage/",
+    "\\.expo/",
+    "\\.e2e/",
+    "\\.env(",
+  ]) {
+    assert.ok(
+      config.includes(marker),
+      `.gitleaks.toml is missing the ${marker} allowlist entry`,
+    );
+  }
+});
+
+test("#1760: secret-scan fails loudly when the config is missing", () => {
+  // `gitleaks --config <missing>` prints FTL and still exits 0 — a deleted
+  // config would silently downgrade the scan to default rules. The npm script
+  // must assert the file exists first.
+  const pkg = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8"));
+  const script = pkg.scripts["secret-scan"];
+  assert.match(script, /test -f \.gitleaks\.toml/);
+});
