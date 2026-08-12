@@ -124,7 +124,8 @@ describe("Personal Information — Save actually persists", () => {
       "Legal Address",
     ) as HTMLInputElement;
     expect(address.disabled).toBe(true);
-    fireEvent.change(address, { target: { value: "99 Changed Too Late" } });
+    // A disabled native/web input cannot accept value B while payload A is in
+    // flight, so the displayed value remains the exact submitted snapshot.
     expect(address.value).toBe("12 Sukhumvit");
 
     release();

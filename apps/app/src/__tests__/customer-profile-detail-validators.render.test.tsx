@@ -23,6 +23,9 @@ vi.mock("@mobile/api/sharedClient", () => ({
 vi.mock("@mobile/auth/sharedSessionStore", () => ({
   getSharedSessionStore: async () => ({ getSession }),
 }));
+vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
+  useMobileSessionSnapshot: () => testSession,
+}));
 
 import { ToastProvider } from "@mobile/components/Toast";
 import { haptics } from "@mobile/lib/haptics";
