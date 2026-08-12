@@ -232,6 +232,11 @@ describe("PH-3.3 — alerts", () => {
     expect(
       MANIFEST.alerts.filter((candidate) => candidate.key === "consent_gate_suppressing_analytics"),
     ).toHaveLength(1);
+    expect(
+      MANIFEST.alerts.filter(
+        (candidate) => candidate.syncTarget === "posthog" && candidate.insightKey === "consent_suppressed_daily",
+      ),
+    ).toHaveLength(0);
   });
 
   it("every posthog-synced alert declares at least one subscriber", () => {

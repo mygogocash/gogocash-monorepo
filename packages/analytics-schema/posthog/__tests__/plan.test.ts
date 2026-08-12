@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { MANIFEST } from "../manifest.ts";
 import { buildPlan, formatPlanReport } from "../plan.ts";
 import { PostHogClient } from "../posthog-client.ts";
 import type { PosthogManifest } from "../types.ts";
@@ -176,6 +177,49 @@ describe("buildPlan", () => {
 
     expect(plan.actions[0].action).toBe("create");
     expect(plan.insights[0].action).toBe("create");
+  });
+
+  it("reuses the existing consent residual insight by remote name instead of creating an orphan", async () => {
+    const residual = MANIFEST.insights.find((insight) => insight.key === "consent_suppressed_daily");
+    expect(residual).toBeDefined();
+
+    const manifest = emptyManifest();
+    manifest.insights.push(residual!);
+
+    const client = new PostHogClient({
+      apiKey: "k",
+      projectId: "1",
+      fetchImpl: fetchFixture({
+        "/actions/": { results: [] },
+        "/cohorts/": { results: [] },
+        "/insights/": {
+          results: [
+            {
+              id: 1581,
+              name: "Analytics Suppressed by Consent Gate (Daily)",
+              description: "Legacy residual description",
+              query: { kind: "InsightVizNode", source: {} },
+            },
+          ],
+        },
+        "/dashboards/": { results: [] },
+        "/alerts/": { results: [] },
+      }),
+    });
+
+    const plan = await buildPlan(manifest, client, SUBSCRIBER_IDS);
+
+    expect(plan.insights).toEqual([
+      {
+        kind: "insight",
+        key: "consent_suppressed_daily",
+        name: "Analytics Suppressed by Consent Gate (Daily)",
+        action: "update",
+        remoteId: 1581,
+        changes: ["description", "query"],
+      },
+    ]);
+    expect(plan.insights.some((entry) => entry.action === "create")).toBe(false);
   });
 
   it("only plans alerts with syncTarget=posthog — operational alerts never call the API", async () => {

@@ -353,7 +353,9 @@ const insights: PosthogManifest["insights"] = [
   },
   {
     key: "consent_suppressed_daily",
-    name: "Analytics Consent Suppression Residual (Daily)",
+    // Name is the remote identity used by diff/apply. Keep it stable so this
+    // remains an update to the existing insight rather than a duplicate create.
+    name: "Analytics Suppressed by Consent Gate (Daily)",
     description:
       "Full, unpaged daily count of analytics_consent_suppressed, broken down by deny_reason. Includes expected enforcement such as purpose_denied and missing_decision_row; use this for diagnosis, not paging.",
     kind: "trends",
