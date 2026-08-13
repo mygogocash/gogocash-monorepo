@@ -71,10 +71,18 @@ advisories in production dependencies. Measured on `main` at `e4fcc4e7`
 downloaded a newer DB and reported the first three rows as HIGH under
 `CVE-2025-71329`, `CVE-2025-71330`, and `CVE-2026-67213`. The table above is
 retained as measured evidence that scanner coverage is time-dependent, not as
-current suppression guidance. The exact-version exceptions are now recorded in
-`.trivyignore.yaml`: nanoid expires immediately after its patch clears the
-seven-day release hold, while the two no-fix image-size entries force a monthly
+current suppression guidance. The exact-version exceptions are recorded in
+`.trivyignore.yaml`, while the two no-fix image-size entries force a monthly
 reachability and upstream re-review.
+
+**Coverage update, 2026-08-14.** The advisory and a fresh Trivy DB now include
+nanoid 3.3.17 and identify 3.3.18 as the fixed 3.x release. Version 3.3.18 was
+published at 2026-08-07T16:41:05Z and had not yet cleared the repository's
+seven-day `min-release-age` gate when the finding appeared. The exact
+`pkg:npm/nanoid@3.3.17` exception therefore expires 2026-08-16 and must be
+replaced by the 3.3.18 override/lockfile update, not extended. Repository code
+has no direct nanoid/custom-generator call path; the observed copies remain
+transitive through expo-router and postcss.
 
 In that DB snapshot, Trivy found exactly **one** vulnerability in the whole tree
 at every severity including UNKNOWN and LOW. All four packages are
