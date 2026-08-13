@@ -1,11 +1,10 @@
-import { Link } from "expo-router";
+import { Link, useRouter } from "expo-router";
 import {
   BadgeCheck as BadgeCheckIcon,
   Banknote as BanknoteIcon,
   CalendarDays as CalendarIcon,
   Check as CheckIcon,
   ChevronDown as ChevronDownIcon,
-  ChevronLeft as ChevronLeftIcon,
   Copy as CopyIcon,
   HelpCircle as HelpCircleIcon,
   Hourglass as HourglassIcon,
@@ -71,6 +70,7 @@ import {
   type WalletTxStatus,
 } from "@mobile/api/walletTransactions";
 import { isCheckWithdrawResponse, isWalletResourceBlocking } from "@mobile/api/walletTypes";
+import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import {
   AccountPageShell,
   AccountWalletHeroCard,
@@ -197,6 +197,23 @@ export function CustomerWalletScreen() {
   // The shell owns the page ScrollView; the transactions list needs it to send
   // a paging shopper back to the top of the listing area on native (#1420).
   const pageScrollRef = useRef<ScrollView>(null);
+  const router = useRouter();
+  /**
+   * Return the member to wherever they came from.
+   *
+   * The frame's default destination is `/profile`, which is wrong here: My Wallet owns
+   * a bottom-nav tab, so a member can arrive from anywhere and being sent to Profile is
+   * a place they were never at. `router.back()` is a no-op with no history to pop — a
+   * deep link or a refresh straight onto this URL — so it falls back to Profile, which
+   * is what the old fixed link always did.
+   */
+  const goBackToOrigin = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace("/profile");
+  }, [router]);
   useEffect(() => {
     if (walletViewedFiredRef.current) return;
     if (walletSummaryBlocking || !liveMetrics) return;
@@ -214,15 +231,8 @@ export function CustomerWalletScreen() {
 
   if (walletSummaryBlocking) {
     const blockingWallet = isWalletResourceBlocking(walletResource.status);
-    return (
-      <AccountPageShell
-        activeRouteId="wallet"
-        onRefresh={refreshWallet}
-        showProfileRail
-        showTitle={false}
-        title={tc("My Wallet")}
-      >
-        {isDesktop ? null : <WalletHeader />}
+    const blockingBody = (
+      <>
         {walletShellWhileLoading ? <ContactSupportSection /> : null}
         <CustomerAccountResourceState
           embedded
@@ -230,21 +240,39 @@ export function CustomerWalletScreen() {
           resource={blockingWallet ? walletResource : txResource}
           resourceLabel={blockingWallet ? "wallet" : "wallet transactions"}
         />
-      </AccountPageShell>
+      </>
+    );
+
+    // Desktop keeps the shell directly: the frame does not pass `showProfileRail`, and
+    // this slice is phone-only, so routing desktop through it would drop the rail.
+    if (isDesktop) {
+      return (
+        <AccountPageShell
+          activeRouteId="wallet"
+          onRefresh={refreshWallet}
+          showProfileRail
+          showTitle={false}
+          title={tc("My Wallet")}
+        >
+          {blockingBody}
+        </AccountPageShell>
+      );
+    }
+
+    return (
+      <ProfileSubPageFrame
+        activeRouteId="wallet"
+        onBackPress={goBackToOrigin}
+        onRefresh={refreshWallet}
+        title={tc("My Wallet")}
+      >
+        {blockingBody}
+      </ProfileSubPageFrame>
     );
   }
 
-  return (
-    <AccountPageShell
-      activeRouteId="wallet"
-      onRefresh={refreshWallet}
-      scrollRef={pageScrollRef}
-      showProfileRail
-      showTitle={false}
-      title={tc("My Wallet")}
-    >
-      {/* Mobile-only back link + title — on desktop the persistent sidebar replaces it (web parity). */}
-      {isDesktop ? null : <WalletHeader />}
+  const walletBody = (
+    <>
       {isDesktop ? null : (
         <AccountWalletHeroCard
           amount={walletHeroMoney.amount}
@@ -266,7 +294,39 @@ export function CustomerWalletScreen() {
       {/* #1343 — support follows the self-service content instead of heading the
           page. It used to be the first thing above the cashback overview. */}
       <ContactSupportSection />
-    </AccountPageShell>
+    </>
+  );
+
+  // Desktop keeps the shell directly — see the loading branch above for why.
+  if (isDesktop) {
+    return (
+      <AccountPageShell
+        activeRouteId="wallet"
+        onRefresh={refreshWallet}
+        scrollRef={pageScrollRef}
+        showProfileRail
+        showTitle={false}
+        title={tc("My Wallet")}
+      >
+        {walletBody}
+      </AccountPageShell>
+    );
+  }
+
+  // Phone: the locked sub-page layout. The back row, sheet and bottom clearance now
+  // come from the frame, replacing a hand-rolled header that carried a divider rule and
+  // sat inside the shell's bordered mobile surface — neither of which the locked layout
+  // has.
+  return (
+    <ProfileSubPageFrame
+      activeRouteId="wallet"
+      onBackPress={goBackToOrigin}
+      onRefresh={refreshWallet}
+      scrollRef={pageScrollRef}
+      title={tc("My Wallet")}
+    >
+      {walletBody}
+    </ProfileSubPageFrame>
   );
 }
 
@@ -642,38 +702,6 @@ function walletStatusTextStyle(status: WalletTxStatus, styles: ReturnType<typeof
       : styles.txStatusTextFailed;
 }
 
-function WalletHeader() {
-  const styles = useThemedStyles(createWalletScreenStyles);
-  const { colors } = useTheme();
-  const tc = useCopy();
-  const [backHovered, setBackHovered] = useState(false);
-
-  return (
-    <View style={styles.walletHeader}>
-      <Link asChild href="/profile">
-        <MotionPressable
-          accessibilityLabel={tc("Back to Profile")}
-          hitSlop={{ bottom: 8, left: 8, right: 8, top: 8 }}
-          hoverLift={false}
-          onHoverIn={() => setBackHovered(true)}
-          onHoverOut={() => setBackHovered(false)}
-          pressScale={0.98}
-          style={StyleSheet.flatten([
-            styles.backButton,
-            backHovered ? styles.backButtonHovered : null,
-          ])}
-        >
-          <ChevronLeftIcon
-            color={colors.accent}
-            size={28}
-            strokeWidth={typography.iconStrokeWidth}
-          />
-        </MotionPressable>
-      </Link>
-      <Text style={styles.walletHeaderTitle}>{tc("My Wallet")}</Text>
-    </View>
-  );
-}
 
 // #1158 — help lines match the four wallet metric rows.
 const cashbackHelpLines = [
@@ -991,34 +1019,6 @@ function FilterPill({
 
 function createWalletScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
-  walletHeader: {
-    alignItems: "center",
-    borderBottomColor: "#C9D9E8",
-    borderBottomWidth: 1,
-    flexDirection: "row",
-    gap: spacing.sm,
-    marginHorizontal: -spacing.md,
-    marginTop: -spacing.md,
-    minHeight: 64,
-    paddingHorizontal: spacing.md,
-  },
-  backButton: {
-    alignItems: "center",
-    backgroundColor: "transparent",
-    height: 44,
-    justifyContent: "center",
-    width: 34,
-  },
-  backButtonHovered: {
-    backgroundColor: pickThemed(colors, "rgba(0, 100, 214, 0.08)", "rgba(0, 204, 153, 0.12)"),
-    borderRadius: 12,
-  },
-  walletHeaderTitle: {
-    color: colors.accent,
-    fontFamily: typography.family,
-    fontSize: 22,
-    fontWeight: "700",
-  },
   cashbackSummaryCard: {
     backgroundColor: colors.card,
     borderColor: colors.border,

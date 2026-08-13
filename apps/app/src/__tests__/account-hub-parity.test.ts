@@ -103,7 +103,11 @@ describe("Account hub route parity", () => {
     expect(walletFile).toContain('activeRouteId="wallet"');
     expect(walletFile).toContain("showTitle={false}");
     expect(walletFile).toContain("AccountPageShell");
-    expect(walletFile).toContain("WalletHeader");
+    // The mobile back row is still there; it moved from a hand-rolled `WalletHeader`
+    // into the shared `ProfileSubPageFrame` when the wallet adopted the locked layout,
+    // so the guarantee is unchanged — the owner is not.
+    expect(walletFile).toContain("ProfileSubPageFrame");
+    expect(walletFile).not.toContain("WalletHeader");
     // #1343 — the bespoke WalletSupportBanner is gone. Wallet and Missing Orders
     // now render the shared ContactSupportSection, and on wallet it follows the
     // self-service content instead of heading the page.

@@ -251,20 +251,17 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
     expect(walletSource).toContain("hitSlop=");
   });
 
-  it("disables default hoverLift on the back chevron and uses a subtle rounded hover tint", () => {
-    // Default MotionPressable hoverLift draws an awkward rectangular light-blue
-    // background on the 34x40px icon-only back control — disable it and apply a
-    // rounded accent tint via backButtonHovered instead.
-    const walletHeaderBlock = walletSource.slice(
-      walletSource.indexOf("function WalletHeader"),
-      walletSource.indexOf("function WalletSupportBanner"),
-    );
-    expect(walletHeaderBlock).toContain("hoverLift={false}");
-    expect(walletHeaderBlock).toContain("backButtonHovered");
-    expect(walletHeaderBlock).toContain("onHoverIn");
-    expect(walletHeaderBlock).toContain("onHoverOut");
-    expect(walletSource).toContain("backButtonHovered:");
-  });
+  /*
+   * REMOVED with the wallet's adoption of the locked sub-page layout: this pinned a
+   * hover treatment on a 34x40 icon-only back control that no longer exists.
+   *
+   * The defect it guarded — MotionPressable's default hoverLift painting a rectangular
+   * tint on a small icon box — cannot recur on the replacement: ProfileSubPageFrame's
+   * back row is a plain `Pressable` (no MotionPressable, so no hoverLift at all), it is
+   * a full-width row rather than an icon box, and it is not rendered on desktop, where
+   * hover applies. `wallet-subpage-frame` asserts the old control and its styles are
+   * gone; `profile-subpage-frame` owns the replacement.
+   */
 
   it("renders an in-shell wallet skeleton while the backend resource is loading", () => {
     expect(walletSource).toContain("walletShellWhileLoading");
