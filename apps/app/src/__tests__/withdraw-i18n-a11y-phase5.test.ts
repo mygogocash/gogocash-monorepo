@@ -43,3 +43,36 @@ describe("withdraw i18n + a11y Phase 5 (#1148)", () => {
     expect(translateCopy(SUCCESS_MINIPAY, "th")).toContain("{currency}");
   });
 });
+
+/*
+ * Founder call 2026-08-13: the withdraw form's heading is shortened to "Withdraw your
+ * Cashback".
+ *
+ * The long version was in the SHARED web catalog and had a reviewed Thai translation.
+ * Retyping the English there would have been silent for the whole QA pass: tc() resolves
+ * Thai by looking the ENGLISH string up, so an unknown string simply renders in English —
+ * no key error, no failing test, just a Thai member reading English. The replacement gets
+ * its own mobile-overlay entry instead, which also keeps `sync:i18n` from stamping it out.
+ */
+describe("withdraw heading — shortened without dropping Thai", () => {
+  it("the screen uses the shortened wording", () => {
+    expect(read("src/screens/CustomerMoneyActionScreen.tsx")).toContain(
+      'cardHeading: "Withdraw your Cashback",',
+    );
+  });
+
+  it("the shortened wording still renders Thai, not an English fallback", () => {
+    expect(translateCopy("Withdraw your Cashback", "th")).toBe(
+      "ถอนเงินคืนที่ได้รับ",
+    );
+  });
+
+  it("it lives in the mobile overlay, not the synced web catalog", async () => {
+    // The web app keeps the long heading until the founder says otherwise; the overlay is
+    // where mobile-only copy survives the next `sync:i18n`.
+    const overlayEn = (await import("@mobile/messages/mobile-overlay.en.json"))
+      .default as Record<string, string>;
+
+    expect(Object.values(overlayEn)).toContain("Withdraw your Cashback");
+  });
+});

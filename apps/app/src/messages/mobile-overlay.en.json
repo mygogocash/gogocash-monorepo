@@ -649,5 +649,7 @@
   "mobileRatingRetry": "Try again",
   "walletTotalCashbackAvailable": "Total Cashback Available",
   "withdrawMethodEmptyLine1": "Choose how you'd like to get paid.",
-  "withdrawMethodEmptyLine2": "Add your preferred payout method below."
+  "withdrawMethodEmptyLine2": "Add your preferred payout method below.",
+  "mobileSubPageBackAction": "Back",
+  "mobileWithdrawFormHeading": "Withdraw your Cashback"
 }

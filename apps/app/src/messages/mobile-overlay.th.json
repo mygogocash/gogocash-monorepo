@@ -649,5 +649,7 @@
   "mobileRatingRetry": "ลองอีกครั้ง",
   "walletTotalCashbackAvailable": "ยอดเงินคืนที่ถอนได้",
   "withdrawMethodEmptyLine1": "เลือกวิธีรับเงินที่คุณต้องการ",
-  "withdrawMethodEmptyLine2": "เพิ่มช่องทางรับเงินของคุณด้านล่าง"
+  "withdrawMethodEmptyLine2": "เพิ่มช่องทางรับเงินของคุณด้านล่าง",
+  "mobileSubPageBackAction": "ย้อนกลับ",
+  "mobileWithdrawFormHeading": "ถอนเงินคืนที่ได้รับ"
 }

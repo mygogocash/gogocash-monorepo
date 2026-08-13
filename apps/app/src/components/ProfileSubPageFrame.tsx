@@ -18,6 +18,7 @@ import {
   type AccountRouteId,
 } from "@mobile/components/AccountPageShell";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
+import { useCopy } from "@mobile/i18n/useCopy";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -142,7 +143,9 @@ export function ProfileSubPageFrame({
             rather than starting below it. Desktop keeps a fully-rounded surface. */}
         <View style={isDesktop ? styles.desktopSurface : styles.sheet}>
           {keyboardAware ? (
-            <KeyboardAwareScreen contentContainerStyle={content}>{children}</KeyboardAwareScreen>
+            <KeyboardAwareScreen contentContainerStyle={content}>
+              {children}
+            </KeyboardAwareScreen>
           ) : (
             <View style={content}>{children}</View>
           )}
@@ -160,8 +163,16 @@ function ProfileSubPageTopBar({
   title: string;
 }) {
   const styles = useThemedStyles(createProfileSubPageFrameStyles);
+  const tc = useCopy();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  /*
+   * The row is a chevron plus the page title, so without an explicit label a screen
+   * reader names this control after the page — and on Withdraw that collides head-on
+   * with the button that moves the money: two "Withdraw, button"s, one going back.
+   * Naming the purpose first resolves it while keeping the page name announced.
+   */
+  const backLabel = `${tc("Back")}: ${title}`;
   // FLATTENED for the `Link asChild` reason below; shared so both branches are identical
   // apart from what the press does.
   const barStyle = StyleSheet.flatten([
@@ -170,7 +181,11 @@ function ProfileSubPageTopBar({
   ]);
   const barContent = (
     <>
-      <ChevronLeftIcon color={colors.accent} size={26} strokeWidth={typography.iconStrokeWidth} />
+      <ChevronLeftIcon
+        color={colors.accent}
+        size={26}
+        strokeWidth={typography.iconStrokeWidth}
+      />
       <Text style={styles.topBarTitle}>{title}</Text>
     </>
   );
@@ -181,6 +196,7 @@ function ProfileSubPageTopBar({
   if (onBackPress) {
     return (
       <Pressable
+        accessibilityLabel={backLabel}
         accessibilityRole="button"
         hitSlop={8}
         onPress={onBackPress}
@@ -195,6 +211,7 @@ function ProfileSubPageTopBar({
     <Link asChild href="/profile">
       {/* hitSlop keeps the 26px chevron's tappable area at the 44px minimum target. */}
       <Pressable
+        accessibilityLabel={backLabel}
         accessibilityRole="link"
         hitSlop={8}
         // FLATTENED on purpose: `Link asChild` clones this child, and expo-router throws

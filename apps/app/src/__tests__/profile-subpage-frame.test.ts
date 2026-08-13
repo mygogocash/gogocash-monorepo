@@ -36,7 +36,9 @@ describe("ProfileSubPageFrame (shared Profile sub-page layout)", () => {
     // Pinned to Home so the two surfaces stay one system.
     expect(homeStyles).toContain("borderTopLeftRadius: 34");
     expect(frameFile).toMatch(/const CONTENT_SHEET_RADIUS\s*=\s*34/);
-    expect(frameFile).toMatch(/sheet:\s*\{[^}]*borderTopLeftRadius:\s*CONTENT_SHEET_RADIUS/);
+    expect(frameFile).toMatch(
+      /sheet:\s*\{[^}]*borderTopLeftRadius:\s*CONTENT_SHEET_RADIUS/,
+    );
     expect(frameFile).toContain("contentEdgeToEdge");
     // Keeps the Profile tab lit in the bottom nav on all four sub-pages. Set once here
     // now, so `account-hub-parity` no longer asserts it per screen.
@@ -81,7 +83,9 @@ describe("ProfileSubPageFrame (shared Profile sub-page layout)", () => {
     const frameFile = readMobileFile(FRAME_FILE);
 
     expect(frameFile).toMatch(/const PROFILE_TOP_BAR_TOP_GAP\s*=\s*32/);
-    expect(frameFile).toMatch(/paddingTop:\s*insets\.top\s*\+\s*PROFILE_TOP_BAR_TOP_GAP/);
+    expect(frameFile).toMatch(
+      /paddingTop:\s*insets\.top\s*\+\s*PROFILE_TOP_BAR_TOP_GAP/,
+    );
     // The way back to the Profile menu, for all four sub-pages. `account-hub-parity`
     // used to assert this per screen, where an unrelated "/profile" string elsewhere in
     // the file could satisfy it.
@@ -107,7 +111,9 @@ describe("ProfileSubPageFrame (shared Profile sub-page layout)", () => {
     expect(shellFile).toMatch(/questContentFill:\s*\{[^}]*flexGrow:\s*1/);
     // Scoped to the opt-in, so the other 20 shell screens keep their current height
     // behaviour.
-    expect(shellFile).toMatch(/contentEdgeToEdge\s*\?\s*styles\.questContentFill\s*:\s*null/);
+    expect(shellFile).toMatch(
+      /contentEdgeToEdge\s*\?\s*styles\.questContentFill\s*:\s*null/,
+    );
     expect(frameFile).toMatch(/stack:\s*\{[^}]*flexGrow:\s*1/);
     expect(frameFile).toMatch(/sheet:\s*\{[^}]*flexGrow:\s*1/);
   });
@@ -128,7 +134,9 @@ describe("ProfileSubPageFrame (shared Profile sub-page layout)", () => {
     expect(frameFile).toContain("if (onBackPress) {");
     expect(frameFile).toContain("onPress={onBackPress}");
     // The handler branch must NOT sit inside Link — expo-router would navigate too.
-    expect(frameFile).toMatch(/if \(onBackPress\) \{[\s\S]*?<Pressable[\s\S]*?\}\s*return \(\s*<Link asChild href="\/profile">/);
+    expect(frameFile).toMatch(
+      /if \(onBackPress\) \{[\s\S]*?<Pressable[\s\S]*?\}\s*return \(\s*<Link asChild href="\/profile">/,
+    );
     // ...and the four Profile pages keep the plain link.
     expect(frameFile).toContain('href="/profile"');
   });
@@ -152,7 +160,9 @@ describe("ProfileSubPageFrame (shared Profile sub-page layout)", () => {
   it("refresh > given a page with pull-to-refresh > then the frame forwards it", () => {
     const frameFile = readMobileFile(FRAME_FILE);
 
-    expect(frameFile).toMatch(/onRefresh\?: \(\) => Promise<unknown> \| unknown;/);
+    expect(frameFile).toMatch(
+      /onRefresh\?: \(\) => Promise<unknown> \| unknown;/,
+    );
     expect(frameFile).toContain("onRefresh={onRefresh}");
   });
 
@@ -180,5 +190,49 @@ describe("ProfileSubPageFrame (shared Profile sub-page layout)", () => {
       expect(screenFile).not.toMatch(/function \w*TopBar\(/);
       expect(screenFile).not.toContain("<AccountPageShell");
     }
+  });
+});
+
+/*
+ * Regression, found by the render suite the day Withdraw joined the frame (2026-08-13).
+ *
+ * The back row is a chevron plus the page title inside ONE Pressable, so with no explicit
+ * label a screen reader names the control after the page. On every page converted before
+ * Withdraw that read fine. On Withdraw it collided head-on with the button that moves the
+ * money: two controls announcing "Withdraw, button", one of which goes back.
+ */
+describe("ProfileSubPageFrame back row — named as a back control, not as the page", () => {
+  const frameFile = readMobileFile(FRAME_FILE);
+
+  it("both branches carry the label, not just the handler one", () => {
+    // The Link branch (no onBackPress) is the one four of the pages use; labelling only
+    // the Pressable branch would have left the collision in place for most of them.
+    expect(frameFile.match(/accessibilityLabel=\{backLabel\}/g)).toHaveLength(
+      2,
+    );
+  });
+
+  it("the label leads with the purpose and keeps the page name", () => {
+    // Purpose first is what breaks the tie with a same-named action button; the title is
+    // kept so a screen-reader user still hears which page they are on.
+    expect(frameFile).toMatch(
+      /const backLabel = `\$\{tc\("Back"\)\}: \$\{title\}`;/,
+    );
+  });
+
+  it("the word is translated, not hardcoded English", () => {
+    expect(frameFile).toContain('from "@mobile/i18n/useCopy"');
+  });
+});
+
+describe("ProfileSubPageFrame back row — the Thai side exists", () => {
+  it('"Back" resolves to Thai rather than falling back to English', async () => {
+    // tc() resolves by looking the ENGLISH string up in the catalog, so a missing entry is
+    // silent: Thai members would simply hear the English word with no test failing.
+    const { EN_VALUE_TO_KEY, MESSAGES } = await import("@mobile/i18n/messages");
+    const key = EN_VALUE_TO_KEY.get("Back");
+
+    expect(key).toBeDefined();
+    expect(MESSAGES.th[key!]).toBe("ย้อนกลับ");
   });
 });
