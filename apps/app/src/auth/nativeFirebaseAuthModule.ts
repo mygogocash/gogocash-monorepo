@@ -29,11 +29,32 @@ export type NativeFirebaseAuthHandle = {
   auth: RnfbAuth;
 };
 
-function unavailable(reason: NativeFirebaseAuthUnavailableReason): Error {
+const SAFE_NATIVE_CAUSE_TOKEN = /^[A-Za-z][A-Za-z0-9_./:-]{0,127}$/;
+
+function unavailable(
+  reason: NativeFirebaseAuthUnavailableReason,
+  cause: unknown,
+): Error {
   return Object.assign(new Error(NATIVE_FIREBASE_AUTH_UNAVAILABLE_MESSAGE), {
+    cause,
     code: NATIVE_FIREBASE_AUTH_UNAVAILABLE_CODE,
     reason,
   });
+}
+
+function nativeCauseContext(error: unknown): Record<string, string> {
+  const cause = (error as { cause?: unknown } | null)?.cause;
+  const code = (cause as { code?: unknown } | null)?.code;
+  const name = cause instanceof Error ? cause.name : undefined;
+
+  return {
+    ...(typeof code === "string" && SAFE_NATIVE_CAUSE_TOKEN.test(code)
+      ? { native_cause_code: code }
+      : {}),
+    ...(typeof name === "string" && SAFE_NATIVE_CAUSE_TOKEN.test(name)
+      ? { native_cause_name: name }
+      : {}),
+  };
 }
 
 /**
@@ -49,15 +70,15 @@ export async function loadNativeFirebaseAuth(): Promise<NativeFirebaseAuthHandle
   let rnfbAuth: RnfbAuthModule;
   try {
     rnfbAuth = await import("@react-native-firebase/auth");
-  } catch {
-    throw unavailable("module-missing");
+  } catch (cause) {
+    throw unavailable("module-missing", cause);
   }
 
   let auth: RnfbAuth;
   try {
     auth = rnfbAuth.getAuth();
-  } catch {
-    throw unavailable("default-app-missing");
+  } catch (cause) {
+    throw unavailable("default-app-missing", cause);
   }
 
   return { rnfbAuth, auth };
@@ -125,6 +146,7 @@ function reportProbeFailure(
         step: "availability-probe",
         $exception_fingerprint: "native_firebase_auth_unavailable",
         reason,
+        ...nativeCauseContext(error),
       });
     })
     .catch(() => {

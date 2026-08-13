@@ -21,9 +21,9 @@ vi.mock("@mobile/observability/client", () => ({ captureHandledException }));
 vi.mock("@react-native-firebase/auth", () => ({
   getAuth: () => {
     if (!rnfbState.available) {
-      // What RNFB actually throws on a binary with no linked native module —
-      // Expo Go, a dev client, or a prebuild with no google services file.
-      throw new Error("Native module RNFBAppModule not found");
+      throw Object.assign(new Error("No Firebase App '[DEFAULT]' has been created"), {
+        code: "app/no-app",
+      });
     }
     return { kind: "rnfb-auth" };
   },
@@ -70,6 +70,10 @@ describe("native Firebase auth seam (#1782)", () => {
     expect(nativeFirebaseAuthUnavailableReason(error)).toBe(
       "default-app-missing",
     );
+    expect((error as Error & { cause?: unknown }).cause).toMatchObject({
+      code: "app/no-app",
+      message: "No Firebase App '[DEFAULT]' has been created",
+    });
   });
 
   describe("probeNativeFirebaseAuth", () => {
@@ -117,6 +121,8 @@ describe("native Firebase auth seam (#1782)", () => {
           feature: "native-firebase-auth",
           step: "availability-probe",
           $exception_fingerprint: "native_firebase_auth_unavailable",
+          native_cause_code: "app/no-app",
+          native_cause_name: "Error",
           reason: "default-app-missing",
         }),
       );
