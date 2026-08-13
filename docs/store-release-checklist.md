@@ -36,7 +36,10 @@ production-access application is enabled. Until Play grants that access:
   `Precondition check failed` before it can create a draft; and
 - do not treat an internal or closed-track release as public production proof.
 
-Build 0.7.0/version code 72 was sent to closed Alpha review on 2026-08-14. See
+Build 0.7.0/version code 72 remains internal-only. It uses the normal
+`production` OTA channel, so the attempted closed Alpha promotion was removed
+from review and discarded on 2026-08-14. Alpha remains active on 0.5.1/version
+code 70, and no replacement `production-closed` AAB has been started. See
 [`knowledge/delivery/play-production-access.md`](../knowledge/delivery/play-production-access.md)
 for the live provider receipt and remaining sequence.
 
@@ -91,8 +94,8 @@ detail that most often looks like "the token isn't set" when it is.
 | Gate                                           | Owner                   | Current status | Required evidence                                                                                                        |
 | ---------------------------------------------- | ----------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | Production Android + iOS Firebase files in EAS | Founder                 | Blocked        | Download prod files → local validator PASS → EAS `production` secrets; project `gogocash-7518f`; device OTP proof        |
-| Play app + closed track                        | Founder                 | Blocked        | `co.gogocash.app` entry, first accepted AAB, opt-in URL                                                                  |
-| Play tester clock                              | Founder                 | Blocked        | Day 1 date and daily proof of at least 12 opted-in testers for 14 continuous days                                        |
+| Play app + internal/closed tracks              | Founder                 | ◐ active / gated | App 4972038426485039964 exists; internal 0.7.0/72; Alpha 0.5.1/70; fresh `production-closed` AAB + opt-in URL required |
+| Play tester clock                              | Founder                 | ◐ day 3 of 14  | 12 testers continuously opted in; Play reported 11 days remaining on 2026-08-14                                         |
 | Play Google OAuth signing association          | Founder + repo          | Blocked        | Play App Signing SHA-1 registered in Firebase; refreshed JSON passes type-1 OAuth validator; device Google login         |
 | Play App Links signing association              | Founder + repo          | Blocked        | 32-pair SHA-256 committed, live assetlinks match, device verification                                                    |
 | Apple credentials + ASC app                    | Founder                 | Blocked        | team, distribution certificate, provisioning profile, numeric ASC app ID                                                 |
@@ -107,7 +110,7 @@ Append one row per exact artifact. Do not overwrite failed or superseded rows.
 
 | Date      | Source SHA | Platform/profile              | EAS build ID | App version/build | EAS environment | Artifact hash | Store track/build | Signing/config hash | Device/OS | API host                  | Owner | Result/evidence |
 | --------- | ---------- | ----------------------------- | ------------ | ----------------- | --------------- | ------------- | ----------------- | ------------------- | --------- | ------------------------- | ----- | --------------- |
-| _pending_ |            | Android / `production-closed` |              |                   | `production`    |               | Play `GoGoCash Alpha` |                     |           | `https://api.gogocash.co` |       |                 |
+| _not started_ |       | Android / `production-closed` |              |                   | `production`    |               | Play `GoGoCash Alpha` |                     |           | `https://api.gogocash.co` |       | Fresh isolated AAB required; build 72 is internal-only on `production` channel |
 | _pending_ |            | iOS / `production`            |              |                   | `production`    |               | TestFlight        |                     |           | `https://api.gogocash.co` |       |                 |
 
 ## Privacy and release policy
