@@ -13,8 +13,8 @@ what remains, who owns it, and in what order. Update it as items close.
 | 3   | GoGoTrack `PACKAGE_USAGE_STATS` gated out of store builds   | Repo                                                  | **Blocker**                 | ✅ this PR                      |
 | 4   | Android App Links (intentFilters + assetlinks.json)         | Repo + Founder (SHA)                                  | Required                    | ✅ config / ☐ real SHA          |
 | 5   | Production profile: backend data + no-Sentry policy         | Repo                                                  | Required                    | ✅ guarded                      |
-| 6   | Depot CI + local store configuration contracts              | Repo                                                  | Required                    | ✅ source gates / ☐ artifact    |
-| 7   | Play Console account, first manual AAB upload, submit creds | Founder (console)                                     | Required                    | ☐                               |
+| 6   | Depot CI + local store configuration contracts              | Repo                                                  | Required                    | ✅ gates / ◐ internal artifact / ☐ isolated AAB |
+| 7   | Play app, submit service account, first AAB + test tracks    | Founder + Repo                                        | Required                    | ✅ app/creds/internal/Alpha / ☐ production access |
 | 8   | Store listing: copy, screenshots, feature graphic, icon     | ✅ drafted in `apps/app/store/play/` — founder review | Required                    | ✅ dimensions / ◐ founder paste |
 | 9   | Data safety form + Financial features declaration           | Founder — paste kit in `store/play/`                  | Required                    | ✅ kit / ☐ console submit       |
 | 10  | Reviewer login credentials (App access)                     | Founder — steps in `DECLARATIONS.md`                  | Required                    | ✅ kit / ☐ credentials          |
@@ -141,9 +141,14 @@ Live provider readback for issue #1793:
 - All 12 required testers are opted in. On 2026-08-14, Play reported 3
   continuous days complete and 11 days remaining.
 - Production is inactive and **Apply for production** is disabled.
-- Internal testing is active on 0.7.0 (version code 72).
-- The existing closed Alpha track is active. Promotion of 0.7.0/version code 72
-  to that track was sent to Google for review on 2026-08-14.
+- Internal testing is active on 0.7.0 (version code 72). This artifact uses
+  the normal `production` OTA channel and remains internal-only.
+- The existing closed Alpha track remains active on 0.5.1 (version code 70).
+- The attempted 0.7.0/version code 72 Alpha promotion was removed from Google
+  review and its draft was discarded on 2026-08-14. Publishing overview has no
+  pending changes.
+- No replacement `production-closed` AAB has been started. Build and submit a
+  fresh isolated artifact before the next Alpha promotion.
 - Managed publishing is off.
 
 Until Play grants production access, do not retry
