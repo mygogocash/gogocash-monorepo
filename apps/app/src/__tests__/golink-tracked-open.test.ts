@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { GoLinkProductPreview } from "@mobile/api/golinkPreview";
+
 vi.mock("expo-constants", () => ({
   default: {
     expoConfig: {
@@ -43,7 +45,7 @@ vi.mock("@mobile/api/affiliateDeeplink", () => ({
 }));
 
 const { fetchGoLinkPreview } = vi.hoisted(() => ({
-  fetchGoLinkPreview: vi.fn(async () => ({
+  fetchGoLinkPreview: vi.fn(async (): Promise<GoLinkProductPreview> => ({
     title: null,
     imageUrl: null,
     description: null,
