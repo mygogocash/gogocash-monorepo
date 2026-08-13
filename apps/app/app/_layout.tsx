@@ -4,6 +4,7 @@ import {
   Stack,
   ThemeProvider as NavThemeProvider,
 } from "expo-router";
+import { Observe, ObserveRoot } from "expo-observe";
 
 import { CanonicalWebHostRedirect } from "@mobile/auth/CanonicalWebHostRedirect";
 import { redirectWebAliasToCanonicalHost } from "@mobile/auth/canonicalWebOrigin";
@@ -60,6 +61,51 @@ startReferralCapture();
 // script-src (#1264). No pre-hydration ordering constraint; no-op off web.
 startImageDownloadDeterrent();
 
+// EAS Observe (performance + stability metrics). MUST run at module scope: the
+// expo-router integration snapshots this config when ObserveRoot's provider first
+// renders and throws outright if the flag flips after mount ("Router integration
+// was enabled after application mounted"). Module scope in this file is the last
+// moment before `ObserveRoot.wrap(RootLayout)` below mounts. No-ops on web, where
+// the module is a registerWebModule stub, so the web export is unaffected.
+//
+// Enabling the router integration upgrades the metrics from app-startup-only to
+// per-route `cold_ttr` / `warm_ttr` / `tti`.
+//
+// `filteredParams` drops these keys from the exported route params AND suppresses
+// the URL entirely whenever one of them is present. Every module-scope handoff
+// above lands a secret on a real route as a query param — LINE returns OAuth
+// `code`/`state` to `/`, Telegram carries signed `tgWebAppData`, invite links carry
+// `referral_id` (a user id) — so none of them may reach the metrics pipeline.
+// Listing a key that never appears on a route costs nothing, so the list is
+// deliberately generous.
+Observe.configure({
+  // Without this, `environment` defaults to NODE_ENV — which is "production" in
+  // EVERY release build, so staging and preview metrics would land in the same
+  // bucket as real production traffic. EXPO_PUBLIC_APP_ENV is inlined by Metro at
+  // build time; read it directly rather than via getMobileEnv(), which runs
+  // validateMobileEnv() and can throw — not worth the risk at module scope, before
+  // the first render, where a throw is an unrecoverable white screen.
+  environment: process.env.EXPO_PUBLIC_APP_ENV?.trim() || "development",
+  integrations: {
+    "expo-router": {
+      filteredParams: [
+        "access_token",
+        "callbackUrl",
+        "code",
+        "email",
+        "id_token",
+        "liff.state",
+        "phone",
+        "referral_id",
+        "refresh_token",
+        "state",
+        "tgWebAppData",
+        "token",
+      ],
+    },
+  },
+});
+
 // Authenticated-only routes — the `requiresAuth: true` entries from
 // `mobileParityRoutes` (src/navigation/routes.ts). Listed as expo-router screen
 // names (path relative to app/, keeping `index` for directory index files).
@@ -99,7 +145,7 @@ const PROTECTED_SCREEN_NAMES = [
   "gototrack/merchant/[id]",
 ] as const;
 
-export default function RootLayout() {
+function RootLayout() {
   return (
     <AppProviders>
       <CanonicalWebHostRedirect />
@@ -110,6 +156,11 @@ export default function RootLayout() {
     </AppProviders>
   );
 }
+
+// `ObserveRoot.wrap` mounts AppMetricsRoot + the router-integration provider ABOVE
+// AppProviders, so Time to First Render is measured from the real JS entry rather
+// than from after the font/session bootstrap gate inside AppProviders.
+export default ObserveRoot.wrap(RootLayout);
 
 /**
  * Root navigator with expo-router native route protection.

@@ -130,7 +130,17 @@ describe("native oauth config parity", () => {
     ).toHaveLength(1);
 
     const appConfigSource = readAppFile("app.config.js");
-    expect(appConfigSource).toContain('version: "0.6.0"');
+    // 0.6.0 is the version whose binaries FIRST contain the fbsdk native bridge,
+    // and runtimeVersion follows appVersion — so the invariant is a floor, not an
+    // equality. Pinning the literal made every legitimate version bump fail this
+    // Facebook test for no reason (it broke on the 0.7.0 expo-observe bump).
+    const appVersion =
+      /version: "([\d.]+)"/.exec(appConfigSource)?.[1] ?? "0.0.0";
+    const [major, minor] = appVersion.split(".").map(Number);
+    expect(
+      major > 0 || minor >= 6,
+      `fbsdk native bridge needs version >= 0.6.0, config says ${appVersion}`,
+    ).toBe(true);
     expect(appConfigSource).toContain('policy: "appVersion"');
   });
 

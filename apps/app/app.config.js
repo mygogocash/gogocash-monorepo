@@ -184,6 +184,12 @@ const mobileExpoConfig = ({ config }) => ({
   name: appIdentity.displayName,
   slug: "gogocash-mobile",
   scheme: appIdentity.scheme,
+  // 0.7.0: adds the expo-observe native module (EAS Observe startup/navigation
+  // metrics). A NEW RUNTIME: 0.6.x binaries do not contain the ExpoObserve module,
+  // and app/_layout.tsx calls Observe.configure() at MODULE SCOPE — before any
+  // screen mounts — so OTA-ing this JS to 0.6.x would fault app-wide on launch.
+  // Same failure shape as the 0.4.0 expo-glass-effect entry below. Both stores
+  // need a fresh native build; this cannot ship as an update.
   // 0.6.0: adds react-native-fbsdk-next so Android Facebook sign-in uses the
   // Facebook Android SDK required by Meta instead of RNFirebase's unsupported
   // hosted popup. Existing 0.5.x binaries do not contain that native bridge;
@@ -212,7 +218,7 @@ const mobileExpoConfig = ({ config }) => ({
   // 0.3.0: adds Google Sign-In native module (dormant until EXPO_PUBLIC_GOOGLE_*_CLIENT_ID).
   // 0.2.0: adds the @react-native-firebase native module (phone OTP) — a new
   // runtime; 0.1.0 binaries must not receive this JS.
-  version: "0.6.0",
+  version: "0.7.0",
   // OTA: native builds with the same app version receive eas update bundles.
   // `production-gogopass` is the exact exception: native release only until
   // its dedicated channel has guarded branch + RevenueCat environment tooling.

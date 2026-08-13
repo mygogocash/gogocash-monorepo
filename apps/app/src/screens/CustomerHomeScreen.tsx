@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useObserve } from "expo-observe";
 import {
   ChevronUp as ChevronUpIcon,
   Search as SearchIcon,
@@ -165,6 +166,30 @@ export function CustomerHomeScreen() {
     fixtureData: { data: [] },
     resourceId: "landingRails",
   });
+  // EAS Observe TTI for the default cold-start route. AppProviders already gates
+  // this whole subtree behind fonts + session hydration, so by the time this screen
+  // mounts the auth check is done; the brand catalog is the last thing standing
+  // between a skeleton and a usable home screen.
+  //
+  // Marked when the catalog SETTLES, not only when it reaches "ready": "empty",
+  // "error" and "offline" all render an actionable state (CustomerAccountResourceState
+  // with a retry), so the screen genuinely is interactive. Waiting for "ready" alone
+  // would emit no TTI at all for failed loads and bias the metric toward healthy
+  // sessions. `catalogStatus` keeps the two apart on the dashboard — otherwise a fast
+  // API error looks indistinguishable from a fast successful load.
+  //
+  // Imperative rather than <ObserveInteractiveMarker/> because the status is only
+  // known at settle time, and the marker is fire-once on mount (changing its params
+  // afterwards warns in development). The ref makes this fire exactly once.
+  const { markInteractive } = useObserve();
+  const catalogInteractiveMarkedRef = useRef(false);
+  const brandCatalogStatus = brandCatalogResource.status;
+  useEffect(() => {
+    if (catalogInteractiveMarkedRef.current) return;
+    if (brandCatalogStatus === "loading") return;
+    catalogInteractiveMarkedRef.current = true;
+    markInteractive({ params: { catalogStatus: brandCatalogStatus } });
+  }, [brandCatalogStatus, markInteractive]);
   const { onRefresh: onPullToRefresh, refreshing } = usePublicCatalogPullToRefresh();
   const handleMobileScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {

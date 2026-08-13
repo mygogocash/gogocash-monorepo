@@ -1,4 +1,5 @@
 import { Redirect } from "expo-router";
+import { ObserveInteractiveMarker } from "expo-observe";
 
 import { buildProtectedLoginRedirect } from "@mobile/auth/routeGuard";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
@@ -21,5 +22,15 @@ export default function WalletRoute() {
     return <Redirect href={(buildProtectedLoginRedirect("/wallet") ?? "/login") as never} />;
   }
 
-  return <CustomerWalletScreen />;
+  return (
+    <>
+      <CustomerWalletScreen />
+      {/* EAS Observe TTI: `/wallet` is a cold-start landing in its own right — LINE and
+          Telegram Mini App handoffs and shared deep links open it directly. Marked only
+          on this branch: the `!ready` branch above is a loading placeholder (not
+          interactive), and the unauthenticated branch redirects to `/login`, which marks
+          its own TTI. Fire-once on mount. */}
+      <ObserveInteractiveMarker />
+    </>
+  );
 }

@@ -68,6 +68,11 @@ export default defineConfig({
       // payoutMethodModel mints ids with expo-crypto (Hermes has no `crypto`
       // global); same ExpoGlobal trap.
       { find: "expo-crypto", replacement: stub("expoCryptoStub.ts") },
+      // EAS Observe wraps the root layout and marks TTI on the cold-start entry
+      // routes (/login, /register, /wallet) plus the home screen; the real package
+      // is a native module — same ExpoGlobal trap. Metrics only flow from device
+      // builds, so the harness needs the API surface, not the behavior.
+      { find: "expo-observe", replacement: stub("expoObserveStub.ts") },
       // Dual-SDK platform files (firebase phone recaptcha precedent): force web
       // roots in the happy-dom harness so posthog-react-native stays out of the
       // default AppProviders graph. Native-client tests import `.native` explicitly.
