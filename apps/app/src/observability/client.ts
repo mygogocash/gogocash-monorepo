@@ -6,6 +6,10 @@ import * as Sentry from "@sentry/react-native";
 import { getRegisteredAnalyticsAdapter } from "@mobile/analytics/adapters";
 import { resolveAnalyticsEnv } from "@mobile/analytics/bus";
 import { getMobileEnv } from "@mobile/config/env";
+import {
+  decideExceptionEmit,
+  exceptionIdentityKey,
+} from "./exceptionTelemetryBudget";
 
 let sentryStarted = false;
 
@@ -104,6 +108,18 @@ function emitExceptionTelemetry(
     const platform =
       Platform.OS === "web" ? "web" : Platform.OS === "ios" ? "ios" : "android";
 
+    // PostHog-only damping. Sentry already captured this occurrence above and
+    // keeps every one of them, so a suppressed duplicate stays reconstructable
+    // there via `sentry_event_id` — nothing goes dark. Suppressed duplicates
+    // ride the next emit for the same key as `suppressed_count`, the same
+    // contract `api_request_failed` already uses.
+    const budget = decideExceptionEmit({
+      key: exceptionIdentityKey(error, context, routeGroup),
+    });
+    if (!budget.emit) {
+      return;
+    }
+
     // Forward the caller's context so the PH Error Tracking side actually has
     // the properties the call sites attach (e.g. affiliate mint fallback's
     // status/offerId/merchantId and its $exception_fingerprint grouping key).
@@ -133,6 +149,9 @@ function emitExceptionTelemetry(
       platform,
       severity: "error",
       ...(routeGroup ? { route_group: routeGroup } : {}),
+      ...(budget.suppressedCount > 0
+        ? { suppressed_count: budget.suppressedCount }
+        : {}),
       ...(typeof sentryEventId === "string" && sentryEventId.length > 0
         ? { sentry_event_id: sentryEventId }
         : {}),

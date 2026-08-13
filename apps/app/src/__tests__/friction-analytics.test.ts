@@ -27,6 +27,7 @@ import {
   classifyApiErrorClass,
   resetApiTelemetryBudgetForTests,
 } from "@mobile/analytics/apiTelemetryBudget";
+import { resetExceptionTelemetryBudgetForTests } from "@mobile/observability/exceptionTelemetryBudget";
 import { API_SLOW_THRESHOLD_MS } from "@mobile/analytics/endpointGroup";
 import {
   ANALYTICS_EVENTS,
@@ -371,6 +372,10 @@ describe("D9 friction > observability choke point", () => {
   beforeEach(async () => {
     _resetConsentCacheForTesting();
     _resetAnalyticsAmbientForTesting();
+    // The PostHog exception budget is per-session module state, so without this
+    // the second test in this block is deduped against the first and sees no
+    // adapter call. Same contract as resetApiTelemetryBudgetForTests above.
+    resetExceptionTelemetryBudgetForTests();
     unregisterAnalyticsAdapter("PH");
     vi.stubGlobal(
       "fetch",

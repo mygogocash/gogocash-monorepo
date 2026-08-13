@@ -1,0 +1,203 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  registerAnalyticsAdapter,
+  unregisterAnalyticsAdapter,
+} from "@mobile/analytics/adapters";
+import { ApiError } from "@mobile/api/client";
+import { classifyClientError } from "@mobile/observability/exceptionIdentity";
+import {
+  decideExceptionEmit,
+  EXCEPTION_DEDUPE_WINDOW_MS,
+  EXCEPTION_KEY_CAPACITY,
+  EXCEPTION_PER_KEY_SESSION_CAP,
+  exceptionIdentityKey,
+  resetExceptionTelemetryBudgetForTests,
+} from "@mobile/observability/exceptionTelemetryBudget";
+
+/**
+ * The exception path had no budget, so one member stuck in a retry loop could
+ * emit unbounded `$exception` occurrences. These lock the two properties that
+ * make damping safe: an unseen failure is never starved, and nothing is ever
+ * dropped without the next emit accounting for it.
+ */
+describe("exception telemetry budget", () => {
+  beforeEach(() => {
+    resetExceptionTelemetryBudgetForTests();
+  });
+
+  it("given a first occurrence > then always emits", () => {
+    expect(decideExceptionEmit({ key: "a", nowMs: 1_000 })).toEqual({
+      emit: true,
+      suppressedCount: 0,
+    });
+  });
+
+  it("given a repeat inside the window > then suppresses and reports the count on the next emit", () => {
+    decideExceptionEmit({ key: "a", nowMs: 1_000 });
+
+    expect(decideExceptionEmit({ key: "a", nowMs: 2_000 })).toEqual({
+      emit: false,
+    });
+    expect(decideExceptionEmit({ key: "a", nowMs: 3_000 })).toEqual({
+      emit: false,
+    });
+
+    expect(
+      decideExceptionEmit({ key: "a", nowMs: 1_000 + EXCEPTION_DEDUPE_WINDOW_MS }),
+    ).toEqual({ emit: true, suppressedCount: 2 });
+  });
+
+  it("given one key at its cap > then an unseen key still emits", () => {
+    // The load-bearing isolation property: a catalog loader stuck in a refresh
+    // loop must not spend the budget a first-ever withdraw defect needs.
+    let now = 0;
+    for (let i = 0; i < EXCEPTION_PER_KEY_SESSION_CAP + 5; i += 1) {
+      now += EXCEPTION_DEDUPE_WINDOW_MS;
+      decideExceptionEmit({ key: "noisy-loop", nowMs: now });
+    }
+
+    expect(decideExceptionEmit({ key: "noisy-loop", nowMs: now + 1e6 })).toEqual({
+      emit: false,
+    });
+    expect(decideExceptionEmit({ key: "withdraw-defect", nowMs: now })).toEqual({
+      emit: true,
+      suppressedCount: 0,
+    });
+  });
+
+  it("given the per-key cap > then it stays above the blast-radius alert threshold", () => {
+    // The alert manifest fires `error_blast_radius_occurrences` at >= 10/day.
+    // If the cap ever drops below that, damping would silence the alert.
+    expect(EXCEPTION_PER_KEY_SESSION_CAP).toBeGreaterThan(10);
+  });
+
+  it("given the key map is full > then an unseen key still emits (fails open)", () => {
+    for (let i = 0; i < EXCEPTION_KEY_CAPACITY; i += 1) {
+      decideExceptionEmit({ key: `key-${i}`, nowMs: 1_000 });
+    }
+
+    expect(decideExceptionEmit({ key: "overflow", nowMs: 1_000 })).toEqual({
+      emit: true,
+      suppressedCount: 0,
+    });
+  });
+
+  it("given unsafe context tokens > then they are dropped rather than interpolated", () => {
+    const error = new Error("boom");
+    error.name = "ApiError";
+
+    const key = exceptionIdentityKey(
+      error,
+      {
+        $exception_fingerprint: "has spaces and 'quotes'",
+        feature: "9leading-digit",
+        step: "send",
+        code: "NETWORK_ERROR",
+        status: 0,
+      },
+      "withdraw",
+    );
+
+    expect(key).not.toContain("has spaces");
+    expect(key).not.toContain("9leading-digit");
+    expect(key).toBe("ApiError||send|withdraw|0|NETWORK_ERROR");
+  });
+
+  it("given two different failures > then each keeps its own budget", () => {
+    decideExceptionEmit({ key: "a", nowMs: 1_000 });
+
+    expect(decideExceptionEmit({ key: "b", nowMs: 1_000 })).toEqual({
+      emit: true,
+      suppressedCount: 0,
+    });
+  });
+});
+
+describe("captureHandledException > damping applies to PostHog only", () => {
+  beforeEach(() => {
+    resetExceptionTelemetryBudgetForTests();
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    unregisterAnalyticsAdapter("PH");
+  });
+
+  it("given a repeating failure > then Sentry keeps every occurrence while PostHog gets one", async () => {
+    // The safety property the whole change rests on: damping must never make a
+    // failure invisible. Sentry stays authoritative and complete; PostHog is the
+    // only side that dedupes, and it still accounts for what it dropped.
+    const captureException = vi.fn();
+    const Sentry = await import("@sentry/react-native");
+    const { captureHandledException } = await import(
+      "@mobile/observability/client"
+    );
+
+    registerAnalyticsAdapter({
+      name: "PH",
+      track: vi.fn(),
+      captureException,
+    });
+
+    const sentrySpy = vi.spyOn(Sentry, "captureException");
+    const failure = new ApiError("Network request failed", 0, "NETWORK_ERROR");
+
+    for (let i = 0; i < 5; i += 1) {
+      captureHandledException(failure, { feature: "catalog", step: "load" });
+    }
+
+    expect(sentrySpy).toHaveBeenCalledTimes(5);
+    expect(captureException).toHaveBeenCalledTimes(1);
+  });
+
+  it("given two distinct failures > then neither hides the other", async () => {
+    const captureException = vi.fn();
+    const { captureHandledException } = await import(
+      "@mobile/observability/client"
+    );
+
+    registerAnalyticsAdapter({
+      name: "PH",
+      track: vi.fn(),
+      captureException,
+    });
+
+    captureHandledException(new ApiError("a", 0, "NETWORK_ERROR"), {
+      feature: "catalog",
+      step: "load",
+    });
+    captureHandledException(new ApiError("b", 500), {
+      feature: "withdraw",
+      step: "submit",
+    });
+
+    expect(captureException).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("classifyClientError", () => {
+  it("separates the causes that previously shared one PostHog issue", () => {
+    expect(classifyClientError(new ApiError("x", 0, "NETWORK_ERROR"))).toBe(
+      "network",
+    );
+    expect(classifyClientError(new ApiError("x", 401))).toBe("unauthorized");
+    expect(classifyClientError(new ApiError("x", 403))).toBe("forbidden");
+    expect(classifyClientError(new ApiError("x", 428))).toBe("client");
+    expect(classifyClientError(new ApiError("x", 429))).toBe("rate_limited");
+    expect(classifyClientError(new ApiError("x", 504))).toBe("timeout");
+    expect(classifyClientError(new ApiError("x", 0, "SESSION_CHANGED"))).toBe(
+      "session",
+    );
+  });
+
+  it("keeps the status on server classes so a 500 and a 503 stay separate incidents", () => {
+    expect(classifyClientError(new ApiError("x", 500))).toBe("server:500");
+    expect(classifyClientError(new ApiError("x", 503))).toBe("server:503");
+  });
+
+  it("given a non-ApiError > then it is unknown rather than guessed", () => {
+    expect(classifyClientError(new Error("boom"))).toBe("unknown");
+    expect(classifyClientError(undefined)).toBe("unknown");
+  });
+});
