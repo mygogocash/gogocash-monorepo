@@ -185,7 +185,7 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
 
     renderMethodCreateScreen();
     enterValidBankMethod();
-    fireEvent.click(screen.getByText("Save Payout Method"));
+    fireEvent.click(screen.getByText("Save"));
 
     expect(
       await screen.findByText(
@@ -207,7 +207,7 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
 
     renderMethodCreateScreen();
     enterValidBankMethod();
-    fireEvent.click(screen.getByText("Save Payout Method"));
+    fireEvent.click(screen.getByText("Save"));
 
     expect(
       await screen.findByText(
@@ -236,7 +236,7 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     fireEvent.change(screen.getByPlaceholderText("Full Name"), {
       target: { value: "Ada Lovelace" },
     });
-    fireEvent.click(screen.getByText("Save Payout Method"));
+    fireEvent.click(screen.getByText("Save"));
 
     await waitFor(() =>
       expect(payoutMethods.saveMethod).toHaveBeenCalledWith(
@@ -258,7 +258,7 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     fireEvent.change(screen.getByPlaceholderText("Full Name"), {
       target: { value: "Ada Lovelace" },
     });
-    fireEvent.click(screen.getByText("Save Payout Method"));
+    fireEvent.click(screen.getByText("Save"));
 
     expect(
       await screen.findByText(/Account number must contain digits only\./),
@@ -278,7 +278,7 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
 
     renderMethodCreateScreen();
     enterValidBankMethod();
-    fireEvent.click(screen.getByText("Save Payout Method"));
+    fireEvent.click(screen.getByText("Save"));
 
     await waitFor(() =>
       expect(observability.captureHandledException).toHaveBeenCalledWith(

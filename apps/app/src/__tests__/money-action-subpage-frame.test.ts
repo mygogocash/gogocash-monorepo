@@ -56,3 +56,41 @@ describe("Add/Edit Withdrawal Method — locked sub-page layout", () => {
     expect(source).toContain("styles.phoneFrame");
   });
 });
+
+/*
+ * Founder review 2026-08-13 on the Edit page: it was indistinguishable from Add.
+ * Three corrections, all on the methodCreate mode only.
+ */
+describe("Add/Edit Withdrawal Method — edit is not add", () => {
+  it("tabs > given an existing method > then the Bank/PromptPay choice is locked", () => {
+    // The type is fixed at creation: a bank method cannot become a PromptPay one, and
+    // an editable strip invited a change the save path never supported.
+    expect(source).toMatch(/disabled=\{isEditingMethod\}/);
+    // Shown, not hidden — the member still needs to see WHICH type they are editing.
+    expect(source).toContain("tabPillLocked");
+  });
+
+  it("bottom > given the frame's back row > then the duplicate back button is gone", () => {
+    // The row at the top of the page already returns the member to the list.
+    expect(source).not.toContain('tc("Back to methods")');
+    // Withdraw keeps its own: those modes have no back row yet, so removing it there
+    // would strand the member.
+    expect(source).toContain('tc("Back to wallet")');
+  });
+
+  it("commit > given the locked layout > then Cancel and Save replace the wide button", () => {
+    expect(source).not.toContain('tc("Update Payout Method")');
+    expect(source).not.toContain('tc("Save Payout Method")');
+    expect(source).toContain("payoutActionsRow");
+    expect(source).toMatch(/onPress=\{goBackToOrigin\}[\s\S]{0,200}tc\("Cancel"\)/);
+    expect(source).toMatch(/tc\("Save"\)/);
+  });
+
+  it("commit > given nothing has been changed > then Save is disabled, not just dimmed", () => {
+    // Dimmed-but-pressable would still fire a pointless write and can surface an error
+    // for a member who changed nothing.
+    expect(source).toContain("hasPayoutChanges");
+    expect(source).toMatch(/disabled=\{[^}]*!hasPayoutChanges[^}]*\}/);
+    expect(source).toContain("payoutSaveBtnDisabled");
+  });
+});
