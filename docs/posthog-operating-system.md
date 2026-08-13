@@ -12,7 +12,7 @@ bottom for the commands.
 |---|---|---|
 | [Ingestion / schema warning](#ingestion-schema-warning) | PostHog → Data Management → Ingestion Warnings | Any new warning class |
 | [D14 deletion queue SLA](#d14-queue-sla) | Mongo `PosthogPersonDeletion` collection age/depth | Any row older than 14 days |
-| [Activation without deeplink](#activation-without-deeplink) | Alert fires in PostHog | Alert triggered |
+| [Activation without deeplink](#activation-without-deeplink) | Review backing insight daily | Difference exceeds 50/day |
 | Error and Release Quality dashboard | `$exception` volume, `api_request_failed` | Visible spike vs. prior day |
 | Data Quality & Compliance dashboard | consent paging/residual signals, consent grants, DSAR inflow | Paging signal elevated or DSAR backlog growing |
 
@@ -23,9 +23,9 @@ bottom for the commands.
 | Founder North Star dashboard | Weekly Activated Shoppers / Verified Cashback Earners / Approved Cashback Earners | Any of the 3 down >20% w/w with no known cause |
 | [Engagement & Retention dashboard](#engagement--retention) | DAU/WAU/MAU (Engaged), stickiness ratio, power users, lifecycle | Stickiness ratio below 10%, or dormant exceeding new in lifecycle |
 | [Conversion volume > 3x baseline](#volume-over-3x-baseline) | Alert fires in PostHog | Alert triggered |
-| [Conversion drift](#conversion-drift) | Alert fires in PostHog | Alert triggered |
+| [Conversion drift](#conversion-drift) | Review backing insight weekly | Volume drops at least 30% week-over-week |
 | [Withdraw failure spike](#withdraw-failure-spike) | Alert fires in PostHog | Alert triggered |
-| [Error regression by release](#error-regression-by-release) | Alert fires in PostHog | Alert triggered |
+| [Error regression by release](#error-regression-by-release) | Review backing insight weekly | Any release rises at least 50% week-over-week |
 | [Consent gate suppressing analytics](#consent-gate-suppressing-analytics) | Alert fires in PostHog | Alert triggered |
 | Conversion, Wallet & Withdrawal dashboard | backfill vs. live `source` breakdown | Backfill silently trending into "live" numbers |
 | Quest, Referral & Retention dashboard | quest completion, referral attribution | Sustained drop w/w |
@@ -51,25 +51,23 @@ PostHog's own warning list under Data Management is the source; any new warning 
 Likely cause: fraud burst, duplicate postbacks, or an Involve-Xtra backfill re-run. Check the `source` breakdown on the Conversion, Wallet & Withdrawal dashboard first — a backfill re-run shows as a `source` shift, not organic growth.
 
 ### Activation without deeplink
-**Owner:** gototrack · **Insight:** `activation_without_deeplink_daily` · **Condition:** `affiliate_link_opened − affiliate_deeplink_generated > 50`/day · **Subscribers:** `founder` (email + in-app)
-Opens are outrunning server-side deeplink generation. Check `apps/api` GoGoTrack activation logs for the same window.
+**Owner:** gototrack | **Sync target:** operational (free-tier allocation) | **Insight:** `activation_without_deeplink_daily` | **Condition:** >50/day
 
+Review the backing insight daily. If affiliate link opens outrun server-side deeplink generation by more than 50, inspect generation failures and the affected merchant/provider path. The insight remains on the Cashback & GoGoTrack dashboard; only automatic PostHog notification is demoted.
 ### Conversion drift
-**Owner:** finance · **Insight:** `conversion_volume_weekly` · **Condition:** −30% week-over-week (relative decrease) · **Subscribers:** `founder` (email + in-app)
-Check affiliate network status and the postback pipeline (`knowledge/ledger/postback-pipeline.md`) before assuming a demand-side drop.
+**Owner:** finance | **Sync target:** operational (free-tier allocation) | **Insight:** `conversion_volume_weekly` | **Condition:** at least 30% week-over-week decrease
 
+Review the backing insight weekly. Confirm the consent gate, affiliate postbacks, and recent conversion-path deployments before treating the drop as demand. The chart remains on the Conversion, Wallet & Withdrawal dashboard; only automatic PostHog notification is demoted.
 ### Withdraw failure spike
 **Owner:** finance · **Insight:** `withdraw_failed_weekly` · **Condition:** +100% week-over-week (relative increase) · **Subscribers:** `founder` (email + in-app)
 Check the withdrawal provider/rail status and recent withdraw-path deploys.
 
 ### Error regression by release
-**Owner:** core · **Insight:** `exception_weekly_by_release` · **Condition:** +50% week-over-week (relative increase) · **Subscribers:** `founder` (email + in-app)
-The insight is broken down by `app_version` — identify which release regressed before rolling anything back.
+**Owner:** core | **Sync target:** operational (free-tier allocation) | **Insight:** `exception_weekly_by_release` | **Condition:** at least 50% week-over-week increase
 
-Note: `$exception` events only carry `env`/`app_version` from app builds that
-include the #1397 capture fix (`apps/app/src/observability/client.ts`). Before
-that fix this alert had never matched a single event.
+Review the backing insight weekly and identify the regressing `app_version` before rolling anything back. The two #1397 blast-radius alerts hold the automatic error-notification slots; this broader release trend remains visible on the Error and Release Quality dashboard.
 
+Note: `$exception` events only carry `env`/`app_version` from app builds that include the #1397 capture fix (`apps/app/src/observability/client.ts`). Before that fix this insight had never matched a single event.
 ### Error blast radius
 **Owner:** core · **Insights:** `error_issue_affected_users_daily`, `error_issue_occurrences_daily` · **Condition:** ≥3 affected users OR ≥10 occurrences per issue per day (`$exception_issue_id` breakdown; encoded as absolute thresholds 2 and 9 because PostHog upper bounds breach strictly above the value — same convention as ">100/day" on the consent alert) · **Subscribers:** `founder` (email + in-app)
 
@@ -87,11 +85,14 @@ exclude `env` = staging/development via `is_not` (not an exact
 `env=production` filter) so pre-fix events that carry no `env` at all stay
 countable while post-fix non-production retry loops never page.
 
-**Free-tier cap (#1581, unresolved):** PostHog's free tier allows 5 insight
-alerts; the manifest now syncs 8. On a free-tier apply the last three creates
-400 (apply reports each casualty and continues) — and manifest order puts the
-two blast-radius alerts in that group. Resolve the plan/cap question before the
-first full apply, or these alerts will not exist in PostHog.
+**Free-tier allocation (#1581, founder decision 2026-08-13):** the five
+PostHog insight-alert slots are reserved for
+`consent_gate_suppressing_analytics`, `volume_over_3x_baseline`,
+`withdraw_failure_spike`, `error_blast_radius_users`, and
+`error_blast_radius_occurrences`. Activation without deeplink, conversion
+drift, and release regression remain dashboard-backed operational checks. The
+manifest contract test enforces this exact allocation, so apply can create both
+blast-radius alerts without crossing the free-tier cap.
 
 **Why this is not configured on the error-tracking alert itself:** PostHog's
 error-tracking alerts (the hog functions that can auto-file GitHub issues) offer

@@ -258,11 +258,38 @@ describe("PH-3.3 — alerts", () => {
     }
   });
 
-  it("operational alerts (no PostHog-observable insight) are marked syncTarget=operational", () => {
-    const d14 = MANIFEST.alerts.find((a) => a.key === "d14_queue_sla");
-    const ingestion = MANIFEST.alerts.find((a) => a.key === "ingestion_schema_warning");
-    expect(d14?.syncTarget).toBe("operational");
-    expect(ingestion?.syncTarget).toBe("operational");
+  it("reserves exactly five free-tier slots for the founder-prioritized PostHog alerts", () => {
+    const syncedKeys = MANIFEST.alerts
+      .filter((alert) => alert.syncTarget === "posthog")
+      .map((alert) => alert.key)
+      .sort();
+
+    expect(syncedKeys).toEqual(
+      [
+        "consent_gate_suppressing_analytics",
+        "error_blast_radius_occurrences",
+        "error_blast_radius_users",
+        "volume_over_3x_baseline",
+        "withdraw_failure_spike",
+      ].sort(),
+    );
+  });
+
+  it("keeps provider-incompatible and free-tier-demoted checks operational", () => {
+    const operationalKeys = MANIFEST.alerts
+      .filter((alert) => alert.syncTarget === "operational")
+      .map((alert) => alert.key)
+      .sort();
+
+    expect(operationalKeys).toEqual(
+      [
+        "activation_without_deeplink",
+        "conversion_drift",
+        "d14_queue_sla",
+        "error_regression_by_release",
+        "ingestion_schema_warning",
+      ].sort(),
+    );
   });
 
   it("every alert has a non-empty runbookAnchor", () => {

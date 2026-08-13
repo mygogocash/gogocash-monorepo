@@ -341,16 +341,16 @@ describe("applyManifest", () => {
 });
 
 /**
- * #1581's cap warning, made safe. The manifest syncs 8 alerts (#1397 added the
- * two blast-radius ones); PostHog's free tier caps at 5, so every create past
- * the 5th 400s. applyEntityKind used to let that
- * throw mid-loop, aborting the ENTIRE apply — anything sequenced after the
- * failing entity (later alerts, the project config) was silently never
- * attempted, and the operator got a stack trace instead of a result.
+ * #1581's cap failure, made safe. The production manifest now deliberately
+ * syncs no more than five alerts, but a provider-side limit change or a manual
+ * alert created outside the manifest can still make any create fail.
+ * applyEntityKind used to let that throw mid-loop, aborting the ENTIRE apply —
+ * anything sequenced after the failing entity (later alerts, project config)
+ * was silently never attempted, and the operator got a stack trace instead of
+ * a result.
  *
- * The cap itself is a founder decision (drop an alert to a github target, or
- * pay). Until then, apply must finish everything it CAN and fail loudly at the
- * end with the exact casualties named.
+ * Apply must finish everything it CAN and fail loudly at the end with the
+ * exact casualties named.
  */
 describe("applyManifest — a per-entity failure does not abort the run", () => {
   function manifestWithTwoAlerts(): PosthogManifest {

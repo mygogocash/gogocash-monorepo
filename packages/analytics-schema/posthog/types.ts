@@ -260,11 +260,12 @@ export type AlertCalculationInterval = "hourly" | "daily" | "weekly";
 
 /**
  * `posthog` alerts are pushed via the PostHog Alerts API against an
- * `insightKey`. `operational` alerts describe a real SLA that PostHog cannot
- * observe (e.g. a Mongo queue depth) — `apply.ts` skips them and
- * `docs/posthog-operating-system.md` is their real home; they still live in
- * the manifest so the catalog of "things we alert on" is complete and
- * reviewable in one place.
+ * `insightKey`. `operational` alerts are not pushed: either PostHog cannot
+ * observe the signal (e.g. a Mongo queue depth), or a deliberate capacity
+ * policy reserves the provider's scarce alert slots for higher-priority
+ * signals. `apply.ts` skips them and `docs/posthog-operating-system.md` is
+ * their real home; they still live in the manifest so the complete monitoring
+ * catalog stays reviewable in one place.
  */
 export interface AlertDef {
   key: string;

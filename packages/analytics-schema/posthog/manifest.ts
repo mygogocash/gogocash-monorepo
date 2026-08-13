@@ -880,14 +880,14 @@ const dashboards: PosthogManifest["dashboards"] = [
 ];
 
 // -----------------------------------------------------------------------------
-// PH-3.3 — Alerts (10: 8 posthog-synced + 2 operational)
+// PH-3.3 — Alerts (10: 5 posthog-synced + 5 operational)
 //
-// NOTE (#1581, unresolved): PostHog's free tier caps insight alerts at 5. With
-// 8 posthog-synced alerts here, three creates will 400 on a free-tier apply —
-// apply.ts records each casualty and keeps going, and diffEntities preserves
-// manifest order, so the LAST alerts in this array are the ones that miss the
-// cap. Resolve the plan/cap question (upgrade vs. prioritize 5) before the
-// first full apply.
+// Founder decision 2026-08-13 (#1397/#1581): stay on the free tier and reserve
+// its five insight-alert slots for the consent paging signal, conversion-volume
+// surge, withdrawal failures, and both error blast-radius branches. Activation
+// without deeplink, conversion drift, and release regression remain visible as
+// insights and runbook checks, but are intentionally operational rather than
+// PostHog-synced. Keep the exact allocation guarded by manifest.test.ts.
 // -----------------------------------------------------------------------------
 
 const alerts: PosthogManifest["alerts"] = [
@@ -935,9 +935,8 @@ const alerts: PosthogManifest["alerts"] = [
     name: "Activation Without Deeplink",
     owner: "gototrack",
     description:
-      "affiliate_link_opened minus affiliate_deeplink_generated exceeds 50 in a day — opens are outrunning server-side deeplink generation.",
-    syncTarget: "posthog",
-    subscribers: ["founder"],
+      "Operational free-tier check: affiliate_link_opened minus affiliate_deeplink_generated exceeds 50 in a day — opens are outrunning server-side deeplink generation.",
+    syncTarget: "operational",
     insightKey: "activation_without_deeplink_daily",
     condition: { type: "absolute_threshold", threshold: 50 },
     calculationInterval: "daily",
@@ -947,9 +946,9 @@ const alerts: PosthogManifest["alerts"] = [
     key: "conversion_drift",
     name: "Conversion Drift",
     owner: "finance",
-    description: "conversion_recorded weekly volume dropped 30% or more vs the prior period.",
-    syncTarget: "posthog",
-    subscribers: ["founder"],
+    description:
+      "Operational free-tier check: conversion_recorded weekly volume dropped 30% or more vs the prior period.",
+    syncTarget: "operational",
     insightKey: "conversion_volume_weekly",
     condition: { type: "relative_decrease", threshold: 30 },
     calculationInterval: "weekly",
@@ -971,9 +970,9 @@ const alerts: PosthogManifest["alerts"] = [
     key: "error_regression_by_release",
     name: "Error Regression by Release",
     owner: "core",
-    description: "$exception weekly volume (any app_version breakdown) increased 50% or more vs the prior period.",
-    syncTarget: "posthog",
-    subscribers: ["founder"],
+    description:
+      "Operational free-tier check: $exception weekly volume (any app_version breakdown) increased 50% or more vs the prior period.",
+    syncTarget: "operational",
     insightKey: "exception_weekly_by_release",
     condition: { type: "relative_increase", threshold: 50 },
     calculationInterval: "weekly",
