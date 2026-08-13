@@ -24,6 +24,22 @@ eas build --platform android --profile production
 eas submit --platform android --profile production --id <BUILD_ID>
 ```
 
+### Current Android production gate (#1793)
+
+As of 2026-08-14, the GoGoCash Play account has 12 required closed-test users
+opted in for 3 continuous days. Play requires 14 continuous days before the
+production-access application is enabled. Until Play grants that access:
+
+- use `production-closed` to deliver reviewed builds to the closed `alpha`
+  track;
+- do not run the final `production` submit profile, because Play will return
+  `Precondition check failed` before it can create a draft; and
+- do not treat an internal or closed-track release as public production proof.
+
+Build 0.7.0/version code 72 was sent to closed Alpha review on 2026-08-14. See
+[`knowledge/delivery/play-production-access.md`](../knowledge/delivery/play-production-access.md)
+for the live provider receipt and remaining sequence.
+
 `submit.production.ios.ascAppId` holds the **real numeric** App Store Connect
 app id in source (committed in #1261). It identifies a public listing, so it is
 not a credential. Never replace it with a placeholder — a shaped one passes a

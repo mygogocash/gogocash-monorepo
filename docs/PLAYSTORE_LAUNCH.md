@@ -127,39 +127,45 @@ honestly instead of publishing a shaped fake. After the first Play upload:
 - `store-launch-config-contract.test.ts` rejects shaped placeholders, malformed
   fingerprints, nonnumeric ASC IDs, and staging-channel production routing.
 
-## 7. Play Console mechanics (updated 2026-07-11 from the live console)
+## 7. Play Console mechanics (verified live 2026-08-14)
 
-Console reality check (founder screenshots):
+The production app now exists as **GoGoCash** (`co.gogocash.app`, Play app ID
+4972038426485039964) under personal developer account 7809578781158392361.
+Android developer verification is complete, but the account does not yet have
+production-track access.
 
-- The developer account is a **personal account** (ID 7809578781158392361) →
-  Google requires a **closed test with ≥12 testers running continuously for
-  14 days** before production access can even be requested. **This is the
-  longest lead-time item on the whole launch — start the clock first.**
-- The one existing Play app is **`co.gogocash.app.staging`** (Draft, internal
-  testing since May 2026). The store app must be a **new app entry** for the
-  production package **`co.gogocash.app`** — package names are permanent, and
-  the staging entry stays as the internal-distribution channel.
-- Android developer verification: already complete ✅.
+Live provider readback for issue #1793:
 
-Critical path to start the 14-day clock:
+- Google requires a closed test with at least 12 testers continuously opted in
+  for 14 days before the production-access application is enabled.
+- All 12 required testers are opted in. On 2026-08-14, Play reported 3
+  continuous days complete and 11 days remaining.
+- Production is inactive and **Apply for production** is disabled.
+- Internal testing is active on 0.7.0 (version code 72).
+- The existing closed Alpha track is active. Promotion of 0.7.0/version code 72
+  to that track was sent to Google for review on 2026-08-14.
+- Managed publishing is off.
 
-1. Preferred: configure §1 Firebase, align the reviewed source across release
-   lanes, then run
-   `eas build --platform android --profile production-closed`. This produces a
-   production-backed AAB on an isolated OTA channel with GoGoTrack and GoGoPass
-   pinned off.
-2. The legacy `closedtest` profile remains a staging-backed AAB lane. Do not use
-   it as production acceptance evidence.
-3. Play Console → **Create app** (`GoGoCash`, App, Free, Shopping) for
-   `co.gogocash.app` → **the first AAB upload is manual**.
-4. Closed testing → create track → select countries (TH at minimum) → add a
-   12+ tester email list → roll out → get testers to opt in and install.
-   The 14 days count while the test stays live with 12+ testers.
-5. Store listing + Data safety + content rating (§8–§9) can be completed in
-   parallel during the 14 days; production access application comes after.
-6. `eas submit` works after the app exists + a Google Play **service-account
-   JSON** is attached via `eas credentials`. `production-closed` targets
-   `alpha`; final production submission targets `production`.
+Until Play grants production access, do not retry
+`eas submit --platform android --profile production`: Play will reject the API
+request with `Precondition check failed` even though the service account and AAB
+are valid. Use `production-closed` for the `alpha` track and keep the closed test
+active without dropping below 12 opted-in testers.
+
+Remaining critical path:
+
+1. Keep the closed test active with at least 12 opted-in testers until Play's
+   dashboard reports 14 continuous days.
+2. Complete store listing, Data safety, and content rating work in parallel.
+3. Submit the production-access application when Play enables it and wait for
+   provider approval.
+4. Only after access is granted, run the final `production` submit profile with
+   an explicit reviewed build ID. The profile creates a draft; public rollout is
+   a separate operator action.
+
+See
+[`knowledge/delivery/play-production-access.md`](../knowledge/delivery/play-production-access.md)
+for the provider receipt, command gate, and recovery sequence.
 
 ## 8. Store listing
 
