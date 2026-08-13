@@ -100,8 +100,18 @@ function createStyles(colors: ThemeColors) {
   );
 
   return StyleSheet.create({
+    /**
+     * The section card, matching ProfileInfoPanel's `linkSectionCard` declaration for
+     * declaration — see LanguageRegionSection for why this is not the settings screen's
+     * shadowed `surface` style.
+     */
     section: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: 24,
+      borderWidth: 1,
       gap: spacing.md,
+      padding: spacing.lg,
     },
     sectionTitle: {
       color: colors.ink,

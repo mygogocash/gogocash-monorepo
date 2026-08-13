@@ -505,7 +505,7 @@ function NotificationSection() {
   };
 
   return (
-    <View style={styles.section}>
+    <View style={styles.sectionCard}>
       <Text style={styles.sectionTitle}>
         {tc(webAccountSettingsPage.notifications.title)}
       </Text>
@@ -1102,6 +1102,21 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     },
     section: {
       gap: spacing.md,
+    },
+    /**
+     * The framed variant of `section`, matching ProfileInfoPanel's `linkSectionCard`.
+     *
+     * A SEPARATE style rather than card properties on `section` itself: that one is
+     * shared with Change Password, Subscription and Community, so framing it there
+     * would frame all four at once. Sections opt in as the founder asks for them.
+     */
+    sectionCard: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: 24,
+      borderWidth: 1,
+      gap: spacing.md,
+      padding: spacing.lg,
     },
     sectionTitle: {
       color: colors.ink,

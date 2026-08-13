@@ -33,20 +33,49 @@ function styleBody(source: string, name: string): string {
     .join(" ");
 }
 
-describe("Account Settings — Language & Country sits in the section card", () => {
-  it("given the reference card > then the section carries the same frame", () => {
-    const reference = styleBody(
-      read("src/components/ProfileInfoPanel.tsx"),
-      "linkSectionCard",
-    );
-    const section = styleBody(
-      read("src/components/LanguageRegionSection.tsx"),
-      "section",
-    );
+/** Sections the founder has framed so far, and the style each one's wrapper uses. */
+const FRAMED_SECTIONS = [
+  {
+    name: "Language & Country",
+    file: "src/components/LanguageRegionSection.tsx",
+    style: "section",
+  },
+  {
+    name: "Appearance",
+    file: "src/components/AppearanceSection.tsx",
+    style: "section",
+  },
+  {
+    name: "Receive Notifications about Updates",
+    file: "src/screens/CustomerAccountSettingsScreen.tsx",
+    style: "sectionCard",
+  },
+] as const;
 
-    // Byte-for-byte the same declarations, so the two cards cannot drift apart by
-    // someone tuning one of them.
-    expect(section).toBe(reference);
+describe("Account Settings — framed sections match the reference card", () => {
+  it.each(FRAMED_SECTIONS)(
+    "$name > carries the reference card, declaration for declaration",
+    ({ file, style }) => {
+      const reference = styleBody(
+        read("src/components/ProfileInfoPanel.tsx"),
+        "linkSectionCard",
+      );
+
+      // Byte-for-byte the same declarations, so the cards cannot drift apart by
+      // someone tuning one of them.
+      expect(styleBody(read(file), style)).toBe(reference);
+    },
+  );
+
+  it("notifications > given the shared section style > then only this one was framed", () => {
+    // `styles.section` in the settings screen is shared with Change Password,
+    // Subscription and Community. Adding the card THERE would frame all four at once —
+    // wider than was asked for. `sectionCard` is the opt-in, so the untouched sections
+    // stay untouched until the founder asks for them.
+    const settings = read("src/screens/CustomerAccountSettingsScreen.tsx");
+
+    expect(styleBody(settings, "section")).toBe("gap: spacing.md,");
+    expect(settings.match(/<View style=\{styles\.sectionCard\}>/g)).toHaveLength(1);
   });
 
   it("given the settings page's unused `surface` style > then it is still not the card", () => {
