@@ -59,13 +59,20 @@ export function resolveAuthSocialProviders<T extends { id: string }>(
     return sourceProviders;
   }
 
-  // LINE and Telegram currently rely on browser-only OAuth/widget flows. A
-  // native surface should advertise only providers that can complete entirely
-  // through an installed, configured SDK.
+  // Native sign-in is phone plus Google only (founder, 2026-08-13).
+  //
+  // LINE and Telegram rely on browser-only OAuth/widget flows, so they could
+  // never complete on a native surface. Facebook is withdrawn for a different
+  // reason: the flow reached Firebase as a web-method credential and failed
+  // with "[auth/unknown] Exception in HostFunction: Sign in with Facebook is
+  // not supported via this method; the Facebook TOS dictate that you must use
+  // the Facebook Android SDK for Facebook login." Rather than leave a button
+  // that always fails, it is hidden until that path is proven end to end.
+  //
+  // `nativeFacebookEnabled` is intentionally NOT consulted: the native Meta SDK
+  // seam in auth/nativeFacebookAuth.ts stays in place for a future re-enable,
+  // but no environment configuration may surface the button before then.
   return sourceProviders.filter((provider) => {
-    if (provider.id === "facebook") {
-      return options.nativeFacebookEnabled === true;
-    }
     if (provider.id === "google") {
       return options.nativeGoogleEnabled === true;
     }

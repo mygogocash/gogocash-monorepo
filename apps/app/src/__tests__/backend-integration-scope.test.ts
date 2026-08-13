@@ -29,14 +29,20 @@ describe("backendIntegrationScope", () => {
     ).toEqual(["facebook", "google", "line", "telegram"]);
   });
 
-  it("resolveAuthSocialProviders > backend native > keeps only configured SDK providers", () => {
+  it("resolveAuthSocialProviders > backend native > keeps Google only, even when Facebook is configured", () => {
+    // Founder (2026-08-13): mobile keeps phone + Google only. Facebook on
+    // native failed with "[auth/unknown] Exception in HostFunction: Sign in
+    // with Facebook is not supported via this method; the Facebook TOS dictate
+    // that you must use the Facebook Android SDK", so the button is withdrawn
+    // rather than left to fail. `nativeFacebookEnabled: true` is passed here on
+    // purpose: no env configuration may put it back on a native surface.
     expect(
       resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
         nativeFacebookEnabled: true,
         nativeGoogleEnabled: true,
         platform: "android",
       }).map((p) => p.id),
-    ).toEqual(["facebook", "google"]);
+    ).toEqual(["google"]);
   });
 
   it("resolveAuthSocialProviders > backend native > omits unavailable SDK providers", () => {

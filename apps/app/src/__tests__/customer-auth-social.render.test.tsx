@@ -419,11 +419,17 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     expect(signInWithSocialProvider).not.toHaveBeenCalled();
   });
 
-  it("native social > renders only configured providers with native SDK paths", () => {
+  it("native social > renders Google only, with Facebook withdrawn", () => {
+    // Founder (2026-08-13): mobile is phone + Google. Facebook reached
+    // Firebase as a web-method credential and always failed with
+    // "[auth/unknown] ... you must use the Facebook Android SDK", so the
+    // button is withdrawn rather than left to fail. LINE and Telegram were
+    // already absent: both need browser-only OAuth/widget flows.
     platformState.OS = "android";
+    isNativeFacebookSignInEnabled.mockReturnValue(true);
 
     renderLogin();
-    expect(screen.queryByRole("button", { name: "Facebook" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Facebook" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Google" })).not.toBeNull();
     expect(screen.queryByRole("button", { name: "LINE" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Telegram" })).toBeNull();
@@ -507,44 +513,6 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
   });
 
-  it("native social > tapping Facebook after age on Android > uses the Facebook SDK credential path", async () => {
-    platformState.OS = "android";
-    signInWithNativeFacebook.mockResolvedValue({
-      idToken: "native-facebook-id-token",
-    });
-
-    renderLogin();
-    acceptSocialConsents();
-    fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
-
-    await waitFor(() => {
-      expect(signInWithNativeFacebook).toHaveBeenCalled();
-    });
-    await waitFor(() => {
-      expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
-        ageAttested: true,
-        termsEvidence: TERMS_EVIDENCE,
-        apiUrl: "https://api.dev.gogocash.co",
-        country: "TH",
-        idToken: "native-facebook-id-token",
-        intent: "register",
-      });
-    });
-    expect(openURL).not.toHaveBeenCalled();
-    expect(signInWithSocialProvider).not.toHaveBeenCalled();
-  });
-
-  it("native social > Facebook cannot initialize before both legal consents", () => {
-    platformState.OS = "android";
-
-    renderLogin();
-    fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
-
-    expect(signInWithNativeFacebook).not.toHaveBeenCalled();
-    expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
-    expect(screen.getByTestId("legal-consent-error")).toBeTruthy();
-  });
-
   it("native social > keeps Facebook hidden on iOS until Limited Login is implemented", () => {
     platformState.OS = "ios";
     isNativeFacebookSignInEnabled.mockReturnValue(false);
@@ -553,55 +521,6 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
 
     expect(screen.queryByRole("button", { name: "Facebook" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Google" })).not.toBeNull();
-  });
-
-  it("native social > cancelling Facebook sign-in remains silent", async () => {
-    platformState.OS = "android";
-    signInWithNativeFacebook.mockRejectedValue(
-      Object.assign(new Error("Facebook Sign-In was cancelled"), {
-        code: "auth/user-cancelled",
-      }),
-    );
-
-    renderLogin();
-    acceptSocialConsents();
-    fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
-
-    await waitFor(() => {
-      expect(signInWithNativeFacebook).toHaveBeenCalled();
-    });
-    expect(screen.queryByTestId("auth-provider-error-banner")).toBeNull();
-    expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
-  });
-
-  it("native social > an unknown Facebook SDK failure never exposes HostFunction internals", async () => {
-    platformState.OS = "android";
-    const hostileMessage =
-      "Exception in HostFunction: Facebook TOS says this raw SDK detail must not leak";
-    signInWithNativeFacebook.mockRejectedValueOnce(new Error(hostileMessage));
-
-    renderLogin();
-    acceptSocialConsents();
-    fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
-
-    await waitFor(() => {
-      expect(
-        screen.getAllByText(
-          "Could not complete your request. Please try again.",
-        ),
-      ).toHaveLength(1);
-    });
-    expect(document.body.textContent).not.toContain(hostileMessage);
-    expect(screen.getByTestId("auth-provider-error-banner")).toBeTruthy();
-
-    signInWithNativeFacebook.mockResolvedValue({
-      idToken: "native-facebook-retry-id-token",
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
-
-    await waitFor(() => {
-      expect(screen.queryByTestId("auth-provider-error-banner")).toBeNull();
-    });
   });
 
   it("disabled providers > Apple is not rendered in backend mode", () => {
