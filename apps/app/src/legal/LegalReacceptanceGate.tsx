@@ -160,19 +160,45 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
         setState({ kind: "ready", status });
       }
     })().catch((error) => {
-      captureHandledException(error, {
-        feature: "legal-reacceptance",
-        step: "acceptance-status",
-        // This gate re-arms on a 60s interval plus AppState, so without a
-        // stable name every cause — offline, 401, client-unavailable, a parse
-        // rejection, a 500 — collapsed into one minified-frame issue that
-        // could never be resolved.
-        $exception_fingerprint: `legal_reacceptance_status_failed:${classifyClientError(error)}`,
-        // #1373 — prod web has no sourcemaps, so the minified frame names
-        // nothing. These booleans say which field of the payload was rejected
-        // without carrying any acceptance value off the device.
-        ...termsAcceptanceParseContext(error),
-      });
+      const failureClass = classifyClientError(error);
+      /*
+       * #1783 — a transport failure on THIS poll is not a defect, and reporting
+       * it as an exception is what auto-filed a GitHub issue titled "ApiError:
+       * Network request failed".
+       *
+       * The gate re-arms on a 60s interval plus every AppState→active, so one
+       * member walking into a lift produces a status-0 failure on every tick.
+       * It already degrades correctly — navigation continues and the API still
+       * enforces current Terms on classified operations — so there is no stack
+       * to fix and no repro to chase. The per-key budget deliberately lets every
+       * distinct member's FIRST occurrence through, which is precisely what
+       * cleared `error_blast_radius_users` (3+ users/day).
+       *
+       * Nothing goes unmeasured: the shared client emits `api_request_failed`
+       * with `status_code: 0` for exactly these, carrying endpoint_group, so the
+       * offline rate stays observable and alertable. What is given up is the
+       * Sentry occurrence — the same trade `isExpectedWithdrawOutcome` already
+       * makes for handled 4xx on the money path.
+       *
+       * Scoped to transport only. 401/403/429/5xx/session/parse still capture:
+       * those name a server or client defect, and each keeps its own fingerprint
+       * below so it stays independently resolvable.
+       */
+      if (failureClass !== "network") {
+        captureHandledException(error, {
+          feature: "legal-reacceptance",
+          step: "acceptance-status",
+          // This gate re-arms on a 60s interval plus AppState, so without a
+          // stable name every cause — 401, client-unavailable, a parse
+          // rejection, a 500 — collapsed into one minified-frame issue that
+          // could never be resolved.
+          $exception_fingerprint: `legal_reacceptance_status_failed:${failureClass}`,
+          // #1373 — prod web has no sourcemaps, so the minified frame names
+          // nothing. These booleans say which field of the payload was rejected
+          // without carrying any acceptance value off the device.
+          ...termsAcceptanceParseContext(error),
+        });
+      }
       if (!active) return;
       // Global navigation must not depend on legal-service availability. The
       // API still enforces current Terms on explicitly classified operations.

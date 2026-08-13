@@ -81,6 +81,54 @@ describe("nativePhoneAuth > sendNativePhoneOtp", () => {
     );
   });
 
+  /*
+   * #1782 — the thrown error used to be a bare `Error`, so the auth screen showed
+   * generic retry copy (useless: nothing on this binary can make phone OTP work)
+   * and PostHog filed it as an untyped issue titled "Error".
+   *
+   * `default-app-missing` specifically: getAuth() rejecting means the module IS
+   * linked but no default Firebase app was initialized — the binary was prebuilt
+   * without a google services file, so app.config.js omitted the RNFB plugins.
+   * That is a different defect, with a different owner, from the module being
+   * absent entirely (Expo Go, or JS delivered onto a pre-RNFB runtime).
+   */
+  it("given getAuth rejects > then tags the failure as default-app-missing so triage can tell the two builds apart", async () => {
+    rnfbModuleState.available = false;
+
+    const { sendNativePhoneOtp } = await import("@mobile/auth/nativePhoneAuth");
+    const {
+      NATIVE_PHONE_AUTH_UNAVAILABLE_CODE,
+      nativePhoneAuthUnavailableReason,
+    } = await import("@mobile/auth/authSendErrorKind");
+
+    const error = await sendNativePhoneOtp("+66999999999").catch(
+      (thrown: unknown) => thrown,
+    );
+
+    expect((error as { code?: string }).code).toBe(
+      NATIVE_PHONE_AUTH_UNAVAILABLE_CODE,
+    );
+    expect(nativePhoneAuthUnavailableReason(error)).toBe("default-app-missing");
+  });
+
+  it("tags the same failure on the confirm path, which throws it too", async () => {
+    rnfbModuleState.available = false;
+
+    const { confirmNativePhoneOtp } = await import(
+      "@mobile/auth/nativePhoneAuth"
+    );
+    const { nativePhoneAuthUnavailableReason } = await import(
+      "@mobile/auth/authSendErrorKind"
+    );
+
+    const error = await confirmNativePhoneOtp(
+      { confirm: vi.fn(), verificationId: "vid-1" },
+      "123456",
+    ).catch((thrown: unknown) => thrown);
+
+    expect(nativePhoneAuthUnavailableReason(error)).toBe("default-app-missing");
+  });
+
   it("given Play Integrity fails (Seeker / sideload) > then retries once with forceRecaptcha", async () => {
     const confirmation = { confirm: vi.fn() };
     signInWithPhoneNumber

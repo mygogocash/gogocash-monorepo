@@ -3,6 +3,8 @@ import {
   FIREBASE_NOT_CONFIGURED_CODE,
   isOtpCodeExpiredError,
   isOtpInvalidCodeError,
+  nativePhoneAuthUnavailableContext,
+  phoneAuthExceptionFingerprint,
   sendErrorCopy,
   toExpectedPhoneAuthOutcome,
   toSendErrorKind,
@@ -879,7 +881,15 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           if (toExpectedPhoneAuthOutcome(error, step) === null) {
             const { captureHandledException } =
               await import("@mobile/observability/client");
-            captureHandledException(error, { feature: "phone-otp-login", step });
+            captureHandledException(error, {
+              feature: "phone-otp-login",
+              step,
+              // #1782 — without this every unexpected send cause grouped on one
+              // minified frame and PostHog titled the issue "Error". Named with
+              // the same `kind` the member was shown just above.
+              $exception_fingerprint: phoneAuthExceptionFingerprint(step, kind),
+              ...nativePhoneAuthUnavailableContext(error),
+            });
           }
           haptics.error();
         } finally {
@@ -1033,7 +1043,18 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         if (toExpectedPhoneAuthOutcome(error, step) === null) {
           const { captureHandledException } =
             await import("@mobile/observability/client");
-          captureHandledException(error, { feature: "phone-otp-login", step });
+          captureHandledException(error, {
+            feature: "phone-otp-login",
+            step,
+            // #1782 — confirm/exchange/persist each get their own issue instead
+            // of sharing the send path's minified frame. This path has no
+            // member-facing send copy, so it classifies the error itself.
+            $exception_fingerprint: phoneAuthExceptionFingerprint(
+              step,
+              toSendErrorKind(error),
+            ),
+            ...nativePhoneAuthUnavailableContext(error),
+          });
         }
         const { getFirebaseLoginExchangeErrorKind } =
           await import("@mobile/auth/firebaseLogin");
@@ -1146,6 +1167,8 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             captureHandledException(error, {
               feature: "phone-otp-login",
               step,
+              $exception_fingerprint: phoneAuthExceptionFingerprint(step, kind),
+              ...nativePhoneAuthUnavailableContext(error),
             });
           }
           haptics.error();

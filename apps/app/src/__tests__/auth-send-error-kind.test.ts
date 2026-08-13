@@ -2,12 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import {
   FIREBASE_NOT_CONFIGURED_CODE,
+  NATIVE_PHONE_AUTH_UNAVAILABLE_CODE,
   isOtpCodeError,
   isOtpCodeExpiredError,
   isOtpInvalidCodeError,
+  nativePhoneAuthUnavailableContext,
+  nativePhoneAuthUnavailableReason,
+  phoneAuthExceptionFingerprint,
   sendErrorCopy,
   toExpectedPhoneAuthOutcome,
   toSendErrorKind,
+  type PhoneAuthOperationStep,
 } from "@mobile/auth/authSendErrorKind";
 import { authSendErrorMessages } from "@mobile/i18n/toastMessages";
 
@@ -112,6 +117,105 @@ describe("toSendErrorKind", () => {
   it("given an unknown error > then maps to generic request-failed copy", () => {
     expect(toSendErrorKind(new Error("network"))).toBe("generic");
     expect(sendErrorCopy.generic).toBe(authSendErrorMessages.generic);
+  });
+
+  /*
+   * #1782 — this used to fall through to `generic` ("Could not complete the
+   * request. Please try again."), which is the one instruction that cannot work:
+   * the native module is absent from this binary, there is no web-SDK fallback on
+   * native, and no amount of retrying changes either fact. Distinct from
+   * `not-configured`, which IS a transient.
+   */
+  it("given the native phone-auth module is unavailable > then maps to native-sdk-unavailable", () => {
+    expect(
+      toSendErrorKind(firebaseError(NATIVE_PHONE_AUTH_UNAVAILABLE_CODE)),
+    ).toBe("native-sdk-unavailable");
+    expect(sendErrorCopy["native-sdk-unavailable"]).toBe(
+      authSendErrorMessages.nativePhoneUnavailable,
+    );
+    // The copy has to name a path that still works, not a wait.
+    expect(sendErrorCopy["native-sdk-unavailable"]).toMatch(/Google/);
+    expect(sendErrorCopy["native-sdk-unavailable"]).not.toBe(
+      sendErrorCopy["not-configured"],
+    );
+  });
+});
+
+/*
+ * #1782 — the capture sites passed only feature/step, so an absent native module,
+ * a blocked reCAPTCHA domain and a dead token exchange all grouped on the same
+ * minified frame and PostHog titled the issue "Error". These names are what make
+ * each one separately resolvable.
+ */
+describe("phoneAuthExceptionFingerprint", () => {
+  it("names the step and the classified kind", () => {
+    expect(
+      phoneAuthExceptionFingerprint(
+        "send",
+        toSendErrorKind(firebaseError(NATIVE_PHONE_AUTH_UNAVAILABLE_CODE)),
+      ),
+    ).toBe("phone_otp_send_failed:native-sdk-unavailable");
+    expect(
+      phoneAuthExceptionFingerprint(
+        "exchange",
+        toSendErrorKind(new Error("exchange died")),
+      ),
+    ).toBe("phone_otp_exchange_failed:generic");
+  });
+
+  it("stays inside the exception-key safe-token budget for every step and kind", () => {
+    // exceptionIdentityKey drops a fingerprint that fails this pattern, which
+    // would silently restore the minified-frame grouping this fixes.
+    const safeToken = /^[A-Za-z][A-Za-z0-9_.:-]{0,63}$/;
+    const steps: PhoneAuthOperationStep[] = [
+      "send",
+      "confirm",
+      "exchange",
+      "persist",
+    ];
+    for (const step of steps) {
+      for (const kind of Object.keys(sendErrorCopy)) {
+        expect(`phone_otp_${step}_failed:${kind}`).toMatch(safeToken);
+      }
+    }
+  });
+});
+
+describe("nativePhoneAuthUnavailableReason", () => {
+  it("reads a known reason and rejects anything else", () => {
+    expect(
+      nativePhoneAuthUnavailableReason(
+        Object.assign(new Error("x"), { reason: "module-missing" }),
+      ),
+    ).toBe("module-missing");
+    expect(
+      nativePhoneAuthUnavailableReason(
+        Object.assign(new Error("x"), { reason: "default-app-missing" }),
+      ),
+    ).toBe("default-app-missing");
+    // Never let caller-supplied text become an Error Tracking property.
+    expect(
+      nativePhoneAuthUnavailableReason(
+        Object.assign(new Error("x"), { reason: "whatever the provider said" }),
+      ),
+    ).toBeNull();
+    expect(nativePhoneAuthUnavailableReason(new Error("x"))).toBeNull();
+    expect(nativePhoneAuthUnavailableReason(null)).toBeNull();
+  });
+
+  // Spread unconditionally at every capture site, so the empty case has to be
+  // an empty object and not `{ reason: undefined }` — a null property would
+  // reach PostHog as a real breakdown value.
+  it("contributes a property only when the reason is ours", () => {
+    expect(
+      nativePhoneAuthUnavailableContext(
+        Object.assign(new Error("x"), { reason: "default-app-missing" }),
+      ),
+    ).toEqual({ reason: "default-app-missing" });
+    expect(nativePhoneAuthUnavailableContext(new Error("x"))).toEqual({});
+    expect(
+      Object.hasOwn(nativePhoneAuthUnavailableContext(new Error("x")), "reason"),
+    ).toBe(false);
   });
 });
 

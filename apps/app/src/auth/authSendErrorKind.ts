@@ -9,6 +9,7 @@ export type SendErrorKind =
   | "invalid-phone"
   | "unlinked-phone"
   | "not-configured"
+  | "native-sdk-unavailable"
   | "generic";
 
 export const sendErrorCopy: Record<SendErrorKind, string> = {
@@ -19,10 +20,86 @@ export const sendErrorCopy: Record<SendErrorKind, string> = {
   "invalid-phone": authSendErrorMessages.invalidPhone,
   "unlinked-phone": authSendErrorMessages.unlinkedPhone,
   "not-configured": authSendErrorMessages.notConfigured,
+  "native-sdk-unavailable": authSendErrorMessages.nativePhoneUnavailable,
   generic: authSendErrorMessages.generic,
 };
 
 export const FIREBASE_NOT_CONFIGURED_CODE = "gogocash/firebase-not-configured";
+
+/**
+ * #1782 — the running binary cannot reach @react-native-firebase/auth, so phone
+ * OTP has no path at all: native has no web-SDK fallback (the JS SDK needs an
+ * ApplicationVerifier this platform cannot supply). Carried as an explicit code
+ * so the user copy and the Error Tracking name stop depending on message text,
+ * and declared HERE rather than in nativePhoneAuth so the classifier and the
+ * auth screen can read it without pulling the native module's graph into the
+ * web bundle.
+ */
+export const NATIVE_PHONE_AUTH_UNAVAILABLE_CODE =
+  "gogocash/native-phone-auth-unavailable";
+
+/**
+ * WHERE the RNFB auth lookup died. #1782 arrived as an untyped `Error` with no
+ * fingerprint, which PostHog titled "Error", so nothing about it was actionable.
+ *
+ * Each value states what was observed, NOT a guessed cause — the two are not the
+ * same, and conflating them sends triage after the wrong defect:
+ *
+ * `module-missing`      — `import("@react-native-firebase/auth")` itself
+ *                         rejected, i.e. the JS module is not in this bundle.
+ *                         Metro resolves the package from package.json at build
+ *                         time, so on a real app binary this should be
+ *                         unreachable; seeing it means the bundle was built with
+ *                         the package excluded or unresolvable. Defensive.
+ * `default-app-missing` — the JS module loaded but `getAuth()` threw, so no
+ *                         default Firebase app is reachable. This is the common
+ *                         one and it covers SEVERAL causes: Expo Go and dev
+ *                         clients (no native module linked, RNFB throws "Native
+ *                         module RNFBAppModule not found" here — see
+ *                         native-phone-otp.test.ts), a JS update delivered onto
+ *                         a runtime built before RNFB landed, and a binary
+ *                         prebuilt with no google services file so app.config.js
+ *                         omitted the RNFB plugins.
+ *
+ * Separating those last three needs `platform` and `app_version`, which
+ * observability/client.ts already stamps on every `$exception`. Do not read this
+ * property as naming a root cause on its own.
+ */
+export type NativePhoneAuthUnavailableReason =
+  | "module-missing"
+  | "default-app-missing";
+
+const NATIVE_PHONE_AUTH_UNAVAILABLE_REASONS = new Set<string>([
+  "module-missing",
+  "default-app-missing",
+]);
+
+/** Reads the discriminator off the thrown error; null when it is not ours. */
+export function nativePhoneAuthUnavailableReason(
+  error: unknown,
+): NativePhoneAuthUnavailableReason | null {
+  const reason = (error as { reason?: unknown } | null)?.reason;
+  return typeof reason === "string" &&
+    NATIVE_PHONE_AUTH_UNAVAILABLE_REASONS.has(reason)
+    ? (reason as NativePhoneAuthUnavailableReason)
+    : null;
+}
+
+/**
+ * Telemetry context to spread into a phone-auth `captureHandledException`.
+ *
+ * Lives next to the reader rather than in one screen so every phone-auth surface
+ * attaches the discriminator the same way — CustomerProfilePhoneScreen runs its
+ * own verify-phone OTP flow and would otherwise have to copy it or ship the
+ * untriageable exception #1782 was filed for. Empty for unrelated errors, so it
+ * can be spread unconditionally.
+ */
+export function nativePhoneAuthUnavailableContext(error: unknown): {
+  reason?: NativePhoneAuthUnavailableReason;
+} {
+  const reason = nativePhoneAuthUnavailableReason(error);
+  return reason ? { reason } : {};
+}
 
 const SECURITY_CHECK_CODES = new Set([
   "auth/invalid-app-credential",
@@ -79,6 +156,12 @@ export function toSendErrorKind(error: unknown): SendErrorKind {
   }
   if (code === FIREBASE_NOT_CONFIGURED_CODE) {
     return "not-configured";
+  }
+  // #1782 — distinct from "not-configured", which is a transient the member can
+  // retry out of. This one never clears on this binary, so the copy must send
+  // them to a different sign-in method instead of asking them to wait.
+  if (code === NATIVE_PHONE_AUTH_UNAVAILABLE_CODE) {
+    return "native-sdk-unavailable";
   }
 
   const message = error instanceof Error ? error.message : "";
@@ -195,4 +278,29 @@ export function toExpectedPhoneAuthOutcome(
     return "code";
   }
   return null;
+}
+
+/**
+ * Stable Error Tracking name for the phone-auth failures that stay exceptions.
+ *
+ * #1782 — the capture sites passed only `feature`/`step`, so every unexpected
+ * phone-auth cause grouped on a minified frame (prod web ships no public source
+ * maps, #1373) and PostHog titled the issue "Error". A build with no native
+ * Firebase module, a blocked reCAPTCHA domain and a dead exchange were one
+ * unresolvable issue.
+ *
+ * Takes the ALREADY-CLASSIFIED kind rather than the error, so the issue is named
+ * for the same kind the member was shown and `login_failed` recorded — one
+ * classification, used everywhere, instead of three independent ones that agree
+ * only by construction. `SendErrorKind` is a closed set, so this cannot inflate
+ * cardinality; every token stays inside `exceptionIdentityKey`'s safe-token
+ * pattern and its 64-character budget. `reason` rides along as a property rather
+ * than in the key, so the "unavailable" causes share one issue and stay
+ * separable by breakdown.
+ */
+export function phoneAuthExceptionFingerprint(
+  step: PhoneAuthOperationStep,
+  kind: SendErrorKind,
+): string {
+  return `phone_otp_${step}_failed:${kind}`;
 }

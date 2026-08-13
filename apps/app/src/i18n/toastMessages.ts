@@ -47,6 +47,11 @@ export const authSendErrorMessages = {
   invalidPhone: "That phone number doesn't look valid. Check it and try again.",
   unlinkedPhone: "We can't sign you in with this phone number yet. Sign in with the method you used when creating your account, then link your phone from Profile > Verify Phone.",
   notConfigured: "Sign-in is temporarily unavailable. Please try again later.",
+  // #1782 — this build cannot reach the native phone-auth module, and nothing
+  // the member does clears it: there is no web-SDK fallback on native. Waiting
+  // is the one useless instruction here, so point at the paths that still work.
+  nativePhoneUnavailable:
+    "Phone sign-in isn't available in this version of the app. Sign in with Google, or update GoGoCash and try again.",
   webOnly: "Social sign-in isn't available in the app yet. Open GoGoCash in your web browser to continue.",
   generic: toastErrorMessages.requestFailed,
 } as const;
@@ -90,6 +95,7 @@ export const approvedNonStandardErrorMessages = [
   authSendErrorMessages.invalidPhone,
   authSendErrorMessages.unlinkedPhone,
   authSendErrorMessages.notConfigured,
+  authSendErrorMessages.nativePhoneUnavailable,
   authSendErrorMessages.webOnly,
   authEmailErrorMessages.invalidCredentials,
   authEmailErrorMessages.emailInUse,

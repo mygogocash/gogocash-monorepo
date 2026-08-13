@@ -174,20 +174,18 @@ describe("LegalReacceptanceGate availability handling", () => {
     expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull();
   });
 
-  // These four are exactly the causes that used to share one PostHog issue:
-  // the gate re-arms on an interval, prod web has no public source maps, so
-  // every one of them grouped on the same minified frame and the issue could
-  // never be resolved. The fingerprints below are what separate them.
+  // These are exactly the causes that used to share one PostHog issue: the gate
+  // re-arms on an interval, prod web has no public source maps, so every one of
+  // them grouped on the same minified frame and the issue could never be
+  // resolved. The fingerprints below are what separate them.
+  //
+  // #1783 — the offline row moved OUT of this table on purpose. It is the one
+  // cause that is not a defect, and it is asserted below as reported to nobody.
   it.each([
     [
       "upstream outage",
       new ApiError("Service Unavailable", 503),
       "legal_reacceptance_status_failed:server:503",
-    ],
-    [
-      "offline device",
-      new ApiError("Network request failed", 0, "NETWORK_ERROR"),
-      "legal_reacceptance_status_failed:network",
     ],
     [
       "expired session",
@@ -220,6 +218,32 @@ describe("LegalReacceptanceGate availability handling", () => {
       expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull();
     },
   );
+
+  /*
+   * #1783 — this poll re-arms every 60s and on every AppState→active, so a
+   * member who loses signal produces a status-0 failure on every tick. The gate
+   * handles it: the app stays usable, and the API still enforces current Terms
+   * on classified operations. Reporting it as an exception cleared
+   * `error_blast_radius_users` (3+ users/day) and auto-filed a GitHub issue
+   * titled "ApiError: Network request failed" that named no defect and could
+   * never be resolved.
+   *
+   * The rate is not lost — the shared API client emits `api_request_failed` with
+   * `status_code: 0` for exactly these. Only the $exception goes away.
+   */
+  it("does not report an offline status poll as an exception", async () => {
+    mocks.get.mockRejectedValue(
+      new ApiError("Network request failed", 0, "NETWORK_ERROR"),
+    );
+
+    renderGate();
+
+    // The app must still be usable, which is the reason this is not a defect.
+    expect(screen.getByTestId("app-content")).toBeTruthy();
+    await waitFor(() => expect(mocks.get).toHaveBeenCalled());
+    expect(mocks.captureHandledException).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull();
+  });
 
   it("shows a dismissible notice without inventing acceptance evidence", async () => {
     mocks.get.mockResolvedValue(requiredStatus);
