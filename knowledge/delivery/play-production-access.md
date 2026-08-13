@@ -26,8 +26,10 @@ Play reports:
 - current cohort: 12 opted-in testers for 3 continuous days;
 - remaining provider counter at readback: 11 days;
 - managed publishing: off;
-- internal track: 0.7.0, version code 72, active; and
-- closed Alpha: 0.7.0/version code 72 submitted for review on 2026-08-14.
+- internal track: 0.7.0, version code 72, active;
+- closed Alpha: 0.5.1, version code 70, active; and
+- Publishing overview: no pending changes after the version 72 Alpha draft was
+  removed from review and discarded on 2026-08-14.
 
 The closed release is not a public production release. The provider counter,
 production-access approval, a successful production submission, and an actual
@@ -61,7 +63,9 @@ eas submit --platform android --profile production --id <REVIEWED_BUILD_ID>
 ```
 
 `production-closed` targets the closed `alpha` track. A successful closed-track
-submission proves only store ingestion for that track.
+submission proves only store ingestion for that track. Build 72 is not eligible
+for this lane because it uses the normal `production` OTA channel; build a
+fresh `production-closed` AAB before the next Alpha promotion.
 
 ## Recovery sequence
 
@@ -78,23 +82,25 @@ submission proves only store ingestion for that track.
 7. Review the draft, countries, release notes, device changes, and warnings.
    Public rollout is a separate explicit operator decision.
 
-If Play rejects the closed 0.7.0 change, remove only that pending change and
-leave the existing closed track and tester cohort active. Do not pause the test
-to recover a release draft.
+The attempted closed 0.7.0 change was removed from review and its draft was
+discarded on 2026-08-14. The existing closed track and tester cohort remained
+active; the test was not paused and no tester was removed.
 
 ## 2026-08-14 release receipt
 
-The already uploaded and Play-signed Android bundle was promoted from internal
-testing to closed Alpha:
+The uploaded and Play-signed Android bundle remains internal-only:
 
 - version: 0.7.0;
 - version code: 72;
 - EAS build ID: `600fb0e9-81c4-446b-8cc9-237f3ce72ba5`;
-- rollout scope: 100% of selected closed testers;
-- supported phones: 12,427, with zero removed versus 0.5.1;
-- validation: one informational warning for a missing deobfuscation file;
-- native debug symbols: attached; and
-- Play acknowledgement: `1 change sent for review`.
+- OTA channel: `production`, not the isolated `production-closed` channel;
+- attempted Alpha promotion: removed from Google review and draft discarded;
+- active Alpha release: 0.5.1, version code 70;
+- tester continuity: 12 testers for 3 continuous days, unchanged; and
+- Publishing overview: no pending changes.
+
+No replacement `production-closed` build was started. A fresh isolated AAB
+and explicit build ID are required before another Alpha promotion.
 
 No production release, public rollout, credential, service-account role, or
 managed-publishing setting was changed.
