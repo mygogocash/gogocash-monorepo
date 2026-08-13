@@ -77,8 +77,23 @@ export function LanguageRegionSection() {
 
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
+    /**
+     * The section card, matching ProfileInfoPanel's `linkSectionCard` declaration for
+     * declaration — the block a founder pointed at on 2026-08-13. Without it this
+     * section sat loose on the page while the one beside it was framed, so two
+     * instances of the same kind of content read as two different kinds.
+     *
+     * Deliberately NOT the settings screen's dormant `surface` style: that one carries
+     * a boxShadow, which is the desktop treatment and would put a drop shadow on a
+     * phone card the reference does not have.
+     */
     section: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: 24,
+      borderWidth: 1,
       gap: spacing.md,
+      padding: spacing.lg,
     },
     sectionTitle: {
       color: colors.ink,
