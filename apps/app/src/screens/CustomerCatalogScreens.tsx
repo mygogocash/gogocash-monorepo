@@ -16,6 +16,7 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { useToast } from "@mobile/hooks/useToast";
 import { openTrackedDestination } from "@mobile/lib/openTrackedDestination";
 import { captureHandledException } from "@mobile/observability/client";
+import { classifyClientError } from "@mobile/observability/exceptionIdentity";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import {
@@ -44,7 +45,7 @@ export function toHttpCheckoutUrl(value: unknown): string | null {
   }
 }
 
-function useAsyncData<T>(load: () => Promise<T>, fallback: T) {
+function useAsyncData<T>(load: () => Promise<T>, fallback: T, loaderId: string) {
   const [data, setData] = useState<T>(fallback);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +56,15 @@ function useAsyncData<T>(load: () => Promise<T>, fallback: T) {
     try {
       setData(await load());
     } catch (err) {
-      captureHandledException(err, { surface: "CustomerCatalogScreens" });
+      // Every loader in this file shared one `surface`, and prod web has no
+      // public source maps (#1373), so home/product/cart/orders failures all
+      // landed in a single unresolvable issue alongside unrelated causes.
+      // Naming the loader and the failure class splits them into issues a
+      // human can actually close.
+      captureHandledException(err, {
+        surface: "CustomerCatalogScreens",
+        $exception_fingerprint: `catalog_load_failed:${loaderId}:${classifyClientError(err)}`,
+      });
       setError(userErrorMessageFromUnknown(err, toastErrorMessages.loadCatalogFailed));
     } finally {
       setLoading(false);
@@ -104,11 +113,15 @@ function useRenderedSessionOwner(): {
 
 export function CustomerCatalogHomeScreen() {
   const { colors } = useTheme();
-  const { data, error, loading } = useAsyncData<CustomerCatalogHome>(getCatalogHome, {
-    banners: [],
-    shops: [],
-    products: [],
-  });
+  const { data, error, loading } = useAsyncData<CustomerCatalogHome>(
+    getCatalogHome,
+    {
+      banners: [],
+      shops: [],
+      products: [],
+    },
+    "home",
+  );
 
   return (
     <ScrollView contentContainerStyle={[styles.page, { backgroundColor: colors.background }]}>
@@ -157,6 +170,7 @@ export function CustomerProductDetailScreen() {
   const { data: product, error, loading } = useAsyncData<CustomerCatalogProduct | null>(
     () => getCatalogProduct(String(slug)),
     null,
+    "product",
   );
   const [adding, setAdding] = useState(false);
   const { assertActive, isActive } = useRenderedSessionOwner();
@@ -208,7 +222,7 @@ export function CustomerCartScreen() {
     }
     return getCommerceCart(ownerIdentity);
   }, [ownerIdentity]);
-  const { data: cart, error, loading, refresh } = useAsyncData<CustomerCart | null>(loadCart, null);
+  const { data: cart, error, loading, refresh } = useAsyncData<CustomerCart | null>(loadCart, null, "cart");
   const [checkingOut, setCheckingOut] = useState(false);
   const { show: showToast } = useToast();
   // #1517 — a checkout session survives a failed open so the retry reuses it
@@ -309,7 +323,7 @@ export function CustomerOrdersScreen() {
     }
     return getCommerceOrders(ownerIdentity);
   }, [ownerIdentity]);
-  const { data: orders, loading, error } = useAsyncData<CustomerOrder[]>(loadOrders, []);
+  const { data: orders, loading, error } = useAsyncData<CustomerOrder[]>(loadOrders, [], "orders");
   return (
     <ScrollView contentContainerStyle={[styles.page, { backgroundColor: colors.background }]}>
       <Text style={[styles.title, { color: colors.ink }]}>Orders</Text>
@@ -383,7 +397,13 @@ function followBanner(type?: string, value?: string) {
       if (!outcome.ok) {
         captureHandledException(
           new Error(`Catalog banner open failed: ${outcome.reason}`),
-          { scope: "commerce.banner.open" },
+          {
+            scope: "commerce.banner.open",
+            // `reason` is a bounded enum, so this stays low-cardinality while
+            // separating "the browser blocked the popup" from "the URL was
+            // rejected" — today both group on the same minified frame.
+            $exception_fingerprint: `catalog_banner_open_failed:${outcome.reason}`,
+          },
         );
       }
     });

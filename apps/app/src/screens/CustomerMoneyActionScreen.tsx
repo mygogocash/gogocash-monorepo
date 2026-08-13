@@ -119,6 +119,7 @@ import {
   userErrorMessageFromUnknown,
 } from "@mobile/i18n/toastMessages";
 import { captureHandledException } from "@mobile/observability/client";
+import { classifyClientError } from "@mobile/observability/exceptionIdentity";
 import {
   mobileShellLayout,
   webWithdrawMethodPage,
@@ -1357,6 +1358,10 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           if (!isExpectedWithdrawOutcome(error)) {
             captureHandledException(error, {
               surface: "CustomerMoneyActionScreen.withdraw",
+              // Money path: a payout backend outage must be separable from a
+              // member who lost signal mid-submit. Without this both land in
+              // the same minified-frame issue.
+              $exception_fingerprint: `withdraw_failed:${classifyClientError(error)}`,
             });
           }
           setErrors([

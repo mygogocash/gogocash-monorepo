@@ -626,7 +626,13 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     await waitFor(() =>
       expect(observability.captureHandledException).toHaveBeenCalledWith(
         firstError,
-        { surface: "CustomerMoneyActionScreen.withdraw" },
+        expect.objectContaining({
+          surface: "CustomerMoneyActionScreen.withdraw",
+          // A payout backend outage must stay separable from a member who
+          // lost signal mid-submit; this is a plain Error, so it classifies
+          // as unknown rather than being guessed.
+          $exception_fingerprint: "withdraw_failed:unknown",
+        }),
       ),
     );
     const firstBankCall = backend.post.mock.calls.find(

@@ -15,6 +15,7 @@ import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot"
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { captureHandledException } from "@mobile/observability/client";
+import { classifyClientError } from "@mobile/observability/exceptionIdentity";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
@@ -162,6 +163,11 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
       captureHandledException(error, {
         feature: "legal-reacceptance",
         step: "acceptance-status",
+        // This gate re-arms on a 60s interval plus AppState, so without a
+        // stable name every cause — offline, 401, client-unavailable, a parse
+        // rejection, a 500 — collapsed into one minified-frame issue that
+        // could never be resolved.
+        $exception_fingerprint: `legal_reacceptance_status_failed:${classifyClientError(error)}`,
         // #1373 — prod web has no sourcemaps, so the minified frame names
         // nothing. These booleans say which field of the payload was rejected
         // without carrying any acceptance value off the device.

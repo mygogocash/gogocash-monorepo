@@ -174,28 +174,52 @@ describe("LegalReacceptanceGate availability handling", () => {
     expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull();
   });
 
+  // These four are exactly the causes that used to share one PostHog issue:
+  // the gate re-arms on an interval, prod web has no public source maps, so
+  // every one of them grouped on the same minified frame and the issue could
+  // never be resolved. The fingerprints below are what separate them.
   it.each([
-    ["upstream outage", new ApiError("Service Unavailable", 503)],
+    [
+      "upstream outage",
+      new ApiError("Service Unavailable", 503),
+      "legal_reacceptance_status_failed:server:503",
+    ],
     [
       "offline device",
       new ApiError("Network request failed", 0, "NETWORK_ERROR"),
+      "legal_reacceptance_status_failed:network",
     ],
-    ["expired session", new ApiError("Unauthorized", 401)],
-    ["unexpected parsing failure", new Error("parse blew up")],
-  ])("keeps the app usable after an %s", async (_label, error) => {
-    mocks.get.mockRejectedValue(error);
+    [
+      "expired session",
+      new ApiError("Unauthorized", 401),
+      "legal_reacceptance_status_failed:unauthorized",
+    ],
+    [
+      "unexpected parsing failure",
+      new Error("parse blew up"),
+      "legal_reacceptance_status_failed:unknown",
+    ],
+  ])(
+    "keeps the app usable after an %s and reports it under its own fingerprint",
+    async (_label, error, fingerprint) => {
+      mocks.get.mockRejectedValue(error);
 
-    renderGate();
+      renderGate();
 
-    expect(screen.getByTestId("app-content")).toBeTruthy();
-    await waitFor(() =>
-      expect(mocks.captureHandledException).toHaveBeenCalledWith(error, {
-        feature: "legal-reacceptance",
-        step: "acceptance-status",
-      }),
-    );
-    expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull();
-  });
+      expect(screen.getByTestId("app-content")).toBeTruthy();
+      await waitFor(() =>
+        expect(mocks.captureHandledException).toHaveBeenCalledWith(
+          error,
+          expect.objectContaining({
+            feature: "legal-reacceptance",
+            step: "acceptance-status",
+            $exception_fingerprint: fingerprint,
+          }),
+        ),
+      );
+      expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull();
+    },
+  );
 
   it("shows a dismissible notice without inventing acceptance evidence", async () => {
     mocks.get.mockResolvedValue(requiredStatus);
