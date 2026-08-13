@@ -90,23 +90,26 @@ describe("wallet transaction pagination (render, #1420)", () => {
     expect(screen.getByText("Brand 15")).toBeTruthy();
   });
 
-  it("renders controls at the top AND the bottom of the listing area", () => {
+  it("renders ONE toolbar, after the rows", () => {
+    // #1420 rendered a second copy above the list so paging never needed a scroll back
+    // up. Founder call 2026-08-13 removed it: two identical toolbars a screen apart
+    // read as two controls. The scroll-back is what makes one toolbar workable, and
+    // "returns to the top of the listing area" below is now load-bearing for that.
     renderList();
 
-    expect(toolbar("top")).toBeTruthy();
     expect(toolbar("bottom")).toBeTruthy();
-    // Reaching the next page must not require scrolling back up.
-    expect(within(toolbar("top")).getByLabelText("Next page")).toBeTruthy();
     expect(within(toolbar("bottom")).getByLabelText("Next page")).toBeTruthy();
+    expect(screen.queryByTestId("wallet-tx-pagination-top")).toBeNull();
   });
 
   it("shows the page position and the total alongside the controls", () => {
     renderList();
 
-    // "how much is there" — the question the endless list never answered.
+    // "how much is there" — the question the endless list never answered. Once now,
+    // and the count is the guard that the removed top copy has not returned.
     expect(
       screen.getAllByText("Page 1 of 3 · 38 transactions"),
-    ).toHaveLength(2);
+    ).toHaveLength(1);
   });
 
   it("advances a page from either toolbar and keeps both in sync", () => {
@@ -117,15 +120,11 @@ describe("wallet transaction pagination (render, #1420)", () => {
     expect(screen.getByText("Brand 16")).toBeTruthy();
     expect(screen.queryByText("Brand 15")).toBeNull();
     expect(visibleBrands()).toHaveLength(15);
-    expect(
-      screen.getAllByText("Page 2 of 3 · 38 transactions"),
-    ).toHaveLength(2);
+    expect(screen.getAllByText("Page 2 of 3 · 38 transactions")).toHaveLength(1);
 
-    fireEvent.click(prev("top"));
+    fireEvent.click(prev("bottom"));
     expect(screen.getByText("Brand 01")).toBeTruthy();
-    expect(
-      screen.getAllByText("Page 1 of 3 · 38 transactions"),
-    ).toHaveLength(2);
+    expect(screen.getAllByText("Page 1 of 3 · 38 transactions")).toHaveLength(1);
   });
 
   it("returns to the top of the listing area on a page change", () => {
@@ -135,10 +134,13 @@ describe("wallet transaction pagination (render, #1420)", () => {
 
     fireEvent.click(next("bottom"));
 
-    // The anchor is the TOP toolbar, so the shopper lands above the new rows
-    // rather than mid-list where the bottom control left them.
+    // The anchor used to be the top toolbar. With one toolbar it is a dedicated
+    // zero-height marker where that toolbar stood — without it the shopper stays at
+    // row 15 of the new page, which reads as "nothing happened".
     expect(scrollIntoView).toHaveBeenCalled();
-    expect(scrollIntoView.mock.instances[0]).toBe(toolbar("top"));
+    expect(scrollIntoView.mock.instances[0]).toBe(
+      screen.getByTestId("wallet-tx-list-anchor"),
+    );
   });
 
   it("shows the remainder on the last page and disables Next there", () => {
@@ -149,9 +151,9 @@ describe("wallet transaction pagination (render, #1420)", () => {
 
     expect(visibleBrands()).toHaveLength(8);
     expect(screen.getByText("Brand 38")).toBeTruthy();
-    expect(isDisabled(next("top"))).toBe(true);
     expect(isDisabled(next("bottom"))).toBe(true);
-    expect(isDisabled(prev("top"))).toBe(false);
+    expect(isDisabled(next("bottom"))).toBe(true);
+    expect(isDisabled(prev("bottom"))).toBe(false);
 
     // Clamped, not merely styled: tapping past the end must not blank the list.
     fireEvent.click(next("bottom"));
@@ -162,11 +164,11 @@ describe("wallet transaction pagination (render, #1420)", () => {
   it("disables Previous on page 1", () => {
     renderList();
 
-    expect(isDisabled(prev("top"))).toBe(true);
     expect(isDisabled(prev("bottom"))).toBe(true);
-    expect(isDisabled(next("top"))).toBe(false);
+    expect(isDisabled(prev("bottom"))).toBe(true);
+    expect(isDisabled(next("bottom"))).toBe(false);
 
-    fireEvent.click(prev("top"));
+    fireEvent.click(prev("bottom"));
     expect(screen.getByText("Brand 01")).toBeTruthy();
     expect(visibleBrands()).toHaveLength(15);
   });
@@ -200,9 +202,7 @@ describe("wallet pagination resets with the filters (render, #1420)", () => {
     // 29 of the 38 rows are earnings — the total tracks the ACTIVE tab, so all
     // three tabs get their own count rather than the unfiltered list length.
     expect(screen.getByText("Brand 01")).toBeTruthy();
-    expect(
-      screen.getAllByText("Page 1 of 2 · 29 transactions"),
-    ).toHaveLength(2);
+    expect(screen.getAllByText("Page 1 of 2 · 29 transactions")).toHaveLength(1);
   });
 
   it("counts the Withdraw tab separately too", () => {
@@ -223,9 +223,7 @@ describe("wallet pagination resets with the filters (render, #1420)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Success" }));
 
     expect(screen.getByText("Brand 01")).toBeTruthy();
-    expect(
-      screen.getAllByText("Page 1 of 3 · 38 transactions"),
-    ).toHaveLength(2);
+    expect(screen.getAllByText("Page 1 of 3 · 38 transactions")).toHaveLength(1);
   });
 
   it("returns to page 1 when the date range changes", () => {
@@ -236,9 +234,7 @@ describe("wallet pagination resets with the filters (render, #1420)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Last 7 days" }));
 
     expect(screen.getByText("Brand 01")).toBeTruthy();
-    expect(
-      screen.getAllByText("Page 1 of 3 · 38 transactions"),
-    ).toHaveLength(2);
+    expect(screen.getAllByText("Page 1 of 3 · 38 transactions")).toHaveLength(1);
   });
 });
 
@@ -261,8 +257,6 @@ describe("wallet pagination stays out of the way when it has nothing to do (rend
   it("shows them at exactly one row past a full page", () => {
     renderList(ROWS.slice(0, WALLET_TX_PAGE_SIZE + 1));
 
-    expect(
-      screen.getAllByText("Page 1 of 2 · 16 transactions"),
-    ).toHaveLength(2);
+    expect(screen.getAllByText("Page 1 of 2 · 16 transactions")).toHaveLength(1);
   });
 });

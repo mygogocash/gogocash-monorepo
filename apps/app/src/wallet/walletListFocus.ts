@@ -9,8 +9,16 @@ import { Platform } from "react-native";
  * anchor to scroll to, native measures against the shell's ScrollView.
  */
 
-/** Matches the top pagination toolbar's testID (RN Web → data-testid). */
-export const WALLET_TX_LIST_ANCHOR_TEST_ID = "wallet-tx-pagination-top";
+/**
+ * The element the web path scrolls to (RN Web renders testID → data-testid).
+ *
+ * This used to be the TOP pagination toolbar's testID. When that toolbar was removed
+ * on 2026-08-13 the selector matched nothing and the scroll-back silently stopped
+ * happening on web — the defect this module exists to prevent, reintroduced by a
+ * change elsewhere. It now names a dedicated anchor, which the screen renders from
+ * this same constant so the two cannot drift apart again.
+ */
+export const WALLET_TX_LIST_ANCHOR_TEST_ID = "wallet-tx-list-anchor";
 
 /**
  * Scroll the transaction listing area back to its top.

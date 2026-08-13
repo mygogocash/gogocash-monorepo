@@ -19,6 +19,10 @@ const walletSource = read("../screens/CustomerWalletScreen.tsx");
 const paginationSource = read("../wallet/WalletTransactionPagination.tsx");
 
 // Read code, not prose — a comment naming a symbol is not a call site.
+const focusSource = readFileSync(
+  resolve(here, "../wallet/walletListFocus.ts"),
+  "utf8",
+);
 const walletCode = walletSource.replace(/\/\/.*$/gm, "");
 
 const rowsOf = (count: number) =>
@@ -180,28 +184,26 @@ describe("wallet pagination screen wiring (#1340, #1420)", () => {
     expect(walletCode).toContain("applyFilter(() => setDateDays(opt.value))");
   });
 
-  it("orders the listing area tabs -> filters -> pagination -> rows -> pagination", () => {
+  it("orders the listing area tabs -> filters -> rows -> pagination", () => {
+    // #1420 also placed a toolbar above the list; the founder removed it on
+    // 2026-08-13 because two identical toolbars a screen apart read as two controls.
+    // One toolbar, and it is the one at the end of the rows.
     const area = walletCode.slice(
       walletCode.indexOf("styles.transactionArea"),
       walletCode.indexOf("animationType=\"fade\""),
     );
 
     const filters = area.indexOf("styles.filterRow");
-    const topControls = area.indexOf('placement="top"');
     const list = area.indexOf("{pageRows.map((row) => (");
     const bottomControls = area.indexOf('placement="bottom"');
 
     expect(filters).toBeGreaterThan(-1);
-    expect(topControls).toBeGreaterThan(filters);
-    expect(list).toBeGreaterThan(topControls);
+    expect(list).toBeGreaterThan(filters);
     expect(bottomControls).toBeGreaterThan(list);
+    expect(area).not.toContain('placement="top"');
   });
 
-  it("keeps both toolbars outside the list ScrollView so they cannot scroll away", () => {
-    // Top control is a sibling ABOVE <ScrollView>, bottom one a sibling below.
-    expect(walletCode).toMatch(
-      /placement="top"[\s\S]{0,200}\) : null\}\s*<ScrollView/,
-    );
+  it("keeps the toolbar outside the list ScrollView so it cannot scroll away", () => {
     expect(walletCode).toMatch(/<\/ScrollView>[\s\S]{0,400}\{showPagination \?/);
   });
 
@@ -216,14 +218,29 @@ describe("wallet pagination screen wiring (#1340, #1420)", () => {
     // shell's page ScrollView, which the screen must therefore hand down.
     expect(walletCode).toContain("scrollRef={pageScrollRef}");
     expect(walletCode).toContain("anchor.measureLayout(");
-    expect(walletCode).toContain("anchorRef={listAnchorRef}");
+    // The anchor used to ride on the top toolbar. With that gone it needs an element of
+    // its own, or `scrollListToTop` measures nothing and paging from the bottom leaves
+    // the member at row 15 of the new page — the very defect this test guards.
+    expect(walletCode).toContain(
+      "<View ref={listAnchorRef} style={styles.listAnchor} testID={WALLET_TX_LIST_ANCHOR_TEST_ID} />",
+    );
+    // The web path finds the anchor by that constant. Hardcoding the string on either
+    // side is how the scroll-back broke when the top toolbar was removed: the selector
+    // still named a toolbar that no longer rendered.
+    expect(walletCode).toContain("WALLET_TX_LIST_ANCHOR_TEST_ID,");
+    expect(focusSource).toContain(
+      'export const WALLET_TX_LIST_ANCHOR_TEST_ID = "wallet-tx-list-anchor";',
+    );
+    // Zero height, so removing the toolbar left no gap where it used to be.
+    expect(walletCode).toMatch(/listAnchor: \{\s*height: 0,\s*\},/);
   });
 
-  it("drives both toolbars from the same component so they cannot drift apart", () => {
+  it("drives the toolbar from the shared component, never a local copy", () => {
     expect(walletCode).not.toContain("styles.txPagination");
     expect(walletCode).not.toContain('`${tc("Page")} ${safePage} / ${pageCount}`');
     expect(paginationSource).toContain("WALLET_TX_PAGE_SUMMARY_TEMPLATE");
-    // Both ends report the filtered total, not the unfiltered row count.
-    expect(walletCode.match(/total=\{rows\.length\}/g)).toHaveLength(2);
+    // Reports the FILTERED total, not the unfiltered row count. One toolbar now, so
+    // one occurrence — two would mean the removed top control had come back.
+    expect(walletCode.match(/total=\{rows\.length\}/g)).toHaveLength(1);
   });
 });

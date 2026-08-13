@@ -33,7 +33,10 @@ import {
   shouldShowWalletPagination,
 } from "@mobile/wallet/transactionPagination";
 import { WalletTransactionPagination } from "@mobile/wallet/WalletTransactionPagination";
-import { scrollWalletListIntoView } from "@mobile/wallet/walletListFocus";
+import {
+  scrollWalletListIntoView,
+  WALLET_TX_LIST_ANCHOR_TEST_ID,
+} from "@mobile/wallet/walletListFocus";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { resolveWalletSummaryAccessibilityLabel } from "@mobile/account/myCashbackSurfaces";
 import {
@@ -536,19 +539,17 @@ export function WalletTransactions({
           <FilterPill icon="status" label={statusPillLabel} onPress={() => setOpenFilter("status")} />
         </View>
       </View>
-      {/* Order is tabs → filters → pagination → rows → pagination (#1420). The
-          top control sits BELOW the filters so changing a filter and changing a
-          page read as the same column of decisions. */}
-      {showPagination ? (
-        <WalletTransactionPagination
-          anchorRef={listAnchorRef}
-          onChangePage={goToPage}
-          page={safePage}
-          pageCount={pageCount}
-          placement="top"
-          total={rows.length}
-        />
-      ) : null}
+      {/* Order is tabs → filters → rows → pagination.
+
+          #1420 also put a toolbar ABOVE the list, so changing a filter and changing a
+          page read as one column of decisions. Founder call 2026-08-13 removed it: two
+          identical toolbars a screen apart read as two controls, and the top one
+          repeated a summary the member had not asked for yet.
+
+          The anchor it used to carry lives on its own View now. Without it
+          `scrollListToTop` measures nothing, and paging from the bottom silently leaves
+          the member at row 15 of the new page — the exact defect #1420 fixed. */}
+      <View ref={listAnchorRef} style={styles.listAnchor} testID={WALLET_TX_LIST_ANCHOR_TEST_ID} />
       <ScrollView
         contentContainerStyle={styles.tableScrollContent}
         style={styles.tableShell}
@@ -1114,6 +1115,15 @@ function createWalletScreenStyles(colors: ThemeColors) {
    * 2026-08-13). Supplies the padding too: the frame's `contentStyle` REPLACES its
    * default rather than merging, so passing a gap alone would drop the 16pt gutter.
    */
+  /**
+   * Zero-height marker for `scrollListToTop`, where the top pagination toolbar used to
+   * be. It measures against the shell's ScrollView, so it has to be a real View in the
+   * layout — but it must add no space of its own, or removing the toolbar would leave a
+   * gap behind it.
+   */
+  listAnchor: {
+    height: 0,
+  },
   walletContent: {
     gap: spacing.sectionStackGap,
     padding: spacing.md,
