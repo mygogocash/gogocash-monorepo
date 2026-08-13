@@ -11,7 +11,7 @@
  */
 
 import type { RemoteEntity } from "./diff.ts";
-import { normalizeRemoteAlert } from "./translate.ts";
+import { normalizeRemoteAlert, normalizeRemoteDashboard } from "./translate.ts";
 
 /**
  * PostHog Cloud splits ingestion (`*.i.posthog.com`) from the private REST
@@ -82,8 +82,8 @@ export class PostHogClient {
     return this.listAll("insights");
   }
 
-  listDashboards(): Promise<RemoteEntity[]> {
-    return this.listAll("dashboards");
+  async listDashboards(): Promise<RemoteEntity[]> {
+    return (await this.listAll("dashboards")).map(normalizeRemoteDashboard);
   }
 
   async listAlerts(): Promise<RemoteEntity[]> {

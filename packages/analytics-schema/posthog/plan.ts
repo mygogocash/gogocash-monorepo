@@ -23,7 +23,13 @@ import {
   insightToPayload,
   projectConfigToPayload,
 } from "./translate.ts";
-import { diffEntities, type DesiredEntity, type PlanEntry, type RemoteEntity } from "./diff.ts";
+import {
+  diffEntities,
+  diffManagedFields,
+  type DesiredEntity,
+  type PlanEntry,
+  type RemoteEntity,
+} from "./diff.ts";
 import type { PostHogClient } from "./posthog-client.ts";
 import type { PosthogManifest } from "./types.ts";
 
@@ -60,11 +66,7 @@ function buildIdMapByName(
 function diffProjectConfigKeys(desired: unknown, remote: unknown): string[] {
   const desiredObj = (desired ?? {}) as Record<string, unknown>;
   const remoteObj = (remote ?? {}) as Record<string, unknown>;
-  const changed: string[] = [];
-  for (const key of Object.keys(desiredObj)) {
-    if (JSON.stringify(desiredObj[key]) !== JSON.stringify(remoteObj[key])) changed.push(key);
-  }
-  return changed;
+  return diffManagedFields(desiredObj, remoteObj);
 }
 
 export async function buildPlan(

@@ -16,12 +16,16 @@ function jsonResponse(body: unknown): Response {
 }
 
 /** Routes GET-by-path to canned list responses; everything else 404s (unused in plan). */
-function fetchFixture(listsByPath: Record<string, { results: unknown[] }>): typeof fetch {
+function fetchFixture(
+  listsByPath: Record<string, { results: unknown[] }>,
+  project?: Record<string, unknown>,
+): typeof fetch {
   return vi.fn(async (input: string | URL | Request) => {
     const url = String(input);
     for (const [path, body] of Object.entries(listsByPath)) {
       if (url.includes(path)) return jsonResponse({ ...body, next: null });
     }
+    if (project && /\/api\/projects\/[^/]+\/$/.test(url)) return jsonResponse(project);
     throw new Error(`unexpected fetch: ${url}`);
   }) as unknown as typeof fetch;
 }
@@ -275,6 +279,114 @@ describe("buildPlan", () => {
 
     const plan = await buildPlan(manifest, client, SUBSCRIBER_IDS);
     expect(JSON.stringify(plan)).not.toContain("super-secret-do-not-leak");
+  });
+
+  it("given provider-reordered dashboard tags > then reports noop", async () => {
+    const manifest = emptyManifest();
+    manifest.dashboards.push({
+      key: "founder_north_star",
+      name: "Founder North Star",
+      owner: "cto",
+      description: "The north-star dashboard",
+      sourceEvents: ["conversion_recorded"],
+      freshness: "weekly",
+      insightKeys: [],
+    });
+
+    const client = new PostHogClient({
+      apiKey: "k",
+      projectId: "1",
+      fetchImpl: fetchFixture({
+        "/actions/": { results: [] },
+        "/cohorts/": { results: [] },
+        "/insights/": { results: [] },
+        "/dashboards/": {
+          results: [{
+            id: 1992805,
+            name: "Founder North Star",
+            description: "The north-star dashboard",
+            tags: ["posthog-max-value", "phase-3"],
+          }],
+        },
+        "/alerts/": { results: [] },
+      }),
+    });
+
+    const plan = await buildPlan(manifest, client, SUBSCRIBER_IDS);
+
+    expect(plan.dashboards[0]).toMatchObject({ action: "noop", changes: [] });
+  });
+
+  it("given semantically equal Customer Analytics config > then ignores key order and unmanaged slots", async () => {
+    const manifest = emptyManifest();
+    manifest.actions.push({
+      key: "engaged_user",
+      name: "Engaged User",
+      owner: "founder",
+      description: "The project's definition of active",
+      steps: [{ event: "app_opened" }],
+    });
+    manifest.projectConfig = {
+      customerAnalytics: {
+        activityEvent: { kind: "action", ref: "engaged_user", customName: "Engaged User" },
+        signupPageviewEvent: { kind: "event", ref: "signup_started" },
+        signupEvent: { kind: "event", ref: "complete_registration" },
+      },
+    };
+
+    const client = new PostHogClient({
+      apiKey: "k",
+      projectId: "1",
+      fetchImpl: fetchFixture(
+        {
+          "/actions/": {
+            results: [{
+              id: 320837,
+              name: "Engaged User",
+              description: "The project's definition of active",
+              steps: [{ event: "app_opened", properties: [] }],
+            }],
+          },
+          "/cohorts/": { results: [] },
+          "/insights/": { results: [] },
+          "/dashboards/": { results: [] },
+          "/alerts/": { results: [] },
+        },
+        {
+          customer_analytics_config: {
+            activity_event: {
+              id: 320837,
+              kind: "ActionsNode",
+              name: "Engaged User",
+              custom_name: "Engaged User",
+            },
+            signup_pageview_event: {
+              kind: "EventsNode",
+              name: "signup_started",
+              event: "signup_started",
+            },
+            signup_event: {
+              kind: "EventsNode",
+              name: "complete_registration",
+              event: "complete_registration",
+            },
+            subscription_event: { kind: "EventsNode", name: "All events", event: null },
+            payment_event: { kind: "EventsNode", name: "All events", event: null },
+            account_group_type_index: null,
+          },
+        },
+      ),
+    });
+
+    const plan = await buildPlan(manifest, client, SUBSCRIBER_IDS);
+
+    expect(plan.projectConfig).toEqual([{
+      kind: "project-config",
+      key: "customer_analytics_config",
+      name: "customer_analytics_config",
+      action: "noop",
+      changes: [],
+    }]);
   });
 });
 

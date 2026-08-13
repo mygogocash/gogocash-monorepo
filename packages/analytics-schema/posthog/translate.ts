@@ -380,8 +380,16 @@ export function dashboardToPayload(dashboard: DashboardDef): Record<string, unkn
   return {
     name: dashboard.name,
     description: dashboard.description,
-    tags: [...MANIFEST_TAGS],
+    tags: [...MANIFEST_TAGS].sort(),
   };
+}
+
+/** PostHog returns dashboard tags in an unstable order even though it treats them as a set. */
+export function normalizeRemoteDashboard(remote: RemoteEntity): RemoteEntity {
+  if (!Array.isArray(remote.tags) || !remote.tags.every((tag) => typeof tag === "string")) {
+    return remote;
+  }
+  return { ...remote, tags: [...remote.tags].sort() };
 }
 
 // ---------------------------------------------------------------------------

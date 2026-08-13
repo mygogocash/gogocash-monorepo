@@ -6,6 +6,7 @@ import {
   dashboardToPayload,
   insightToPayload,
   normalizeRemoteAlert,
+  normalizeRemoteDashboard,
   projectConfigToPayload,
   resolveInsightSeries,
 } from "../translate.ts";
@@ -316,8 +317,23 @@ describe("dashboardToPayload", () => {
     expect(dashboardToPayload(dashboard)).toEqual({
       name: "Founder North Star",
       description: "The 3 money-path activation/earning metrics",
-      tags: ["posthog-max-value", "phase-3"],
+      tags: ["phase-3", "posthog-max-value"],
     });
+  });
+
+  it("given provider-reordered tags > then normalizes them without mutating the response", () => {
+    const remote = {
+      id: 1992805,
+      name: "Founder North Star",
+      tags: ["posthog-max-value", "phase-3"],
+    };
+
+    expect(normalizeRemoteDashboard(remote)).toEqual({
+      id: 1992805,
+      name: "Founder North Star",
+      tags: ["phase-3", "posthog-max-value"],
+    });
+    expect(remote.tags).toEqual(["posthog-max-value", "phase-3"]);
   });
 });
 

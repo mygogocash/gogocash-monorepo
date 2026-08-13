@@ -111,7 +111,8 @@ function satisfies(desired: unknown, actual: unknown): boolean {
   return stableSerialize(desired) === stableSerialize(actual);
 }
 
-function diffFields(
+/** Reports manifest-owned top-level fields whose declared values are not satisfied remotely. */
+export function diffManagedFields(
   desired: Record<string, unknown>,
   actual: Record<string, unknown>,
 ): string[] {
@@ -138,7 +139,7 @@ export function diffEntities(
       return { kind, key, name, action: "create", changes: [] };
     }
 
-    const changes = diffFields(payload, existing);
+    const changes = diffManagedFields(payload, existing);
     if (changes.length === 0) {
       return { kind, key, name, action: "noop", changes: [] };
     }
