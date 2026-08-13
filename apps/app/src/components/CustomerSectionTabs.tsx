@@ -12,11 +12,22 @@ export type CustomerSectionTabItem<TValue extends string> = {
 };
 
 /**
- * Wallet-style section tabs shared by data-heavy account surfaces.
+ * Track padding, which is also what the track's radius is built from: the rail's corner
+ * is the pill's corner plus the gutter around it, so the two stay concentric at any
+ * radius. Quest's strip is the source of this shape.
+ */
+const SECTION_TAB_TRACK_PADDING = 4;
+
+/**
+ * Section tabs for data-heavy account surfaces.
  *
- * The active segment uses a continuous bottom edge, matching the Wallet pattern
- * the product already teaches members. Full names stay available to assistive
- * technology even when a narrow phone visually truncates the label.
+ * Founder call 2026-08-13: adopts the Quest tab strip — a filled, bordered rail holding
+ * pill segments. It replaces three top-rounded panels standing on a bottom rule, a shape
+ * that read as three cards rather than one control, and whose top corners were left over
+ * from a background the design had already moved past.
+ *
+ * Full names stay available to assistive technology even when a narrow phone visually
+ * truncates the label.
  */
 export function CustomerSectionTabs<TValue extends string>({
   items,
@@ -50,6 +61,10 @@ export function CustomerSectionTabs<TValue extends string>({
             pressScale={0.98}
             style={[
               styles.tabButton,
+              // The selected tab keeps its full label; the rest give up whatever width
+              // it needs. Three long names cannot all fit at 375pt, and the one the
+              // member is reading is the one that must not be clipped.
+              selected ? styles.tabSegmentKeepsLabel : styles.tabSegmentAbsorbs,
               selected ? styles.tabButtonActive : null,
               focusedTab === item.id ? styles.tabButtonFocused : null,
             ]}
@@ -72,48 +87,62 @@ export function CustomerSectionTabs<TValue extends string>({
 export function createCustomerSectionTabsStyles(colors: ThemeColors) {
   return StyleSheet.create({
     tabStrip: {
-      borderBottomColor: colors.border,
-      borderBottomWidth: 1,
+      backgroundColor: colors.fieldMuted,
+      borderColor: colors.border,
+      borderRadius: radii.sm + SECTION_TAB_TRACK_PADDING,
+      borderWidth: 1,
       flexDirection: "row",
-      gap: spacing.sm,
+      gap: SECTION_TAB_TRACK_PADDING,
+      padding: SECTION_TAB_TRACK_PADDING,
     },
     tabButton: {
       alignItems: "center",
-      backgroundColor: colors.fieldMuted,
+      borderRadius: radii.sm,
       borderColor: "transparent",
-      borderBottomColor: "transparent",
-      borderBottomWidth: 2,
-      borderWidth: 2,
-      borderTopLeftRadius: radii.md,
-      borderTopRightRadius: radii.md,
-      flex: 1,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: spacing.xs,
       justifyContent: "center",
       minHeight: 44,
-      minWidth: 0,
       // RN Web inherits the browser/OS accent for its default outline. Keep
       // focus inside the product palette through tabButtonFocused below.
       outlineColor: "transparent",
       outlineWidth: 0,
-      overflow: "hidden",
       paddingHorizontal: spacing.sm,
-      paddingVertical: spacing.md,
     },
     tabButtonActive: {
       backgroundColor: colors.card,
-      borderBottomColor: pickThemed(colors, colors.accentSoft, colors.primary),
+      /**
+       * The fill is 1.04:1 against the track in BOTH themes (#1A1F1D on #161B19,
+       * #FFFFFF on #FAFAFA), so this border is what actually makes the selection
+       * perceptible. Per-theme because one green cannot serve both: mint reaches
+       * 8.4:1 on the dark track but only 2.0:1 on the near-white one, under the 3:1
+       * a UI boundary needs. accentSoft gets light mode to 4.9:1.
+       */
+      borderColor: pickThemed(colors, colors.accentSoft, colors.primary),
+    },
+    tabSegmentKeepsLabel: {
+      flexGrow: 1,
+      flexShrink: 0,
+    },
+    tabSegmentAbsorbs: {
+      flexGrow: 1,
+      flexShrink: 1,
+      minWidth: 0,
     },
     tabButtonFocused: {
       borderColor: colors.primary,
     },
     tabText: {
-      color: pickThemed(colors, "#5F6368", colors.muted),
+      color: colors.muted,
+      flexShrink: 1,
       fontFamily: typography.family,
       fontSize: typography.caption,
       fontWeight: "400",
       textAlign: "center",
     },
     tabTextActive: {
-      color: colors.accent,
+      color: pickThemed(colors, colors.accent, colors.primaryDark),
     },
   });
 }
