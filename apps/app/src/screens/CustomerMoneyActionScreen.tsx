@@ -25,6 +25,7 @@ import {
 } from "@mobile/theme/icons";
 
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
   resolvePayoutMethodTabs,
@@ -427,6 +428,20 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  /**
+   * Return the member to the screen they arrived from.
+   *
+   * `router.back()` is a no-op when there is no history to pop — a deep link or a
+   * refresh straight onto this URL — so it falls back to the page this mode belongs
+   * under, which is what the fixed hrefs used to do unconditionally.
+   */
+  const goBackToOrigin = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace(mode === "methodCreate" ? "/method" : "/wallet");
+  }, [mode, router]);
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const stackMyCashbackToggle = shouldStackWithdrawMyCashbackToggle(width);
@@ -2022,11 +2037,18 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       {/* 2. CREATE PAYMENT METHOD */}
       {mode === "methodCreate" ? (
         <View style={styles.sectionWrap}>
-          <Text style={styles.infoTitle}>
-            {tc(
-              isEditingMethod ? "Edit Withdrawal Method" : "Add Payout Method",
-            )}
-          </Text>
+          {/* Phone reads this name from the frame's back row; repeating it in the body
+              would print the page title twice. Desktop has no back row (the persistent
+              rail navigates), so it keeps the in-body heading. */}
+          {isDesktop ? (
+            <Text style={styles.infoTitle}>
+              {tc(
+                isEditingMethod
+                  ? "Edit Withdrawal Method"
+                  : "Add Payout Method",
+              )}
+            </Text>
+          ) : null}
 
           {/* Form tabs */}
           <View style={styles.tabStrip}>
@@ -2490,15 +2512,21 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         </View>
       ) : null}
 
-      <Link asChild href={mode === "methodCreate" ? "/method" : "/wallet"}>
-        <Pressable style={styles.secondaryAction}>
-          <Text style={styles.secondaryActionText}>
-            {mode === "methodCreate"
-              ? tc("Back to methods")
-              : tc("Back to wallet")}
-          </Text>
-        </Pressable>
-      </Link>
+      {/* Founder call 2026-08-13: this returns the member to WHERE THEY CAME FROM, not to
+          a fixed page. Reached from the wallet, /method sent them somewhere they had not
+          been. Kept alongside the frame's back row rather than replaced — it is the
+          control members already use, and it sits where the eye lands after the form. */}
+      <Pressable
+        accessibilityRole="button"
+        onPress={goBackToOrigin}
+        style={styles.secondaryAction}
+      >
+        <Text style={styles.secondaryActionText}>
+          {mode === "methodCreate"
+            ? tc("Back to methods")
+            : tc("Back to wallet")}
+        </Text>
+      </Pressable>
     </>
   );
 
@@ -2514,6 +2542,25 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       >
         <View style={styles.methodCreateDesktopWrap}>{moneyActionBlocks}</View>
       </AccountPageShell>
+    );
+  }
+
+  // Phone: the locked sub-page layout (back row + white sheet + bottom nav), the same
+  // frame Personal Information uses. Before this, add/edit returned a standalone
+  // `phoneFrame` below — no back control at the top and no bottom nav at all, so a
+  // member who opened this form dropped out of the app's chrome until they found the
+  // button under the fold.
+  if (mode === "methodCreate") {
+    return (
+      <ProfileSubPageFrame
+        keyboardAware
+        onBackPress={goBackToOrigin}
+        title={tc(
+          isEditingMethod ? "Edit Withdrawal Method" : "Add Payout Method",
+        )}
+      >
+        {moneyActionBlocks}
+      </ProfileSubPageFrame>
     );
   }
 
