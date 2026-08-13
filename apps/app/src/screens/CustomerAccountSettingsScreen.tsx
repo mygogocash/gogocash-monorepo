@@ -1093,7 +1093,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
       fontWeight: "600",
     },
     content: {
-      gap: 40,
+      gap: spacing.sectionStackGap,
       maxWidth: 696,
       paddingBottom: 34,
       paddingHorizontal: 12,

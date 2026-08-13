@@ -114,6 +114,7 @@ const walletTransactionTabIds = [
 ] as const satisfies readonly WalletTransactionTabId[];
 
 export function CustomerWalletScreen() {
+  const styles = useThemedStyles(createWalletScreenStyles);
   const tc = useCopy();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
@@ -263,6 +264,7 @@ export function CustomerWalletScreen() {
     return (
       <ProfileSubPageFrame
         activeRouteId="wallet"
+        contentStyle={styles.walletContent}
         onBackPress={goBackToOrigin}
         onRefresh={refreshWallet}
         title={tc("My Wallet")}
@@ -321,6 +323,7 @@ export function CustomerWalletScreen() {
   return (
     <ProfileSubPageFrame
       activeRouteId="wallet"
+      contentStyle={styles.walletContent}
       onBackPress={goBackToOrigin}
       onRefresh={refreshWallet}
       scrollRef={pageScrollRef}
@@ -1106,6 +1109,15 @@ function FilterPill({
 
 function createWalletScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
+  /**
+   * Section rhythm for the phone page, matching Account Settings (founder call
+   * 2026-08-13). Supplies the padding too: the frame's `contentStyle` REPLACES its
+   * default rather than merging, so passing a gap alone would drop the 16pt gutter.
+   */
+  walletContent: {
+    gap: spacing.sectionStackGap,
+    padding: spacing.md,
+  },
   /* ---- phone summary: the two-by-two (founder call 2026-08-13) ---- */
   phoneMetricGrid: {
     flexDirection: "row",
