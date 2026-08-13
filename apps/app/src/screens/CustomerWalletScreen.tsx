@@ -528,8 +528,10 @@ export function WalletTransactions({
             value={search}
           />
         </View>
-        <FilterPill icon="calendar" label={datePillLabel} onPress={() => setOpenFilter("date")} />
-        <FilterPill icon="status" label={statusPillLabel} onPress={() => setOpenFilter("status")} />
+        <View style={styles.filterPillRow}>
+          <FilterPill icon="calendar" label={datePillLabel} onPress={() => setOpenFilter("date")} />
+          <FilterPill icon="status" label={statusPillLabel} onPress={() => setOpenFilter("status")} />
+        </View>
       </View>
       {/* Order is tabs → filters → pagination → rows → pagination (#1420). The
           top control sits BELOW the filters so changing a filter and changing a
@@ -1463,9 +1465,21 @@ function createWalletScreenStyles(colors: ThemeColors) {
     gap: spacing.md,
     width: "100%",
   },
+  /**
+   * Two sections, not one wrapping row (founder call 2026-08-13): search across the
+   * full width, then Date Range and Status as equal halves beneath it.
+   *
+   * Wrapping made the arrangement a function of screen width — at 375pt search took
+   * the first line and the pills shared the second, but a slightly wider phone put
+   * search and one pill together and dropped the other, so the pair stopped reading
+   * as a pair. Explicit rows have nothing left to wrap.
+   */
   filterRow: {
+    flexDirection: "column",
+    gap: spacing.sm,
+  },
+  filterPillRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
     gap: spacing.sm,
   },
   filterPill: {
@@ -1475,9 +1489,14 @@ function createWalletScreenStyles(colors: ThemeColors) {
     borderRadius: radii.chip,
     borderWidth: 1,
     flexDirection: "row",
+    // Equal halves: `flexBasis: 0` makes the split ignore each label's width, so
+    // "Last 30 days" cannot make the Date pill wider than Status. The old
+    // `minWidth: 120` is dropped — half of 375pt is ~166, so it only ever fought
+    // the split it no longer needs to guarantee.
+    flexBasis: 0,
+    flexGrow: 1,
     gap: spacing.xs,
     minHeight: 48,
-    minWidth: 120,
     outlineColor: "transparent",
     outlineWidth: 0,
     paddingHorizontal: spacing.md,
@@ -1488,12 +1507,11 @@ function createWalletScreenStyles(colors: ThemeColors) {
     borderColor: colors.border,
     borderRadius: radii.chip,
     borderWidth: 1,
-    flexBasis: 170,
     flexDirection: "row",
-    flexGrow: 1,
     gap: spacing.xs,
     minHeight: 48,
     paddingHorizontal: spacing.md,
+    width: "100%",
   },
   searchInput: {
     color: colors.ink,
