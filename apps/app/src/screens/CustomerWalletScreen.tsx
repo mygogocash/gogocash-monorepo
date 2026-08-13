@@ -48,6 +48,7 @@ import { isWalletSummaryShellBlocking } from "@mobile/account/walletSummaryGate"
 import { shouldShowUnlinkedCashbackNotice } from "@mobile/account/walletUnclaimedCashbackNotice";
 import {
   isWithdrawableGoGoCashMetric,
+  resolveWalletPhoneSummaryLayout,
   resolveWalletMetricTestID,
   walletMetricUsesHourglassIcon,
   walletMetricUsesWalletIcon,
@@ -770,6 +771,7 @@ function WalletCashbackSummary({
   });
   const useCompact =
     compact || walletMetricRowIsCramped(metricRowWidth, secondaryMetrics.length);
+  const phoneSummary = resolveWalletPhoneSummaryLayout(secondaryMetrics);
   return (
     <View
       // #810 — the design-parity label embeds the fixture total ("Total Cashback
@@ -808,24 +810,41 @@ function WalletCashbackSummary({
           ))}
         </View>
       ) : null}
-      <View style={styles.walletMetricLayout}>
-        <View
-          onLayout={(event) => {
-            const { width } = event.nativeEvent.layout;
-            setMetricRowWidth((current) => (current === width ? current : width));
-          }}
-          style={useCompact ? styles.walletMetricColumn : styles.walletMetricRow}
-        >
-          {secondaryMetrics.map((metric) => (
-            <WalletMetricCard
-              compact={useCompact}
-              key={metric.label}
-              metric={metric}
-              showWithdrawAction={showWithdrawAction}
-            />
-          ))}
+      {/* Phone gets the two-by-two (founder call 2026-08-13); desktop keeps the list,
+          because it renders no hero card and the Withdraw CTA hangs off the GoGoCash
+          row this layout drops. Keyed on the `compact` PROP, not `useCompact` — the
+          latter also flips on a cramped desktop row, which must keep the list. */}
+      {compact ? (
+        <View style={styles.walletMetricLayout}>
+          <View style={styles.phoneMetricGrid}>
+            {phoneSummary.grid.map((metric) => (
+              <WalletPhoneMetricCell key={metric.label} metric={metric} />
+            ))}
+          </View>
+          {phoneSummary.linked ? (
+            <WalletPhoneMetricCell full linked metric={phoneSummary.linked} />
+          ) : null}
         </View>
-      </View>
+      ) : (
+        <View style={styles.walletMetricLayout}>
+          <View
+            onLayout={(event) => {
+              const { width } = event.nativeEvent.layout;
+              setMetricRowWidth((current) => (current === width ? current : width));
+            }}
+            style={useCompact ? styles.walletMetricColumn : styles.walletMetricRow}
+          >
+            {secondaryMetrics.map((metric) => (
+              <WalletMetricCard
+                compact={useCompact}
+                key={metric.label}
+                metric={metric}
+                showWithdrawAction={showWithdrawAction}
+              />
+            ))}
+          </View>
+        </View>
+      )}
       {showUnlinkedCashbackNotice ? (
         <View style={styles.cashbackHelpPanel} testID="wallet-unlinked-cashback-notice">
           <Text style={styles.cashbackHelpLine}>
@@ -838,6 +857,72 @@ function WalletCashbackSummary({
           </Text>
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * One cell of the phone summary's two-by-two — founder call 2026-08-13.
+ *
+ * `full` + `linked` render the MyCashback balance beneath the grid: it is the only live
+ * figure left in this card once the duplicated GoGoCash row is gone (the hero does not
+ * include it), so it gets the brand tint the four reference figures deliberately do not.
+ *
+ * The lifetime pair is drawn on a dashed, unfilled cell so "still moving" and "all time"
+ * separate without a heading above either — the whole point of choosing this layout over
+ * the grouped one.
+ */
+function WalletPhoneMetricCell({
+  full = false,
+  linked = false,
+  metric,
+}: {
+  full?: boolean;
+  linked?: boolean;
+  metric: WalletMetric;
+}) {
+  const styles = useThemedStyles(createWalletScreenStyles);
+  const tc = useCopy();
+  const isLifetime =
+    metric.metricId === "totalEarned" || metric.metricId === "totalWithdrawn";
+  // Grey a figure only when the backend actually said zero. `amountTHB` is absent in
+  // fixtures, where greying every row would misreport the design data as empty.
+  const isZero = metric.amountTHB === 0;
+
+  return (
+    <View
+      style={[
+        styles.phoneMetricCell,
+        isLifetime ? styles.phoneMetricCellLifetime : null,
+        full ? styles.phoneMetricCellFull : null,
+        linked ? styles.phoneMetricCellLinked : null,
+      ]}
+      testID={resolveWalletMetricTestID(metric.metricId)}
+    >
+      <View style={styles.phoneMetricLabelRow}>
+        {metric.metricId === "pending" ? (
+          <View style={[styles.phoneMetricDot, styles.phoneMetricDotPending]} />
+        ) : null}
+        {metric.metricId === "rejected" ? (
+          <View style={[styles.phoneMetricDot, styles.phoneMetricDotRejected]} />
+        ) : null}
+        <Text
+          numberOfLines={2}
+          style={[styles.phoneMetricLabel, linked ? styles.phoneMetricLabelLinked : null]}
+        >
+          {tc(metric.label)}
+        </Text>
+      </View>
+      <Text
+        style={[
+          styles.phoneMetricValue,
+          isZero ? styles.phoneMetricValueZero : null,
+          linked ? styles.phoneMetricValueLinked : null,
+        ]}
+      >
+        {metric.amount}
+        <Text style={styles.phoneMetricCurrency}> {metric.currency}</Text>
+      </Text>
     </View>
   );
 }
@@ -1019,6 +1104,90 @@ function FilterPill({
 
 function createWalletScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
+  /* ---- phone summary: the two-by-two (founder call 2026-08-13) ---- */
+  phoneMetricGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+  },
+  phoneMetricCell: {
+    backgroundColor: pickThemed(colors, "#F7F9F8", colors.card),
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    flexBasis: 0,
+    flexGrow: 1,
+    // Two per row: anything under half the container forces the wrap, and the gap
+    // takes the remainder. A hard 48% would not survive a long Thai label.
+    minWidth: "44%",
+    padding: spacing.md,
+  },
+  /** Lifetime totals: unfilled and dashed, so history reads apart from live movement. */
+  phoneMetricCellLifetime: {
+    backgroundColor: "transparent",
+    borderStyle: "dashed",
+  },
+  phoneMetricCellFull: {
+    marginTop: spacing.sm,
+    minWidth: "100%",
+  },
+  /** MyCashback — the one live balance the hero above does not already show. */
+  phoneMetricCellLinked: {
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.primary,
+    borderStyle: "solid",
+  },
+  phoneMetricLabelRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 6,
+    marginBottom: 4,
+  },
+  phoneMetricDot: {
+    borderRadius: 999,
+    height: 7,
+    width: 7,
+  },
+  // Same two hues the transaction list already uses for these states, so one page
+  // does not describe "pending" in two colours.
+  phoneMetricDotPending: {
+    backgroundColor: pickThemed(colors, "#B26A00", "#E8B057"),
+  },
+  phoneMetricDotRejected: {
+    backgroundColor: pickThemed(colors, "#C0392B", colors.danger),
+  },
+  phoneMetricLabel: {
+    color: colors.muted,
+    flex: 1,
+    fontFamily: typography.family,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  phoneMetricLabelLinked: {
+    color: colors.primaryDark,
+  },
+  phoneMetricValue: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    // 20, not 22: at 375pt a grid cell is ~134pt of usable width, and "3,187.25 THB"
+    // at 22 wraps the currency onto its own line. Never truncate a money figure to fit
+    // — a six-figure balance has to stay readable, so the type gives way instead.
+    fontSize: 20,
+    fontVariant: ["tabular-nums"],
+    fontWeight: "800",
+  },
+  phoneMetricValueZero: {
+    color: colors.muted,
+    fontWeight: "700",
+  },
+  phoneMetricValueLinked: {
+    color: colors.primaryDark,
+  },
+  phoneMetricCurrency: {
+    fontFamily: typography.family,
+    fontSize: 11,
+    fontWeight: "600",
+  },
   cashbackSummaryCard: {
     backgroundColor: colors.card,
     borderColor: colors.border,

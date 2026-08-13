@@ -99,15 +99,16 @@ test.describe("wallet withdraw responsive layout", () => {
     const hero = page.getByTestId("account-wallet-hero");
     const gogocashCard = page.getByTestId("wallet-metric-gogocash");
 
-    await expect(gogocashCard).toContainText("85.42");
     await expect(
       page.getByRole("link", { exact: true, name: "Withdraw" }),
     ).toHaveCount(1);
 
     if (testInfo.project.name === "backend-desktop") {
       // Desktop intentionally has no wallet hero, so its one in-content action
-      // remains in the withdrawable row. This preserves the existing desktop
-      // affordance while mobile removes the duplicate below its visible hero.
+      // remains in the withdrawable row — and so the row is the ONLY place the
+      // withdrawable figure appears there. Mobile drops the row entirely
+      // (founder call 2026-08-13), which is why this assertion moved in here.
+      await expect(gogocashCard).toContainText("85.42");
       await expect(hero).toHaveCount(0);
       const rowWithdraw = gogocashCard.getByRole("link", {
         exact: true,
@@ -134,14 +135,24 @@ test.describe("wallet withdraw responsive layout", () => {
     await expect(hero).toContainText("Total Cashback Available");
     await expect(hero).toContainText("85.42");
     await expect(hero).not.toContainText("185.42");
+
+    // #1419 removed the duplicate Withdraw BUTTON from the summary row but kept the
+    // row. The founder removed the row too on 2026-08-13: with the hero directly
+    // above showing the same metric, it was the figure's second appearance on one
+    // screen. Desktop is unchanged — see the branch above.
+    await expect(gogocashCard).toHaveCount(0);
+    // The point of the change, stated structurally rather than by counting text.
+    // Counting "85.42" cannot express it: Playwright's text match is a substring, so
+    // it also matches the 185.42 lifetime total, and a member whose earnings all
+    // remain withdrawable legitimately shows the same figure in two rows. The row's
+    // absence from the summary card is the real assertion.
     await expect(
-      gogocashCard.getByRole("link", { exact: true, name: "Withdraw" }),
+      page.getByTestId("wallet-dashboard").getByTestId("wallet-metric-gogocash"),
     ).toHaveCount(0);
 
-    const [heroBox, withdrawBox, gogocashBox] = await Promise.all([
+    const [heroBox, withdrawBox] = await Promise.all([
       requiredBox(hero, "Wallet hero"),
       requiredBox(heroWithdraw, "Hero Withdraw action"),
-      requiredBox(gogocashCard, "GoGoCash withdrawable card"),
     ]);
 
     // The single action belongs to the hero and is immediately reachable from
@@ -158,6 +169,5 @@ test.describe("wallet withdraw responsive layout", () => {
     expect(withdrawBox.y + withdrawBox.height).toBeLessThanOrEqual(
       page.viewportSize()!.height,
     );
-    expect(gogocashBox.width).toBeGreaterThanOrEqual(170);
   });
 });

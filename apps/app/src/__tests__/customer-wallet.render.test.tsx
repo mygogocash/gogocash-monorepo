@@ -89,11 +89,19 @@ describe("CustomerWalletScreen (render)", () => {
   // being emitted and e2e/wallet-layout.spec.ts went red. Nothing in the gated
   // suites noticed, because these anchors were only ever read by Playwright,
   // which the pre-push hook does not run. They are asserted here now.
-  it("emits the locale-invariant anchors for both withdrawable cards", () => {
+  it("phone > emits the MyCashback anchor, and no GoGoCash card to anchor", () => {
+    // Founder call 2026-08-13: on a phone the summary drops the GoGoCash row, because
+    // the hero directly above reads the same metric. So there is no card to carry that
+    // anchor here — DESKTOP still renders it, along with the Withdraw CTA that hangs
+    // off it (apps/app/e2e/wallet-layout.spec.ts covers that half at a desktop width,
+    // which this happy-dom render cannot reach).
+    //
+    // MyCashback is unaffected: it is a second withdrawable balance the hero does not
+    // include, so it stays — now full-width beneath the two-by-two.
     renderScreen();
 
-    expect(screen.getByTestId("wallet-metric-gogocash")).toBeTruthy();
     expect(screen.getByTestId("wallet-metric-mycashback")).toBeTruthy();
+    expect(screen.queryByTestId("wallet-metric-gogocash")).toBeNull();
   });
 
   it("renders the Wallet reference card with username, masked user ID, and copy action", () => {
