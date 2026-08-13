@@ -1,6 +1,24 @@
 import { safeHttpUrl } from "@mobile/api/safeHttpUrl";
 
 /**
+ * Redirect-only Shopee hosts whose path is an opaque share token, not durable
+ * product identity. A false positive here only asks the preview endpoint to
+ * resolve once more; a false negative can send a member to the marketplace
+ * home page, so this gate is intentionally conservative across Shopee regions.
+ */
+export function goLinkTargetRequiresResolution(value: string): boolean {
+  const safe = safeHttpUrl(value);
+  if (!safe) return false;
+
+  const host = new URL(safe).hostname.toLowerCase();
+  return (
+    host === "shp.ee" ||
+    host.endsWith(".shp.ee") ||
+    host.startsWith("s.shopee.")
+  );
+}
+
+/**
  * The destination the affiliate provider mints against — the single input that
  * decides where a GoGoLink member actually lands.
  *
@@ -18,8 +36,9 @@ import { safeHttpUrl } from "@mobile/api/safeHttpUrl";
  * nothing pinned that the mint prefers it.
  *
  * `resolvedUrl` crosses the wire as JSON, so it is re-checked here rather than
- * taken on faith — anything that is not a safe http(s) URL falls back to the
- * pasted link, which is the pre-#1572 behaviour and never worse than it.
+ * taken on faith. This pure decision still falls back to the pasted link; the
+ * click boundary must reject that fallback when
+ * `goLinkTargetRequiresResolution(...)` says it is only a redirect token.
  */
 export function resolveGoLinkMintTarget(
   pastedUrl: string,

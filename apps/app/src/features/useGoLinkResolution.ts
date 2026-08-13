@@ -20,7 +20,10 @@ import {
   type GoLinkProductPreview,
 } from "@mobile/api/golinkPreview";
 import { safeHttpUrl } from "../api/safeHttpUrl";
-import { resolveGoLinkMintTarget } from "@mobile/features/goLinkMintTarget";
+import {
+  goLinkTargetRequiresResolution,
+  resolveGoLinkMintTarget,
+} from "@mobile/features/goLinkMintTarget";
 import { getMobileEnv } from "@mobile/config/env";
 import {
   buildGoLinkCatalogQuery,
@@ -186,13 +189,14 @@ export function useGoLinkResolution(
 /**
  * Per-user, product-targeted Shop Now.
  *
- * Catalog path: mint aff_sub via create-affiliate, then append the pasted
- * product URL as Involve's `url` param.
+ * Catalog path: resolve redirect-only share links, mint aff_sub against the
+ * product, then carry that same product URL in the provider destination param.
  *
  * Xtra path (#711): reuse the pre-minted shop trackingLink after the server
  * appends the authenticated member's aff_sub and records the matching receipt
  * (no /deeplink/generate), durably register the click for postback attribution,
- * then append the product URL. Every path is fail-closed: no receipt, no exit.
+ * then append the product URL. Every path is fail-closed: no receipt, no exit,
+ * and no unresolved marketplace short link.
  */
 /**
  * Whether a verified tracked link was opened. A false outcome now means the
@@ -205,6 +209,34 @@ export type GoLinkOpenOutcome = {
   /** Why attribution was lost, when it was. */
   reason?: string;
 };
+
+/**
+ * Resolve at the click boundary, not only while the result sheet renders.
+ * `match` becomes ready before the preview request settles, so a fast tap can
+ * legitimately arrive here with a null `resolvedUrl`. Joining correctness to
+ * React render timing was the remaining #1410 race.
+ */
+async function resolveGoLinkClickTarget(options: {
+  apiUrl: string;
+  pastedUrl: string;
+  resolvedUrl?: string | null;
+}): Promise<string | null> {
+  let target = resolveGoLinkMintTarget(
+    options.pastedUrl,
+    options.resolvedUrl,
+  );
+  if (!goLinkTargetRequiresResolution(target)) {
+    return target;
+  }
+
+  const refreshed = await fetchGoLinkPreview({
+    apiUrl: options.apiUrl,
+    url: options.pastedUrl,
+  });
+  target = resolveGoLinkMintTarget(options.pastedUrl, refreshed.resolvedUrl);
+
+  return goLinkTargetRequiresResolution(target) ? null : target;
+}
 
 export async function openGoLinkTracked(
   offer: GoLinkOfferLike,
@@ -249,6 +281,23 @@ export async function openGoLinkTracked(
     }
   };
 
+  const clickTarget = await resolveGoLinkClickTarget({
+    apiUrl,
+    pastedUrl,
+    resolvedUrl,
+  });
+  if (!clickTarget) {
+    trackAffiliateLinkFailed(null, {
+      brandId,
+      failureStage: "mint",
+      failureReason: "destination_resolution_failed",
+    });
+    return {
+      attributed: false,
+      reason: "destination_resolution_failed",
+    };
+  }
+
   if (offer.source === "manual") {
     let fallbackReason: string | undefined;
     const attributed = await activateManualTrackingLink({
@@ -271,7 +320,7 @@ export async function openGoLinkTracked(
       };
     }
     const safeTarget = safeHttpUrl(
-      buildGoLinkTrackingUrl(attributed, pastedUrl),
+      buildGoLinkTrackingUrl(attributed, clickTarget),
     );
     if (!safeTarget) {
       return { attributed: false, reason: "invalid_url" };
@@ -320,7 +369,7 @@ export async function openGoLinkTracked(
         reason: "xtra_click_registration_failed",
       };
     }
-    const target = buildGoLinkTrackingUrl(attributed, pastedUrl);
+    const target = buildGoLinkTrackingUrl(attributed, clickTarget);
     const safeTarget = safeHttpUrl(target);
     if (!safeTarget) {
       trackAffiliateLinkFailed(null, {
@@ -360,15 +409,13 @@ export async function openGoLinkTracked(
   }
 
   let fallbackReason: string | undefined;
-  // #1410 — the destination the provider mints against. `buildGoLinkTrackingUrl`
-  // below still appends the PASTED url: #1451 established with a production
-  // capture across three networks that the provider ignores that param, so it
-  // is display/parity only and changing it would move nothing. The deeplink
-  // here is the one input that decides where the member lands.
-  const mintTarget = resolveGoLinkMintTarget(pastedUrl, resolvedUrl);
+  // #1410 — use one canonical product destination for both the provider mint
+  // and the final URL parameter. The latter may be consumed after the first
+  // redirect, so allowing it to carry the original short link reintroduces the
+  // homepage defect even when the mint input is correct.
   const minted = await mintUserTrackingLink({
     apiUrl,
-    deeplink: mintTarget,
+    deeplink: clickTarget,
     merchantId: offer.merchant_id,
     offerId: offer.offer_id,
     requestIdentity,
@@ -390,7 +437,7 @@ export async function openGoLinkTracked(
   if (!minted) {
     return { attributed: false, reason: fallbackReason ?? "unknown" };
   }
-  const target = buildGoLinkTrackingUrl(minted, pastedUrl);
+  const target = buildGoLinkTrackingUrl(minted, clickTarget);
   const safeTarget = safeHttpUrl(target);
   if (!safeTarget) {
     trackAffiliateLinkFailed(null, {

@@ -3,7 +3,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { resolveGoLinkMintTarget } from "@mobile/features/goLinkMintTarget";
+import {
+  goLinkTargetRequiresResolution,
+  resolveGoLinkMintTarget,
+} from "@mobile/features/goLinkMintTarget";
 
 /**
  * #1410 — "Shop Now" opened the Shopee homepage instead of the pasted product.
@@ -34,7 +37,8 @@ describe("#1410 — the mint targets the resolved product, not the short link", 
   });
 
   it("given no resolved URL > then falls back to what the member pasted", () => {
-    // Pre-#1572 behaviour. Never worse than it, which is the point of a fallback.
+    // Pure resolver fallback; the click boundary separately refuses a known
+    // redirect-only host rather than opening it.
     expect(resolveGoLinkMintTarget(REPORTED_SHORT_LINK, null)).toBe(REPORTED_SHORT_LINK);
     expect(resolveGoLinkMintTarget(REPORTED_SHORT_LINK, undefined)).toBe(REPORTED_SHORT_LINK);
     expect(resolveGoLinkMintTarget(REPORTED_SHORT_LINK, "")).toBe(REPORTED_SHORT_LINK);
@@ -56,6 +60,17 @@ describe("#1410 — the mint targets the resolved product, not the short link", 
   });
 });
 
+describe("#1410 — redirect-only targets require product resolution", () => {
+  it("recognises the reported Shopee short host and shp.ee variants", () => {
+    expect(goLinkTargetRequiresResolution(REPORTED_SHORT_LINK)).toBe(true);
+    expect(goLinkTargetRequiresResolution("https://th.shp.ee/z8iq8y9i")).toBe(true);
+  });
+
+  it("does not block a resolved Shopee product URL", () => {
+    expect(goLinkTargetRequiresResolution(RESOLVED_PRODUCT)).toBe(false);
+  });
+});
+
 describe("#1410 — the hook still routes through this decision", () => {
   const source = fs.readFileSync(
     path.resolve(
@@ -67,7 +82,7 @@ describe("#1410 — the hook still routes through this decision", () => {
 
   it("uses the shared resolver rather than re-deriving the target inline", () => {
     expect(source).toContain("resolveGoLinkMintTarget");
-    expect(source).toContain("deeplink: mintTarget");
+    expect(source).toContain("deeplink: clickTarget");
   });
 
   it("does not mint against the pasted url directly again", () => {

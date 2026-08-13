@@ -42,6 +42,18 @@ vi.mock("@mobile/api/affiliateDeeplink", () => ({
   registerXtraClick,
 }));
 
+const { fetchGoLinkPreview } = vi.hoisted(() => ({
+  fetchGoLinkPreview: vi.fn(async () => ({
+    title: null,
+    imageUrl: null,
+    description: null,
+    price: null,
+    resolvedUrl: null,
+  })),
+}));
+
+vi.mock("@mobile/api/golinkPreview", () => ({ fetchGoLinkPreview }));
+
 vi.mock("@mobile/auth/sharedSessionStore", () => ({
   getSharedSessionStore: async () => ({
     getSession: async () => ({
@@ -59,6 +71,8 @@ import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
 // offer.tracking_link fallback branch below is routinely hit, not an edge
 // case. It must never reach Linking.openURL unvalidated.
 const PASTED_URL = "https://shopee.co.th/product/1";
+const REPORTED_SHORT_LINK = "https://s.shopee.co.th/3LPkLZg1iP";
+const RESOLVED_PRODUCT = "https://shopee.co.th/opaanlp/33910323/46611519741";
 const CALL_ARGS = {
   apiUrl: "https://api.example",
   requestIdentity: {
@@ -80,6 +94,10 @@ const navigate = vi.fn();
 beforeEach(() => {
   navigate.mockClear();
   openURL.mockClear();
+  activateManualTrackingLink.mockClear();
+  fetchGoLinkPreview.mockClear();
+  mintUserTrackingLink.mockClear();
+  registerXtraClick.mockClear();
   Object.defineProperty(globalThis, "window", {
     configurable: true,
     value: { location: { assign: navigate } },
@@ -143,16 +161,79 @@ describe("openGoLinkTracked", () => {
       "https://invl.me/aff_m?offer_id=5030&aff_sub=user_id%3A660f0000abc",
     );
 
-    await openGoLinkTracked(offer, "https://s.shopee.co.th/3LPkLZg1iP", {
+    await openGoLinkTracked(offer, REPORTED_SHORT_LINK, {
       ...CALL_ARGS,
-      resolvedUrl: "https://shopee.co.th/opaanlp/33910323/46611519741",
+      resolvedUrl: RESOLVED_PRODUCT,
     });
 
     expect(mintUserTrackingLink).toHaveBeenCalledWith(
       expect.objectContaining({
-        deeplink: "https://shopee.co.th/opaanlp/33910323/46611519741",
+        deeplink: RESOLVED_PRODUCT,
       }),
     );
+    const opened = String(navigate.mock.calls[0]?.[0]);
+    expect(new URL(opened).searchParams.get("url")).toBe(RESOLVED_PRODUCT);
+    expect(opened).not.toContain(encodeURIComponent(REPORTED_SHORT_LINK));
+    expect(fetchGoLinkPreview).not.toHaveBeenCalled();
+  });
+
+  it("given Shop Now is tapped before preview state settles > then resolves at the click boundary before minting", async () => {
+    const offer: GoLinkOfferLike = {
+      tracking_link: "https://invl.me/aff_m?offer_id=7",
+      merchant_id: 103876,
+      offer_id: 5030,
+    };
+    fetchGoLinkPreview.mockResolvedValueOnce({
+      title: null,
+      imageUrl: null,
+      description: null,
+      price: null,
+      resolvedUrl: RESOLVED_PRODUCT,
+    });
+    mintUserTrackingLink.mockResolvedValueOnce(
+      "https://invl.me/aff_m?offer_id=5030&aff_sub=user_id%3A660f0000abc",
+    );
+
+    const result = await openGoLinkTracked(
+      offer,
+      REPORTED_SHORT_LINK,
+      CALL_ARGS,
+    );
+
+    expect(fetchGoLinkPreview).toHaveBeenCalledWith({
+      apiUrl: "https://api.example",
+      url: REPORTED_SHORT_LINK,
+    });
+    expect(mintUserTrackingLink).toHaveBeenCalledWith(
+      expect.objectContaining({ deeplink: RESOLVED_PRODUCT }),
+    );
+    expect(result.attributed).toBe(true);
+    expect(
+      new URL(String(navigate.mock.calls[0]?.[0])).searchParams.get("url"),
+    ).toBe(RESOLVED_PRODUCT);
+  });
+
+  it("given a Shopee short link still cannot be resolved > then fails closed before mint or navigation", async () => {
+    const offer: GoLinkOfferLike = {
+      tracking_link: "https://invl.me/aff_m?offer_id=7",
+      merchant_id: 103876,
+      offer_id: 5030,
+    };
+
+    const result = await openGoLinkTracked(
+      offer,
+      REPORTED_SHORT_LINK,
+      CALL_ARGS,
+    );
+
+    expect(result).toEqual({
+      attributed: false,
+      reason: "destination_resolution_failed",
+    });
+    expect(fetchGoLinkPreview).toHaveBeenCalledTimes(1);
+    expect(mintUserTrackingLink).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(openURL).not.toHaveBeenCalled();
   });
 
   it("given no resolved URL > then mints against the pasted URL unchanged", async () => {
