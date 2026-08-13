@@ -29,10 +29,26 @@ const EXPECTED_VALUES = Object.freeze({
 const REQUIRED_PUBLIC_VALUES = Object.freeze([
   "EXPO_PUBLIC_FIREBASE_API_KEY",
   "EXPO_PUBLIC_FIREBASE_APP_ID",
-  "EXPO_PUBLIC_FACEBOOK_APP_ID",
-  "EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN",
   "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID",
   "EXPO_PUBLIC_POSTHOG_KEY",
+]);
+
+/**
+ * Native Facebook sign-in was withdrawn in #1777: the button is gone from
+ * native and `nativeFacebookEnabled` is deliberately no longer consulted, so
+ * the Meta SDK values are not part of the shipped experience. They were never
+ * provisioned in the EAS production environment and no approved fingerprint was
+ * ever pinned for them, so requiring them blocked every production OTA on
+ * credentials for a feature that no longer exists.
+ *
+ * Optional, NOT unchecked: a value that IS present is still shape-checked and
+ * still has to match a pinned identity. Setting one without pinning it fails
+ * closed, because that is exactly the case where an unreviewed Meta identity
+ * would otherwise ride into an update bundle unnoticed.
+ */
+const OPTIONAL_PUBLIC_VALUES = Object.freeze([
+  "EXPO_PUBLIC_FACEBOOK_APP_ID",
+  "EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN",
 ]);
 
 const FINGERPRINTED_PUBLIC_VALUES = Object.freeze([
@@ -127,6 +143,12 @@ export function validateProductionMobileOtaEnv({
       errors.push(`${name} must not contain a release placeholder`);
     }
   }
+  for (const name of OPTIONAL_PUBLIC_VALUES) {
+    const value = trimmed(env, name);
+    if (value && SHAPED_PLACEHOLDER_PATTERN.test(value)) {
+      errors.push(`${name} must not contain a release placeholder`);
+    }
+  }
 
   const firebaseAppId = trimmed(env, "EXPO_PUBLIC_FIREBASE_APP_ID");
   if (firebaseAppId && !/^1:\d+:web:[A-Za-z0-9]+$/.test(firebaseAppId)) {
@@ -159,8 +181,12 @@ export function validateProductionMobileOtaEnv({
     errors.push("EXPO_PUBLIC_POSTHOG_KEY must be a public project key");
   }
   for (const name of FINGERPRINTED_PUBLIC_VALUES) {
-    if (!requiredValues.includes(name)) continue;
     const value = trimmed(env, name);
+    // An optional identity is fingerprinted only once it is actually set.
+    // Skipping on "not required" alone would let an unpinned Meta app id ship
+    // silently; demanding a pin for an unset optional value is what blocked the
+    // lane in the first place.
+    if (!requiredValues.includes(name) && !value) continue;
     const expectedFingerprint = expectedPublicValueFingerprints[name];
     if (!validSha256Fingerprint(expectedFingerprint ?? "")) {
       errors.push(

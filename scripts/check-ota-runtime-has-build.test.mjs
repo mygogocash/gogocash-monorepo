@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { findRuntimeBuildGap } from './check-ota-runtime-has-build.mjs';
+import {
+  findRuntimeBuildGap,
+  LANE_REQUIRED_PLATFORMS,
+} from './check-ota-runtime-has-build.mjs';
 
 /**
  * The failure this guard exists to catch, observed 2026-08-11.
@@ -103,5 +106,67 @@ describe('findRuntimeBuildGap', () => {
       () => findRuntimeBuildGap({ builds: [], declaredRuntimeVersion: '' }),
       /declaredRuntimeVersion/,
     );
+  });
+
+  it('given the android-only closed lane > then an absent iOS binary is not a gap', () => {
+    // production-closed publishes --platform android. Requiring iOS there would
+    // block the lane over a platform it never ships to.
+    const result = findRuntimeBuildGap({
+      builds: [finished('ANDROID', '0.6.0', { channel: 'production-closed' })],
+      channel: 'production-closed',
+      declaredRuntimeVersion: '0.6.0',
+      requiredPlatforms: LANE_REQUIRED_PLATFORMS['production-closed'],
+    });
+
+    assert.equal(result.ok, true);
+  });
+
+  it('given a production-channel binary only > then the closed lane still reports a gap', () => {
+    // Channel is part of deliverability: a production binary cannot receive a
+    // production-closed update, so counting it would recreate the silent gap.
+    const result = findRuntimeBuildGap({
+      builds: [finished('ANDROID', '0.6.0')],
+      channel: 'production-closed',
+      declaredRuntimeVersion: '0.6.0',
+      requiredPlatforms: LANE_REQUIRED_PLATFORMS['production-closed'],
+    });
+
+    assert.equal(result.ok, false);
+    assert.deepEqual(result.missingPlatforms, ['android']);
+  });
+});
+
+describe('LANE_REQUIRED_PLATFORMS', () => {
+  it('given the production lane > then both platforms must have a binary', () => {
+    assert.deepEqual(LANE_REQUIRED_PLATFORMS.production, ['android', 'ios']);
+  });
+
+  it('given an unknown lane > then no platform list exists to check against', () => {
+    // The CLI turns this absence into a thrown error rather than defaulting to
+    // production, so an unrecognised channel cannot report OK unexamined.
+    assert.equal(LANE_REQUIRED_PLATFORMS.staging, undefined);
+  });
+});
+
+describe('ota-update-production.sh wiring', () => {
+  it('given the production OTA wrapper > then it runs this guard before publishing', async () => {
+    // The guard shipped 2026-08-11 and was called from nowhere; on 2026-08-13 a
+    // publish into empty runtime 0.6.0 was caught only by running it by hand.
+    const { readFileSync } = await import('node:fs');
+    const source = readFileSync(
+      new URL('./ota-update-production.sh', import.meta.url),
+      'utf8',
+    );
+
+    const guardIndex = source.indexOf('check-ota-runtime-has-build.mjs');
+    const publishIndex = source.indexOf('eas update');
+
+    assert.ok(guardIndex > -1, 'wrapper must invoke the runtime-audience guard');
+    assert.ok(
+      guardIndex < publishIndex,
+      'guard must run before the publish, not after it',
+    );
+    assert.match(source, /OTA_CHANNEL="\$LANE"/);
+    assert.match(source, /DECLARED_RUNTIME_VERSION="\$\(/);
   });
 });

@@ -99,24 +99,46 @@ function readBuilds(rawJson) {
   );
 }
 
+/**
+ * Platforms an update must find a binary on, per lane. `production` publishes
+ * `--platform all`, so a missing iOS binary there is a real empty audience;
+ * `production-closed` is android-only by design, and demanding iOS would block
+ * that lane over a platform it never ships to.
+ */
+export const LANE_REQUIRED_PLATFORMS = Object.freeze({
+  production: REQUIRED_PLATFORMS,
+  'production-closed': Object.freeze(['android']),
+});
+
 async function main() {
   const { readFileSync } = await import('node:fs');
   const declaredRuntimeVersion = process.env.DECLARED_RUNTIME_VERSION ?? '';
   const buildJsonPath = process.env.EAS_BUILD_JSON ?? '';
+  const channel = process.env.OTA_CHANNEL ?? 'production';
   if (!buildJsonPath) {
     throw new Error(
       'EAS_BUILD_JSON must point at `eas build:list --json` output.',
     );
   }
+  const requiredPlatforms = LANE_REQUIRED_PLATFORMS[channel];
+  if (!requiredPlatforms) {
+    // Fail closed on an unknown lane rather than quietly checking production
+    // and printing OK for a channel nobody examined.
+    throw new Error(
+      `OTA_CHANNEL must be one of: ${Object.keys(LANE_REQUIRED_PLATFORMS).join(', ')}.`,
+    );
+  }
 
   const result = findRuntimeBuildGap({
     builds: readBuilds(readFileSync(buildJsonPath, 'utf8')),
+    channel,
     declaredRuntimeVersion,
+    requiredPlatforms,
   });
 
   if (result.ok) {
     console.log(
-      `[check-ota-runtime-has-build] OK — runtime ${result.runtime} has a finished production build on every required platform.`,
+      `[check-ota-runtime-has-build] OK — runtime ${result.runtime} has a finished ${channel} build on ${requiredPlatforms.join(' + ')}.`,
     );
     return;
   }

@@ -106,12 +106,31 @@ test("production OTA preflight > accepts Android-only production-closed without 
   );
 });
 
-test("production OTA preflight > rejects missing or drifted Facebook native config", () => {
+test("production OTA preflight > publishes without native Facebook config now that the button is withdrawn", () => {
+  // #1777 removed Facebook from native sign-in and stopped consulting
+  // nativeFacebookEnabled. The Meta SDK values were never provisioned in the EAS
+  // production environment and no fingerprint was ever pinned for them, so
+  // requiring them blocked every production OTA on credentials for a feature
+  // that no longer ships. Absent values must not fail the lane.
   const env = validEnv({
     EXPO_PUBLIC_FACEBOOK_APP_ID: "",
     EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN: "",
-    EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "",
   });
+
+  const result = validateProductionMobileOtaEnv({
+    env,
+    readAppConfig: () => validAppConfig(env),
+  });
+
+  assert.equal(result.channel, "production");
+  assert.equal(result.runtime, "0.6.0");
+});
+
+test("production OTA preflight > still rejects a Facebook identity that is set but unpinned", () => {
+  // Optional is not unchecked. Setting a Meta app id without an approved
+  // fingerprint is the one case where an unreviewed identity would otherwise
+  // ride into an update bundle unnoticed.
+  const env = validEnv({ EXPO_PUBLIC_FACEBOOK_APP_ID: "9999999999" });
 
   assert.throws(
     () =>
@@ -119,15 +138,33 @@ test("production OTA preflight > rejects missing or drifted Facebook native conf
         env,
         readAppConfig: () => validAppConfig(env),
       }),
-    (error) => {
-      assert.match(error.message, /EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS/);
-      assert.match(error.message, /EXPO_PUBLIC_FACEBOOK_APP_ID is required/);
-      assert.match(
-        error.message,
-        /EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN is required/,
-      );
-      return true;
-    },
+    /EXPO_PUBLIC_FACEBOOK_APP_ID must match the approved production identity/,
+  );
+});
+
+test("production OTA preflight > still rejects a malformed Facebook app id", () => {
+  const env = validEnv({ EXPO_PUBLIC_FACEBOOK_APP_ID: "not-digits" });
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    /EXPO_PUBLIC_FACEBOOK_APP_ID must contain digits only/,
+  );
+});
+
+test("production OTA preflight > still pins the native OAuth provider contract", () => {
+  const env = validEnv({ EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "" });
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    /EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS/,
   );
 });
 

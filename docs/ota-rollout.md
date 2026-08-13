@@ -41,9 +41,19 @@ It also fails closed unless `production` and `production-closed` are active and
 each maps exclusively to its same-named EAS branch.
 
 An update only reaches a binary when **platform, channel, and runtime version**
-all match. The current source runtime is app version `0.3.2`; an installed
-`production-closed` `0.3.1` binary cannot receive this update and must be
-replaced by a reviewed `0.3.2` build.
+all match. `runtimeVersion` follows `appVersion`, so bumping `version` in
+`apps/app/app.config.js` mints a NEW runtime that no installed binary has —
+publishing into it prints "Published!", exits 0, and reaches nobody. That is not
+hypothetical: it happened for a day and a half from 2026-08-10 (runtime 0.5.0,
+no binary ever built), and again on 2026-08-13, when source sat at 0.6.0 while
+the newest store binaries were 0.5.1.
+
+The wrapper now proves the audience itself. Before publishing it reads the
+declared runtime from `app.config.js`, lists that lane's finished builds, and
+runs `scripts/check-ota-runtime-has-build.mjs`, which fails closed unless a
+FINISHED build exists on the lane's channel at that runtime — both platforms for
+`production`, android only for `production-closed`. A runtime bump therefore
+requires a reviewed store build before any OTA can target it.
 
 EAS **production** environment must include at least (same as `eas.json`
 `build.production.env` for these keys):
