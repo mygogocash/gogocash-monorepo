@@ -81,10 +81,9 @@ const candidate = (
  * "any enabled seed row carries real Involve ids" in the two specs.
  *
  * Scope: the original 29-brand review plus the production TH catalogue refresh
- * on 2026-08-13. The refresh added approved Trip.com and Klook supply. TikTok
- * Shop is retained as an explicit partner-required row because its official
- * Android package and Thailand External Traffic Program are verified, while the
- * GoGoCash catalogue still contains no TikTok offer.
+ * on 2026-08-13. The refresh added provider-verified Klook supply. TikTok Shop
+ * and Trip.com remain explicit partner-required rows: TikTok has no GoGoCash
+ * offer, while Involve no longer returns Trip.com's local offer 4216.
  */
 export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
   // The only fully mapped row: ids proven against Involve and live on preview.
@@ -171,7 +170,16 @@ export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
     ['traveloka.com'],
     4667,
   ),
-  candidate('trip-com', 'Trip.com', ['ctrip.english'], ['trip.com'], 4216),
+  candidate(
+    'trip-com',
+    'Trip.com',
+    ['ctrip.english'],
+    ['trip.com'],
+    4216,
+    0,
+    'partner_required',
+    'Involve live provider lookup returned no row for local offer 4216 on 2026-08-13.',
+  ),
   candidate('klook', 'Klook', ['com.klook'], ['klook.com'], 5164),
   // 3722 is the TH offer. 3719 (MY) shares this package and is deliberately not
   // seeded — one package cannot serve two market offers.

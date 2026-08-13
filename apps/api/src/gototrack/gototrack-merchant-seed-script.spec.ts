@@ -159,7 +159,7 @@ describe('defaultGototrackMerchants — #953 v1 launch catalog', () => {
     }
   });
 
-  it('links at least 30 brands to catalogue supply and keeps TikTok partner-gated', () => {
+  it('links at least 30 brands to verified supply and keeps unproven apps partner-gated', () => {
     const catalogLinked = defaultGototrackMerchants.filter(
       (merchant) =>
         merchant.supply_status === 'catalog_offer' && merchant.offer_id > 0,
@@ -172,7 +172,12 @@ describe('defaultGototrackMerchants — #953 v1 launch catalog', () => {
     const klook = defaultGototrackMerchants.find(
       (merchant) => merchant.brand_slug === 'klook',
     );
-    expect(trip).toMatchObject({ offer_id: 4216, enabled: false });
+    expect(trip).toMatchObject({
+      offer_id: 4216,
+      enabled: false,
+      supply_status: 'partner_required',
+    });
+    expect(trip?.supply_blocker).toMatch(/provider lookup|offer 4216/i);
     expect(klook).toMatchObject({ offer_id: 5164, enabled: false });
 
     const tiktok = defaultGototrackMerchants.find(
@@ -187,12 +192,15 @@ describe('defaultGototrackMerchants — #953 v1 launch catalog', () => {
     expect(tiktok?.supply_blocker).toMatch(/partner link|provider offer/i);
   });
 
-  it('refuses to enable a partner-required brand even when explicitly selected', () => {
-    const options = parseSeedOptions(['--enable', 'merchant-tiktok-shop']);
-    expect(() => buildSeedOperations(options)).toThrow(
-      /refusing to enable unmapped merchant.*partner_required/i,
-    );
-  });
+  it.each(['merchant-tiktok-shop', 'merchant-trip-com'])(
+    'refuses to enable partner-required brand %s even when explicitly selected',
+    (merchantId) => {
+      const options = parseSeedOptions(['--enable', merchantId]);
+      expect(() => buildSeedOperations(options)).toThrow(
+        /refusing to enable unmapped merchant.*partner_required/i,
+      );
+    },
+  );
 
   it('Shopee is the v1 launch merchant > enabled with real Involve ids; others stay disabled', () => {
     const shopee = defaultGototrackMerchants.find(

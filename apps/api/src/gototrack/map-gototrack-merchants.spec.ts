@@ -735,6 +735,12 @@ describe('script wiring', () => {
     );
     expect(packageJson.scripts['gototrack:map-merchants']).toBeDefined();
     expect(packageJson.scripts['gototrack:map-merchants:dry']).toBeDefined();
+    expect(packageJson.scripts['gototrack:map-merchants']).toContain(
+      '-r ./scripts/register-swc-runtime.cjs',
+    );
+    expect(packageJson.scripts['gototrack:map-merchants:dry']).toContain(
+      '-r ./scripts/register-swc-runtime.cjs',
+    );
     expect(packageJson.scripts['gototrack:map-merchants:dry']).toContain(
       '--dry-run',
     );
