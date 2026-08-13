@@ -104,6 +104,27 @@ describe("ProfileSubPageFrame (shared Profile sub-page layout)", () => {
     expect(frameFile).toMatch(/sheet:\s*\{[^}]*flexGrow:\s*1/);
   });
 
+  /*
+   * Money pages (Withdraw, MyCashback Withdraw, Add/Edit Withdrawal Method) adopt this
+   * frame too, and for them "/profile" is the wrong way back — a member reaches Withdraw
+   * from the Wallet. `onBackPress` lets a page hand the back row its own action while the
+   * four Profile pages keep the plain link, so the locked layout does not fork.
+   */
+  it("back row > given a page that supplies onBackPress > then the row runs it instead of linking to /profile", () => {
+    const frameFile = readMobileFile(FRAME_FILE);
+
+    // Optional prop, so the four existing pages are untouched.
+    expect(frameFile).toMatch(/onBackPress\?: \(\) => void;/);
+    // The link is the DEFAULT, not the only path: a supplied handler must bypass it,
+    // otherwise a money page's back arrow silently lands on Profile.
+    expect(frameFile).toContain("if (onBackPress) {");
+    expect(frameFile).toContain("onPress={onBackPress}");
+    // The handler branch must NOT sit inside Link — expo-router would navigate too.
+    expect(frameFile).toMatch(/if \(onBackPress\) \{[\s\S]*?<Pressable[\s\S]*?\}\s*return \(\s*<Link asChild href="\/profile">/);
+    // ...and the four Profile pages keep the plain link.
+    expect(frameFile).toContain('href="/profile"');
+  });
+
   it("screens > given all four Profile sub-pages > then each renders the shared frame", () => {
     for (const relativePath of SUB_PAGE_SCREENS) {
       expect(readMobileFile(relativePath)).toContain("<ProfileSubPageFrame");

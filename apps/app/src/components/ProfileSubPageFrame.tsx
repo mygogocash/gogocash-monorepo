@@ -61,6 +61,7 @@ export function ProfileSubPageFrame({
   children,
   contentStyle,
   keyboardAware = false,
+  onBackPress,
   title,
 }: {
   children: ReactNode;
@@ -74,6 +75,16 @@ export function ProfileSubPageFrame({
    * pages with text inputs need it. No-op layout on web.
    */
   keyboardAware?: boolean;
+  /**
+   * What the back row does instead of linking to `/profile`.
+   *
+   * The four Profile pages omit it and keep the plain link. The money pages
+   * (Withdraw, MyCashback Withdraw, Add/Edit Withdrawal Method) supply one, because a
+   * member reaches those from the Wallet or the methods list — sending them to Profile
+   * would be a dead end, not a way back. Optional so adopting the frame never forces a
+   * navigation decision on a page that does not need one.
+   */
+  onBackPress?: () => void;
   /** Already-translated page name, shown in the back bar. */
   title: string;
 }) {
@@ -97,7 +108,9 @@ export function ProfileSubPageFrame({
       <View style={styles.stack}>
         {/* Mobile-only back link: desktop navigates from the persistent sidebar
             (web parity — the SubPage topbar is md:hidden). */}
-        {isDesktop ? null : <ProfileSubPageTopBar title={title} />}
+        {isDesktop ? null : (
+          <ProfileSubPageTopBar onBackPress={onBackPress} title={title} />
+        )}
         {/* The sheet opens ABOVE the children, so it covers the page's first card
             rather than starting below it. Desktop keeps a fully-rounded surface. */}
         <View style={isDesktop ? styles.desktopSurface : styles.sheet}>
@@ -112,10 +125,45 @@ export function ProfileSubPageFrame({
   );
 }
 
-function ProfileSubPageTopBar({ title }: { title: string }) {
+function ProfileSubPageTopBar({
+  onBackPress,
+  title,
+}: {
+  onBackPress?: () => void;
+  title: string;
+}) {
   const styles = useThemedStyles(createProfileSubPageFrameStyles);
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  // FLATTENED for the `Link asChild` reason below; shared so both branches are identical
+  // apart from what the press does.
+  const barStyle = StyleSheet.flatten([
+    styles.topBar,
+    { paddingTop: insets.top + PROFILE_TOP_BAR_TOP_GAP },
+  ]);
+  const barContent = (
+    <>
+      <ChevronLeftIcon color={colors.accent} size={26} strokeWidth={typography.iconStrokeWidth} />
+      <Text style={styles.topBarTitle}>{title}</Text>
+    </>
+  );
+
+  // A handler means there is no href to give: the destination is decided at press time
+  // (usually "wherever the member came from"), so this is a button, not a link — and it
+  // must NOT be wrapped in Link, or expo-router would navigate as well.
+  if (onBackPress) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        hitSlop={8}
+        onPress={onBackPress}
+        style={barStyle}
+      >
+        {barContent}
+      </Pressable>
+    );
+  }
+
   return (
     <Link asChild href="/profile">
       {/* hitSlop keeps the 26px chevron's tappable area at the 44px minimum target. */}
@@ -127,13 +175,9 @@ function ProfileSubPageTopBar({ title }: { title: string }) {
         // which shipped a blank error page, not a layout glitch. A direct mount does NOT
         // reproduce it (no <Slot> above the screen in a test), so `profile-subpage-frame`
         // guards it at the source.
-        style={StyleSheet.flatten([
-          styles.topBar,
-          { paddingTop: insets.top + PROFILE_TOP_BAR_TOP_GAP },
-        ])}
+        style={barStyle}
       >
-        <ChevronLeftIcon color={colors.accent} size={26} strokeWidth={typography.iconStrokeWidth} />
-        <Text style={styles.topBarTitle}>{title}</Text>
+        {barContent}
       </Pressable>
     </Link>
   );
