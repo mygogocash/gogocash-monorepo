@@ -221,9 +221,13 @@ describe("wallet pagination screen wiring (#1340, #1420)", () => {
     // The anchor used to ride on the top toolbar. With that gone it needs an element of
     // its own, or `scrollListToTop` measures nothing and paging from the bottom leaves
     // the member at row 15 of the new page — the very defect this test guards.
-    expect(walletCode).toContain(
-      "<View ref={listAnchorRef} style={styles.listAnchor} testID={WALLET_TX_LIST_ANCHOR_TEST_ID} />",
+    expect(walletCode).toMatch(
+      /<View\s+collapsable=\{false\}\s+ref=\{listAnchorRef\}\s+style=\{styles\.listAnchor\}\s+testID=\{WALLET_TX_LIST_ANCHOR_TEST_ID\}\s*\/>/,
     );
+    // collapsable={false} is load-bearing on ANDROID: a zero-height View that draws
+    // nothing is exactly what RN collapses away, and `measureLayout` then measures
+    // nothing. The removed top toolbar carried the same flag. Web would keep working,
+    // so nothing here would notice — hence the explicit assertion.
     // The web path finds the anchor by that constant. Hardcoding the string on either
     // side is how the scroll-back broke when the top toolbar was removed: the selector
     // still named a toolbar that no longer rendered.

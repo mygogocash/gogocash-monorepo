@@ -1,4 +1,3 @@
-import type { RefObject } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -19,23 +18,28 @@ import {
 export type WalletPaginationPlacement = "top" | "bottom";
 
 /**
- * Transaction page controls, rendered ABOVE and BELOW the list (#1420).
+ * Transaction page controls, rendered after the list.
  *
- * One component for both ends on purpose: the two toolbars must stay
- * identical, and a shopper who has read to the bottom of a 15-row page should
- * not have to scroll back up to move on. Placement only changes the testID (so
- * either end is addressable) and the spacing.
+ * #1420 rendered this at BOTH ends so a shopper who had read to the bottom did not
+ * scroll back up to move on; the founder kept only the bottom copy on 2026-08-13, and
+ * the scroll-back in `walletListFocus` is what makes one toolbar workable.
+ *
+ * `placement` stays because it names the testIDs and picks the spacing — but only
+ * "bottom" is rendered today.
+ *
+ * It no longer takes an `anchorRef`. The top toolbar used to double as the scroll
+ * anchor; that anchor is now its own element in the screen, named by
+ * WALLET_TX_LIST_ANCHOR_TEST_ID. Keeping a dead prop here would be worse than
+ * clutter — the next reader could pass it, see a ref attach, and believe the
+ * scroll-back was wired when it is anchored elsewhere entirely.
  */
 export function WalletTransactionPagination({
-  anchorRef,
   onChangePage,
   page,
   pageCount,
   placement,
   total,
 }: {
-  /** Scroll target for "changing page returns you to the top of the list". */
-  anchorRef?: RefObject<View | null>;
   onChangePage: (page: number) => void;
   page: number;
   pageCount: number;
@@ -53,10 +57,6 @@ export function WalletTransactionPagination({
     <View
       accessibilityLabel={tc("Transaction pages")}
       accessibilityRole="toolbar"
-      // collapsable={false} keeps the native view alive so the screen can
-      // measureLayout() against it when paging scrolls the list back to top.
-      collapsable={false}
-      ref={anchorRef}
       style={[
         styles.pagination,
         placement === "bottom" ? styles.paginationBottom : null,

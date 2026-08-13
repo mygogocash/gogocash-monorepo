@@ -549,7 +549,18 @@ export function WalletTransactions({
           The anchor it used to carry lives on its own View now. Without it
           `scrollListToTop` measures nothing, and paging from the bottom silently leaves
           the member at row 15 of the new page — the exact defect #1420 fixed. */}
-      <View ref={listAnchorRef} style={styles.listAnchor} testID={WALLET_TX_LIST_ANCHOR_TEST_ID} />
+      <View
+        // collapsable={false} keeps the native view alive so `measureLayout` has
+        // something to measure. Android collapses a View that draws nothing, and this
+        // one is deliberately zero-height with no background — exactly the shape that
+        // gets collapsed away. The toolbar this replaced carried the same flag for the
+        // same reason; without it the scroll-back works on web and silently does
+        // nothing on Android.
+        collapsable={false}
+        ref={listAnchorRef}
+        style={styles.listAnchor}
+        testID={WALLET_TX_LIST_ANCHOR_TEST_ID}
+      />
       <ScrollView
         contentContainerStyle={styles.tableScrollContent}
         style={styles.tableShell}
