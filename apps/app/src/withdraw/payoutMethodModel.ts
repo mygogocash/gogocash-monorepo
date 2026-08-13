@@ -188,14 +188,22 @@ function createPayoutMethodId(): string {
   }
 }
 
+/**
+ * `draft.id` is present on the backend create path, which maps the API
+ * response and merges it back in with no `existingId`. Preferring it over a
+ * freshly minted id keeps the cache addressable: a locally minted id is one
+ * the API has never seen, so the next edit or delete of that method would
+ * target a record that does not exist. Locally-owned methods (fixtures and
+ * session-local MiniPay entries) carry no id and still get one minted.
+ */
 export function mergePayoutMethodSave(
   methods: readonly PayoutMethod[],
-  draft: PayoutMethodDraft,
+  draft: PayoutMethodDraft & { id?: string },
   existingId?: string,
 ): { methods: PayoutMethod[]; saved: PayoutMethod } {
   const saved: PayoutMethod = {
     ...draft,
-    id: existingId ?? createPayoutMethodId(),
+    id: existingId ?? draft.id ?? createPayoutMethodId(),
     maskedAccount: draft.maskedAccount ?? maskAccountNumber(draft.accountNo),
   };
 

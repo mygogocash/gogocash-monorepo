@@ -19,6 +19,26 @@ describe("payoutMethodModel", () => {
     expect(maskAccountNumber("1234567890")).toBe("****7890");
   });
 
+  it("mergePayoutMethodSave > given a server record on create > then keeps the server id", () => {
+    // The backend create path passes the mapped server record back in as the
+    // draft with no existingId. Minting a fresh id there would put an id in the
+    // cache that the API has never seen, so a follow-up edit or delete would
+    // address a method that does not exist.
+    const serverRecord: PayoutMethod = {
+      id: "wm_server_issued_1",
+      type: "bank",
+      bankName: "Test Bank",
+      accountNo: "1234567890",
+      accountName: "Somchai",
+      isDefault: false,
+    };
+
+    const { methods, saved } = mergePayoutMethodSave([], serverRecord);
+
+    expect(saved.id).toBe("wm_server_issued_1");
+    expect(methods.at(-1)?.id).toBe("wm_server_issued_1");
+  });
+
   it("mergePayoutMethodSave > given no global crypto (Hermes) > then still mints an id", () => {
     // Hermes has no `crypto` global, so a bare `crypto.randomUUID()` throws
     // "Property 'crypto' doesn't exist" and crashes the save. Node provides
