@@ -68,6 +68,50 @@ function daysAgoDate(days: number): Date {
   return new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 }
 
+/** Brands the generated history is spread across, so the list reads plausibly. */
+const BULK_BRANDS = [
+  'Lazada TH',
+  'Shopee TH',
+  'Agoda',
+  'Central Online',
+  'JD Central',
+  'Booking.com',
+  'AliExpress',
+  'Watsons',
+  'Klook',
+  'Foodpanda',
+  'NocNoc',
+  'Power Buy',
+] as const;
+
+/**
+ * A long cashback history, for judging the transaction list at volume.
+ *
+ * The wallet pages at 15 rows and hides its pager below that (`WALLET_TX_PAGE_SIZE`),
+ * so a four-row account cannot show the paging at all — which is exactly what the
+ * founder needed to see. Opt-in via `--conversions=N`, because the default fixture is
+ * deliberately small enough to read at a glance.
+ *
+ * Deterministic rather than random: a seeded account that reshuffles on every run
+ * cannot be compared against a screenshot from ten minutes ago.
+ */
+function buildBulkConversions(count: number) {
+  return Array.from({ length: count }, (_, index) => {
+    const brand = BULK_BRANDS[index % BULK_BRANDS.length];
+    // Roughly every 3rd day going back, so ~200 rows span about 18 months.
+    const daysAgo = 3 + index * 3;
+    // 40–1,240 THB in a repeating but non-uniform spread, so amounts do not read as
+    // generated and the column has varied widths to lay out.
+    const payout = 40 + ((index * 137) % 1_200);
+    return {
+      offer_name: brand,
+      payout,
+      sale_amount: payout * 20,
+      daysAgo,
+    };
+  });
+}
+
 export type SeedMockProfileResult = {
   userId: string;
   conversionsSeeded: number;
@@ -77,6 +121,7 @@ export type SeedMockProfileResult = {
 export async function seedMockProfile(
   mongoUri: string,
   force = false,
+  conversionCount?: number,
 ): Promise<SeedMockProfileResult> {
   assertLocalMongoUri(mongoUri, force);
   await mongoose.connect(mongoUri);
@@ -106,8 +151,13 @@ export async function seedMockProfile(
       affiliate_remarks: MOCK_PROFILE_CONVERSION_TAG,
     });
 
+    const conversions =
+      conversionCount && conversionCount > 0
+        ? buildBulkConversions(conversionCount)
+        : MOCK_PROFILE_CONVERSIONS;
+
     await ConversionModel.insertMany(
-      MOCK_PROFILE_CONVERSIONS.map((entry, index) => ({
+      conversions.map((entry, index) => ({
         conversion_id: 950_000 + index,
         offer_id: MOCK_PROFILE_OFFER_ID,
         offer_name: entry.offer_name,
@@ -124,18 +174,18 @@ export async function seedMockProfile(
       })),
     );
 
-    const grossPayoutTHB = MOCK_PROFILE_CONVERSIONS.reduce(
-      (total, entry) => total + entry.payout,
+    const grossPayoutTHB = conversions.reduce(
+      (total: number, entry) => total + entry.payout,
       0,
     );
 
     console.log(
-      `[seed-mock-profile] filled ${user.email} (${userId}) + ${MOCK_PROFILE_CONVERSIONS.length} cashback rows (${grossPayoutTHB} THB gross)`,
+      `[seed-mock-profile] filled ${user.email} (${userId}) + ${conversions.length} cashback rows (${grossPayoutTHB} THB gross)`,
     );
 
     return {
       userId,
-      conversionsSeeded: MOCK_PROFILE_CONVERSIONS.length,
+      conversionsSeeded: conversions.length,
       grossPayoutTHB,
     };
   } finally {
@@ -149,7 +199,14 @@ if (require.main === module) {
     console.error('[seed-mock-profile] MONGO_URI is required');
     process.exit(1);
   }
-  seedMockProfile(mongoUri, process.argv.includes('--force')).catch(
+  const countArg = process.argv
+    .find((value) => value.startsWith('--conversions='))
+    ?.slice('--conversions='.length);
+  seedMockProfile(
+    mongoUri,
+    process.argv.includes('--force'),
+    countArg ? Number(countArg) : undefined,
+  ).catch(
     (error: Error) => {
       console.error('[seed-mock-profile]', error.message);
       process.exit(1);
