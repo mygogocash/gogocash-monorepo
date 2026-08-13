@@ -198,6 +198,12 @@
         "track": "alpha",
         "releaseStatus": "completed"
       }
+    },
+    "production-internal": {
+      "android": {
+        "track": "internal",
+        "releaseStatus": "completed"
+      }
     }
   }
 }

@@ -312,6 +312,13 @@ const mobileExpoConfig = ({ config }) => ({
         ios: { useFrameworks: "static" },
       },
     ],
+    // react-native-firebase 26 defaults to SPM for firebase-ios-sdk, which only
+    // ships dynamic products and therefore cannot combine with the static
+    // frameworks above — `pod install` refuses outright. Re-emit the vendor's
+    // CocoaPods-only Podfile global on every prebuild. Unconditional for the
+    // same reason as the entry above: autolinking pulls the firebase pods
+    // regardless of nativeFirebaseEnabled.
+    "./plugins/withRNFirebaseDisableSPM",
     // Native Firebase default-app init (phone OTP) — only when a google
     // services file is available (see nativeFirebaseEnabled above).
     ...(nativeFirebaseEnabled
