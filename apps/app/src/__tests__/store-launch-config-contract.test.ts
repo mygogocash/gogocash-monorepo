@@ -39,6 +39,11 @@ const EXPECTED_SUBMIT_TRACKS: Record<string, string> = {
   production: "production",
   "production-closed": "alpha",
   "production-gogopass": "production",
+  // Internal testing for a production-channel binary. Deliberately its own
+  // entry rather than reusing `preview`: that profile belongs to the staging
+  // lane, and submitting a production build through it would hide the lane this
+  // map exists to pin.
+  "production-internal": "internal",
 };
 
 type EasProfile = {
