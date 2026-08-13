@@ -1,5 +1,5 @@
 import { createElement, Profiler } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -417,5 +417,45 @@ describe("Personal Information — Save actually persists", () => {
     fireEvent.click(screen.getByText("Cancel"));
     await waitFor(() => expect(screen.getByText("Edit")).toBeTruthy());
     expect(put).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Founder call 2026-08-13: the confirmation is a transient acknowledgement, not
+ * a permanent row. It used to stay on the page for the rest of the visit — the
+ * only things that cleared it were starting another edit or leaving. A stale
+ * "updated successfully!" still sitting there minutes later reads as if it
+ * describes whatever the member is looking at now.
+ */
+describe("Personal Information — the success banner clears itself", () => {
+  /** Save, then hold the fake clock at `elapsedMs` and report the banner. */
+  const saveThenAdvance = async (elapsedMs: number) => {
+    // Fake timers BEFORE the save: the dismissal is scheduled during it, and a
+    // timer booked on the real clock cannot be advanced by the fake one. The
+    // awaited PUT is a resolved mock, so an empty async act() flushes it.
+    vi.useFakeTimers();
+    renderPanel();
+    edit();
+    type("Legal Address", "12 Sukhumvit");
+    save();
+    await act(async () => {});
+    expect(screen.queryByText(/updated successfully/i)).toBeTruthy();
+
+    act(() => {
+      vi.advanceTimersByTime(elapsedMs);
+    });
+    return screen.queryByText(/updated successfully/i);
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("given a couple of seconds have passed > then it is still readable", async () => {
+    expect(await saveThenAdvance(2_000)).toBeTruthy();
+  });
+
+  it("given several seconds have passed > then it is gone", async () => {
+    expect(await saveThenAdvance(5_000)).toBeNull();
   });
 });

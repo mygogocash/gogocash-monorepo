@@ -87,6 +87,14 @@ export {
 } from "@mobile/lib/profileSaveValidation";
 
 /**
+ * How long the "updated successfully" confirmation stays on screen.
+ *
+ * Long enough to read at an unhurried pace, short enough that it is gone before
+ * the member moves on to something else on the page.
+ */
+const SUCCESS_BANNER_VISIBLE_MS = 4_000;
+
+/**
  * Shared rich profile panel (web `ProfileInfo` parity). Renders, in order:
  * the `ProfileHeroCard` (avatar + name + User ID/invite copy), the cashback
  * breakdown card, and the editable personal-information section. Used by both
@@ -153,6 +161,23 @@ export function ProfileInfoPanel({
   const phone = resolveProfilePhone(session);
   const [errors, setErrors] = useState<string[]>([]);
   const [successMsg, setSuccessMsg] = useState("");
+  // The confirmation is a transient acknowledgement, not a permanent row: clear
+  // it after a few seconds so the page settles back to the member's details.
+  // Until this it only ever cleared on the NEXT edit, so a stale "updated
+  // successfully!" could sit above unrelated content for the rest of the visit.
+  //
+  // Errors are deliberately NOT on a timer — they need acting on, so they stay
+  // until the next save attempt.
+  //
+  // Keyed on the message, which every save path blanks first, so a second save
+  // restarts the countdown instead of inheriting what was left of the first.
+  useEffect(() => {
+    if (!successMsg) {
+      return;
+    }
+    const timer = setTimeout(() => setSuccessMsg(""), SUCCESS_BANNER_VISIBLE_MS);
+    return () => clearTimeout(timer);
+  }, [successMsg]);
   const hydratedProfileRef = useRef<unknown>(null);
 
   const ownedProfile = resolveOwnedProfileFormValues(
