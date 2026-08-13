@@ -84,6 +84,7 @@
     "seed:legal-documents:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-legal-documents.ts --apply",
     "seed:local-admin": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-local-admin.ts",
     "seed:local-customer": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-local-customer.ts",
+    "seed:mock-profile": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-mock-profile.ts",
     "seed:qa-admin-matrix": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-qa-admin-matrix.ts",
     "seed:top-brands": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-top-brands.ts",
     "seed:top-brands:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-top-brands.ts --dry-run",
