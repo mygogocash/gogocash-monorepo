@@ -1,4 +1,5 @@
 import { webWithdrawMethodPage } from "@mobile/design/webDesignParity";
+import { randomUUID as createNativeUuid } from "expo-crypto";
 
 import type { WithdrawMethodRecord } from "./api";
 
@@ -170,6 +171,23 @@ export function buildFixturePayoutMethods(): PayoutMethod[] {
   });
 }
 
+/**
+ * Hermes exposes no `crypto` global, so a bare `crypto.randomUUID()` throws
+ * "Property 'crypto' doesn't exist" and crashes the payout-method save on
+ * native. expo-crypto is the platform-backed source used elsewhere in the app;
+ * the web global and a timestamp remain as fallbacks so an id is always minted.
+ */
+function createPayoutMethodId(): string {
+  try {
+    return createNativeUuid();
+  } catch {
+    return (
+      globalThis.crypto?.randomUUID?.() ??
+      `payout-${Date.now()}-${Math.floor(Math.random() * 1e9)}`
+    );
+  }
+}
+
 export function mergePayoutMethodSave(
   methods: readonly PayoutMethod[],
   draft: PayoutMethodDraft,
@@ -177,7 +195,7 @@ export function mergePayoutMethodSave(
 ): { methods: PayoutMethod[]; saved: PayoutMethod } {
   const saved: PayoutMethod = {
     ...draft,
-    id: existingId ?? crypto.randomUUID(),
+    id: existingId ?? createPayoutMethodId(),
     maskedAccount: draft.maskedAccount ?? maskAccountNumber(draft.accountNo),
   };
 

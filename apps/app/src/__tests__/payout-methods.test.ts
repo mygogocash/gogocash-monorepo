@@ -19,6 +19,34 @@ describe("payoutMethodModel", () => {
     expect(maskAccountNumber("1234567890")).toBe("****7890");
   });
 
+  it("mergePayoutMethodSave > given no global crypto (Hermes) > then still mints an id", () => {
+    // Hermes has no `crypto` global, so a bare `crypto.randomUUID()` throws
+    // "Property 'crypto' doesn't exist" and crashes the save. Node provides
+    // the global, which is why this gap only ever appeared on native.
+    const originalCrypto = globalThis.crypto;
+    Reflect.deleteProperty(globalThis, "crypto");
+
+    try {
+      const { saved } = mergePayoutMethodSave([], {
+        type: "bank",
+        bankName: "Test Bank",
+        accountNo: "1234567890",
+        accountName: "Somchai",
+        isDefault: true,
+      });
+
+      expect(saved.id).toEqual(expect.any(String));
+      expect(saved.id.length).toBeGreaterThan(0);
+    } finally {
+      Object.defineProperty(globalThis, "crypto", {
+        configurable: true,
+        enumerable: false,
+        value: originalCrypto,
+        writable: true,
+      });
+    }
+  });
+
   it("digit account normalization > strips safe paste separators without deleting invalid letters", () => {
     expect(normalizeDigitPayoutAccountInput(" 089-123 4567 ")).toBe(
       "0891234567",

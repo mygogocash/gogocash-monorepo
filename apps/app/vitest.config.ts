@@ -55,6 +55,15 @@ export default defineConfig({
           "./src/test-support/expoConstantsStub.ts",
         ),
       },
+      // payoutMethodModel mints ids with expo-crypto (Hermes has no `crypto`
+      // global); same expo-modules-core trap in the node env.
+      {
+        find: "expo-crypto",
+        replacement: path.resolve(
+          __dirname,
+          "./src/test-support/expoCryptoStub.ts",
+        ),
+      },
       { find: "@mobile", replacement: path.resolve(__dirname, "./src") },
     ],
   },

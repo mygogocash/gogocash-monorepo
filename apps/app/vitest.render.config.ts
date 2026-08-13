@@ -65,6 +65,9 @@ export default defineConfig({
       { find: "expo-constants", replacement: stub("expoConstantsStub.ts") },
       // expo-application feeds $app_version on native; same ExpoGlobal trap.
       { find: "expo-application", replacement: stub("expoApplicationStub.ts") },
+      // payoutMethodModel mints ids with expo-crypto (Hermes has no `crypto`
+      // global); same ExpoGlobal trap.
+      { find: "expo-crypto", replacement: stub("expoCryptoStub.ts") },
       // Dual-SDK platform files (firebase phone recaptcha precedent): force web
       // roots in the happy-dom harness so posthog-react-native stays out of the
       // default AppProviders graph. Native-client tests import `.native` explicitly.
