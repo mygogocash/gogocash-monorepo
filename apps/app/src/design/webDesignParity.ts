@@ -1046,7 +1046,10 @@ export const webWalletCashbackSummary = {
       primary: false,
     },
     {
-      label: "Total earned cashback",
+      // Shortened from "Total earned cashback" 2026-08-13: in the phone two-by-two it
+      // wrapped to two lines while its partner "Total withdrawn" sat on one, and the
+      // word repeated the card's own subject. Reads as a pair now.
+      label: "Total earned",
       hint: "Lifetime cashback confirmed from your GoGoCash purchases.",
       amount: "3,504.60",
       currency: "THB",

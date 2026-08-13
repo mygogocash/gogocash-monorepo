@@ -353,10 +353,21 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
   const backgroundClassOf = (element: HTMLElement) =>
     (element.className.match(/r-backgroundColor-\S+/) ?? ["<none>"])[0];
 
-  it("paints the lifetime row with the same surface as every other plain row", () => {
+  /*
+   * #1455's surviving guarantee: neither lifetime figure is singled out with a tint of
+   * its own. `totalEarned` once carried a `primary` flag that painted it a different
+   * surface from its neighbours, which read as importance it did not have.
+   *
+   * Narrowed from "the same surface as every other plain row" on 2026-08-13: the phone
+   * layout now draws the lifetime PAIR on a deliberately different (dashed, unfilled)
+   * cell from the live Pending/Rejected pair, which is how "all time" separates from
+   * "still moving" without a heading. The two lifetime cells matching each other is the
+   * part that still holds — and the part that catches the tint coming back.
+   */
+  it("paints the two lifetime cells on one surface, neither singled out", () => {
     renderScreen();
 
-    expect(backgroundClassOf(cardSurfaceFor("Total earned cashback"))).toBe(
+    expect(backgroundClassOf(cardSurfaceFor("Total earned"))).toBe(
       backgroundClassOf(cardSurfaceFor("Total withdrawn")),
     );
   });
