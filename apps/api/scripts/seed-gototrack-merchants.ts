@@ -16,6 +16,8 @@ type GototrackMerchantSeedDocument = {
   supported_platforms: string[];
   confidence_threshold: number;
   enabled: boolean;
+  supply_status: 'catalog_offer' | 'partner_required';
+  supply_blocker: string;
 };
 
 type SeedOptions = {
@@ -29,6 +31,7 @@ type SeedOperation = {
   merchantId: string;
   merchantName: string;
   androidPackages: string[];
+  supplyStatus: 'catalog_offer' | 'partner_required';
   enableSelected: boolean;
   willSetEnabled?: boolean;
 };
@@ -127,6 +130,7 @@ export function buildSeedOperations(options: SeedOptions): SeedOperation[] {
       merchantId: merchant.merchant_id,
       merchantName: merchant.merchant_name,
       androidPackages: merchant.android_packages,
+      supplyStatus: merchant.supply_status,
       enableSelected,
       willSetEnabled,
     };
@@ -147,10 +151,15 @@ export function buildSeedOperations(options: SeedOptions): SeedOperation[] {
   // would simply scroll past.
   const unmapped = defaultGototrackMerchants
     .filter((_merchant, index) => operations[index].enableSelected)
-    .filter((merchant) => !merchant.offer_id || !merchant.network_merchant_id)
+    .filter(
+      (merchant) =>
+        merchant.supply_status === 'partner_required' ||
+        !merchant.offer_id ||
+        !merchant.network_merchant_id,
+    )
     .map(
       (merchant) =>
-        `${merchant.merchant_id} (offer_id=${merchant.offer_id}, network_merchant_id=${merchant.network_merchant_id})`,
+        `${merchant.merchant_id} (supply_status=${merchant.supply_status}, offer_id=${merchant.offer_id}, network_merchant_id=${merchant.network_merchant_id})`,
     );
 
   if (unmapped.length > 0) {
@@ -190,6 +199,8 @@ export function buildMerchantUpdate(
     affiliate_network: merchant.affiliate_network,
     supported_platforms: merchant.supported_platforms,
     confidence_threshold: merchant.confidence_threshold,
+    supply_status: merchant.supply_status,
+    supply_blocker: merchant.supply_blocker,
   };
 
   // `cashback_rate` is catalogue-owned and belongs in `$set` — but ONLY when the
@@ -236,6 +247,12 @@ function getMerchantModel(): Model<GototrackMerchantSeedDocument> {
       supported_platforms: { type: [String], default: ['android'] },
       confidence_threshold: { type: Number, default: 0.75 },
       enabled: { type: Boolean, default: false },
+      supply_status: {
+        type: String,
+        enum: ['catalog_offer', 'partner_required'],
+        default: 'catalog_offer',
+      },
+      supply_blocker: { type: String, default: '' },
     },
     { collection: 'gogosense_merchants', timestamps: true },
   );
@@ -268,6 +285,7 @@ async function seedGototrackMerchants(options: SeedOptions) {
           operation.merchantId,
           operation.merchantName,
           operation.androidPackages.join(','),
+          `supply=${operation.supplyStatus}`,
           operation.willSetEnabled === undefined
             ? 'enabled=preserve'
             : `enabled=${operation.willSetEnabled}`,

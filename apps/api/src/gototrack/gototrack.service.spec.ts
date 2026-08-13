@@ -1675,21 +1675,37 @@ describe('GototrackService — kill switch (A1)', () => {
 });
 
 describe('GoGoTrack merchant seed catalog', () => {
-  it('merchant seed > given the TH-active involve catalogue > then every row is mappable', () => {
-    // 29 = the offers in the live catalogue that are involve-sourced, TH-scoped,
-    // active, AND have a Play-Store-verified consumer app. The count is pinned only
-    // to make a change deliberate; the assertion below is the one with teeth.
-    expect(defaultGototrackMerchants).toHaveLength(29);
+  it('merchant seed > given the TH-active catalogue > then payable and partner-gated rows are explicit', () => {
+    // 32 = 31 TH-active catalogue offers with Play-Store-verified consumer apps,
+    // plus TikTok Shop as a deliberately disabled partner-gated app identity.
+    expect(defaultGototrackMerchants).toHaveLength(32);
 
-    // No unmappable placeholder rows. Previously the seed carried brands with no
-    // catalogue offer at all (temu, booking, grab, amazon, ebay…), which are
-    // indistinguishable from a brand merely awaiting mapping — so an operator could
-    // not tell "not done yet" from "can never be done". Every row now names a real
-    // offer_id that map-gototrack-merchants can resolve.
+    // Catalogue-linked rows must always name a real offer_id that the mapping
+    // workflow can resolve. Apps awaiting commercial onboarding are represented
+    // separately so operators cannot mistake them for payable merchants.
     const withoutOffer = defaultGototrackMerchants
+      .filter((merchant) => merchant.supply_status === 'catalog_offer')
       .filter((merchant) => !merchant.offer_id)
       .map((merchant) => merchant.brand_slug);
     expect(withoutOffer).toEqual([]);
+    expect(
+      defaultGototrackMerchants.filter(
+        (merchant) => merchant.supply_status === 'catalog_offer',
+      ),
+    ).toHaveLength(31);
+    expect(
+      defaultGototrackMerchants.filter(
+        (merchant) => merchant.supply_status === 'partner_required',
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        brand_slug: 'tiktok-shop',
+        offer_id: 0,
+        network_merchant_id: 0,
+        enabled: false,
+        supply_blocker: expect.any(String),
+      }),
+    ]);
     expect(defaultGototrackMerchants).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

@@ -107,6 +107,7 @@ export type ApprovePlan = {
 
 export type MapMerchantsStats = {
   merchantsScanned: number;
+  partnerRequired: number;
   plans: MerchantPlan[];
   writes: number;
   errors: { merchantId: string; error: string }[];
@@ -121,6 +122,8 @@ type MerchantRow = {
   brand_id: string;
   cashback_rate?: string;
   enabled?: boolean;
+  supply_status?: 'catalog_offer' | 'partner_required';
+  supply_blocker?: string;
 };
 
 type BrandRow = { _id: string; brand_slug: string };
@@ -360,7 +363,7 @@ async function derivePlanFor(
   // Two ways to reach the offer, tried in this order.
   //
   // 1. The seed named a catalogue `offer_id` directly. This is the path that
-  //    works today and the one the 30-brand onboarding uses.
+  //    works today and the one the 30+ brand onboarding uses.
   // 2. The original brand hop, kept so nothing regresses if `brands` and
   //    `offers.brand_id` are populated later. It cannot resolve anything in
   //    production right now — `brands` is empty and no offer carries a
@@ -514,6 +517,7 @@ export async function runMapMerchants(
   const logger = options.logger ?? console;
   const stats: MapMerchantsStats = {
     merchantsScanned: 0,
+    partnerRequired: 0,
     plans: [],
     writes: 0,
     errors: [],
@@ -555,9 +559,13 @@ export async function runMapMerchants(
         missing.push(selector);
         continue;
       }
-      if (!row.offer_id || !row.network_merchant_id) {
+      if (
+        row.supply_status === 'partner_required' ||
+        !row.offer_id ||
+        !row.network_merchant_id
+      ) {
         unmapped.push(
-          `${selector} (offer_id=${row.offer_id}, network_merchant_id=${row.network_merchant_id})`,
+          `${selector} (supply_status=${row.supply_status ?? 'catalog_offer'}, offer_id=${row.offer_id}, network_merchant_id=${row.network_merchant_id})`,
         );
       }
     }
@@ -593,6 +601,13 @@ export async function runMapMerchants(
   for await (const merchant of port.scanMerchants()) {
     stats.merchantsScanned += 1;
     perMerchant.set(merchant.merchant_id, merchant);
+    if (merchant.supply_status === 'partner_required') {
+      stats.partnerRequired += 1;
+      logger.warn(
+        `[map-gototrack-merchants] ${merchant.merchant_id}: partner required; skipped (${merchant.supply_blocker || 'no provider supply'})`,
+      );
+      continue;
+    }
     try {
       const plan = await derivePlanFor(port, merchant);
       assertSafeToWrite(merchant, plan);
@@ -615,7 +630,7 @@ export async function runMapMerchants(
 
   if (options.dryRun) {
     logger.log(
-      `[map-gototrack-merchants] dry-run merchants=${stats.merchantsScanned} plans=${livePlans.length}`,
+      `[map-gototrack-merchants] dry-run merchants=${stats.merchantsScanned} plans=${livePlans.length} partnerRequired=${stats.partnerRequired}`,
     );
     return stats;
   }
@@ -829,6 +844,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       console.table({
         'Merchants scanned': stats.merchantsScanned,
         'Plans derived': stats.plans.length,
+        'Partner required': stats.partnerRequired,
         Writes: stats.writes,
         Errors: stats.errors.length,
       });

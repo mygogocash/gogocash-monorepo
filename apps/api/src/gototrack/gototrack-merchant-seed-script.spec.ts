@@ -134,6 +134,66 @@ describe('buildMerchantUpdate — A2 footgun fix', () => {
 });
 
 describe('defaultGototrackMerchants — #953 v1 launch catalog', () => {
+  const requiredAndroidBrands = {
+    shopee: 'com.shopee.th',
+    lazada: 'com.lazada.android',
+    'tiktok-shop': 'com.zhiliaoapp.musically',
+    aliexpress: 'com.alibaba.aliexpresshd',
+    airasia: 'com.airasia.mobile',
+    'trip-com': 'ctrip.english',
+    traveloka: 'com.traveloka.android',
+    agoda: 'com.agoda.mobile.consumer',
+  } as const;
+
+  it('covers 30+ Android brands and every Thailand launch anchor with a verified package', () => {
+    expect(defaultGototrackMerchants.length).toBeGreaterThanOrEqual(31);
+
+    for (const [slug, androidPackage] of Object.entries(
+      requiredAndroidBrands,
+    )) {
+      const merchant = defaultGototrackMerchants.find(
+        (candidate) => candidate.brand_slug === slug,
+      );
+      expect(merchant).toBeDefined();
+      expect(merchant?.android_packages).toContain(androidPackage);
+    }
+  });
+
+  it('links at least 30 brands to catalogue supply and keeps TikTok partner-gated', () => {
+    const catalogLinked = defaultGototrackMerchants.filter(
+      (merchant) =>
+        merchant.supply_status === 'catalog_offer' && merchant.offer_id > 0,
+    );
+    expect(catalogLinked.length).toBeGreaterThanOrEqual(30);
+
+    const trip = defaultGototrackMerchants.find(
+      (merchant) => merchant.brand_slug === 'trip-com',
+    );
+    const klook = defaultGototrackMerchants.find(
+      (merchant) => merchant.brand_slug === 'klook',
+    );
+    expect(trip).toMatchObject({ offer_id: 4216, enabled: false });
+    expect(klook).toMatchObject({ offer_id: 5164, enabled: false });
+
+    const tiktok = defaultGototrackMerchants.find(
+      (merchant) => merchant.brand_slug === 'tiktok-shop',
+    );
+    expect(tiktok).toMatchObject({
+      offer_id: 0,
+      network_merchant_id: 0,
+      enabled: false,
+      supply_status: 'partner_required',
+    });
+    expect(tiktok?.supply_blocker).toMatch(/partner link|provider offer/i);
+  });
+
+  it('refuses to enable a partner-required brand even when explicitly selected', () => {
+    const options = parseSeedOptions(['--enable', 'merchant-tiktok-shop']);
+    expect(() => buildSeedOperations(options)).toThrow(
+      /refusing to enable unmapped merchant.*partner_required/i,
+    );
+  });
+
   it('Shopee is the v1 launch merchant > enabled with real Involve ids; others stay disabled', () => {
     const shopee = defaultGototrackMerchants.find(
       (m) => m.brand_slug === 'shopee',
@@ -170,5 +230,17 @@ describe('defaultGototrackMerchants — #953 v1 launch catalog', () => {
       .map((m) => m.brand_slug);
 
     expect(enabledWithoutIds).toEqual([]);
+  });
+
+  it('persists supply state as catalog-owned operational metadata', () => {
+    const tiktok = defaultGototrackMerchants.find(
+      (merchant) => merchant.brand_slug === 'tiktok-shop',
+    );
+    expect(tiktok).toBeDefined();
+    const update = buildMerchantUpdate(tiktok!, undefined);
+    expect(update.$set).toMatchObject({
+      supply_status: 'partner_required',
+      supply_blocker: expect.stringMatching(/TikTok Shop/),
+    });
   });
 });

@@ -51,6 +51,21 @@ export class GototrackMerchant {
 
   @Prop({ default: 0.75, type: Number })
   confidence_threshold: number;
+
+  /**
+   * `catalog_offer` rows can enter the map -> enable workflow.
+   * `partner_required` rows record a verified app identity whose commercial
+   * tracking supply is still absent; operator tooling must never publish them.
+   */
+  @Prop({
+    default: 'catalog_offer',
+    enum: ['catalog_offer', 'partner_required'],
+  })
+  supply_status: 'catalog_offer' | 'partner_required';
+
+  /** Operator-facing reason a partner-required row cannot be activated. */
+  @Prop({ default: '', trim: true })
+  supply_blocker: string;
 }
 
 export const GototrackMerchantSchema =

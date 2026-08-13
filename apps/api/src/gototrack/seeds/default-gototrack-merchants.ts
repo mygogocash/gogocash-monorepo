@@ -1,3 +1,6 @@
+export type GototrackMerchantSupplyStatus =
+  'catalog_offer' | 'partner_required';
+
 type GototrackMerchantSeed = {
   merchant_id: string;
   brand_id: string;
@@ -12,6 +15,8 @@ type GototrackMerchantSeed = {
   supported_platforms: string[];
   enabled: boolean;
   confidence_threshold: number;
+  supply_status: GototrackMerchantSupplyStatus;
+  supply_blocker: string;
 };
 
 const platforms = ['android', 'ios', 'web', 'line'];
@@ -26,6 +31,10 @@ const candidate = (
   domains: string[],
   offerId = 0,
   networkMerchantId = 0,
+  supplyStatus: GototrackMerchantSupplyStatus = offerId > 0
+    ? 'catalog_offer'
+    : 'partner_required',
+  supplyBlocker = '',
 ): GototrackMerchantSeed => ({
   merchant_id: `merchant-${slug}`,
   brand_id: `brand-${slug}`,
@@ -40,14 +49,22 @@ const candidate = (
   supported_platforms: platforms,
   enabled: false,
   confidence_threshold: 0.75,
+  supply_status: supplyStatus,
+  supply_blocker: supplyBlocker,
 });
 
 /**
- * Every row here names a real catalogue `offer_id` and a Play-Store-verified
- * Android package. `network_merchant_id` and `cashback_rate` stay at their
- * placeholders on purpose — `map-gototrack-merchants.ts` derives both from the
- * offer and proves the identity against Involve live, so a mistyped merchant id
- * cannot enter through this file.
+ * Every `catalog_offer` row names a real catalogue `offer_id` and a
+ * Play-Store-verified Android package. `network_merchant_id` and
+ * `cashback_rate` stay at their placeholders on purpose —
+ * `map-gototrack-merchants.ts` derives both from the offer and proves the
+ * identity against Involve live, so a mistyped merchant id cannot enter through
+ * this file.
+ *
+ * A `partner_required` row is different: its package identity is verified, but
+ * GoGoCash has no payable provider relationship for it yet. The seed persists
+ * the row for an auditable onboarding queue; the mapper skips it and both enable
+ * paths refuse it. It never reaches the customer catalogue or detector allowlist.
  *
  * WHY THE PACKAGE NAMES ARE NOT GUESSABLE, and why every one was fetched:
  * a wrong package produces a brand that lists in the customer catalogue, reads as
@@ -63,12 +80,11 @@ const candidate = (
  * nudge renders, and then refused by `resolveMintIdentity`. Asserted by
  * "any enabled seed row carries real Involve ids" in the two specs.
  *
- * Scope: derived from the 50 offers in the live catalogue that are
- * `source: 'involve'`, TH-scoped, not disabled and not awaiting review. Of those,
- * 15 have no consumer shopping app at all and 4 could not be safely mapped — all
- * 19 are recorded in the exclusion notes at the bottom rather than seeded, because
- * a placeholder row that can never be mapped is indistinguishable from one that is
- * merely waiting.
+ * Scope: the original 29-brand review plus the production TH catalogue refresh
+ * on 2026-08-13. The refresh added approved Trip.com and Klook supply. TikTok
+ * Shop is retained as an explicit partner-required row because its official
+ * Android package and Thailand External Traffic Program are verified, while the
+ * GoGoCash catalogue still contains no TikTok offer.
  */
 export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
   // The only fully mapped row: ids proven against Involve and live on preview.
@@ -95,6 +111,16 @@ export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
 
   // ── Marketplaces ────────────────────────────────────────────────────────────
   candidate('lazada', 'Lazada', ['com.lazada.android'], ['lazada.co.th'], 4648),
+  candidate(
+    'tiktok-shop',
+    'TikTok Shop',
+    ['com.zhiliaoapp.musically'],
+    ['tiktok.com'],
+    0,
+    0,
+    'partner_required',
+    'GoGoCash needs an approved TikTok Shop External Traffic partner link or provider offer.',
+  ),
   candidate(
     'aliexpress',
     'AliExpress',
@@ -133,7 +159,7 @@ export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
   // rebranded to AirAsia MOVE and kept the package id.
   candidate(
     'airasia',
-    'AirAsia',
+    'AirAsia MOVE',
     ['com.airasia.mobile'],
     ['airasia.com'],
     3969,
@@ -145,6 +171,8 @@ export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
     ['traveloka.com'],
     4667,
   ),
+  candidate('trip-com', 'Trip.com', ['ctrip.english'], ['trip.com'], 4216),
+  candidate('klook', 'Klook', ['com.klook'], ['klook.com'], 5164),
   // 3722 is the TH offer. 3719 (MY) shares this package and is deliberately not
   // seeded — one package cannot serve two market offers.
   candidate(
@@ -254,7 +282,7 @@ export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
 /**
  * NOT SEEDED, and why — so nobody re-adds them without new evidence.
  *
- * Four have a real app that still must not be mapped:
+ * Other reviewed offers with a real app that still must not be mapped:
  *  - Swarovski (3523): the only listing is "Swarovski KSA, UAE, Kuwait" published by
  *    M.C.T. FZE Limited Liability, a Middle East licensee — NOT Swarovski AG, and
  *    not a Thai shopping surface.
@@ -263,7 +291,7 @@ export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
  *  - Juice Store (2963): package could not be independently confirmed.
  *  - Expedia MY (3719): shares `com.expedia.bookings` with the TH offer above.
  *
- * Fifteen have no consumer shopping app: Boonthavorn (B2B installer tool only),
+ * Reviewed offers with no consumer shopping app: Boonthavorn (B2B installer tool only),
  * Bro.Game (web checkout; its "app" is NVIDIA's shared GeForce NOW client),
  * Double A (a print-kiosk utility with no cart), FusionHome AI, HP Thailand,
  * Havaianas (Brazil/Philippines store apps only), Insurverse, KTC, KTC P BERM,

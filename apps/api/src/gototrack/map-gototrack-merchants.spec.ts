@@ -29,6 +29,8 @@ type FakeMerchant = {
   brand_id: string;
   cashback_rate?: string;
   enabled?: boolean;
+  supply_status?: 'catalog_offer' | 'partner_required';
+  supply_blocker?: string;
 };
 
 type FakeState = {
@@ -262,6 +264,38 @@ describe('runMapMerchants — dry-run defaults', () => {
     });
     expect(stats.errors).toEqual([]);
     expect(stats.exitCode).toBe(0);
+  });
+
+  it('reports and skips partner-required apps without poisoning the payable mapping plan', async () => {
+    const shared = shopeeState();
+    shared.merchants.push({
+      merchant_id: 'merchant-tiktok-shop',
+      brand_slug: 'tiktok-shop',
+      offer_id: 0,
+      network_merchant_id: 0,
+      brand_id: 'brand-tiktok-shop',
+      cashback_rate: '',
+      enabled: false,
+      supply_status: 'partner_required',
+      supply_blocker: 'TikTok partner link required',
+    });
+    const logger = silentLogger();
+
+    const stats = await runMapMerchants(port(shared), {
+      mode: 'map',
+      dryRun: true,
+      logger,
+    });
+
+    expect(stats.errors).toEqual([]);
+    expect(stats.exitCode).toBe(0);
+    expect(stats.merchantsScanned).toBe(2);
+    expect(stats.partnerRequired).toBe(1);
+    expect(stats.plans).toHaveLength(1);
+    expect(stats.plans[0].merchant_id).toBe('merchant-shopee');
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/merchant-tiktok-shop.*partner required/i),
+    );
   });
 });
 
@@ -599,6 +633,21 @@ describe('runMapMerchants — enable mode is a separate path', () => {
     expect(shared.enables).toEqual([]);
     expect(stats.exitCode).not.toBe(0);
     expect(stats.errors[0].error).toMatch(/refusing to enable unmapped/i);
+  });
+
+  it('refuses to enable a partner-required app even if ids were manually populated', async () => {
+    const shared = mappedShopeeState();
+    shared.merchants[0].supply_status = 'partner_required';
+
+    const stats = await runMapMerchants(port(shared), {
+      mode: 'enable',
+      selectors: ['merchant-shopee'],
+      logger: silentLogger(),
+    });
+
+    expect(shared.enables).toEqual([]);
+    expect(stats.exitCode).not.toBe(0);
+    expect(stats.errors[0].error).toMatch(/partner_required/);
   });
 
   it('enables nothing at all when only one of several selectors is unmapped', async () => {
