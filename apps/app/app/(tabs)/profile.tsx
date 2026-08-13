@@ -1,4 +1,5 @@
 import { useRouter } from "expo-router";
+import { ObserveInteractiveMarker } from "expo-observe";
 import { useEffect } from "react";
 import { InteractionManager } from "react-native";
 
@@ -48,5 +49,14 @@ export default function ProfileRoute() {
     );
   }
 
-  return <CustomerProfileScreen />;
+  return (
+    <>
+      <CustomerProfileScreen />
+      {/* EAS Observe TTI: marked only on the authenticated branch. The `!ready` branch is
+          a loading placeholder, and the `!isAuthed` branch is a transient card that
+          router.replace()s to /login — which marks its own TTI. Marking either would
+          record a screen the customer never actually got to use. Fire-once on mount. */}
+      <ObserveInteractiveMarker />
+    </>
+  );
 }
