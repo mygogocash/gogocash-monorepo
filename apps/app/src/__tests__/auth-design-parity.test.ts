@@ -356,8 +356,22 @@ describe("Expo auth design parity", () => {
     expectStyleBlock(authFile, "socialButtonMobile", [
       "height: undefined",
       "paddingVertical: 10",
-      'width: "48%"',
+      // Was a fixed `width: "48%"`. Elastic now so the row follows the resolved
+      // provider count instead of assuming two columns: a lone provider used to
+      // sit in half a row with dead space beside it once native was filtered to
+      // Google only (2026-08-13).
+      'flexBasis: "48%"',
+      "flexGrow: 1",
     ]);
+    // The solo provider borrows the row variant and matches the Sign in button
+    // directly above it — full width, CONTROL_HEIGHT, pill radius.
+    expectStyleBlock(authFile, "socialButtonRowMobile", [
+      "borderRadius: radii.chip",
+      'flexBasis: "100%"',
+      "height: CONTROL_HEIGHT",
+    ]);
+    expect(authFile).toContain('variant={usesSoloSocialRow ? "row" : "tile"}');
+    expect(authFile).toContain("authSocialProviders.length === 1");
     expectStyleBlock(authFile, "socialButton", ["paddingHorizontal: 10"]);
   });
 

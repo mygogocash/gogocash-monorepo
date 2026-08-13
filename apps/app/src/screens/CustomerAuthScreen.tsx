@@ -603,6 +603,12 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       }),
     [env.accountDataSource, minipayRuntime, nativeFacebookEnabled, nativeGoogleEnabled, platform],
   );
+  // A single provider stretched across the grid reads as a wide tile with a small
+  // centred label, so the solo case borrows the row variant instead: icon left,
+  // "Continue with X", full width and CONTROL_HEIGHT like the Sign in button
+  // above it. Derived from the RESOLVED list, not a hardcoded platform check, so
+  // re-enabling a provider in the registry restores the grid with no edit here.
+  const usesSoloSocialRow = authSocialProviders.length === 1;
   const title = tc(webAuthPage.titleByMode[mode]);
   const phoneDigits = phoneLocal.replace(/\D/g, "");
   const phoneE164 = toValidPhoneE164(selectedCountry.code, phoneDigits);
@@ -2712,7 +2718,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                             key={provider.id}
                             onPress={() => handleSocialSignIn(provider)}
                             provider={provider}
-                            variant="tile"
+                            variant={usesSoloSocialRow ? "row" : "tile"}
                           />
                         ))}
                       </View>
@@ -2862,6 +2868,9 @@ function SocialProviderButton({
         webSocialButtonRestStyle,
         isRow ? styles.socialButtonRow : null,
         isMobile ? styles.socialButtonMobile : null,
+        // Order matters: the mobile block clears the row height and pins the
+        // two-column basis, so the solo full-width geometry has to land after it.
+        isRow && isMobile ? styles.socialButtonRowMobile : null,
         hovered ? styles.socialButtonHovered : null,
         // Only a TRULY inert control gets dimmed. A consent-blocked button is
         // interactive, so it loses WCAG's inactive-component exemption and its
@@ -3859,7 +3868,27 @@ function createAuthScreenStyles(colors: ThemeColors) {
     // label. With the height released the box is content + 10 all round.
     height: undefined,
     paddingVertical: 10,
-    width: "48%",
+    // Elastic, not a fixed `width: "48%"`. The basis keeps the two-column intent
+    // and `flexGrow` closes whatever is left over, so the row follows the
+    // provider count with no threshold constant to keep in step with the
+    // registry: 2 providers split the row, 3 wrap as two plus one stretched, 4
+    // form a clean 2x2. A fixed 48% left a lone provider in half a row with dead
+    // space beside it, which is what shipped once native was filtered to Google
+    // only (2026-08-13). One provider takes the row variant instead — see
+    // `socialButtonRowMobile`.
+    flexBasis: "48%",
+    flexGrow: 1,
+  },
+  socialButtonRowMobile: {
+    // The solo case mirrors the Sign in button directly above it: full width,
+    // CONTROL_HEIGHT, pill radius. Applied AFTER `socialButtonMobile` because
+    // that block clears the height and pins the two-column basis, both of which
+    // have to be undone here. Card background and border stay — this is the
+    // secondary action, so it must not read as a second primary button.
+    borderRadius: radii.chip,
+    flexBasis: "100%",
+    height: CONTROL_HEIGHT,
+    paddingVertical: 0,
   },
   socialLabel: {
     color: colors.muted,

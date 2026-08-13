@@ -8,6 +8,14 @@ const TERMS_EVIDENCE = {
   terms_version: "2.2",
 } as const;
 
+// Native resolves to Google only, so the lone provider renders the full-width row
+// variant and its accessible name carries that variant's label. WCAG 2.5.3 (Label
+// in Name) requires the accessible name to contain the visible text, which now
+// reads "Continue with Google" — querying the bare "Google" here would return
+// null and let the omitted-provider assertions below pass vacuously. Web keeps
+// the tile variant and the bare provider label.
+const NATIVE_GOOGLE_BUTTON = { name: "Continue with Google" } as const;
+
 vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
@@ -430,10 +438,30 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
 
     renderLogin();
     expect(screen.queryByRole("button", { name: "Facebook" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Google" })).not.toBeNull();
+    expect(screen.queryByRole("button", NATIVE_GOOGLE_BUTTON)).not.toBeNull();
     expect(screen.queryByRole("button", { name: "LINE" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Telegram" })).toBeNull();
     expect(openURL).not.toHaveBeenCalled();
+  });
+
+  it("native social > solo provider > is a full-width row button, not a half-width tile", () => {
+    // The shipped state: native filters to Google alone, and a fixed two-column
+    // `width: "48%"` left it sitting in half a row with dead space beside it.
+    //
+    // This reads the COMPOSED geometry rather than the declarations. The auth
+    // parity spec greps CustomerAuthScreen as text, so it cannot see which of
+    // the three overlapping style objects on this pressable actually wins —
+    // `socialButton`, then `socialButtonMobile` (clears the height, pins the
+    // two-column basis), then `socialButtonRowMobile`. Order is the whole
+    // behaviour, and only the rendered result proves it.
+    platformState.OS = "android";
+
+    renderLogin();
+
+    const google = screen.getByRole("button", NATIVE_GOOGLE_BUTTON);
+    const geometry = getComputedStyle(google);
+    expect(geometry.flexBasis).toBe("100%");
+    expect(geometry.height).toBe("44px");
   });
 
   it("native social > omits providers whose native SDK configuration is unavailable", () => {
@@ -444,7 +472,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     renderLogin();
 
     expect(screen.queryByRole("button", { name: "Facebook" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Google" })).toBeNull();
+    expect(screen.queryByRole("button", NATIVE_GOOGLE_BUTTON)).toBeNull();
     expect(screen.queryByRole("button", { name: "LINE" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Telegram" })).toBeNull();
     expect(screen.queryByText("Other ways to sign in")).toBeNull();
@@ -457,7 +485,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
 
     renderLogin();
 
-    expect(screen.queryByRole("button", { name: "Google" })).toBeNull();
+    expect(screen.queryByRole("button", NATIVE_GOOGLE_BUTTON)).toBeNull();
     expect(screen.queryByText("Other ways to sign in")).toBeNull();
   });
 
@@ -471,7 +499,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
 
       renderLogin();
       acceptSocialConsents();
-      fireEvent.click(screen.getByRole("button", { name: "Google" }));
+      fireEvent.click(screen.getByRole("button", NATIVE_GOOGLE_BUTTON));
 
       await waitFor(() => {
         expect(signInWithNativeGoogle).toHaveBeenCalled();
@@ -499,7 +527,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
 
     renderLogin();
     acceptSocialConsents();
-    fireEvent.click(screen.getByRole("button", { name: "Google" }));
+    fireEvent.click(screen.getByRole("button", NATIVE_GOOGLE_BUTTON));
 
     await waitFor(() => {
       expect(signInWithNativeGoogle).toHaveBeenCalled();
@@ -520,7 +548,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     renderLogin();
 
     expect(screen.queryByRole("button", { name: "Facebook" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Google" })).not.toBeNull();
+    expect(screen.queryByRole("button", NATIVE_GOOGLE_BUTTON)).not.toBeNull();
   });
 
   it("disabled providers > Apple is not rendered in backend mode", () => {
