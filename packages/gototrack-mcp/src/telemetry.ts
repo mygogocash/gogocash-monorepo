@@ -21,7 +21,9 @@ const SHUTDOWN_TIMEOUT_MS = 5_000;
 
 // Metadata that is useful for availability/quality decisions without copying
 // customer prompts, tool arguments, tool responses, resource names, or error
-// messages into PostHog.
+// messages into PostHog. $mcp_intent is the one deliberate exception: it is
+// the agent's own stated goal (via the injected `context` tool parameter),
+// not customer prompt content — kept so PostHog intent clustering works.
 const SAFE_MCP_PROPERTIES = new Set([
   '$lib',
   '$lib_version',
@@ -29,6 +31,8 @@ const SAFE_MCP_PROPERTIES = new Set([
   '$mcp_client_version',
   '$mcp_duration_ms',
   '$mcp_error_type',
+  '$mcp_intent',
+  '$mcp_intent_source',
   '$mcp_is_error',
   '$mcp_protocol_version',
   '$mcp_server_name',
@@ -137,9 +141,11 @@ export function setupGototrackMcpAnalytics(
     // `$mcp_tool_call.$mcp_is_error` remains available. Exception siblings can
     // carry stack frames/messages, so they are not part of this privacy lane.
     enableExceptionAutocapture: false,
-    // No context injection: asking an agent for user intent would create a
-    // second prompt-content channel that this server does not need.
-    context: false,
+    // Context injection adds a `context` parameter to every tool so agents
+    // state their goal; it lands as $mcp_intent / $mcp_intent_source and
+    // feeds intent clustering. Intent is the agent's stated purpose — tool
+    // arguments and responses stay excluded by the allowlist above.
+    context: true,
   });
 
   return {

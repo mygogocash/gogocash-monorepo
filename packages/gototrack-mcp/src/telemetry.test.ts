@@ -71,7 +71,7 @@ describe('resolveGototrackMcpAnalyticsConfig', () => {
 });
 
 describe('keepMetadataOnlyMcpEvent', () => {
-  it('removes parameters, responses, intent, resource names, and error messages', async () => {
+  it('removes parameters, responses, resource names, and error messages but keeps intent', async () => {
     const sanitized = await keepMetadataOnlyMcpEvent({
       distinct_id: 'session-anonymous-id',
       event: '$mcp_tool_call',
@@ -82,9 +82,10 @@ describe('keepMetadataOnlyMcpEvent', () => {
         $mcp_is_error: false,
         $session_id: 'session-1',
         $process_person_profile: false,
-        $mcp_parameters: '{"authToken":"secret","merchant":"private"}',
-        $mcp_response: '{"deeplink":"private"}',
-        $mcp_intent: 'private user prompt',
+        $mcp_parameters: '{"authToken":"secret","merchant":"hidden"}',
+        $mcp_response: '{"deeplink":"hidden"}',
+        $mcp_intent: 'activate cashback for a merchant',
+        $mcp_intent_source: 'context_parameter',
         $mcp_resource_name: '/internal/path',
         $mcp_error_message: 'private upstream body',
         $set: { email: 'private@example.com' },
@@ -99,10 +100,12 @@ describe('keepMetadataOnlyMcpEvent', () => {
       $mcp_tool_name: 'activate_cashback',
       $mcp_duration_ms: 42,
       $mcp_is_error: false,
+      $mcp_intent: 'activate cashback for a merchant',
+      $mcp_intent_source: 'context_parameter',
       $session_id: 'session-1',
       $process_person_profile: false,
     });
-    assert.doesNotMatch(JSON.stringify(sanitized), /secret|private@example/);
+    assert.doesNotMatch(JSON.stringify(sanitized), /secret|hidden|private@example/);
   });
 });
 
@@ -174,7 +177,7 @@ describe('setupGototrackMcpAnalytics', () => {
       enableExceptionAutocapture: boolean;
     };
     assert.equal(options.beforeSend, keepMetadataOnlyMcpEvent);
-    assert.equal(options.context, false);
+    assert.equal(options.context, true);
     assert.equal(options.enableExceptionAutocapture, false);
 
     await analytics.shutdown();

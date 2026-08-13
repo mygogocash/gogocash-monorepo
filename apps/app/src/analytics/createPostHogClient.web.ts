@@ -186,8 +186,9 @@ export function createPostHogClient(
       //   $el_text / href still make clickmaps useful. Native stays off.
       //
       // Logs (web only): structured posthog.logger / captureLog identity.
-      // captureConsoleLogs stays false — console autocapture can forward
-      // tokens/PII from app + third-party chatter.
+      // captureConsoleLogs on (founder decision, 2026-08-13): console lines
+      // ship to PostHog Logs for consented users only — init never runs
+      // without product_analytics consent. Do not log tokens/PII to console.
       posthog.init(config.posthogKey, {
         // Same-origin first-party proxy (apps/app/nginx.conf.template /ingest).
         // Native keeps EXPO_PUBLIC_POSTHOG_HOST; web must not call us.i directly.
@@ -203,6 +204,11 @@ export function createPostHogClient(
         rageclick: true,
         opt_out_capturing_by_default: true,
         person_profiles: "identified_only",
+        // Site apps (PostHog "Web scripts", e.g. the Early Access Features
+        // widget) are remote JS served through the same /ingest proxy. Only
+        // scripts enabled in the PostHog project load; consent gating above
+        // still applies because init never runs without product_analytics.
+        opt_in_site_apps: true,
         disable_session_recording: true,
         // PH-0.2 — drop the vendor $opt_in noise that opt_in_capturing emits.
         before_send: suppressVendorOptInEvent,
@@ -210,7 +216,7 @@ export function createPostHogClient(
           serviceName: "gogocash-app",
           environment:
             process.env.EXPO_PUBLIC_APP_ENV?.trim() || "unknown",
-          captureConsoleLogs: false,
+          captureConsoleLogs: true,
         },
         session_recording: {
           maskAllInputs: true,

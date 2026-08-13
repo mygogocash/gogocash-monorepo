@@ -13,17 +13,19 @@ function readMobileFile(relativePath: string) {
 /**
  * PostHog Logs (web):
  * - `logs.serviceName` / `environment` — identity for posthog.logger / captureLog
- * - `captureConsoleLogs: false` — never autocapture console (PII blast radius)
+ * - `captureConsoleLogs: true` — console autocapture on (founder decision,
+ *   2026-08-13); consent gate still applies because init requires
+ *   product_analytics consent.
  *
  * Native stays without web logs init. Consent still gates the factory.
  */
 describe("posthog logs > web SDK wiring", () => {
-  it("createPostHogClient.web.ts > enables structured logs without console autocapture", () => {
+  it("createPostHogClient.web.ts > enables structured logs with console autocapture", () => {
     const webClient = readMobileFile("src/analytics/createPostHogClient.web.ts");
 
     expect(webClient).toMatch(/logs:\s*\{/);
     expect(webClient).toMatch(/serviceName:\s*["']gogocash-app["']/);
-    expect(webClient).toMatch(/captureConsoleLogs:\s*false/);
+    expect(webClient).toMatch(/captureConsoleLogs:\s*true/);
   });
 
   it("createPostHogClient.native.ts > does not enable PostHog web logs config", () => {

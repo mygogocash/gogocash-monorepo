@@ -1,3 +1,15 @@
 {
-  "mcpServers": {}
+  "mcpServers": {
+    "gototrack": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "npm run -w @gogocash/gototrack-mcp build >/dev/null 2>&1 && exec node packages/gototrack-mcp/dist/index.js"
+      ],
+      "env": {
+        "GOGOCASH_MCP_ANALYTICS_ENABLED": "1",
+        "POSTHOG_PROJECT_TOKEN": "${POSTHOG_PROJECT_TOKEN}"
+      }
+    }
+  }
 }

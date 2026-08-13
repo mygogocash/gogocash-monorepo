@@ -27,10 +27,12 @@ MCP server exposing GoGoTrack agent tools for Cursor, Claude Desktop, and ChatGP
 
 `@posthog/mcp` is pinned to an exact `0.x` beta version. When explicitly
 enabled, GoGoTrack keeps only coarse tool/session metadata (tool name,
-duration, error boolean/type, SDK/client/server versions, protocol, and random
-session id). Its final `beforeSend` allowlist removes tool parameters, tool
-responses, user intent, resource names, error messages, and person properties.
-Exception sibling events are disabled.
+duration, error boolean/type, SDK/client/server versions, protocol, random
+session id) plus the agent's stated intent (`$mcp_intent`, collected via the
+injected `context` tool parameter for PostHog intent clustering). Its final
+`beforeSend` allowlist removes tool parameters, tool responses, resource
+names, error messages, and person properties. Exception sibling events are
+disabled.
 
 The runtime accepts only an ingestion project token. Keep PostHog personal API
 keys in a local operator shell or the protected PostHog control-plane
