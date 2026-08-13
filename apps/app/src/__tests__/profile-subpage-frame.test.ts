@@ -40,7 +40,15 @@ describe("ProfileSubPageFrame (shared Profile sub-page layout)", () => {
     expect(frameFile).toContain("contentEdgeToEdge");
     // Keeps the Profile tab lit in the bottom nav on all four sub-pages. Set once here
     // now, so `account-hub-parity` no longer asserts it per screen.
-    expect(frameFile).toContain('activeRouteId="profile"');
+    //
+    // It became a DEFAULT rather than a hardcoded value when My Wallet — which owns its
+    // own tab — adopted the frame. The guarantee is unchanged for a page that passes
+    // nothing, which is all four of them: the parameter default is "profile".
+    expect(frameFile).toContain('activeRouteId = "profile"');
+    expect(frameFile).toContain("activeRouteId={activeRouteId}");
+    for (const screen of SUB_PAGE_SCREENS) {
+      expect(readMobileFile(screen)).not.toContain("activeRouteId");
+    }
   });
 
   it("frame > given the shell's flex gap > then one wrapper holds the bar and the sheet", () => {
@@ -123,6 +131,38 @@ describe("ProfileSubPageFrame (shared Profile sub-page layout)", () => {
     expect(frameFile).toMatch(/if \(onBackPress\) \{[\s\S]*?<Pressable[\s\S]*?\}\s*return \(\s*<Link asChild href="\/profile">/);
     // ...and the four Profile pages keep the plain link.
     expect(frameFile).toContain('href="/profile"');
+  });
+
+  /*
+   * My Wallet is a bottom-nav TAB, not a page reached from the Profile menu, and it
+   * carries behaviour the four original pages never needed. Each of these is optional so
+   * the pages already on the frame are untouched — adopting the layout must never cost a
+   * page a feature it already had.
+   */
+  it("nav > given a page that owns a tab > then it can keep that tab highlighted", () => {
+    const frameFile = readMobileFile(FRAME_FILE);
+
+    // Without this the frame hardcodes "profile", so the Wallet tab would render with
+    // Profile lit up — a wrong answer, not a cosmetic one.
+    expect(frameFile).toMatch(/activeRouteId\?: AccountRouteId;/);
+    expect(frameFile).toContain('activeRouteId = "profile"');
+    expect(frameFile).toContain("activeRouteId={activeRouteId}");
+  });
+
+  it("refresh > given a page with pull-to-refresh > then the frame forwards it", () => {
+    const frameFile = readMobileFile(FRAME_FILE);
+
+    expect(frameFile).toMatch(/onRefresh\?: \(\) => Promise<unknown> \| unknown;/);
+    expect(frameFile).toContain("onRefresh={onRefresh}");
+  });
+
+  it("scroll > given a page that moves its own scroll position > then the frame forwards the ref", () => {
+    // The wallet returns a paging shopper to the top of the transaction list; on native
+    // there is no DOM to scrollIntoView, so the handle has to come from the shell.
+    const frameFile = readMobileFile(FRAME_FILE);
+
+    expect(frameFile).toMatch(/scrollRef\?: RefObject<ScrollView \| null>;/);
+    expect(frameFile).toContain("scrollRef={scrollRef}");
   });
 
   it("screens > given all four Profile sub-pages > then each renders the shared frame", () => {

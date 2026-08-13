@@ -1,18 +1,22 @@
 import { Link } from "expo-router";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import {
   Pressable,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
+  type ScrollView,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronLeft as ChevronLeftIcon } from "@mobile/theme/icons";
 
-import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import {
+  AccountPageShell,
+  type AccountRouteId,
+} from "@mobile/components/AccountPageShell";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
@@ -58,12 +62,21 @@ const PROFILE_CONTENT_BOTTOM_GAP = 96;
  * imposed, because a page that forgets it hides its last rows behind the nav.
  */
 export function ProfileSubPageFrame({
+  activeRouteId = "profile",
   children,
   contentStyle,
   keyboardAware = false,
   onBackPress,
+  onRefresh,
+  scrollRef,
   title,
 }: {
+  /**
+   * Which bottom-nav tab stays lit. Defaults to the Profile menu these pages were
+   * built for; a page that OWNS a tab (My Wallet) passes its own, or the member
+   * would see Profile highlighted while standing on Wallet.
+   */
+  activeRouteId?: AccountRouteId;
   children: ReactNode;
   /**
    * Inner padding/gap for this page. Bottom clearance is appended AFTER it, so a page
@@ -85,6 +98,18 @@ export function ProfileSubPageFrame({
    * navigation decision on a page that does not need one.
    */
   onBackPress?: () => void;
+  /**
+   * Pull-to-refresh for the data this page owns. Optional so pages with nothing to
+   * refresh are unaffected — but a page that HAS it must not lose it by adopting the
+   * layout.
+   */
+  onRefresh?: () => Promise<unknown> | unknown;
+  /**
+   * Handle on the page scroller, for a page that moves its own scroll position (the
+   * wallet returns a paging shopper to the top of the transaction list). On native
+   * there is no DOM to scrollIntoView, so it can only come from the shell.
+   */
+  scrollRef?: RefObject<ScrollView | null>;
   /** Already-translated page name, shown in the back bar. */
   title: string;
 }) {
@@ -99,8 +124,10 @@ export function ProfileSubPageFrame({
 
   return (
     <AccountPageShell
-      activeRouteId="profile"
+      activeRouteId={activeRouteId}
       contentEdgeToEdge
+      onRefresh={onRefresh}
+      scrollRef={scrollRef}
       showTitle={false}
       title={title}
     >
