@@ -687,7 +687,13 @@ describe("account deletion (Play policy)", () => {
         "Could not submit your request. Please try again.",
       ),
     ).toBeTruthy();
-    fireEvent.click(screen.getByText("Request account deletion"));
+
+    // The toast is emitted before the finally block clears the preflight. Wait
+    // for the pending label to reset so a coverage-slowed retry is not swallowed.
+    const retryButtonLabel = await screen.findByText(
+      "Request account deletion",
+    );
+    fireEvent.click(retryButtonLabel);
     expect(await screen.findByLabelText("Type DELETE to confirm")).toBeTruthy();
   });
 
