@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { ApiError } from "@mobile/api/client";
 import {
   authSendErrorMessages,
   isApprovedUserErrorMessage,
@@ -50,6 +51,32 @@ describe("toast error messages — canonical patterns", () => {
     expect(isApprovedUserErrorMessage(authSendErrorMessages.invalidPhone)).toBe(true);
     expect(isApprovedUserErrorMessage(authSendErrorMessages.notConfigured)).toBe(true);
     expect(isApprovedUserErrorMessage(authSendErrorMessages.smsUnavailable)).toBe(true);
+  });
+
+  /*
+   * A member whose request never left the device used to read "Could not save your
+   * withdrawal method. Please try again." — which blames the save and offers a retry
+   * that cannot work until the connection is back. The transport failure is the one
+   * class the app CAN name safely: the string is our own, not the server's.
+   */
+  it("given a transport failure > then it names the connection instead of the action", () => {
+    const offline = new ApiError("Network request failed", 0, "NETWORK_ERROR");
+
+    expect(
+      userErrorMessageFromUnknown(offline, toastErrorMessages.saveWithdrawalMethodFailed),
+    ).toBe(toastErrorMessages.connectionFailed);
+    // Approved copy, so the call-site hygiene rule below still holds.
+    expect(isApprovedUserErrorMessage(toastErrorMessages.connectionFailed)).toBe(true);
+  });
+
+  it("given a server-side failure > then it keeps the caller's own fallback", () => {
+    // Only the transport case is special-cased. A 500 must NOT claim the member is
+    // offline — that would send them to check a connection that is working.
+    const serverError = new ApiError("Internal Server Error", 500, "INTERNAL");
+
+    expect(
+      userErrorMessageFromUnknown(serverError, toastErrorMessages.saveWithdrawalMethodFailed),
+    ).toBe(toastErrorMessages.saveWithdrawalMethodFailed);
   });
 
   it("given userErrorMessageFromUnknown > then it never returns raw provider error text", () => {

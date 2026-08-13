@@ -20,6 +20,13 @@ export const toastErrorMessages = {
   saveChoiceFailed: "Could not save your choice. Please try again.",
   saveGoGoTrackSettingsFailed: "Could not save GoGoTrack settings. Please try again.",
   loadCatalogFailed: "Could not load catalog. Please try again.",
+  /**
+   * The request never left the device. Deliberately does NOT follow the
+   * "Could not <action>. Please try again." shape: naming the action blames a save that
+   * was never attempted, and "try again" is useless advice while the connection is down.
+   * Approved below so the call-site hygiene rule still covers it.
+   */
+  connectionFailed: "No connection. Check your internet, then try again.",
 } as const;
 
 export type ToastErrorMessage = (typeof toastErrorMessages)[keyof typeof toastErrorMessages];
@@ -89,6 +96,7 @@ export const approvedNonStandardErrorMessages = [
   authEmailErrorMessages.weakPassword,
   authEmailErrorMessages.invalidEmail,
   authEmailErrorMessages.requiresRecentLogin,
+  toastErrorMessages.connectionFailed,
 ] as const;
 
 /** Validates a user-facing error string follows the house pattern. */
@@ -108,10 +116,29 @@ export function isApprovedUserErrorMessage(message: string): boolean {
   return message.startsWith("Could not ") && message.endsWith(" Please try again.");
 }
 
-/** Never surface raw API/provider errors in toast or inline error UI. */
+/**
+ * Never surface raw API/provider errors in toast or inline error UI.
+ *
+ * The transport failure is the single exception, and it is not really one: the message
+ * returned is OUR string, chosen from the error's `code`, never anything the server or
+ * provider wrote. It earns the special case because it is the only failure the member
+ * can act on — a request that never left the device is not a failed save, and telling
+ * someone to "try again" while they are offline sends them round the same wall.
+ *
+ * Everything else keeps the caller's own fallback. In particular a 500 must NOT claim
+ * the member is offline: that sends them to check a connection that is working fine.
+ */
 export function userErrorMessageFromUnknown(
-  _error: unknown,
+  error: unknown,
   fallback: ToastErrorMessage = toastErrorMessages.generic,
 ): ToastErrorMessage {
+  // Read the shape, do NOT import ApiError: this module is a leaf on purpose — every
+  // error surface in the app imports it, and `@mobile/api/client` pulls in analytics,
+  // which pulls in consent storage, which imports copy from here. That cycle left
+  // module-level constants undefined at import time across a third of the suite.
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === "NETWORK_ERROR") {
+    return toastErrorMessages.connectionFailed;
+  }
   return fallback;
 }
