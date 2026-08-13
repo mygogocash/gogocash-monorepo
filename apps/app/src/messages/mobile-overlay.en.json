@@ -472,7 +472,7 @@
   "mobileAuthEmailInvalid": "That email doesn't look valid. Check it and try again.",
   "mobileAuthRateLimited": "Too many attempts. Please try again later.",
   "mobileAuthSmsUnavailable": "We can't send SMS codes right now. Please try again later or sign in with email.",
-  "mobileAuthNativePhoneUnavailable": "Phone sign-in isn't available in this version of the app. Sign in with Google, or update GoGoCash and try again.",
+  "mobileAuthNativePhoneUnavailable": "Sign-in isn't available in this version of the app. Please update GoGoCash from the store, then try again.",
   "mobileAuthSecurityCheckFailed": "Security check failed. Please close and reopen the app, then try again.",
   "mobileAuthPhoneInvalid": "That phone number doesn't look valid. Check it and try again.",
   "mobileAuthPhoneUnlinked": "We can't sign you in with this phone number yet. Sign in with the method you used when creating your account, then link your phone from Profile > Verify Phone.",

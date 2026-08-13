@@ -1,6 +1,7 @@
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
 
 import { runAuthProviderLifecycle } from "@mobile/auth/authProviderLifecycle";
+import { loadNativeFirebaseAuth } from "@mobile/auth/nativeFirebaseAuthModule";
 
 export class GoogleSignInNotConfiguredError extends Error {
   constructor(message = "Google Sign-In is not configured") {
@@ -18,9 +19,6 @@ export class GoogleSignInCancelledError extends Error {
     this.name = "GoogleSignInCancelledError";
   }
 }
-
-const NATIVE_GOOGLE_AUTH_UNAVAILABLE_MESSAGE =
-  "Native Google sign-in is unavailable on this build.";
 
 function readGoogleWebClientId(): string {
   return process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() ?? "";
@@ -67,14 +65,18 @@ async function signInWithNativeGoogleOnce(): Promise<{ idToken: string }> {
     throw new Error("Google Sign-In did not return an ID token.");
   }
 
-  let rnfbAuth: typeof import("@react-native-firebase/auth");
-  let auth: ReturnType<typeof import("@react-native-firebase/auth").getAuth>;
-  try {
-    rnfbAuth = await import("@react-native-firebase/auth");
-    auth = rnfbAuth.getAuth();
-  } catch {
-    throw new Error(NATIVE_GOOGLE_AUTH_UNAVAILABLE_MESSAGE);
-  }
+  // #1782 — was its own try/catch throwing a bare
+  // "Native Google sign-in is unavailable on this build." That is the SAME
+  // failure phone OTP hits, so it now goes through the shared seam and arrives
+  // coded and reason-tagged. Two consequences that matter: the exception is
+  // triageable, and the phone path can no longer tell members to "use Google"
+  // when Google is dying on this exact lookup one function away.
+  //
+  // Note the cost of reaching here: the member has already completed the Google
+  // account picker. `useNativeFirebaseAuthAvailable` hides the button up front on
+  // a binary that cannot honour it, so this stays a backstop rather than the
+  // first thing a member discovers.
+  const { rnfbAuth, auth } = await loadNativeFirebaseAuth();
 
   // RNFB's native bridge has separate ID-token and access-token slots. Passing
   // only the ID token currently serializes the access-token slot as an empty

@@ -27,16 +27,23 @@ export const sendErrorCopy: Record<SendErrorKind, string> = {
 export const FIREBASE_NOT_CONFIGURED_CODE = "gogocash/firebase-not-configured";
 
 /**
- * #1782 — the running binary cannot reach @react-native-firebase/auth, so phone
- * OTP has no path at all: native has no web-SDK fallback (the JS SDK needs an
- * ApplicationVerifier this platform cannot supply). Carried as an explicit code
- * so the user copy and the Error Tracking name stop depending on message text,
- * and declared HERE rather than in nativePhoneAuth so the classifier and the
- * auth screen can read it without pulling the native module's graph into the
- * web bundle.
+ * #1782 — the running binary cannot reach @react-native-firebase/auth.
+ *
+ * This is NOT phone-specific, which is what the first pass at this got wrong.
+ * RNFB is the credential path for native phone OTP *and* native Google (see
+ * nativeGoogleAuth), and neither has a fallback: the JS SDK needs an
+ * ApplicationVerifier native cannot supply, and Google's JS path is blocked by
+ * the #1058 referrer lockdown. So on an affected binary there is no working
+ * native sign-in method at all, and copy that sends a member from one of these
+ * paths to the other is telling them to try a door that is equally locked.
+ *
+ * Carried as an explicit code so the user copy and the Error Tracking name stop
+ * depending on message text, and declared HERE rather than in the loader so the
+ * classifier and the auth screen can read it without pulling the native
+ * module's graph into the web bundle.
  */
-export const NATIVE_PHONE_AUTH_UNAVAILABLE_CODE =
-  "gogocash/native-phone-auth-unavailable";
+export const NATIVE_FIREBASE_AUTH_UNAVAILABLE_CODE =
+  "gogocash/native-firebase-auth-unavailable";
 
 /**
  * WHERE the RNFB auth lookup died. #1782 arrived as an untyped `Error` with no
@@ -65,23 +72,23 @@ export const NATIVE_PHONE_AUTH_UNAVAILABLE_CODE =
  * observability/client.ts already stamps on every `$exception`. Do not read this
  * property as naming a root cause on its own.
  */
-export type NativePhoneAuthUnavailableReason =
+export type NativeFirebaseAuthUnavailableReason =
   | "module-missing"
   | "default-app-missing";
 
-const NATIVE_PHONE_AUTH_UNAVAILABLE_REASONS = new Set<string>([
+const NATIVE_FIREBASE_AUTH_UNAVAILABLE_REASONS = new Set<string>([
   "module-missing",
   "default-app-missing",
 ]);
 
 /** Reads the discriminator off the thrown error; null when it is not ours. */
-export function nativePhoneAuthUnavailableReason(
+export function nativeFirebaseAuthUnavailableReason(
   error: unknown,
-): NativePhoneAuthUnavailableReason | null {
+): NativeFirebaseAuthUnavailableReason | null {
   const reason = (error as { reason?: unknown } | null)?.reason;
   return typeof reason === "string" &&
-    NATIVE_PHONE_AUTH_UNAVAILABLE_REASONS.has(reason)
-    ? (reason as NativePhoneAuthUnavailableReason)
+    NATIVE_FIREBASE_AUTH_UNAVAILABLE_REASONS.has(reason)
+    ? (reason as NativeFirebaseAuthUnavailableReason)
     : null;
 }
 
@@ -94,10 +101,10 @@ export function nativePhoneAuthUnavailableReason(
  * untriageable exception #1782 was filed for. Empty for unrelated errors, so it
  * can be spread unconditionally.
  */
-export function nativePhoneAuthUnavailableContext(error: unknown): {
-  reason?: NativePhoneAuthUnavailableReason;
+export function nativeFirebaseAuthUnavailableContext(error: unknown): {
+  reason?: NativeFirebaseAuthUnavailableReason;
 } {
-  const reason = nativePhoneAuthUnavailableReason(error);
+  const reason = nativeFirebaseAuthUnavailableReason(error);
   return reason ? { reason } : {};
 }
 
@@ -160,7 +167,7 @@ export function toSendErrorKind(error: unknown): SendErrorKind {
   // #1782 — distinct from "not-configured", which is a transient the member can
   // retry out of. This one never clears on this binary, so the copy must send
   // them to a different sign-in method instead of asking them to wait.
-  if (code === NATIVE_PHONE_AUTH_UNAVAILABLE_CODE) {
+  if (code === NATIVE_FIREBASE_AUTH_UNAVAILABLE_CODE) {
     return "native-sdk-unavailable";
   }
 

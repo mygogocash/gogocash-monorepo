@@ -73,11 +73,14 @@ describe("nativePhoneAuth > sendNativePhoneOtp", () => {
       "@mobile/auth/nativePhoneAuth"
     );
 
+    // #1782 — deliberately NOT phone-specific any more. Native Google fails on
+    // the identical RNFB lookup, so one shared identity is the honest shape; the
+    // per-path strings are what let phone advertise Google as a remedy.
     expect(NATIVE_PHONE_AUTH_UNAVAILABLE_MESSAGE).toBe(
-      "Native phone sign-in is unavailable in this build."
+      "Native Firebase sign-in is unavailable in this build."
     );
     await expect(sendNativePhoneOtp("+66999999999")).rejects.toThrow(
-      "Native phone sign-in is unavailable in this build."
+      "Native Firebase sign-in is unavailable in this build."
     );
   });
 
@@ -97,8 +100,8 @@ describe("nativePhoneAuth > sendNativePhoneOtp", () => {
 
     const { sendNativePhoneOtp } = await import("@mobile/auth/nativePhoneAuth");
     const {
-      NATIVE_PHONE_AUTH_UNAVAILABLE_CODE,
-      nativePhoneAuthUnavailableReason,
+      NATIVE_FIREBASE_AUTH_UNAVAILABLE_CODE,
+      nativeFirebaseAuthUnavailableReason,
     } = await import("@mobile/auth/authSendErrorKind");
 
     const error = await sendNativePhoneOtp("+66999999999").catch(
@@ -106,9 +109,9 @@ describe("nativePhoneAuth > sendNativePhoneOtp", () => {
     );
 
     expect((error as { code?: string }).code).toBe(
-      NATIVE_PHONE_AUTH_UNAVAILABLE_CODE,
+      NATIVE_FIREBASE_AUTH_UNAVAILABLE_CODE,
     );
-    expect(nativePhoneAuthUnavailableReason(error)).toBe("default-app-missing");
+    expect(nativeFirebaseAuthUnavailableReason(error)).toBe("default-app-missing");
   });
 
   it("tags the same failure on the confirm path, which throws it too", async () => {
@@ -117,7 +120,7 @@ describe("nativePhoneAuth > sendNativePhoneOtp", () => {
     const { confirmNativePhoneOtp } = await import(
       "@mobile/auth/nativePhoneAuth"
     );
-    const { nativePhoneAuthUnavailableReason } = await import(
+    const { nativeFirebaseAuthUnavailableReason } = await import(
       "@mobile/auth/authSendErrorKind"
     );
 
@@ -126,7 +129,7 @@ describe("nativePhoneAuth > sendNativePhoneOtp", () => {
       "123456",
     ).catch((thrown: unknown) => thrown);
 
-    expect(nativePhoneAuthUnavailableReason(error)).toBe("default-app-missing");
+    expect(nativeFirebaseAuthUnavailableReason(error)).toBe("default-app-missing");
   });
 
   it("given Play Integrity fails (Seeker / sideload) > then retries once with forceRecaptcha", async () => {

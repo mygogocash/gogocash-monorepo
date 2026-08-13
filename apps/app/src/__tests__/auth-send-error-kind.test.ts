@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   FIREBASE_NOT_CONFIGURED_CODE,
-  NATIVE_PHONE_AUTH_UNAVAILABLE_CODE,
+  NATIVE_FIREBASE_AUTH_UNAVAILABLE_CODE,
   isOtpCodeError,
   isOtpCodeExpiredError,
   isOtpInvalidCodeError,
-  nativePhoneAuthUnavailableContext,
-  nativePhoneAuthUnavailableReason,
+  nativeFirebaseAuthUnavailableContext,
+  nativeFirebaseAuthUnavailableReason,
   phoneAuthExceptionFingerprint,
   sendErrorCopy,
   toExpectedPhoneAuthOutcome,
@@ -128,13 +128,22 @@ describe("toSendErrorKind", () => {
    */
   it("given the native phone-auth module is unavailable > then maps to native-sdk-unavailable", () => {
     expect(
-      toSendErrorKind(firebaseError(NATIVE_PHONE_AUTH_UNAVAILABLE_CODE)),
+      toSendErrorKind(firebaseError(NATIVE_FIREBASE_AUTH_UNAVAILABLE_CODE)),
     ).toBe("native-sdk-unavailable");
     expect(sendErrorCopy["native-sdk-unavailable"]).toBe(
       authSendErrorMessages.nativePhoneUnavailable,
     );
-    // The copy has to name a path that still works, not a wait.
-    expect(sendErrorCopy["native-sdk-unavailable"]).toMatch(/Google/);
+    /*
+     * The copy must name a remedy that can actually work. An earlier version
+     * said "Sign in with Google" — false, because native Google mints its
+     * credential through the same RNFB lookup (nativeGoogleAuth) and dies on the
+     * same binary, after the member has completed the account picker. On an
+     * affected build no native method works, so an app update is the only honest
+     * remedy, and the Google button is hidden rather than left to contradict it.
+     */
+    expect(sendErrorCopy["native-sdk-unavailable"]).toMatch(/update/i);
+    expect(sendErrorCopy["native-sdk-unavailable"]).not.toMatch(/Google/);
+    // Distinct from `not-configured`, which IS a transient worth waiting out.
     expect(sendErrorCopy["native-sdk-unavailable"]).not.toBe(
       sendErrorCopy["not-configured"],
     );
@@ -152,7 +161,7 @@ describe("phoneAuthExceptionFingerprint", () => {
     expect(
       phoneAuthExceptionFingerprint(
         "send",
-        toSendErrorKind(firebaseError(NATIVE_PHONE_AUTH_UNAVAILABLE_CODE)),
+        toSendErrorKind(firebaseError(NATIVE_FIREBASE_AUTH_UNAVAILABLE_CODE)),
       ),
     ).toBe("phone_otp_send_failed:native-sdk-unavailable");
     expect(
@@ -181,26 +190,26 @@ describe("phoneAuthExceptionFingerprint", () => {
   });
 });
 
-describe("nativePhoneAuthUnavailableReason", () => {
+describe("nativeFirebaseAuthUnavailableReason", () => {
   it("reads a known reason and rejects anything else", () => {
     expect(
-      nativePhoneAuthUnavailableReason(
+      nativeFirebaseAuthUnavailableReason(
         Object.assign(new Error("x"), { reason: "module-missing" }),
       ),
     ).toBe("module-missing");
     expect(
-      nativePhoneAuthUnavailableReason(
+      nativeFirebaseAuthUnavailableReason(
         Object.assign(new Error("x"), { reason: "default-app-missing" }),
       ),
     ).toBe("default-app-missing");
     // Never let caller-supplied text become an Error Tracking property.
     expect(
-      nativePhoneAuthUnavailableReason(
+      nativeFirebaseAuthUnavailableReason(
         Object.assign(new Error("x"), { reason: "whatever the provider said" }),
       ),
     ).toBeNull();
-    expect(nativePhoneAuthUnavailableReason(new Error("x"))).toBeNull();
-    expect(nativePhoneAuthUnavailableReason(null)).toBeNull();
+    expect(nativeFirebaseAuthUnavailableReason(new Error("x"))).toBeNull();
+    expect(nativeFirebaseAuthUnavailableReason(null)).toBeNull();
   });
 
   // Spread unconditionally at every capture site, so the empty case has to be
@@ -208,13 +217,13 @@ describe("nativePhoneAuthUnavailableReason", () => {
   // reach PostHog as a real breakdown value.
   it("contributes a property only when the reason is ours", () => {
     expect(
-      nativePhoneAuthUnavailableContext(
+      nativeFirebaseAuthUnavailableContext(
         Object.assign(new Error("x"), { reason: "default-app-missing" }),
       ),
     ).toEqual({ reason: "default-app-missing" });
-    expect(nativePhoneAuthUnavailableContext(new Error("x"))).toEqual({});
+    expect(nativeFirebaseAuthUnavailableContext(new Error("x"))).toEqual({});
     expect(
-      Object.hasOwn(nativePhoneAuthUnavailableContext(new Error("x")), "reason"),
+      Object.hasOwn(nativeFirebaseAuthUnavailableContext(new Error("x")), "reason"),
     ).toBe(false);
   });
 });

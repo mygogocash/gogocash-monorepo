@@ -47,11 +47,18 @@ export const authSendErrorMessages = {
   invalidPhone: "That phone number doesn't look valid. Check it and try again.",
   unlinkedPhone: "We can't sign you in with this phone number yet. Sign in with the method you used when creating your account, then link your phone from Profile > Verify Phone.",
   notConfigured: "Sign-in is temporarily unavailable. Please try again later.",
-  // #1782 — this build cannot reach the native phone-auth module, and nothing
-  // the member does clears it: there is no web-SDK fallback on native. Waiting
-  // is the one useless instruction here, so point at the paths that still work.
+  // #1782 — this build cannot reach @react-native-firebase/auth, and nothing the
+  // member does clears it: there is no web-SDK fallback on native.
+  //
+  // Corrected from an earlier version that said "Sign in with Google": native
+  // Google goes through the SAME RNFB credential path (nativeGoogleAuth), so on
+  // an affected binary that advice walked the member through the account picker
+  // to an identical dead end. There is no working native method here, so an app
+  // update is the only honest remedy — and the Google button is hidden on such a
+  // binary (see useNativeFirebaseAuthAvailable) so this copy is not contradicted
+  // by a control sitting next to it.
   nativePhoneUnavailable:
-    "Phone sign-in isn't available in this version of the app. Sign in with Google, or update GoGoCash and try again.",
+    "Sign-in isn't available in this version of the app. Please update GoGoCash from the store, then try again.",
   webOnly: "Social sign-in isn't available in the app yet. Open GoGoCash in your web browser to continue.",
   generic: toastErrorMessages.requestFailed,
 } as const;

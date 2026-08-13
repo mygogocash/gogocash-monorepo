@@ -3,29 +3,15 @@ import {
   type PhoneOtpConfirmation,
 } from "@mobile/auth/firebasePhoneAuth";
 import { runAuthProviderLifecycle } from "@mobile/auth/authProviderLifecycle";
-import {
-  NATIVE_PHONE_AUTH_UNAVAILABLE_CODE,
-  type NativePhoneAuthUnavailableReason,
-} from "@mobile/auth/authSendErrorKind";
-
-export const NATIVE_PHONE_AUTH_UNAVAILABLE_MESSAGE =
-  "Native phone sign-in is unavailable in this build.";
+import { loadNativeFirebaseAuth } from "@mobile/auth/nativeFirebaseAuthModule";
 
 /**
- * #1782 — one message used to cover two unrelated defects (no native module at
- * all vs. a module with no default Firebase app) and carried no code, so the
- * auth screen showed generic retry copy and PostHog filed it as an untyped
- * "Error". The message is unchanged; the code and reason are what make it
- * classifiable. See NativePhoneAuthUnavailableReason for what each one means.
+ * #1782 — re-exported so existing callers keep one import, but the identity now
+ * lives in the shared seam. Phone was never the only path through RNFB: native
+ * Google fails on the identical lookup, so a phone-specific message was already
+ * the wrong shape for the failure it described.
  */
-function nativePhoneAuthUnavailable(
-  reason: NativePhoneAuthUnavailableReason,
-): Error {
-  return Object.assign(new Error(NATIVE_PHONE_AUTH_UNAVAILABLE_MESSAGE), {
-    code: NATIVE_PHONE_AUTH_UNAVAILABLE_CODE,
-    reason,
-  });
-}
+export { NATIVE_FIREBASE_AUTH_UNAVAILABLE_MESSAGE as NATIVE_PHONE_AUTH_UNAVAILABLE_MESSAGE } from "@mobile/auth/nativeFirebaseAuthModule";
 
 export const NATIVE_PHONE_OTP_MISSING_VERIFICATION_ID_MESSAGE =
   "Phone OTP confirmation is missing verificationId.";
@@ -72,23 +58,11 @@ export function sendNativePhoneOtp(
 async function sendNativePhoneOtpOnce(
   phoneE164: string,
 ): Promise<PhoneOtpConfirmation> {
-  // Separate try blocks on purpose: a failed import means the module is not in
-  // this bundle/binary at all, while a failed getAuth() means it is present but
-  // no default Firebase app was initialized. #1782 could not tell those apart.
-  // signInWithPhoneNumber's own (async) auth errors pass through untouched.
-  let rnfbAuth: typeof import("@react-native-firebase/auth");
-  try {
-    rnfbAuth = await import("@react-native-firebase/auth");
-  } catch {
-    throw nativePhoneAuthUnavailable("module-missing");
-  }
-
-  let auth: ReturnType<typeof import("@react-native-firebase/auth").getAuth>;
-  try {
-    auth = rnfbAuth.getAuth();
-  } catch {
-    throw nativePhoneAuthUnavailable("default-app-missing");
-  }
+  // Unguarded on purpose: the shared seam already throws the coded,
+  // reason-tagged error, and re-catching it here is exactly what erased the
+  // discriminator in #1782. signInWithPhoneNumber's own (async) auth errors pass
+  // through untouched below.
+  const { rnfbAuth, auth } = await loadNativeFirebaseAuth();
 
   try {
     return await rnfbAuth.signInWithPhoneNumber(auth, phoneE164);
@@ -140,19 +114,7 @@ async function confirmNativePhoneOtpOnce(
     throw new Error(NATIVE_PHONE_OTP_MISSING_VERIFICATION_ID_MESSAGE);
   }
 
-  let rnfbAuth: typeof import("@react-native-firebase/auth");
-  try {
-    rnfbAuth = await import("@react-native-firebase/auth");
-  } catch {
-    throw nativePhoneAuthUnavailable("module-missing");
-  }
-
-  let auth: ReturnType<typeof import("@react-native-firebase/auth").getAuth>;
-  try {
-    auth = rnfbAuth.getAuth();
-  } catch {
-    throw nativePhoneAuthUnavailable("default-app-missing");
-  }
+  const { rnfbAuth, auth } = await loadNativeFirebaseAuth();
 
   const phoneCredential = rnfbAuth.PhoneAuthProvider.credential(
     verificationId,

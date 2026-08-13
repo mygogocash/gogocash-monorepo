@@ -207,8 +207,26 @@ describe("nativeGoogleAuth", () => {
     const { signInWithNativeGoogle } =
       await import("@mobile/auth/nativeGoogleAuth");
 
-    await expect(signInWithNativeGoogle()).rejects.toThrow(
-      /Native Google sign-in is unavailable/i,
+    /*
+     * #1782 — this used to assert a Google-specific string thrown from a
+     * Google-specific catch. It is the SAME failure phone OTP hits, and keeping
+     * them separate is what let the phone path recommend Google as a remedy while
+     * Google was dying on the identical lookup.
+     *
+     * Now asserted as the shared identity: whoever triages sees one issue for
+     * "this binary cannot reach RNFB", not two unrelated strings.
+     */
+    const error = await signInWithNativeGoogle().catch(
+      (thrown: unknown) => thrown,
     );
+    const {
+      NATIVE_FIREBASE_AUTH_UNAVAILABLE_CODE,
+      nativeFirebaseAuthUnavailableReason,
+    } = await import("@mobile/auth/authSendErrorKind");
+
+    expect((error as { code?: string }).code).toBe(
+      NATIVE_FIREBASE_AUTH_UNAVAILABLE_CODE,
+    );
+    expect(nativeFirebaseAuthUnavailableReason(error)).toBe("module-missing");
   });
 });

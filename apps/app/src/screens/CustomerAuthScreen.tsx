@@ -3,7 +3,7 @@ import {
   FIREBASE_NOT_CONFIGURED_CODE,
   isOtpCodeExpiredError,
   isOtpInvalidCodeError,
-  nativePhoneAuthUnavailableContext,
+  nativeFirebaseAuthUnavailableContext,
   phoneAuthExceptionFingerprint,
   sendErrorCopy,
   toExpectedPhoneAuthOutcome,
@@ -125,6 +125,7 @@ import {
   isBrowserSocialProviderId,
 } from "@mobile/auth/nativeSocialBrowserHandoff";
 import { isNativeFacebookSignInEnabled } from "@mobile/auth/nativeFacebookAuth";
+import { useNativeFirebaseAuthAvailable } from "@mobile/auth/useNativeFirebaseAuthAvailable";
 import { resolveAuthSocialProviders } from "@mobile/api/backendIntegrationScope";
 import {
   isMiniPayRuntime,
@@ -588,8 +589,15 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const platform = Platform.OS;
   const minipayRuntime = platform === "web" && isMiniPayRuntime();
   const nativeFacebookEnabled = platform !== "web" && isNativeFacebookSignInEnabled();
+  // #1782 — the env client IDs prove the app is CONFIGURED for native Google;
+  // they say nothing about whether this binary can reach RNFB, which is where the
+  // credential is actually minted. Without the availability probe the button
+  // rendered on a binary that could not honour it, and the member found out only
+  // after completing the Google account picker.
+  const nativeFirebaseAuthAvailable = useNativeFirebaseAuthAvailable();
   const nativeGoogleEnabled = Boolean(
     platform !== "web" &&
+    nativeFirebaseAuthAvailable &&
     process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() &&
     (platform !== "ios" || process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim()),
   );
@@ -888,7 +896,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
               // minified frame and PostHog titled the issue "Error". Named with
               // the same `kind` the member was shown just above.
               $exception_fingerprint: phoneAuthExceptionFingerprint(step, kind),
-              ...nativePhoneAuthUnavailableContext(error),
+              ...nativeFirebaseAuthUnavailableContext(error),
             });
           }
           haptics.error();
@@ -1053,7 +1061,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
               step,
               toSendErrorKind(error),
             ),
-            ...nativePhoneAuthUnavailableContext(error),
+            ...nativeFirebaseAuthUnavailableContext(error),
           });
         }
         const { getFirebaseLoginExchangeErrorKind } =
@@ -1168,7 +1176,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
               feature: "phone-otp-login",
               step,
               $exception_fingerprint: phoneAuthExceptionFingerprint(step, kind),
-              ...nativePhoneAuthUnavailableContext(error),
+              ...nativeFirebaseAuthUnavailableContext(error),
             });
           }
           haptics.error();
