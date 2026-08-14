@@ -1,4 +1,10 @@
-import { Inject, Injectable, Optional, forwardRef } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  Optional,
+  forwardRef,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
 import {
@@ -99,22 +105,51 @@ export class PdpaConsentService {
   // accept/decline is a new dated event; the latest by consentId is current).
   // purposeCode is stored exactly as submitted — never rewrite to canonical.
   async recordConsent(dto: RecordConsentDto, userId?: string) {
+    // `method` is a free client string, but ACCOUNT_LINK rows are read back by
+    // `findLinkedConsentIds` as IDENTITY. Accepting the value here would let an
+    // authenticated client register an arbitrary consentId as its own install,
+    // forging through this route the row only `linkConsentToUser` may write.
+    if (dto.method === 'ACCOUNT_LINK') {
+      throw new BadRequestException(
+        'ACCOUNT_LINK is reserved for identity linking',
+      );
+    }
+
+    const validUserId =
+      userId && Types.ObjectId.isValid(userId) ? userId : undefined;
     const created = await this.consentModel.create({
       consentId: dto.consentId,
-      userId:
-        userId && Types.ObjectId.isValid(userId)
-          ? new Types.ObjectId(userId)
-          : undefined,
+      userId: validUserId ? new Types.ObjectId(validUserId) : undefined,
       method: dto.method,
       purposes: dto.purposes,
       locale: dto.locale,
     });
     this.decisionCache.invalidate({
       consentId: dto.consentId,
-      userId: userId && Types.ObjectId.isValid(userId) ? userId : undefined,
+      userId: validUserId,
     });
     // After durable write + cache invalidate — never before commit.
     emitConsentAnalyticsAfterCommit(this.analytics, dto, userId);
+
+    // #1496 root cause: this is the one moment the server certainly holds
+    // (consentId, userId) together, and it used to discard the association.
+    // Without the link, a userId-only caller resolves this authenticated
+    // decision directly but can never see a NEWER anonymous decision from the
+    // same install — so a later revocation on this install stayed invisible and
+    // latest-decision-wins inverted. The login-time link (auth.controller) and
+    // the client bridge only fire on a later exchange that may never come.
+    //
+    // Best-effort by the same contract as the login-time link: identity
+    // plumbing must never block or roll back the recorded decision.
+    if (validUserId) {
+      try {
+        await this.linkConsentToUser(dto.consentId, validUserId);
+      } catch {
+        // The decision row is durably committed; the next authenticated
+        // exchange or bridge repair retries the link idempotently.
+      }
+    }
+
     return { recorded: true, id: created._id.toString() };
   }
 

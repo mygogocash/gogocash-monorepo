@@ -25,6 +25,11 @@ describe('PdpaConsentService.recordConsent', () => {
     const consentModel = {
       create: jest.fn().mockResolvedValue(created),
       findOne: jest.fn(() => ({ sort })),
+      // The ACCOUNT_LINK upsert recordConsent performs for authenticated
+      // decisions (via linkConsentToUser).
+      findOneAndUpdate: jest
+        .fn()
+        .mockResolvedValue({ _id: new Types.ObjectId() }),
     };
     const decisionCache = {
       getOrCompute: jest.fn(
@@ -92,6 +97,90 @@ describe('PdpaConsentService.recordConsent', () => {
     await service.recordConsent(dto, 'not-an-objectid');
 
     expect(consentModel.create.mock.calls[0][0].userId).toBeUndefined();
+  });
+
+  /*
+   * #1496 root cause. `recordConsent` is the one moment the server certainly
+   * holds (consentId, userId) together, and it used to discard the association:
+   * the decision row got a userId, but no ACCOUNT_LINK row was written. The
+   * login-time link (auth.controller) and the client bridge are compensations
+   * that only fire on a later exchange — a member whose only authenticated
+   * touch is a Privacy Centre change never got a link, so a NEWER anonymous
+   * revocation on the same install stayed invisible to userId-only callers and
+   * latest-decision-wins silently inverted.
+   */
+  describe('links the install to the account when both keys are present', () => {
+    it('upserts the ACCOUNT_LINK identity alongside an authenticated decision', async () => {
+      const { service, consentModel } = build();
+      const userId = new Types.ObjectId().toHexString();
+
+      await service.recordConsent(dto, userId);
+
+      expect(consentModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      const [identity, update, options] =
+        consentModel.findOneAndUpdate.mock.calls[0];
+      expect(identity).toEqual({
+        consentId: 'install-abc',
+        userId: expect.any(Types.ObjectId),
+        method: 'ACCOUNT_LINK',
+      });
+      expect(String(identity.userId)).toBe(userId);
+      // Identity plumbing only — the link must never be able to grant anything.
+      expect(update.$setOnInsert.purposes).toEqual([
+        { purposeCode: 'ACCOUNT_LINK', granted: true },
+      ]);
+      expect(options).toMatchObject({ upsert: true });
+    });
+
+    it('writes no link for an anonymous decision', async () => {
+      const { service, consentModel } = build();
+
+      await service.recordConsent(dto);
+
+      expect(consentModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('writes no link for an invalid userId', async () => {
+      const { service, consentModel } = build();
+
+      await service.recordConsent(dto, 'not-an-objectid');
+
+      expect(consentModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('still records the decision when the link write fails', async () => {
+      // Same contract as the login-time link: identity plumbing must never
+      // block or roll back the consent decision itself.
+      const { service, consentModel, created } = build();
+      consentModel.findOneAndUpdate.mockRejectedValueOnce(
+        new Error('mongo unavailable'),
+      );
+      const userId = new Types.ObjectId().toHexString();
+
+      await expect(service.recordConsent(dto, userId)).resolves.toEqual({
+        recorded: true,
+        id: created._id.toString(),
+      });
+    });
+
+    /*
+     * `method` is a free client string, and ACCOUNT_LINK rows are read back by
+     * `findLinkedConsentIds` as identity. Without this rejection an
+     * authenticated client could POST method: 'ACCOUNT_LINK' with an arbitrary
+     * consentId and register any install as its own — forging through
+     * `recordConsent` the very row only `linkConsentToUser` may write.
+     */
+    it('rejects a client-supplied ACCOUNT_LINK method instead of recording it', async () => {
+      const { service, consentModel } = build();
+      const userId = new Types.ObjectId().toHexString();
+
+      await expect(
+        service.recordConsent({ ...dto, method: 'ACCOUNT_LINK' }, userId),
+      ).rejects.toMatchObject({ status: 400 });
+
+      expect(consentModel.create).not.toHaveBeenCalled();
+      expect(consentModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
   });
 
   it('recordConsent > given deny-ish IN_APP_ONBOARDING dto > then emits banner_shown + consent_denied after commit', async () => {
