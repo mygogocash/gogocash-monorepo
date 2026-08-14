@@ -42,6 +42,7 @@ vi.mock("@mobile/config/env", async (importOriginal) => {
 });
 
 import { CustomerMissingOrdersScreen } from "@mobile/screens/CustomerMissingOrdersScreen";
+import { ToastProvider } from "@mobile/components/Toast";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { webMissingOrdersPage } from "@mobile/design/webDesignParity";
 
@@ -60,11 +61,14 @@ function renderMissingOrders() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  // The claim rows consume useToast() for the order-id copy control, and useToast throws
+  // without a provider — the app mounts one globally in AppProviders, so a direct mount
+  // has to supply it too. Same pattern the other useToast-backed render suites use.
   return render(
     createElement(
       QueryClientProvider,
       { client: queryClient },
-      createElement(CustomerMissingOrdersScreen),
+      createElement(ToastProvider, null, createElement(CustomerMissingOrdersScreen)),
     ),
   );
 }
@@ -562,6 +566,59 @@ describe("Missing Orders — two sub-sections", () => {
 
       expect(key).toBeDefined();
       expect(MESSAGES.th[key!]).not.toBe("Create Missing Order");
+    });
+  });
+
+  /*
+   * Founder call 2026-08-14 on the claim rows: the order ID is the thing a member has to
+   * quote to support, so it gets a copy control; and the date leads the meta row with the
+   * amount trailing it.
+   */
+  describe("claim row", () => {
+    it("offers a copy control for the order ID, using the app's one clipboard path", () => {
+      // Reuses `copyToClipboard` + the shared toast rather than a fourth private copy
+      // implementation — screens used to call navigator.clipboard directly, which is a
+      // silent no-op on native.
+      expect(missingOrdersSource).toContain(
+        'from "@mobile/lib/clipboard"',
+      );
+      expect(missingOrdersSource).toContain("useToast");
+      expect(missingOrdersSource).toContain(
+        "webMissingOrdersPage.claimOrderIdCopyAria",
+      );
+    });
+
+    it("the copy control is named for assistive tech, and its copy has Thai", async () => {
+      const { EN_VALUE_TO_KEY, MESSAGES } = await import("@mobile/i18n/messages");
+
+      for (const english of [
+        webMissingOrdersPage.claimOrderIdCopyAria,
+        webMissingOrdersPage.claimOrderIdCopiedToast,
+      ]) {
+        const key = EN_VALUE_TO_KEY.get(english);
+        expect(key, english).toBeDefined();
+        expect(MESSAGES.th[key!], english).not.toBe(english);
+      }
+    });
+
+    it("its three lines are evenly spaced", () => {
+      // Founder call 2026-08-14. The merchant sat 3 from the order id while the id sat 10
+      // from the date/amount row — three stacked lines in two rhythms. Read from the card
+      // rather than re-typed, so the pair cannot drift apart again.
+      const card = styleBody(missingOrdersSource, "claimCard");
+      const identity = styleBody(missingOrdersSource, "claimCardIdentity");
+
+      expect(declaration(identity, "gap")).toBe(declaration(card, "gap"));
+    });
+
+    it("the date leads the meta row and the amount trails it", () => {
+      const metaRow = missingOrdersSource.indexOf("styles.claimMetaRow");
+      const date = missingOrdersSource.indexOf("purchaseDate.slice(0, 10)", metaRow);
+      const amount = missingOrdersSource.indexOf("orderAmount.toLocaleString", metaRow);
+
+      expect(metaRow).toBeGreaterThan(-1);
+      expect(date).toBeGreaterThan(metaRow);
+      expect(amount).toBeGreaterThan(date);
     });
   });
 

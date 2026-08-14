@@ -6,6 +6,7 @@ import {
   Calendar as ClaimWindowIcon,
   ChevronDown as ChevronDownIcon,
   CircleHelp as HelpIcon,
+  Copy as CopyIcon,
   Clock3 as ReportDelayIcon,
   Hourglass as HourglassIcon,
   ImagePlus as ImageIcon,
@@ -67,10 +68,13 @@ import {
   minimumTapTargetStyle,
   TAP_TARGET_HIT_SLOP,
 } from "@mobile/theme/tapTarget";
+import { copyToClipboard } from "@mobile/lib/clipboard";
 import { haptics } from "@mobile/lib/haptics";
+import { useToast } from "@mobile/hooks/useToast";
 import {
   mobileShellLayout,
   webMissingOrdersPage,
+  webProfileHeroCard,
 } from "@mobile/design/webDesignParity";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -1182,7 +1186,26 @@ function MissingOrderClaimCard({
   claim: CustomerMissingOrderClaim;
 }) {
   const styles = useThemedStyles(createMissingOrdersScreenStyles);
+  const { colors } = useTheme();
   const tc = useCopy();
+  const toast = useToast();
+
+  /*
+   * The order ID is what a member has to quote to support, so it is copyable (founder call
+   * 2026-08-14). Routed through the shared `copyToClipboard` rather than
+   * navigator.clipboard, which is a silent no-op on native.
+   */
+  const copyOrderId = async () => {
+    const copied = await copyToClipboard(claim.orderId);
+    toast.show(
+      tc(
+        copied
+          ? webMissingOrdersPage.claimOrderIdCopiedToast
+          : webProfileHeroCard.copyFailedToast,
+      ),
+    );
+  };
+
   return (
     <View style={styles.claimCard}>
       <View style={styles.claimCardHeader}>
@@ -1190,7 +1213,24 @@ function MissingOrderClaimCard({
           <Text style={styles.claimMerchant}>
             {claim.merchantName || tc("Merchant")}
           </Text>
-          <Text style={styles.claimOrderId}>{claim.orderId}</Text>
+          <View style={styles.claimOrderIdRow}>
+            <Text numberOfLines={1} style={styles.claimOrderId}>
+              {claim.orderId}
+            </Text>
+            <Pressable
+              accessibilityLabel={tc(webMissingOrdersPage.claimOrderIdCopyAria)}
+              accessibilityRole="button"
+              hitSlop={10}
+              onPress={() => void copyOrderId()}
+              style={styles.claimOrderIdCopyButton}
+            >
+              <CopyIcon
+                color={colors.muted}
+                size={14}
+                strokeWidth={typography.iconStrokeWidth}
+              />
+            </Pressable>
+          </View>
         </View>
         <View style={styles.claimStatusBadge}>
           <Text style={styles.claimStatusText}>
@@ -1198,15 +1238,16 @@ function MissingOrderClaimCard({
           </Text>
         </View>
       </View>
+      {/* Date leads, amount trails — founder call 2026-08-14. */}
       <View style={styles.claimMetaRow}>
+        <Text style={styles.claimMetaText}>
+          {claim.purchaseDate.slice(0, 10)}
+        </Text>
         <Text style={styles.claimMetaText}>
           {claim.orderAmount.toLocaleString("en-US", {
             maximumFractionDigits: 2,
           })}{" "}
           {claim.currency}
-        </Text>
-        <Text style={styles.claimMetaText}>
-          {claim.purchaseDate.slice(0, 10)}
         </Text>
       </View>
     </View>
@@ -1754,7 +1795,12 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     },
     claimCardIdentity: {
       flex: 1,
-      gap: 3,
+      /**
+       * The same gap the card puts between its rows — the merchant, the order id and the
+       * date/amount row are three stacked lines, and 3 here against the card's 10 read as
+       * two rhythms in one card (founder call 2026-08-14).
+       */
+      gap: 10,
     },
     claimMerchant: {
       color: colors.ink,
@@ -1762,10 +1808,26 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       fontSize: 15,
       fontWeight: "700",
     },
+    claimOrderIdRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 4,
+      minWidth: 0,
+    },
+    /** Fitted to the 14px glyph, the same as the app's other copy buttons. */
+    claimOrderIdCopyButton: {
+      alignItems: "center",
+      justifyContent: "center",
+      minHeight: 24,
+      minWidth: 24,
+    },
     claimOrderId: {
       color: colors.muted,
+      // Shrinks beside the copy button rather than pushing it off the row.
+      flexShrink: 1,
       fontFamily: typography.family,
       fontSize: 12,
+      minWidth: 0,
     },
     claimStatusBadge: {
       backgroundColor: colors.primarySoft,

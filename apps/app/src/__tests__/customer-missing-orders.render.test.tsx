@@ -29,6 +29,7 @@ vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
 }));
 
 import { CustomerMissingOrdersScreen } from "@mobile/screens/CustomerMissingOrdersScreen";
+import { ToastProvider } from "@mobile/components/Toast";
 import { ApiError } from "@mobile/api/client";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { webMissingOrdersPage } from "@mobile/design/webDesignParity";
@@ -53,11 +54,14 @@ function renderMissingOrders() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  // The claim rows consume useToast() for the order-id copy control, and useToast throws
+  // without a provider — the app mounts one globally in AppProviders, so a direct mount
+  // has to supply it too. Same pattern the other useToast-backed render suites use.
   return render(
     createElement(
       QueryClientProvider,
       { client: queryClient },
-      createElement(CustomerMissingOrdersScreen),
+      createElement(ToastProvider, null, createElement(CustomerMissingOrdersScreen)),
     ),
   );
 }

@@ -665,5 +665,7 @@
   "missingOrdersNoticeWait": "Wait 3 days after purchase before you report.",
   "missingOrdersNoticeModels": "Not available for CPC, CPO, CPI, CPUC and CPIO commissions.",
   "contactSupportChatOnLine": "Chat with us on LINE",
-  "missingOrdersCreateSectionTitle": "Create Missing Order"
+  "missingOrdersCreateSectionTitle": "Create Missing Order",
+  "missingOrdersClaimCopyAria": "Copy order ID",
+  "missingOrdersClaimCopiedToast": "Order ID copied"
 }

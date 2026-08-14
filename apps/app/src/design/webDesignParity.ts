@@ -3698,6 +3698,9 @@ export const webMissingOrdersPage = {
    * that it leads the page. `bullets` stays as the web page's own copy; the mobile screen
    * renders this instead.
    */
+  /** The claim row's copy control (founder call 2026-08-14). */
+  claimOrderIdCopyAria: "Copy order ID",
+  claimOrderIdCopiedToast: "Order ID copied",
   submitNotice: {
     title: "Before you submit",
     rules: [
