@@ -125,6 +125,7 @@ import {
   isBrowserSocialProviderId,
 } from "@mobile/auth/nativeSocialBrowserHandoff";
 import { isNativeFacebookSignInEnabled } from "@mobile/auth/nativeFacebookAuth";
+import { useNativeAppleSignInAvailable } from "@mobile/auth/useNativeAppleSignInAvailable";
 import { useNativeFirebaseAuthAvailable } from "@mobile/auth/useNativeFirebaseAuthAvailable";
 import { resolveAuthSocialProviders } from "@mobile/api/backendIntegrationScope";
 import {
@@ -601,15 +602,27 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() &&
     (platform !== "ios" || process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim()),
   );
+  // Sign in with Apple needs no client id — Firebase validates the identity token
+  // against the bundle id — so unlike Google there is nothing to configure and the
+  // only question is whether the device can honour it.
+  const nativeAppleEnabled = useNativeAppleSignInAvailable();
   const authSocialProviders = useMemo(
     () =>
       resolveAuthSocialProviders(webAuthPage.socialProviders, env.accountDataSource, {
         minipayRuntime,
+        nativeAppleEnabled,
         nativeFacebookEnabled,
         nativeGoogleEnabled,
         platform,
       }),
-    [env.accountDataSource, minipayRuntime, nativeFacebookEnabled, nativeGoogleEnabled, platform],
+    [
+      env.accountDataSource,
+      minipayRuntime,
+      nativeAppleEnabled,
+      nativeFacebookEnabled,
+      nativeGoogleEnabled,
+      platform,
+    ],
   );
   // A single provider stretched across the grid reads as a wide tile with a small
   // centred label, so the solo case borrows the row variant instead: icon left,
@@ -1634,7 +1647,8 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 
     const isNativeGoogle = platform !== "web" && provider.id === "google";
     const isNativeFacebook = platform !== "web" && provider.id === "facebook";
-    if (platform !== "web" && !isNativeGoogle && !isNativeFacebook) {
+    const isNativeApple = platform === "ios" && provider.id === "apple";
+    if (platform !== "web" && !isNativeGoogle && !isNativeFacebook && !isNativeApple) {
       toastCtx?.show(tc(authSendErrorMessages.webOnly));
       return;
     }
@@ -1651,7 +1665,28 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       try {
         let idToken: string;
 
-        if (isNativeGoogle) {
+        if (isNativeApple) {
+          const { AppleSignInNotConfiguredError, signInWithNativeApple } = await import(
+            "@mobile/auth/nativeAppleAuth"
+          );
+          try {
+            ({ idToken } = await signInWithNativeApple());
+          } catch (error) {
+            if (
+              error instanceof AppleSignInNotConfiguredError ||
+              (error instanceof Error && error.name === "AppleSignInNotConfiguredError")
+            ) {
+              // Same fail-closed rule as Google: a binary that cannot honour the
+              // button must not fall back to a Safari handoff, because Safari
+              // keeps an independent Firebase/IdP session that native logout
+              // cannot revoke.
+              throw Object.assign(error, {
+                code: FIREBASE_NOT_CONFIGURED_CODE,
+              });
+            }
+            throw error;
+          }
+        } else if (isNativeGoogle) {
           const { GoogleSignInNotConfiguredError, signInWithNativeGoogle } = await import(
             "@mobile/auth/nativeGoogleAuth"
           );

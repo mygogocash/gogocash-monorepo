@@ -26,25 +26,25 @@ describe("Profile social-link platform support", () => {
     }
   });
 
-  it("withdraws Google linking on iOS while Guideline 4.8 is unanswered", () => {
-    // App Review rejected the build on 2026-08-13 under 4.8. Sign-in dropped
-    // every third-party provider on iOS (api/backendIntegrationScope.ts), so
-    // Profile must not keep offering "Link Google account" — a reviewer who
-    // finds it can argue the app still uses a third-party login service. Fully
-    // configured client ids are passed here on purpose: no environment may put
-    // the row back before Sign in with Apple ships.
+  it("restores Google linking on iOS now that Sign in with Apple ships", () => {
+    // Withdrawn between the 2026-08-13 rejection and the Apple sign-in release,
+    // because the app offered Google with no equivalent option and a reviewer
+    // finding "Link Google account" could argue Guideline 4.8 still applied. With
+    // Apple present at sign-in the rule is satisfied, so the iOS client id gates
+    // this again rather than the platform.
     expect(
       resolveSocialLinkProviderSupport("google", {
         ...backend,
         platform: "ios",
       }),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       resolveSocialLinkProviderSupport("google", {
         ...backend,
-        platform: "android",
+        googleIosClientId: "",
+        platform: "ios",
       }),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("supports configured Android Facebook without advertising web-only providers", () => {

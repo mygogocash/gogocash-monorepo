@@ -218,7 +218,12 @@ const mobileExpoConfig = ({ config }) => ({
   // 0.3.0: adds Google Sign-In native module (dormant until EXPO_PUBLIC_GOOGLE_*_CLIENT_ID).
   // 0.2.0: adds the @react-native-firebase native module (phone OTP) — a new
   // runtime; 0.1.0 binaries must not receive this JS.
-  version: "0.7.0",
+  // 0.8.0: adds the expo-apple-authentication native module for Sign in with
+  // Apple (App Review 4.8). A new native module means 0.7.0 binaries must never
+  // receive this JS — they have no Apple module to call, so the button would
+  // render and then fault. runtimeVersion follows appVersion, which is what
+  // keeps that from happening.
+  version: "0.8.0",
   // OTA: native builds with the same app version receive eas update bundles.
   // `production-gogopass` is the exact exception: native release only until
   // its dedicated channel has guarded branch + RevenueCat environment tooling.
@@ -242,6 +247,15 @@ const mobileExpoConfig = ({ config }) => ({
   ios: {
     bundleIdentifier: appIdentity.iosBundleIdentifier,
     supportsTablet: false,
+    // Sign in with Apple (App Review 4.8). The expo-apple-authentication config
+    // plugin turns this into the `com.apple.developer.applesignin` entitlement at
+    // prebuild — do NOT hand-write an `entitlements` key here.
+    //
+    // This must be matched by the capability being enabled on `co.gogocash.app`
+    // in the Apple Developer console. If it is not, the entitlement in the binary
+    // does not match the provisioning profile and the build fails to SIGN, which
+    // is a confusing place to discover a console setting.
+    usesAppleSignIn: true,
     // Standard HTTPS / OS crypto only — export-compliance boolean for ASC.
     infoPlist: {
       ITSAppUsesNonExemptEncryption: false,
@@ -346,6 +360,10 @@ const mobileExpoConfig = ({ config }) => ({
     "@react-native-community/datetimepicker",
     "expo-image",
     "expo-localization",
+    // Listed explicitly even though autolinking would apply it, matching how the
+    // rest of this array reads. It is what writes the Sign in with Apple
+    // entitlement from `ios.usesAppleSignIn` above.
+    "expo-apple-authentication",
     "expo-secure-store",
     [
       "expo-font",

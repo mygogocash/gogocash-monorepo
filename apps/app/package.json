@@ -9,8 +9,8 @@
   "scripts": {
     "start": "expo start",
     "start:dev-client": "expo start --dev-client",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "web": "expo start --web",
     "gototrack:dev-client": "node scripts/gototrack-dev-client.mjs",
     "gototrack:artifact": "node scripts/gototrack-artifact.mjs",
@@ -56,6 +56,7 @@
     "@shopify/flash-list": "2.3.2",
     "@tanstack/react-query": "5.101.4",
     "expo": "57.0.10",
+    "expo-apple-authentication": "~57.0.1",
     "expo-application": "~57.0.2",
     "expo-blur": "~57.0.2",
     "expo-build-properties": "57.0.8",

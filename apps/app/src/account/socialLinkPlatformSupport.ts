@@ -23,16 +23,16 @@ export function resolveSocialLinkProviderSupport(
     return true;
   }
   if (provider === "google") {
-    // iOS surfaces no third-party identity at all — not at sign-in, not as a
-    // Profile link — while App Review Guideline 4.8 is unanswered (rejection
-    // 2026-08-13). A reviewer who finds "Link Google account" inside the app
-    // can argue it still uses a third-party login service, which would undo the
-    // sign-in change in api/backendIntegrationScope.ts. Restored alongside Sign
-    // in with Apple, when `googleIosClientId` matters here again.
-    if (context.platform === "ios") {
-      return false;
-    }
-    return Boolean(context.googleWebClientId.trim());
+    // Google linking is available on iOS again now that Sign in with Apple ships
+    // alongside it (see api/backendIntegrationScope.ts). It was withdrawn between
+    // 2026-08-13 and this change because the app offered Google with no equivalent
+    // option, and a reviewer finding "Link Google account" could argue Guideline
+    // 4.8 still applied. With Apple present the rule is satisfied, so the iOS
+    // client id matters here once more.
+    return Boolean(
+      context.googleWebClientId.trim() &&
+      (context.platform !== "ios" || context.googleIosClientId.trim()),
+    );
   }
   if (provider === "facebook") {
     return context.platform === "android" && context.nativeFacebookConfigured;

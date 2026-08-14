@@ -92,6 +92,7 @@ describe("native runtime roster", () => {
     { introducedIn: "0.4.0", pkg: "expo-glass-effect" },
     { introducedIn: "0.5.0", pkg: "react-native-purchases" },
     { introducedIn: "0.7.0", pkg: "expo-observe" },
+    { introducedIn: "0.8.0", pkg: "expo-apple-authentication" },
   ] as const;
 
   const parse = (v: string) => v.split(".").map(Number);

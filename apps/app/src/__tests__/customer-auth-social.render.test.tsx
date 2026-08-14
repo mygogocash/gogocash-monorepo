@@ -478,26 +478,26 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     expect(screen.queryByText("Other ways to sign in")).toBeNull();
   });
 
-  it("native social > iOS offers no third-party login service, even fully configured", () => {
+  it("native social > iOS offers Apple and Google, and nothing else", () => {
     // App Review Guideline 4.8 (rejection 2026-08-13): offering a third-party
-    // login service obliges an equivalent option, and Google alone still trips
-    // it. iOS therefore drops the whole social row — phone OTP and email are a
-    // first-party account system, which 4.8 does not cover. Both client ids are
-    // left populated on purpose: configuration must not resurrect the tile.
+    // login service obliges an equivalent option, and Sign in with Apple is the
+    // one Apple names. Google alone tripped the rule, so the interim fix removed
+    // every provider on iOS; Apple's arrival restores Google alongside it.
+    //
+    // Facebook stays hidden on native for its own reason (the credential reaches
+    // Firebase as a web method and always fails), and LINE/Telegram need
+    // browser-only flows — so this also pins that Apple did not reopen those.
     platformState.OS = "ios";
     isNativeFacebookSignInEnabled.mockReturnValue(true);
 
     renderLogin();
 
-    expect(screen.queryByRole("button", NATIVE_GOOGLE_BUTTON)).toBeNull();
-    expect(screen.queryByRole("button", { name: "Google" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Apple" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Google" })).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Facebook" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Apple" })).toBeNull();
     expect(screen.queryByRole("button", { name: "LINE" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Telegram" })).toBeNull();
-    // The divider goes with the row — an empty "Other ways to sign in" heading
-    // would read as a broken screen.
-    expect(screen.queryByText("Other ways to sign in")).toBeNull();
+    expect(screen.queryByText("Other ways to sign in")).not.toBeNull();
     expect(openURL).not.toHaveBeenCalled();
   });
 

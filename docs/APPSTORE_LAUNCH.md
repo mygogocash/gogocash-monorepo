@@ -11,15 +11,18 @@ TestFlight build, physical-device acceptance, review approval, and live URL.
 - EAS environment: `production`
 - Runtime: production API and web hosts
 - Export compliance: `ITSAppUsesNonExemptEncryption=false`
-- Sign-in on iOS: **phone OTP and email/password only — no third-party login
-  service at all**, and no Google account-linking in Profile either. App Review
+- Sign-in on iOS: **Sign in with Apple first, then Google**, plus phone OTP and
+  email/password. Google account-linking in Profile is available again. App Review
   rejected submission `64251591-0394-46a3-a9d5-10d3111b83bd` on 2026-08-13 under
   Guideline 4.8: offering a third-party login service obliges an equivalent
-  option (Sign in with Apple qualifies), and Google alone still trips it. Android
-  keeps native Google — 4.8 is an App Store rule with no Play equivalent.
+  option, and Google alone still tripped it. Apple is that option, and the two are
+  **coupled** — if the Apple availability probe fails on a device, Google is
+  withdrawn with it rather than left standing alone, because Google alone is the
+  violation. Apple is never offered on Android (no implementation exists).
   Facebook is an explicit native rollout gate; LINE/Telegram are web-only.
-  Browser-to-native auth handoff is disabled. Sign in with Apple plus Google
-  return together in a later release; the console prerequisites are recorded in
+  Browser-to-native auth handoff is disabled. `ios.usesAppleSignIn` must be
+  matched by the capability enabled on `co.gogocash.app` in Apple Developer or the
+  build fails to **sign**; console prerequisites are in
   `knowledge/identity/auth-providers.md`.
 - Consent prompt on iOS: says nothing about cookies. Same rejection, Guideline
   5.1.2(i) — the website's cookie wording was reaching the native binary, which
@@ -98,9 +101,17 @@ update the value here deliberately.
 - Installed iPhone reaches `https://api.gogocash.co`.
 - Cold start, login/logout, phone OTP, email/password, wallet, withdrawal
   containment, legal links, consent allow/deny, offline recovery, and
-  custom-scheme return pass. On iOS there is no social provider to exercise —
-  if a provider tile appears at all, the build is wrong and must not be
-  submitted (Guideline 4.8). Android still exercises native Google.
+  custom-scheme return pass. On iOS, **Sign in with Apple must appear first**,
+  above Google — Google appearing without Apple means the build is wrong and must
+  not be submitted (Guideline 4.8). Android still exercises native Google and
+  never shows Apple.
+- Sign in with Apple, on a device: complete it with **Hide My Email**, confirm the
+  account is created from the relay address, sign out, sign in again and confirm
+  it is the **same** account with the display name intact. That second sign-in is
+  the real test — Apple sends the name only on the first authorization, so a
+  regression here shows up as a nameless duplicate account, not as an error. To
+  repeat the first-run path, revoke via Settings > Apple ID > Sign-In & Security >
+  Sign in with Apple > GoGoCash > Stop Using Apple ID.
 - The first-run consent prompt reads "We use in-app analytics to improve
   GoGoCash" with Privacy settings / Essential only / Allow analytics, in EN and
   TH. The word "cookie" must appear nowhere on that prompt, nor on the Privacy

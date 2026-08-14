@@ -62,9 +62,16 @@ ASC → App Review Information → Sign-in required → provide credentials + no
 8. Account deletion: Profile → Account Settings → delete, or
    https://app.gogocash.co/account-deletion
 
-Sign-in options on iOS are phone number with SMS one-time code, and email with
-password. Both are GoGoCash's own account system. The app offers no third-party
-login service on iOS, and no third-party account linking in Profile.
+Sign-in options on iOS are Sign in with Apple, Google, phone number with SMS
+one-time code, and email with password. Sign in with Apple is presented first,
+above Google. It requests only name and email, fully supports Hide My Email —
+an account created from a private relay address works normally — and no in-app
+interaction is collected for advertising.
+
+To verify Sign in with Apple: tick the two consent checkboxes, tap Apple, and
+complete the system sheet. To see the first-run path again afterwards, revoke via
+Settings > Apple ID > Sign-In & Security > Sign in with Apple > GoGoCash > Stop
+Using Apple ID.
 ```
 
 Both added paragraphs exist because of the 2026-08-13 rejection

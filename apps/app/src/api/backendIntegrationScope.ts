@@ -37,6 +37,7 @@ export function resolveAuthSocialProviders<T extends { id: string }>(
   source: AccountDataSource,
   options?: {
     minipayRuntime?: boolean;
+    nativeAppleEnabled?: boolean;
     nativeFacebookEnabled?: boolean;
     nativeGoogleEnabled?: boolean;
     platform?: string;
@@ -59,23 +60,43 @@ export function resolveAuthSocialProviders<T extends { id: string }>(
     return sourceProviders;
   }
 
-  // iOS offers NO third-party login service (App Review 4.8, 2026-08-13).
+  // iOS answers Guideline 4.8 with Sign in with Apple, and Google rides along.
   //
-  // Apple rejected submission 64251591-0394-46a3-a9d5-10d3111b83bd under
-  // Guideline 4.8: an app that uses a third-party login service must also offer
-  // an equivalent option that limits collection to name and email, lets the user
-  // keep that email private, and does not collect in-app interactions for
-  // advertising. Google on its own still trips the rule, so narrowing native to
-  // Google (#1730) did not clear it. iOS therefore ships phone OTP plus
-  // email/password — a first-party account system, which Guideline 4.8 does not
-  // cover — until Sign in with Apple lands, at which point Apple and Google are
-  // restored together. Profile-side linking is withdrawn on iOS for the same
-  // reason; see account/socialLinkPlatformSupport.ts.
+  // Apple rejected submission 64251591-0394-46a3-a9d5-10d3111b83bd under 4.8:
+  // an app that uses a third-party login service must also offer an equivalent
+  // option — one that limits collection to name and email, lets the user keep
+  // that email private, and does not collect in-app interactions for advertising.
+  // Sign in with Apple is the option Apple names. Google alone still trips the
+  // rule, which is why narrowing native to Google (#1730) did not clear it and
+  // why the interim fix removed every provider on iOS.
   //
-  // Android keeps Google: 4.8 is an App Store rule with no Play equivalent, so
-  // removing it there would cost signups and buy nothing.
+  // Apple and Google are restored TOGETHER and must stay that way: shipping
+  // Google without Apple re-triggers 4.8 immediately.
+  //
+  // Apple is ordered FIRST. `webAuthPage.socialProviders` lists google at index 1
+  // and apple at index 4, so registry order would put Google above the option
+  // that satisfies the rule — 4.8 and the Sign in with Apple HIG both expect the
+  // equivalent option to be at least as prominent. Sorting here leaves the shared
+  // registry, and the exact 8-label array pinned by auth-design-parity, untouched.
   if (options.platform === "ios") {
-    return [];
+    // Apple is load-bearing, not just first. If the availability probe fails —
+    // module missing from the binary, or the OS cannot honour it — Google must go
+    // with it, because Google standing alone is the exact 4.8 violation this
+    // change exists to fix. Falling back to phone plus email is a worse sign-in
+    // screen and a shippable one; falling back to Google alone is a rejection.
+    if (options.nativeAppleEnabled !== true) {
+      return [];
+    }
+    const iosAllowed = new Map<string, boolean>([
+      ["apple", true],
+      ["google", options.nativeGoogleEnabled === true],
+    ]);
+    // Filter over `providers`, not `sourceProviders`: apple sits in
+    // BACKEND_HIDDEN_PROVIDER_IDS (it stays hidden on web) and has already been
+    // stripped above, so filtering the narrowed list could never surface it.
+    return providers.filter((provider) => iosAllowed.get(provider.id) === true)
+      .slice()
+      .sort((a, b) => Number(b.id === "apple") - Number(a.id === "apple"));
   }
 
   // Android native sign-in is phone plus Google only (founder, 2026-08-13).

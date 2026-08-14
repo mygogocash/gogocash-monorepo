@@ -48,7 +48,36 @@ wallet · apple · x · microsoft
 
 Everything not in that set is shown — **including Facebook and Telegram**.
 
-## iOS shows no third-party login service at all (App Review 4.8, 2026-08-13)
+## iOS: Sign in with Apple first, Google second, coupled (App Review 4.8)
+
+**Current state.** `resolveAuthSocialProviders` returns `["apple", "google"]` on
+iOS, in that order. Apple is ordered first deliberately: the shared registry lists
+google at index 1 and apple at index 4, so registry order would rank Google above
+the option that satisfies 4.8, and both the guideline and the Sign in with Apple
+HIG expect the equivalent option to be at least as prominent.
+
+**They are coupled, not merely ordered.** If `useNativeAppleSignInAvailable`
+resolves false — module missing from the binary, or the OS cannot honour it — the
+resolver returns `[]` rather than Google alone. Google standing alone is the exact
+4.8 violation, so degrading to phone plus email is correct and shipping Google
+without Apple is a rejection. `backend-integration-scope.test.ts` pins this.
+
+Apple is never offered on Android: `expo-apple-authentication` has no Android
+implementation, and the gate is platform, not configuration.
+
+**Implementation.** `src/auth/nativeAppleAuth.ts` → hashed nonce to Apple, raw
+nonce to Firebase as `rawNonce`; read that file's header before touching it, the
+two values are not interchangeable and swapping them looks exactly like a console
+misconfiguration. `ios.usesAppleSignIn: true` in `app.config.js` makes the
+`expo-apple-authentication` plugin write `com.apple.developer.applesignin` at
+prebuild — never hand-write an `entitlements` key.
+
+Backend needed no change: `registration-source.manifest.ts` already enabled
+`firebase_apple`, and `auth.service.ts` resolves users on `id_firebase`. Apple
+**linking** from Profile would still need an `id_apple` field, a unique partial
+index, and `social-link-policy.ts` changes — not done, not required for login.
+
+## Historical: iOS showed no third-party login service (2026-08-13 → Apple ship)
 
 `resolveAuthSocialProviders` returns `[]` for `platform === "ios"`, before the
 hidden-set filter and regardless of `nativeGoogleEnabled`. Profile linking

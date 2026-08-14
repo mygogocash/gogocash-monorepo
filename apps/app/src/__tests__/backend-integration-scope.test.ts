@@ -29,21 +29,49 @@ describe("backendIntegrationScope", () => {
     ).toEqual(["facebook", "google", "line", "telegram"]);
   });
 
-  it("resolveAuthSocialProviders > backend iOS > offers no third-party login service at all", () => {
+  it("resolveAuthSocialProviders > backend iOS > offers Apple first, then Google", () => {
     // App Review Guideline 4.8 (rejection 2026-08-13, submission
-    // 64251591-0394-46a3-a9d5-10d3111b83bd): an app that uses a third-party
-    // login service must also offer an equivalent option (Sign in with Apple
-    // qualifies). Google ALONE still trips the rule, so `nativeGoogleEnabled:
-    // true` is passed here deliberately — a configured iOS OAuth client must not
-    // be able to put the tile back. iOS ships phone OTP + email/password only
-    // until Sign in with Apple lands.
+    // 64251591-0394-46a3-a9d5-10d3111b83bd): offering a third-party login service
+    // obliges an equivalent option, and Sign in with Apple is the one Apple names.
+    //
+    // Apple FIRST is the part worth pinning. The shared registry lists google at
+    // index 1 and apple at index 4, so registry order would rank Google above the
+    // option that satisfies the rule; 4.8 and the Sign in with Apple HIG both
+    // expect the equivalent option to be at least as prominent.
     expect(
       resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+        nativeAppleEnabled: true,
         nativeFacebookEnabled: true,
+        nativeGoogleEnabled: true,
+        platform: "ios",
+      }).map((p) => p.id),
+    ).toEqual(["apple", "google"]);
+  });
+
+  it("resolveAuthSocialProviders > backend iOS > drops Google too when Apple is unavailable", () => {
+    // The regression that would re-trigger 4.8, and the reason Apple is coupled
+    // rather than merely ordered first: if the availability probe fails on a
+    // device, Google must NOT be left standing alone. Falling back to phone plus
+    // email is a worse screen and a shippable one; Google alone is a rejection.
+    expect(
+      resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+        nativeAppleEnabled: false,
         nativeGoogleEnabled: true,
         platform: "ios",
       }),
     ).toEqual([]);
+  });
+
+  it("resolveAuthSocialProviders > backend Android > never offers Apple", () => {
+    // expo-apple-authentication has no Android implementation. The flag is passed
+    // true on purpose: platform, not configuration, is the gate.
+    expect(
+      resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+        nativeAppleEnabled: true,
+        nativeGoogleEnabled: true,
+        platform: "android",
+      }).map((p) => p.id),
+    ).toEqual(["google"]);
   });
 
   it("resolveAuthSocialProviders > backend Android > keeps Google only, even when Facebook is configured", () => {
