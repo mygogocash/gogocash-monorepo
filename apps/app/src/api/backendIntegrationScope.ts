@@ -1,3 +1,9 @@
+import {
+  violatesIosEquivalentLoginRule,
+  type AuthProviderId,
+  type PlatformProviderAvailability,
+} from "@gogocash/contracts";
+
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
 
 /**
@@ -32,6 +38,32 @@ const BACKEND_HIDDEN_PROVIDER_IDS = new Set([
   "microsoft",
 ]);
 
+/**
+ * Apply the admin matrix as a NARROWING filter and nothing else.
+ *
+ * `false` removes a provider. `true` and absent both keep whatever the caller
+ * already decided, which is what makes remote availability unable to add
+ * capability: the list handed in is already the compiled ceiling, so a remote
+ * `true` for a provider this binary cannot honour has nothing to re-add. That
+ * asymmetry is the whole safety property — a toggle can only ever show less than
+ * the build supports, never more, so it cannot surface a button that fails.
+ *
+ * Absent is deliberately identical to `true` rather than to `false`. The
+ * collection is empty on day one, and reading absence as "off" would silently
+ * remove every social button on first deploy.
+ */
+function narrowByRemoteAvailability<T extends { id: string }>(
+  providers: readonly T[],
+  remoteAvailability: PlatformProviderAvailability | undefined,
+): readonly T[] {
+  if (!remoteAvailability) {
+    return providers;
+  }
+  return providers.filter(
+    (provider) => remoteAvailability[provider.id as AuthProviderId] !== false,
+  );
+}
+
 export function resolveAuthSocialProviders<T extends { id: string }>(
   providers: readonly T[],
   source: AccountDataSource,
@@ -41,6 +73,18 @@ export function resolveAuthSocialProviders<T extends { id: string }>(
     nativeFacebookEnabled?: boolean;
     nativeGoogleEnabled?: boolean;
     platform?: string;
+    /**
+     * The admin matrix row for THIS platform, already selected by the caller.
+     *
+     * A slice rather than the whole matrix because "which row applies" is not a
+     * `Platform.OS` lookup: `miniapp` is a runtime condition, not an OS. The
+     * caller owns that decision; this function owns what to do with the answer.
+     *
+     * Undefined means the fetch failed, timed out, or has not completed — and
+     * the correct response to all three is to behave exactly as the build
+     * behaved before this feature existed.
+     */
+    remoteAvailability?: PlatformProviderAvailability;
   },
 ): readonly T[] {
   if (!isWeb3ExcludedFromMobileBackend(source)) {
@@ -57,7 +101,10 @@ export function resolveAuthSocialProviders<T extends { id: string }>(
   );
 
   if (!options?.platform || options.platform === "web") {
-    return sourceProviders;
+    return narrowByRemoteAvailability(
+      sourceProviders,
+      options?.remoteAvailability,
+    );
   }
 
   // iOS answers Guideline 4.8 with Sign in with Apple, and Google rides along.
@@ -94,7 +141,37 @@ export function resolveAuthSocialProviders<T extends { id: string }>(
     // Filter over `providers`, not `sourceProviders`: apple sits in
     // BACKEND_HIDDEN_PROVIDER_IDS (it stays hidden on web) and has already been
     // stripped above, so filtering the narrowed list could never surface it.
-    return providers.filter((provider) => iosAllowed.get(provider.id) === true)
+    const compiled = providers.filter(
+      (provider) => iosAllowed.get(provider.id) === true,
+    );
+    const remoteNarrowed = narrowByRemoteAvailability(
+      compiled,
+      options.remoteAvailability,
+    );
+
+    /*
+     * The rail runs LAST, over the post-narrowing set, and this ordering is the
+     * point of the whole precedence chain.
+     *
+     * `nativeAppleEnabled !== true` above catches a binary that cannot do Apple.
+     * It cannot catch an admin — or a tampered response — that disables Apple
+     * while leaving Google on, because that arrives through remote availability
+     * after the compiled check has already passed. Narrowing would then hand back
+     * Google standing alone, which is the exact state App Review rejected under
+     * Guideline 4.8.
+     *
+     * Asking the shared contract rather than re-deriving "a third-party provider
+     * with no Apple" keeps one definition of the rule on both sides of the wire,
+     * so the API's 409 and this coercion can never drift apart.
+     */
+    const iosAvailability: PlatformProviderAvailability = Object.fromEntries(
+      remoteNarrowed.map((provider) => [provider.id, true]),
+    ) as PlatformProviderAvailability;
+    if (violatesIosEquivalentLoginRule(iosAvailability)) {
+      return [];
+    }
+
+    return remoteNarrowed
       .slice()
       .sort((a, b) => Number(b.id === "apple") - Number(a.id === "apple"));
   }
@@ -112,12 +189,15 @@ export function resolveAuthSocialProviders<T extends { id: string }>(
   // `nativeFacebookEnabled` is intentionally NOT consulted: the native Meta SDK
   // seam in auth/nativeFacebookAuth.ts stays in place for a future re-enable,
   // but no environment configuration may surface the button before then.
-  return sourceProviders.filter((provider) => {
-    if (provider.id === "google") {
-      return options.nativeGoogleEnabled === true;
-    }
-    return false;
-  });
+  return narrowByRemoteAvailability(
+    sourceProviders.filter((provider) => {
+      if (provider.id === "google") {
+        return options.nativeGoogleEnabled === true;
+      }
+      return false;
+    }),
+    options.remoteAvailability,
+  );
 }
 
 export const PAYOUT_METHOD_TABS = ["promptpay", "bank", "crypto"] as const;

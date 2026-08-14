@@ -129,6 +129,155 @@ describe("backendIntegrationScope", () => {
     ).toEqual(webAuthPage.socialProviders);
   });
 
+  /*
+   * Slice 2 of the admin toggles: the matrix from the API narrows what a build
+   * already supports, and can never widen it.
+   *
+   * The API refuses an illegal write with 409, but the API and an installed
+   * binary ship on different release cycles — a phone from six weeks ago has to
+   * be unable to render an illegal screen even if the server is wrong or the
+   * response was tampered with. So every guarantee here is enforced client-side
+   * too, not assumed from the server.
+   */
+  describe("resolveAuthSocialProviders > remote availability", () => {
+    const iosCompiled = {
+      nativeAppleEnabled: true,
+      nativeGoogleEnabled: true,
+      platform: "ios",
+    } as const;
+
+    // The fail-safe default, and the single most important case: a failed fetch,
+    // a timeout, or a first render before the request resolves all arrive here as
+    // `undefined`, and all three must behave exactly as the build did before the
+    // feature existed. Never "all on" (the 4.8 violation) and never "all off"
+    // (nobody can sign in).
+    it("given no remote matrix > then behaves exactly as the compiled build", () => {
+      expect(
+        resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+          platform: "web",
+          remoteAvailability: undefined,
+        }).map((p) => p.id),
+      ).toEqual(["facebook", "google", "line", "telegram"]);
+    });
+
+    it("given an empty remote matrix > then changes nothing, since absence is not an opinion", () => {
+      // Day one: the collection is empty. Reading absence as "off" would strip
+      // every social button on first deploy.
+      expect(
+        resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+          platform: "web",
+          remoteAvailability: {},
+        }).map((p) => p.id),
+      ).toEqual(["facebook", "google", "line", "telegram"]);
+    });
+
+    it("disables a supported provider when the matrix says false", () => {
+      expect(
+        resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+          platform: "web",
+          remoteAvailability: { google: false },
+        }).map((p) => p.id),
+      ).toEqual(["facebook", "line", "telegram"]);
+    });
+
+    it("treats an explicit true as no change rather than as an instruction", () => {
+      expect(
+        resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+          platform: "web",
+          remoteAvailability: { google: true, line: false },
+        }).map((p) => p.id),
+      ).toEqual(["facebook", "google", "telegram"]);
+    });
+
+    /*
+     * The capability ceiling. A remote `true` cannot conjure a provider the
+     * binary has no module for — LINE and Telegram are browser-only flows that
+     * can never complete natively, and Facebook's native credential reaches
+     * Firebase as a web method and always fails. Surfacing any of them would be a
+     * 2.1 App Completeness rejection, strictly worse than showing fewer buttons.
+     */
+    it("cannot enable a provider the platform does not support", () => {
+      expect(
+        resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+          ...iosCompiled,
+          remoteAvailability: {
+            facebook: true,
+            line: true,
+            telegram: true,
+          },
+        }).map((p) => p.id),
+      ).toEqual(["apple", "google"]);
+    });
+
+    it("cannot enable Google on android when the build has no client ids", () => {
+      expect(
+        resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+          nativeGoogleEnabled: false,
+          platform: "android",
+          remoteAvailability: { google: true },
+        }),
+      ).toEqual([]);
+    });
+
+    it("narrows android to nothing when the matrix disables Google", () => {
+      expect(
+        resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+          nativeGoogleEnabled: true,
+          platform: "android",
+          remoteAvailability: { google: false },
+        }),
+      ).toEqual([]);
+    });
+
+    /*
+     * THE case this whole precedence order exists for.
+     *
+     * The compiled check passes — this binary can do Apple — so the existing
+     * `nativeAppleEnabled` guard does not fire. Apple is withdrawn afterwards, by
+     * the matrix, leaving Google standing alone: precisely the state App Review
+     * rejected on 2026-08-13. The rail must run after narrowing and take Google
+     * with it.
+     */
+    it("withdraws Google too when the matrix disables Apple on iOS", () => {
+      expect(
+        resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+          ...iosCompiled,
+          remoteAvailability: { apple: false, google: true },
+        }),
+      ).toEqual([]);
+    });
+
+    it("keeps Apple alone when the matrix disables only Google on iOS", () => {
+      // Apple by itself is compliant: it IS the qualifying equivalent option.
+      expect(
+        resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+          ...iosCompiled,
+          remoteAvailability: { google: false },
+        }).map((p) => p.id),
+      ).toEqual(["apple"]);
+    });
+
+    it("keeps Apple ordered first after narrowing", () => {
+      expect(
+        resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+          ...iosCompiled,
+          remoteAvailability: { apple: true, google: true },
+        }).map((p) => p.id),
+      ).toEqual(["apple", "google"]);
+    });
+
+    // Fixtures mode is the design-parity surface and must stay untouched by a
+    // production matrix: it returns the full registry regardless.
+    it("ignores the matrix entirely in fixtures mode", () => {
+      expect(
+        resolveAuthSocialProviders(webAuthPage.socialProviders, "fixtures", {
+          platform: "web",
+          remoteAvailability: { google: false, line: false },
+        }),
+      ).toEqual(webAuthPage.socialProviders);
+    });
+  });
+
   it("resolvePayoutMethodTabs > backend > omits crypto payout tab", () => {
     expect(resolvePayoutMethodTabs("backend")).toEqual(["promptpay", "bank"]);
   });

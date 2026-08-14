@@ -125,6 +125,11 @@ import {
   isBrowserSocialProviderId,
 } from "@mobile/auth/nativeSocialBrowserHandoff";
 import { isNativeFacebookSignInEnabled } from "@mobile/auth/nativeFacebookAuth";
+import type { PlatformProviderAvailability } from "@gogocash/contracts";
+import {
+  fetchAuthProviderAvailability,
+  resolveAvailabilityPlatform,
+} from "@mobile/auth/authProviderAvailability";
 import { useNativeAppleSignInAvailable } from "@mobile/auth/useNativeAppleSignInAvailable";
 import { useNativeFirebaseAuthAvailable } from "@mobile/auth/useNativeFirebaseAuthAvailable";
 import { resolveAuthSocialProviders } from "@mobile/api/backendIntegrationScope";
@@ -606,6 +611,40 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   // against the bundle id — so unlike Google there is nothing to configure and the
   // only question is whether the device can honour it.
   const nativeAppleEnabled = useNativeAppleSignInAvailable();
+
+  /*
+   * The admin-controlled matrix (#1823 slice 2).
+   *
+   * Starts undefined and stays undefined until a trusted answer arrives, so the
+   * first render — and every failed, slow, or malformed fetch — shows exactly the
+   * compiled provider set this build has always shown. The matrix can only ever
+   * remove buttons from that set, never add one, which is what stops a remote
+   * value surfacing a provider the binary cannot honour.
+   */
+  const [remoteAvailability, setRemoteAvailability] = useState<
+    PlatformProviderAvailability | undefined
+  >(undefined);
+  const availabilityPlatform = useMemo(
+    () => resolveAvailabilityPlatform(platform, { miniAppRuntime: minipayRuntime }),
+    [minipayRuntime, platform],
+  );
+  useEffect(() => {
+    if (!availabilityPlatform) {
+      return;
+    }
+    let cancelled = false;
+    void fetchAuthProviderAvailability(env.apiUrl).then((matrix) => {
+      // A resolved screen must not be mutated by a request from a previous one.
+      if (cancelled || !matrix) {
+        return;
+      }
+      setRemoteAvailability(matrix[availabilityPlatform]);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [availabilityPlatform, env.apiUrl]);
+
   const authSocialProviders = useMemo(
     () =>
       resolveAuthSocialProviders(webAuthPage.socialProviders, env.accountDataSource, {
@@ -614,6 +653,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         nativeFacebookEnabled,
         nativeGoogleEnabled,
         platform,
+        remoteAvailability,
       }),
     [
       env.accountDataSource,
@@ -622,6 +662,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       nativeFacebookEnabled,
       nativeGoogleEnabled,
       platform,
+      remoteAvailability,
     ],
   );
   // A single provider stretched across the grid reads as a wide tile with a small
