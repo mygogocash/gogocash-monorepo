@@ -650,6 +650,8 @@
   "walletTotalCashbackAvailable": "Total Cashback Available",
   "withdrawMethodEmptyLine1": "Choose how you'd like to get paid.",
   "withdrawMethodEmptyLine2": "Add your preferred payout method below.",
+  "mobileSubPageBackAction": "Back",
+  "mobileWithdrawFormHeading": "Withdraw your Cashback",
   "pdpaConsentBannerNativeTitle": "We use in-app analytics to improve GoGoCash.",
   "pdpaConsentBannerNativeBodyPart1": "GoGoCash does not track you across other companies' apps or websites, and we never share your data with data brokers or advertisers. To see what we collect and change your choices, read our ",
   "pdpaConsentNativeSettings": "Privacy settings",

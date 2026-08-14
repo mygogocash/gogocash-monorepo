@@ -149,7 +149,9 @@ function enterValidWithdrawal() {
   fireEvent.change(screen.getByPlaceholderText("0.00"), {
     target: { value: "1000" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Select your bank" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: /^Select your bank:/ }),
+  );
   fireEvent.click(screen.getByRole("button", { name: "Bangkok Bank" }));
 }
 
@@ -487,7 +489,9 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     // 2,100.00 was the remaining-cashback row, which the summary no longer shows.
     expect(screen.queryByText("2,100.00 THB")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Select your bank" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Select your bank:/ }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Bangkok Bank" }));
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
 
@@ -546,7 +550,9 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     await screen.findByText("LIMITED applied · You save 5.00 THB");
 
-    fireEvent.click(screen.getByRole("button", { name: "Select your bank" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Select your bank:/ }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Bangkok Bank" }));
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
 

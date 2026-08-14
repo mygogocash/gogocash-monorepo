@@ -89,6 +89,7 @@ import {
 } from "@mobile/withdraw/usePayoutMethods";
 import {
   isDigitPayoutAccountInput,
+  maskAccountNumber,
   normalizeDigitPayoutAccountInput,
   PayoutAccountValidationError,
 } from "@mobile/withdraw/payoutMethodModel";
@@ -272,7 +273,7 @@ function isExpectedWithdrawOutcome(error: unknown): boolean {
 
 const withdrawCopy = {
   screenTitle: "Withdraw",
-  cardHeading: "Withdraw Your Cashback Earnings",
+  cardHeading: "Withdraw your Cashback",
   amountLabel: "Enter Amount to Withdraw",
   availableLabel: "Available Amount",
   // Said the moment the amount becomes unusable, not after the customer
@@ -300,7 +301,6 @@ const withdrawCopy = {
     "Earn available GoGoCash cashback first (min 50 THB available, withdraw at least 25 THB GGC + 25 THB MyCashback).",
   gogocashAmountLabel: "GoGoCash amount",
   withdrawCta: "Withdraw",
-  backToWallet: "Back to Wallet",
   helpAria: "Explain total, pending, and withdrawn cashback",
   helpLines: [
     "Total is your lifetime confirmed cashback.",
@@ -316,7 +316,17 @@ function formatThb(value: number): string {
   });
 }
 
-type SelectOption = { value: string; label: string; sublabel?: string };
+type SelectOption = {
+  value: string;
+  label: string;
+  sublabel?: string;
+  /**
+   * What the CLOSED bar shows once this option is the chosen one, when that needs to say
+   * more than the list row does. The bank select uses it to name the account as well as
+   * the bank; every other caller omits it and the bar keeps showing `label`.
+   */
+  selectedLabel?: string;
+};
 
 /**
  * Tap-to-expand select that stands in for the web's MUI dropdowns (react-native has no native
@@ -373,11 +383,23 @@ function MoneyActionSelect({
   return (
     <View style={styles.selectWrap}>
       <Pressable
-        accessibilityLabel={accessibilityLabel ?? placeholder}
+        accessibilityLabel={
+          selected?.selectedLabel
+            ? `${accessibilityLabel ?? placeholder}: ${selected.selectedLabel}`
+            : accessibilityLabel ?? placeholder
+        }
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen((isOpen) => !isOpen)}
-        style={[styles.selectBar, showError ? styles.selectBarError : null]}
+        style={[
+          styles.selectBar,
+          /* Founder call 2026-08-13: a chosen value wears a green frame. Ordered before
+             the error border so that, if `showError` is ever allowed to fire while
+             something IS selected, red still wins — a wrong value must not look
+             confirmed. Today the two are mutually exclusive by construction. */
+          selected ? styles.selectBarSelected : null,
+          showError ? styles.selectBarError : null,
+        ]}
         testID={testID}
       >
         <Text
@@ -387,7 +409,7 @@ function MoneyActionSelect({
             selected ? null : styles.selectPlaceholder,
           ]}
         >
-          {selected ? selected.label : placeholder}
+          {selected ? (selected.selectedLabel ?? selected.label) : placeholder}
         </Text>
         <ChevronDownIcon color={colors.muted} size={18} />
       </Pressable>
@@ -1471,6 +1493,603 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   // phone-frame + keyboard-aware scroll.
   if (mode === "withdraw") {
     if (blockWithdrawForm) {
+      const blockedBody = (
+        <View style={styles.sectionWrap}>
+          {/* Phone reads the page name from the frame's back row. Desktop has no back
+              row — the persistent rail navigates — so it keeps the heading. */}
+          {isDesktop ? (
+            <Text style={styles.withdrawScreenTitle}>
+              {tc(withdrawCopy.screenTitle)}
+            </Text>
+          ) : null}
+          <CustomerAccountResourceState
+            embedded
+            loadingSkeleton={<WalletSkeleton />}
+            resource={walletResource}
+            resourceLabel="wallet"
+          />
+        </View>
+      );
+
+      if (isDesktop) {
+        return (
+          <AccountPageShell
+            activeRouteId="wallet"
+            showProfileRail
+            showTitle={false}
+            title={tc(withdrawCopy.screenTitle)}
+          >
+            {blockedBody}
+          </AccountPageShell>
+        );
+      }
+
+      // The blocked state needs the back row MORE than the form does: a member who
+      // cannot withdraw yet would otherwise be on a page with no way out.
+      return (
+        <ProfileSubPageFrame
+          activeRouteId="wallet"
+          onBackPress={goBackToOrigin}
+          title={tc(withdrawCopy.screenTitle)}
+        >
+          {blockedBody}
+        </ProfileSubPageFrame>
+      );
+    }
+
+    const withdrawBody = (
+      <View style={styles.sectionWrap}>
+        {/* Phone reads the page name from the frame's back row; desktop has no back
+          row — the persistent rail navigates — so it keeps the heading. */}
+        {isDesktop ? (
+          <Text style={styles.withdrawScreenTitle}>
+            {tc(withdrawCopy.screenTitle)}
+          </Text>
+        ) : null}
+
+        <View style={styles.withdrawCard}>
+          <View style={styles.withdrawHeaderRow}>
+            <Text style={styles.withdrawHeading}>
+              {tc(withdrawCopy.cardHeading)}
+            </Text>
+            <Pressable
+              accessibilityLabel={tc(withdrawCopy.helpAria)}
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={() => setHelpOpen((isOpen) => !isOpen)}
+              style={styles.helpButton}
+            >
+              <HelpIcon color={colors.muted} size={22} />
+            </Pressable>
+          </View>
+
+          {helpOpen ? (
+            <View style={styles.helpPanel}>
+              {withdrawCopy.helpLines.map((line) => (
+                <Text key={line} style={styles.helpLine}>
+                  • {tc(line)}
+                </Text>
+              ))}
+            </View>
+          ) : null}
+
+          <View style={styles.innerSection}>
+            {/* Amount block — big centered input with the brand-green underline */}
+            <View style={styles.amountBlock}>
+              <Text style={styles.amountLabel}>
+                {tc(withdrawCopy.amountLabel)}
+              </Text>
+              <View style={styles.amountInputWrap}>
+                <TextInput
+                  accessibilityLabel={tc(withdrawCopy.amountLabel)}
+                  // @ts-expect-error RN Web dataSet → data-ph-block (D8 DOM backstop)
+                  dataSet={{ phBlock: "true" }}
+                  inputMode="decimal"
+                  keyboardType="decimal-pad"
+                  onChangeText={setWithdrawAmount}
+                  placeholder="0.00"
+                  placeholderTextColor={colors.placeholder}
+                  style={styles.amountInput}
+                  value={withdrawAmount}
+                />
+              </View>
+              <Text style={styles.availableCaption}>
+                {tc(withdrawCopy.availableLabel)} :{" "}
+                {displayBalance === null
+                  ? "—"
+                  : `${formatThb(displayBalance)} THB`}
+              </Text>
+              {withdrawAmountProblem ? (
+                <Text
+                  style={styles.amountProblem}
+                  testID="withdraw-amount-problem"
+                >
+                  {withdrawAmountProblem.kind === "above_balance"
+                    ? tc(withdrawCopy.amountAboveBalanceLabel).replace(
+                        "{amount}",
+                        formatThb(withdrawAmountProblem.available),
+                      )
+                    : tc(withdrawCopy.amountBelowMinimumLabel).replace(
+                        "{amount}",
+                        formatThb(withdrawAmountProblem.minimum),
+                      )}
+                </Text>
+              ) : null}
+            </View>
+
+            {showMyCashbackToggle ? (
+              <View style={styles.fieldBlock}>
+                <Pressable
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: includeMyCashback }}
+                  accessibilityLabel={tc(withdrawCopy.myCashbackToggleLabel)}
+                  onPress={() => setIncludeMyCashback((on) => !on)}
+                  style={[
+                    styles.myCashbackToggleRow,
+                    stackMyCashbackToggle
+                      ? styles.myCashbackToggleRowStacked
+                      : null,
+                  ]}
+                  testID="withdraw-mycashback-toggle"
+                >
+                  <View style={styles.myCashbackToggleCopy}>
+                    <Text style={styles.fieldLabel}>
+                      {tc(withdrawCopy.myCashbackToggleLabel)}
+                    </Text>
+                    <Text style={styles.availableCaption}>
+                      {formatThb(linkedMyCashbackTHB ?? 0)} THB{" "}
+                      {tc("available")}
+                    </Text>
+                    {includeMyCashback && myCashbackInclusionBlocker ? (
+                      <Text
+                        style={[
+                          styles.availableCaption,
+                          { color: colors.danger },
+                        ]}
+                        testID="withdraw-mycashback-gate-blocker"
+                      >
+                        {myCashbackInclusionBlocker}
+                      </Text>
+                    ) : includeMyCashback ? null : (
+                      <Text style={styles.availableCaption}>
+                        {tc(withdrawCopy.myCashbackEarnHint)}
+                      </Text>
+                    )}
+                  </View>
+                  <View
+                    style={[
+                      styles.switchOuter,
+                      stackMyCashbackToggle
+                        ? styles.myCashbackToggleSwitchStacked
+                        : null,
+                      includeMyCashback && styles.switchOuterOn,
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.switchInner,
+                        includeMyCashback && styles.switchInnerOn,
+                      ]}
+                    />
+                  </View>
+                </Pressable>
+              </View>
+            ) : null}
+
+            {/* Withdrawal method + bank selectors */}
+            <View style={styles.fieldBlock}>
+              <Text style={styles.fieldLabel}>
+                {tc(withdrawCopy.methodLabel)}
+              </Text>
+              {/* One available method is a confirmed value, not a decision. The
+                  selector becomes interactive automatically when MiniPay adds a
+                  second option. */}
+              <MoneyActionSelect
+                accessibilityLabel={tc(withdrawCopy.methodLabel)}
+                onSelect={(method) => {
+                  trackWithdrawMethodSelected(null, {
+                    method,
+                    isFirstTime: methods.length === 0,
+                  });
+                  if (method === withdrawMethod) return;
+                  couponApplyGenerationRef.current = nextCouponApplyGeneration(
+                    couponApplyGenerationRef.current,
+                  );
+                  setCouponApplying(false);
+                  if (appliedCouponCode) {
+                    setCouponError(
+                      tc(
+                        "Withdrawal method changed — re-apply your coupon code.",
+                      ),
+                    );
+                  }
+                  setAppliedCouponCode(null);
+                  setAppliedFeePreview(null);
+                  setWithdrawMethod(method);
+                }}
+                options={[
+                  {
+                    value: "bank_transfer",
+                    label: tc(withdrawCopy.bankTransfer),
+                  },
+                  ...(minipayRuntime
+                    ? [
+                        {
+                          value: "minipay_manual",
+                          label: tc("MiniPay (Crypto)"),
+                        },
+                      ]
+                    : []),
+                ]}
+                placeholder={tc(withdrawCopy.bankTransfer)}
+                staticWhenSingleOption
+                testID="withdraw-method-select"
+                value={withdrawMethod}
+              />
+              {isMiniPayWithdraw ? (
+                <View style={{ gap: 10 }}>
+                  <TextInput
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    onChangeText={setMiniPayWithdrawAddress}
+                    placeholder={tc("0x… MiniPay wallet address")}
+                    placeholderTextColor={colors.placeholder}
+                    style={styles.amountInput}
+                    testID="withdraw-minipay-address"
+                    value={miniPayWithdrawAddress}
+                  />
+                  <View
+                    style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
+                  >
+                    {MANUAL_WITHDRAW_CURRENCIES.map((currency) => (
+                      <Pressable
+                        key={currency}
+                        accessibilityRole="button"
+                        onPress={() => setManualCurrency(currency)}
+                        style={[
+                          styles.manageButton,
+                          manualCurrency === currency && {
+                            borderColor: colors.primary,
+                          },
+                        ]}
+                        testID={`withdraw-currency-${currency}`}
+                      >
+                        <Text style={styles.manageButtonText}>{currency}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  <Text style={styles.minText}>
+                    {tc(withdrawCopy.availableLabel)}:{" "}
+                    {formatThb(knownBalanceUsd)} {manualCurrency}
+                  </Text>
+                </View>
+              ) : (
+                /* Only show the required-field border after a rejected submit. A saved
+                    default method is hydrated above and should never look invalid on load. */
+                <MoneyActionSelect
+                  accessibilityLabel={tc(withdrawCopy.bankPlaceholder)}
+                  hasError={withdrawMethodValidationAttempted}
+                  onSelect={(methodId) => {
+                    setSelectedMethodId(methodId);
+                    clearWithdrawMethodValidation();
+                  }}
+                  options={methods.map((m) => ({
+                    value: m.id,
+                    label: m.bankName,
+                    /* The list row disambiguates two accounts at one bank, so it keeps the
+                       full number. The closed bar is the payout destination a member
+                       confirms at a glance — bank alone could not answer "which account?"
+                       Masked with the SAME expression the Withdraw Methods page uses, so
+                       one account never shows two different tails across the two screens.
+                       Display only: #1134: a mask written back fails digits-only
+                       validation, and `accountNo` above stays the raw value. */
+                    selectedLabel: `${m.bankName} ${
+                      m.maskedAccount ?? maskAccountNumber(m.accountNo)
+                    }`,
+                    sublabel: m.accountNo,
+                  }))}
+                  placeholder={tc(withdrawCopy.bankPlaceholder)}
+                  testID="withdraw-bank-select"
+                  value={selectedMethodId || null}
+                />
+              )}
+              <View style={styles.minRow}>
+                <Text style={styles.minText}>
+                  {tc(withdrawCopy.minWithdrawLabel)}:{" "}
+                  {formatThb(effectiveMinWithdraw)} THB
+                </Text>
+                <Link asChild href="/method">
+                  <Pressable
+                    accessibilityRole="button"
+                    style={styles.manageButton}
+                  >
+                    <Text style={styles.manageButtonText}>
+                      {tc(withdrawCopy.manageMethod)}
+                    </Text>
+                  </Pressable>
+                </Link>
+              </View>
+            </View>
+
+            <View style={styles.couponCard}>
+              <View style={styles.couponHeader}>
+                <View style={styles.couponIcon}>
+                  <CouponIcon
+                    color={colors.primaryDark}
+                    size={20}
+                    strokeWidth={typography.iconStrokeWidth}
+                  />
+                </View>
+                <View style={styles.couponHeadingCopy}>
+                  <View style={styles.couponTitleRow}>
+                    <Text style={styles.fieldLabel}>
+                      {tc(withdrawCopy.couponLabel)}
+                    </Text>
+                    <View style={styles.optionalPill}>
+                      <Text style={styles.optionalPillText}>
+                        {tc("Optional")}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={styles.couponHelper}>
+                    {tc(
+                      "Apply a valid code to reduce the withdrawal fee. Your balance stays unchanged.",
+                    )}
+                  </Text>
+                </View>
+              </View>
+              <View
+                style={[
+                  styles.couponInputRow,
+                  stackCouponField ? styles.couponInputRowStacked : null,
+                ]}
+              >
+                <View
+                  style={[
+                    styles.couponInputShell,
+                    stackCouponField
+                      ? styles.couponInputShellStacked
+                      : styles.couponInputShellInline,
+                    couponFocused ? styles.couponInputShellFocused : null,
+                    couponError ? styles.couponInputShellError : null,
+                    appliedCouponCode ? styles.couponInputShellApplied : null,
+                  ]}
+                >
+                  {appliedCouponCode ? (
+                    <SuccessIcon color={colors.primaryDark} size={19} />
+                  ) : (
+                    <CouponIcon
+                      color={couponError ? colors.danger : colors.muted}
+                      size={19}
+                    />
+                  )}
+                  <TextInput
+                    accessibilityLabel={tc(withdrawCopy.couponLabel)}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    editable={!appliedCouponCode && !couponApplying}
+                    onBlur={() => setCouponFocused(false)}
+                    onChangeText={(value) => {
+                      setCouponInput(value);
+                      if (couponError) setCouponError(null);
+                    }}
+                    onFocus={() => setCouponFocused(true)}
+                    placeholder={tc(withdrawCopy.couponPlaceholder)}
+                    placeholderTextColor={colors.placeholder}
+                    style={styles.couponInput}
+                    testID="withdraw-coupon-input"
+                    value={couponInput}
+                  />
+                </View>
+                {appliedCouponCode ? (
+                  <MotionPressable
+                    accessibilityLabel={tc(withdrawCopy.couponRemove)}
+                    accessibilityRole="button"
+                    onPress={handleRemoveCoupon}
+                    pressScale={0.98}
+                    style={[
+                      styles.couponActionButton,
+                      styles.couponRemoveButton,
+                      stackCouponField
+                        ? styles.couponActionButtonStacked
+                        : null,
+                    ]}
+                  >
+                    <Text
+                      style={[styles.couponActionText, styles.couponRemoveText]}
+                    >
+                      {tc(withdrawCopy.couponRemove)}
+                    </Text>
+                  </MotionPressable>
+                ) : (
+                  <MotionPressable
+                    accessibilityLabel={tc(withdrawCopy.couponApply)}
+                    accessibilityRole="button"
+                    accessibilityState={{
+                      busy: couponApplying,
+                      disabled:
+                        couponApplying || couponInput.trim().length === 0,
+                    }}
+                    disabled={couponApplying || couponInput.trim().length === 0}
+                    onPress={handleApplyCoupon}
+                    pressScale={0.98}
+                    style={[
+                      styles.couponActionButton,
+                      stackCouponField
+                        ? styles.couponActionButtonStacked
+                        : null,
+                      couponApplying || couponInput.trim().length === 0
+                        ? styles.couponActionButtonDisabled
+                        : null,
+                    ]}
+                  >
+                    <Text style={styles.couponActionText}>
+                      {couponApplying
+                        ? tc("Applying…")
+                        : tc(withdrawCopy.couponApply)}
+                    </Text>
+                  </MotionPressable>
+                )}
+              </View>
+              {couponError ? (
+                <View
+                  accessibilityLiveRegion="polite"
+                  style={[styles.couponStatus, styles.couponStatusError]}
+                >
+                  <AlertIcon color={colors.danger} size={16} />
+                  <Text style={styles.couponErrorText}>{couponError}</Text>
+                </View>
+              ) : null}
+              {appliedCouponCode ? (
+                <View
+                  accessibilityLiveRegion="polite"
+                  style={[styles.couponStatus, styles.couponStatusApplied]}
+                >
+                  <SuccessIcon color={colors.primaryDark} size={16} />
+                  <Text style={styles.couponAppliedText}>
+                    {appliedCouponCode} {tc("applied")} · {tc("You save")}{" "}
+                    {formatThb(displayDiscount)} THB
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+
+            {/* Total Withdrawal Amount breakdown */}
+            <View style={styles.totalsBlock}>
+              <Text style={styles.fieldLabel}>
+                {tc(withdrawCopy.totalLabel)}
+              </Text>
+              {/* Founder call 2026-08-13: always listed, opening at 0.00 THB and tracking
+                  the field above. It used to appear only once a valid amount existed, so
+                  the summary grew a row mid-flow and pushed the total down as you typed.
+                  The fallback also absorbs a half-typed "1.2." — parseWithdrawAmount
+                  returns NaN there, which would otherwise format straight into the row. */}
+              <View style={styles.totalRow}>
+                <Text style={styles.totalRowLabel}>
+                  {tc(withdrawCopy.gogocashAmountLabel)}
+                </Text>
+                <Text style={styles.totalRowValue}>
+                  {formatThb(
+                    Number.isFinite(parsedWithdrawAmount) &&
+                      parsedWithdrawAmount > 0
+                      ? parsedWithdrawAmount
+                      : 0,
+                  )}{" "}
+                  THB
+                </Text>
+              </View>
+              {myCashbackIncludedTHB > 0 ? (
+                <View style={styles.totalRow} testID="withdraw-mycashback-line">
+                  <Text style={styles.totalRowLabel}>
+                    {tc(withdrawCopy.myCashbackSummaryLabel)}
+                  </Text>
+                  <Text style={styles.totalRowValue}>
+                    {formatThb(myCashbackIncludedTHB)} THB
+                  </Text>
+                </View>
+              ) : null}
+              <View style={styles.totalRow}>
+                <Text style={styles.totalRowLabel}>
+                  {tc(withdrawCopy.feeLabel)}
+                </Text>
+                {displayDiscount > 0 ? (
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 6,
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.totalRowValue,
+                        { textDecorationLine: "line-through", opacity: 0.55 },
+                      ]}
+                    >
+                      {formatThb(displayBaseFee)}
+                    </Text>
+                    <Text style={styles.totalRowValue}>
+                      {formatThb(displayFee)} THB
+                    </Text>
+                  </View>
+                ) : (
+                  <Text style={styles.totalRowValue}>
+                    {formatThb(displayFee)} THB
+                  </Text>
+                )}
+              </View>
+              {displayDiscount > 0 ? (
+                <View style={styles.totalRow}>
+                  <Text style={styles.totalRowLabel}>
+                    {tc(withdrawCopy.couponDiscountLabel)}
+                  </Text>
+                  <Text style={styles.totalRowValue}>
+                    −{formatThb(displayDiscount)} THB
+                  </Text>
+                </View>
+              ) : null}
+              <View style={styles.totalDivider} />
+              <View style={styles.totalRow}>
+                <Text style={styles.receiveLabel}>
+                  {tc(withdrawCopy.receiveLabel)}
+                </Text>
+                <Text style={styles.receiveValue}>
+                  {/* Founder call 2026-08-13: 0.00 THB, not an em dash. `localFeePreview`
+                      is computed on the device from the entered amount — there is no
+                      pending server quote this could be standing in for — so with no
+                      usable amount, zero is the true answer rather than a placeholder.
+                      An unusable amount is reported by `withdrawAmountProblem` separately,
+                      so this row only has to say how much. */}
+                  {`${formatThb(youWillReceive ?? 0)} THB`}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          {/* Notifications */}
+          {errors.length > 0 ? (
+            <View style={styles.errorBanner}>
+              <AlertIcon color={colors.danger} size={18} />
+              <View style={styles.errorContent}>
+                {errors.map((e, idx) => (
+                  <Text key={idx} style={styles.errorText}>
+                    • {e}
+                  </Text>
+                ))}
+              </View>
+            </View>
+          ) : null}
+
+          {successMsg ? (
+            <View style={styles.successBanner}>
+              <SuccessIcon color={colors.primaryDark} size={18} />
+              <Text style={styles.successText}>{successMsg}</Text>
+            </View>
+          ) : null}
+
+          {/* Founder call 2026-08-13: Withdraw alone. The "Back to Wallet" button beside
+              it is gone — the frame's back row at the top of the page is the exit, and two
+              of them a screen apart read as two destinations. */}
+          <View style={styles.withdrawActions}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={!!successMsg || withdrawing}
+              onPress={handleWithdraw}
+              style={[
+                styles.withdrawPrimary,
+                successMsg ? styles.primaryActionDisabled : null,
+              ]}
+            >
+              <Text style={styles.withdrawPrimaryText}>
+                {tc(withdrawCopy.withdrawCta)}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    );
+
+    if (isDesktop) {
       return (
         <AccountPageShell
           activeRouteId="wallet"
@@ -1478,555 +2097,20 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           showTitle={false}
           title={tc(withdrawCopy.screenTitle)}
         >
-          <View style={styles.sectionWrap}>
-            <Text style={styles.withdrawScreenTitle}>
-              {tc(withdrawCopy.screenTitle)}
-            </Text>
-            <CustomerAccountResourceState
-              embedded
-              loadingSkeleton={<WalletSkeleton />}
-              resource={walletResource}
-              resourceLabel="wallet"
-            />
-          </View>
+          {withdrawBody}
         </AccountPageShell>
       );
     }
 
     return (
-      <AccountPageShell
+      <ProfileSubPageFrame
         activeRouteId="wallet"
-        showProfileRail
-        showTitle={false}
+        keyboardAware
+        onBackPress={goBackToOrigin}
         title={tc(withdrawCopy.screenTitle)}
       >
-        <View style={styles.sectionWrap}>
-          <Text style={styles.withdrawScreenTitle}>
-            {tc(withdrawCopy.screenTitle)}
-          </Text>
-
-          <View style={styles.withdrawCard}>
-            <View style={styles.withdrawHeaderRow}>
-              <Text style={styles.withdrawHeading}>
-                {tc(withdrawCopy.cardHeading)}
-              </Text>
-              <Pressable
-                accessibilityLabel={tc(withdrawCopy.helpAria)}
-                accessibilityRole="button"
-                hitSlop={8}
-                onPress={() => setHelpOpen((isOpen) => !isOpen)}
-                style={styles.helpButton}
-              >
-                <HelpIcon color={colors.muted} size={22} />
-              </Pressable>
-            </View>
-
-            {helpOpen ? (
-              <View style={styles.helpPanel}>
-                {withdrawCopy.helpLines.map((line) => (
-                  <Text key={line} style={styles.helpLine}>
-                    • {tc(line)}
-                  </Text>
-                ))}
-              </View>
-            ) : null}
-
-            <View style={styles.innerSection}>
-              {/* Amount block — big centered input with the brand-green underline */}
-              <View style={styles.amountBlock}>
-                <Text style={styles.amountLabel}>
-                  {tc(withdrawCopy.amountLabel)}
-                </Text>
-                <View style={styles.amountInputWrap}>
-                  <TextInput
-                    accessibilityLabel={tc(withdrawCopy.amountLabel)}
-                    // @ts-expect-error RN Web dataSet → data-ph-block (D8 DOM backstop)
-                    dataSet={{ phBlock: "true" }}
-                    inputMode="decimal"
-                    keyboardType="decimal-pad"
-                    onChangeText={setWithdrawAmount}
-                    placeholder="0.00"
-                    placeholderTextColor={colors.placeholder}
-                    style={styles.amountInput}
-                    value={withdrawAmount}
-                  />
-                </View>
-                <Text style={styles.availableCaption}>
-                  {tc(withdrawCopy.availableLabel)} :{" "}
-                  {displayBalance === null
-                    ? "—"
-                    : `${formatThb(displayBalance)} THB`}
-                </Text>
-                {withdrawAmountProblem ? (
-                  <Text
-                    style={styles.amountProblem}
-                    testID="withdraw-amount-problem"
-                  >
-                    {withdrawAmountProblem.kind === "above_balance"
-                      ? tc(withdrawCopy.amountAboveBalanceLabel).replace(
-                          "{amount}",
-                          formatThb(withdrawAmountProblem.available),
-                        )
-                      : tc(withdrawCopy.amountBelowMinimumLabel).replace(
-                          "{amount}",
-                          formatThb(withdrawAmountProblem.minimum),
-                        )}
-                  </Text>
-                ) : null}
-              </View>
-
-              {showMyCashbackToggle ? (
-                <View style={styles.fieldBlock}>
-                  <Pressable
-                    accessibilityRole="switch"
-                    accessibilityState={{ checked: includeMyCashback }}
-                    accessibilityLabel={tc(withdrawCopy.myCashbackToggleLabel)}
-                    onPress={() => setIncludeMyCashback((on) => !on)}
-                    style={[
-                      styles.myCashbackToggleRow,
-                      stackMyCashbackToggle
-                        ? styles.myCashbackToggleRowStacked
-                        : null,
-                    ]}
-                    testID="withdraw-mycashback-toggle"
-                  >
-                    <View style={styles.myCashbackToggleCopy}>
-                      <Text style={styles.fieldLabel}>
-                        {tc(withdrawCopy.myCashbackToggleLabel)}
-                      </Text>
-                      <Text style={styles.availableCaption}>
-                        {formatThb(linkedMyCashbackTHB ?? 0)} THB{" "}
-                        {tc("available")}
-                      </Text>
-                      {includeMyCashback && myCashbackInclusionBlocker ? (
-                        <Text
-                          style={[
-                            styles.availableCaption,
-                            { color: colors.danger },
-                          ]}
-                          testID="withdraw-mycashback-gate-blocker"
-                        >
-                          {myCashbackInclusionBlocker}
-                        </Text>
-                      ) : includeMyCashback ? null : (
-                        <Text style={styles.availableCaption}>
-                          {tc(withdrawCopy.myCashbackEarnHint)}
-                        </Text>
-                      )}
-                    </View>
-                    <View
-                      style={[
-                        styles.switchOuter,
-                        stackMyCashbackToggle
-                          ? styles.myCashbackToggleSwitchStacked
-                          : null,
-                        includeMyCashback && styles.switchOuterOn,
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.switchInner,
-                          includeMyCashback && styles.switchInnerOn,
-                        ]}
-                      />
-                    </View>
-                  </Pressable>
-                </View>
-              ) : null}
-
-              {/* Withdrawal method + bank selectors */}
-              <View style={styles.fieldBlock}>
-                <Text style={styles.fieldLabel}>
-                  {tc(withdrawCopy.methodLabel)}
-                </Text>
-                {/* One available method is a confirmed value, not a decision. The
-                    selector becomes interactive automatically when MiniPay adds a
-                    second option. */}
-                <MoneyActionSelect
-                  accessibilityLabel={tc(withdrawCopy.methodLabel)}
-                  onSelect={(method) => {
-                    trackWithdrawMethodSelected(null, {
-                      method,
-                      isFirstTime: methods.length === 0,
-                    });
-                    if (method === withdrawMethod) return;
-                    couponApplyGenerationRef.current =
-                      nextCouponApplyGeneration(
-                        couponApplyGenerationRef.current,
-                      );
-                    setCouponApplying(false);
-                    if (appliedCouponCode) {
-                      setCouponError(
-                        tc(
-                          "Withdrawal method changed — re-apply your coupon code.",
-                        ),
-                      );
-                    }
-                    setAppliedCouponCode(null);
-                    setAppliedFeePreview(null);
-                    setWithdrawMethod(method);
-                  }}
-                  options={[
-                    {
-                      value: "bank_transfer",
-                      label: tc(withdrawCopy.bankTransfer),
-                    },
-                    ...(minipayRuntime
-                      ? [
-                          {
-                            value: "minipay_manual",
-                            label: tc("MiniPay (Crypto)"),
-                          },
-                        ]
-                      : []),
-                  ]}
-                  placeholder={tc(withdrawCopy.bankTransfer)}
-                  staticWhenSingleOption
-                  testID="withdraw-method-select"
-                  value={withdrawMethod}
-                />
-                {isMiniPayWithdraw ? (
-                  <View style={{ gap: 10 }}>
-                    <TextInput
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      onChangeText={setMiniPayWithdrawAddress}
-                      placeholder={tc("0x… MiniPay wallet address")}
-                      placeholderTextColor={colors.placeholder}
-                      style={styles.amountInput}
-                      testID="withdraw-minipay-address"
-                      value={miniPayWithdrawAddress}
-                    />
-                    <View
-                      style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
-                    >
-                      {MANUAL_WITHDRAW_CURRENCIES.map((currency) => (
-                        <Pressable
-                          key={currency}
-                          accessibilityRole="button"
-                          onPress={() => setManualCurrency(currency)}
-                          style={[
-                            styles.manageButton,
-                            manualCurrency === currency && {
-                              borderColor: colors.primary,
-                            },
-                          ]}
-                          testID={`withdraw-currency-${currency}`}
-                        >
-                          <Text style={styles.manageButtonText}>
-                            {currency}
-                          </Text>
-                        </Pressable>
-                      ))}
-                    </View>
-                    <Text style={styles.minText}>
-                      {tc(withdrawCopy.availableLabel)}:{" "}
-                      {formatThb(knownBalanceUsd)} {manualCurrency}
-                    </Text>
-                  </View>
-                ) : (
-                  /* Only show the required-field border after a rejected submit. A saved
-                      default method is hydrated above and should never look invalid on load. */
-                  <MoneyActionSelect
-                    accessibilityLabel={tc(withdrawCopy.bankPlaceholder)}
-                    hasError={withdrawMethodValidationAttempted}
-                    onSelect={(methodId) => {
-                      setSelectedMethodId(methodId);
-                      clearWithdrawMethodValidation();
-                    }}
-                    options={methods.map((m) => ({
-                      value: m.id,
-                      label: m.bankName,
-                      sublabel: m.accountNo,
-                    }))}
-                    placeholder={tc(withdrawCopy.bankPlaceholder)}
-                    testID="withdraw-bank-select"
-                    value={selectedMethodId || null}
-                  />
-                )}
-                <View style={styles.minRow}>
-                  <Text style={styles.minText}>
-                    {tc(withdrawCopy.minWithdrawLabel)}:{" "}
-                    {formatThb(effectiveMinWithdraw)} THB
-                  </Text>
-                  <Link asChild href="/method">
-                    <Pressable
-                      accessibilityRole="button"
-                      style={styles.manageButton}
-                    >
-                      <Text style={styles.manageButtonText}>
-                        {tc(withdrawCopy.manageMethod)}
-                      </Text>
-                    </Pressable>
-                  </Link>
-                </View>
-              </View>
-
-              <View style={styles.couponCard}>
-                <View style={styles.couponHeader}>
-                  <View style={styles.couponIcon}>
-                    <CouponIcon
-                      color={colors.primaryDark}
-                      size={20}
-                      strokeWidth={typography.iconStrokeWidth}
-                    />
-                  </View>
-                  <View style={styles.couponHeadingCopy}>
-                    <View style={styles.couponTitleRow}>
-                      <Text style={styles.fieldLabel}>
-                        {tc(withdrawCopy.couponLabel)}
-                      </Text>
-                      <View style={styles.optionalPill}>
-                        <Text style={styles.optionalPillText}>{tc("Optional")}</Text>
-                      </View>
-                    </View>
-                    <Text style={styles.couponHelper}>
-                      {tc(
-                        "Apply a valid code to reduce the withdrawal fee. Your balance stays unchanged.",
-                      )}
-                    </Text>
-                  </View>
-                </View>
-                <View
-                  style={[
-                    styles.couponInputRow,
-                    stackCouponField ? styles.couponInputRowStacked : null,
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.couponInputShell,
-                      stackCouponField
-                        ? styles.couponInputShellStacked
-                        : styles.couponInputShellInline,
-                      couponFocused ? styles.couponInputShellFocused : null,
-                      couponError ? styles.couponInputShellError : null,
-                      appliedCouponCode ? styles.couponInputShellApplied : null,
-                    ]}
-                  >
-                    {appliedCouponCode ? (
-                      <SuccessIcon color={colors.primaryDark} size={19} />
-                    ) : (
-                      <CouponIcon
-                        color={couponError ? colors.danger : colors.muted}
-                        size={19}
-                      />
-                    )}
-                    <TextInput
-                      accessibilityLabel={tc(withdrawCopy.couponLabel)}
-                      autoCapitalize="characters"
-                      autoCorrect={false}
-                      editable={!appliedCouponCode && !couponApplying}
-                      onBlur={() => setCouponFocused(false)}
-                      onChangeText={(value) => {
-                        setCouponInput(value);
-                        if (couponError) setCouponError(null);
-                      }}
-                      onFocus={() => setCouponFocused(true)}
-                      placeholder={tc(withdrawCopy.couponPlaceholder)}
-                      placeholderTextColor={colors.placeholder}
-                      style={styles.couponInput}
-                      testID="withdraw-coupon-input"
-                      value={couponInput}
-                    />
-                  </View>
-                  {appliedCouponCode ? (
-                    <MotionPressable
-                      accessibilityLabel={tc(withdrawCopy.couponRemove)}
-                      accessibilityRole="button"
-                      onPress={handleRemoveCoupon}
-                      pressScale={0.98}
-                      style={[
-                        styles.couponActionButton,
-                        styles.couponRemoveButton,
-                        stackCouponField ? styles.couponActionButtonStacked : null,
-                      ]}
-                    >
-                      <Text style={[styles.couponActionText, styles.couponRemoveText]}>
-                        {tc(withdrawCopy.couponRemove)}
-                      </Text>
-                    </MotionPressable>
-                  ) : (
-                    <MotionPressable
-                      accessibilityLabel={tc(withdrawCopy.couponApply)}
-                      accessibilityRole="button"
-                      accessibilityState={{
-                        busy: couponApplying,
-                        disabled: couponApplying || couponInput.trim().length === 0,
-                      }}
-                      disabled={couponApplying || couponInput.trim().length === 0}
-                      onPress={handleApplyCoupon}
-                      pressScale={0.98}
-                      style={[
-                        styles.couponActionButton,
-                        stackCouponField ? styles.couponActionButtonStacked : null,
-                        couponApplying || couponInput.trim().length === 0
-                          ? styles.couponActionButtonDisabled
-                          : null,
-                      ]}
-                    >
-                      <Text style={styles.couponActionText}>
-                        {couponApplying ? tc("Applying…") : tc(withdrawCopy.couponApply)}
-                      </Text>
-                    </MotionPressable>
-                  )}
-                </View>
-                {couponError ? (
-                  <View
-                    accessibilityLiveRegion="polite"
-                    style={[styles.couponStatus, styles.couponStatusError]}
-                  >
-                    <AlertIcon color={colors.danger} size={16} />
-                    <Text style={styles.couponErrorText}>{couponError}</Text>
-                  </View>
-                ) : null}
-                {appliedCouponCode ? (
-                  <View
-                    accessibilityLiveRegion="polite"
-                    style={[styles.couponStatus, styles.couponStatusApplied]}
-                  >
-                    <SuccessIcon color={colors.primaryDark} size={16} />
-                    <Text style={styles.couponAppliedText}>
-                      {appliedCouponCode} {tc("applied")} · {tc("You save")}{" "}
-                      {formatThb(displayDiscount)} THB
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
-
-              {/* Total Withdrawal Amount breakdown */}
-              <View style={styles.totalsBlock}>
-                <Text style={styles.fieldLabel}>
-                  {tc(withdrawCopy.totalLabel)}
-                </Text>
-                {Number.isFinite(parsedWithdrawAmount) &&
-                parsedWithdrawAmount > 0 ? (
-                  <View style={styles.totalRow}>
-                    <Text style={styles.totalRowLabel}>
-                      {tc(withdrawCopy.gogocashAmountLabel)}
-                    </Text>
-                    <Text style={styles.totalRowValue}>
-                      {formatThb(parsedWithdrawAmount)} THB
-                    </Text>
-                  </View>
-                ) : null}
-                {myCashbackIncludedTHB > 0 ? (
-                  <View
-                    style={styles.totalRow}
-                    testID="withdraw-mycashback-line"
-                  >
-                    <Text style={styles.totalRowLabel}>
-                      {tc(withdrawCopy.myCashbackSummaryLabel)}
-                    </Text>
-                    <Text style={styles.totalRowValue}>
-                      {formatThb(myCashbackIncludedTHB)} THB
-                    </Text>
-                  </View>
-                ) : null}
-                <View style={styles.totalRow}>
-                  <Text style={styles.totalRowLabel}>
-                    {tc(withdrawCopy.feeLabel)}
-                  </Text>
-                  {displayDiscount > 0 ? (
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 6,
-                      }}
-                    >
-                      <Text
-                        style={[
-                          styles.totalRowValue,
-                          { textDecorationLine: "line-through", opacity: 0.55 },
-                        ]}
-                      >
-                        {formatThb(displayBaseFee)}
-                      </Text>
-                      <Text style={styles.totalRowValue}>
-                        {formatThb(displayFee)} THB
-                      </Text>
-                    </View>
-                  ) : (
-                    <Text style={styles.totalRowValue}>
-                      {formatThb(displayFee)} THB
-                    </Text>
-                  )}
-                </View>
-                {displayDiscount > 0 ? (
-                  <View style={styles.totalRow}>
-                    <Text style={styles.totalRowLabel}>
-                      {tc(withdrawCopy.couponDiscountLabel)}
-                    </Text>
-                    <Text style={styles.totalRowValue}>
-                      −{formatThb(displayDiscount)} THB
-                    </Text>
-                  </View>
-                ) : null}
-                <View style={styles.totalDivider} />
-                <View style={styles.totalRow}>
-                  <Text style={styles.receiveLabel}>
-                    {tc(withdrawCopy.receiveLabel)}
-                  </Text>
-                  <Text style={styles.receiveValue}>
-                    {youWillReceive === null
-                      ? "—"
-                      : `${formatThb(youWillReceive)} THB`}
-                  </Text>
-                </View>
-              </View>
-            </View>
-
-            {/* Notifications */}
-            {errors.length > 0 ? (
-              <View style={styles.errorBanner}>
-                <AlertIcon color={colors.danger} size={18} />
-                <View style={styles.errorContent}>
-                  {errors.map((e, idx) => (
-                    <Text key={idx} style={styles.errorText}>
-                      • {e}
-                    </Text>
-                  ))}
-                </View>
-              </View>
-            ) : null}
-
-            {successMsg ? (
-              <View style={styles.successBanner}>
-                <SuccessIcon color={colors.primaryDark} size={18} />
-                <Text style={styles.successText}>{successMsg}</Text>
-              </View>
-            ) : null}
-
-            {/* Actions: Back to Wallet + Withdraw */}
-            <View style={styles.withdrawActions}>
-              <Link asChild href="/wallet">
-                <Pressable
-                  accessibilityRole="button"
-                  style={styles.withdrawSecondary}
-                >
-                  <Text style={styles.withdrawSecondaryText}>
-                    {tc(withdrawCopy.backToWallet)}
-                  </Text>
-                </Pressable>
-              </Link>
-              <Pressable
-                accessibilityRole="button"
-                disabled={!!successMsg || withdrawing}
-                onPress={handleWithdraw}
-                style={[
-                  styles.withdrawPrimary,
-                  successMsg ? styles.primaryActionDisabled : null,
-                ]}
-              >
-                <Text style={styles.withdrawPrimaryText}>
-                  {tc(withdrawCopy.withdrawCta)}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </AccountPageShell>
+        {withdrawBody}
+      </ProfileSubPageFrame>
     );
   }
 
@@ -2103,7 +2187,9 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               style={[
                 styles.tabPill,
                 createTab === "bank" && styles.tabPillActive,
-                isEditingMethod && createTab !== "bank" ? styles.tabPillLocked : null,
+                isEditingMethod && createTab !== "bank"
+                  ? styles.tabPillLocked
+                  : null,
               ]}
             >
               <BankIcon
@@ -2131,7 +2217,9 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               style={[
                 styles.tabPill,
                 createTab === "promptpay" && styles.tabPillActive,
-                isEditingMethod && createTab !== "promptpay" ? styles.tabPillLocked : null,
+                isEditingMethod && createTab !== "promptpay"
+                  ? styles.tabPillLocked
+                  : null,
               ]}
             >
               <PhoneIcon
@@ -2528,7 +2616,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         </View>
       ) : null}
 
-      {/* 3. Withdraw (mode="withdraw") renders via the AccountPageShell early-return above. */}
+      {/* 3. Withdraw (mode="withdraw") early-returns above — the locked frame on phone,
+          the profile shell on desktop — so it never reaches these blocks. */}
 
       {/* 4. MY CASHBACK VIEW */}
       {mode === "myCashback" ? (
@@ -2591,8 +2680,9 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           control members already use, and it sits where the eye lands after the form. */}
       {/* Add/Edit drops this: the frame's back row at the top of the page already
           returns the member to the list, and two identical exits a screen apart read as
-          two different destinations. Withdraw keeps it — those modes have no back row
-          yet, so removing it there would strand the member. */}
+          two different destinations. The remaining readers are `method` and `myCashback`,
+          which have no back row yet, so removing it there would strand the member.
+          (Withdraw never reaches here; its own Cancel/Withdraw pair is separate.) */}
       {mode === "methodCreate" ? null : (
         <Pressable
           accessibilityRole="button"
@@ -3065,7 +3155,11 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       backgroundColor: colors.card,
       borderRadius: radii.lg,
       gap: spacing.lg,
-      padding: spacing.lg,
+      // Founder call 2026-08-13: no inset of its own. The frame's sheet already supplies
+      // the 16pt page padding, so the card's own 24pt was a second margin — the form read
+      // as a narrow column on a 375pt phone. `gap` stays: that is the rhythm between the
+      // card's rows, not one of its four sides.
+      padding: 0,
     },
     withdrawHeaderRow: {
       alignItems: "flex-start",
@@ -3224,7 +3318,8 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       borderWidth: 1.5,
       flexDirection: "row",
       gap: spacing.sm,
-      minHeight: 52,
+      // Same reference box as the selects above it — they stack in one column.
+      minHeight: 44,
       paddingHorizontal: spacing.md,
     },
     couponInputShellInline: {
@@ -3251,7 +3346,10 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       fontSize: typography.label,
       fontWeight: "600",
       letterSpacing: 0.7,
-      minHeight: 48,
+      /* Stays BELOW couponInputShell's 44 so the shell decides the height. At 48 this
+         child won and the box rendered 51 despite its own minHeight — same relationship
+         the reference keeps between its `textInput` (40) and `inputBox` (44). */
+      minHeight: 40,
       outlineColor: "transparent",
       outlineWidth: 0,
       paddingVertical: 0,
@@ -3263,7 +3361,9 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       borderRadius: radii.md,
       borderWidth: 1,
       justifyContent: "center",
-      minHeight: 52,
+      // Founder call 2026-08-13: matches `manageButton`, the other secondary action on
+      // this page. Height only — Apply stays a filled rectangle, not an outlined pill.
+      minHeight: 36,
       minWidth: 112,
       paddingHorizontal: spacing.lg,
     },
@@ -3349,10 +3449,16 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       borderWidth: 1.5,
       flexDirection: "row",
       justifyContent: "space-between",
-      minHeight: 56,
+      /* Founder call 2026-08-13: Personal Information's `inputBox` is the reference box
+         for the whole app, and this was 56 against its 44. Same drift ProfileInfoPanel
+         already corrected on its side — see its "read as different apps" note. */
+      minHeight: 44,
       // Clip to the radius so the rounded corners don't rasterize "horns" under the focus layer.
       overflow: "hidden",
       paddingHorizontal: 16,
+    },
+    selectBarSelected: {
+      borderColor: colors.primary,
     },
     selectBarError: {
       borderColor: colors.danger,
@@ -3380,7 +3486,9 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       borderBottomWidth: 1,
       gap: 2,
       justifyContent: "center",
-      minHeight: 52,
+      // Matches the reference's own `dropdownOption`: a dropdown row and the field that
+      // opens it sit in one column, so a difference between them reads as a misaligned form.
+      minHeight: 44,
       paddingHorizontal: 16,
       paddingVertical: 10,
     },
@@ -3462,23 +3570,6 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       flexWrap: "wrap",
       gap: 12,
       justifyContent: "center",
-    },
-    withdrawSecondary: {
-      alignItems: "center",
-      borderColor: colors.muted,
-      borderRadius: radii.chip,
-      borderWidth: 1,
-      flexGrow: 1,
-      justifyContent: "center",
-      minHeight: 52,
-      minWidth: 140,
-      paddingHorizontal: 24,
-    },
-    withdrawSecondaryText: {
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: 15,
-      fontWeight: "600",
     },
     withdrawPrimary: {
       alignItems: "center",

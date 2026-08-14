@@ -49,7 +49,10 @@ describe("CustomerMoneyActionScreen — withdraw web parity (form step)", () => 
   it("withdraw form > renders the web Withdraw page copy + structure", () => {
     renderWithdrawScreen();
 
-    expect(screen.getByText("Withdraw Your Cashback Earnings")).toBeTruthy();
+    // Founder call 2026-08-13: shortened from "Withdraw Your Cashback Earnings". The web
+    // app still carries the long version — see withdraw-i18n-a11y-phase5 for why this one
+    // lives in the mobile overlay.
+    expect(screen.getByText("Withdraw your Cashback")).toBeTruthy();
     expect(screen.getByText("Enter Amount to Withdraw")).toBeTruthy();
     expect(screen.getByText(/Available Amount/)).toBeTruthy();
     expect(screen.getByText("Withdrawal Method")).toBeTruthy();
@@ -60,7 +63,9 @@ describe("CustomerMoneyActionScreen — withdraw web parity (form step)", () => 
     );
     // The fixture mirrors a persisted default payout method. The form should
     // hydrate it instead of presenting the selector as missing/invalid.
-    expect(screen.getByText("Kasikorn Bank")).toBeTruthy();
+    // Founder call 2026-08-13: the bar names the ACCOUNT, not just the bank, so an exact
+    // "Kasikorn Bank" match no longer holds — the masked tail rides in the same node.
+    expect(screen.getByText(/^Kasikorn Bank \*{4}\d{4}$/)).toBeTruthy();
     expect(screen.queryByText("Select your bank")).toBeNull();
     expect(screen.getByText(/Minimum withdrawal/)).toBeTruthy();
     expect(screen.getByText("Manage Method")).toBeTruthy();
@@ -106,11 +111,19 @@ describe("CustomerMoneyActionScreen — withdraw web parity (form step)", () => 
     expect(screen.queryByText("2,180.24 THB")).toBeNull();
   });
 
-  it("withdraw form > given no amount entered > then 'You will receive' shows an em dash, not 0.00", () => {
+  it("withdraw form > given no amount entered > then 'You will receive' shows 0.00 THB", () => {
     renderWithdrawScreen();
 
-    // The empty form must not imply a 0.00 payout before anything is typed.
-    // "You will receive" shows an em dash until a valid amount is entered.
-    expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(1);
+    /*
+     * REVERSED by founder call 2026-08-13. This previously asserted an em dash, on the
+     * reasoning that an empty form "must not imply a 0.00 payout".
+     *
+     * That reasoning assumed the dash stood in for an unknown. It does not: the preview is
+     * computed on the device from the entered amount, so with nothing entered the payout
+     * really is zero and the dash was withholding an answer the screen already had.
+     */
+    expect(
+      screen.getByText("You will receive").parentElement?.textContent,
+    ).toContain("0.00 THB");
   });
 });
