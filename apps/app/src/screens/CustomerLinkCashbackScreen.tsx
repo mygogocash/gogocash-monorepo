@@ -242,7 +242,7 @@ function createLinkCashbackScreenStyles(colors: ThemeColors) {
     textAlign: "center",
   },
   linkActionText: {
-    color: colors.white,
+    color: colors.onPrimary,
     fontFamily: typography.family,
     fontSize: typography.action,
     fontWeight: typography.actionWeight,

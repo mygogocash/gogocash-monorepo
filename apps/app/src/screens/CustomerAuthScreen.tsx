@@ -3712,7 +3712,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
     backgroundColor: pickThemed(colors, "#ECECEC", colors.fieldMuted),
   },
   primaryActionText: {
-    color: colors.white,
+    color: colors.onPrimary,
     fontFamily: typography.family,
     fontSize: 14,
     fontWeight: "400",

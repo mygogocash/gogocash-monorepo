@@ -9,6 +9,7 @@ import { DeviceMobile, Moon, Sun, type IconComponent } from "@mobile/theme/icons
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import type { ThemePreference } from "@mobile/theme/themePreference";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 
 const APPEARANCE_OPTION_ICONS: Record<ThemePreference, IconComponent> = {
   system: DeviceMobile,
@@ -113,13 +114,7 @@ function createStyles(colors: ThemeColors) {
       gap: spacing.md,
       padding: spacing.lg,
     },
-    sectionTitle: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: 20,
-      fontWeight: "600",
-      lineHeight: 28,
-    },
+    sectionTitle: sectionHeaderStyle(colors),
     helper: {
       color: colors.muted,
       fontFamily: typography.family,

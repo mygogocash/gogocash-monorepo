@@ -225,7 +225,7 @@ function createGoGoTrackDetectionBannerStyles(colors: ThemeColors) {
     opacity: 0.72,
   },
   buttonText: {
-    color: colors.white,
+    color: colors.onPrimary,
     fontSize: 14,
     fontWeight: "700",
   },

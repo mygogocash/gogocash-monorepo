@@ -45,6 +45,7 @@ import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 
 type SavedPromptPayMethod = {
   accountName: string;
@@ -916,13 +917,7 @@ function createAccountSetupScreenStyles(colors: ThemeColors) {
   sectionHeading: {
     gap: 8,
   },
-  sectionTitle: {
-    color: pickThemed(colors, "#103522", colors.accent),
-    fontFamily: typography.family,
-    fontSize: 16,
-    fontWeight: "700",
-    lineHeight: 22,
-  },
+  sectionTitle: sectionHeaderStyle(colors),
   sectionDescription: {
     color: "#5B6B61",
     fontFamily: typography.family,
@@ -1004,7 +999,7 @@ function createAccountSetupScreenStyles(colors: ThemeColors) {
     paddingHorizontal: 18,
   },
   primaryActionText: {
-    color: colors.white,
+    color: colors.onPrimary,
     fontFamily: typography.family,
     fontSize: 15,
     fontWeight: "700",

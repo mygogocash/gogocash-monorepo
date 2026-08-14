@@ -201,10 +201,11 @@ describe("CustomerCreditScoreScreen information hierarchy (#1426)", () => {
   });
 
   it("uses one section-title scale for both section headings", () => {
-    const breakdown = creditScoreSource.match(/breakdownTitle:\s*\{[\s\S]*?fontSize:\s*(\d+)/);
-    const benefits = creditScoreSource.match(/benefitsTitle:\s*\{[\s\S]*?fontSize:\s*(\d+)/);
-    expect(breakdown?.[1]).toBeDefined();
-    expect(breakdown?.[1]).toBe(benefits?.[1]);
+    // Both now wear the app-wide locked section header (see section-header-lock) rather than
+    // each declaring a size that happened to agree. One declaration, so they cannot diverge.
+    for (const name of ["breakdownTitle", "benefitsTitle"]) {
+      expect(creditScoreSource, name).toContain(`${name}: sectionHeaderStyle(colors),`);
+    }
   });
 
   it("renders the tier ladder from the API, not a hardcoded list", () => {

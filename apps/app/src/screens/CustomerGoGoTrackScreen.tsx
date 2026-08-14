@@ -39,6 +39,7 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
 const GOTOTRACK_EDUCATION_VARIANTS = ["control", "test"] as const;
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 import {
   createUnsupportedGoGoTrackDetector,
   type GoGoTrackDetector,
@@ -212,7 +213,7 @@ export function CustomerGoGoTrackScreen({
         <View style={styles.hero}>
           <View style={styles.heroIcon}>
             <ShieldIcon
-              color={colors.white}
+              color={colors.onPrimary}
               size={28}
               strokeWidth={typography.iconStrokeWidth}
             />
@@ -813,13 +814,7 @@ function createGoGoTrackScreenStyles(colors: ThemeColors) {
       flex: 1,
       gap: 4,
     },
-    sectionTitle: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: 18,
-      fontWeight: "800",
-      lineHeight: 24,
-    },
+    sectionTitle: sectionHeaderStyle(colors),
     sectionSubtitle: {
       color: colors.muted,
       fontFamily: typography.family,
@@ -1005,7 +1000,7 @@ function createGoGoTrackScreenStyles(colors: ThemeColors) {
       opacity: 0.5,
     },
     primaryButtonText: {
-      color: colors.white,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: typography.body,
       fontWeight: "800",

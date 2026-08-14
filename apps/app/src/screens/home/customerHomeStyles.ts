@@ -439,7 +439,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     paddingHorizontal: 12,
   },
   searchResultActionText: {
-    color: colors.white,
+    color: colors.onPrimary,
     fontFamily: typography.family,
     fontSize: 16,
     fontWeight: typography.bodyWeight,
@@ -681,7 +681,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     boxShadow: "0 8px 18px -6px rgba(0, 204, 153, 0.7)",
   },
   desktopGoLinkGoBadgeText: {
-    color: colors.white,
+    color: colors.onPrimary,
     fontFamily: typography.family,
     fontSize: 13,
     fontWeight: "800",
@@ -757,7 +757,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     width: 18,
   },
   desktopGoLinkStepNumText: {
-    color: colors.white,
+    color: colors.onPrimary,
     fontFamily: typography.family,
     fontSize: 10,
     fontWeight: "700",
@@ -843,7 +843,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     width: "100%",
   },
   desktopGoLinkActionText: {
-    color: colors.white,
+    color: colors.onPrimary,
     fontFamily: typography.family,
     fontSize: 16,
     fontWeight: "600",
@@ -873,6 +873,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
   },
   sectionTitle: {
     color: pickThemed(colors, "#103522", colors.primary),
+    flexShrink: 1,
     fontFamily: typography.family,
     fontSize: 18,
     fontWeight: typography.sectionTitleWeight,

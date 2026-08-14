@@ -103,6 +103,13 @@ const missingOrdersSource = readFileSync(
 
 /** Pull one `StyleSheet.create` entry's body, comments stripped. */
 function styleBody(source: string, name: string): string {
+  // A style built from a shared helper is one line — `name: sectionHeaderStyle(colors),` —
+  // with no `{` to open a block. Checked first, because the block pattern below would
+  // otherwise run past it to the next `},` and report a NEIGHBOUR's declarations as this
+  // style's.
+  const shared = source.match(new RegExp(`\\n\\s{2,6}${name}: [A-Za-z][^\\n]*,\\n`));
+  if (shared) return shared[0].trim();
+
   const match = source.match(
     new RegExp(`\\n\\s{2,6}${name}: \\{([\\s\\S]*?)\\n\\s{2,6}\\},`),
   );
@@ -530,7 +537,11 @@ describe("Missing Orders — two sub-sections", () => {
       expect(screen.queryByText("Your purchase")).toBeNull();
     });
 
-    it("matches Personal Information's heading, read from it rather than copied", () => {
+    it("matches Personal Information's heading — now the same style, not the same numbers", () => {
+      // This used to compare scraped fontSize/fontWeight between the two. Both headings now
+      // wear the app-wide locked section header (see section-header-lock), which is a
+      // STRONGER guarantee than matching numbers: there is one declaration, so they cannot
+      // drift apart at all. Asserted on both sides so neither can quietly leave the lock.
       const panel = readFileSync(
         resolve(
           dirname(fileURLToPath(import.meta.url)),
@@ -538,26 +549,20 @@ describe("Missing Orders — two sub-sections", () => {
         ),
         "utf8",
       );
-      const reference = styleBody(panel, "infoTitle");
-      const heading = styleBody(missingOrdersSource, "sectionTitle");
 
-      for (const property of ["fontSize", "fontWeight"]) {
-        expect(declaration(heading, property), property).toBe(
-          declaration(reference, property),
-        );
-      }
+      expect(styleBody(panel, "infoTitle")).toContain("sectionHeaderStyle(colors)");
+      expect(styleBody(missingOrdersSource, "sectionTitle")).toContain(
+        "sectionHeaderStyle(colors)",
+      );
     });
 
     it("the claim-list heading is the same heading, not a near-match", () => {
       // Founder call 2026-08-14. It was 20/700 against the form section's 24/500 — two
-      // headings on one page, one bolder and smaller than the other. Read from the section
-      // style rather than re-typed, so the pair cannot drift apart again.
-      const section = styleBody(missingOrdersSource, "sectionTitle");
-      const claimList = styleBody(missingOrdersSource, "claimHistoryTitle");
-
-      for (const property of ["fontSize", "fontWeight", "color"]) {
-        expect(declaration(claimList, property), property).toBe(
-          declaration(section, property),
+      // headings on one page, one bolder and smaller than the other. They are now the same
+      // shared style, so the pair cannot drift apart again.
+      for (const name of ["sectionTitle", "claimHistoryTitle"]) {
+        expect(styleBody(missingOrdersSource, name), name).toContain(
+          "sectionHeaderStyle(colors)",
         );
       }
     });

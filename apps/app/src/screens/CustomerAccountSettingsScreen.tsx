@@ -61,6 +61,7 @@ import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 
 // Web-parity "Join our Community" banner images. The "Join Us on" text + brand logo are baked
 // into each PNG, matching the web SubPage which renders /images/account-settings/community/<id>.png.
@@ -1120,13 +1121,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
       gap: spacing.md,
       padding: spacing.lg,
     },
-    sectionTitle: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: 20,
-      fontWeight: "600",
-      lineHeight: 28,
-    },
+    sectionTitle: sectionHeaderStyle(colors),
     subscriptionCard: {
       borderColor: colors.border,
       borderRadius: radii.md,
@@ -1152,7 +1147,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
       width: "100%",
     },
     subscriptionButtonText: {
-      color: colors.white,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "600",

@@ -27,6 +27,7 @@ import { motion } from "@mobile/theme/motion";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 
 type PermissionItem = (typeof webGoGoTrackPermissionsPage.items)[number];
 type TogglePermissionItem = Extract<PermissionItem, { kind: "toggle" }>;
@@ -284,13 +285,7 @@ function createGrantSectionStyles(colors: ThemeColors) {
     sectionIntro: {
       gap: 6,
     },
-    sectionTitle: {
-      color: colors.accent,
-      fontFamily: typography.family,
-      fontSize: 22,
-      fontWeight: "700",
-      lineHeight: 29,
-    },
+    sectionTitle: sectionHeaderStyle(colors),
     microNotice: {
       color: colors.muted,
       fontFamily: typography.family,

@@ -1239,7 +1239,7 @@ function createWalletScreenStyles(colors: ThemeColors) {
     minHeight: 36,
   },
   metricWithdrawText: {
-    color: colors.white,
+    color: colors.onPrimary,
     fontFamily: typography.family,
     fontSize: 14,
     fontWeight: "600",

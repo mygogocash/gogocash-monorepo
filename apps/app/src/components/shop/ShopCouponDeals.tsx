@@ -25,6 +25,7 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { motion } from "@mobile/theme/motion";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 
 type ShopCouponDealsProps = {
   brandId: string;
@@ -331,12 +332,7 @@ function createStyles(colors: ThemeColors) {
     section: {
       gap: spacing.lg,
     },
-    sectionTitle: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: 22,
-      fontWeight: "700",
-    },
+    sectionTitle: sectionHeaderStyle(colors),
     couponList: {
       gap: spacing.md,
     },
@@ -429,7 +425,7 @@ function createStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.lg,
     },
     useButtonText: {
-      color: colors.white,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "700",

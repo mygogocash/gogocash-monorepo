@@ -203,7 +203,7 @@ function createStepStyles(colors: ThemeColors) {
       width: 22,
     },
     stepBadgeText: {
-      color: colors.white,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: 12,
       fontWeight: "800",

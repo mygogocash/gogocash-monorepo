@@ -130,6 +130,7 @@ import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography, shadows } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 
 type MoneyActionMode = "method" | "methodCreate" | "myCashback" | "withdraw";
 
@@ -2148,7 +2149,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
 
           <Link asChild href="/method/create">
             <Pressable style={styles.primaryAction}>
-              <PlusIcon color={colors.white} size={16} />
+              <PlusIcon color={colors.onPrimary} size={16} />
               <Text style={styles.primaryActionText}>
                 {tc("Add Payout Method")}
               </Text>
@@ -2817,7 +2818,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       opacity: 0.5,
     },
     primaryActionText: {
-      color: colors.white,
+      color: colors.onPrimary,
       fontSize: typography.body,
       fontWeight: "700",
     },
@@ -3166,14 +3167,9 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       flexDirection: "row",
       gap: 8,
     },
-    withdrawHeading: {
-      color: colors.ink,
+    withdrawHeading: sectionHeaderStyle(colors, {
       flex: 1,
-      fontFamily: typography.family,
-      fontSize: 22,
-      fontWeight: "500",
-      lineHeight: 28,
-    },
+    }),
     helpButton: {
       alignItems: "center",
       justifyContent: "center",
@@ -3374,7 +3370,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       opacity: 0.42,
     },
     couponActionText: {
-      color: colors.white,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "700",
@@ -3582,7 +3578,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       paddingHorizontal: 24,
     },
     withdrawPrimaryText: {
-      color: colors.white,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: 16,
       fontWeight: "600",

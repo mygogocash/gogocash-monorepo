@@ -18,6 +18,7 @@ import { openTrackedDestination } from "@mobile/lib/openTrackedDestination";
 import { captureHandledException } from "@mobile/observability/client";
 import { classifyClientError } from "@mobile/observability/exceptionIdentity";
 import { useTheme } from "@mobile/theme/ThemeProvider";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import {
   mobileSessionMatchesIdentity,
@@ -363,7 +364,10 @@ function ProductCard({ product }: { product: CustomerCatalogProduct }) {
 
 function SectionTitle({ title }: { title: string }) {
   const { colors } = useTheme();
-  return <Text style={[styles.sectionTitle, { color: colors.ink }]}>{title}</Text>;
+  // This screen's stylesheet is static — built once at module scope, with no theme to read —
+  // so the lock is applied here, where `colors` exists. The inline `color` this used to carry
+  // is gone deliberately: it would have overridden the locked one.
+  return <Text style={sectionHeaderStyle(colors)}>{title}</Text>;
 }
 
 function StateText({ label }: { label: string }) {
@@ -430,10 +434,6 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 28,
-    fontWeight: "800",
-  },
-  sectionTitle: {
-    fontSize: 20,
     fontWeight: "800",
   },
   bodyText: {

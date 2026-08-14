@@ -1264,7 +1264,7 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
     backgroundColor: pickThemed(colors, "#ECECEC", colors.fieldMuted),
   },
   nextButtonText: {
-    color: colors.white,
+    color: colors.onPrimary,
   },
   nextButtonTextDisabled: {
     color: colors.muted,
@@ -1308,7 +1308,7 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
     width: "100%",
   },
   successContinueText: {
-    color: colors.white,
+    color: colors.onPrimary,
     fontFamily: typography.family,
     fontSize: 15,
     fontWeight: "800",

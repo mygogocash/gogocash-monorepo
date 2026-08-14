@@ -18,6 +18,7 @@ import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 import { useUserRating } from "@mobile/rating/useUserRating";
 import type { RatingRowHref, RatingViewModel } from "@mobile/rating/mapRatingToViewModel";
 import {
@@ -675,13 +676,7 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
   // one job, both competing with the 72px score. Section titles now share ONE
   // value (see benefitsTitle), giving a single hierarchy: score 72 > section 22
   // > body 15 > group label 12.
-  breakdownTitle: {
-    color: pickThemed(colors, "#103522", colors.accent),
-    fontFamily: typography.family,
-    fontSize: 22,
-    fontWeight: "600",
-    lineHeight: 28,
-  },
+  breakdownTitle: sectionHeaderStyle(colors),
   scoreRowTitleLine: {
     alignItems: "center",
     flexDirection: "row",
@@ -801,13 +796,7 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
     gap: spacing.md,
   },
   // Same scale as breakdownTitle on purpose — see the note there.
-  benefitsTitle: {
-    color: pickThemed(colors, "#103522", colors.accent),
-    fontFamily: typography.family,
-    fontSize: 22,
-    fontWeight: "600",
-    lineHeight: 28,
-  },
+  benefitsTitle: sectionHeaderStyle(colors),
   benefitGroup: {
     gap: spacing.sm,
   },

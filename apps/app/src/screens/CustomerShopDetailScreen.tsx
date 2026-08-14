@@ -122,6 +122,7 @@ import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 
 const shopBannerAssets = {
   "home-side-watch": sideWatchImage,
@@ -1417,7 +1418,7 @@ function ShopReferralCard({
         pressScale={0.98}
         style={styles.shareButton}
       >
-        <ShareIcon color={colors.white} size={16} strokeWidth={2} />
+        <ShareIcon color={colors.onPrimary} size={16} strokeWidth={2} />
         <Text style={styles.shareButtonText}>
           {tc(referralCopy.actionLabel)}
         </Text>
@@ -2034,13 +2035,7 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     trackingSection: {
       gap: 24,
     },
-    sectionTitle: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: 20,
-      fontWeight: "600",
-      lineHeight: 26,
-    },
+    sectionTitle: sectionHeaderStyle(colors),
     trackingRow: {
       flexDirection: "row",
       justifyContent: "space-between",
@@ -2141,7 +2136,7 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       paddingHorizontal: 18,
     },
     shareButtonText: {
-      color: colors.white,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "700",

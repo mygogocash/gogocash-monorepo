@@ -444,7 +444,7 @@ function createProfileMenuStyles(colors: ThemeColors) {
   },
   heroWithdrawText: {
     // text-base font-medium text-white
-    color: colors.white,
+    color: colors.onPrimary,
     fontFamily: typography.family,
     fontSize: 16,
     fontWeight: "500",

@@ -171,7 +171,7 @@ function createLogoutConfirmCardStyles(colors: ThemeColors) {
       minHeight: 44,
     },
     confirmText: {
-      color: colors.white,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: typography.caption,
       fontWeight: "800",

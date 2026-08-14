@@ -77,6 +77,7 @@ import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 
 // Re-export validators for CustomerProfileDetailScreen / existing test imports.
 export {
@@ -1523,7 +1524,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     width: "100%",
   },
   profileCashbackWithdrawText: {
-    color: colors.white,
+    color: colors.onPrimary,
     fontFamily: typography.family,
     fontSize: 14,
     fontWeight: "500",
@@ -1757,12 +1758,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     fontSize: 12,
     fontWeight: "600",
   },
-  socialHeading: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 20,
-    fontWeight: "500",
-  },
+  socialHeading: sectionHeaderStyle(colors),
   socialGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -1822,7 +1818,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     opacity: 0.6,
   },
   socialLinkButtonText: {
-    color: colors.white,
+    color: colors.onPrimary,
     fontFamily: typography.family,
     fontSize: 13,
     fontWeight: "600",
@@ -1833,12 +1829,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     justifyContent: "space-between",
     minHeight: 42,
   },
-  infoTitle: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 24,
-    fontWeight: "500",
-  },
+  infoTitle: sectionHeaderStyle(colors),
   editBtn: {
     alignItems: "center",
     borderRadius: radii.chip,
@@ -2003,12 +1994,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   regionSection: {
     gap: 12,
   },
-  regionHeading: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 16,
-    fontWeight: "600",
-  },
+  regionHeading: sectionHeaderStyle(colors),
   /**
    * Owner call 2026-08-12: this used to be a bordered, filled card. Nested
    * inside the panel card and wrapping bordered fields, it made three frames

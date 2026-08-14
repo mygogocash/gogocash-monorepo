@@ -76,7 +76,7 @@ export function SearchScreenHeader({
         pressScale={motion.scale.subtlePress}
         style={styles.submitButton}
       >
-        <SearchIcon color={colors.white} size={18} strokeWidth={2} />
+        <SearchIcon color={colors.onPrimary} size={18} strokeWidth={2} />
       </MotionPressable>
     </View>
   );

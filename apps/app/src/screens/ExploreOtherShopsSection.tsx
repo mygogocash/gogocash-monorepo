@@ -21,6 +21,7 @@ import { chunkDirectoryGridRows } from "@mobile/screens/discovery/directoryVirtu
 import { type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { spacing, typography } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 
 const exploreOtherShops = webHomePromoSections.find((section) => section.id === "travel");
 
@@ -118,12 +119,7 @@ function createExploreOtherShopsStyles(colors: ThemeColors) {
       flexDirection: "row",
       justifyContent: "space-between",
     },
-    sectionTitle: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.title,
-      fontWeight: "600",
-    },
+    sectionTitle: sectionHeaderStyle(colors),
     viewAll: {
       color: colors.primaryDark,
       fontFamily: typography.family,

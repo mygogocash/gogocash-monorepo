@@ -70,6 +70,7 @@ import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 
 const guidelineSteps = [
   {
@@ -1178,7 +1179,7 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
     boxShadow: shadows.cardCss,
   },
   primaryActionText: {
-    color: colors.white,
+    color: colors.onPrimary,
     fontSize: 17,
     fontWeight: "800",
   },
@@ -1382,7 +1383,7 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
     paddingHorizontal: spacing.lg,
   },
   shopNowText: {
-    color: colors.white,
+    color: colors.onPrimary,
     fontSize: typography.body,
     fontWeight: "800",
   },
@@ -1489,11 +1490,7 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
     right: 12,
     top: 9999,
   },
-  sectionTitle: {
-    color: colors.ink,
-    fontSize: typography.title,
-    fontWeight: "700",
-  },
+  sectionTitle: sectionHeaderStyle(colors),
   stepRow: {
     alignItems: "center",
     flexDirection: "row",

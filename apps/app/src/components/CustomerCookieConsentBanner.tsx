@@ -625,7 +625,7 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
     width: "auto",
   },
   cookieAcceptText: {
-    color: colors.white,
+    color: colors.onPrimary,
     fontFamily: typography.family,
     fontSize: 15,
     fontWeight: "700",

@@ -98,6 +98,7 @@ import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 
 type QuestTabId = (typeof webQuestTabs)[number]["id"];
 
@@ -1562,12 +1563,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
     historySection: {
       gap: spacing.sm,
     },
-    historySectionTitle: {
-      color: colors.accent,
-      fontFamily: typography.family,
-      fontSize: typography.title,
-      fontWeight: "700",
-    },
+    historySectionTitle: sectionHeaderStyle(colors),
     historySectionHint: {
       color: colors.muted,
       fontFamily: typography.family,
@@ -2011,7 +2007,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
       paddingVertical: spacing.sm,
     },
     questRetryText: {
-      color: colors.white,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: typography.label,
       fontWeight: "600",
@@ -2072,7 +2068,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
       paddingVertical: spacing.sm,
     },
     taskRetryText: {
-      color: colors.white,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: typography.label,
       fontWeight: "600",

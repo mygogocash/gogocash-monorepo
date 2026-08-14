@@ -34,6 +34,7 @@ import { premiumPanelCardStyle } from "@mobile/theme/premiumPanelCard";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 
 const memberBenefits = [
   "Up to ฿20 off two withdrawals each membership month",
@@ -643,12 +644,7 @@ function createMembershipScreenStyles(colors: ThemeColors) {
       gap: spacing.md,
       padding: spacing.lg,
     },
-    sectionTitle: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.title,
-      fontWeight: "700",
-    },
+    sectionTitle: sectionHeaderStyle(colors),
     sectionBody: {
       color: colors.muted,
       fontFamily: typography.family,

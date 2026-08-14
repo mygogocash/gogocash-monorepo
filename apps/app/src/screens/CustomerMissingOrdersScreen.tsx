@@ -87,6 +87,7 @@ import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, typography } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 
 type MissingOrdersSection = (typeof webMissingOrdersPage.sections)[number];
 type MissingOrdersField = MissingOrdersSection["fields"][number];
@@ -1654,13 +1655,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
      * 24/500 (founder call 2026-08-14). Both of this page's section headings take it: they
      * are siblings, and one at 24 beside one at 16 would read as a mistake.
      */
-    sectionTitle: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: 24,
-      fontWeight: "500",
-      lineHeight: 30,
-    },
+    sectionTitle: sectionHeaderStyle(colors),
     sectionHelp: {
       color: "#656565",
       fontFamily: typography.family,
@@ -1935,13 +1930,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
      * The same heading as the form section's — it is the other sub-section's heading, and
      * one at 20/700 beside one at 24/500 read as two different kinds of title.
      */
-    claimHistoryTitle: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: 24,
-      fontWeight: "500",
-      lineHeight: 30,
-    },
+    claimHistoryTitle: sectionHeaderStyle(colors),
     claimHistoryIntro: {
       color: colors.muted,
       fontFamily: typography.family,
@@ -2021,14 +2010,9 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       gap: 14,
       width: "100%",
     },
-    faqTitle: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: 20,
-      fontWeight: "600",
-      lineHeight: 28,
+    faqTitle: sectionHeaderStyle(colors, {
       textAlign: "center",
-    },
+    }),
     faqStack: {
       gap: 8,
       maxWidth: 948,

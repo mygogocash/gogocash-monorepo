@@ -90,12 +90,17 @@ describe("bottom nav wallet frame", () => {
    * white on colors.primary is 2.08:1, under the 4.5:1 that 9px text wants. They were
    * shown a near-black title (9.15:1) and a deeper green frame (5.12:1) and chose
    * white for both icon and title.
+   *
+   * 2026-08-14: they made the same call for EVERY green button, so the value moved behind
+   * `colors.onPrimary`. Still white — `on-primary-label` holds the token itself to that —
+   * but now one edit retunes the nav and the buttons together instead of this frame drifting
+   * away from them again.
    */
-  it("label > given the owner's explicit choice > then icon and title are both white", () => {
+  it("label > given the owner's explicit choice > then icon and title share the on-primary token", () => {
     expect(styleBlock("bottomNavLabelEmphasized")).toMatch(
-      /color: colors\.white/,
+      /color: colors\.onPrimary\b/,
     );
-    expect(nav).toMatch(/const color = emphasized\s*\?\s*colors\.white/);
+    expect(nav).toMatch(/const color = emphasized\s*\?\s*colors\.onPrimary\b/);
   });
 
   it("icon > given the frame sits in the row > then it matches its neighbours", () => {

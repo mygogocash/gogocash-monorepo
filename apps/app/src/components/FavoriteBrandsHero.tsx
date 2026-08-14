@@ -150,7 +150,7 @@ function createFavoriteBrandsHeroStyles(colors: ThemeColors) {
       paddingHorizontal: 28,
     },
     heroButtonText: {
-      color: colors.white,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "700",

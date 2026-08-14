@@ -2,6 +2,7 @@ import { StyleSheet } from "react-native";
 
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 
 export function createSearchScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
@@ -74,12 +75,7 @@ export function createSearchScreenStyles(colors: ThemeColors) {
       justifyContent: "space-between",
       marginBottom: spacing.xs,
     },
-    sectionTitle: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: 16,
-      fontWeight: "700",
-    },
+    sectionTitle: sectionHeaderStyle(colors),
     sectionSubtitle: {
       color: colors.muted,
       fontFamily: typography.family,
@@ -251,12 +247,7 @@ export function createSearchScreenStyles(colors: ThemeColors) {
     resultsSection: {
       gap: spacing.sm,
     },
-    resultsHeading: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: 16,
-      fontWeight: "700",
-    },
+    resultsHeading: sectionHeaderStyle(colors),
     resultsSubheading: {
       color: colors.muted,
       fontFamily: typography.family,

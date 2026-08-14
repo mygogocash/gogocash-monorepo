@@ -14,6 +14,7 @@ import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 
 /**
  * "Language & Country" for the Account Setting screen — which lives at the
@@ -95,13 +96,7 @@ function createStyles(colors: ThemeColors) {
       gap: spacing.md,
       padding: spacing.lg,
     },
-    sectionTitle: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: 20,
-      fontWeight: "600",
-      lineHeight: 28,
-    },
+    sectionTitle: sectionHeaderStyle(colors),
     helper: {
       color: colors.muted,
       fontFamily: typography.family,

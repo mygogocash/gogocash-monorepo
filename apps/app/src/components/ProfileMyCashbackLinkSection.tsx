@@ -182,7 +182,7 @@ function createMyCashbackLinkSectionStyles(colors: ThemeColors) {
       paddingVertical: 6,
     },
     linkedPillText: {
-      color: colors.white,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: 13,
       fontWeight: "600",

@@ -115,7 +115,7 @@ function createUsageAccessBannerStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.md,
     },
     buttonText: {
-      color: colors.white,
+      color: colors.onPrimary,
       fontSize: 14,
       fontWeight: "700",
     },

@@ -26,6 +26,7 @@ import { type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { typography } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 
 // One row shape for both sources: the static fixture rows and the live catalog
 // rows mapped from GET /offer (which add an optional logo URL + derived tint).
@@ -299,13 +300,7 @@ function createFavoriteBrandsScreenStyles(colors: ThemeColors) {
   section: {
     gap: 16,
   },
-  sectionTitle: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 26,
-    fontWeight: "700",
-    lineHeight: 34,
-  },
+  sectionTitle: sectionHeaderStyle(colors),
   brandGrid: {
     flexDirection: "row",
     flexWrap: "wrap",

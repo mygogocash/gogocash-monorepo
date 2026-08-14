@@ -756,7 +756,7 @@ function BottomNavIcon({
   const styles = useThemedStyles(createBottomNavStyles);
   const Icon = bottomNavIcons[name] ?? HomeIcon;
   const color = emphasized
-    ? colors.white
+    ? colors.onPrimary
     : active
       ? colors.primaryDark
       : colors.muted;
@@ -1013,7 +1013,7 @@ function createBottomNavStyles(colors: ThemeColors) {
      * deeper green frame (5.12:1).
      */
     bottomNavLabelEmphasized: {
-      color: colors.white,
+      color: colors.onPrimary,
     },
     // White rather than mint: the dot sits ON the mint frame here.
     bottomNavActiveDotEmphasized: {

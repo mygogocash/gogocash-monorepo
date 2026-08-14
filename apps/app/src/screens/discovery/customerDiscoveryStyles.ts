@@ -3,6 +3,7 @@ import { StyleSheet } from "react-native";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 
 export function createDiscoveryScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
@@ -1179,7 +1180,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.lg,
     },
     primaryActionText: {
-      color: colors.white,
+      color: colors.onPrimary,
       fontSize: typography.body,
       fontWeight: "700",
     },
@@ -1209,11 +1210,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       flexDirection: "row",
       justifyContent: "space-between",
     },
-    sectionTitle: {
-      color: colors.ink,
-      fontSize: typography.title,
-      fontWeight: "700",
-    },
+    sectionTitle: sectionHeaderStyle(colors),
     sectionAction: {
       color: colors.primaryDark,
       fontSize: typography.caption,
@@ -1462,7 +1459,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       zIndex: 2,
     },
     shopXtraBadgeText: {
-      color: colors.white,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: 10,
       fontWeight: "700",

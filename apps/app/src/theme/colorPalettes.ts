@@ -30,6 +30,19 @@ export type ThemeColors = {
    * reader. This near-black ink clears AA comfortably on both (9.25:1 / 5.6:1).
    */
   readonly onPrimaryDark: string;
+  /**
+   * The label and icon colour for anything sitting ON the brand-green button.
+   *
+   * Its own token rather than a reuse of `onPrimaryDark` so the founder can retune the
+   * button's content without moving every other on-green surface with it — and so light and
+   * dark can differ, which is the whole point of it being a token at all.
+   *
+   * Founder call 2026-08-14: white, on both grounds. White on #00CC99 measures 2.08:1, under
+   * the 4.5:1 normal-text bar and the 3:1 large-text one; the founder was shown that figure
+   * here and on the bottom nav (design D1) and chose white both times. Recorded so it reads
+   * as a decision rather than an oversight — and so it is one line to revisit.
+   */
+  readonly onPrimary: string;
   /** Disabled action surface and its readable foreground (4.5:1 minimum). */
   readonly disabledAction: string;
   readonly onDisabledAction: string;
@@ -62,6 +75,7 @@ export const lightColors: ThemeColors = {
   primaryDark: "#00AA80",
   // 5.6:1 on #00AA80 — white was 2.97:1 and failed AA.
   onPrimaryDark: "#04231B",
+  onPrimary: "#FFFFFF",
   disabledAction: "#E4E4E4",
   onDisabledAction: "#5A5A5A",
   primarySoft: "#D8F8EF",
@@ -89,6 +103,7 @@ export const darkColors: ThemeColors = {
   primaryDark: "#33D9AD",
   // 9.25:1 on #33D9AD — white was 1.80:1 and failed AA at every size.
   onPrimaryDark: "#04231B",
+  onPrimary: "#FFFFFF",
   disabledAction: "#2A302E",
   onDisabledAction: "#AEB7B4",
   primarySoft: "#0D3D32",

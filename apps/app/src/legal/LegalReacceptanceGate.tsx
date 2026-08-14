@@ -527,7 +527,7 @@ function createStyles(colors: ThemeColors) {
     },
     buttonDisabled: { opacity: 0.55 },
     buttonText: {
-      color: colors.white,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "700",

@@ -217,7 +217,7 @@ function createProfileDetailScreenStyles(colors: ThemeColors) {
     minHeight: 48,
   },
   primaryActionText: {
-    color: colors.white,
+    color: colors.onPrimary,
     fontSize: typography.body,
     fontWeight: "700",
   },

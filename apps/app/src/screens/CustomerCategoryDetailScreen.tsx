@@ -44,6 +44,7 @@ import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 
 
 // react-native-web leaves a persistent focus outline box on Pressable/anchor elements after a mouse
@@ -566,13 +567,7 @@ export function createCategoryDetailScreenStyles(colors: ThemeColors) {
     padding: spacing.lg,
     width: 280,
   },
-  categoryHeading: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 24,
-    fontWeight: "700",
-    lineHeight: 28,
-  },
+  categoryHeading: sectionHeaderStyle(colors),
   categoryHeadingDesktop: {
     color: colors.accent,
   },
