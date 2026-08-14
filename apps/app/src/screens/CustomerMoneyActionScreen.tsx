@@ -383,7 +383,11 @@ function MoneyActionSelect({
   return (
     <View style={styles.selectWrap}>
       <Pressable
-        accessibilityLabel={accessibilityLabel ?? placeholder}
+        accessibilityLabel={
+          selected?.selectedLabel
+            ? `${accessibilityLabel ?? placeholder}: ${selected.selectedLabel}`
+            : accessibilityLabel ?? placeholder
+        }
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen((isOpen) => !isOpen)}
@@ -2101,6 +2105,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     return (
       <ProfileSubPageFrame
         activeRouteId="wallet"
+        keyboardAware
         onBackPress={goBackToOrigin}
         title={tc(withdrawCopy.screenTitle)}
       >

@@ -117,6 +117,14 @@ describe("Withdraw — locked sub-page layout on phone", () => {
     );
   });
 
+  it("form > keeps its inputs and Withdraw action above the software keyboard", () => {
+    // The blocked branch has no inputs and stays on the plain frame. This pins the
+    // form-specific opt-in so amount/coupon focus cannot hide the summary or only CTA.
+    expect(source).toMatch(
+      /return \(\s*<ProfileSubPageFrame\s+activeRouteId="wallet"\s+keyboardAware/,
+    );
+  });
+
   it("title > the phone body no longer repeats what the back row says", () => {
     // Desktop has no back row — the persistent rail navigates — so the in-body heading
     // is kept there rather than deleted.

@@ -140,6 +140,11 @@ describe("Withdraw bank bar — the chosen account is named", () => {
     renderWithdraw([KBANK, SCB]);
 
     expect(bankBar().textContent).toContain("Kasikorn Bank ****7890");
+    expect(
+      screen.getByRole("button", {
+        name: "Select your bank: Kasikorn Bank ****7890",
+      }),
+    ).toBe(bankBar());
   });
 
   it("member picks a different account > the bar follows to that one", () => {
@@ -149,6 +154,11 @@ describe("Withdraw bank bar — the chosen account is named", () => {
 
     expect(bankBar().textContent).toContain("SCB Bank ****3210");
     expect(bankBar().textContent).not.toContain("Kasikorn Bank");
+    expect(
+      screen.getByRole("button", {
+        name: "Select your bank: SCB Bank ****3210",
+      }),
+    ).toBe(bankBar());
   });
 
   it("the full account number never reaches the bar", () => {
