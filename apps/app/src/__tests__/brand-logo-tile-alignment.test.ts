@@ -64,9 +64,17 @@ describe("brand logo tile convergence", () => {
     expect(section).toContain("resolveLiveBrandCards");
   });
 
-  it("given the Referral explore section > then it renders the shared section, not a clone", () => {
+  it("given Referral > then it carries no explore rail at all, shared or cloned", () => {
+    /*
+     * Founder call 2026-08-14: the rail was removed from Referral, which ends on its FAQs.
+     *
+     * The rule this test was written for gets STRONGER, not weaker — the point was that
+     * Referral must never grow its own clone of the explore cards. It now has no rail of any
+     * kind, and the clone assertions stay so one cannot creep back in by hand. Quest still
+     * renders the shared section, asserted above and in `perf-wave4`.
+     */
     const referral = read("src/screens/CustomerReferralScreen.tsx");
-    expect(referral).toContain("<ExploreOtherShopsSection");
+    expect(referral).not.toContain("<ExploreOtherShopsSection");
     expect(referral).not.toContain("ExploreShopCard");
     expect(referral).not.toContain("charAt(0)");
   });

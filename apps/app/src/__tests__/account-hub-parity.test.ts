@@ -701,26 +701,48 @@ describe("Account hub route parity", () => {
 
     const referralFile = readMobileFile("src/screens/CustomerReferralScreen.tsx");
 
-    expect(referralFile).toContain("ReferralSubPage");
-    expect(referralFile).toContain("ReferralTopBar");
+    // `ReferralSubPage` was this screen's hand-rolled shell + card; it adopted the shared
+    // sub-page frame on 2026-08-14, so the page's chrome is asserted by its presence rather
+    // than by a wrapper name that no longer exists.
+    expect(referralFile).toContain("<ProfileSubPageFrame");
+    // `ReferralTopBar` was the hand-rolled back row the frame replaced; its guarantee — a
+    // titled row with a way back — is asserted on the frame in `profile-subpage-frame`.
+    expect(referralFile).not.toContain("ReferralTopBar");
     expect(referralFile).toContain("ReferralEarnCard");
     expect(referralFile).toContain("ReferralInvitationPanel");
-    expect(referralFile).toContain("ReferralInvitationTabs");
+    // The hand-rolled strip became the shared `CustomerSectionTabs` on 2026-08-14, which is
+    // pinned against Quest's design by `section-tabs-quest-parity`.
+    expect(referralFile).toContain("<CustomerSectionTabs");
+    expect(referralFile).not.toContain("ReferralInvitationTabs");
     expect(referralFile).toContain("ReferralInvitationTable");
 
     // Web ReferralInvitationPanel renders a 4th Status column with a green Success pill.
     expect(designFile).toContain('"Point", "Status"');
     expect(designFile).toContain('status: "Success"');
     expect(referralFile).toContain("{tc(row.status)}");
-    expect(referralFile).toContain("invitationStatusPill");
-    expect(referralFile).toContain("#E6F7ED");
-    expect(referralFile).toContain("#00B14F");
+    // The bespoke green tag became the shared StatusPill on 2026-08-14, which is what gives
+    // a Reversed reward its own tone instead of rendering it green like a successful one.
+    expect(referralFile).toContain("<StatusPill");
+    expect(referralFile).not.toContain("invitationStatusPill");
+    // Those were the bespoke pill's own green fill and ink. StatusPill owns the tones now,
+    // and holds them per theme — asserted where they live rather than as literals here.
+    const pill = readMobileFile("src/components/StatusPill.tsx");
+    expect(pill).toContain("successPill");
+    expect(pill).toContain("failedPill");
     expect(referralFile).toContain("ReferralStepsSection");
     expect(referralFile).toContain("ReferralFaqsSection");
-    expect(referralFile).toContain("referralGiftImage");
+    /*
+     * The gift watermark is gone: it was not part of option A, the design the founder
+     * approved in preview on 2026-08-14. Asserted as ABSENT so it cannot drift back in
+     * without that being a decision — the asset itself is still in the repo.
+     */
+    expect(referralFile).not.toContain("referralGiftImage");
     // Hero marketing banner removed — earn card leads the page.
     expect(referralFile).not.toContain("referralHeroBannerImage");
-    expect(referralFile).toContain("helpBubbleIconImage");
+    // The bitmap help bubble went with the hand-rolled accordion on 2026-08-14; the shared
+    // CustomerFaqAccordion draws the glyph, which a PNG could never recolour per theme.
+    expect(referralFile).toContain("<CustomerFaqAccordion");
+    expect(referralFile).not.toContain("helpBubbleIconImage");
     expect(referralFile).toContain("ContentCopyIcon");
     // Premium pass: how-it-works renders as numbered step cards, not the flat banner image.
     expect(referralFile).toContain("stepCard");
@@ -734,19 +756,34 @@ describe("Account hub route parity", () => {
     expect(referralFile).toContain("openReferralShare");
     expect(referralFile).toContain("handleSocialPress");
     expect(referralFile).toContain("window.open");
-    // Web parity: white surface (the old blue shell #DCEEFF was recolored to white).
-    expect(referralFile).toContain("referralShell");
+    /*
+     * Web parity: white surface (the old blue shell #DCEEFF was recolored to white). The
+     * NEGATIVE half is the guarantee and is unchanged — the blue must never return. The
+     * positive half named this page's own shell, spacing, desktop rhythm, tab id and back
+     * link, all of which ProfileSubPageFrame took over on 2026-08-14; they are asserted on
+     * the frame in `profile-subpage-frame` and `subpage-content-rhythm` instead.
+     */
     expect(referralFile).not.toContain("referralBlueShell");
     expect(referralFile).not.toContain('"#DCEEFF"');
-    expect(referralFile).toContain("referralSurfaceSpacing");
-    expect(referralFile).toContain("referralContentDesktop");
+    expect(referralFile).not.toContain("referralSurfaceSpacing");
+    expect(referralFile).not.toContain("referralContentDesktop");
+    // Still the page's own — the earn card keeps a desktop variant inside the frame.
     expect(referralFile).toContain("earnCardDesktop");
-    expect(referralFile).toContain('activeRouteId="profile"');
-    expect(referralFile).toContain('href="/profile"');
-    expect(referralFile).toMatch(/earnTitle:[\s\S]*fontSize: 32,[\s\S]*lineHeight: 40/);
-    expect(referralFile).toMatch(/copyButton:[\s\S]*borderRadius: 16,[\s\S]*minHeight: 56/);
+    /*
+     * 32/40 was this card's own scale — the largest heading in the app. The card adopted the
+     * locked section header on 2026-08-14 (option A in preview), so the size lives in
+     * `sectionHeaderStyle` and is pinned once by `section-header-lock` for every page.
+     */
+    expect(referralFile).toContain("earnTitle: sectionHeaderStyle(colors)");
+    expect(referralFile).not.toMatch(/fontSize: 32/);
+    // The 56pt green copy fill became the app's default box — 44 tall, bordered, white —
+    // when the card was aligned to the locked systems (founder call 2026-08-14).
+    expect(referralFile).toMatch(/copyField:[\s\S]*minHeight: 44/);
+    expect(referralFile).not.toMatch(/minHeight: 56/);
     expect(referralFile).toMatch(/stepCard:[\s\S]*borderRadius: 16/);
-    expect(referralFile).toMatch(/faqTitle:[\s\S]*fontSize: 24,[\s\S]*lineHeight: 31/);
+    // 24/31 was this page's own heading scale. All three of its headings joined the locked
+    // section header on 2026-08-14 and are pinned by `section-header-lock`.
+    expect(referralFile).toContain("faqTitle: sectionHeaderStyle(colors)");
     expect(referralFile).not.toContain("Share GoGoCash and track referral rewards from one place.");
     expect(referralFile).not.toContain("Pending rewards");
     expect(referralFile).not.toContain("Completed referrals");

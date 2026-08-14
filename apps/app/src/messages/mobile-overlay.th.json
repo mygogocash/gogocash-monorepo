@@ -692,5 +692,7 @@
   "legalMenuDocumentsHeading": "เอกสาร",
   "privacyCenterNotOfferedTag": "ยังไม่เปิดให้ใช้งาน",
   "privacyCenterTurnAllOff": "ปิดทั้งหมด",
-  "privacyCenterHeroState": "เปิดใช้งาน {on} จาก {total} รายการ"
+  "privacyCenterHeroState": "เปิดใช้งาน {on} จาก {total} รายการ",
+  "referralInvitePages": "หน้ารายการเชิญเพื่อน",
+  "referralInvitePageSummary": "หน้า {page} จาก {pageCount} · {total} รายการ"
 }

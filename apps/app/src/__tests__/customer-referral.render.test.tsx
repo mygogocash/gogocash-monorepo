@@ -40,10 +40,12 @@ import { CustomerReferralScreen } from "@mobile/screens/CustomerReferralScreen";
 //     shared CustomerAccountResourceState guard (central B-phase enhancement).
 //   - numberOfLines Thai-truncation guards on overflow-prone labels.
 // KeyboardAwareScreen is skipped: the referral screen has no text inputs.
-const referralSource = readFileSync(
-  resolve(dirname(fileURLToPath(import.meta.url)), "../screens/CustomerReferralScreen.tsx"),
-  "utf8",
-);
+const readMobileFile = (relativeToSrc: string) =>
+  readFileSync(
+    resolve(dirname(fileURLToPath(import.meta.url)), "..", relativeToSrc.replace(/^src\//, "")),
+    "utf8",
+  );
+const referralSource = readMobileFile("src/screens/CustomerReferralScreen.tsx");
 
 // Mount inside QueryClientProvider + ToastProvider: useCustomerAccountResource calls
 // useQuery unconditionally (same as the wallet/offers screens), and the screen now
@@ -105,13 +107,17 @@ describe("CustomerReferralScreen (render)", () => {
     expect(screen.queryByText(/localhost/i)).toBeNull();
   });
 
-  it("explore-shop cards > given the shared section > then standard BrandCards render (no clone)", () => {
+  it("explore-shop cards > given the rail was removed > then the page ends on its FAQs", () => {
     renderScreen();
-    // Founder feedback 2026-07-11: the referral-local clone (single-letter
-    // monogram banner, heart beside the name, wrapping cashback caption) is
-    // replaced by the shared ExploreOtherShopsSection -> BrandCard rows.
-    expect(screen.getByText("Explore other Shops")).toBeTruthy();
-    expect(screen.getAllByText("Cashback up to").length).toBeGreaterThanOrEqual(4);
+    /*
+     * Founder call 2026-08-14: no explore rail on Referral.
+     *
+     * Founder feedback 2026-07-11 had replaced a referral-LOCAL clone (single-letter
+     * monogram banner, heart beside the name, wrapping cashback caption) with the shared
+     * section; that section is now gone from this page too. The anti-clone assertions stay,
+     * because "no rail" must not be undone by someone hand-rolling one again.
+     */
+    expect(screen.queryByText("Explore other Shops")).toBeNull();
     expect(referralSource).not.toContain("exploreCardMonogram");
     expect(referralSource).not.toContain("favoritePageAddFavorite");
   });
@@ -140,9 +146,9 @@ describe("CustomerReferralScreen — Wave B foundations adopted (source signals)
   });
 
   it("adopts pull-to-refresh (RefreshControl wired to the resource refetch)", () => {
-    expect(referralSource).toContain("RefreshControl");
-    expect(referralSource).toContain("refreshControl=");
-    expect(referralSource).toContain(".retry");
+    // Pull-to-refresh is the frame's control now, wired to the same refetch — the page
+    // fetches referral activity, so losing it would strand a member on stale rows.
+    expect(referralSource).toMatch(/onRefresh=\{referralResource\.retry\}/);
   });
 
   it("does not replace the whole page when referral activity is empty", () => {
@@ -170,11 +176,27 @@ describe("CustomerReferralScreen — Wave B foundations adopted (source signals)
     expect(referralSource).not.toContain("exploreCardMonogram");
   });
 
-  it("invitation tabs > given three labels on a phone > then normal weight and no ellipsis truncation", () => {
-    // Founder feedback 2026-07-11: "All Invitatio…"/"Created Ac…" truncated at
-    // bold weight. Tabs are normal weight and may wrap to a second line.
-    expect(referralSource).toMatch(/tabText:[\s\S]*?fontWeight: typography\.bodyWeight/);
-    expect(referralSource).not.toMatch(/accessibilityRole="tab"[\s\S]*?numberOfLines=\{1\}/);
+  it("invitation tabs > given three labels on a phone > then the SELECTED one is never clipped", () => {
+    /*
+     * Founder feedback 2026-07-11 was "All Invitatio…"/"Created Ac…" truncated at bold
+     * weight, fixed then by wrapping to a second line.
+     *
+     * Founder call 2026-08-14 replaced this strip with the shared `CustomerSectionTabs`
+     * (Quest's design), which is single-line and clips with an ellipsis. Both halves of the
+     * original complaint are still answered — the weight is normal, and the tab the member
+     * is READING always shows its full name, because the selected segment refuses to shrink
+     * while the others give up width. Measured at 375pt: the selected label fits; the two
+     * unselected ones lose about one character each.
+     *
+     * The guarantee therefore moved rather than lapsed, and lives in the shared component.
+     */
+    const tabs = readMobileFile("src/components/CustomerSectionTabs.tsx");
+
+    expect(tabs).toContain("tabSegmentKeepsLabel");
+    expect(tabs).toMatch(/selected \? styles\.tabSegmentKeepsLabel : styles\.tabSegmentAbsorbs/);
+    expect(tabs).toMatch(/tabText:[\s\S]*?fontWeight: "400"/);
+    // Clipped visually, still spoken in full.
+    expect(tabs).toContain("accessibilityLabel={item.label}");
   });
 
   it("passes a loadingSkeleton to the shared resource state guard", () => {
@@ -182,7 +204,9 @@ describe("CustomerReferralScreen — Wave B foundations adopted (source signals)
   });
 
   it("uses a white surface — the blue shell/surface was recolored to white", () => {
-    expect(referralSource).toContain("referralShell");
+    // The shell itself is now ProfileSubPageFrame's sheet; what this test guards is that the
+    // old BLUE surface never returns, and that assertion is unchanged by the move.
+    expect(referralSource).toContain("<ProfileSubPageFrame");
     expect(referralSource).not.toContain("referralBlueShell");
     expect(referralSource).not.toContain('backgroundColor: "#DCEEFF"');
   });
@@ -203,12 +227,15 @@ describe("CustomerReferralScreen — Wave B foundations adopted (source signals)
 
   it("invitation tabs are interactive (state-driven) + filter the table, with the focus ring suppressed", () => {
     // Tabs switch via state (not hardcoded index 0) and filter the rows by category, like the web.
-    expect(referralSource).toContain("onSelectTab");
+    expect(referralSource).toContain("onValueChange");
     expect(referralSource).toContain("setActiveTab");
     expect(referralSource).toContain("REFERRAL_INVITE_ROWS");
     expect(referralSource).toContain("REFERRAL_TAB_CATEGORIES");
-    // The orange browser focus ring is suppressed on the tab buttons (web parity: outline-none).
-    expect(referralSource).toContain('outlineColor: "transparent"');
+    // The orange browser focus ring is suppressed on the tab buttons (web parity:
+    // outline-none). It moved into the shared control with the strip itself.
+    expect(readMobileFile("src/components/CustomerSectionTabs.tsx")).toContain(
+      'outlineColor: "transparent"',
+    );
     // No longer hardcoded to the first tab.
     expect(referralSource).not.toContain("selected: index === 0");
   });

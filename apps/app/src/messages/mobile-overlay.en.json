@@ -692,5 +692,7 @@
   "legalMenuDocumentsHeading": "Documents",
   "privacyCenterNotOfferedTag": "Not offered",
   "privacyCenterTurnAllOff": "Turn all off",
-  "privacyCenterHeroState": "{on} of {total} optional uses are on"
+  "privacyCenterHeroState": "{on} of {total} optional uses are on",
+  "referralInvitePages": "Invite pages",
+  "referralInvitePageSummary": "Page {page} of {pageCount} · {total} invites"
 }

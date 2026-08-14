@@ -82,6 +82,10 @@ const FRAME_PAGES: ReadonlyArray<{ file: string; contentStyle: string | null }> 
     { file: "src/screens/CustomerLegalTermsScreen.tsx", contentStyle: null },
     // Joined 2026-08-14. Its own rhythm was gap 28 / paddingBottom 112.
     { file: "src/screens/CustomerPrivacyCenterScreen.tsx", contentStyle: null },
+    // Joined 2026-08-14. It carried TWO rhythms — gap 26 / paddingBottom 118 on mobile and
+    // gap 32 on desktop — plus its own ScrollView nested inside the frame's, and a 1040pt
+    // minHeight standing in for the frame's fill chain.
+    { file: "src/screens/CustomerReferralScreen.tsx", contentStyle: null },
   ];
 
 /** Pull one `StyleSheet.create` entry's body, comments stripped. */

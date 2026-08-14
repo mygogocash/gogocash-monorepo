@@ -1,18 +1,10 @@
-import { Link } from "expo-router";
 import {
   Check as CheckIcon,
-  ChevronDown as ChevronDownIcon,
-  ChevronLeft as ChevronLeftIcon,
   Copy as ContentCopyIcon,
 } from "@mobile/theme/icons";
-import type { ReactNode } from "react";
 import { useState } from "react";
 import {
-  Image,
   Linking,
-  Pressable,
-  RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -31,7 +23,6 @@ import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot"
 import { trackReferralLinkShared } from "@mobile/analytics/events";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { haptics } from "@mobile/lib/haptics";
-import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
   FacebookBrandIcon,
@@ -40,26 +31,31 @@ import {
   XBrandIcon,
 } from "@mobile/components/SocialBrandIcons";
 import { WalletSkeleton } from "@mobile/components/Skeleton";
+import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
+import { CustomerSectionTabs } from "@mobile/components/CustomerSectionTabs";
+import { CustomerFaqAccordion } from "@mobile/components/CustomerFaqAccordion";
+import { StatusPill } from "@mobile/components/StatusPill";
+import { ListFilterBar } from "@mobile/components/ListFilterBar";
+import { ListPagination } from "@mobile/components/ListPagination";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
   mobileShellLayout,
-  webAccountPageSurface,
   webReferralPage,
 } from "@mobile/design/webDesignParity";
-import { ExploreOtherShopsSection } from "@mobile/screens/ExploreOtherShopsSection";
 import { getMobileEnv } from "@mobile/config/env";
+import { isReferralRewardEnabled } from "@mobile/config/featureFlags";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
-import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
-import referralGiftImage from "../../assets/referral-gift.png";
-import helpBubbleIconImage from "../../assets/referral-help-bubble-icon.png";
+import { spacing, typography } from "@mobile/theme/tokens";
+import { premiumPanelCardStyle } from "@mobile/theme/premiumPanelCard";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
+import { paginateWalletTransactions } from "@mobile/wallet/transactionPagination";
 // referral-step-banner.png is no longer used — the steps render as numbered cards.
 
 type SocialLink = (typeof webReferralPage.earn.socialLinks)[number];
 type SocialLinkId = SocialLink["id"];
-type FaqItem = (typeof webReferralPage.faq.items)[number];
 
 function resolveReferralSocialIconColor(link: SocialLink, colors: ThemeColors): string {
   if (link.id === "x") {
@@ -69,17 +65,10 @@ function resolveReferralSocialIconColor(link: SocialLink, colors: ThemeColors): 
 }
 
 export function CustomerReferralScreen() {
-  const styles = useThemedStyles(createReferralScreenStyles);
   const tc = useCopy();
+  const rewardEnabled = isReferralRewardEnabled();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-  // Mirror the shell math the shared explore grid expects: capped shell width
-  // minus this screen's own content padding (16 mobile / 24 desktop).
-  const shellWidth = Math.min(
-    width,
-    isDesktop ? webAccountPageSurface.desktopContentMaxWidth : mobileShellLayout.contentMaxWidth
-  );
-  const contentWidth = shellWidth - (isDesktop ? 24 : spacing.md) * 2;
   const session = useMobileSessionSnapshot();
   const mobileEnv = getMobileEnv();
   const inviteLink = resolveReferralInviteLink({
@@ -112,33 +101,20 @@ export function CustomerReferralScreen() {
   }
 
   return (
-    <ReferralSubPage>
-      <View style={styles.referralShell}>
-        {isDesktop ? null : <ReferralTopBar />}
-        <ScrollView
-          contentContainerStyle={[styles.content, isDesktop ? styles.referralContentDesktop : null]}
-          refreshControl={
-            <RefreshControl
-              onRefresh={referralResource.retry}
-              refreshing={false}
-              title={tc("Loading referral activity…")}
-            />
-          }
-        >
-          <ReferralEarnCard
-            displayLink={inviteLink.displayLink}
-            inviteUrl={inviteLink.inviteUrl}
-            isDesktop={isDesktop}
-            onCopyLink={copyReferralLink}
-            referralCode={inviteLink.referralCode}
-          />
-          <ReferralInvitationPanel liveRows={liveInviteRows} />
-          <ReferralStepsSection />
-          <ReferralFaqsSection />
-          <ExploreOtherShopsSection contentWidth={contentWidth} />
-        </ScrollView>
-      </View>
-    </ReferralSubPage>
+    <ProfileSubPageFrame onRefresh={referralResource.retry} title={tc(webReferralPage.title)}>
+      {/* Direct children of the frame, not wrapped: a single gapless wrapper swallows the
+          frame's locked 24 and the sections render flush. */}
+      <ReferralEarnCard
+        displayLink={inviteLink.displayLink}
+        inviteUrl={inviteLink.inviteUrl}
+        isDesktop={isDesktop}
+        onCopyLink={copyReferralLink}
+        referralCode={inviteLink.referralCode}
+      />
+      <ReferralInvitationPanel liveRows={liveInviteRows} />
+      {rewardEnabled ? <ReferralStepsSection /> : null}
+      <ReferralFaqsSection />
+    </ProfileSubPageFrame>
   );
 }
 
@@ -167,29 +143,7 @@ function useCopyReferralLink(
   };
 }
 
-function ReferralSubPage({ children }: { children: ReactNode }) {
-  const styles = useThemedStyles(createReferralScreenStyles);
-  const tc = useCopy();
-  return (
-    <AccountPageShell activeRouteId="profile" showTitle={false} title={tc(webReferralPage.title)}>
-      <View style={[styles.surface, styles.referralSurfaceSpacing]}>{children}</View>
-    </AccountPageShell>
-  );
-}
 
-function ReferralTopBar() {
-  const styles = useThemedStyles(createReferralScreenStyles);
-  const { colors } = useTheme();
-  const tc = useCopy();
-  return (
-    <Link asChild href="/profile">
-      <Pressable accessibilityRole="link" style={styles.topBar}>
-        <ChevronLeftIcon color={colors.accent} size={28} strokeWidth={typography.iconStrokeWidth} />
-        <Text style={styles.topBarTitle}>{tc(webReferralPage.title)}</Text>
-      </Pressable>
-    </Link>
-  );
-}
 
 function ReferralEarnCard({
   displayLink,
@@ -207,6 +161,7 @@ function ReferralEarnCard({
   const styles = useThemedStyles(createReferralScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
+  const rewardEnabled = isReferralRewardEnabled();
   const [copied, setCopied] = useState(false);
   const handleCopy = () => {
     onCopyLink();
@@ -215,82 +170,84 @@ function ReferralEarnCard({
   };
   return (
     <View style={[styles.earnCard, isDesktop ? styles.earnCardDesktop : null]}>
-      <Image
-        alt=""
-        resizeMode="contain"
-        source={referralGiftImage}
-        style={[styles.giftArt, isDesktop ? styles.giftArtDesktop : null]}
-      />
       <View style={styles.earnContent}>
         <View style={styles.earnHeader}>
           <Text numberOfLines={2} style={styles.earnTitle}>
             {tc(webReferralPage.earn.title)}
           </Text>
-          <Text numberOfLines={2} style={styles.earnSubtitle}>
+          <Text numberOfLines={2} style={styles.earnBodyText}>
             {tc(webReferralPage.earn.subtitle)}
           </Text>
-          <View style={styles.rewardPill}>
-            <Text style={styles.rewardPillEmoji}>🎁</Text>
-            {/* #1750 — this used to be numberOfLines={1} inside a pill sized to
-                its content, so at 320pt the sentence stating the reward ran off
-                the right edge with no way to read it. It wraps now. */}
-            <Text style={styles.rewardPillText}>
-              {tc("Earn ฿20 for every friend who joins")}
-            </Text>
-          </View>
+          {/* Hidden with the reward itself (founder call 2026-08-14): this pill is the
+              promise a member actually reads, so leaving it while hiding the how-to would
+              still tell them they earn ฿20 for inviting. */}
+          {rewardEnabled ? (
+            <View style={styles.rewardPill}>
+              <Text style={styles.rewardPillEmoji}>🎁</Text>
+              <Text style={styles.rewardPillText}>
+                {tc("Earn ฿20 for every friend who joins")}
+              </Text>
+            </View>
+          ) : null}
         </View>
         <View style={styles.copySection}>
-          <Text numberOfLines={2} style={styles.shareTitle}>
-            {tc(webReferralPage.earn.shareTitle)}
-          </Text>
-          <MotionPressable
-            accessibilityLabel={tc("Copy referral link")}
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={handleCopy}
-            pressScale={0.99}
-            style={styles.copyButton}
-          >
-            <View style={styles.copyLabelRow}>
-              <Text numberOfLines={1} style={styles.copyLink}>
+          <View style={styles.copyGroup}>
+            <Text style={styles.copyFieldLabel}>
+              {tc(webReferralPage.earn.shareTitle)}
+            </Text>
+            <MotionPressable
+              accessibilityLabel={tc("Copy referral link")}
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={handleCopy}
+              pressScale={0.99}
+              style={styles.copyField}
+            >
+              <Text numberOfLines={1} style={styles.copyFieldValue}>
                 {copied
                   ? tc("Copied!")
                   : `${tc(webReferralPage.earn.inviteLinkLabel)} : ${displayLink}`}
               </Text>
               {copied ? (
-                <CheckIcon color={colors.onPrimaryDark} size={24} strokeWidth={typography.iconStrokeWidth} />
+                <CheckIcon
+                  color={colors.primaryDark}
+                  size={18}
+                  strokeWidth={typography.iconStrokeWidth}
+                />
               ) : (
                 <ContentCopyIcon
-                  color={colors.onPrimaryDark}
-                  size={24}
+                  color={colors.primaryDark}
+                  size={18}
                   strokeWidth={typography.iconStrokeWidth}
                 />
               )}
-            </View>
-          </MotionPressable>
-          <View style={styles.codeRow}>
-            <Text style={styles.codeLabel}>{tc("Referral code")}</Text>
+            </MotionPressable>
+          </View>
+          {/* The SAME white box as the link above (founder call): both do the same job, so
+              neither is weighted above the other. */}
+          <View style={styles.copyGroup}>
+            <Text style={styles.copyFieldLabel}>{tc("Referral code")}</Text>
             <MotionPressable
               accessibilityLabel={tc("Copy referral code")}
               accessibilityRole="button"
               hitSlop={8}
               onPress={handleCopy}
-              pressScale={0.97}
-              style={styles.codeChip}
+              pressScale={0.99}
+              style={styles.copyField}
             >
-              <Text numberOfLines={1} style={styles.codeChipText}>
+              <Text numberOfLines={1} style={styles.copyFieldValue}>
                 {referralCode}
               </Text>
               <ContentCopyIcon
                 color={colors.primaryDark}
-                size={16}
+                size={18}
                 strokeWidth={typography.iconStrokeWidth}
               />
             </MotionPressable>
           </View>
         </View>
         <View style={styles.socialSection}>
-          <Text numberOfLines={2} style={styles.socialTitle}>
+          <Text numberOfLines={2} style={styles.earnBodyText}>
             {tc(webReferralPage.earn.socialTitle)}
           </Text>
           <View accessibilityRole="list" style={styles.socialRow}>
@@ -383,105 +340,150 @@ function SocialIconButton({
 const REFERRAL_TAB_CATEGORIES = [null, "account", "shop"] as const;
 
 const REFERRAL_INVITE_ROWS = [
-  { date: "3/28/2026", user: "FriendInvite", point: "120 pts", status: "Success", category: "account" },
-  { date: "3/24/2026", user: "NeighborJoin", point: "120 pts", status: "Success", category: "account" },
-  { date: "3/19/2026", user: "ShopBuddy", point: "80 pts", status: "Success", category: "shop" },
-  { date: "3/12/2026", user: "DealMate", point: "80 pts", status: "Success", category: "shop" },
+  { date: "3/28/2026", user: "FriendInvite", point: "120 points", status: "Success", category: "account" },
+  { date: "3/24/2026", user: "NeighborJoin", point: "120 points", status: "Success", category: "account" },
+  { date: "3/19/2026", user: "ShopBuddy", point: "80 points", status: "Success", category: "shop" },
+  { date: "3/12/2026", user: "DealMate", point: "80 points", status: "Success", category: "shop" },
 ] as const;
+
+/**
+ * Stable ids for the shared tab strip, in the same order as
+ * `webReferralPage.invitation.tabs` and `REFERRAL_TAB_CATEGORIES`.
+ *
+ * Named rather than derived from array position so a reordered fixture reorders the LABELS
+ * without silently repointing what each tab filters to.
+ */
+const referralInvitationTabIds = ["all", "createdAccount", "shoppedWithUs"] as const;
 
 function ReferralInvitationPanel({ liveRows }: { liveRows: ReferralInviteRow[] | null }) {
   const styles = useThemedStyles(createReferralScreenStyles);
   const tc = useCopy();
   const [activeTab, setActiveTab] = useState(0);
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  /*
+   * Every narrowing control sends the member back to page 1. `paginateWalletTransactions`
+   * clamps an out-of-range page as a backstop, but someone on page 3 who types a search
+   * expects the top of the new results, not the last page of them.
+   */
+  const applyFilter = (change: () => void) => {
+    change();
+    setPage(1);
+  };
   return (
     <View style={styles.invitationSection}>
       <Text style={styles.invitationTitle}>{tc(webReferralPage.invitation.title)}</Text>
-      <ReferralInvitationTabs activeTab={activeTab} onSelectTab={setActiveTab} />
-      <ReferralInvitationTable activeTab={activeTab} liveRows={liveRows} />
+      {/* The shared strip is keyed by id; the table still filters by POSITION through
+          REFERRAL_TAB_CATEGORIES, so the two are mapped here rather than reworking the
+          filter — the design changed, the behaviour did not. */}
+      <CustomerSectionTabs
+        items={webReferralPage.invitation.tabs.map((label, index) => ({
+          id: referralInvitationTabIds[index],
+          label: tc(label),
+        }))}
+        onValueChange={(id) =>
+          applyFilter(() => setActiveTab(referralInvitationTabIds.indexOf(id)))
+        }
+        value={referralInvitationTabIds[activeTab]}
+      />
+      {/* Search only: the tabs above already filter by category, so a pill row would be a
+          second control doing the same job. ListFilterBar draws none when handed []. */}
+      <ListFilterBar
+        filters={[]}
+        onSearchChange={(next) => applyFilter(() => setSearch(next))}
+        searchValue={search}
+      />
+      <ReferralInvitationTable
+        activeTab={activeTab}
+        liveRows={liveRows}
+        onChangePage={setPage}
+        page={page}
+        search={search}
+      />
     </View>
   );
 }
 
-function ReferralInvitationTabs({
-  activeTab,
-  onSelectTab,
-}: {
-  activeTab: number;
-  onSelectTab: (index: number) => void;
-}) {
-  const styles = useThemedStyles(createReferralScreenStyles);
-  const tc = useCopy();
-  return (
-    <View accessibilityRole="tablist" style={styles.tabs}>
-      {webReferralPage.invitation.tabs.map((tab, index) => {
-        const selected = index === activeTab;
-        return (
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected }}
-            key={tab}
-            onPress={() => onSelectTab(index)}
-            style={[styles.tabButton, selected ? styles.tabButtonActive : styles.tabButtonInactive]}
-          >
-            <Text
-              numberOfLines={2}
-              style={[styles.tabText, selected ? styles.tabTextActive : styles.tabTextInactive]}
-            >
-              {tc(tab)}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
 
 function ReferralInvitationTable({
   activeTab,
   liveRows,
+  onChangePage,
+  page,
+  search,
 }: {
   activeTab: number;
   liveRows: ReferralInviteRow[] | null;
+  onChangePage: (page: number) => void;
+  page: number;
+  search: string;
 }) {
   const styles = useThemedStyles(createReferralScreenStyles);
   const tc = useCopy();
   const category = REFERRAL_TAB_CATEGORIES[activeTab] ?? null;
   const sourceRows: readonly ReferralInviteRow[] = liveRows ?? REFERRAL_INVITE_ROWS;
-  const rows = category
+  const byCategory = category
     ? sourceRows.filter((row) => row.category === category)
     : sourceRows;
-  const showEmptyInvites = liveRows !== null && rows.length === 0;
+  /* Matched across every field the row actually shows: someone who can see "Success" or a
+     date on screen may reasonably type either. */
+  const query = search.trim().toLowerCase();
+  const rows = query
+    ? byCategory.filter((row) =>
+        [row.user, row.date, row.point, row.status].some((field) =>
+          field.toLowerCase().includes(query),
+        ),
+      )
+    : byCategory;
+  const { pageCount, pageRows, safePage } = paginateWalletTransactions(rows, page);
+  const showEmptyInvites = rows.length === 0;
   return (
     <View style={styles.tableCard}>
-      <View style={styles.tableHeader}>
-        {webReferralPage.invitation.columns.map((column) => (
-          <Text key={column} style={styles.tableHeaderText}>
-            {tc(column)}
-          </Text>
-        ))}
-      </View>
       {showEmptyInvites ? (
         <View style={styles.tableEmptyState}>
           <Text style={styles.tableEmptyTitle}>{tc("It's been a while since your last invite.")}</Text>
           <Text style={styles.tableEmptySubtitle}>{tc("Share with friends and earn rewards together!")}</Text>
         </View>
       ) : (
-        rows.map((row) => (
-          <View key={`${row.date}-${row.user}`} style={styles.tableRow}>
-            <Text style={styles.tableCell}>{row.date}</Text>
-            <Text style={styles.tableCell}>{row.user}</Text>
-            <Text style={styles.tableCell}>{row.point}</Text>
-            <View style={styles.tableCell}>
-              <View style={styles.invitationStatusPill}>
-                <Text style={styles.invitationStatusPillText}>{tc(row.status)}</Text>
-              </View>
+        pageRows.map((row) => (
+          <View key={`${row.date}-${row.user}`} style={styles.inviteRow}>
+            <View style={styles.inviteCopy}>
+              <Text numberOfLines={1} style={styles.inviteUser}>
+                {row.user}
+              </Text>
+              {/* One uniform grey line (founder call): the points take no separate
+                  emphasis, so nothing competes with the invitee above them. */}
+              <Text numberOfLines={1} style={styles.inviteMeta}>
+                {`${row.date} · ${row.point}`}
+              </Text>
             </View>
+            <StatusPill
+              label={tc(row.status)}
+              tone={row.status === "Reversed" ? "failed" : "success"}
+            />
           </View>
         ))
       )}
+      {/* Hidden for a single page: a "Page 1 of 1" toolbar is noise, and the empty state
+          already explains an empty result. */}
+      {pageCount > 1 ? (
+        <ListPagination
+          accessibilityLabel={tc("Invite pages")}
+          onChangePage={(next) => onChangePage(Math.min(Math.max(next, 1), pageCount))}
+          page={safePage}
+          pageCount={pageCount}
+          placement="bottom"
+          summaryTemplate={REFERRAL_INVITE_PAGE_SUMMARY_TEMPLATE}
+          testIDPrefix="referral-invite-pagination"
+          total={rows.length}
+        />
+      ) : null}
     </View>
   );
 }
+
+const REFERRAL_INVITE_PAGE_SUMMARY_TEMPLATE =
+  "Page {page} of {pageCount} · {total} invites";
 
 // Premium "how it works": the 3 fixture steps as numbered cards (was a single flat banner image),
 // so the copy → share → earn flow is scannable at a glance.
@@ -509,132 +511,25 @@ function ReferralStepsSection() {
 function ReferralFaqsSection() {
   const styles = useThemedStyles(createReferralScreenStyles);
   const tc = useCopy();
-  const [expandedFaqIndex, setExpandedFaqIndex] = useState(0);
-
   return (
     <View style={styles.faqSection}>
       <Text style={styles.faqTitle}>{tc(webReferralPage.faq.title)}</Text>
-      <View style={styles.faqStack}>
-        {webReferralPage.faq.items.map((item, index) => (
-          <ReferralFaqItem
-            expanded={expandedFaqIndex === index}
-            item={item}
-            key={item.question}
-            onPress={() => setExpandedFaqIndex(expandedFaqIndex === index ? -1 : index)}
-          />
-        ))}
-      </View>
+      <CustomerFaqAccordion items={webReferralPage.faq.items} />
     </View>
   );
 }
 
-function ReferralFaqItem({
-  expanded,
-  item,
-  onPress,
-}: {
-  expanded: boolean;
-  item: FaqItem;
-  onPress: () => void;
-}) {
-  const styles = useThemedStyles(createReferralScreenStyles);
-  const { colors } = useTheme();
-  const tc = useCopy();
-  return (
-    <View style={styles.faqCard}>
-      <Pressable accessibilityRole="button" onPress={onPress} style={styles.faqQuestionRow}>
-        <View style={styles.faqQuestionCopy}>
-          <Image alt="" source={helpBubbleIconImage} style={styles.helpBubbleIcon} />
-          <Text style={styles.faqQuestion}>{tc(item.question)}</Text>
-        </View>
-        <ChevronDownIcon
-          color={colors.ink}
-          size={20}
-          strokeWidth={typography.iconStrokeWidth}
-          style={expanded ? styles.faqChevronExpanded : null}
-        />
-      </Pressable>
-      {expanded ? <Text style={styles.faqAnswer}>{tc(item.answer)}</Text> : null}
-    </View>
-  );
-}
 
 
 function createReferralScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
-  surface: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: 24,
-    borderWidth: 1,
-    boxShadow: shadows.cardCss,
-    overflow: "hidden",
-    width: "100%",
-  },
-  referralSurfaceSpacing: {
-    marginTop: 18,
-  },
-  referralShell: {
-    backgroundColor: "transparent",
-    minHeight: 1040,
-    width: "100%",
-  },
-  topBar: {
-    alignItems: "center",
-    borderBottomColor: colors.border,
-    borderBottomWidth: 1,
-    flexDirection: "row",
-    gap: spacing.md,
-    minHeight: 66,
+  earnCard: premiumPanelCardStyle(colors, {
     paddingHorizontal: spacing.md,
-    paddingVertical: 14,
-  },
-  topBarTitle: {
-    color: colors.accent,
-    fontFamily: typography.family,
-    fontSize: 24,
-    fontWeight: "700",
-    lineHeight: 30,
-  },
-  content: {
-    gap: 26,
-    paddingBottom: 118,
-    paddingHorizontal: spacing.md,
-    paddingTop: 24,
-  },
-  referralContentDesktop: {
-    gap: 32,
-    paddingHorizontal: 24,
-    paddingTop: 32,
-  },
-  earnCard: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: 24,
-    borderWidth: 1,
-    boxShadow: "0 8px 28px rgba(16, 53, 34, 0.08)",
-    overflow: "hidden",
-    paddingHorizontal: 22,
-    paddingVertical: 28,
-  },
+    paddingVertical: spacing.md,
+  }),
   earnCardDesktop: {
     paddingHorizontal: 32,
     paddingVertical: 32,
-  },
-  giftArt: {
-    height: 270,
-    opacity: 0.24,
-    position: "absolute",
-    right: -52,
-    top: 98,
-    width: 204,
-  },
-  giftArtDesktop: {
-    height: 360,
-    opacity: 0.26,
-    right: 0,
-    top: 88,
-    width: 276,
   },
   earnContent: {
     gap: 28,
@@ -642,46 +537,51 @@ function createReferralScreenStyles(colors: ThemeColors) {
   earnHeader: {
     gap: 10,
   },
-  earnTitle: {
-    color: pickThemed(colors, "#103522", colors.accent),
-    fontFamily: typography.family,
-    fontSize: 32,
-    fontWeight: "700",
-    lineHeight: 40,
-  },
-  earnSubtitle: {
+  earnTitle: sectionHeaderStyle(colors),
+  /* Both of the card's body lines (founder call 2026-08-14): the subtitle and the social
+     heading share ONE regular-weight style, so the pair cannot drift the way this card's
+     four separate type sizes did. */
+  earnBodyText: {
     color: colors.accentSoft,
     fontFamily: typography.family,
-    fontSize: 21,
-    fontWeight: "600",
-    lineHeight: 28,
+    fontSize: typography.body,
+    fontWeight: "400",
+    lineHeight: typography.bodyLineHeight,
+  },
+  copyGroup: { gap: 6 },
+  copyFieldLabel: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: typography.caption,
+  },
+  /* The app's default box shape: 44 tall, radius 16, 1.5 edge, 16 side padding. Both the
+     link and the code wear it, in the same white — neither outranks the other. */
+  copyField: {
+    alignItems: "center",
+    backgroundColor: colors.card,
+    /* #1750 — at 320pt an unshrinkable box keeps its intrinsic width and the end of the
+       invite link lands under the right edge. Kept from the chip this replaced. */
+    flexShrink: 1,
+    maxWidth: "100%",
+    minWidth: 0,
+    borderColor: colors.border,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    flexDirection: "row",
+    gap: spacing.sm,
+    justifyContent: "space-between",
+    minHeight: 44,
+    paddingHorizontal: 16,
+  },
+  copyFieldValue: {
+    color: colors.ink,
+    flex: 1,
+    fontFamily: typography.family,
+    fontSize: typography.caption,
+    minWidth: 0,
   },
   copySection: {
     gap: 14,
-  },
-  shareTitle: {
-    color: pickThemed(colors, "#103522", colors.accent),
-    fontFamily: typography.family,
-    fontSize: 21,
-    fontWeight: "400",
-    lineHeight: 27,
-  },
-  copyButton: {
-    backgroundColor: colors.primaryDark,
-    borderRadius: 16,
-    gap: 12,
-    justifyContent: "center",
-    minHeight: 56,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  copyLabelRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    // #1750 — without this the flex child keeps its intrinsic width and the
-    // end of the referral link sat under the right edge at 320pt.
-    minWidth: 0,
   },
   copyLabel: {
     color: colors.onPrimaryDark,
@@ -690,67 +590,11 @@ function createReferralScreenStyles(colors: ThemeColors) {
     fontWeight: "700",
     lineHeight: 26,
   },
-  copyLink: {
-    color: colors.onPrimaryDark,
-    flex: 1,
-    minWidth: 0,
-    fontFamily: typography.family,
-    fontSize: 16,
-    lineHeight: 22,
-  },
-  codeRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-    marginTop: 14,
-  },
-  codeLabel: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: "400",
-  },
-  codeChip: {
-    alignItems: "center",
-    // #1750 — the chip hugged the 24-character code, so at 320pt its last
-    // characters sat under the right edge. It shrinks now and the code
-    // ellipsises; the copy button beside it still yields the whole value.
-    flexShrink: 1,
-    maxWidth: "100%",
-    minWidth: 0,
-    backgroundColor: pickThemed(colors, "#E6F7ED", colors.primarySoft),
-    borderColor: pickThemed(colors, "rgba(0, 170, 128, 0.28)", colors.border),
-    borderRadius: 999,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 8,
-    outlineColor: "transparent",
-    outlineWidth: 0,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  codeChipText: {
-    flexShrink: 1,
-    minWidth: 0,
-    color: colors.primaryDark,
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: "700",
-    letterSpacing: 0.5,
-  },
   socialSection: {
     borderTopColor: colors.border,
     borderTopWidth: 1,
     gap: 18,
     paddingTop: 24,
-  },
-  socialTitle: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 17,
-    fontWeight: "400",
-    lineHeight: 23,
   },
   socialRow: {
     alignItems: "center",
@@ -772,57 +616,12 @@ function createReferralScreenStyles(colors: ThemeColors) {
     outlineWidth: 0,
     width: 48,
   },
+  /* One rhythm for every section on the page (founder call 2026-08-14). These ran 22 / 16 /
+     14, so each section opened at a different distance from its own heading. */
   invitationSection: {
-    gap: 22,
+    gap: spacing.md,
   },
-  invitationTitle: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 32,
-    fontWeight: "700",
-    lineHeight: 40,
-  },
-  tabs: {
-    borderBottomColor: colors.border,
-    borderBottomWidth: 1,
-    flexDirection: "row",
-    gap: 12,
-  },
-  tabButton: {
-    alignItems: "center",
-    borderBottomColor: "transparent",
-    borderBottomWidth: 3,
-    borderTopLeftRadius: radii.lg,
-    borderTopRightRadius: radii.lg,
-    flex: 1,
-    justifyContent: "center",
-    minHeight: 56,
-    // Web parity: suppress the browser focus-visible ring (the orange default) — the established
-    // Expo pattern; the selected white bg + green underline is the indicator.
-    outlineColor: "transparent",
-    outlineWidth: 0,
-    paddingHorizontal: 8,
-  },
-  tabButtonActive: {
-    backgroundColor: colors.card,
-    borderBottomColor: colors.primary,
-  },
-  tabButtonInactive: {
-    backgroundColor: colors.fieldMuted,
-  },
-  tabText: {
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: typography.bodyWeight,
-    lineHeight: 19,
-    textAlign: "center",
-  },
-  tabTextActive: {
-    color: colors.primary,
-  },
-  tabTextInactive: {
-    color: colors.muted,
-  },
+  invitationTitle: sectionHeaderStyle(colors),
   tableCard: {
     backgroundColor: pickThemed(colors, "rgba(255,255,255,0.36)", colors.card),
     borderColor: pickThemed(colors, "#B8D4EF", colors.border),
@@ -830,36 +629,30 @@ function createReferralScreenStyles(colors: ThemeColors) {
     borderWidth: 1,
     overflow: "hidden",
   },
-  tableHeader: {
-    backgroundColor: colors.fieldMuted,
-    flexDirection: "row",
-    paddingHorizontal: 22,
-    paddingVertical: 24,
+  tableCellRight: {
+    textAlign: "right",
   },
-  tableHeaderText: {
-    color: colors.muted,
-    flex: 1,
-    fontFamily: typography.family,
-    fontSize: 18,
-    fontWeight: typography.bodyWeight,
-    lineHeight: 24,
-  },
-  tableRow: {
+  /* The Wallet transaction row's rhythm, reused. */
+  inviteRow: {
+    alignItems: "center",
     borderTopColor: colors.border,
     borderTopWidth: 1,
     flexDirection: "row",
-    paddingHorizontal: 22,
-    paddingVertical: 28,
+    gap: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 14,
   },
-  tableCell: {
+  inviteCopy: { flex: 1, gap: 2, minWidth: 0 },
+  inviteUser: {
     color: colors.ink,
-    flex: 1,
     fontFamily: typography.family,
-    fontSize: 18,
-    lineHeight: 25,
+    fontSize: 15,
+    fontWeight: "600",
   },
-  tableCellRight: {
-    textAlign: "right",
+  inviteMeta: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: typography.caption,
   },
   tableEmptyState: {
     alignItems: "center",
@@ -881,20 +674,6 @@ function createReferralScreenStyles(colors: ThemeColors) {
     fontSize: typography.label,
     lineHeight: typography.labelLineHeight,
     textAlign: "center",
-  },
-  invitationStatusPill: {
-    alignSelf: "flex-start",
-    backgroundColor: pickThemed(colors, "#E6F7ED", colors.primarySoft),
-    borderRadius: 30,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-  },
-  invitationStatusPillText: {
-    color: pickThemed(colors, "#00B14F", colors.primary),
-    fontFamily: typography.family,
-    fontSize: typography.label,
-    fontWeight: typography.labelWeight,
-    lineHeight: typography.labelLineHeight,
   },
   rewardPill: {
     alignItems: "center",
@@ -921,7 +700,7 @@ function createReferralScreenStyles(colors: ThemeColors) {
     fontWeight: "400",
   },
   stepsSection: {
-    gap: 14,
+    gap: spacing.md,
   },
   stepsKicker: {
     color: colors.accent,
@@ -930,13 +709,7 @@ function createReferralScreenStyles(colors: ThemeColors) {
     fontWeight: "700",
     letterSpacing: 0.3,
   },
-  stepsTitle: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 22,
-    fontWeight: "700",
-    lineHeight: 29,
-  },
+  stepsTitle: sectionHeaderStyle(colors),
   stepsList: {
     gap: 12,
   },
@@ -974,62 +747,11 @@ function createReferralScreenStyles(colors: ThemeColors) {
     lineHeight: 22,
   },
   faqSection: {
-    gap: 16,
+    gap: spacing.md,
   },
-  faqTitle: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 24,
-    fontWeight: "700",
-    lineHeight: 31,
-  },
-  faqStack: {
-    gap: 12,
-  },
-  faqCard: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: 16,
-    borderWidth: 1,
-    boxShadow: "0 4px 6px rgba(0,0,0,0.05)",
-    overflow: "hidden",
-  },
-  faqQuestionRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-  },
-  faqQuestionCopy: {
-    alignItems: "center",
-    flex: 1,
-    flexDirection: "row",
-    gap: 8,
-  },
-  helpBubbleIcon: {
-    height: 21,
-    width: 21,
-  },
-  faqQuestion: {
-    color: colors.ink,
-    flex: 1,
-    fontFamily: typography.family,
-    fontSize: 16,
-    fontWeight: "700",
-    lineHeight: 22,
-  },
+  faqTitle: sectionHeaderStyle(colors),
   faqChevronExpanded: {
     transform: [{ rotate: "180deg" }],
-  },
-  faqAnswer: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 14,
-    lineHeight: 21,
-    paddingBottom: 16,
-    paddingLeft: 45,
-    paddingRight: 16,
   },
 });
 }

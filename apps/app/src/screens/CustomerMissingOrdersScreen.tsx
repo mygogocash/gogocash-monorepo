@@ -5,7 +5,6 @@ import {
   AlertCircle as CommissionRuleIcon,
   Calendar as ClaimWindowIcon,
   ChevronDown as ChevronDownIcon,
-  CircleHelp as HelpIcon,
   Copy as CopyIcon,
   Clock3 as ReportDelayIcon,
   Hourglass as HourglassIcon,
@@ -70,9 +69,9 @@ import { earliestClaimablePurchaseDate } from "@mobile/lib/missingOrdersClaimWin
 import { BirthDateField } from "@mobile/components/BirthDateField";
 import { ContactSupportSection } from "@mobile/components/ContactSupportSection";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { CustomerFaqAccordion } from "@mobile/components/CustomerFaqAccordion";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
-  minimumTapTargetStyle,
   TAP_TARGET_HIT_SLOP,
 } from "@mobile/theme/tapTarget";
 import { copyToClipboard } from "@mobile/lib/clipboard";
@@ -1462,47 +1461,11 @@ function MissingOrdersQuickCards() {
 
 function MissingOrdersFaqSection() {
   const styles = useThemedStyles(createMissingOrdersScreenStyles);
-  const { colors } = useTheme();
   const tc = useCopy();
-  // Web parity: the FAQ is an Accordion (first item expanded by default); tapping a
-  // question toggles its answer and flips the chevron.
-  const [openIndex, setOpenIndex] = useState(0);
   return (
     <View style={styles.faqSection}>
       <Text style={styles.faqTitle}>{tc(webMissingOrdersPage.faqTitle)}</Text>
-      <View style={styles.faqStack}>
-        {webMissingOrdersPage.faqs.map((faq, index) => {
-          const open = index === openIndex;
-          return (
-            <View key={faq.question} style={styles.faqCard}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ expanded: open }}
-                hitSlop={TAP_TARGET_HIT_SLOP}
-                onPress={() => setOpenIndex(open ? -1 : index)}
-                style={styles.faqQuestionRow}
-              >
-                <HelpIcon
-                  color={colors.primaryDark}
-                  size={21}
-                  strokeWidth={typography.iconStrokeWidth}
-                />
-                <Text style={styles.faqQuestion}>{tc(faq.question)}</Text>
-                <View style={open ? styles.faqChevronOpen : null}>
-                  <ChevronDownIcon
-                    color={colors.ink}
-                    size={16}
-                    strokeWidth={typography.iconStrokeWidth}
-                  />
-                </View>
-              </Pressable>
-              {open ? (
-                <Text style={styles.faqAnswer}>{tc(faq.answer)}</Text>
-              ) : null}
-            </View>
-          );
-        })}
-      </View>
+      <CustomerFaqAccordion items={webMissingOrdersPage.faqs} />
     </View>
   );
 }
@@ -1907,7 +1870,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       minWidth: 200,
     },
     submitButtonText: {
-      color: colors.white,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: 15,
       fontWeight: "700",
@@ -2013,41 +1976,6 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     faqTitle: sectionHeaderStyle(colors, {
       textAlign: "center",
     }),
-    faqStack: {
-      gap: 8,
-      maxWidth: 948,
-      width: "100%",
-    },
-    faqCard: {
-      backgroundColor: colors.card,
-      borderBottomColor: "#B7E7DB",
-      borderBottomWidth: 1,
-      boxShadow: "0 4px 6px rgba(0,0,0,0.05)",
-      paddingHorizontal: 12,
-      paddingVertical: 12,
-    },
-    faqQuestionRow: {
-      ...minimumTapTargetStyle,
-      alignItems: "center",
-      flexDirection: "row",
-      gap: 8,
-    },
-    faqQuestion: {
-      color: colors.ink,
-      flex: 1,
-      fontFamily: typography.family,
-      fontSize: 15,
-      fontWeight: "500",
-      lineHeight: 21,
-    },
-    faqAnswer: {
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: 13,
-      lineHeight: 19,
-      paddingLeft: 29,
-      paddingTop: 8,
-    },
     faqChevronOpen: {
       transform: [{ rotate: "180deg" }],
     },
@@ -2189,7 +2117,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       paddingHorizontal: 20,
     },
     successPrimaryButtonText: {
-      color: colors.white,
+      color: colors.onPrimary,
       fontFamily: typography.family,
       fontSize: 16,
       fontWeight: "600",

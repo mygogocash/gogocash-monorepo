@@ -54,7 +54,7 @@ describe("#1750 — the reward sentence stays readable at 320pt", () => {
 
 describe("#1750 — the referral code stays inside the screen", () => {
   it("lets the code chip shrink", () => {
-    const chip = styleBlock("codeChip");
+    const chip = styleBlock("copyField");
     expect(chip).toContain("flexShrink: 1");
     expect(chip).toContain("minWidth: 0");
     expect(chip).toContain('maxWidth: "100%"');
@@ -63,7 +63,9 @@ describe("#1750 — the referral code stays inside the screen", () => {
   it("lets the copy row's flex child shrink too", () => {
     // Without minWidth:0 a flex child keeps its intrinsic width and the end of
     // the invite link lands under the right edge.
-    expect(styleBlock("copyLabelRow")).toContain("minWidth: 0");
-    expect(styleBlock("copyLink")).toContain("minWidth: 0");
+    // The row is the field itself now; its VALUE is the flex child that has to shrink, or a
+    // long invite link pushes the copy icon off the edge at 320pt.
+    expect(styleBlock("copyFieldValue")).toContain("minWidth: 0");
+
   });
 });

@@ -563,6 +563,8 @@ describe("CustomerMissingOrdersScreen — Wave B foundations adopted (source sig
     expect(missingOrdersSource).not.toContain("radial-gradient");
     expect(missingOrdersSource).toContain("<ShortcutCard");
     // FAQ is a state-driven accordion (web parity), not a static first-answer.
-    expect(missingOrdersSource).toContain("setOpenIndex");
+    // The accordion's open/close state moved into the shared CustomerFaqAccordion on
+    // 2026-08-14, so the screen mounts it rather than owning the toggle itself.
+    expect(missingOrdersSource).toContain("<CustomerFaqAccordion");
   });
 });

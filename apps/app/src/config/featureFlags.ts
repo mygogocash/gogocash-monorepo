@@ -28,6 +28,21 @@ export function isGoGoPassEnabled(): boolean {
   return resolveFeatureEnabled(process.env.EXPO_PUBLIC_ENABLE_GOGOPASS);
 }
 
+/**
+ * The ฿20 referral reward.
+ *
+ * Founder call 2026-08-14: the payout is not live, so every claim of it is hidden — the
+ * Step-by-Step section and the "Earn ฿20 for every friend who joins" pill. Inviting itself
+ * still works; it is the reward that cannot be honoured yet.
+ */
+export function resolveReferralRewardEnabled(value: string | undefined): boolean {
+  return resolveFeatureEnabled(value);
+}
+
+export function isReferralRewardEnabled(): boolean {
+  return resolveFeatureEnabled(process.env.EXPO_PUBLIC_ENABLE_REFERRAL_REWARD);
+}
+
 export function resolveCreditScoreEnabled(value: string | undefined): boolean {
   return resolveFeatureEnabled(value);
 }

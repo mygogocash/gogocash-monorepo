@@ -129,10 +129,13 @@ describe("CustomerProfileScreen — Wave B foundations adopted (source signals)"
     expect(profileSource).toContain('tc("Copied to clipboard")');
   });
 
-  it("gives the sub-44px Copy-Link button a hitSlop so the tap target reaches 44px", () => {
-    // The Copy Link MotionPressable is only 24px tall (styles.copyButton height: 24);
-    // hitSlop expands the tappable area to a comfortable touch target.
-    expect(profileSource).toContain("hitSlop=");
+  it("gives the Copy-Link button a real 44px tap target", () => {
+    /*
+     * It used to be a 24px pill with a hitSlop standing in for the missing height. The row
+     * stacked on 2026-08-14 (founder call, option C), so the button runs full width and can
+     * simply BE 44 — a measured target rather than an invisible one.
+     */
+    expect(profileSource).toMatch(/inviteCopyButtonWide:[\s\S]*?minHeight: 44/);
   });
 
   it("renders the profile hub from session fields when the backend resource is not ready", () => {

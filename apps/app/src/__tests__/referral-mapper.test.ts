@@ -41,7 +41,7 @@ describe("mapReferralPointsToInviteRows", () => {
       {
         category: "account",
         date: "3/28/2026",
-        point: "120 pts",
+        point: "120 points",
         status: "Success",
         user: "FriendInvite",
       },

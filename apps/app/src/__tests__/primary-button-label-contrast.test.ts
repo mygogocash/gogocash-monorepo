@@ -50,8 +50,6 @@ const onPrimaryDarkStyles = [
   ["src/screens/CustomerCreditScoreScreen.tsx", "stateButtonText"],
   ["src/screens/CustomerMembershipScreen.tsx", "primaryActionText"],
   ["src/screens/CustomerProfilePhoneScreen.tsx", "primaryActionText"],
-  ["src/screens/CustomerReferralScreen.tsx", "copyLabel"],
-  ["src/screens/CustomerReferralScreen.tsx", "copyLink"],
   ["src/screens/CustomerSubscriptionScreen.tsx", "primaryActionText"],
   ["src/screens/discovery/customerDiscoveryStyles.ts", "productDiscoverySidebarTextActive"],
   ["src/screens/discovery/customerDiscoveryStyles.ts", "productDiscoveryPillTextActive"],
@@ -65,6 +63,15 @@ const onPrimaryDarkStyles = [
 ] as const;
 
 /*
+ * `CustomerReferralScreen`'s copy controls left this list on 2026-08-14.
+ *
+ * The invite link sat in a solid `primaryDark` fill that read as a primary button while it
+ * only copied. The founder aligned the card to the app's DEFAULT BOX — white, bordered, 44
+ * tall — so the surface underneath those labels and icons is no longer a green fill and the
+ * semantic-foreground rule stops describing them. Their new pairing (ink and primaryDark on
+ * `colors.card`) is asserted by `referral-earn-card-aligned`. The guarantee moved with the
+ * surface; it did not lapse.
+ *
  * `CustomerQuestScreen > historyChipTextActive` left this list on 2026-08-14.
  *
  * The founder asked for a WHITE label on the selected period chip, and white on
@@ -80,15 +87,6 @@ const crossFileIconContracts = [
   [
     "src/screens/CustomerCategoryDetailScreen.tsx",
     "active ? colors.onPrimaryDark : colors.accent",
-  ],
-  [
-    "src/screens/CustomerReferralScreen.tsx",
-    "<CheckIcon color={colors.onPrimaryDark}",
-  ],
-  [
-    "src/screens/CustomerReferralScreen.tsx",
-    `<ContentCopyIcon
-                  color={colors.onPrimaryDark}`,
   ],
   [
     "src/screens/discovery/BrandDirectoryCategoryAside.tsx",

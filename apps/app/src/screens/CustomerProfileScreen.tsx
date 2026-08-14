@@ -1,6 +1,7 @@
 import { Link, useRouter } from "expo-router";
 import {
   ChevronDown as ChevronDownIcon,
+  ChevronRight as ChevronRightIcon,
   ChevronUp as ChevronUpIcon,
   Copy as CopyIcon,
   ExternalLink as ExternalLinkIcon,
@@ -16,6 +17,9 @@ import {
   resolveProfileLastUpdated,
   resolveProfileMaskedId,
 } from "@mobile/account/profileIdentity";
+import type { ReferralPointRecord } from "@mobile/api/referralTypes";
+import { isReferralPointList } from "@mobile/api/referralTypes";
+import { countReferralInvites } from "@mobile/api/referralMapper";
 import { useProfileWalletAmount } from "@mobile/account/useProfileWalletAmount";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
@@ -230,6 +234,21 @@ function InviteFriendsRow({ href }: { href: string }) {
   const router = useRouter();
   const toast = useToast();
   const [rowHovered, setRowHovered] = useState(false);
+  /*
+   * The real number of people invited. `Invited : 2` was a hardcoded literal, so every
+   * member saw 2 — and it was absent from the catalog, so Thai members saw English too.
+   * Counted by PERSON: a reversal is a second record for a referral that already has an add.
+   */
+  const referralResource = useCustomerAccountResource({
+    fixtureData: [] as ReferralPointRecord[],
+    resourceId: "referral",
+  });
+  const invitedCount =
+    referralResource.status === "ready" && isReferralPointList(referralResource.data)
+      ? countReferralInvites(referralResource.data)
+      : referralResource.status === "empty"
+        ? 0
+        : null;
 
   const handleCopyLink = () => {
     copyInviteLink();
@@ -240,6 +259,9 @@ function InviteFriendsRow({ href }: { href: string }) {
 
   return (
     <View style={[styles.inviteRow, rowHovered ? styles.inviteRowHovered : null]}>
+      {/* Stacked (founder call 2026-08-14, option C): the destination is the whole top row
+          and Copy Link sits beneath it at full width, so the two controls never share a line
+          and neither has to be guessed at. */}
       <MotionPressable
         accessibilityLabel={tc("Open referral page")}
         accessibilityRole="button"
@@ -248,31 +270,41 @@ function InviteFriendsRow({ href }: { href: string }) {
         onHoverOut={() => setRowHovered(false)}
         onPress={() => router.push(href as never)}
         pressScale={0.98}
-        style={styles.inviteCardLinkArea}
+        style={styles.inviteLinkRow}
       >
         <InviteIcon color={colors.primaryDark} size={24} strokeWidth={typography.iconStrokeWidth} />
         <View style={styles.inviteCopy}>
           <Text numberOfLines={2} style={styles.inviteTitle}>
             {tc("Invite your Friends")}
           </Text>
-          <Text style={styles.inviteSubtitle}>{tc("Invited : 2")}</Text>
+          {/* Only once the count is REAL. Rendering it early would show a default number,
+              which is the same defect this replaced wearing a new costume. */}
+          {invitedCount !== null ? (
+            <Text style={styles.inviteSubtitle}>
+              {tc("Invited : {count}").replace("{count}", String(invitedCount))}
+            </Text>
+          ) : null}
         </View>
+        {/* The affordance the row was missing: its neighbours are plain rows, so this is
+            what separates "goes somewhere" from "is a poster". */}
+        <ChevronRightIcon
+          color={colors.primaryDark}
+          size={18}
+          strokeWidth={typography.iconStrokeWidth}
+        />
       </MotionPressable>
       <MotionPressable
         accessibilityRole="button"
-        // The pill is only 24px tall (styles.copyButton); hitSlop expands the
-        // tap target to a comfortable ~44px without changing the visual layout.
-        hitSlop={{ bottom: 10, left: 10, right: 10, top: 10 }}
         hoverLift={false}
         onHoverIn={() => setRowHovered(true)}
         onHoverOut={() => setRowHovered(false)}
         onPress={handleCopyLink}
         pressScale={0.98}
-        style={styles.copyButton}
+        style={styles.inviteCopyButtonWide}
       >
         <Text style={styles.copyButtonText}>{tc("Copy Link")}</Text>
         <View style={styles.copyButtonIcon}>
-          <CopyIcon color={colors.white} size={16} strokeWidth={typography.iconStrokeWidth} />
+          <CopyIcon color={colors.onPrimary} size={16} strokeWidth={typography.iconStrokeWidth} />
         </View>
       </MotionPressable>
     </View>
@@ -409,19 +441,40 @@ function createProfileScreenStyles(colors: ThemeColors) {
     fontWeight: typography.bodyWeight,
   },
   inviteRow: {
-    alignItems: "center",
     backgroundColor: pickThemed(colors, "#DCEBFF", colors.primarySoft),
     borderRadius: 18,
-    flexDirection: "row",
-    gap: spacing.md,
+    gap: 10,
     minHeight: 64,
     overflow: "hidden",
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 12,
     width: "100%",
   },
   inviteRowHovered: {
     backgroundColor: pickThemed(colors, "#C8DFFB", "#0A3329"),
+  },
+  inviteLinkRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 12,
+    minHeight: 52,
+    minWidth: 0,
+    width: "100%",
+  },
+  /* Full width beneath the destination, at a real 40pt target rather than the 24pt pill
+     that needed a hitSlop to be tappable at all. */
+  inviteCopyButtonWide: {
+    alignItems: "center",
+    backgroundColor: colors.primary,
+    borderRadius: radii.chip,
+    flexDirection: "row",
+    gap: spacing.xs,
+    justifyContent: "center",
+    /* A real 44 rather than the old 24pt pill propped up by a hitSlop — the button is
+       full width now, so there is no reason for its tap target to be a fiction. */
+    minHeight: 44,
+    paddingHorizontal: 14,
+    width: "100%",
   },
   inviteCardLinkArea: {
     alignItems: "center",
@@ -462,7 +515,7 @@ function createProfileScreenStyles(colors: ThemeColors) {
     paddingHorizontal: 14,
   },
   copyButtonText: {
-    color: colors.white,
+    color: colors.onPrimary,
     fontFamily: typography.family,
     fontSize: typography.caption,
     fontWeight: typography.labelWeight,

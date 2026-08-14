@@ -497,6 +497,9 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     routeMarkers: ["CustomerReferralScreen"],
     screenFiles: [
       "src/screens/CustomerReferralScreen.tsx",
+      // Owns the back link + page frame for every Profile sub-page; Referral joined the
+      // locked layout on 2026-08-14, so /profile is reached from there now.
+      "src/components/ProfileSubPageFrame.tsx",
     ],
     userFlow:
       "Customer views referral reward, copies invite link, shares socially, and expands FAQs.",

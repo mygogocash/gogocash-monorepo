@@ -36,6 +36,27 @@ function formatRowDate(createdAt: string | undefined): string {
   return `${parsed.getMonth() + 1}/${parsed.getDate()}/${parsed.getFullYear()}`;
 }
 
+/**
+ * How many DISTINCT people the member has invited.
+ *
+ * Counted by referred user rather than by record: a reversal is a second record for a
+ * referral that already has an "add", so counting records would report two invites for one
+ * friend. Records with no attributable referral are skipped — they cannot be counted as a
+ * person without inventing one.
+ */
+export function countReferralInvites(points: ReferralPointRecord[]): number {
+  const people = new Set<string>();
+  for (const record of points) {
+    const referred = record.referral_id;
+    const id =
+      typeof referred === "string"
+        ? referred
+        : (referred as ReferralPointUser | null | undefined)?._id;
+    if (id) people.add(id);
+  }
+  return people.size;
+}
+
 export function mapReferralPointsToInviteRows(
   points: ReferralPointRecord[]
 ): ReferralInviteRow[] {
@@ -43,7 +64,12 @@ export function mapReferralPointsToInviteRows(
     // Referral signup rewards are account-category in the invitation tabs.
     category: "account" as const,
     date: formatRowDate(record.createdAt),
-    point: `${record.point ?? 0} pts`,
+    /*
+     * A "remove" record carries the point value that was TAKEN BACK, so echoing it would
+     * tell a member they earned points from an invite that paid nothing — the number would
+     * contradict the Reversed tag beside it. Report what they actually netted.
+     */
+    point: record.type === "remove" ? "0 points" : `${record.point ?? 0} points`,
     status: record.type === "remove" ? "Reversed" : "Success",
     user: resolveIdentity(record.referral_id),
   }));

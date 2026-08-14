@@ -15,10 +15,15 @@ describe("customer referral dark mode surfaces", () => {
   it("referral shell > given dark theme > then matches other account sub-pages", () => {
     const source = readMobileFile(referralFile);
 
-    expect(source).toMatch(/surface:[\s\S]*backgroundColor: colors\.card/);
-    expect(source).toMatch(/surface:[\s\S]*borderColor: colors\.border/);
-    expect(source).toMatch(/topBar:[\s\S]*borderBottomColor: colors\.border/);
+    /*
+     * The sheet and the back bar moved onto ProfileSubPageFrame (founder call 2026-08-14),
+     * so their themed borders are asserted where they now live — `profile-subpage-frame`
+     * covers the frame itself for all of its pages at once. What stays here is the rule this
+     * test was written for: no hardcoded light-mode border may come back on THIS screen.
+     */
+    expect(source).toContain("<ProfileSubPageFrame");
     expect(source).not.toContain('borderBottomColor: "rgba(16, 53, 34, 0.12)"');
+    expect(source).not.toMatch(/backgroundColor: "#FFFFFF"/);
   });
 
   it("invitation section > given dark theme > then uses readable ink tokens for titles and cells", () => {
@@ -26,17 +31,23 @@ describe("customer referral dark mode surfaces", () => {
 
     expect(source).toMatch(/invitationTitle:[\s\S]*color: colors\.ink/);
     expect(source).not.toMatch(/invitationTitle:[\s\S]*color: "#3A4B61"/);
-    expect(source).toMatch(/tableCell:[\s\S]*color: colors\.ink/);
-    expect(source).toMatch(/tableHeader:[\s\S]*backgroundColor: colors\.fieldMuted/);
-    expect(source).toMatch(/tableHeaderText:[\s\S]*color: colors\.muted/);
-    expect(source).toMatch(/tableRow:[\s\S]*borderTopColor: colors\.border/);
+    /*
+     * The four-column table became a mobile list on 2026-08-14, so the cell and header
+     * tokens went with it. The rule this guards — themed ink, no hardcoded light values —
+     * now applies to the row's two lines.
+     */
+    expect(source).toMatch(/inviteUser:[\s\S]*color: colors\.ink/);
+    expect(source).toMatch(/inviteMeta:[\s\S]*color: colors\.muted/);
+    expect(source).toMatch(/inviteRow:[\s\S]*borderTopColor: colors\.border/);
   });
 
   it("referral code label > given dark theme > then uses colors.muted instead of light-only gray", () => {
     const source = readMobileFile(referralFile);
 
-    expect(source).toMatch(/codeLabel:[\s\S]*color: colors\.muted/);
-    expect(source).not.toMatch(/codeLabel:[\s\S]*color: "#6F7E91"/);
+    // `codeLabel` became the shared `copyFieldLabel` when both copy controls took the app's
+    // default box (founder call 2026-08-14). Same rule, one label style instead of two.
+    expect(source).toMatch(/copyFieldLabel:[\s\S]*color: colors\.muted/);
+    expect(source).not.toContain('"#6F7E91"');
   });
 
   it("social share row > given dark theme > then theme-aware X icon fill on dark card", () => {
@@ -50,11 +61,24 @@ describe("customer referral dark mode surfaces", () => {
   it("referral tabs and FAQ > given dark theme > then use themed borders and chevron ink", () => {
     const source = readMobileFile(referralFile);
 
-    expect(source).toMatch(/tabButtonActive:[\s\S]*borderBottomColor: colors\.primary/);
-    expect(source).toMatch(/tabTextActive:[\s\S]*color: colors\.primary/);
-    expect(source).toMatch(/faqCard:[\s\S]*borderColor: colors\.border/);
+    /*
+     * The tab strip moved to the shared `CustomerSectionTabs` on 2026-08-14. Its selected
+     * state is a per-theme BORDER rather than this page's old bottom rule — deliberately, as
+     * the fill is only 1.04:1 against the track in both themes — and that pairing is asserted
+     * against Quest in `section-tabs-quest-parity`. What stays here is the FAQ half, plus the
+     * rule that no hardcoded light-mode colour returns to this screen.
+     */
+    expect(source).toContain("<CustomerSectionTabs");
+    /*
+     * The FAQ card moved into the shared `CustomerFaqAccordion` on 2026-08-14. Its border is
+     * themed there — `pickThemed(colors, "#B7E7DB", colors.border)` — which keeps light
+     * byte-identical to Missing Orders while giving dark a divider it can actually show.
+     * That is the same guarantee this line was written for, asserted where it now lives.
+     */
+    const accordion = readMobileFile("src/components/CustomerFaqAccordion.tsx");
+    expect(accordion).toContain('pickThemed(colors, "#B7E7DB", colors.border)');
     expect(source).not.toContain('borderColor: "#B7E7DB"');
-    expect(source).toMatch(/ReferralFaqItem[\s\S]*color=\{colors\.ink\}/);
+    expect(accordion).toMatch(/ChevronDownIcon[\s\S]{0,80}color=\{colors\.ink\}/);
     expect(source).not.toMatch(/ChevronDownIcon[\s\S]*color="#3B3B3B"/);
   });
 });
