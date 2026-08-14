@@ -193,13 +193,27 @@ describe('API route inventory', () => {
     // -1 authenticated path 2026-08-12: POST /offer/write-json deleted
     // (#1761) — it let any signed-in customer dump 1000 offers to a publicly
     // served file. Nothing called it; removing the route removes the surface.
+    // +1 public path 2026-08-14: GET /auth/provider-availability. Public by
+    // necessity, not by omission — the sign-in screen reads it BEFORE anyone can
+    // sign in, so a guard would be a deadlock rather than a hardening. The
+    // response says which login buttons to draw and carries nothing private; an
+    // empty answer means "no opinion recorded" and every client falls back to
+    // its compiled provider set.
+    // +2 role-gated paths 2026-08-14: GET /admin/auth-provider-availability at
+    // @Roles('viewer') — reading the matrix reveals no secret — and PATCH at
+    // @Roles('superadmin'). The write decides which login buttons a released
+    // binary shows, so it sits at the value-minting tier rather than an edit
+    // tier: a wrong iOS value is an App Store Guideline 4.8 exposure on a LIVE
+    // listing, where Apple can pull the app rather than reject an update. The
+    // PATCH also declares auth.provider_availability, which names it a candidate
+    // for the native admin app and opens nothing while approvals stay empty.
     expect(inventory.counts).toEqual({
-      total: 414,
-      controllers: 56,
-      paths: 360,
-      public: 66,
+      total: 417,
+      controllers: 58,
+      paths: 362,
+      public: 67,
       authenticated: 95,
-      role_gated: 246,
+      role_gated: 248,
       partner_scoped: 1,
       internal: 6,
     });

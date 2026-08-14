@@ -38,6 +38,13 @@ export const ADMIN_NATIVE_WRITE_CAPABILITIES = {
   CASHBACK_RESOLVE: 'cashback.resolve',
   /** POST /point/admin-create-point — mints points onto a member's balance. */
   POINT_GRANT: 'point.grant',
+  /**
+   * PATCH /admin/auth-provider-availability — decides which login buttons a
+   * released binary shows. Not a money path, but a wrong iOS value is an App
+   * Store Guideline 4.8 exposure on a LIVE listing, where Apple can pull the
+   * app rather than reject an update.
+   */
+  AUTH_PROVIDER_AVAILABILITY_WRITE: 'auth.provider_availability',
 } as const;
 
 export type AdminNativeWriteCapabilityName =
