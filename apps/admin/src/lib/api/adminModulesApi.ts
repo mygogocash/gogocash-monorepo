@@ -1,3 +1,9 @@
+import type {
+  AuthPlatform,
+  AuthProviderAvailability,
+  AuthProviderId,
+} from "@gogocash/contracts";
+
 import client from "@/lib/axios/client";
 import type {
   BlacklistKeyword,
@@ -675,6 +681,45 @@ export async function deleteDiscoverItem(
 }
 
 /* Search */
+/**
+ * The admin social-login matrix (#1823).
+ *
+ * Absent platforms and providers are omitted by the API rather than defaulted to
+ * false — an omission means "no opinion recorded", and every client falls back to
+ * its own compiled default. The UI must therefore render three states, not two:
+ * on, off, and never configured.
+ */
+export async function getAuthProviderAvailability() {
+  const { data } = await client.get<AuthProviderAvailability>(
+    "/admin/auth-provider-availability",
+  );
+  return data ?? {};
+}
+
+/**
+ * PATCH a list of cell changes, never the whole matrix: two admins editing
+ * different platforms in separate tabs must not overwrite each other's untouched
+ * cells.
+ *
+ * Returns 409 with the rule text when the result would leave iOS offering a
+ * third-party provider without Sign in with Apple. The caller must surface that
+ * message — it names the App Store guideline, which is the only thing that makes
+ * the refusal actionable.
+ */
+export async function patchAuthProviderAvailability(
+  changes: ReadonlyArray<{
+    platform: AuthPlatform;
+    provider: AuthProviderId;
+    enabled: boolean;
+  }>,
+) {
+  const { data } = await client.patch<AuthProviderAvailability>(
+    "/admin/auth-provider-availability",
+    { changes },
+  );
+  return data ?? {};
+}
+
 export async function getSearchRules() {
   const { data } = await client.get<{ data: SearchRule[] }>(
     "/admin/search/rules",

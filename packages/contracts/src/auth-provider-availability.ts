@@ -109,6 +109,81 @@ export function enforceIosEquivalentLoginRule(
   ) as PlatformProviderAvailability;
 }
 
+/**
+ * Which provider each platform's SHIPPED CODE can actually complete, and why not
+ * when it cannot.
+ *
+ * This exists for the admin UI. A toggle that surfaces a provider the binary
+ * cannot honour produces a button that fails — a 2.1 App Completeness rejection
+ * on iOS and a support ticket everywhere else — so an unsupported cell has to
+ * render as "not supported here", with the reason, rather than as an off switch
+ * someone can flip and wonder about.
+ *
+ * DECLARATIVE MIRROR, NOT THE SOURCE. The runtime ceiling is enforced
+ * imperatively in `apps/app/src/api/backendIntegrationScope.ts`, which also
+ * consults probes this table cannot see (is the native module in this binary, are
+ * the Google client ids configured). Nothing here can enable anything; a `null`
+ * reason means only "no compile-time reason to forbid it".
+ *
+ * Because it is a mirror, it can drift — so
+ * `apps/app/src/__tests__/platform-provider-support.test.ts` asserts the resolver
+ * agrees with every entry. Change one and that test tells you about the other.
+ */
+export const PLATFORM_PROVIDER_SUPPORT: Readonly<
+  Record<AuthPlatform, Readonly<Record<AuthProviderId, string | null>>>
+> = {
+  ios: {
+    apple: null,
+    google: null,
+    facebook:
+      "The native Facebook credential reaches Firebase as a web method and always fails; Meta requires their own SDK.",
+    line: "LINE sign-in is a browser-only OAuth flow and cannot complete natively.",
+    telegram:
+      "Telegram sign-in needs the browser Login Widget and cannot complete natively.",
+  },
+  android: {
+    apple:
+      "Sign in with Apple is only wired for iOS; Android would need the web redirect flow.",
+    google: null,
+    facebook:
+      "The native Facebook credential reaches Firebase as a web method and always fails; Meta requires their own SDK.",
+    line: "LINE sign-in is a browser-only OAuth flow and cannot complete natively.",
+    telegram:
+      "Telegram sign-in needs the browser Login Widget and cannot complete natively.",
+  },
+  web: {
+    apple:
+      "Sign in with Apple on web needs an Apple Services ID and the Firebase redirect handler, which are not configured.",
+    google: null,
+    facebook: null,
+    line: null,
+    telegram: null,
+  },
+  miniapp: {
+    apple:
+      "Sign in with Apple on web needs an Apple Services ID and the Firebase redirect handler, which are not configured.",
+    google: null,
+    facebook: null,
+    line: null,
+    telegram: null,
+  },
+};
+
+export function isProviderSupportedOnPlatform(
+  platform: AuthPlatform,
+  provider: AuthProviderId,
+): boolean {
+  return PLATFORM_PROVIDER_SUPPORT[platform][provider] === null;
+}
+
+/** The sentence to show beside a cell that cannot be enabled. */
+export function providerUnsupportedReason(
+  platform: AuthPlatform,
+  provider: AuthProviderId,
+): string | null {
+  return PLATFORM_PROVIDER_SUPPORT[platform][provider];
+}
+
 /** Narrowing helpers for untrusted payloads crossing the wire. */
 export function isAuthPlatform(value: unknown): value is AuthPlatform {
   return (

@@ -112,6 +112,15 @@ export const navItems: NavItem[] = [
     subItems: [{ name: "Withdraw", path: "/withdraw", pro: false, permission: "withdraw:view" }],
   },
   {
+    icon: <LockIcon />,
+    name: "Social Login",
+    subItems: [
+      // superadmin-only, matching the API's @Roles('superadmin'); see the
+      // /auth-providers entry in lib/rbac/permissions.ts for why this permission.
+      { name: "Availability", path: "/auth-providers", pro: false, permission: "adminUsers:manage" },
+    ],
+  },
+  {
     icon: <PieChartIcon />,
     name: "Fee",
     subItems: [{ name: "Fee Structure", path: "/fee", pro: false, permission: "fee:view" }],

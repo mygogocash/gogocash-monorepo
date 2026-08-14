@@ -3,9 +3,12 @@ export {
   AUTH_PROVIDER_IDS,
   IOS_EQUIVALENT_LOGIN_PROVIDER,
   IOS_EQUIVALENT_LOGIN_RULE_MESSAGE,
+  PLATFORM_PROVIDER_SUPPORT,
   enforceIosEquivalentLoginRule,
   isAuthPlatform,
   isAuthProviderId,
+  isProviderSupportedOnPlatform,
+  providerUnsupportedReason,
   violatesIosEquivalentLoginRule,
 } from "./auth-provider-availability";
 export type {

@@ -93,6 +93,13 @@ const ROUTE_VIEW_PERMISSION: { prefix: string; permission: Permission }[] = [
   // permission held exclusively by the super_admin role, so it's reused here
   // rather than a permission `admin` also holds (e.g. `brands:view`).
   { prefix: "/stuck-reservations", permission: "adminUsers:manage" },
+  // Superadmin-only on the API (`@Roles('superadmin')` in
+  // admin-auth-provider-availability.controller.ts), for the same reason as
+  // above: `adminUsers:manage` is the only permission exclusive to super_admin.
+  // The blast radius justifies it — an illegal iOS combination here is the state
+  // App Review rejected on 2026-08-13, and for a live listing Apple can pull the
+  // app rather than reject an update.
+  { prefix: "/auth-providers", permission: "adminUsers:manage" },
   { prefix: "/users", permission: "users:view" },
   { prefix: "/membership", permission: "users:view" },
   { prefix: "/subscription", permission: "users:view" },
