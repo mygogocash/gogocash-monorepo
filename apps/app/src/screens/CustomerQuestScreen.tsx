@@ -1,6 +1,6 @@
-import { Link } from "expo-router";
+import { Link, useRouter } from "expo-router";
 import {
-  ChevronUp as ChevronUpIcon,
+  ChevronRight as ChevronRightIcon,
   CircleHelp as CircleHelpIcon,
   ClipboardText as ClipboardTextIcon,
   DeviceMobile as DeviceMobileIcon,
@@ -11,7 +11,7 @@ import {
   Trophy as TrophyIcon,
 } from "@mobile/theme/icons";
 import type { IconComponent } from "@mobile/theme/icons";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   Image,
   type ImageSourcePropType,
@@ -33,8 +33,10 @@ import questRank3 from "../../assets/quest-rank/rank3.png";
 import questRank4 from "../../assets/quest-rank/rank4.png";
 import questRank5 from "../../assets/quest-rank/rank5.png";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { BrandLogoTile } from "@mobile/components/BrandLogoTile";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { QuestCoinIcon } from "@mobile/components/QuestCoinIcon";
 import { Skeleton } from "@mobile/components/Skeleton";
 import { ExploreOtherShopsSection } from "@mobile/screens/ExploreOtherShopsSection";
@@ -68,6 +70,10 @@ import type {
   QuestScoring,
   QuestWindow,
 } from "@mobile/quest/questRankResource";
+import {
+  resolveQuestRankProgress,
+  type QuestLeaderboardRow,
+} from "@mobile/quest/questRankMapper";
 import { useQuestRouteRefreshActive } from "@mobile/quest/useQuestRouteRefreshActive";
 import { useQuestPullToRefresh } from "@mobile/quest/useQuestPullToRefresh";
 import type {
@@ -177,15 +183,44 @@ export function CustomerQuestScreen({
 
 function CustomerQuestHistoryScreen() {
   const tc = useCopy();
+  const router = useRouter();
+
+  /*
+   * Back goes to QUEST, not Profile.
+   *
+   * The frame's default link is /profile, which is right for the five pages reached from
+   * the Profile menu. This one is reached from the "History" link on the Quest page, so
+   * /profile would drop the member somewhere they were never standing.
+   *
+   * `router.back()` first so it returns to wherever they actually came from; the replace
+   * is the fallback for a deep link or a refresh straight onto this URL, where there is
+   * no history to go back to. Same shape the money pages use.
+   */
+  const goBackToQuest = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace("/quest");
+  }, [router]);
 
   return (
-    <AccountPageShell
+    /*
+     * The locked sub-page layout (founder call 2026-08-14). This page had no frame at all
+     * — no sheet, and no title, because the shell's quest branch renders none: the `title`
+     * it was handed had never appeared on screen. Worse, it had no way back, so a member
+     * who tapped "History" could only leave through the bottom nav.
+     *
+     * `activeRouteId` is explicit because the frame defaults to "profile", and this page
+     * belongs to the Quest tab.
+     */
+    <ProfileSubPageFrame
       activeRouteId="quest"
-      tabletContentMode="fluid"
+      onBackPress={goBackToQuest}
       title={tc("Quest History")}
     >
       <QuestHistoryView />
-    </AccountPageShell>
+    </ProfileSubPageFrame>
   );
 }
 
@@ -615,108 +650,205 @@ type QuestMyRankData = {
   spendingValue: string;
   specialTasksLabel: string;
   specialTasksValue: string;
+  /**
+   * Numeric placement + total, present only on LIVE data — the web-parity fixture is
+   * display strings alone. Optional rather than defaulted, so a fixtures build shows no
+   * target line instead of one computed from numbers it does not have.
+   */
+  rank?: number;
+  points?: number;
 };
 
+/**
+ * Gradient ids are module constants because react-native-svg resolves `url(#id)` against a
+ * document-wide table: two cards mounting the same literal would collide, and the second
+ * would silently paint with the first one's stops.
+ */
+/**
+ * The target sentence, as ONE translatable phrase.
+ *
+ * `{gap}` is the points still needed and `{rank}` the ordinal being chased. Kept whole so a
+ * translator controls the word order — the wallet's page summary carries the same note for
+ * the same reason.
+ */
+const QUEST_RANK_TARGET_TEMPLATE = "{gap} points to reach {rank}";
+const QUEST_RANK_LEADING_TEMPLATE = "You are in the lead";
+
+const QUEST_RANK_BAR_GRADIENT_ID = "questRankBarGradient";
+const QUEST_RANK_CARD_GRADIENT_ID = "questRankCardGradient";
+
+/** Bar height, shared by the svg and the layout so they cannot drift apart. */
+const QUEST_RANK_BAR_HEIGHT = 10;
+
+/**
+ * "My Rank" — position first, with a target (founder call 2026-08-14, direction 1 + B).
+ *
+ * It was two numbers of equal weight plus a "View Points" tap hiding a two-number sum, so
+ * nothing led the eye and nothing said how the member was doing. Now the placement leads,
+ * the points sit beside it, and a gradient bar shows the distance to the place above.
+ *
+ * The gap is only ever drawn when it can be PROVEN — see `resolveQuestRankProgress`. It is
+ * a claim about someone else's score, so an unfetched or short leaderboard renders no bar
+ * and no sentence rather than an estimate.
+ *
+ * The breakdown stopped hiding behind a tap: it is a dot legend on the card, which also
+ * retires the "245 + 0" formula that read as arithmetic rather than a summary.
+ */
 function QuestMyRankCard({
   data = webQuestMyRank,
+  leaderboard = [],
   status = "fixtures",
 }: {
   data?: QuestMyRankData;
+  /**
+   * The rows behind this card. Optional so a caller without them still renders a valid
+   * card — just without the target line.
+   */
+  leaderboard?: readonly QuestLeaderboardRow[];
   status?: QuestResourceStatus;
 }) {
   const styles = useThemedStyles(createQuestScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
-  const [expanded, setExpanded] = useState(false);
   const waitingForRank = status === "loading" || status === "error";
   const signedOut = status === "signed-out";
+
+  const progress =
+    waitingForRank || signedOut
+      ? null
+      : resolveQuestRankProgress(
+          typeof data.rank === "number" && typeof data.points === "number"
+            ? { rank: data.rank, points: data.points }
+            : null,
+          leaderboard,
+        );
+
   return (
-    <View>
-      <View style={styles.myRankCard}>
-        <View style={styles.myRankColumn}>
-          <Text numberOfLines={1} style={styles.myRankLabel}>
-            {tc(data.rankLabel)}
-          </Text>
-          <View style={styles.myRankValueWrap}>
+    <View style={styles.myRankCard}>
+      {/* Painted behind the content: RN has no CSS gradient, and an absolutely-positioned
+          Svg is how every other gradient in this app is drawn. */}
+      <Svg height="100%" style={StyleSheet.absoluteFill} width="100%">
+        <Defs>
+          <LinearGradient id={QUEST_RANK_CARD_GRADIENT_ID} x1="0" x2="0" y1="0" y2="1">
+            <Stop offset="0" stopColor={pickThemed(colors, "#E4FBF4", colors.primarySoft)} />
+            <Stop offset="1" stopColor={pickThemed(colors, "#FFFFFF", colors.card)} />
+          </LinearGradient>
+        </Defs>
+        <Rect
+          fill={`url(#${QUEST_RANK_CARD_GRADIENT_ID})`}
+          height="100%"
+          rx={radii.xl}
+          width="100%"
+        />
+      </Svg>
+
+      <View style={styles.myRankBody}>
+        <View style={styles.myRankTopRow}>
+          <View style={styles.myRankHeadlineBlock}>
+            <Text numberOfLines={1} style={styles.myRankLabel}>
+              {tc(data.rankLabel)}
+            </Text>
             {waitingForRank ? (
-              <Skeleton height={40} testID="quest-my-rank-loading" width={72} />
+              <Skeleton height={44} testID="quest-my-rank-loading" width={96} />
             ) : (
-              <Text accessibilityLiveRegion="polite" style={styles.myRankValue}>
+              <Text
+                accessibilityLiveRegion="polite"
+                style={styles.myRankHeadline}
+              >
                 {signedOut ? "—" : data.rankValue}
               </Text>
             )}
           </View>
-        </View>
-        <View style={styles.myRankColumn}>
-          <Text numberOfLines={1} style={styles.myRankLabel}>
-            {tc(data.pointsLabel)}
-          </Text>
-          <View style={styles.myRankValueWrap}>
+          <View style={styles.myRankPointsBlock}>
             {waitingForRank ? (
-              <Skeleton
-                height={40}
-                testID="quest-my-points-loading"
-                width={96}
-              />
+              <Skeleton height={26} testID="quest-my-points-loading" width={80} />
             ) : (
-              <Text accessibilityLiveRegion="polite" style={styles.myRankValue}>
-                {signedOut ? "—" : data.pointsValue}
-              </Text>
+              <View style={styles.myRankPointsRow}>
+                <QuestCoinIcon size={18} />
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={styles.myRankPointsValue}
+                >
+                  {signedOut ? "—" : data.pointsValue}
+                </Text>
+              </View>
             )}
+            <Text numberOfLines={1} style={styles.myRankLabel}>
+              {tc(data.pointsLabel)}
+            </Text>
+          </View>
+        </View>
+
+        {/* No provable gap -> no bar and no sentence. */}
+        {progress ? (
+          <>
+            <Svg height={QUEST_RANK_BAR_HEIGHT} width="100%">
+              <Defs>
+                <LinearGradient id={QUEST_RANK_BAR_GRADIENT_ID} x1="0" x2="1" y1="0" y2="0">
+                  <Stop offset="0" stopColor={pickThemed(colors, "#7BE3C0", colors.accent)} />
+                  <Stop offset="1" stopColor={colors.primary} />
+                </LinearGradient>
+              </Defs>
+              <Rect
+                fill={pickThemed(colors, "#DCF3EC", colors.fieldMuted)}
+                height={QUEST_RANK_BAR_HEIGHT}
+                rx={QUEST_RANK_BAR_HEIGHT / 2}
+                width="100%"
+              />
+              <Rect
+                fill={`url(#${QUEST_RANK_BAR_GRADIENT_ID})`}
+                height={QUEST_RANK_BAR_HEIGHT}
+                rx={QUEST_RANK_BAR_HEIGHT / 2}
+                // Percentage width keeps it fluid: no onLayout, so it cannot paint at the
+                // wrong length for a frame before measuring settles.
+                width={`${Math.min(100, Math.max(0, (progress.kind === "chasing" ? progress.progress : 1) * 100))}%`}
+              />
+            </Svg>
+            {/* ONE template, not concatenated fragments: Thai does not order "N points to
+                reach 5th" the way English does, and translating "to reach" on its own
+                gives a translator no way to fix that. Same rule as the wallet's page
+                summary.
+
+                It also costs the bold-on-the-number the preview showed — emphasising a
+                fragment means knowing where that fragment lands in every language, which
+                a template deliberately does not promise. */}
+            <Text style={styles.myRankTargetText}>
+              {progress.kind === "leading"
+                ? tc(QUEST_RANK_LEADING_TEMPLATE)
+                : fillTemplate(tc(QUEST_RANK_TARGET_TEMPLATE), {
+                    gap: String(progress.gap),
+                    rank: progress.nextRankLabel,
+                  })}
+            </Text>
+          </>
+        ) : null}
+
+        {signedOut ? (
+          <Text style={styles.questResourceMessage}>
+            {tc("Sign in to see your Quest points and rank.")}
+          </Text>
+        ) : null}
+
+        <View style={styles.myRankDivider} />
+        <View style={styles.myRankLegendRow}>
+          <View style={styles.myRankLegend}>
+            <View style={[styles.myRankLegendDot, styles.myRankLegendDotSpending]} />
+            <Text numberOfLines={1} style={styles.myRankLegendText}>
+              {`${tc(data.spendingLabel)} ${signedOut ? "—" : data.spendingValue}`}
+            </Text>
+          </View>
+          <View style={styles.myRankLegend}>
+            <View style={[styles.myRankLegendDot, styles.myRankLegendDotTasks]} />
+            <Text numberOfLines={1} style={styles.myRankLegendText}>
+              {`${tc(data.specialTasksLabel)} ${signedOut ? "—" : data.specialTasksValue}`}
+            </Text>
           </View>
         </View>
       </View>
-      {signedOut ? (
-        <Text style={styles.questResourceMessage}>
-          {tc("Sign in to see your Quest points and rank.")}
-        </Text>
-      ) : null}
-      <MotionPressable
-        accessibilityState={{ disabled: waitingForRank || signedOut }}
-        hitSlop={8}
-        hoverLift={false}
-        onPress={() => {
-          haptics.impact();
-          setExpanded((prev) => !prev);
-        }}
-        pressScale={0.98}
-        style={styles.viewPointsButton}
-        disabled={waitingForRank || signedOut}
-      >
-        <Text numberOfLines={1} style={styles.viewPointsText}>
-          {tc(data.viewPointsLabel)}
-        </Text>
-        <ChevronUpIcon
-          color={colors.primary}
-          size={18}
-          strokeWidth={typography.iconStrokeWidth}
-          style={expanded ? undefined : styles.viewPointsIconCollapsed}
-        />
-      </MotionPressable>
-      {expanded ? (
-        <View style={styles.myRankBreakdown}>
-          <View style={styles.myRankBreakdownColumn}>
-            <Text style={styles.myRankBreakdownLabel}>
-              {tc(data.spendingLabel)}
-            </Text>
-            <Text style={styles.myRankBreakdownValue}>
-              {data.spendingValue}
-            </Text>
-          </View>
-          <Text style={styles.myRankBreakdownPlus}>+</Text>
-          <View style={styles.myRankBreakdownColumn}>
-            <Text style={styles.myRankBreakdownLabel}>
-              {tc(data.specialTasksLabel)}
-            </Text>
-            <Text style={styles.myRankBreakdownValue}>
-              {data.specialTasksValue}
-            </Text>
-          </View>
-        </View>
-      ) : null}
     </View>
   );
 }
+
 
 function QuestScoringNotice({
   scoring,
@@ -867,7 +999,8 @@ function QuestLeaderboardPanel({
     myRank.data.rankValue ?? "-",
   );
   const rows = leaderboard.rows;
-  const rankList = rows.length > 0 ? <QuestRankRows rows={rows} /> : null;
+  const rankList =
+    rows.length > 0 ? <QuestRankRows rows={rows} variant="compact" /> : null;
   const promoHeight = mediaColumnWidth / questMediaAspectRatio("promo");
   const retryLiveScore = () => {
     void Promise.all([leaderboard.retry(), myRank.retry()]);
@@ -891,6 +1024,9 @@ function QuestLeaderboardPanel({
       <QuestScoringNotice scoring={scoring} />
       <QuestMyRankCard
         data={{ ...webQuestMyRank, ...myRank.data }}
+        // The rows the target line is measured against. Same fetch the board below uses,
+        // so the two can never disagree about who holds the place above.
+        leaderboard={rows}
         status={myRank.status}
       />
       <View style={styles.leaderboardCard}>
@@ -935,7 +1071,7 @@ function QuestLeaderboardPanel({
 }
 
 // Web parity: rendered trophy PNGs for places 1–5 only (public/quest/rank{1..5}.png).
-// Ranks 6+ keep a same-size spacer so points stay aligned, but show no trophy reward.
+// Places 6+ earn no trophy — but they DO get a rank number now (see RankBadge).
 const rankTrophyImages = [
   questRank1,
   questRank2,
@@ -945,25 +1081,40 @@ const rankTrophyImages = [
 ] as const;
 const QUEST_TROPHY_REWARD_TOP_N = rankTrophyImages.length;
 
-function RankTrophy({ index }: { index: number }) {
+/**
+ * The member's place, on every row.
+ *
+ * Founder call 2026-08-14. Trophy art covers places 1-5 and every later place used to
+ * render a 44x48 EMPTY SPACER — so a shopper at 6th and one at 10th looked identical, and
+ * neither could tell which they were. The badge is unconditional; the trophy is a reward
+ * shown NEXT TO it, not a replacement for it.
+ */
+function RankBadge({ rank }: { rank: number }) {
   const styles = useThemedStyles(createQuestScreenStyles);
-  // Only places 1–QUEST_TROPHY_REWARD_TOP_N get trophy art; later ranks keep a spacer.
-  if (index >= QUEST_TROPHY_REWARD_TOP_N) {
-    return <View style={styles.rankTrophySpacer} />;
-  }
-  const source = rankTrophyImages[index];
+  const podium = rank <= QUEST_TROPHY_REWARD_TOP_N;
+  return (
+    <View style={[styles.rankBadge, podium ? styles.rankBadgePodium : null]}>
+      <Text style={[styles.rankBadgeText, podium ? styles.rankBadgeTextPodium : null]}>
+        {rank}
+      </Text>
+    </View>
+  );
+}
+
+/** Trophy art for the places that earn one. Renders nothing for the rest. */
+function RankTrophy({ index, size }: { index: number; size: number }) {
+  const source =
+    index < QUEST_TROPHY_REWARD_TOP_N ? rankTrophyImages[index] : undefined;
   if (!source) {
-    return <View style={styles.rankTrophySpacer} />;
+    return null;
   }
   return (
-    <View style={styles.rankTrophy}>
-      <Image
-        alt={`rank ${index + 1} trophy`}
-        resizeMode="contain"
-        source={source}
-        style={styles.rankTrophyImage}
-      />
-    </View>
+    <Image
+      alt={`rank ${index + 1} trophy`}
+      resizeMode="contain"
+      source={source}
+      style={{ height: size, width: size }}
+    />
   );
 }
 
@@ -995,52 +1146,104 @@ function fillTemplate(template: string, vars: Record<string, string>): string {
 
 type QuestRankDisplayRow = { key: string; name: string; points: string };
 
-// Reusable leaderboard rank rows — shared by the /quest tab panel and the history leaderboard.
-// When onView + viewLabel are supplied, each row gets a "View" button (history leaderboard).
+/**
+ * A leaderboard row, in the two shapes the two pages asked for (founder call 2026-08-14 —
+ * the shared 72pt row was "way too big").
+ *
+ * - "compact" (design C, 52pt) — GoGoQuest. One line. NO chevron: those rows open nothing,
+ *   and an arrow pointing at nothing reads as a broken control, not a missing feature.
+ * - "stacked" (design D, 64pt) — Quest History. Name on its own line so it takes the full
+ *   width and cannot be truncated the way five-across could. Its rows DO open the player
+ *   dialog, so the whole row is the control and the separate "View" button is gone.
+ *
+ * Both carry RankBadge, so a place outside the trophies still shows a number.
+ */
 function QuestRankRows({
   rows,
   onView,
-  viewLabel,
+  variant,
 }: {
   rows: QuestRankDisplayRow[];
+  /** Row press. Omitted by GoGoQuest, whose rows are display-only. */
   onView?: (index: number) => void;
-  viewLabel?: string;
+  variant: "compact" | "stacked";
 }) {
   const styles = useThemedStyles(createQuestScreenStyles);
+  const { colors } = useTheme();
   const tc = useCopy();
+  const stacked = variant === "stacked";
+
   return (
     <>
-      {rows.map((row, index) => (
-        <View key={row.key} style={styles.rankRow}>
-          <Image
-            alt={`${row.name} ${tc("avatar")}`}
-            source={profileAvatarImage}
-            style={styles.rankAvatarImage}
-          />
-          <Text numberOfLines={1} style={styles.rankName}>
-            {row.name}
-          </Text>
-          <RankTrophy index={index} />
-          <View style={styles.rankPointRow}>
-            <QuestCoinIcon size={18} />
-            <Text style={styles.rankPoint}>{row.points}</Text>
+      {rows.map((row, index) => {
+        const body = stacked ? (
+          <>
+            <Image
+              alt={`${row.name} ${tc("avatar")}`}
+              source={profileAvatarImage}
+              style={styles.rankAvatarImage}
+            />
+            <View style={styles.rankStackedBody}>
+              <Text numberOfLines={1} style={styles.rankNameStacked}>
+                {row.name}
+              </Text>
+              <View style={styles.rankStackedMeta}>
+                <RankBadge rank={index + 1} />
+                <RankTrophy index={index} size={18} />
+                <QuestCoinIcon size={14} />
+                <Text style={styles.rankPoint}>{row.points}</Text>
+              </View>
+            </View>
+            <ChevronRightIcon
+              color={colors.muted}
+              size={18}
+              strokeWidth={typography.iconStrokeWidth}
+            />
+          </>
+        ) : (
+          <>
+            <RankBadge rank={index + 1} />
+            <Image
+              alt={`${row.name} ${tc("avatar")}`}
+              source={profileAvatarImage}
+              style={styles.rankAvatarImage}
+            />
+            <Text numberOfLines={1} style={styles.rankName}>
+              {row.name}
+            </Text>
+            <RankTrophy index={index} size={22} />
+            <View style={styles.rankPointRow}>
+              <QuestCoinIcon size={14} />
+              <Text style={styles.rankPoint}>{row.points}</Text>
+            </View>
+          </>
+        );
+
+        // A row that does nothing must not be a button: it would take focus, announce
+        // itself as pressable and do nothing when activated.
+        return onView ? (
+          <MotionPressable
+            accessibilityRole="button"
+            key={row.key}
+            onPress={() => onView(index)}
+            pressScale={0.99}
+            style={stacked ? styles.rankRowStacked : styles.rankRow}
+          >
+            {body}
+          </MotionPressable>
+        ) : (
+          <View
+            key={row.key}
+            style={stacked ? styles.rankRowStacked : styles.rankRow}
+          >
+            {body}
           </View>
-          {onView && viewLabel ? (
-            <MotionPressable
-              accessibilityRole="button"
-              hitSlop={8}
-              onPress={() => onView(index)}
-              pressScale={0.97}
-              style={styles.rankViewButton}
-            >
-              <Text style={styles.rankViewText}>{viewLabel}</Text>
-            </MotionPressable>
-          ) : null}
-        </View>
-      ))}
+        );
+      })}
     </>
   );
 }
+
 
 // "How shoppers rank" leaderboard: section + period picker + ranking table + my-rank.
 //
@@ -1152,7 +1355,13 @@ function QuestHistoryLeaderboard() {
         </Text>
       </View>
       {selectedIsCurrentRound ? <QuestScoringNotice scoring={scoring} /> : null}
-      <QuestMyRankCard data={myRankData} status={myRank.status} />
+      <QuestMyRankCard
+        data={myRankData}
+        // The FULL board, not `rankRows` — that is sliced to the top ten for the table, and
+        // measuring against it would silently drop the target line for anyone in 12th.
+        leaderboard={leaderboard.rows}
+        status={myRank.status}
+      />
       <View style={styles.leaderboardCard}>
         <QuestLeaderboardFeedback
           emptyMessage="No ranking recorded for this period."
@@ -1172,7 +1381,7 @@ function QuestHistoryLeaderboard() {
               })
             }
             rows={rankRows}
-            viewLabel={tc("View")}
+            variant="stacked"
           />
         ) : null}
       </View>
@@ -1270,7 +1479,12 @@ function QuestHistoryView() {
           : webQuestHistory.emptyMonthly;
 
   return (
-    <View style={styles.historyView}>
+    /*
+     * A fragment, not a wrapper View: the frame spaces ITS children by the locked 24,
+     * so one View around both sections would swallow that gap and have to restate it.
+     * This page used to do exactly that, at 32.
+     */
+    <>
       {/* #1345 — the green `historyHero` (kicker + title + intro + "Plan your
           next round" card with Quest/Brands CTAs) used to sit here. The copy was
           accurate but it turned a quick status screen into an instruction page
@@ -1339,15 +1553,12 @@ function QuestHistoryView() {
           </Text>
         </View>
       </View>
-    </View>
+    </>
   );
 }
 
 function createQuestScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
-    historyView: {
-      gap: spacing.xl,
-    },
     historySection: {
       gap: spacing.sm,
     },
@@ -1592,9 +1803,21 @@ function createQuestScreenStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.md,
       paddingVertical: 8,
     },
+    /**
+     * Selected chip. Founder call 2026-08-14: a WHITE label.
+     *
+     * White needed a darker fill to sit on — on the old primaryDark (#00AA80) it was
+     * 2.97:1, and a 13pt semibold label is normal text, which holds to 4.5:1. Light mode
+     * therefore deepens one step to the brand's own dark green, where white is 7.91:1.
+     *
+     * Dark mode does NOT follow. Its greens are the mint family (#33D9AD), built to sit ON
+     * a dark surface — white on them is ~1.5:1, unreadable. It keeps the near-black label
+     * it already had at 9.25:1, which is the correct pairing for that palette rather than
+     * the same one applied twice.
+     */
     historyChipActive: {
-      backgroundColor: colors.primaryDark,
-      borderColor: colors.primaryDark,
+      backgroundColor: pickThemed(colors, colors.accent, colors.primaryDark),
+      borderColor: pickThemed(colors, colors.accent, colors.primaryDark),
     },
     historyChipText: {
       color: colors.ink,
@@ -1603,7 +1826,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
       fontWeight: "600",
     },
     historyChipTextActive: {
-      color: colors.onPrimaryDark,
+      color: pickThemed(colors, colors.white, colors.onPrimaryDark),
     },
     historyPickerSelected: {
       color: colors.muted,
@@ -1948,81 +2171,102 @@ function createQuestScreenStyles(colors: ThemeColors) {
         QUEST_LEADERBOARD_SCROLL_VISIBLE_ROWS *
         QUEST_LEADERBOARD_ROW_MIN_HEIGHT,
     },
+    /**
+     * The fill is an svg wash painted behind the content (founder call 2026-08-14, option
+     * B), so this carries NO backgroundColor — a flat colour here would cover the gradient.
+     * `overflow: hidden` is what clips the wash to the rounded corners.
+     */
     myRankCard: {
-      backgroundColor: pickThemed(colors, "#F1FFFC", colors.primarySoft),
       borderColor: colors.primary,
       borderRadius: radii.xl,
       borderWidth: 1,
-      flexDirection: "row",
-      justifyContent: "space-around",
+      overflow: "hidden",
+    },
+    myRankBody: {
+      backgroundColor: "transparent",
+      gap: spacing.sm,
       padding: spacing.md,
     },
-    myRankColumn: {
+    myRankTopRow: {
+      alignItems: "flex-end",
+      flexDirection: "row",
+      justifyContent: "space-between",
+    },
+    myRankHeadlineBlock: {
+      flexShrink: 1,
+      minWidth: 0,
+    },
+    /** The position leads the card — the one number the eye should land on. */
+    myRankHeadline: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: 40,
+      fontWeight: "700",
+      lineHeight: 46,
+    },
+    myRankPointsBlock: {
+      alignItems: "flex-end",
+      flexShrink: 1,
+      minWidth: 0,
+    },
+    myRankPointsRow: {
       alignItems: "center",
-      gap: spacing.sm,
+      flexDirection: "row",
+      gap: 4,
+    },
+    myRankPointsValue: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 22,
+      fontWeight: "700",
+    },
+    myRankTargetText: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 13,
+    },
+    myRankTargetStrong: {
+      color: colors.primaryDark,
+      fontWeight: "700",
+    },
+    myRankDivider: {
+      backgroundColor: pickThemed(colors, "#DCF3EC", colors.border),
+      height: 1,
+      marginTop: spacing.xs,
+    },
+    myRankLegendRow: {
+      flexDirection: "row",
+      gap: spacing.md,
+    },
+    myRankLegend: {
+      alignItems: "center",
+      flexDirection: "row",
+      flexShrink: 1,
+      gap: 6,
+      minWidth: 0,
+    },
+    myRankLegendDot: {
+      borderRadius: 4,
+      height: 8,
+      width: 8,
+    },
+    myRankLegendDotSpending: {
+      backgroundColor: colors.primary,
+    },
+    myRankLegendDotTasks: {
+      backgroundColor: pickThemed(colors, "#CDEAE0", colors.fieldMuted),
+    },
+    myRankLegendText: {
+      color: colors.muted,
+      flexShrink: 1,
+      fontFamily: typography.family,
+      fontSize: 12,
     },
     myRankLabel: {
       color: colors.muted,
       fontFamily: typography.family,
       fontSize: typography.caption,
       textAlign: "center",
-    },
-    myRankValueWrap: {
-      alignItems: "center",
-      height: 65,
-      justifyContent: "center",
-    },
-    myRankValue: {
-      color: colors.accentSoft,
-      fontFamily: typography.family,
-      fontSize: 40,
-      fontWeight: "700",
-      textAlign: "center",
-    },
-    viewPointsButton: {
-      alignItems: "center",
-      alignSelf: "flex-end",
-      flexDirection: "row",
-      gap: spacing.xs,
-      marginVertical: spacing.sm,
-    },
-    viewPointsText: {
-      color: colors.primary,
-      fontFamily: typography.family,
-      fontSize: typography.body,
-      fontWeight: "500",
-    },
-    viewPointsIconCollapsed: {
-      transform: [{ rotate: "90deg" }],
-    },
-    myRankBreakdown: {
-      alignItems: "center",
-      borderColor: colors.border,
-      borderRadius: radii.sm,
-      borderWidth: 1,
-      flexDirection: "row",
-      justifyContent: "space-between",
-      padding: spacing.md,
-    },
-    myRankBreakdownColumn: {
-      gap: spacing.xs,
-    },
-    myRankBreakdownLabel: {
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: typography.caption,
-    },
-    myRankBreakdownValue: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: 24,
-      fontWeight: "500",
-    },
-    myRankBreakdownPlus: {
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: 24,
-      marginHorizontal: spacing.md,
     },
     leaderboardHeader: {
       alignItems: "center",
@@ -2066,53 +2310,77 @@ function createQuestScreenStyles(colors: ThemeColors) {
       borderBottomColor: colors.border,
       borderBottomWidth: 1,
       flexDirection: "row",
-      gap: spacing.md,
-      minHeight: 72,
-      paddingVertical: spacing.md,
+      gap: spacing.sm,
+      minHeight: 52,
+      paddingVertical: spacing.xs,
+    },
+    /**
+     * Design D (Quest History): two lines, so the name owns the full width and cannot be
+     * truncated the way five-across could. Taller than the compact row on purpose — the
+     * height buys a name that always reads.
+     */
+    rankRowStacked: {
+      alignItems: "center",
+      borderBottomColor: colors.border,
+      borderBottomWidth: 1,
+      flexDirection: "row",
+      gap: spacing.sm,
+      minHeight: 64,
+      outlineColor: "transparent",
+      outlineWidth: 0,
+      paddingVertical: spacing.sm,
+    },
+    rankStackedBody: {
+      flex: 1,
+      gap: 4,
+      minWidth: 0,
+    },
+    rankStackedMeta: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 6,
+    },
+    rankNameStacked: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 15,
+      fontWeight: "600",
+    },
+    /** The member's place, on EVERY row — see RankBadge. */
+    rankBadge: {
+      alignItems: "center",
+      backgroundColor: colors.fieldMuted,
+      borderRadius: radii.chip,
+      height: 22,
+      justifyContent: "center",
+      minWidth: 22,
+      paddingHorizontal: 4,
+    },
+    rankBadgePodium: {
+      backgroundColor: colors.primarySoft,
+    },
+    rankBadgeText: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 12,
+      fontWeight: "700",
+    },
+    rankBadgeTextPodium: {
+      color: colors.primaryDark,
     },
     rankAvatarImage: {
       borderRadius: radii.chip,
-      height: 46,
-      width: 46,
+      height: 34,
+      width: 34,
     },
     rankName: {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 18,
+      fontSize: 15,
       minWidth: 0,
     },
-    rankTrophy: {
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    rankTrophyImage: {
-      height: 48,
-      width: 44,
-    },
     // Same footprint as the trophy image so rank 6+ points stay column-aligned.
-    rankTrophySpacer: {
-      height: 48,
-      width: 44,
-    },
-    rankViewButton: {
-      borderColor: pickThemed(
-        colors,
-        "rgba(0, 170, 128, 0.4)",
-        colors.borderStrong,
-      ),
-      borderRadius: radii.md,
-      borderWidth: 1,
-      minHeight: 36,
-      paddingHorizontal: spacing.md,
-      paddingVertical: 6,
-    },
-    rankViewText: {
-      color: colors.primaryDark,
-      fontFamily: typography.family,
-      fontSize: 13,
-      fontWeight: "600",
-    },
     dialogOverlay: {
       alignItems: "center",
       backgroundColor: "rgba(0, 0, 0, 0.45)",
@@ -2187,20 +2455,14 @@ function createQuestScreenStyles(colors: ThemeColors) {
     },
     rankPointRow: {
       alignItems: "center",
-      backgroundColor: colors.background,
-      borderRadius: radii.chip,
       flexDirection: "row",
-      gap: spacing.xs,
-      justifyContent: "center",
-      minWidth: 88,
-      paddingHorizontal: spacing.md,
-      paddingVertical: 6,
+      gap: 4,
     },
     rankPoint: {
       color: colors.primary,
       fontFamily: typography.family,
-      fontSize: 18,
-      fontWeight: "500",
+      fontSize: 15,
+      fontWeight: "600",
     },
   });
 }

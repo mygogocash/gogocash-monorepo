@@ -48,12 +48,21 @@ describe("mapQuestLeaderboardRows", () => {
     // default (the compact desktop rail asks for a top-N slice explicitly, see below).
     expect(rows).toHaveLength(leaderboardPayload.length); // all 6, NOT capped to top-5
     // The 6th row (dropped by the old default top-5 cap) is now surfaced.
-    expect(rows[5]).toEqual({ key: "u6", name: "Ove...low", points: "10" }); // "Overflow" (8)
+    // `pointsAmount` joined `points` on 2026-08-14: the My Rank card measures the gap to
+    // the place above, and reading a number back off a grouped display string ("56,477")
+    // silently yields 56.
+    expect(rows[5]).toEqual({
+      key: "u6",
+      name: "Ove...low",
+      points: "10",
+      pointsAmount: 10,
+    }); // "Overflow" (8)
     // Prod truncation: len<=11 -> slice(0,3)+"..."+slice(-3); len>11 -> slice(0,6)+"..."+slice(-6).
     expect(rows[0]).toEqual({
       key: "69701fc66e498fea442c9e17",
       name: "Job...b 3", // "Jobjob 3" (8 chars)
       points: "56,477",
+      pointsAmount: 56477,
     });
     // Thai name (>11 code units): truncated 6+6 with an ellipsis, exact UTF-16 slice
     // left unpinned (combining marks make it fragile) — but it must be shortened.
@@ -61,9 +70,11 @@ describe("mapQuestLeaderboardRows", () => {
     expect(rows[1].name).not.toBe("จารุวัฒน์ ตันติเตชานันท์");
     expect(rows[3].name).toBe("Zarawu...romrit"); // "Zarawut Piromrit" (16 chars) -> 6+6
 
-    // No object anywhere carries an email field.
+    // No object anywhere carries an email field. The key set is pinned EXACTLY, so a new
+    // field cannot arrive unnoticed — `pointsAmount` was added deliberately on 2026-08-14
+    // and had to be declared here to land.
     for (const row of rows) {
-      expect(Object.keys(row)).toEqual(["key", "name", "points"]);
+      expect(Object.keys(row)).toEqual(["key", "name", "points", "pointsAmount"]);
       expect(JSON.stringify(row)).not.toContain("@");
     }
   });
@@ -112,6 +123,8 @@ describe("mapMyQuestRank", () => {
       pointsValue: "1,250",
       spendingValue: "950",
       specialTasksValue: "300",
+      rank: 12,
+      points: 1250,
     });
   });
 
@@ -126,6 +139,8 @@ describe("mapMyQuestRank", () => {
       pointsValue: "800",
       spendingValue: "750",
       specialTasksValue: "50",
+      rank: 4,
+      points: 800,
     });
   });
 
@@ -334,22 +349,13 @@ describe("mapMyQuestPointSumMonths", () => {
         { start: "2026-01-01", end: "2026-01-31", sumPoint: 210 },
       ],
     });
+    // Labels became [year][month] on 2026-08-14 (founder call): the bar axis does not need
+    // the days, and the full range was truncating in the label column. The picker keeps
+    // the spelled-out range — `quest-monthly-label-year-month` holds both halves.
     expect(rows).toEqual([
-      {
-        key: "2026-03-01_2026-03-31",
-        label: "March 1 – March 31, 2026",
-        points: 520,
-      },
-      {
-        key: "2026-02-01_2026-02-28",
-        label: "February 1 – February 28, 2026",
-        points: 0,
-      },
-      {
-        key: "2026-01-01_2026-01-31",
-        label: "January 1 – January 31, 2026",
-        points: 210,
-      },
+      { key: "2026-03-01_2026-03-31", label: "2026 March", points: 520 },
+      { key: "2026-02-01_2026-02-28", label: "2026 February", points: 0 },
+      { key: "2026-01-01_2026-01-31", label: "2026 January", points: 210 },
     ]);
   });
 

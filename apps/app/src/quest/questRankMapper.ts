@@ -6,7 +6,7 @@
 //   GET /point/check-points/:start/:end    -> leaderboard rows sorted desc by point, public
 //   GET /point/my-quest-list/:start/:end   -> current user's rank + points + breakdown, auth
 //   GET /point/get-my-point-sum-all-month  -> per-quest-window point totals for the authed user
-import { formatQuestPeriodRange } from "./questHistoryPeriods";
+import { formatQuestPeriodYearMonth } from "./questHistoryPeriods";
 
 export const questWindowEndpoint = "/point/get-quest-open";
 export const questLeaderboardEndpoint = "/point/check-points";
@@ -20,7 +20,16 @@ export const QUEST_LEADERBOARD_TOP_N = 5;
 export type QuestLeaderboardRow = {
   key: string;
   name: string;
+  /** Display string — grouped thousands, e.g. "1,250". */
   points: string;
+  /**
+   * The same score as a number.
+   *
+   * Kept alongside rather than parsed back out of `points`: `formatCount` groups thousands,
+   * so reading the number off the display string breaks on the first four-figure score —
+   * and it breaks by producing 1, not by throwing.
+   */
+  pointsAmount: number;
 };
 
 export type QuestWindow = {
@@ -59,6 +68,10 @@ export type QuestMyRankValues = {
   pointsValue: string;
   spendingValue: string;
   specialTasksValue: string;
+  /** Numeric placement, >= 1. The card needs it to find the row above. */
+  rank: number;
+  /** Numeric total, for the distance-to-next-place bar. */
+  points: number;
 };
 
 export type QuestPointSumMonth = {
@@ -83,7 +96,7 @@ export function mapQuestLeaderboardRows(
       const point = toFiniteNumber(raw.point) ?? 0;
       // key: prefer a stable id, fall back to index. NEVER surface email.
       const key = firstText(raw.user_id, raw._id) ?? `row-${index}`;
-      return { key, name, points: formatCount(point) };
+      return { key, name, points: formatCount(point), pointsAmount: point };
     })
     .filter((row): row is QuestLeaderboardRow => row !== null);
 }
@@ -112,6 +125,54 @@ export function mapMyQuestRank(payload: unknown): QuestMyRankValues | null {
     pointsValue: formatCount(totalPoints),
     spendingValue: formatCount(spending),
     specialTasksValue: formatCount(specialTasks),
+    rank,
+    points: totalPoints,
+  };
+}
+
+/**
+ * What the My Rank card can honestly say about the place above (founder call 2026-08-14).
+ *
+ * `"30 points to reach 5th"` is a claim about ANOTHER member's score. Every path that
+ * cannot prove it returns null and the card draws no bar and no sentence — an estimate
+ * here would be a number the member could act on and be wrong about.
+ *
+ * Null when: the member is unranked, the leaderboard was not fetched, it is too short to
+ * contain the place above them, or the row above somehow scores no higher (a mis-sorted
+ * payload must not render a negative gap).
+ */
+export type QuestRankProgress =
+  | { kind: "leading" }
+  | {
+      kind: "chasing";
+      /** Points still needed. Always >= 1. */
+      gap: number;
+      /** Ordinal of the place being chased, e.g. "5th". */
+      nextRankLabel: string;
+      /** 0-1, my score against theirs — what the bar fills to. */
+      progress: number;
+    };
+
+export function resolveQuestRankProgress(
+  mine: Pick<QuestMyRankValues, "rank" | "points"> | null | undefined,
+  leaderboard: readonly QuestLeaderboardRow[],
+): QuestRankProgress | null {
+  if (!mine || !Number.isFinite(mine.rank) || mine.rank < 1) return null;
+  if (mine.rank === 1) return { kind: "leading" };
+
+  // Rank is 1-based, so the place above sits two back in a 0-based array.
+  const above = leaderboard[mine.rank - 2];
+  if (!above) return null;
+
+  const gap = above.pointsAmount - mine.points;
+  // `<= 0` covers both a tie and a payload sorted the wrong way. Neither is a target.
+  if (!Number.isFinite(gap) || gap <= 0) return null;
+
+  return {
+    kind: "chasing",
+    gap,
+    nextRankLabel: ordinal(mine.rank - 1),
+    progress: above.pointsAmount > 0 ? mine.points / above.pointsAmount : 0,
   };
 }
 
@@ -202,7 +263,7 @@ export function mapQuestScoring(payload: unknown): QuestScoring | null {
 /**
  * Maps GET /point/get-my-point-sum-all-month. Despite the name, each row is a
  * quest publication window (`start`/`end`/`sumPoint`), not a calendar month.
- * Labels reuse the history period formatter so the bar axis matches the picker.
+ * Labels are [year][month] (founder call 2026-08-14); the picker keeps the full range.
  */
 export function mapMyQuestPointSumMonths(
   payload: unknown,
@@ -215,7 +276,9 @@ export function mapMyQuestPointSumMonths(
     const endPath = formatQuestDate(raw.end) ?? firstDatePath(raw.end);
     if (!startPath || !endPath) continue;
     const points = toFiniteNumber(raw.sumPoint) ?? 0;
-    const label = formatQuestPeriodRange({ startPath, endPath });
+    // [year][month] for the bar axis (founder call 2026-08-14) — NOT the picker's full
+    // range, which still spells out the days.
+    const label = formatQuestPeriodYearMonth({ startPath, endPath });
     if (!label) continue;
     rows.push({
       key: `${startPath}_${endPath}`,

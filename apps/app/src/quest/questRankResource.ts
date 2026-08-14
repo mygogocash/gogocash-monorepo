@@ -118,6 +118,10 @@ export const fixtureQuestLeaderboardRows: QuestLeaderboardRow[] =
     key: row.name,
     name: row.name,
     points: row.points,
+    // The fixture ships display strings ("1,590"); the numeric twin is parsed once here so
+    // design builds can still compute a target line. Non-numeric parses to 0, which the
+    // resolver reads as "no provable gap" rather than a wrong one.
+    pointsAmount: Number(String(row.points).replace(/[^0-9.-]/g, "")) || 0,
   }));
 
 // Backend mode with no authed session / no data: honest zeros (mirrors prod's logged-out
@@ -127,6 +131,10 @@ export const signedOutMyQuestRank: QuestMyRankValues = {
   pointsValue: "0",
   spendingValue: "0",
   specialTasksValue: "0",
+  // rank 0 is UNRANKED, which `resolveQuestRankProgress` rejects — a signed-out member
+  // must never be shown a distance to a place they do not hold.
+  rank: 0,
+  points: 0,
 };
 
 // Design-mode My Rank keeps the designed fixture values so preview builds look intact.
@@ -135,6 +143,10 @@ export const fixtureMyQuestRank: QuestMyRankValues = {
   pointsValue: webQuestMyRank.pointsValue,
   spendingValue: webQuestMyRank.spendingValue,
   specialTasksValue: webQuestMyRank.specialTasksValue,
+  // The designed fixture is "12th" / "1,250"; the numeric twins keep design builds able to
+  // draw the target line instead of silently losing it outside backend mode.
+  rank: 12,
+  points: 1250,
 };
 
 export function questWindowPath(): string {

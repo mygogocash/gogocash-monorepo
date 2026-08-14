@@ -105,22 +105,24 @@ describe("Quest desktop two-column layout parity", () => {
   // The task list's typography ladder (header > task title > points pill) is
   // now owned by `typography-parity.test.ts`. Do not re-pin font sizes here —
   // rank rows and task rows share row metrics, not a type scale.
-  it("quest task list > given leaderboard rank-row size parity > then logo and row metrics match rank rows", () => {
+  /*
+   * This used to pin task rows and rank rows to ONE size. That pairing ended on
+   * 2026-08-14: the founder resized the LEADERBOARD only ("way too big" at 72pt) and left
+   * the task list alone. The two live on different tabs of the quest page, so they are
+   * never seen beside each other and never had to match — the rule was convenience, and
+   * keeping it would have blocked a change to one list on behalf of the other.
+   *
+   * The task list's own metrics stay pinned here. The leaderboard's live in
+   * `quest-rank-row-variants`, which owns both of its variants.
+   */
+  it("quest task list > keeps its own row metrics after the leaderboard resize", () => {
     const row = questScreen.match(/taskRow:\s*\{([^}]*)\}/)?.[1] ?? "";
     const logo = questScreen.match(/taskLogo:\s*\{([^}]*)\}/)?.[1] ?? "";
     const pill = questScreen.match(/taskPointsPill:\s*\{([^}]*)\}/)?.[1] ?? "";
-    const rankRow = questScreen.match(/rankRow:\s*\{([^}]*)\}/)?.[1] ?? "";
-    const rankAvatar =
-      questScreen.match(/rankAvatarImage:\s*\{([^}]*)\}/)?.[1] ?? "";
-    const rankName = questScreen.match(/rankName:\s*\{([^}]*)\}/)?.[1] ?? "";
 
     expect(row).toContain("minHeight: 72");
-    expect(rankRow).toContain("minHeight: 72");
     expect(logo).toMatch(/height:\s*46/);
     expect(logo).toMatch(/width:\s*46/);
-    expect(rankAvatar).toMatch(/height:\s*46/);
-    // Leaderboard type is untouched by #1336 — only the task list re-laddered.
-    expect(rankName).toContain("fontSize: 18");
     expect(pill).toContain("minHeight: 32");
     expect(pill).toContain("borderWidth: 1");
     expect(pill).toContain("primarySoft");

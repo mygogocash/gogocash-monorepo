@@ -68,6 +68,35 @@ export function formatQuestPeriodRange(window: QuestWindow): string {
 }
 
 /**
+ * `[year][month]` for the "Your points by month" bar axis (founder call 2026-08-14).
+ *
+ * Separate from `formatQuestPeriodRange` on purpose. That one draws "You are viewing:
+ * August 14 – September 13, 2026" in the period picker, where the exact days ARE the
+ * answer; bending one formatter to serve both would mean the next change to either has to
+ * be argued against the other.
+ *
+ * A round can straddle two months — the live one runs August 14 to September 13 — and a
+ * single label cannot say both. It takes the month the round OPENED in, which is how the
+ * round is named everywhere else on the page. The start year for the same reason: a round
+ * opened in December 2026 filed under 2027 would put the bars out of the order the member
+ * earned them in.
+ *
+ * Month names stay en-US, like the picker's chips: `tc()` translates from a static English
+ * catalog and cannot key on a value computed at runtime, so a localized name here would
+ * fall through untranslated anyway. Tracked with the chips, not introduced by this.
+ */
+export function formatQuestPeriodYearMonth(window: QuestWindow): string {
+  const start = parseDatePath(window.startPath);
+  // The end is parsed only to reject a window the caller could not read at all — the label
+  // itself never uses it. Returning "" lets the caller drop the row rather than render a
+  // bar with an invented month under it.
+  const end = parseDatePath(window.endPath);
+  if (!start || !end) return "";
+
+  return `${start.getUTCFullYear()} ${MONTH_NAME.format(start)}`;
+}
+
+/**
  * Inclusive calendar-day countdown to the quest end date. Returns null when the
  * end path is unparseable — callers must not invent a "days left" string.
  */

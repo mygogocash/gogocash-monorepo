@@ -96,7 +96,7 @@ describe("quest rank resource", () => {
   it("derives the design-mode leaderboard fixture from webDesignParity ({key,name,points}, no email)", () => {
     expect(fixtureQuestLeaderboardRows.length).toBeGreaterThan(0);
     for (const row of fixtureQuestLeaderboardRows) {
-      expect(Object.keys(row).sort()).toEqual(["key", "name", "points"]);
+      expect(Object.keys(row).sort()).toEqual(["key", "name", "points", "pointsAmount"]);
       expect(JSON.stringify(row)).not.toContain("@");
     }
   });
@@ -107,6 +107,10 @@ describe("quest rank resource", () => {
       pointsValue: "0",
       spendingValue: "0",
       specialTasksValue: "0",
+      // rank 0 is UNRANKED. `resolveQuestRankProgress` rejects it, so a signed-out member
+      // is never shown a distance to a place they do not hold.
+      rank: 0,
+      points: 0,
     });
   });
 

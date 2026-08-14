@@ -16,9 +16,19 @@ describe("customer quest dark mode surfaces", () => {
     const source = readMobileFile(questFile);
 
     expect(source).toMatch(/historyDaysLeftText:[\s\S]*color: colors\.primaryDark/);
-    expect(source).toMatch(/rankViewText:[\s\S]*color: colors\.primaryDark/);
     expect(source).not.toMatch(/historyDaysLeftText:[\s\S]*color: "#007D5E"/);
-    expect(source).not.toMatch(/rankViewText:[\s\S]*color: "#00AA80"/);
+    /*
+     * `rankViewText` was the leaderboard's other themed accent. The founder's 2026-08-14
+     * resize removed the "View" button it belonged to — the row itself is the control on
+     * Quest History now, and GoGoQuest's rows are display-only.
+     *
+     * The rank BADGE inherited that job: it is the accent on every row, and it is the one
+     * that has to survive dark mode, so the guarantee moves rather than disappears.
+     */
+    expect(source).not.toContain("rankViewText");
+    expect(source).toMatch(/rankBadgeTextPodium:[\s\S]*color: colors\.primaryDark/);
+    expect(source).toMatch(/rankBadgePodium:[\s\S]*backgroundColor: colors\.primarySoft/);
+    expect(source).not.toMatch(/rankBadgeTextPodium:[\s\S]*color: "#00AA80"/);
   });
 
   it("quest explore shops > given remote logos > then the shared tile owns the card-background + contain behavior", () => {

@@ -385,8 +385,15 @@ describe("CustomerQuestScreen — Wave B (B5) foundations adopted (source signal
 
   it("given the leaderboard > then the ฿ QuestCoinIcon still renders", () => {
     // The fix removes the wrong mark, not the right one.
+    //
+    // 18 -> 14 on 2026-08-14 with the row resize (72pt -> 52/64pt): the glyph scaled with
+    // everything else around it. The guarantee is that the ฿ mark is still THERE — pinning
+    // the old size would fail the row for shrinking, which is what was asked for.
     expect(questSource).toContain("QuestCoinIcon");
-    expect(questSource).toMatch(/<QuestCoinIcon size=\{18\} \/>/);
+    expect(questSource).toMatch(/<QuestCoinIcon size=\{\d+\} \/>/);
+    // Both variants draw it: the compact GoGoQuest row and the stacked history row.
+    // Three now: both leaderboard variants plus the My Rank card's points figure.
+    expect(questSource.match(/<QuestCoinIcon /g)).toHaveLength(3);
   });
 
   it("imports haptics and fires impact() on the quest CTAs", () => {
@@ -413,24 +420,29 @@ describe("CustomerQuestScreen — Wave B (B5) foundations adopted (source signal
     );
   });
 
-  it("caps the my-rank labels and View Points label with numberOfLines", () => {
-    // "My Total Points" / "View Points" grow in Thai inside fixed-size rank chrome.
+  it("caps the my-rank labels and legend with numberOfLines", () => {
+    // "My Total Points" / "Your Special Tasks" grow in Thai inside fixed-size rank chrome.
     // Format-agnostic: assert numberOfLines={1} co-occurs with each style on the same <Text>
     // (Prettier may keep both props on one line or wrap them).
+    //
+    // The "View Points" label went with the expander on 2026-08-14 — the breakdown is a
+    // legend on the card now, and it inherits the same cap.
     expect(questSource).toMatch(
       /numberOfLines=\{1\}\s+style=\{styles\.myRankLabel\}/,
     );
     expect(questSource).toMatch(
-      /numberOfLines=\{1\}\s+style=\{styles\.viewPointsText\}/,
+      /numberOfLines=\{1\}\s+style=\{styles\.myRankLegendText\}/,
     );
   });
 
-  it("gives the icon-led View Points and History buttons a hitSlop to reach a 44px tap target", () => {
-    // Neither button declares a minHeight, so add hitSlop on each MotionPressable.
+  it("gives the icon-led History button a hitSlop to reach a 44px tap target", () => {
+    // It declares no minHeight, so hitSlop on the MotionPressable is what reaches 44.
+    //
+    // "View Points" used to be asserted here too. It is gone: the founder replaced the
+    // expander with an always-visible legend on 2026-08-14, so there is no longer a
+    // control to size — which is a stronger answer than a bigger tap target.
     expect(questSource).toContain("hitSlop=");
-    expect(questSource).toMatch(
-      /hitSlop=[\s\S]*?style=\{styles\.viewPointsButton\}/,
-    );
+    expect(questSource).not.toContain("viewPointsButton");
     expect(questSource).toMatch(
       /hitSlop=[\s\S]*?style=\{styles\.historyButton\}/,
     );

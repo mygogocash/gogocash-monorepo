@@ -50,7 +50,6 @@ const onPrimaryDarkStyles = [
   ["src/screens/CustomerCreditScoreScreen.tsx", "stateButtonText"],
   ["src/screens/CustomerMembershipScreen.tsx", "primaryActionText"],
   ["src/screens/CustomerProfilePhoneScreen.tsx", "primaryActionText"],
-  ["src/screens/CustomerQuestScreen.tsx", "historyChipTextActive"],
   ["src/screens/CustomerReferralScreen.tsx", "copyLabel"],
   ["src/screens/CustomerReferralScreen.tsx", "copyLink"],
   ["src/screens/CustomerSubscriptionScreen.tsx", "primaryActionText"],
@@ -64,6 +63,18 @@ const onPrimaryDarkStyles = [
   ["src/screens/discovery/customerDiscoveryStyles.ts", "discoverCategoryTextActive"],
   ["src/screens/discovery/customerDiscoveryStyles.ts", "productShopButtonText"],
 ] as const;
+
+/*
+ * `CustomerQuestScreen > historyChipTextActive` left this list on 2026-08-14.
+ *
+ * The founder asked for a WHITE label on the selected period chip, and white on
+ * primaryDark is 2.97:1 — so the chip's LIGHT-mode fill moved off primaryDark to the
+ * deeper `accent`, where white is 7.91:1. It is no longer a primaryDark surface in light
+ * mode, so the semantic-foreground rule no longer describes it.
+ *
+ * Its dark half still uses primaryDark + onPrimaryDark, and BOTH halves are held to the
+ * same 4.5:1 bar by `quest-period-chip-contrast` — the guarantee moved, it did not lapse.
+ */
 
 const crossFileIconContracts = [
   [
