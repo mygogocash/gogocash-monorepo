@@ -59,8 +59,9 @@ const PROFILE_CONTENT_BOTTOM_GAP = 96;
  * - the back bar sits on the page background above the sheet (32 top, 16 sides/bottom)
  * - the sheet is rounded on top only, and covers the page's first card
  *
- * Pages keep their own inner rhythm through `contentStyle`; only the bottom clearance is
- * imposed, because a page that forgets it hides its last rows behind the nav.
+ * The inner rhythm is imposed too — 24 between cards, 16 around the edge, Personal
+ * Information's spacing (founder call 2026-08-14). Pages used to supply their own and
+ * drifted to five different answers, so `contentStyle` is now for non-spacing extras only.
  */
 export function ProfileSubPageFrame({
   activeRouteId = "profile",
@@ -80,8 +81,11 @@ export function ProfileSubPageFrame({
   activeRouteId?: AccountRouteId;
   children: ReactNode;
   /**
-   * Inner padding/gap for this page. Bottom clearance is appended AFTER it, so a page
-   * cannot drop the clearance by supplying its own padding.
+   * Extra content-box properties for this page — a desktop reading width, for example.
+   *
+   * NOT for spacing: the frame owns gap and padding for every page on the layout, and
+   * `subpage-content-rhythm` fails any page that declares either here. Most pages pass
+   * nothing at all.
    */
   contentStyle?: StyleProp<ViewStyle>;
   /**
@@ -118,8 +122,18 @@ export function ProfileSubPageFrame({
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
 
+  /*
+   * Rhythm ALWAYS first, then the page's own entry, then the clearance.
+   *
+   * `contentStyle` used to REPLACE the rhythm, and the result was six pages restating gap
+   * and padding with five different answers. Merging instead means a page can still add
+   * what is genuinely its own (a desktop reading width) without being able to set spacing
+   * by accident. Founder call 2026-08-14 — one rhythm, Personal Information's; pinned by
+   * `subpage-content-rhythm`.
+   */
   const content: StyleProp<ViewStyle> = [
-    contentStyle ?? styles.defaultContent,
+    styles.defaultContent,
+    contentStyle,
     styles.contentBottomClearance,
   ];
 
@@ -261,6 +275,10 @@ function createProfileSubPageFrameStyles(colors: ThemeColors) {
       overflow: "hidden",
       width: "100%",
     },
+    /**
+     * The one rhythm for every page on this layout — 24 between cards, 16 around the
+     * edge. Taken from Personal Information, the page that owns the locked look.
+     */
     defaultContent: {
       gap: spacing.lg,
       padding: spacing.md,

@@ -26,13 +26,6 @@ export const spacing = {
   xs: 6,
   sm: 10,
   homeStackGap: 24,
-  /**
-   * Space between the major sections of an account sub-page — the rhythm Account
-   * Settings set and My Wallet adopted. Named rather than inlined for the same reason
-   * `homeStackGap` is: two screens holding the same literal drift the moment one is
-   * retuned.
-   */
-  sectionStackGap: 40,
   md: 16,
   lg: 24,
   xl: 32,

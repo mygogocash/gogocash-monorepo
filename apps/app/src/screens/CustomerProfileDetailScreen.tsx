@@ -117,7 +117,6 @@ export function CustomerProfileDetailScreen({ mode }: { mode: ProfileDetailMode 
     return (
       // `keyboardAware` because this page is the only sub-page with text inputs.
       <ProfileSubPageFrame
-        contentStyle={styles.profileInfoContent}
         keyboardAware
         title={tc(PROFILE_INFO_TITLE)}
       >
@@ -185,15 +184,6 @@ function createProfileDetailScreenStyles(colors: ThemeColors) {
     gap: spacing.homeStackGap,
     paddingBottom: mobileShellLayout.bottomNavClearance,
     paddingHorizontal: mobileShellLayout.contentHorizontalPadding,
-  },
-  /**
-   * Inner rhythm for this page only. The surrounding frame (sheet, back bar, gutters)
-   * and the bottom-nav clearance are owned by `ProfileSubPageFrame`, which appends the
-   * clearance after this style.
-   */
-  profileInfoContent: {
-    gap: spacing.lg,
-    padding: spacing.md,
   },
   hero: {
     backgroundColor: colors.card,

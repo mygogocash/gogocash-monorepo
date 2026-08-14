@@ -117,7 +117,6 @@ const walletTransactionTabIds = [
 ] as const satisfies readonly WalletTransactionTabId[];
 
 export function CustomerWalletScreen() {
-  const styles = useThemedStyles(createWalletScreenStyles);
   const tc = useCopy();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
@@ -267,7 +266,6 @@ export function CustomerWalletScreen() {
     return (
       <ProfileSubPageFrame
         activeRouteId="wallet"
-        contentStyle={styles.walletContent}
         onBackPress={goBackToOrigin}
         onRefresh={refreshWallet}
         title={tc("My Wallet")}
@@ -326,7 +324,6 @@ export function CustomerWalletScreen() {
   return (
     <ProfileSubPageFrame
       activeRouteId="wallet"
-      contentStyle={styles.walletContent}
       onBackPress={goBackToOrigin}
       onRefresh={refreshWallet}
       scrollRef={pageScrollRef}
@@ -1134,10 +1131,6 @@ function createWalletScreenStyles(colors: ThemeColors) {
    */
   listAnchor: {
     height: 0,
-  },
-  walletContent: {
-    gap: spacing.sectionStackGap,
-    padding: spacing.md,
   },
   /* ---- phone summary: the two-by-two (founder call 2026-08-13) ---- */
   phoneMetricGrid: {

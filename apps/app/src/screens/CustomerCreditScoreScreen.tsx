@@ -59,7 +59,7 @@ export function CustomerCreditScoreScreen() {
     <RatingViewContext.Provider value={viewModel}>
       {/* Web parity: the page is a centered column capped at max-w-2xl (672px) on desktop. */}
       <ProfileSubPageFrame
-        contentStyle={[styles.content, isDesktop ? styles.contentDesktop : null]}
+        contentStyle={isDesktop ? styles.contentDesktop : null}
         title={tc(webCreditScorePage.title)}
       >
         <>
@@ -567,11 +567,6 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
     fontFamily: typography.family,
     fontSize: 18,
     fontWeight: "600",
-  },
-  content: {
-    gap: spacing.md,
-    padding: spacing.md,
-    paddingBottom: 96,
   },
   contentDesktop: {
     alignSelf: "center",

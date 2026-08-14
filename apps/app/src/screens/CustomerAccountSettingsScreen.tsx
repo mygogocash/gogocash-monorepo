@@ -1092,12 +1092,14 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
       fontSize: 18,
       fontWeight: "600",
     },
+    /**
+     * Reading width only. Spacing is the frame's — 24 between cards, 16 around the edge
+     * (founder call 2026-08-14, pinned by `subpage-content-rhythm`). This page used to
+     * carry its own 40/12/16/34 here, which is how six sub-pages ended up with five
+     * different rhythms.
+     */
     content: {
-      gap: spacing.sectionStackGap,
       maxWidth: 696,
-      paddingBottom: 34,
-      paddingHorizontal: 12,
-      paddingTop: 16,
       width: "100%",
     },
     section: {

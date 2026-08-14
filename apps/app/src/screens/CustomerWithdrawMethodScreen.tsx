@@ -24,12 +24,11 @@ type WithdrawMethodListItem = {
 };
 
 export function CustomerWithdrawMethodScreen() {
-  const styles = useThemedStyles(createWithdrawMethodScreenStyles);
   const tc = useCopy();
   const { methods, status } = usePayoutMethods();
 
   return (
-    <ProfileSubPageFrame contentStyle={styles.content} title={tc(webWithdrawMethodPage.title)}>
+    <ProfileSubPageFrame title={tc(webWithdrawMethodPage.title)}>
       {/* #1427 — Add Methods follows the cards it adds to.
           It used to share a row with the heading, so the primary action for
           this page sat above the list a member came to read, and on narrow
@@ -187,12 +186,6 @@ function createWithdrawMethodScreenStyles(colors: ThemeColors) {
     fontFamily: typography.family,
     fontSize: 18,
     fontWeight: "600",
-  },
-  content: {
-    gap: 40,
-    paddingBottom: 22,
-    paddingHorizontal: 18,
-    paddingTop: 28,
   },
   headerRow: {
     alignItems: "center",

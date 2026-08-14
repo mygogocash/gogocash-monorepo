@@ -38,12 +38,13 @@ describe("Personal Information page", () => {
     expect(screenFile).toMatch(/<ProfileSubPageFrame[\s\S]*?keyboardAware/);
   });
 
-  it("inner rhythm > given the shared frame owns the clearance > then the page no longer sets its own", () => {
+  it("inner rhythm > given the shared frame owns the spacing > then the page sets none of its own", () => {
     const screenFile = readMobileFile("src/screens/CustomerProfileDetailScreen.tsx");
 
-    // The frame appends bottom clearance after `contentStyle`. A page setting its own
-    // would stack on top of it and push the last rows into dead space.
-    expect(screenFile).toMatch(/profileInfoContent:\s*\{[^}]*padding:\s*spacing\.md/);
-    expect(screenFile).not.toMatch(/profileInfoContent:\s*\{[^}]*paddingBottom/);
+    // This page's 24/16 became the rhythm for every page on the layout (founder call
+    // 2026-08-14), so it now lives in the frame and the page passes nothing at all — it
+    // no longer even names a content style. `subpage-content-rhythm` holds the numbers.
+    expect(screenFile).not.toContain("profileInfoContent");
+    expect(screenFile).not.toContain("contentStyle=");
   });
 });

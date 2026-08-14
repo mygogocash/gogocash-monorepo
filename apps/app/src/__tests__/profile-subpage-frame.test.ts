@@ -26,6 +26,7 @@ const SUB_PAGE_SCREENS = [
   "src/screens/CustomerCreditScoreScreen.tsx",
   "src/screens/CustomerWithdrawMethodScreen.tsx",
   "src/screens/CustomerAccountSettingsScreen.tsx",
+  "src/screens/CustomerMissingOrdersScreen.tsx",
 ];
 
 describe("ProfileSubPageFrame (shared Profile sub-page layout)", () => {
@@ -67,15 +68,20 @@ describe("ProfileSubPageFrame (shared Profile sub-page layout)", () => {
     expect(sheetIndex).toBeGreaterThan(stackIndex);
   });
 
-  it("frame > given a page with its own inner spacing > then bottom clearance is still applied last", () => {
+  it("frame > given a page with its own extras > then bottom clearance is still applied last", () => {
     const frameFile = readMobileFile(FRAME_FILE);
 
-    // `contentEdgeToEdge` strips the shell's bottom-nav clearance. Pages keep their own
-    // rhythm via `contentStyle`, but the clearance is appended AFTER it so no page can
-    // drop it and bury its last rows under the nav pill.
+    // `contentEdgeToEdge` strips the shell's bottom-nav clearance, so the frame re-adds
+    // it — appended AFTER `contentStyle` so no page can drop it and bury its last rows
+    // under the nav pill.
+    //
+    // The rhythm moved in FRONT of `contentStyle` on 2026-08-14. It used to be
+    // `contentStyle ?? styles.defaultContent`, an either/or that let every page restate
+    // its own gap and padding, and six pages drifted to five different answers.
+    // `subpage-content-rhythm` owns that rule; this assertion only pins the ordering.
     expect(frameFile).toMatch(/const PROFILE_CONTENT_BOTTOM_GAP\s*=\s*96/);
     expect(frameFile).toMatch(
-      /\[\s*contentStyle\s*\?\?\s*styles\.defaultContent\s*,\s*styles\.contentBottomClearance\s*,?\s*\]/,
+      /\[\s*styles\.defaultContent\s*,\s*contentStyle\s*,\s*styles\.contentBottomClearance\s*,?\s*\]/,
     );
   });
 

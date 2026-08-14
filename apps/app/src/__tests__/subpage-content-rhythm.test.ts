@@ -1,0 +1,221 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+import { spacing } from "@mobile/theme/tokens";
+
+/*
+ * Founder call 2026-08-14: every page on the locked sub-page layout uses ONE rhythm —
+ * Personal Information's. 24 between cards, 16 around the edge.
+ *
+ * SUPERSEDES the 2026-08-13 call that gave "major sections" a wider 40 (`sectionStackGap`,
+ * set by Account Settings, adopted by My Wallet and Withdraw Methods). The founder was
+ * shown both rhythms side by side on 2026-08-14 and chose the single 24. The old token and
+ * its `section-stack-gap` suite are removed with this change rather than left to describe
+ * a rule that no longer holds.
+ *
+ * The mechanism matters as much as the numbers. `contentStyle` used to REPLACE the frame's
+ * rhythm, so every page restated gap and padding — and six pages ended up with five
+ * different answers. The frame now applies the rhythm ALWAYS and layers `contentStyle` on
+ * top for the things that genuinely are per-page (a desktop max width). A page therefore
+ * cannot set spacing by accident; it has to fight this suite to do it.
+ *
+ * Source-read suite — the repo idiom for layout parity, paired with browser verification.
+ */
+const testDir = path.dirname(fileURLToPath(import.meta.url));
+const mobileRoot = path.resolve(testDir, "../..");
+
+const read = (relativePath: string) =>
+  fs.readFileSync(path.join(mobileRoot, relativePath), "utf8");
+
+const FRAME_FILE = "src/components/ProfileSubPageFrame.tsx";
+
+/** Spacing properties the frame owns. No page may declare one in its `contentStyle`. */
+const OWNED_BY_THE_FRAME = [
+  "gap",
+  "rowGap",
+  "columnGap",
+  "padding",
+  "paddingHorizontal",
+  "paddingVertical",
+  "paddingTop",
+  "paddingBottom",
+  "paddingLeft",
+  "paddingRight",
+] as const;
+
+/**
+ * Every page on the locked layout, with the style it hands to `contentStyle` (null when it
+ * passes none, which is the preferred state — the page then simply inherits the rhythm).
+ *
+ * Exhaustive on purpose: a new page that mounts the frame without appearing here fails
+ * `every page on the frame is accounted for`, so it cannot quietly reintroduce its own
+ * spacing.
+ */
+const FRAME_PAGES: ReadonlyArray<{ file: string; contentStyle: string | null }> =
+  [
+    { file: "src/screens/CustomerProfileDetailScreen.tsx", contentStyle: null },
+    // Keeps a contentStyle for its desktop reading width only — no spacing in it.
+    {
+      file: "src/screens/CustomerCreditScoreScreen.tsx",
+      contentStyle: "contentDesktop",
+    },
+    { file: "src/screens/CustomerWithdrawMethodScreen.tsx", contentStyle: null },
+    { file: "src/screens/CustomerMissingOrdersScreen.tsx", contentStyle: null },
+    { file: "src/screens/CustomerWalletScreen.tsx", contentStyle: null },
+    { file: "src/screens/CustomerMoneyActionScreen.tsx", contentStyle: null },
+    // Keeps a contentStyle for its desktop reading width only — no spacing in it.
+    { file: "src/screens/CustomerAccountSettingsScreen.tsx", contentStyle: "content" },
+  ];
+
+/** Pull one `StyleSheet.create` entry's body, comments stripped. */
+function styleBody(source: string, name: string): string {
+  const match = source.match(
+    new RegExp(`\\n\\s{2,6}${name}: \\{([\\s\\S]*?)\\n\\s{2,6}\\},`),
+  );
+  if (!match) {
+    throw new Error(`style "${name}" not found`);
+  }
+  return match[1]
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(
+      (line) =>
+        line &&
+        !line.startsWith("//") &&
+        !line.startsWith("*") &&
+        !line.startsWith("/*"),
+    )
+    .join(" ");
+}
+
+/** Every non-test source file that mounts the frame. */
+function filesUsingTheFrame(): string[] {
+  const found: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(path.join(mobileRoot, dir), {
+      withFileTypes: true,
+    })) {
+      const relative = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (entry.name !== "__tests__") walk(relative);
+        continue;
+      }
+      if (!entry.name.endsWith(".tsx")) continue;
+      if (/\.(test|spec)\.tsx$/.test(entry.name)) continue;
+      if (relative === FRAME_FILE) continue;
+      if (/<ProfileSubPageFrame\b/.test(read(relative))) found.push(relative);
+    }
+  };
+  walk("src");
+  return found.sort();
+}
+
+describe("Sub-page content rhythm — one spacing for every page on the locked layout", () => {
+  it("the frame holds the rhythm, and it is Personal Information's", () => {
+    const frameFile = read(FRAME_FILE);
+    const body = styleBody(frameFile, "defaultContent");
+
+    expect(spacing.lg).toBe(24);
+    expect(spacing.md).toBe(16);
+    expect(body).toContain("gap: spacing.lg,");
+    expect(body).toContain("padding: spacing.md,");
+  });
+
+  it("the rhythm is always applied, not something a page can replace", () => {
+    const frameFile = read(FRAME_FILE);
+
+    // The old form was `contentStyle ?? styles.defaultContent` — an either/or, which is
+    // why six pages each restated spacing. Order matters: rhythm first so a page's own
+    // entry can still add non-spacing properties, clearance last so no page can drop it.
+    expect(frameFile).toMatch(
+      /\[\s*styles\.defaultContent\s*,\s*contentStyle\s*,\s*styles\.contentBottomClearance\s*,?\s*\]/,
+    );
+    expect(frameFile).not.toContain("contentStyle ?? styles.defaultContent");
+  });
+
+  it.each(FRAME_PAGES)(
+    "$file > given the frame owns spacing > then the page declares none of its own",
+    ({ file, contentStyle }) => {
+      const source = read(file);
+
+      if (contentStyle === null) {
+        expect(source, `${file} should pass no contentStyle`).not.toContain(
+          "contentStyle=",
+        );
+        return;
+      }
+
+      const body = styleBody(source, contentStyle);
+
+      for (const property of OWNED_BY_THE_FRAME) {
+        expect(body, `${file} > ${contentStyle} > ${property}`).not.toMatch(
+          new RegExp(`\\b${property}:`),
+        );
+      }
+    },
+  );
+
+  it("the superseded 40 rhythm is gone, token and all", () => {
+    // Left in place it would be a named, documented invitation to reintroduce the second
+    // rhythm the founder just removed.
+    expect(read("src/theme/tokens.ts")).not.toContain("sectionStackGap");
+
+    for (const { file } of FRAME_PAGES) {
+      expect(read(file), `${file} still reads the removed token`).not.toContain(
+        "sectionStackGap",
+      );
+    }
+  });
+
+  /*
+   * Founder call 2026-08-14, second half: page padding is applied ONCE, by the frame.
+   *
+   * Missing Orders read 32 from the sheet edge, not 16 — the frame padded the page and
+   * then the form block padded itself again. The block has no fill and no border, so the
+   * second inset bought nothing; it just made the form narrower than every other page.
+   *
+   * A block WITH chrome is different and keeps its own padding: that is the space between
+   * a card's edge and its contents, not page padding. The claim-history card directly
+   * below this one is exactly that case, and is deliberately untouched.
+   */
+  const PLAIN_TOP_LEVEL_BLOCKS: ReadonlyArray<{ file: string; style: string }> =
+    [{ file: "src/screens/CustomerMissingOrdersScreen.tsx", style: "formPanel" }];
+
+  it.each(PLAIN_TOP_LEVEL_BLOCKS)(
+    "$file > $style > given no fill and no border > then it does not pad the page a second time",
+    ({ file, style }) => {
+      const body = styleBody(read(file), style);
+
+      // The premise: if this block ever gains chrome, its padding becomes legitimate and
+      // this assertion should be reconsidered rather than silently satisfied.
+      expect(body, `${style} has chrome; re-check the rule`).not.toMatch(
+        /\b(backgroundColor|borderWidth|borderColor):/,
+      );
+
+      for (const property of OWNED_BY_THE_FRAME) {
+        if (!property.startsWith("padding")) continue;
+        expect(body, `${file} > ${style} > ${property}`).not.toMatch(
+          new RegExp(`\\b${property}:`),
+        );
+      }
+    },
+  );
+
+  it("every page on the frame is accounted for", () => {
+    const listed = new Set(FRAME_PAGES.map((page) => page.file));
+    const unaccounted = filesUsingTheFrame().filter((file) => !listed.has(file));
+
+    expect(unaccounted).toEqual([]);
+  });
+
+  it("every listed page still exists", () => {
+    for (const { file } of FRAME_PAGES) {
+      expect(
+        fs.existsSync(path.join(mobileRoot, file)),
+        `${file} is listed but missing`,
+      ).toBe(true);
+    }
+  });
+});

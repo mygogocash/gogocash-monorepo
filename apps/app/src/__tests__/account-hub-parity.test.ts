@@ -652,7 +652,10 @@ describe("Account hub route parity", () => {
     expect(settingsFile).toContain("notificationPreferencesFallback");
     expect(designFile).toContain("comingSoon: true");
     expect(settingsFile).toMatch(/accountSettingsSurfaceSpacing:[\s\S]*marginTop: 8/);
-    expect(settingsFile).toMatch(/content:[\s\S]*paddingHorizontal: 12,[\s\S]*paddingTop: 16/);
+    // Page padding used to live here (12 sides / 16 top). It moved into the shared frame
+    // on 2026-08-14 when one rhythm was locked for every sub-page; this style keeps only
+    // the desktop reading width. `subpage-content-rhythm` owns the spacing now.
+    expect(settingsFile).toMatch(/content:[\s\S]*maxWidth: 696/);
     expect(settingsFile).toMatch(/notificationStack:[\s\S]*gap: 8/);
     expect(settingsFile).not.toContain("Choose the app language");
     expect(settingsFile).not.toContain("Save language");
@@ -791,15 +794,18 @@ describe("Account hub route parity", () => {
 
     const missingOrdersFile = readMobileFile("src/screens/CustomerMissingOrdersScreen.tsx");
 
-    expect(missingOrdersFile).toContain("MissingOrdersSubPage");
-    expect(missingOrdersFile).toContain("MissingOrdersTopBar");
     expect(missingOrdersFile).toContain("MissingOrdersFormPanel");
     expect(missingOrdersFile).toContain("MissingOrdersFormSection");
     expect(missingOrdersFile).toContain("MissingOrdersQuickCards");
     expect(missingOrdersFile).toContain("MissingOrdersFaqSection");
-    expect(missingOrdersFile).toContain('activeRouteId="profile"');
-    expect(missingOrdersFile).toContain('href="/profile"');
-    expect(missingOrdersFile).toContain("missingOrdersSurfaceSpacing");
+    // The back row, the Profile tab and the page surface are still there; they moved
+    // from this page's hand-rolled `MissingOrdersSubPage` / `MissingOrdersTopBar` into
+    // the shared `ProfileSubPageFrame` when it adopted the locked layout. The guarantee
+    // is unchanged — the owner is not, and `profile-subpage-frame` now asserts it once
+    // for every sub-page instead of per screen.
+    expect(missingOrdersFile).toContain("ProfileSubPageFrame");
+    expect(missingOrdersFile).not.toContain("MissingOrdersSubPage");
+    expect(missingOrdersFile).not.toContain("MissingOrdersTopBar");
     expect(missingOrdersFile).not.toContain("Report order");
     expect(missingOrdersFile).not.toContain("Order evidence");
   });
