@@ -1,26 +1,32 @@
 /**
- * The three link fields an admin edit must move together (#1516).
+ * Which link fields an admin offer edit may write — and, more importantly, which
+ * it must not (#1516).
  *
- * `create` writes `tracking_link`, `preview_url` and `directory_page` from one
- * URL, so a new offer's three fields agree. `updateOffer` moved only
- * `tracking_link`, so the first admin edit silently split them — and
- * `preview_url` is not decoration. `reviewedMerchantAuthorities` falls back to it
- * when a row has no `merchant_domains`, and the mint path selects it, so a stale
- * `preview_url` authorizes and routes to a stale destination while the operator
- * sees their edit saved and sticking.
+ * THE ANSWER IS: `tracking_link` ONLY. This module exists to make that explicit
+ * and to stop it being "fixed" again.
  *
- * WHY A SHARED HELPER. `updateOfferLegacy` and `updateOfferWithIntegrity` build
- * their update documents separately and identically, which is exactly how
- * `tracking_link` came to be moved in both while `preview_url` was moved in
- * neither. One helper means the next link-shaped field cannot be added to one
- * path and forgotten in the other.
+ * #1516 reported that `create` writes `tracking_link`, `preview_url` and
+ * `directory_page` from one URL while `updateOffer` moves only `tracking_link`,
+ * and proposed mirroring all three on edit. That was implemented (#1833) and is
+ * WRONG for every row in production. Measured on 2026-08-15:
  *
- * WHY ONLY ON A REAL EDIT. Both callers fall back to `offer.tracking_link` when
- * the payload omits it, so a partial save — media, T&C, display tags — still
- * writes a `tracking_link`. Mirroring on every save would let an unrelated edit
- * retroactively overwrite a `preview_url` that legitimately differs, which is a
- * different bug in the opposite direction. The mirror fires only when the admin
- * actually supplies a link.
+ *   - 198 managed offers: `tracking_link` hosts are affiliate networks
+ *     (invl.me, invl.us, miniurl.app) and `preview_url` hosts are merchant
+ *     storefronts (shopee.co.id, tiktok.com, shein.com, traveloka.com).
+ *   - 64 non-managed offers: 0 of 64 had all three fields equal.
+ *
+ * They are different things, not a field that drifted. Mirroring would replace a
+ * merchant storefront with an affiliate redirect on every edit — and because
+ * `reviewedMerchantAuthorities` falls back to `preview_url` when a row has no
+ * `merchant_domains`, that hands MERCHANT AUTHORITY to the affiliate network on
+ * the exact field the mint routes against. Strictly worse than the reported bug.
+ *
+ * The real #1516 defect — a managed resync reverting an operator's link — is
+ * fixed on the sync side instead: `preview_url` is seeded via `$setOnInsert` and
+ * never `$set` over an existing row (see `affiliate-commercial-sync.ts`).
+ *
+ * If `preview_url` should stop being a routing authority at all, that is a change
+ * to `reviewedMerchantAuthorities`, not to what an admin edit writes.
  */
 
 export type AdminOfferLinkFields = {
@@ -53,15 +59,9 @@ export function resolveAdminOfferLinkFields(
       ? updateData.tracking_link.trim()
       : null;
 
-  if (!edited) {
-    return { tracking_link: storedTrackingLink };
-  }
-
-  // The operator authored this link, so it becomes the single source for all
-  // three fields — the same shape `create` writes on day one.
-  return {
-    tracking_link: edited,
-    preview_url: edited,
-    directory_page: edited,
-  };
+  // An admin edit moves `tracking_link` and NOTHING ELSE. See the mirror
+  // post-mortem above: copying it onto preview_url would replace a merchant
+  // storefront with an affiliate redirect and hand merchant authority to the
+  // network.
+  return { tracking_link: edited ?? storedTrackingLink };
 }

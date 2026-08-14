@@ -1,96 +1,87 @@
 import { resolveAdminOfferLinkFields } from './admin-offer-link-fields';
 
 /*
- * #1516 — `create` writes tracking_link, preview_url and directory_page from one
- * URL; `updateOffer` moved only tracking_link, so the first admin edit split
- * them. preview_url is not decoration: `reviewedMerchantAuthorities` falls back
- * to it when a row has no merchant_domains and the mint path selects it, so a
- * stale preview_url authorizes and routes to a stale destination while the
- * operator sees their edit saved and sticking.
+ * #1516 — this spec is a FENCE against re-adding the preview_url mirror.
+ *
+ * The ticket proposed that an admin edit move preview_url and directory_page in
+ * step with tracking_link, "matching what create already does". That shipped in
+ * #1833 and was wrong: measured in production on 2026-08-15, managed offers hold
+ * an affiliate-network tracking_link (invl.me) alongside a merchant-storefront
+ * preview_url (shopee.co.id, tiktok.com, shein.com), and 0 of 64 non-managed rows
+ * had the three fields equal. They are different things.
+ *
+ * Mirroring therefore replaces a merchant host with the network's — and because
+ * reviewedMerchantAuthorities falls back to preview_url, that makes the affiliate
+ * network the merchant authority on the field the mint routes against.
+ *
+ * So: an admin edit writes tracking_link and nothing else. The assertions below
+ * are deliberately negative.
  */
 describe('resolveAdminOfferLinkFields', () => {
   const stored = {
-    tracking_link: 'https://partner.example/original',
-    preview_url: 'https://partner.example/original',
-    directory_page: 'https://partner.example/original',
+    tracking_link: 'https://invl.me/aff_m?offer_id=00000',
+    preview_url: 'https://merchant.example/storefront',
+    directory_page: 'https://merchant.example/storefront',
   };
 
-  it('moves preview_url and directory_page with an edited tracking_link', () => {
+  it('writes the operator link to tracking_link only', () => {
     expect(
       resolveAdminOfferLinkFields(stored, {
-        tracking_link: 'https://operator.example/authored',
+        tracking_link: 'https://invl.me/aff_m?offer_id=99999',
       }),
-    ).toEqual({
-      tracking_link: 'https://operator.example/authored',
-      preview_url: 'https://operator.example/authored',
-      directory_page: 'https://operator.example/authored',
-    });
-  });
-
-  it('trims the operator value before mirroring it', () => {
-    expect(
-      resolveAdminOfferLinkFields(stored, {
-        tracking_link: '  https://operator.example/authored  ',
-      }),
-    ).toEqual({
-      tracking_link: 'https://operator.example/authored',
-      preview_url: 'https://operator.example/authored',
-      directory_page: 'https://operator.example/authored',
-    });
+    ).toEqual({ tracking_link: 'https://invl.me/aff_m?offer_id=99999' });
   });
 
   /*
-   * The guard against over-correcting, and the reason the mirror is conditional.
-   * Both callers fall back to the stored tracking_link when the payload omits
-   * one, so a media / T&C / display-tag save still writes it. Mirroring
-   * unconditionally would let an unrelated edit retroactively overwrite a
-   * preview_url that legitimately differs — a bug in the opposite direction,
-   * and one that would silently rewrite rows nobody touched.
+   * The load-bearing assertion. If this ever fails, someone has re-added the
+   * mirror and every admin edit is about to overwrite a merchant storefront with
+   * an affiliate redirect.
    */
+  it('never writes preview_url or directory_page', () => {
+    const result = resolveAdminOfferLinkFields(stored, {
+      tracking_link: 'https://invl.me/aff_m?offer_id=99999',
+    });
+
+    expect(result).not.toHaveProperty('preview_url');
+    expect(result).not.toHaveProperty('directory_page');
+  });
+
+  it('trims the operator value', () => {
+    expect(
+      resolveAdminOfferLinkFields(stored, {
+        tracking_link: '  https://invl.me/aff_m?offer_id=99999  ',
+      }),
+    ).toEqual({ tracking_link: 'https://invl.me/aff_m?offer_id=99999' });
+  });
+
+  // A partial save — media, T&C, display tags — keeps the stored link rather
+  // than blanking it, which is what both callers relied on before this helper.
   it.each([
     ['omitted', undefined],
     ['empty', ''],
     ['whitespace only', '   '],
     ['a non-string', 42 as unknown as string],
-  ])(
-    'leaves preview_url and directory_page alone when tracking_link is %s',
-    (_label, value) => {
-      const result = resolveAdminOfferLinkFields(stored, {
-        tracking_link: value,
-      });
+  ])('falls back to the stored link when tracking_link is %s', (_l, value) => {
+    expect(
+      resolveAdminOfferLinkFields(stored, { tracking_link: value }),
+    ).toEqual({ tracking_link: 'https://invl.me/aff_m?offer_id=00000' });
+  });
 
-      expect(result).toEqual({
-        tracking_link: 'https://partner.example/original',
-      });
-      // Absent keys, not undefined values: mongoSetUpdate would persist an
-      // explicit undefined as a field write.
-      expect(result).not.toHaveProperty('preview_url');
-      expect(result).not.toHaveProperty('directory_page');
-    },
-  );
-
-  it('reports no tracking_link when neither the payload nor the offer has one', () => {
+  it('reports no link when neither the payload nor the offer has one', () => {
     expect(resolveAdminOfferLinkFields({}, {})).toEqual({
       tracking_link: undefined,
     });
   });
 
-  // An offer whose stored fields already disagree — the population this ticket
-  // exists for — is repaired by the next edit rather than needing a migration.
-  it('repairs an already-diverged offer on the next edit', () => {
-    expect(
-      resolveAdminOfferLinkFields(
-        {
-          tracking_link: 'https://operator.example/edited-last-month',
-          preview_url: 'https://partner.example/stale',
-          directory_page: 'https://partner.example/stale',
-        },
-        { tracking_link: 'https://operator.example/authored' },
-      ),
-    ).toEqual({
-      tracking_link: 'https://operator.example/authored',
-      preview_url: 'https://operator.example/authored',
-      directory_page: 'https://operator.example/authored',
-    });
+  // The merchant storefront is left exactly as found, whatever the edit.
+  it('leaves a merchant preview_url untouched on every shape of edit', () => {
+    for (const payload of [
+      { tracking_link: 'https://invl.me/aff_m?offer_id=99999' },
+      { tracking_link: '' },
+      {},
+    ]) {
+      const result = resolveAdminOfferLinkFields(stored, payload);
+      expect(result).not.toHaveProperty('preview_url');
+    }
   });
 });
