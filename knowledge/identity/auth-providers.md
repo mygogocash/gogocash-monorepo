@@ -48,6 +48,51 @@ wallet · apple · x · microsoft
 
 Everything not in that set is shown — **including Facebook and Telegram**.
 
+## iOS shows no third-party login service at all (App Review 4.8, 2026-08-13)
+
+`resolveAuthSocialProviders` returns `[]` for `platform === "ios"`, before the
+hidden-set filter and regardless of `nativeGoogleEnabled`. Profile linking
+matches: `resolveSocialLinkProviderSupport` returns `false` for Google on iOS
+(`apps/app/src/account/socialLinkPlatformSupport.ts`).
+
+Apple rejected submission `64251591-0394-46a3-a9d5-10d3111b83bd` under Guideline
+4.8: an app that uses a third-party login service must also offer an equivalent
+option limiting collection to name and email, allowing the user to hide that
+email, and not collecting in-app interactions for advertising. Sign in with Apple
+qualifies; **Google alone still trips the rule**, so narrowing native to Google
+(#1730) did not clear it. Phone OTP and email/password are a first-party account
+system, which 4.8 does not cover, so iOS ships those until Apple sign-in lands.
+
+Android is unaffected — 4.8 is an App Store rule with no Play equivalent.
+
+Pinned by `src/__tests__/backend-integration-scope.test.ts` (iOS → `[]` with
+`nativeGoogleEnabled: true`), `social-link-platform-support.test.ts`, and
+`customer-auth-social.render.test.tsx`.
+
+### Restoring Google, with Sign in with Apple
+
+Both come back in the same release; shipping Google alone re-triggers 4.8.
+Console prerequisites, both founder-only:
+
+- **Apple Developer → Identifiers → `co.gogocash.app` → enable "Sign In with
+  Apple".** The actual blocker: without it the entitlement does not match the
+  provisioning profile and the build fails to sign.
+- **Firebase → Authentication → Sign-in method → Apple → Enable, Save.** The
+  Services ID field stays **blank** — the console labels it "(not required for
+  Apple)". The `__/auth/handler` callback URL and the OAuth code-flow section are
+  for the *web* redirect flow only, which is out of scope while Apple stays in
+  `BACKEND_HIDDEN_PROVIDER_IDS` for web. No Services ID, Key ID, .p8, or Team ID
+  is needed for the native iOS flow.
+
+Enabling the Firebase provider early is inert: Twitter and Microsoft are Enabled
+in that console today and reachable by nobody, because the app-side registry
+hides them.
+
+Backend needs no change for Apple **login** — `registration-source.manifest.ts`
+already enables `firebase_apple`, and `auth.service.ts` resolves users on
+`id_firebase`. Apple **linking** from Profile would additionally need an
+`id_apple` field, a unique partial index, and `social-link-policy.ts` changes.
+
 > **Correction, 2026-07-26.** This concept originally said Facebook was
 > _removed_ and Telegram was _hidden_ — copied from `AGENTS.md`, which was not
 > updated when both were **re-enabled on 2026-07-22** (`920862e8` / `ba53d57d`,

@@ -478,9 +478,32 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     expect(screen.queryByText("Other ways to sign in")).toBeNull();
   });
 
-  it("native social > iOS omits Google when its iOS client ID is unavailable", () => {
+  it("native social > iOS offers no third-party login service, even fully configured", () => {
+    // App Review Guideline 4.8 (rejection 2026-08-13): offering a third-party
+    // login service obliges an equivalent option, and Google alone still trips
+    // it. iOS therefore drops the whole social row — phone OTP and email are a
+    // first-party account system, which 4.8 does not cover. Both client ids are
+    // left populated on purpose: configuration must not resurrect the tile.
     platformState.OS = "ios";
-    vi.stubEnv("EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID", "");
+    isNativeFacebookSignInEnabled.mockReturnValue(true);
+
+    renderLogin();
+
+    expect(screen.queryByRole("button", NATIVE_GOOGLE_BUTTON)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Google" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Facebook" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Apple" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "LINE" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Telegram" })).toBeNull();
+    // The divider goes with the row — an empty "Other ways to sign in" heading
+    // would read as a broken screen.
+    expect(screen.queryByText("Other ways to sign in")).toBeNull();
+    expect(openURL).not.toHaveBeenCalled();
+  });
+
+  it("native social > Android still omits Google when its client ID is unavailable", () => {
+    platformState.OS = "android";
+    vi.stubEnv("EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID", "");
     isNativeFacebookSignInEnabled.mockReturnValue(false);
 
     renderLogin();
@@ -489,7 +512,10 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     expect(screen.queryByText("Other ways to sign in")).toBeNull();
   });
 
-  it.each(["ios", "android"] as const)(
+  // iOS is absent from this matrix on purpose: it renders no Google tile at all
+  // while Guideline 4.8 is unanswered, so an iOS case here could only ever
+  // assert against a button that does not exist.
+  it.each(["android"] as const)(
     "native social > tapping Google after age on %s > uses native Google Sign-In (not browser handoff)",
     async (platform) => {
       platformState.OS = platform;
@@ -520,7 +546,8 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
   );
 
   it("native social > Google Sign-In not configured > fails closed without Safari handoff", async () => {
-    platformState.OS = "ios";
+    // Android: iOS no longer renders the tile (Guideline 4.8).
+    platformState.OS = "android";
     signInWithNativeGoogle.mockRejectedValue(
       new GoogleSignInNotConfiguredError(),
     );
@@ -541,8 +568,12 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
   });
 
-  it("native social > keeps Facebook hidden on iOS until Limited Login is implemented", () => {
-    platformState.OS = "ios";
+  it("native social > keeps Facebook hidden on Android until Limited Login is implemented", () => {
+    // Was an iOS case; iOS now hides every provider under Guideline 4.8, which
+    // would make a Facebook-specific assertion there pass for the wrong reason.
+    // Android is where "Facebook stays hidden, Google stays visible" is still a
+    // real, falsifiable contract.
+    platformState.OS = "android";
     isNativeFacebookSignInEnabled.mockReturnValue(false);
 
     renderLogin();

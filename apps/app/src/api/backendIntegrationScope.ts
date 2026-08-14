@@ -59,7 +59,26 @@ export function resolveAuthSocialProviders<T extends { id: string }>(
     return sourceProviders;
   }
 
-  // Native sign-in is phone plus Google only (founder, 2026-08-13).
+  // iOS offers NO third-party login service (App Review 4.8, 2026-08-13).
+  //
+  // Apple rejected submission 64251591-0394-46a3-a9d5-10d3111b83bd under
+  // Guideline 4.8: an app that uses a third-party login service must also offer
+  // an equivalent option that limits collection to name and email, lets the user
+  // keep that email private, and does not collect in-app interactions for
+  // advertising. Google on its own still trips the rule, so narrowing native to
+  // Google (#1730) did not clear it. iOS therefore ships phone OTP plus
+  // email/password — a first-party account system, which Guideline 4.8 does not
+  // cover — until Sign in with Apple lands, at which point Apple and Google are
+  // restored together. Profile-side linking is withdrawn on iOS for the same
+  // reason; see account/socialLinkPlatformSupport.ts.
+  //
+  // Android keeps Google: 4.8 is an App Store rule with no Play equivalent, so
+  // removing it there would cost signups and buy nothing.
+  if (options.platform === "ios") {
+    return [];
+  }
+
+  // Android native sign-in is phone plus Google only (founder, 2026-08-13).
   //
   // LINE and Telegram rely on browser-only OAuth/widget flows, so they could
   // never complete on a native surface. Facebook is withdrawn for a different

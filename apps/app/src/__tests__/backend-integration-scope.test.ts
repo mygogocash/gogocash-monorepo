@@ -29,7 +29,26 @@ describe("backendIntegrationScope", () => {
     ).toEqual(["facebook", "google", "line", "telegram"]);
   });
 
-  it("resolveAuthSocialProviders > backend native > keeps Google only, even when Facebook is configured", () => {
+  it("resolveAuthSocialProviders > backend iOS > offers no third-party login service at all", () => {
+    // App Review Guideline 4.8 (rejection 2026-08-13, submission
+    // 64251591-0394-46a3-a9d5-10d3111b83bd): an app that uses a third-party
+    // login service must also offer an equivalent option (Sign in with Apple
+    // qualifies). Google ALONE still trips the rule, so `nativeGoogleEnabled:
+    // true` is passed here deliberately — a configured iOS OAuth client must not
+    // be able to put the tile back. iOS ships phone OTP + email/password only
+    // until Sign in with Apple lands.
+    expect(
+      resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+        nativeFacebookEnabled: true,
+        nativeGoogleEnabled: true,
+        platform: "ios",
+      }),
+    ).toEqual([]);
+  });
+
+  it("resolveAuthSocialProviders > backend Android > keeps Google only, even when Facebook is configured", () => {
+    // Guideline 4.8 is an App Store rule with no Play equivalent, so Android
+    // keeps Google — removing it there would cost signups and buy nothing.
     // Founder (2026-08-13): mobile keeps phone + Google only. Facebook on
     // native failed with "[auth/unknown] Exception in HostFunction: Sign in
     // with Facebook is not supported via this method; the Facebook TOS dictate
@@ -50,7 +69,7 @@ describe("backendIntegrationScope", () => {
       resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
         nativeFacebookEnabled: false,
         nativeGoogleEnabled: false,
-        platform: "ios",
+        platform: "android",
       }),
     ).toEqual([]);
   });
