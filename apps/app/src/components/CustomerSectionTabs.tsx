@@ -2,12 +2,20 @@ import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import type { IconComponent } from "@mobile/theme/icons";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
 export type CustomerSectionTabItem<TValue extends string> = {
   readonly id: TValue;
+  /**
+   * Optional glyph in front of the label — the shape Quest's own strip already has.
+   * Optional so the strip's existing caller (My Wallet's transaction tabs) is untouched:
+   * pass nothing and the segment renders exactly as it did before.
+   */
+  readonly icon?: IconComponent;
   readonly label: string;
 };
 
@@ -17,6 +25,9 @@ export type CustomerSectionTabItem<TValue extends string> = {
  * radius. Quest's strip is the source of this shape.
  */
 const SECTION_TAB_TRACK_PADDING = 4;
+
+/** Matches Quest's own tab glyph, the strip this shape came from. */
+const SECTION_TAB_ICON_SIZE = 15;
 
 /**
  * Section tabs for data-heavy account surfaces.
@@ -39,12 +50,14 @@ export function CustomerSectionTabs<TValue extends string>({
   readonly value: TValue;
 }) {
   const styles = useThemedStyles(createCustomerSectionTabsStyles);
+  const { colors } = useTheme();
   const [focusedTab, setFocusedTab] = useState<TValue | null>(null);
 
   return (
     <View accessibilityRole="tablist" style={styles.tabStrip}>
       {items.map((item) => {
         const selected = item.id === value;
+        const Glyph = item.icon;
         return (
           <MotionPressable
             accessibilityLabel={item.label}
@@ -69,6 +82,17 @@ export function CustomerSectionTabs<TValue extends string>({
               focusedTab === item.id ? styles.tabButtonFocused : null,
             ]}
           >
+            {Glyph ? (
+              <Glyph
+                color={
+                  selected
+                    ? pickThemed(colors, colors.accent, colors.primaryDark)
+                    : colors.muted
+                }
+                size={SECTION_TAB_ICON_SIZE}
+                strokeWidth={typography.iconStrokeWidth}
+              />
+            ) : null}
             <Text
               ellipsizeMode="tail"
               maxFontSizeMultiplier={1.6}

@@ -657,5 +657,12 @@
   "pdpaConsentNativeSettings": "ตั้งค่าความเป็นส่วนตัว",
   "pdpaConsentNativeEssentialOnly": "เฉพาะที่จำเป็น",
   "pdpaConsentNativeAllow": "อนุญาตการวิเคราะห์",
-  "pdpaConsentNativeHeroHint": "แตะครั้งเดียวเพื่อเปิดการวิเคราะห์ในแอป คุณปิดได้ทุกเมื่อจากด้านล่าง"
+  "pdpaConsentNativeHeroHint": "แตะครั้งเดียวเพื่อเปิดการวิเคราะห์ในแอป คุณปิดได้ทุกเมื่อจากด้านล่าง",
+  "missingOrdersTabCreate": "สร้างใหม่",
+  "missingOrdersTabReview": "กำลังตรวจสอบ",
+  "missingOrdersNoticeTitle": "ก่อนส่งคำขอ",
+  "missingOrdersNoticeWindow": "ส่งคำขอภายใน 90 วันหลังการซื้อ",
+  "missingOrdersNoticeWait": "รอ 3 วันหลังการซื้อจึงแจ้งได้",
+  "missingOrdersNoticeModels": "ไม่รองรับค่าคอมมิชชั่นแบบ CPC, CPO, CPI, CPUC และ CPIO",
+  "contactSupportChatOnLine": "แชทกับเราทาง LINE"
 }

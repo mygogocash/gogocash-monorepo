@@ -1,0 +1,246 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+/*
+ * Founder call 2026-08-14: the text box on Personal Information is the DEFAULT box shape
+ * for the mobile app. Every form box takes its size and shape from that one.
+ *
+ * This is the same call already made for Withdraw on 2026-08-13 (see
+ * `withdraw-field-height-parity`), widened from one screen to the whole app. That earlier
+ * suite pins Withdraw's HEIGHT only; this one pins the full shape — height, corner radius,
+ * edge thickness and side padding — for every screen as it adopts the default.
+ *
+ * Deliberately NOT pinned: fill and edge COLOUR. The design system is locked on shapes,
+ * not colour, so a screen keeps its own surface treatment (and its dark-mode variant).
+ *
+ * Rollout is one screen at a time, by founder decision — a screen only moves from
+ * `NOT_YET_ADOPTED` to `ADOPTED` after its new look has been checked in the browser.
+ * Both registries are exhaustive on purpose: a screen that introduces a text box without
+ * appearing in either fails `every screen with a text box is accounted for`, so a NEW box
+ * cannot quietly ship at some other size.
+ *
+ * Source-read suite — the repo idiom for layout parity, paired with browser verification.
+ */
+const testDir = path.dirname(fileURLToPath(import.meta.url));
+const mobileRoot = path.resolve(testDir, "../..");
+
+const read = (relativePath: string) =>
+  fs.readFileSync(path.join(mobileRoot, relativePath), "utf8");
+
+const REFERENCE_FILE = "src/components/ProfileInfoPanel.tsx";
+const REFERENCE_STYLE = "inputBox";
+
+/** The four properties that make the box's shape. Colour is intentionally absent. */
+const SHAPE_PROPERTIES = [
+  "minHeight",
+  "borderRadius",
+  "borderWidth",
+  "paddingHorizontal",
+] as const;
+
+/** Pull one `StyleSheet.create` entry's body, comments stripped. */
+function styleBody(source: string, name: string): string {
+  const match = source.match(
+    new RegExp(`\\n\\s{2,6}${name}: \\{([\\s\\S]*?)\\n\\s{2,6}\\},`),
+  );
+  if (!match) {
+    throw new Error(`style "${name}" not found`);
+  }
+  return match[1]
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(
+      (line) =>
+        line &&
+        !line.startsWith("//") &&
+        !line.startsWith("*") &&
+        !line.startsWith("/*"),
+    )
+    .join(" ");
+}
+
+/** The one declaration under test, e.g. "minHeight: 44,". */
+function declaration(body: string, property: string): string {
+  const match = body.match(new RegExp(`\\b${property}: ([^,]+),`));
+  if (!match) {
+    throw new Error(`"${property}" not declared in: ${body}`);
+  }
+  return match[1].trim();
+}
+
+const referenceBody = styleBody(read(REFERENCE_FILE), REFERENCE_STYLE);
+
+/** Read from the reference rather than re-typed, so retuning it retunes every adopter. */
+const REFERENCE_SHAPE = Object.fromEntries(
+  SHAPE_PROPERTIES.map((property) => [
+    property,
+    declaration(referenceBody, property),
+  ]),
+);
+
+/**
+ * Screens whose form box carries the default shape. A screen joins this list only when
+ * its conversion has been looked at in the browser.
+ */
+const ADOPTED: ReadonlyArray<{ file: string; styles: readonly string[] }> = [
+  {
+    file: "src/screens/CustomerMissingOrdersScreen.tsx",
+    styles: ["inputBox"],
+  },
+];
+
+/**
+ * Screens that still carry their own box size, listed so the omission is a decision on
+ * the record rather than an oversight. Each is a separate, deliberate conversion step.
+ */
+const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
+  {
+    file: "src/screens/CustomerAuthScreen.tsx",
+    why: "Sign-in: 48 (54 on phone). First screen a new member sees; own design-parity suite.",
+  },
+  {
+    file: "src/screens/CustomerMyCashbackSignInScreen.tsx",
+    why: "MyCashback sign-in: 56 at 1px.",
+  },
+  {
+    file: "src/screens/CustomerAccountSetupScreen.tsx",
+    why: "Create account: 56 at 1px.",
+  },
+  {
+    file: "src/screens/CustomerProfilePhoneScreen.tsx",
+    why: "Phone number 52, OTP 58.",
+  },
+  {
+    file: "src/screens/CustomerAccountSettingsScreen.tsx",
+    why: "Password field is already 44 but at radius 12 / 1px.",
+  },
+  {
+    file: "src/screens/CustomerGoLinkScreen.tsx",
+    why: "Paste box at 1px.",
+  },
+  {
+    file: "src/screens/home/DesktopGoLinkBanner.tsx",
+    why: "Desktop-only banner field; the default is a mobile call.",
+  },
+  {
+    file: "src/screens/CustomerMoneyActionScreen.tsx",
+    why: "Withdraw: heights already pinned to this same reference by withdraw-field-height-parity.",
+  },
+];
+
+/**
+ * Search controls, not form boxes. These are a 48-tall pill by design and are outside the
+ * default — founder call 2026-08-14, made when the default was set.
+ */
+const SEARCH_CONTROLS: readonly string[] = [
+  "src/screens/CustomerHomeScreen.tsx",
+  "src/screens/CustomerWalletScreen.tsx",
+  "src/screens/search/SearchScreenHeader.tsx",
+  "src/screens/discovery/DirectorySearchPanel.tsx",
+  "src/screens/discovery/CustomerCategoryDirectoryScreen.tsx",
+  "src/screens/discovery/CustomerShopDirectoryScreen.tsx",
+  "src/screens/discovery/CustomerProductDiscoveryScreen.tsx",
+  "src/components/DesktopHeaderSearch.tsx",
+];
+
+/** Every non-test source file that mounts a text box. */
+function filesWithTextInput(): string[] {
+  const found: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(path.join(mobileRoot, dir), {
+      withFileTypes: true,
+    })) {
+      const relative = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (entry.name !== "__tests__") walk(relative);
+        continue;
+      }
+      if (!entry.name.endsWith(".tsx")) continue;
+      if (/\.(test|spec)\.tsx$/.test(entry.name)) continue;
+      if (/\bTextInput\b/.test(read(relative))) found.push(relative);
+    }
+  };
+  walk("src");
+  return found.sort();
+}
+
+describe("Mobile default text box — Personal Information sets the shape", () => {
+  it("the reference is the box on the locked page, not numbers I chose", () => {
+    // Locked with the founder on 2026-08-14, measured in the browser at 434pt.
+    expect(REFERENCE_SHAPE).toEqual({
+      minHeight: "44",
+      borderRadius: "16",
+      borderWidth: "1.5",
+      paddingHorizontal: "16",
+    });
+  });
+
+  it("colour is not part of the default", () => {
+    // The box keeps its own fill per screen; only the shape is shared. Asserted so a
+    // later edit cannot quietly widen this rule into a colour rule.
+    expect(SHAPE_PROPERTIES).not.toContain("backgroundColor");
+    expect(SHAPE_PROPERTIES).not.toContain("borderColor");
+  });
+
+  it.each(ADOPTED)(
+    "$file > given it has adopted the default > then its box matches the reference shape",
+    ({ file, styles }) => {
+      const source = read(file);
+
+      for (const style of styles) {
+        const body = styleBody(source, style);
+
+        for (const property of SHAPE_PROPERTIES) {
+          expect(
+            declaration(body, property),
+            `${file} > ${style} > ${property}`,
+          ).toBe(REFERENCE_SHAPE[property]);
+        }
+      }
+    },
+  );
+
+  it("every screen with a text box is accounted for", () => {
+    // The catch for a NEW box: an unlisted file fails here, so it cannot ship at some
+    // other size without someone deciding which list it belongs in.
+    const accounted = new Set([
+      REFERENCE_FILE,
+      ...ADOPTED.map((entry) => entry.file),
+      ...NOT_YET_ADOPTED.map((entry) => entry.file),
+      ...SEARCH_CONTROLS,
+    ]);
+    const unaccounted = filesWithTextInput().filter(
+      (file) => !accounted.has(file),
+    );
+
+    expect(unaccounted).toEqual([]);
+  });
+
+  it("no screen is on two lists at once", () => {
+    const all = [
+      REFERENCE_FILE,
+      ...ADOPTED.map((entry) => entry.file),
+      ...NOT_YET_ADOPTED.map((entry) => entry.file),
+      ...SEARCH_CONTROLS,
+    ];
+
+    expect(all).toHaveLength(new Set(all).size);
+  });
+
+  it("every listed screen still exists", () => {
+    // A rename would otherwise silently drop a screen out of the rule.
+    for (const file of [
+      REFERENCE_FILE,
+      ...ADOPTED.map((entry) => entry.file),
+      ...NOT_YET_ADOPTED.map((entry) => entry.file),
+      ...SEARCH_CONTROLS,
+    ]) {
+      expect(
+        fs.existsSync(path.join(mobileRoot, file)),
+        `${file} is listed but missing`,
+      ).toBe(true);
+    }
+  });
+});

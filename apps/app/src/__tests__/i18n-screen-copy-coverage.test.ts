@@ -145,6 +145,11 @@ describe("i18n screen copy coverage — CustomerMissingOrdersScreen", () => {
         s.fields.map((f) => f.helper),
       ),
       ...webMissingOrdersPage.bullets,
+      // The pre-submit notice that replaced those bullets on the mobile screen.
+      webMissingOrdersPage.submitNotice.title,
+      ...webMissingOrdersPage.submitNotice.rules,
+      webMissingOrdersPage.sectionTabs.create,
+      webMissingOrdersPage.sectionTabs.review,
       ...webMissingOrdersPage.quickCards.map((c) => c.title),
       ...webMissingOrdersPage.quickCards.map((c) => c.accent),
       ...webMissingOrdersPage.faqs.flatMap((f) => [f.question, f.answer]),

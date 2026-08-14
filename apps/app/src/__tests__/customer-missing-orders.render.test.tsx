@@ -31,6 +31,7 @@ vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
 import { CustomerMissingOrdersScreen } from "@mobile/screens/CustomerMissingOrdersScreen";
 import { ApiError } from "@mobile/api/client";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
+import { webMissingOrdersPage } from "@mobile/design/webDesignParity";
 
 // Wave B (cluster B2) per-screen UX adoption for the missing-order CLAIM form. This is
 // the RENDER suite: it MOUNTS the screen (react-native -> react-native-web, happy-dom)
@@ -102,6 +103,19 @@ function backendClient({
   const client = { get, post, postFormData: vi.fn() };
   vi.mocked(getSharedMobileApiClient).mockResolvedValue(client as never);
   return client;
+}
+
+/*
+ * The claim list moved behind the "Under review" sub-section on 2026-08-14 (the page split
+ * into Create new / Under review). These tests are about what the list renders, not about
+ * where it lives, so they open that sub-section first — the assertions below are unchanged.
+ */
+async function openClaimList() {
+  fireEvent.click(
+    await screen.findByRole("tab", {
+      name: webMissingOrdersPage.sectionTabs.review,
+    }),
+  );
 }
 
 beforeEach(() => {
@@ -270,6 +284,7 @@ describe("CustomerMissingOrdersScreen (render)", () => {
         name: /Loading merchant catalog/,
       }),
     ).toBeTruthy();
+    await openClaimList();
     expect(
       await screen.findByRole("progressbar", {
         name: /Loading missing conversions/,
@@ -310,6 +325,7 @@ describe("CustomerMissingOrdersScreen (render)", () => {
     renderMissingOrders();
 
     expect(await screen.findByText("No merchants available")).toBeTruthy();
+    await openClaimList();
     expect(await screen.findByText("No missing conversions yet")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Lazada" })).toBeNull();
   });
@@ -376,6 +392,7 @@ describe("CustomerMissingOrdersScreen (render)", () => {
     });
 
     renderMissingOrders();
+    await openClaimList();
 
     for (const orderId of [
       "ORDER-PENDING",
@@ -386,7 +403,9 @@ describe("CustomerMissingOrdersScreen (render)", () => {
       expect(await screen.findByText(orderId)).toBeTruthy();
     }
     for (const status of ["Pending", "Under review", "Approved", "Rejected"]) {
-      expect(screen.getByText(status)).toBeTruthy();
+      // getAllByText, not getByText: "Under review" is also the name of the sub-section
+      // this list lives in, so the exact string legitimately appears twice on screen.
+      expect(screen.getAllByText(status).length).toBeGreaterThan(0);
     }
   });
 
@@ -397,6 +416,7 @@ describe("CustomerMissingOrdersScreen (render)", () => {
     });
 
     renderMissingOrders();
+    await openClaimList();
 
     expect(
       await screen.findByText("HTTP 503: Claim history unavailable"),
@@ -409,6 +429,12 @@ describe("CustomerMissingOrdersScreen (render)", () => {
       expect(client.post.mock.calls.length).toBeGreaterThan(callsBeforeRetry),
     );
 
+    // Back to the form's own sub-section for the validation half of this test.
+    fireEvent.click(
+      screen.getByRole("tab", {
+        name: webMissingOrdersPage.sectionTabs.create,
+      }),
+    );
     fireEvent.click(screen.getAllByText("Submit claim")[0]);
     expect(
       screen.getByText(
@@ -419,11 +445,15 @@ describe("CustomerMissingOrdersScreen (render)", () => {
 });
 
 describe("CustomerMissingOrdersScreen — Wave B foundations adopted (source signals)", () => {
-  it("wraps the long form in KeyboardAwareScreen so the keyboard never covers the focused field", () => {
-    expect(missingOrdersSource).toContain(
-      'from "@mobile/components/KeyboardAwareScreen"',
+  it("keeps the keyboard off the focused field on this long form", () => {
+    // The guarantee is unchanged; the owner is not. The screen used to mount
+    // KeyboardAwareScreen itself. When it adopted the locked sub-page layout on
+    // 2026-08-14 that moved into ProfileSubPageFrame, which mounts the SAME component
+    // when a page opts in — so this now asserts the opt-in rather than the import.
+    expect(missingOrdersSource).toMatch(
+      /<ProfileSubPageFrame[\s\S]*?keyboardAware/,
     );
-    expect(missingOrdersSource).toContain("<KeyboardAwareScreen");
+    expect(missingOrdersSource).not.toContain("<KeyboardAwareScreen");
   });
 
   it("imports haptics and fires success on a submitted claim + error on a failed validation", () => {
@@ -522,8 +552,12 @@ describe("CustomerMissingOrdersScreen — Wave B foundations adopted (source sig
     expect(missingOrdersSource).toContain("borderTopColor: colors.border");
     // Submit is a green pill (rounded-full), not a md-radius rectangle.
     expect(missingOrdersSource).toContain("borderRadius: 999");
-    // Quick-card art uses the web's radial mint→white→grey wash.
-    expect(missingOrdersSource).toContain("radial-gradient");
+    // The quick cards' radial mint→white→grey art wash is GONE on purpose: the three help
+    // topics moved onto the owner's shortcut-card design on 2026-08-14, each carrying its
+    // own rendered PNG, so the drawn art band it washed no longer exists. Asserted as an
+    // absence so the wash cannot quietly return alongside the new artwork.
+    expect(missingOrdersSource).not.toContain("radial-gradient");
+    expect(missingOrdersSource).toContain("<ShortcutCard");
     // FAQ is a state-driven accordion (web parity), not a static first-answer.
     expect(missingOrdersSource).toContain("setOpenIndex");
   });

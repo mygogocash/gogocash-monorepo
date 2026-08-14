@@ -657,5 +657,12 @@
   "pdpaConsentNativeSettings": "Privacy settings",
   "pdpaConsentNativeEssentialOnly": "Essential only",
   "pdpaConsentNativeAllow": "Allow analytics",
-  "pdpaConsentNativeHeroHint": "One tap turns on in-app analytics. You can switch it off again below at any time."
+  "pdpaConsentNativeHeroHint": "One tap turns on in-app analytics. You can switch it off again below at any time.",
+  "missingOrdersTabCreate": "Create new",
+  "missingOrdersTabReview": "Under review",
+  "missingOrdersNoticeTitle": "Before you submit",
+  "missingOrdersNoticeWindow": "Submit within 90 days of purchase.",
+  "missingOrdersNoticeWait": "Wait 3 days after purchase before you report.",
+  "missingOrdersNoticeModels": "Not available for CPC, CPO, CPI, CPUC and CPIO commissions.",
+  "contactSupportChatOnLine": "Chat with us on LINE"
 }

@@ -1,15 +1,16 @@
 import { Link } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  BookOpen as GuideIcon,
   Check as CheckIcon,
+  AlertCircle as CommissionRuleIcon,
+  Calendar as ClaimWindowIcon,
   ChevronDown as ChevronDownIcon,
-  ChevronLeft as ChevronLeftIcon,
   CircleHelp as HelpIcon,
+  Clock3 as ReportDelayIcon,
+  Hourglass as HourglassIcon,
   ImagePlus as ImageIcon,
-  MessageCircle as SupportIcon,
+  Plus as PlusIcon,
   Search as SearchIcon,
-  ShoppingBag as ShoppingIcon,
 } from "@mobile/theme/icons";
 import type { ReactNode } from "react";
 import { useMemo, useRef, useState } from "react";
@@ -25,9 +26,13 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import type { LayoutRectangle, ViewStyle } from "react-native";
+import type { LayoutRectangle } from "react-native";
 
-import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import cashbackShortcutArt from "../../assets/shortcut-card-cashback.png";
+import userGuideShortcutArt from "../../assets/shortcut-card-user-guide.png";
+import { CustomerSectionTabs } from "@mobile/components/CustomerSectionTabs";
+import { ShortcutCard } from "@mobile/components/ShortcutCard";
+import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import {
   type CustomerMissingOrderClaim,
   formatMissingOrderStatus,
@@ -55,7 +60,6 @@ import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot"
 import { getMobileEnv } from "@mobile/config/env";
 import { earliestClaimablePurchaseDate } from "@mobile/lib/missingOrdersClaimWindow";
 import { BirthDateField } from "@mobile/components/BirthDateField";
-import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { ContactSupportSection } from "@mobile/components/ContactSupportSection";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -68,14 +72,13 @@ import {
   mobileShellLayout,
   webMissingOrdersPage,
 } from "@mobile/design/webDesignParity";
-import type { ThemeColors } from "@mobile/theme/colorPalettes";
+import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
-import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
+import { radii, shadows, typography } from "@mobile/theme/tokens";
 
 type MissingOrdersSection = (typeof webMissingOrdersPage.sections)[number];
 type MissingOrdersField = MissingOrdersSection["fields"][number];
-type MissingOrdersQuickCard = (typeof webMissingOrdersPage.quickCards)[number];
 
 // The validation message reuses the attachment field's own "Required — add at least 1
 // image…" helper from the existing catalog data — no new visible string is introduced.
@@ -91,6 +94,28 @@ const MISSING_ORDER_REQUIRED_FIELDS_MESSAGE =
 // array element would shift every index after it); the screen simply no longer
 // renders it.
 const [purchaseSection, , extraSection] = webMissingOrdersPage.sections;
+
+/*
+ * The help topics this page shows as shortcut cards, with the owner's rendered artwork
+ * (founder call 2026-08-14).
+ *
+ * Keyed by the catalog's own `icon` value rather than by array position: indexed art
+ * silently pairs the wrong picture with the wrong topic the moment the catalog is
+ * reordered, and nothing would fail.
+ *
+ * The catalog's third topic — "Contact Team Support" — is deliberately absent. It carried
+ * the same artwork and the same meaning as `ContactSupportSection`, which sits a few rows
+ * above on this page, so the two would have read as a mistake. The catalog keeps it (it is
+ * the web page's data); this screen renders the two that are not support.
+ */
+const SHORTCUT_CARD_TOPICS = webMissingOrdersPage.quickCards.filter(
+  (card) => card.icon !== "support",
+);
+
+const SHORTCUT_CARD_ART: Record<string, number> = {
+  shopping: cashbackShortcutArt,
+  guide: userGuideShortcutArt,
+};
 
 // Preset stores for the "Store or marketplace" dropdown (web parity: a real <Select>).
 const MISSING_ORDERS_SHOPS = [
@@ -140,68 +165,110 @@ function pickMissingOrderImages(
   input.click();
 }
 
+/** The page's two sub-sections. */
+type MissingOrdersSectionId = "create" | "review";
+
 export function CustomerMissingOrdersScreen() {
   const styles = useThemedStyles(createMissingOrdersScreenStyles);
-  const { width } = useWindowDimensions();
-  const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-  return (
-    <MissingOrdersSubPage>
-      {isDesktop ? null : <MissingOrdersTopBar />}
-      <View style={styles.content}>
-        <MissingOrdersFormPanel />
-        <MissingOrdersClaimHistory />
-        <MissingOrdersQuickCards />
-        <MissingOrdersFaqSection />
-      </View>
-    </MissingOrdersSubPage>
-  );
-}
-
-function MissingOrdersSubPage({ children }: { children: ReactNode }) {
-  const styles = useThemedStyles(createMissingOrdersScreenStyles);
   const tc = useCopy();
+  /*
+   * Founder call 2026-08-14: filing a claim and checking a filed one are two different
+   * errands, so they became two sub-sections instead of one long scroll. Only the claim
+   * list moved — the quick cards and FAQ stay with the form, because they exist to help
+   * someone fill it in.
+   */
+  const [section, setSection] = useState<MissingOrdersSectionId>("create");
+
   return (
-    <AccountPageShell
-      activeRouteId="profile"
-      showTitle={false}
-      title={tc(webMissingOrdersPage.title)}
-    >
-      {/* Wave B (B2) — KeyboardAwareScreen wraps this long multi-field claim form so the
-          on-screen keyboard never covers the focused input (the keyboard-occlusion fix
-          matters most on a form this tall). It supplies the keyboard-avoiding ScrollView
-          and forwards contentContainerStyle, so the existing surface layout is unchanged;
-          on web it is a layout no-op. */}
-      <KeyboardAwareScreen
-        contentContainerStyle={[
-          styles.surface,
-          styles.missingOrdersSurfaceSpacing,
+    /*
+     * The shared Profile sub-page layout — see ProfileSubPageFrame. It supplies the back
+     * bar, the sheet and the edge-to-edge shell this page used to hand-roll.
+     *
+     * `keyboardAware` replaces the KeyboardAwareScreen this page wrapped itself in (Wave
+     * B/B2): the frame mounts the same component, so the long multi-field claim form
+     * keeps its keyboard-occlusion fix. Layout no-op on web.
+     */
+    <ProfileSubPageFrame keyboardAware title={tc(webMissingOrdersPage.title)}>
+      {/* Above the tabs on purpose: it names the PAGE, so it belongs to both halves. */}
+      <View style={styles.pageHeaderCopy}>
+        <Text style={styles.formTitle}>{tc(webMissingOrdersPage.title)}</Text>
+        <Text style={styles.formIntro}>{tc(webMissingOrdersPage.intro)}</Text>
+      </View>
+      <CustomerSectionTabs
+        items={[
+          {
+            id: "create",
+            icon: PlusIcon,
+            label: tc(webMissingOrdersPage.sectionTabs.create),
+          },
+          {
+            id: "review",
+            icon: HourglassIcon,
+            label: tc(webMissingOrdersPage.sectionTabs.review),
+          },
         ]}
-      >
-        {children}
-      </KeyboardAwareScreen>
-    </AccountPageShell>
+        onValueChange={setSection}
+        value={section}
+      />
+      {section === "create" ? (
+        <>
+          {/* Sending a member to their claim the moment one is filed is the point of
+              splitting the page: the new row IS the confirmation. */}
+          <MissingOrdersFormPanel onSubmitted={() => setSection("review")} />
+          <MissingOrdersQuickCards />
+          <MissingOrdersFaqSection />
+        </>
+      ) : (
+        <MissingOrdersClaimHistory />
+      )}
+    </ProfileSubPageFrame>
   );
 }
 
-function MissingOrdersTopBar() {
+/*
+ * The rules a member has to meet, ABOVE the claim form (founder call 2026-08-14).
+ *
+ * They used to be three quiet bullets inside the form, below the fields they govern —
+ * where only someone already finished would read them. Design A of four, with the
+ * founder's three amendments: plain-text heading (A's header glyph dropped), one icon per
+ * rule (kept from design D), and readable body text.
+ */
+const MISSING_ORDER_NOTICE_ICONS = [
+  ClaimWindowIcon,
+  ReportDelayIcon,
+  CommissionRuleIcon,
+] as const;
+
+function MissingOrdersSubmitNotice() {
   const styles = useThemedStyles(createMissingOrdersScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
+
   return (
-    <Link asChild href="/profile">
-      <Pressable accessibilityRole="link" hitSlop={8} style={styles.topBar}>
-        <ChevronLeftIcon
-          color={colors.accent}
-          size={26}
-          strokeWidth={typography.iconStrokeWidth}
-        />
-        <Text style={styles.topBarTitle}>{tc(webMissingOrdersPage.title)}</Text>
-      </Pressable>
-    </Link>
+    <View style={styles.submitNotice}>
+      <View style={styles.submitNoticeHeader}>
+        <Text style={styles.submitNoticeTitle}>
+          {tc(webMissingOrdersPage.submitNotice.title)}
+        </Text>
+      </View>
+      {webMissingOrdersPage.submitNotice.rules.map((rule, index) => {
+        const Glyph = MISSING_ORDER_NOTICE_ICONS[index];
+        return (
+          <View key={rule} style={styles.submitNoticeRow}>
+            <Glyph
+              color={colors.primary}
+              size={16}
+              strokeWidth={typography.iconStrokeWidth}
+            />
+            <Text style={styles.submitNoticeText}>{tc(rule)}</Text>
+          </View>
+        );
+      })}
+    </View>
   );
 }
 
-function MissingOrdersFormPanel() {
+function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
   const styles = useThemedStyles(createMissingOrdersScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
@@ -336,6 +403,24 @@ function MissingOrdersFormPanel() {
   const removeImage = (id: string) =>
     setAttachments((prev) => prev.filter((image) => image.id !== id));
 
+  /*
+   * Clears the whole claim, with no confirm step (founder call 2026-08-14, taken knowing
+   * a mis-tap loses what was typed). Resets the DRAFT only: the submitted-claim modal and
+   * the brand catalog are not this button's business.
+   */
+  const handleClear = () => {
+    setShop("");
+    setSelectedOfferId("");
+    setOrderId("");
+    setAmount("");
+    setPurchaseDate("");
+    setNote("");
+    setAttachments([]);
+    setSubmitError(null);
+    setShopOpen(false);
+    setShopQuery("");
+  };
+
   const handleSubmit = () => {
     if (env.accountDataSource !== "backend" && !hasAttachment) {
       setSubmitError(attachmentRequiredMessage);
@@ -403,6 +488,7 @@ function MissingOrdersFormPanel() {
           setSubmitError(null);
           haptics.success();
           setSubmittedOpen(true);
+          onSubmitted();
           await queryClient.invalidateQueries({
             queryKey: resolveMissingOrderHistoryQueryKey(env.apiUrl, formOwner),
           });
@@ -419,161 +505,151 @@ function MissingOrdersFormPanel() {
     setSubmitError(null);
     haptics.success();
     setSubmittedOpen(true);
+    onSubmitted();
   };
 
   return (
     <View
       style={[styles.formPanel, { pointerEvents: formReady ? "auto" : "none" }]}
     >
-      <View style={styles.formHeader}>
-        <View style={styles.formHeaderCopy}>
-          <Text style={styles.formTitle}>{tc(webMissingOrdersPage.title)}</Text>
-          <Text style={styles.formIntro}>{tc(webMissingOrdersPage.intro)}</Text>
-        </View>
-        <View style={styles.headerActions}>
-          <Pressable
-            disabled
-            style={[styles.outlineButton, styles.disabledButton]}
-          >
-            <Text style={[styles.outlineButtonText, styles.disabledButtonText]}>
-              {tc(webMissingOrdersPage.clearActionLabel)}
-            </Text>
-          </Pressable>
-        </View>
-      </View>
+      <MissingOrdersSubmitNotice />
 
-      <View style={styles.sectionStack}>
-        <MissingOrdersFormSection divided={false} section={purchaseSection}>
-          {env.accountDataSource === "backend" &&
-          catalogStateResource.status !== "ready" ? (
-            <CustomerAccountResourceState
-              embedded
-              emptyBody="No eligible merchants are available for a missing conversion claim."
-              emptyTitle="No merchants available"
-              resource={catalogStateResource}
-              resourceLabel="merchant catalog"
-            />
-          ) : null}
-          <MissingOrdersSelectField
-            disabled={
-              env.accountDataSource === "backend" &&
-              catalogStateResource.status !== "ready"
+      {/* ONE framed section, per the founder's pick: the two field groups and the
+          submit row read as a single card rather than loose blocks on the sheet.
+          The bullets and the inline error sit BETWEEN those blocks, so they come
+          inside the frame with them. */}
+      <View style={styles.formCard}>
+        <View style={styles.sectionStack}>
+            <MissingOrdersFormSection
+            divided={false}
+            headerAction={
+              <Pressable
+                accessibilityRole="button"
+                hitSlop={TAP_TARGET_HIT_SLOP}
+                onPress={handleClear}
+                style={styles.clearDataButton}
+              >
+                <Text style={styles.clearDataText}>
+                  {tc(webMissingOrdersPage.clearActionLabel)}
+                </Text>
+              </Pressable>
             }
-            helper={purchaseSection.fields[0].helper}
-            label={purchaseSection.fields[0].label}
-            onMeasure={setShopAnchor}
-            onOpen={() => {
-              // Fresh filter each time the menu opens — a stale needle would
-              // hide the list the user came back to browse.
-              setShopQuery("");
-              setShopOpen(true);
-            }}
-            open={shopOpen}
-            required
-            value={shop}
-          />
-          <MissingOrdersTextField
-            helper={purchaseSection.fields[1].helper}
-            label={purchaseSection.fields[1].label}
-            onChangeText={setOrderId}
-            required
-            value={orderId}
-          />
-          <MissingOrdersTextField
-            helper={purchaseSection.fields[2].helper}
-            keyboardType="decimal-pad"
-            label={purchaseSection.fields[2].label}
-            onChangeText={setAmount}
-            required
-            value={amount}
-          />
-          <MissingOrdersDateField
-            helper={purchaseSection.fields[3].helper}
-            label={purchaseSection.fields[3].label}
-            onChange={setPurchaseDate}
-            required
-            value={purchaseDate}
-          />
-        </MissingOrdersFormSection>
-        {/* #1434 — the "Your GoGoCash account" section is gone. It was a
-            read-only echo of an id the member cannot change and did not need to
-            check: the claim is attached to the logged-in account server-side and
-            the field was never part of the submit payload. Showing it asked the
-            member to verify our own bookkeeping mid-form. `profileUserId` is
-            still required to submit (see handleSubmit) — only the display is
-            removed. */}
-        <MissingOrdersFormSection section={extraSection}>
-          <MissingOrdersTextField
-            helper={extraSection.fields[0].helper}
-            label={extraSection.fields[0].label}
-            multiline
-            onChangeText={setNote}
-            value={note}
-          />
-          {env.accountDataSource === "backend" ? (
-            <View style={styles.attachmentBox}>
-              <Text style={styles.attachmentLabel}>
-                Receipt upload unavailable
-              </Text>
-              <Text style={styles.attachmentHint}>
-                {MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE}
-              </Text>
-            </View>
-          ) : (
-            <MissingOrdersAttachmentField
-              attachments={attachments}
-              helper={extraSection.fields[1].helper}
-              label={extraSection.fields[1].label}
-              onAdd={addImages}
-              onRemove={removeImage}
+            section={purchaseSection}
+          >
+            {env.accountDataSource === "backend" &&
+            catalogStateResource.status !== "ready" ? (
+              <CustomerAccountResourceState
+                embedded
+                emptyBody="No eligible merchants are available for a missing conversion claim."
+                emptyTitle="No merchants available"
+                resource={catalogStateResource}
+                resourceLabel="merchant catalog"
+              />
+            ) : null}
+            <MissingOrdersSelectField
+              disabled={
+                env.accountDataSource === "backend" &&
+                catalogStateResource.status !== "ready"
+              }
+              helper={purchaseSection.fields[0].helper}
+              label={purchaseSection.fields[0].label}
+              onMeasure={setShopAnchor}
+              onOpen={() => {
+                // Fresh filter each time the menu opens — a stale needle would
+                // hide the list the user came back to browse.
+                setShopQuery("");
+                setShopOpen(true);
+              }}
+              open={shopOpen}
+              required
+              value={shop}
             />
-          )}
-        </MissingOrdersFormSection>
-      </View>
+            <MissingOrdersTextField
+              helper={purchaseSection.fields[1].helper}
+              label={purchaseSection.fields[1].label}
+              onChangeText={setOrderId}
+              required
+              value={orderId}
+            />
+            <MissingOrdersTextField
+              helper={purchaseSection.fields[2].helper}
+              keyboardType="decimal-pad"
+              label={purchaseSection.fields[2].label}
+              onChangeText={setAmount}
+              required
+              value={amount}
+            />
+            <MissingOrdersDateField
+              helper={purchaseSection.fields[3].helper}
+              label={purchaseSection.fields[3].label}
+              onChange={setPurchaseDate}
+              required
+              value={purchaseDate}
+            />
+          </MissingOrdersFormSection>
+          {/* #1434 — the "Your GoGoCash account" section is gone. It was a
+              read-only echo of an id the member cannot change and did not need to
+              check: the claim is attached to the logged-in account server-side and
+              the field was never part of the submit payload. Showing it asked the
+              member to verify our own bookkeeping mid-form. `profileUserId` is
+              still required to submit (see handleSubmit) — only the display is
+              removed. */}
+          <MissingOrdersFormSection section={extraSection}>
+            <MissingOrdersTextField
+              helper={extraSection.fields[0].helper}
+              label={extraSection.fields[0].label}
+              multiline
+              onChangeText={setNote}
+              value={note}
+            />
+            {env.accountDataSource === "backend" ? (
+              <View style={styles.attachmentBox}>
+                <Text style={styles.attachmentLabel}>
+                  Receipt upload unavailable
+                </Text>
+                <Text style={styles.attachmentHint}>
+                  {MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE}
+                </Text>
+              </View>
+            ) : (
+              <MissingOrdersAttachmentField
+                attachments={attachments}
+                helper={extraSection.fields[1].helper}
+                label={extraSection.fields[1].label}
+                onAdd={addImages}
+                onRemove={removeImage}
+              />
+            )}
+          </MissingOrdersFormSection>
+        </View>
 
-      <View style={styles.bulletPanel}>
-        {webMissingOrdersPage.bullets.map((bullet) => (
-          <View key={bullet} style={styles.bulletRow}>
-            <Text style={styles.bulletDot}>{"•"}</Text>
-            <Text style={styles.bulletText}>{tc(bullet)}</Text>
-          </View>
-        ))}
-      </View>
-
-      {submitError ? (
-        <Text accessibilityRole="alert" style={styles.submitError}>
-          {tc(submitError)}
-        </Text>
-      ) : null}
-
-      {/* Footer mirrors the web: a top-bordered action row with the green pill
-          submit, right-aligned on desktop and stacked full-width on mobile. */}
-      <View
-        style={[styles.formFooter, isDesktop ? styles.formFooterDesktop : null]}
-      >
-        <MotionPressable
-          onPress={handleSubmit}
-          pressScale={0.98}
-          style={[
-            styles.submitButton,
-            isDesktop ? styles.submitButtonDesktop : null,
-          ]}
-        >
-          <Text style={styles.submitButtonText}>
-            {submitting
-              ? tc("Loading…")
-              : tc(webMissingOrdersPage.submitActionLabel)}
+        {submitError ? (
+          <Text accessibilityRole="alert" style={styles.submitError}>
+            {tc(submitError)}
           </Text>
-        </MotionPressable>
-      </View>
+        ) : null}
 
-      {/* #1435 — support belongs AFTER the submission, not inside it.
-          #1343 already moved it off a bordered button that competed with Submit
-          claim (that button also had no onPress and did nothing); this finishes
-          the same thought by taking it out of the flow entirely. A member
-          reading top-to-bottom now reaches Submit claim as the last thing in the
-          form, and finds the LINE fallback only once submitting is behind them. */}
-      <ContactSupportSection />
+        {/* Footer mirrors the web: a top-bordered action row with the green pill
+            submit, right-aligned on desktop and stacked full-width on mobile. */}
+        <View
+          style={[styles.formFooter, isDesktop ? styles.formFooterDesktop : null]}
+        >
+          <MotionPressable
+            onPress={handleSubmit}
+            pressScale={0.98}
+            style={[
+              styles.submitButton,
+              isDesktop ? styles.submitButtonDesktop : null,
+            ]}
+          >
+            <Text style={styles.submitButtonText}>
+              {submitting
+                ? tc("Loading…")
+                : tc(webMissingOrdersPage.submitActionLabel)}
+            </Text>
+          </MotionPressable>
+        </View>
+      </View>
 
       {shopOpen ? (
         <Modal
@@ -727,6 +803,7 @@ function MissingOrdersFormPanel() {
 function MissingOrdersFormSection({
   children,
   divided = true,
+  headerAction,
   section,
 }: {
   children: ReactNode;
@@ -736,6 +813,12 @@ function MissingOrdersFormSection({
    * stray line under the form header.
    */
   divided?: boolean;
+  /**
+   * Optional control shown directly UNDER this section's description, above its fields.
+   * Clear Data lives here (founder call 2026-08-14) — where the fields it wipes begin,
+   * rather than floating above the whole form.
+   */
+  headerAction?: ReactNode;
   section: MissingOrdersSection;
 }) {
   const styles = useThemedStyles(createMissingOrdersScreenStyles);
@@ -745,6 +828,7 @@ function MissingOrdersFormSection({
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>{tc(section.title)}</Text>
         <Text style={styles.sectionHelp}>{tc(section.help)}</Text>
+        {headerAction}
       </View>
       <View style={styles.fieldStack}>{children}</View>
     </View>
@@ -1131,46 +1215,37 @@ function MissingOrderClaimCard({
 
 function MissingOrdersQuickCards() {
   const styles = useThemedStyles(createMissingOrdersScreenStyles);
-  const { width } = useWindowDimensions();
-  const desktop = width >= mobileShellLayout.desktopBreakpoint;
+  const tc = useCopy();
 
   return (
     <View style={styles.quickCardsGrid}>
-      {webMissingOrdersPage.quickCards.map((card) => (
-        <MissingOrdersQuickCard
-          card={card}
-          desktop={desktop}
+      {/* #1435 — support belongs AFTER the submission, not inside it: a member reading
+          top-to-bottom reaches Submit claim as the last thing in the form, and finds the
+          LINE fallback only once submitting is behind them.
+          2026-08-14 — it now leads this group rather than standing alone above it. All
+          three are the same card, so sitting them in one container gives them one gap;
+          apart, the page showed identical cards in two different rhythms. */}
+      <ContactSupportSection />
+      {SHORTCUT_CARD_TOPICS.map((card) => (
+        <ShortcutCard
+          accessibilityLabel={`${tc(card.title)} ${tc(card.accent)}`}
+          accent={tc(card.accent)}
+          art={
+            <Image
+              accessibilityIgnoresInvertColors
+              // Decorative: the card's own label already names it, so a screen reader
+              // should not sit through the picture as well.
+              alt=""
+              resizeMode="contain"
+              source={SHORTCUT_CARD_ART[card.icon]}
+              style={styles.shortcutCardArt}
+            />
+          }
           key={card.accent}
+          title={tc(card.title)}
         />
       ))}
     </View>
-  );
-}
-
-function MissingOrdersQuickCard({
-  card,
-  desktop,
-}: {
-  card: MissingOrdersQuickCard;
-  desktop: boolean;
-}) {
-  const styles = useThemedStyles(createMissingOrdersScreenStyles);
-  const tc = useCopy();
-  return (
-    <MotionPressable
-      accessibilityLabel={`${tc(card.title)} ${tc(card.accent)}`}
-      accessibilityRole="link"
-      pressScale={0.99}
-      style={[styles.quickCard, desktop ? styles.quickCardDesktop : null]}
-    >
-      <View style={[styles.quickCardArt, quickCardArtGradient]}>
-        {renderQuickCardIcon(card.icon, desktop ? 42 : 36)}
-      </View>
-      <View style={styles.quickCardCopy}>
-        <Text style={styles.quickCardTitle}>{tc(card.title)}</Text>
-        <Text style={styles.quickCardAccent}>{tc(card.accent)}</Text>
-      </View>
-    </MotionPressable>
   );
 }
 
@@ -1221,71 +1296,13 @@ function MissingOrdersFaqSection() {
   );
 }
 
-function renderQuickCardIcon(
-  icon: MissingOrdersQuickCard["icon"],
-  size: number,
-): ReactNode {
-  const { colors } = useTheme();
-  const iconProps = {
-    color: colors.primaryDark,
-    size,
-    strokeWidth: 1.55,
-  };
-
-  switch (icon) {
-    case "guide":
-      return <GuideIcon {...iconProps} />;
-    case "shopping":
-      return <ShoppingIcon {...iconProps} />;
-    case "support":
-      return <SupportIcon {...iconProps} />;
-  }
-}
-
-// Web-only radial gradient for the quick-card art (mint→white→grey wash, web parity).
-// Ignored on native, where the solid quickCardArt backgroundColor stands in.
-const quickCardArtGradient = {
-  backgroundImage:
-    "radial-gradient(ellipse at top right, rgba(0,204,153,0.35) 0%, rgba(255,255,255,0.95) 55%, rgb(217,217,217) 100%)",
-} as unknown as ViewStyle;
-
 function createMissingOrdersScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
-    surface: {
-      backgroundColor: colors.card,
-      borderColor: colors.border,
-      borderRadius: 24,
-      borderWidth: 1,
-      boxShadow: shadows.cardCss,
-      overflow: "hidden",
-      width: "100%",
-    },
-    missingOrdersSurfaceSpacing: {
-      marginTop: 18,
-    },
-    topBar: {
-      alignItems: "center",
-      backgroundColor: colors.card,
-      borderBottomColor: colors.border,
-      borderBottomWidth: 1,
-      flexDirection: "row",
-      gap: spacing.sm,
-      minHeight: 48,
-      paddingHorizontal: 12,
-      paddingVertical: 10,
-    },
-    topBarTitle: {
-      color: colors.accent,
-      fontFamily: typography.family,
-      fontSize: 18,
-      fontWeight: "600",
-    },
-    content: {
-      gap: 18,
-      paddingBottom: 30,
-      paddingHorizontal: 18,
-      paddingTop: 24,
-    },
+    /*
+     * The page's own inner rhythm, handed to ProfileSubPageFrame as `contentStyle`. The
+     * frame appends its bottom clearance after this, so the last FAQ row cannot end up
+     * under the nav pill.
+     */
     /*
      * #1432 — layout only, no chrome.
      *
@@ -1293,15 +1310,20 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
      * same 24 radius) one level inside it, so the form read as a card drawn on
      * an identical card. Dropping the frame removes a whole nesting level
      * without moving a single field.
+     *
+     * And with the chrome gone, its padding had nothing left to space away from: the
+     * frame already insets the page by 16, so a second 16 here put the form at 32 and
+     * made it narrower than every other page. Removed on 2026-08-14 (founder call — page
+     * padding is applied once, by the frame) and pinned by `subpage-content-rhythm`.
      */
     formPanel: {
       gap: 18,
-      padding: 16,
     },
-    formHeader: {
-      gap: 14,
-    },
-    formHeaderCopy: {
+    /**
+     * The page title + intro, now above the sub-section tabs. Keeps the spacing the
+     * form header gave them, so only their position changed.
+     */
+    pageHeaderCopy: {
       gap: 6,
     },
     formTitle: {
@@ -1317,32 +1339,85 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       fontSize: 13,
       lineHeight: 20,
     },
-    headerActions: {
-      flexDirection: "row",
-      flexWrap: "wrap",
-      gap: 10,
-    },
-    outlineButton: {
-      alignItems: "center",
-      backgroundColor: colors.card,
-      borderColor: "#06C755",
-      borderRadius: radii.md,
-      borderWidth: 1.5,
-      justifyContent: "center",
-      minHeight: 44,
-      paddingHorizontal: 18,
-    },
     disabledButton: {
       borderColor: "rgba(152, 152, 152, 0.45)",
     },
-    outlineButtonText: {
-      color: "#06C755",
+    /**
+     * Red text button (founder call 2026-08-14). Underlined because that is this app's
+     * text-button shape; red because clearing is destructive. Self-aligned so it hugs the
+     * description above it rather than stretching the section width.
+     */
+    clearDataButton: {
+      alignSelf: "flex-start",
+      paddingVertical: 2,
+    },
+    clearDataText: {
+      color: colors.danger,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: typography.caption,
+      fontWeight: "500",
+      textDecorationLine: "underline",
+    },
+    /** Fills the shortcut card's artwork slot; the slot itself holds the proportions. */
+    shortcutCardArt: {
+      height: "100%",
+      width: "100%",
+    },
+    /**
+     * Design A's soft mint panel — a notice, not a card, so it reads as guidance sitting
+     * on the sheet rather than a second form.
+     */
+    submitNotice: {
+      backgroundColor: pickThemed(colors, "#F3FCF9", colors.primarySoft),
+      borderRadius: radii.md,
+      gap: 10,
+      padding: 16,
+    },
+    /** Plain text, no glyph — the founder dropped design A's header icon. */
+    submitNoticeHeader: {
+      marginBottom: 2,
+    },
+    submitNoticeTitle: {
+      color: pickThemed(colors, colors.accent, colors.primaryDark),
+      fontFamily: typography.family,
+      fontSize: typography.label,
       fontWeight: "600",
     },
-    disabledButtonText: {
-      color: colors.muted,
+    submitNoticeRow: {
+      alignItems: "flex-start",
+      flexDirection: "row",
+      gap: 10,
+    },
+    /**
+     * `ink`, not the design's original `textSoft`. Measured on this panel's fill,
+     * textSoft is 2.76:1 in light and 2.55:1 in dark — both under the 4.5:1 body text
+     * needs — against ink's 10.7:1 and 10.2:1. Pinned by `missing-orders-sections`.
+     */
+    submitNoticeText: {
+      color: colors.ink,
+      flex: 1,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      lineHeight: 20,
+    },
+    /**
+     * The claim form as ONE framed section (founder call 2026-08-14) — the two field
+     * groups, the rules bullets and the submit row inside a single card.
+     *
+     * Shape is READ from `claimHistoryPanel` rather than re-typed, so the page's two
+     * cards cannot drift into two nearly-matching card languages.
+     *
+     * This does not reopen #1432, which removed a card that duplicated the page's own
+     * surface: since the page adopted the locked sub-page layout, the surface IS the
+     * sheet, so this is the page's first card rather than a card on an identical card.
+     */
+    formCard: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: 24,
+      borderWidth: 1,
+      gap: 16,
+      padding: 16,
     },
     sectionStack: {
       gap: 16,
@@ -1383,16 +1458,24 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     fieldGroup: {
       gap: 6,
     },
+    /*
+     * The app's default text box — shape taken from Personal Information's `inputBox`
+     * (founder call 2026-08-14, pinned by `mobile-input-box-parity`). This screen was the
+     * first to adopt it, from its own 56/8/1px box.
+     *
+     * Shape only: the fill and edge COLOUR stay this screen's own, because the default is
+     * locked on shapes, not colour.
+     */
     inputBox: {
       alignItems: "center",
       backgroundColor: colors.card,
       borderColor: colors.border,
-      borderRadius: 8,
-      borderWidth: 1,
+      borderRadius: 16,
+      borderWidth: 1.5,
       flexDirection: "row",
       gap: 8,
-      minHeight: 56,
-      paddingHorizontal: 12,
+      minHeight: 44,
+      paddingHorizontal: 16,
       position: "relative",
     },
     inputBoxMultiline: {
@@ -1583,26 +1666,6 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       fontSize: 11,
       lineHeight: 16,
     },
-    bulletPanel: {
-      gap: 8,
-    },
-    bulletRow: {
-      flexDirection: "row",
-      gap: 8,
-    },
-    bulletDot: {
-      color: colors.primaryDark,
-      fontFamily: typography.family,
-      fontSize: 14,
-      lineHeight: 19,
-    },
-    bulletText: {
-      color: "#656565",
-      flex: 1,
-      fontFamily: typography.family,
-      fontSize: 12,
-      lineHeight: 19,
-    },
     submitError: {
       color: colors.danger,
       fontFamily: typography.family,
@@ -1720,51 +1783,6 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       flexDirection: "row",
       flexWrap: "wrap",
       gap: 12,
-    },
-    quickCard: {
-      backgroundColor: colors.card,
-      borderColor: "rgba(59, 59, 59, 0.5)",
-      borderRadius: radii.md,
-      borderWidth: 1,
-      flexBasis: "100%",
-      flexGrow: 1,
-      minHeight: 148,
-      overflow: "hidden",
-    },
-    quickCardDesktop: {
-      flexBasis: "30%",
-    },
-    quickCardArt: {
-      alignItems: "center",
-      backgroundColor: colors.primarySoft,
-      borderBottomColor: "rgba(0, 170, 128, 0.12)",
-      borderBottomWidth: 1,
-      height: 72,
-      justifyContent: "center",
-    },
-    quickCardCopy: {
-      alignItems: "center",
-      flex: 1,
-      gap: 2,
-      justifyContent: "center",
-      paddingHorizontal: 12,
-      paddingVertical: 12,
-    },
-    quickCardTitle: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: 15,
-      fontWeight: "400",
-      lineHeight: 20,
-      textAlign: "center",
-    },
-    quickCardAccent: {
-      color: colors.primaryDark,
-      fontFamily: typography.family,
-      fontSize: 20,
-      fontWeight: "600",
-      lineHeight: 25,
-      textAlign: "center",
     },
     faqSection: {
       alignItems: "center",

@@ -3680,6 +3680,32 @@ export const webMissingOrdersPage = {
   supportActionLabel: "Get help on LINE",
   clearActionLabel: "Clear Data",
   submitActionLabel: "Submit claim",
+  /**
+   * The page's two sub-sections (founder call 2026-08-14). Named here rather than inline
+   * so the Thai-coverage suite sees them: `tc()` resolves Thai by looking the ENGLISH
+   * string up in the catalog, so a label it cannot find silently renders English to Thai
+   * members with nothing failing.
+   */
+  sectionTabs: {
+    create: "Create new",
+    review: "Under review",
+  },
+  /**
+   * The rules a member has to meet, shown as a notice ABOVE the claim form (founder call
+   * 2026-08-14 — they were three quiet bullets buried inside the form).
+   *
+   * Same three facts as `bullets` below, in fewer words so the notice stays scannable now
+   * that it leads the page. `bullets` stays as the web page's own copy; the mobile screen
+   * renders this instead.
+   */
+  submitNotice: {
+    title: "Before you submit",
+    rules: [
+      "Submit within 90 days of purchase.",
+      "Wait 3 days after purchase before you report.",
+      "Not available for CPC, CPO, CPI, CPUC and CPIO commissions.",
+    ],
+  },
   sections: [
     {
       id: "purchase",
