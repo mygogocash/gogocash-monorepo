@@ -33,6 +33,11 @@ import cashbackShortcutArt from "../../assets/shortcut-card-cashback.png";
 import userGuideShortcutArt from "../../assets/shortcut-card-user-guide.png";
 import { CustomerSectionTabs } from "@mobile/components/CustomerSectionTabs";
 import { ShortcutCard } from "@mobile/components/ShortcutCard";
+import {
+  ListFilterBar,
+  type ListFilterOption,
+} from "@mobile/components/ListFilterBar";
+import { ListPagination } from "@mobile/components/ListPagination";
 import { StatusPill, type StatusPillTone } from "@mobile/components/StatusPill";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import {
@@ -40,6 +45,7 @@ import {
   formatMissingOrderStatus,
   formatMissingOrderApiError,
   listMissingOrders,
+  MISSING_ORDER_STATUS_ANY,
   MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE,
   resolveMissingOrderHistoryQueryKey,
   submitMissingOrder,
@@ -1114,6 +1120,16 @@ function MissingOrdersAttachmentField({
   );
 }
 
+/** Claims per page. Matches the ten the list has always fetched. */
+const MISSING_ORDER_CLAIMS_PER_PAGE = 10;
+
+/**
+ * Summary beside the page buttons. One template, not concatenated fragments, so a
+ * translator controls the whole phrase — see WALLET_TX_PAGE_SUMMARY_TEMPLATE.
+ */
+const MISSING_ORDER_PAGE_SUMMARY_TEMPLATE =
+  "Page {page} of {pageCount} · {total} claims";
+
 function MissingOrdersClaimHistory() {
   const styles = useThemedStyles(createMissingOrdersScreenStyles);
   const tc = useCopy();
@@ -1123,6 +1139,40 @@ function MissingOrdersClaimHistory() {
     () => resolveMobileSessionIdentity(session),
     [session?._id, session?.access_token],
   );
+
+  /*
+   * Founder call 2026-08-14: the same Search / Date Range / Status toolbar the wallet
+   * carries.
+   *
+   * Every one of these travels to the API rather than filtering the fetched page. The
+   * list is paginated by the server, so filtering here would search ten claims out of
+   * fifty-two — and tell a member with twelve rejected claims that they have none.
+   */
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState(MISSING_ORDER_STATUS_ANY);
+  const [dateDays, setDateDays] = useState(0);
+  const [page, setPage] = useState(1);
+
+  // Bounded from TODAY, not from the newest claim: "last 30 days" is a promise about the
+  // calendar. Anchoring it to the newest row (as the wallet does with rows it already
+  // holds) would silently widen the window for a member whose last claim was in March.
+  const dateFrom = useMemo(
+    () => (dateDays > 0 ? isoDateDaysAgo(dateDays) : undefined),
+    [dateDays],
+  );
+
+  const filters = { dateFrom, page, search: search.trim(), status: statusFilter };
+
+  /*
+   * Any filter change sends the member back to page 1. Without it, a search matching four
+   * claims is requested at page 2, comes back empty, and reads as "your search found
+   * nothing" — the same class of bug #1340 fixed on the wallet.
+   */
+  const applyFilter = (mutate: () => void) => {
+    mutate();
+    setPage(1);
+  };
+
   const enabled =
     env.accountDataSource === "backend" &&
     Boolean(env.apiUrl) &&
@@ -1134,20 +1184,62 @@ function MissingOrdersClaimHistory() {
     );
   const query = useQuery({
     enabled,
+    // `placeholderData` keeps the previous page on screen while the next one loads, so
+    // paging or filtering does not blank the list and bounce the page height.
+    placeholderData: (previous) => previous,
     queryFn: () =>
       listMissingOrders({
+        ...filters,
         apiUrl: env.apiUrl,
-        limit: 10,
-        page: 1,
+        limit: MISSING_ORDER_CLAIMS_PER_PAGE,
         requestIdentity: requestIdentity!,
       }),
+    // The filters are IN the key. React Query serves a cached result whenever the key
+    // matches, so a key without them would re-render the same page when the member picked
+    // "Rejected" — the filter appearing to do nothing, with no error anywhere.
     queryKey: requestIdentity
-      ? resolveMissingOrderHistoryQueryKey(env.apiUrl, requestIdentity)
+      ? resolveMissingOrderHistoryQueryKey(env.apiUrl, requestIdentity, filters)
       : ["missing-orders", env.apiUrl, "anon"],
     retry: false,
   });
 
   if (!enabled) return null;
+
+  const claims = query.data?.data ?? [];
+  const total = query.data?.total ?? 0;
+  const pageCount = query.data?.totalPages ?? 1;
+  // A member who has narrowed the list needs a different answer from one who has never
+  // filed a claim. "No claims yet" would be a lie to someone with fifty-two and a typo.
+  const isFiltered =
+    search.trim() !== "" || statusFilter !== MISSING_ORDER_STATUS_ANY || dateDays > 0;
+
+  const statusOptions: ListFilterOption[] = [
+    { label: tc("All statuses"), value: MISSING_ORDER_STATUS_ANY },
+    { label: tc("Pending"), value: "pending" },
+    { label: tc("Under review"), value: "under_review" },
+    { label: tc("Approved"), value: "approved" },
+    { label: tc("Rejected"), value: "rejected" },
+  ];
+  // Strings because ListFilterBar takes one value type for all filters; converted back to
+  // the number this state actually holds in `onSelect`.
+  const dateOptions: ListFilterOption[] = [
+    { label: tc("All time"), value: "0" },
+    { label: tc("Last 7 days"), value: "7" },
+    { label: tc("Last 30 days"), value: "30" },
+  ];
+  // Unfiltered, the pill names the FILTER ("Status"), not the non-choice ("All statuses")
+  // — same as the wallet. A pill reading "All statuses" looks like a selection has been
+  // made, so the member cannot tell at a glance whether the list is narrowed.
+  const statusPillLabel =
+    statusFilter === MISSING_ORDER_STATUS_ANY
+      ? tc("Status")
+      : (statusOptions.find((option) => option.value === statusFilter)?.label ??
+        tc("Status"));
+  const datePillLabel =
+    dateDays === 0
+      ? tc("Date Range")
+      : (dateOptions.find((option) => option.value === String(dateDays))
+          ?.label ?? tc("Date Range"));
 
   return (
     <View style={styles.claimHistoryPanel}>
@@ -1161,6 +1253,30 @@ function MissingOrdersClaimHistory() {
           )}
         </Text>
       </View>
+      <ListFilterBar
+        filters={[
+          {
+            icon: "calendar",
+            id: "date",
+            onSelect: (value) => applyFilter(() => setDateDays(Number(value))),
+            options: dateOptions,
+            pillLabel: datePillLabel,
+            selectedValue: String(dateDays),
+            title: tc("Date Range"),
+          },
+          {
+            icon: "status",
+            id: "status",
+            onSelect: (value) => applyFilter(() => setStatusFilter(value)),
+            options: statusOptions,
+            pillLabel: statusPillLabel,
+            selectedValue: statusFilter,
+            title: tc("Status"),
+          },
+        ]}
+        onSearchChange={(next) => applyFilter(() => setSearch(next))}
+        searchValue={search}
+      />
       {query.isPending ? (
         <CustomerRouteState
           body="Fetching your latest submitted claims."
@@ -1180,22 +1296,58 @@ function MissingOrdersClaimHistory() {
           title="We could not load missing conversions"
           variant="error"
         />
-      ) : !query.data || query.data.data.length === 0 ? (
+      ) : claims.length === 0 ? (
         <CustomerRouteState
-          body="Claims you submit will appear here with their review status."
+          body={
+            isFiltered
+              ? "Try a different word, status or date range."
+              : "Claims you submit will appear here with their review status."
+          }
           embedded
-          title="No missing conversions yet"
+          title={
+            isFiltered ? "No claims match" : "No missing conversions yet"
+          }
           variant="empty"
         />
       ) : (
         <View style={styles.claimHistoryList}>
-          {query.data.data.map((claim) => (
+          {claims.map((claim) => (
             <MissingOrderClaimCard claim={claim} key={claim.id} />
           ))}
         </View>
       )}
+      {/* Hidden for a single page: a "Page 1 of 1" toolbar is pure noise, and the empty
+          state already explains an empty result (#1420). */}
+      {pageCount > 1 ? (
+        <ListPagination
+          accessibilityLabel={tc("Claim pages")}
+          onChangePage={(next) => setPage(Math.min(Math.max(next, 1), pageCount))}
+          page={page}
+          pageCount={pageCount}
+          placement="bottom"
+          summaryTemplate={MISSING_ORDER_PAGE_SUMMARY_TEMPLATE}
+          testIDPrefix="missing-order-claims-pagination"
+          total={total}
+        />
+      ) : null}
     </View>
   );
+}
+
+/**
+ * `YYYY-MM-DD`, N days before today, in LOCAL time.
+ *
+ * Local rather than UTC because the member picked "last 7 days" against the calendar on
+ * their own phone; `toISOString()` would shift the boundary by up to a day for anyone
+ * east of UTC — which is everyone in Thailand, and always in the direction that drops
+ * their most recent claim.
+ */
+function isoDateDaysAgo(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() - days);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
 }
 
 function MissingOrderClaimCard({
@@ -1765,13 +1917,16 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       fontSize: 15,
       fontWeight: "700",
     },
+    /**
+     * No fill, border or padding of its own (founder call 2026-08-14).
+     *
+     * It used to be a bordered, padded card INSIDE the page sheet — a card within a card,
+     * the one shape the sub-page layout uses nowhere else. The sheet already supplies the
+     * surface and the 16pt gutter; only the rhythm between the header, the toolbar, the
+     * list and the page buttons belongs here.
+     */
     claimHistoryPanel: {
-      backgroundColor: colors.card,
-      borderColor: colors.border,
-      borderRadius: 24,
-      borderWidth: 1,
       gap: 16,
-      padding: 16,
     },
     claimHistoryHeader: {
       gap: 4,

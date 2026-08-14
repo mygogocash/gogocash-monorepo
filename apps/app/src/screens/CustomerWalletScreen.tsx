@@ -2,24 +2,18 @@ import { Link, useRouter } from "expo-router";
 import {
   BadgeCheck as BadgeCheckIcon,
   Banknote as BanknoteIcon,
-  CalendarDays as CalendarIcon,
-  Check as CheckIcon,
-  ChevronDown as ChevronDownIcon,
   Copy as CopyIcon,
   HelpCircle as HelpCircleIcon,
   Hourglass as HourglassIcon,
-  Search as SearchIcon,
   WalletCards as WalletCardsIcon,
 } from "@mobile/theme/icons";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import {
   findNodeHandle,
   Image,
-  Modal,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -32,7 +26,7 @@ import {
   paginateWalletTransactions,
   shouldShowWalletPagination,
 } from "@mobile/wallet/transactionPagination";
-import { WalletTransactionPagination } from "@mobile/wallet/WalletTransactionPagination";
+import { ListPagination } from "@mobile/components/ListPagination";
 import {
   scrollWalletListIntoView,
   WALLET_TX_LIST_ANCHOR_TEST_ID,
@@ -81,6 +75,10 @@ import {
 } from "@mobile/components/AccountPageShell";
 import { ContactSupportSection } from "@mobile/components/ContactSupportSection";
 import { CustomerSectionTabs } from "@mobile/components/CustomerSectionTabs";
+import {
+  ListFilterBar,
+  type ListFilterOption,
+} from "@mobile/components/ListFilterBar";
 import { StatusPill, type StatusPillTone } from "@mobile/components/StatusPill";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
@@ -414,14 +412,12 @@ export function WalletTransactions({
   rows: readonly WalletTxRow[];
 }) {
   const styles = useThemedStyles(createWalletScreenStyles);
-  const { colors } = useTheme();
   const tc = useCopy();
   const listAnchorRef = useRef<View>(null);
   const [activeTab, setActiveTab] = useState<WalletTransactionTabId>("all");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | WalletTxStatus>("all");
   const [dateDays, setDateDays] = useState<number>(0);
-  const [openFilter, setOpenFilter] = useState<"date" | "status" | null>(null);
   const [page, setPage] = useState(1);
 
   // Date-window anchor: newest row (live data) rather than the mock's fixed base.
@@ -489,16 +485,20 @@ export function WalletTransactions({
 
   // Status + Date Range are tap-to-open dropdowns (web parity: a real <Select>). The pill
   // shows the current choice; tapping opens a menu of options to pick from.
-  const statusOptions: { label: string; value: "all" | WalletTxStatus }[] = [
+  //
+  // `ListFilterBar` takes string values so one array can hold filters of different types,
+  // so the day window is carried as a string here and converted back in `onSelect` —
+  // where `dateDays: number` is still the state being written.
+  const statusOptions: ListFilterOption[] = [
     { label: tc("All statuses"), value: "all" },
     { label: tc("Success"), value: "success" },
     { label: tc("Pending"), value: "pending" },
     { label: tc("Failed"), value: "failed" },
   ];
-  const dateOptions: { label: string; value: number }[] = [
-    { label: tc("All time"), value: 0 },
-    { label: tc("Last 7 days"), value: 7 },
-    { label: tc("Last 30 days"), value: 30 },
+  const dateOptions: ListFilterOption[] = [
+    { label: tc("All time"), value: "0" },
+    { label: tc("Last 7 days"), value: "7" },
+    { label: tc("Last 30 days"), value: "30" },
   ];
   const statusPillLabel =
     statusFilter === "all"
@@ -521,22 +521,31 @@ export function WalletTransactions({
         onValueChange={(tabId) => applyFilter(() => setActiveTab(tabId))}
         value={activeTab}
       />
-      <View style={styles.filterRow}>
-        <View style={styles.searchPill}>
-          <SearchIcon color={colors.muted} size={18} strokeWidth={typography.iconStrokeWidth} />
-          <TextInput
-            onChangeText={(next) => applyFilter(() => setSearch(next))}
-            placeholder={tc("Search")}
-            placeholderTextColor={colors.placeholder}
-            style={styles.searchInput}
-            value={search}
-          />
-        </View>
-        <View style={styles.filterPillRow}>
-          <FilterPill icon="calendar" label={datePillLabel} onPress={() => setOpenFilter("date")} />
-          <FilterPill icon="status" label={statusPillLabel} onPress={() => setOpenFilter("status")} />
-        </View>
-      </View>
+      <ListFilterBar
+        filters={[
+          {
+            icon: "calendar",
+            id: "date",
+            onSelect: (value) => applyFilter(() => setDateDays(Number(value))),
+            options: dateOptions,
+            pillLabel: datePillLabel,
+            selectedValue: String(dateDays),
+            title: tc("Date Range"),
+          },
+          {
+            icon: "status",
+            id: "status",
+            onSelect: (value) =>
+              applyFilter(() => setStatusFilter(value as "all" | WalletTxStatus)),
+            options: statusOptions,
+            pillLabel: statusPillLabel,
+            selectedValue: statusFilter,
+            title: tc("Status"),
+          },
+        ]}
+        onSearchChange={(next) => applyFilter(() => setSearch(next))}
+        searchValue={search}
+      />
       {/* Order is tabs → filters → rows → pagination.
 
           #1420 also put a toolbar ABOVE the list, so changing a filter and changing a
@@ -615,7 +624,7 @@ export function WalletTransactions({
           away, and AccountPageShell already pads bottomNavClearance so they
           clear the iOS bottom nav and home indicator (#1340). */}
       {showPagination ? (
-        <WalletTransactionPagination
+        <ListPagination
           onChangePage={goToPage}
           page={safePage}
           pageCount={pageCount}
@@ -623,83 +632,10 @@ export function WalletTransactions({
           total={rows.length}
         />
       ) : null}
-      <Modal
-        animationType="fade"
-        onRequestClose={() => setOpenFilter(null)}
-        transparent
-        visible={openFilter !== null}
-      >
-        <View style={styles.dropdownRoot}>
-          <MotionPressable
-            accessibilityLabel={tc("Close")}
-            hoverLift={false}
-            onPress={() => setOpenFilter(null)}
-            pressScale={1}
-            style={styles.dropdownBackdrop}
-          />
-          <View style={styles.dropdownMenu}>
-            <Text style={styles.dropdownTitle}>
-              {openFilter === "status" ? tc("Status") : tc("Date Range")}
-            </Text>
-            {openFilter === "status"
-              ? statusOptions.map((opt) => (
-                  <WalletFilterOption
-                    key={opt.value}
-                    label={opt.label}
-                    onSelect={() => {
-                      applyFilter(() => setStatusFilter(opt.value));
-                      setOpenFilter(null);
-                    }}
-                    selected={statusFilter === opt.value}
-                  />
-                ))
-              : dateOptions.map((opt) => (
-                  <WalletFilterOption
-                    key={opt.value}
-                    label={opt.label}
-                    onSelect={() => {
-                      applyFilter(() => setDateDays(opt.value));
-                      setOpenFilter(null);
-                    }}
-                    selected={dateDays === opt.value}
-                  />
-                ))}
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 }
 
-function WalletFilterOption({
-  label,
-  onSelect,
-  selected,
-}: {
-  label: string;
-  onSelect: () => void;
-  selected: boolean;
-}) {
-  const styles = useThemedStyles(createWalletScreenStyles);
-  const { colors } = useTheme();
-  return (
-    <MotionPressable
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
-      hoverLift={false}
-      onPress={onSelect}
-      pressScale={0.98}
-      style={styles.dropdownOption}
-    >
-      <Text style={[styles.dropdownOptionText, selected ? styles.dropdownOptionTextSelected : null]}>
-        {label}
-      </Text>
-      {selected ? (
-        <CheckIcon color={colors.primaryDark} size={18} strokeWidth={typography.iconStrokeWidth} />
-      ) : null}
-    </MotionPressable>
-  );
-}
 
 /**
  * The wallet's statuses onto the shared tag's tones. A total Record, so a new transaction
@@ -1080,35 +1016,6 @@ function WalletMetricCard({
   );
 }
 
-function FilterPill({
-  icon,
-  label,
-  onPress,
-}: {
-  icon: "calendar" | "search" | "status";
-  label: string;
-  onPress?: () => void;
-}) {
-  const styles = useThemedStyles(createWalletScreenStyles);
-  const { colors } = useTheme();
-  const Icon =
-    icon === "search" ? SearchIcon : icon === "calendar" ? CalendarIcon : ChevronDownIcon;
-
-  return (
-    <MotionPressable
-      accessibilityRole="button"
-      hitSlop={8}
-      onPress={onPress}
-      pressScale={0.98}
-      style={styles.filterPill}
-    >
-      <Icon color={colors.muted} size={18} strokeWidth={typography.iconStrokeWidth} />
-      <Text numberOfLines={1} style={styles.filterText}>
-        {label}
-      </Text>
-    </MotionPressable>
-  );
-}
 
 function createWalletScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
@@ -1494,110 +1401,6 @@ function createWalletScreenStyles(colors: ThemeColors) {
    * search and one pill together and dropped the other, so the pair stopped reading
    * as a pair. Explicit rows have nothing left to wrap.
    */
-  filterRow: {
-    flexDirection: "column",
-    gap: spacing.sm,
-  },
-  filterPillRow: {
-    flexDirection: "row",
-    gap: spacing.sm,
-  },
-  filterPill: {
-    alignItems: "center",
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: radii.chip,
-    borderWidth: 1,
-    flexDirection: "row",
-    // Equal halves: `flexBasis: 0` makes the split ignore each label's width, so
-    // "Last 30 days" cannot make the Date pill wider than Status. The old
-    // `minWidth: 120` is dropped — half of 375pt is ~166, so it only ever fought
-    // the split it no longer needs to guarantee.
-    flexBasis: 0,
-    flexGrow: 1,
-    gap: spacing.xs,
-    minHeight: 48,
-    outlineColor: "transparent",
-    outlineWidth: 0,
-    paddingHorizontal: spacing.md,
-  },
-  searchPill: {
-    alignItems: "center",
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: radii.chip,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: spacing.xs,
-    minHeight: 48,
-    paddingHorizontal: spacing.md,
-    width: "100%",
-  },
-  searchInput: {
-    color: colors.ink,
-    flex: 1,
-    fontFamily: typography.family,
-    fontSize: typography.caption,
-    outlineColor: "transparent",
-    outlineWidth: 0,
-    paddingVertical: 0,
-  },
-  filterText: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: typography.caption,
-  },
-  dropdownRoot: {
-    alignItems: "center",
-    flex: 1,
-    justifyContent: "center",
-    padding: 24,
-  },
-  dropdownBackdrop: {
-    backgroundColor: "rgba(0, 0, 0, 0.35)",
-    bottom: 0,
-    left: 0,
-    outlineColor: "transparent",
-    outlineWidth: 0,
-    position: "absolute",
-    right: 0,
-    top: 0,
-  },
-  dropdownMenu: {
-    backgroundColor: colors.card,
-    borderRadius: 16,
-    boxShadow: shadows.cardCss,
-    maxWidth: 340,
-    padding: 8,
-    width: "100%",
-  },
-  dropdownTitle: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: typography.caption,
-    fontWeight: "600",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  dropdownOption: {
-    alignItems: "center",
-    borderRadius: 10,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    minHeight: 44,
-    outlineColor: "transparent",
-    outlineWidth: 0,
-    paddingHorizontal: 12,
-  },
-  dropdownOptionText: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-  },
-  dropdownOptionTextSelected: {
-    color: colors.primaryDark,
-    fontWeight: "700",
-  },
   txList: {
     backgroundColor: colors.card,
     width: "100%",

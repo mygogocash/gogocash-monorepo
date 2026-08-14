@@ -673,5 +673,12 @@
   "profileHeroUserIdCopy": "Copy User ID",
   "profileHeroUserIdCopied": "User ID copied",
   "profileHeroInviteLinkCopy": "Copy invite link",
-  "profileHeroInviteLinkCopied": "Invite link copied"
+  "profileHeroInviteLinkCopied": "Invite link copied",
+  "walletFilterAllTime": "All time",
+  "missingOrderClaimPages": "Claim pages",
+  "missingOrderClaimPageSummary": "Page {page} of {pageCount} · {total} claims",
+  "missingOrderNoClaimsMatch": "No claims match",
+  "missingOrderNoClaimsMatchBody": "Try a different word, status or date range.",
+  "missingOrderClaimHistoryTitle": "Your missing conversions",
+  "missingOrderClaimHistoryIntro": "Track the support status of claims submitted from your account."
 }

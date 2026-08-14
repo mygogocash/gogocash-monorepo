@@ -246,20 +246,24 @@ describe("Missing Orders — two sub-sections", () => {
     expect(sections).toBeGreaterThan(frameStart);
     expect(footer).toBeGreaterThan(sections);
 
-    // Carries real chrome, and the SAME chrome as the claim-history card — one card
-    // language on the page rather than two that nearly match.
+    // Carries real chrome.
+    //
+    // This used to be asserted by comparing it against the claim-history card, so the
+    // page could not grow two card languages that nearly matched. That partner is gone —
+    // founder call 2026-08-14 removed the frame around the claim list — so the values are
+    // pinned directly rather than to a sibling that no longer draws a card.
     const card = styleBody(missingOrdersSource, "formCard");
-    const history = styleBody(missingOrdersSource, "claimHistoryPanel");
+    const CARD_CHROME: Record<string, string> = {
+      backgroundColor: "colors.card",
+      borderColor: "colors.border",
+      borderRadius: "24",
+      borderWidth: "1",
+      padding: "16",
+    };
 
-    for (const property of [
-      "backgroundColor",
-      "borderColor",
-      "borderRadius",
-      "borderWidth",
-      "padding",
-    ]) {
+    for (const [property, expected] of Object.entries(CARD_CHROME)) {
       expect(declaration(card, property), `formCard > ${property}`).toBe(
-        declaration(history, property),
+        expected,
       );
     }
   });

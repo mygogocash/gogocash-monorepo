@@ -44,22 +44,65 @@ export type CustomerMissingOrderPage = {
   totalPages: number;
 };
 
-export type MissingOrderListRequest = {
-  apiUrl: string;
-  requestIdentity: MobileSessionIdentity;
+/**
+ * The UI's word for "no status filter".
+ *
+ * It must never reach the API: the backend compares `status` against the four real claim
+ * statuses, so "all" would match nothing and hand the member an empty list that looks
+ * like a real answer. `listMissingOrders` drops it, and a test holds that.
+ */
+export const MISSING_ORDER_STATUS_ANY = "all";
+
+/**
+ * Search / Status / Date Range on the claim list (founder call 2026-08-14).
+ *
+ * Applied by the SERVER, not in the app. This list is paginated by the API, so filtering
+ * the fetched page would search ten rows out of fifty-two — and report "no rejected
+ * claims" to a member who has twelve.
+ */
+export type MissingOrderListFilters = {
+  /** Inclusive lower bound on purchase date, `YYYY-MM-DD`. */
+  dateFrom?: string;
+  /** Inclusive upper bound on purchase date, `YYYY-MM-DD`. */
+  dateTo?: string;
   page?: number;
-  limit?: number;
   search?: string;
+  /** A claim status, or `MISSING_ORDER_STATUS_ANY` for no filter. */
+  status?: string;
 };
 
+export type MissingOrderListRequest = MissingOrderListFilters & {
+  apiUrl: string;
+  requestIdentity: MobileSessionIdentity;
+  limit?: number;
+};
+
+/**
+ * Cache key for one member's claim list.
+ *
+ * The account scope keeps one member's claims out of another's cache. The FILTERS are in
+ * the key for a different reason: React Query serves a cached result whenever the key
+ * matches, so a key that ignored them would re-render the same cached page when the
+ * member picked "Rejected" — the filter appearing to do nothing, with no error anywhere.
+ */
 export function resolveMissingOrderHistoryQueryKey(
   apiUrl: string,
   requestIdentity: MobileSessionIdentity,
+  filters: MissingOrderListFilters = {},
 ) {
   return [
     "missing-orders",
     apiUrl,
     resolveMobileSessionAccountScope(requestIdentity) ?? "anon",
+    // Normalised so two spellings of the same request share a cache entry: an absent
+    // filter and an empty one are the same query, and would otherwise refetch.
+    {
+      dateFrom: filters.dateFrom ?? "",
+      dateTo: filters.dateTo ?? "",
+      page: filters.page ?? 1,
+      search: filters.search ?? "",
+      status: filters.status ?? MISSING_ORDER_STATUS_ANY,
+    },
   ] as const;
 }
 
@@ -117,12 +160,23 @@ export async function listMissingOrders(
     throw new Error("No mobile session store is available.");
   }
 
+  const status =
+    request.status && request.status !== MISSING_ORDER_STATUS_ANY
+      ? request.status
+      : undefined;
+
   return client.post<CustomerMissingOrderPage>(
     "/offer/missing-order",
     {
       page: request.page ?? 1,
       limit: request.limit ?? 10,
       search: request.search ?? "",
+      // Spread so an unset filter is ABSENT rather than sent as "". The API drops values
+      // it cannot parse, but a caller that passes no filter must post exactly the body it
+      // posted before this change existed.
+      ...(status ? { status } : {}),
+      ...(request.dateFrom ? { dateFrom: request.dateFrom } : {}),
+      ...(request.dateTo ? { dateTo: request.dateTo } : {}),
     },
     undefined,
     { expectedSessionIdentity: request.requestIdentity },

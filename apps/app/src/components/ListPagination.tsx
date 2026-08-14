@@ -18,7 +18,7 @@ import {
 export type WalletPaginationPlacement = "top" | "bottom";
 
 /**
- * Transaction page controls, rendered after the list.
+ * Page controls, rendered after a long list.
  *
  * #1420 rendered this at BOTH ends so a shopper who had read to the bottom did not
  * scroll back up to move on; the founder kept only the bottom copy on 2026-08-13, and
@@ -32,18 +32,37 @@ export type WalletPaginationPlacement = "top" | "bottom";
  * WALLET_TX_LIST_ANCHOR_TEST_ID. Keeping a dead prop here would be worse than
  * clutter — the next reader could pass it, see a ref attach, and believe the
  * scroll-back was wired when it is anchored elsewhere entirely.
+ *
+ * Founder call 2026-08-14 put page buttons on the Missing Orders claim list too, which is
+ * why this moved out of `src/wallet/` and lost the wallet in its name. The three strings
+ * that WERE wallet-specific are now props — and they default to exactly what the wallet
+ * passed before, so the wallet's markup, copy and testIDs are unchanged.
+ *
+ * It holds no page state and does no slicing: the wallet pages through rows it already
+ * has, the claim list asks the API for a page. Both just hand it the numbers.
  */
-export function WalletTransactionPagination({
+export function ListPagination({
+  accessibilityLabel,
   onChangePage,
   page,
   pageCount,
   placement,
+  summaryTemplate,
+  testIDPrefix = "wallet-tx-pagination",
   total,
 }: {
+  /** Already-translated name for the toolbar. Defaults to "Transaction pages". */
+  accessibilityLabel?: string;
   onChangePage: (page: number) => void;
   page: number;
   pageCount: number;
   placement: WalletPaginationPlacement;
+  /**
+   * UNtranslated summary template, e.g. "Page {page} of {pageCount} · {total} claims".
+   * Passed through `tc()` here so a caller cannot forget to translate it.
+   */
+  summaryTemplate?: string;
+  testIDPrefix?: string;
   total: number;
 }) {
   const styles = useThemedStyles(createWalletPaginationStyles);
@@ -55,13 +74,13 @@ export function WalletTransactionPagination({
 
   return (
     <View
-      accessibilityLabel={tc("Transaction pages")}
+      accessibilityLabel={accessibilityLabel ?? tc("Transaction pages")}
       accessibilityRole="toolbar"
       style={[
         styles.pagination,
         placement === "bottom" ? styles.paginationBottom : null,
       ]}
-      testID={`wallet-tx-pagination-${placement}`}
+      testID={`${testIDPrefix}-${placement}`}
     >
       <MotionPressable
         accessibilityLabel={tc("Previous page")}
@@ -72,7 +91,7 @@ export function WalletTransactionPagination({
         onPress={() => onChangePage(page - 1)}
         pressScale={0.98}
         style={[styles.pageButton, atFirst ? styles.pageButtonDisabled : null]}
-        testID={`wallet-tx-pagination-${placement}-prev`}
+        testID={`${testIDPrefix}-${placement}-prev`}
       >
         <ChevronLeftIcon
           color={atFirst ? colors.muted : colors.ink}
@@ -85,7 +104,7 @@ export function WalletTransactionPagination({
           to one line: truncating it would drop the very count this adds, and a
           longer translation on a 320px phone would hit that cap. */}
       <Text style={styles.pageLabel}>
-        {formatWalletPageSummary(tc(WALLET_TX_PAGE_SUMMARY_TEMPLATE), {
+        {formatWalletPageSummary(tc(summaryTemplate ?? WALLET_TX_PAGE_SUMMARY_TEMPLATE), {
           page,
           pageCount,
           total,
@@ -100,7 +119,7 @@ export function WalletTransactionPagination({
         onPress={() => onChangePage(page + 1)}
         pressScale={0.98}
         style={[styles.pageButton, atLast ? styles.pageButtonDisabled : null]}
-        testID={`wallet-tx-pagination-${placement}-next`}
+        testID={`${testIDPrefix}-${placement}-next`}
       >
         <ChevronRightIcon
           color={atLast ? colors.muted : colors.ink}

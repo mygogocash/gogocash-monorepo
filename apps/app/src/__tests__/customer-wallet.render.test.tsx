@@ -38,6 +38,12 @@ const sectionTabsSource = readFileSync(
   resolve(dirname(fileURLToPath(import.meta.url)), "../components/CustomerSectionTabs.tsx"),
   "utf8",
 );
+// The search + Date Range + Status toolbar, shared with the Missing Orders claim list
+// since 2026-08-14.
+const filterBarSource = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), "../components/ListFilterBar.tsx"),
+  "utf8",
+);
 
 /** Read any file under apps/app/src, for the cross-file #1419 guards below. */
 const readMobileFile = (relativePath: string) =>
@@ -517,8 +523,12 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
     expect(walletSource).toContain('kind: "withdraw"');
     expect(walletSource).toContain('status: "pending"');
     expect(walletSource).toContain('status: "failed"');
-    // Working Search (TextInput) + Status + Date Range filters.
-    expect(walletSource).toContain("TextInput");
+    // Working Search + Status + Date Range filters. The controls themselves moved into
+    // the shared `ListFilterBar` on 2026-08-14 (the claim list uses the same toolbar), so
+    // the TextInput is asserted where it now lives; what the WALLET still owns is the
+    // state each control writes, which is the half that filters these rows.
+    expect(walletSource).toContain("<ListFilterBar");
+    expect(filterBarSource).toContain("TextInput");
     expect(walletSource).toContain("setSearch");
     expect(walletSource).toContain("setStatusFilter");
     expect(walletSource).toContain("setDateDays");

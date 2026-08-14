@@ -136,7 +136,9 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
  */
 const SEARCH_CONTROLS: readonly string[] = [
   "src/screens/CustomerHomeScreen.tsx",
-  "src/screens/CustomerWalletScreen.tsx",
+  // The wallet's search box moved here on 2026-08-14 when the Missing Orders claim list
+  // adopted the same toolbar; the wallet screen itself no longer mounts a text box.
+  "src/components/ListFilterBar.tsx",
   "src/screens/search/SearchScreenHeader.tsx",
   "src/screens/discovery/DirectorySearchPanel.tsx",
   "src/screens/discovery/CustomerCategoryDirectoryScreen.tsx",

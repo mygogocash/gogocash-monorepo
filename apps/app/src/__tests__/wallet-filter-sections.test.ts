@@ -11,10 +11,19 @@ import { describe, expect, it } from "vitest";
  * to reflow: at 375pt search took the first line and the two pills shared the second,
  * but at a slightly wider phone the search and one pill shared a line and the other
  * dropped, and the pair stopped reading as a pair.
+ *
+ * The shape is unchanged; only its address is. Founder call 2026-08-14 put the same
+ * control on the Missing Orders claim list, so the toolbar moved out of the wallet screen
+ * into `ListFilterBar` — and this suite follows it, because the guarantee below belongs to
+ * whichever file draws the pills, not to the wallet in particular.
  */
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
 const source = fs.readFileSync(
+  path.join(mobileRoot, "src/components/ListFilterBar.tsx"),
+  "utf8",
+);
+const walletSource = fs.readFileSync(
   path.join(mobileRoot, "src/screens/CustomerWalletScreen.tsx"),
   "utf8",
 );
@@ -60,9 +69,9 @@ describe("Wallet transaction filters — two sections, not one wrapping row", ()
     expect(filterPill).not.toContain("minWidth: 120");
   });
 
-  it("markup > the two pills sit in their own row", () => {
+  it("markup > the pills sit in their own row", () => {
     expect(source).toMatch(
-      /<View style=\{styles\.filterPillRow\}>\s*<FilterPill[\s\S]{0,200}<FilterPill[\s\S]{0,200}<\/View>/,
+      /<View style=\{styles\.filterPillRow\}>[\s\S]{0,400}<FilterPill[\s\S]{0,400}<\/View>/,
     );
   });
 
@@ -72,5 +81,50 @@ describe("Wallet transaction filters — two sections, not one wrapping row", ()
       expect(styleBody(name)).toContain("minHeight: 48");
       expect(styleBody(name)).toContain("borderRadius: radii.chip");
     }
+  });
+});
+
+/*
+ * The extraction itself (2026-08-14). A shared component only earns its keep if the wallet
+ * actually uses it — a copy left behind in the screen would drift the moment either page
+ * was touched, which is the exact failure the move exists to prevent.
+ */
+describe("Wallet transaction filters — drawn by the shared component", () => {
+  it("wallet > renders ListFilterBar rather than its own copy of the toolbar", () => {
+    expect(walletSource).toContain(
+      'from "@mobile/components/ListFilterBar"',
+    );
+    expect(walletSource).toContain("<ListFilterBar");
+  });
+
+  it("wallet > keeps no leftover toolbar markup, components or styles", () => {
+    // Each of these was moved, not deleted. Any one still here means two toolbars exist.
+    for (const leftover of [
+      "function FilterPill(",
+      "function WalletFilterOption(",
+      "styles.searchPill",
+      "styles.filterPill",
+      "styles.dropdownMenu",
+    ]) {
+      expect(walletSource).not.toContain(leftover);
+    }
+  });
+
+  it("wallet > still resets to page 1 on every filter change", () => {
+    // `applyFilter` is what stops a shopper stranded on page 3 of a one-page result. The
+    // toolbar moving out must not drop it: all three entry points still go through it.
+    expect(walletSource).toMatch(
+      /onSearchChange=\{\(next\) => applyFilter\(\(\) => setSearch\(next\)\)\}/,
+    );
+    expect(walletSource).toMatch(
+      /onSelect: \(value\) => applyFilter\(\(\) => setDateDays\(Number\(value\)\)\)/,
+    );
+    expect(walletSource).toMatch(/applyFilter\(\(\) => setStatusFilter\(/);
+  });
+
+  it("date pill > keeps the calendar glyph the wallet always showed", () => {
+    // `Calendar` and `CalendarDays` are DIFFERENT icons (PhCalendar vs PhCalendarBlank).
+    // Picking the wrong one during the move would silently restyle the pill.
+    expect(source).toContain("CalendarDays as CalendarIcon");
   });
 });

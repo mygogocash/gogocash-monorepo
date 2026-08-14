@@ -16,7 +16,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const read = (relative: string) => readFileSync(resolve(here, relative), "utf8");
 
 const walletSource = read("../screens/CustomerWalletScreen.tsx");
-const paginationSource = read("../wallet/WalletTransactionPagination.tsx");
+const paginationSource = read("../components/ListPagination.tsx");
 
 // Read code, not prose — a comment naming a symbol is not a call site.
 const focusSource = readFileSync(
@@ -178,22 +178,31 @@ describe("wallet pagination screen wiring (#1340, #1420)", () => {
     expect(walletCode).toMatch(
       /const applyFilter = \(mutate: \(\) => void\) => \{[\s\S]*?setPage\(1\)/,
     );
+    // The toolbar itself moved into the shared `ListFilterBar` on 2026-08-14, so these
+    // read the CALLBACKS the wallet now hands it. The guarantee is unchanged: all four
+    // entry points still funnel through applyFilter.
     expect(walletCode).toContain("applyFilter(() => setActiveTab(tabId))");
     expect(walletCode).toContain("applyFilter(() => setSearch(next))");
-    expect(walletCode).toContain("applyFilter(() => setStatusFilter(opt.value))");
-    expect(walletCode).toContain("applyFilter(() => setDateDays(opt.value))");
+    expect(walletCode).toContain("applyFilter(() => setStatusFilter(");
+    expect(walletCode).toContain("applyFilter(() => setDateDays(Number(value)))");
   });
 
   it("orders the listing area tabs -> filters -> rows -> pagination", () => {
     // #1420 also placed a toolbar above the list; the founder removed it on
     // 2026-08-13 because two identical toolbars a screen apart read as two controls.
     // One toolbar, and it is the one at the end of the rows.
+    //
+    // Bounded by the next top-level function rather than by the dropdown markup that
+    // used to follow — that markup moved into ListFilterBar, and an end marker that no
+    // longer exists would silently slice to the end of the file.
+    const areaStart = walletCode.indexOf("styles.transactionArea");
+    const nextFunction = walletCode.indexOf("\nfunction ", areaStart);
     const area = walletCode.slice(
-      walletCode.indexOf("styles.transactionArea"),
-      walletCode.indexOf("animationType=\"fade\""),
+      areaStart,
+      nextFunction === -1 ? undefined : nextFunction,
     );
 
-    const filters = area.indexOf("styles.filterRow");
+    const filters = area.indexOf("<ListFilterBar");
     const list = area.indexOf("{pageRows.map((row) => (");
     const bottomControls = area.indexOf('placement="bottom"');
 

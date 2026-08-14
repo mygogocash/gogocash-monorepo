@@ -673,5 +673,12 @@
   "profileHeroUserIdCopy": "คัดลอกรหัสผู้ใช้",
   "profileHeroUserIdCopied": "คัดลอกรหัสผู้ใช้แล้ว",
   "profileHeroInviteLinkCopy": "คัดลอกลิงก์เชิญ",
-  "profileHeroInviteLinkCopied": "คัดลอกลิงก์เชิญแล้ว"
+  "profileHeroInviteLinkCopied": "คัดลอกลิงก์เชิญแล้ว",
+  "walletFilterAllTime": "ทุกช่วงเวลา",
+  "missingOrderClaimPages": "หน้ารายการเคลม",
+  "missingOrderClaimPageSummary": "หน้า {page} จาก {pageCount} · {total} รายการ",
+  "missingOrderNoClaimsMatch": "ไม่พบรายการที่ตรงกัน",
+  "missingOrderNoClaimsMatchBody": "ลองเปลี่ยนคำค้นหา สถานะ หรือช่วงวันที่",
+  "missingOrderClaimHistoryTitle": "รายการเคลมของคุณ",
+  "missingOrderClaimHistoryIntro": "ติดตามสถานะการตรวจสอบเคลมที่ส่งจากบัญชีของคุณ"
 }
