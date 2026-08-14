@@ -33,6 +33,7 @@ import cashbackShortcutArt from "../../assets/shortcut-card-cashback.png";
 import userGuideShortcutArt from "../../assets/shortcut-card-user-guide.png";
 import { CustomerSectionTabs } from "@mobile/components/CustomerSectionTabs";
 import { ShortcutCard } from "@mobile/components/ShortcutCard";
+import { StatusPill, type StatusPillTone } from "@mobile/components/StatusPill";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import {
   type CustomerMissingOrderClaim,
@@ -168,6 +169,23 @@ function pickMissingOrderImages(
   };
   input.click();
 }
+
+/**
+ * Claim statuses onto the shared status tag's tones (founder call 2026-08-14).
+ *
+ * Mapped by MEANING, and typed as a total Record so a new claim status fails the typecheck
+ * here rather than rendering an unstyled tag. Before this every status rendered the same
+ * green, which left an approved claim and a rejected one indistinguishable at a glance.
+ */
+const MISSING_ORDER_STATUS_TONE: Record<
+  CustomerMissingOrderClaim["status"],
+  StatusPillTone
+> = {
+  pending: "pending",
+  under_review: "pending",
+  approved: "success",
+  rejected: "failed",
+};
 
 /** The page's two sub-sections. */
 type MissingOrdersSectionId = "create" | "review";
@@ -1232,11 +1250,10 @@ function MissingOrderClaimCard({
             </Pressable>
           </View>
         </View>
-        <View style={styles.claimStatusBadge}>
-          <Text style={styles.claimStatusText}>
-            {tc(formatMissingOrderStatus(claim.status))}
-          </Text>
-        </View>
+        <StatusPill
+          label={tc(formatMissingOrderStatus(claim.status))}
+          tone={MISSING_ORDER_STATUS_TONE[claim.status]}
+        />
       </View>
       {/* Date leads, amount trails — founder call 2026-08-14. */}
       <View style={styles.claimMetaRow}>
@@ -1828,18 +1845,6 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 12,
       minWidth: 0,
-    },
-    claimStatusBadge: {
-      backgroundColor: colors.primarySoft,
-      borderRadius: 999,
-      paddingHorizontal: 10,
-      paddingVertical: 5,
-    },
-    claimStatusText: {
-      color: colors.primaryDark,
-      fontFamily: typography.family,
-      fontSize: 12,
-      fontWeight: "700",
     },
     claimMetaRow: {
       flexDirection: "row",

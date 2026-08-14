@@ -455,7 +455,17 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
     // Design feedback 2026-07-10: สำเร็จ / รอดำเนินการ pills carried a 600
     // weight that competed with the amounts; the pill's tinted background
     // already provides the emphasis.
-    expect(walletSource).toMatch(/txStatusText:[\s\S]*?fontWeight: "400"/);
+    // The pill moved into the shared StatusPill on 2026-08-14 (the claim rows reuse it),
+    // so the weight is asserted where it now lives. The guarantee is unchanged.
+    const pillSource = readFileSync(
+      resolve(
+        dirname(fileURLToPath(import.meta.url)),
+        "../components/StatusPill.tsx"
+      ),
+      "utf8"
+    );
+
+    expect(pillSource).toMatch(/text: \{[\s\S]*?fontWeight: "400"/);
   });
 
   it("transaction tab labels read normal weight — the underline carries the emphasis", () => {

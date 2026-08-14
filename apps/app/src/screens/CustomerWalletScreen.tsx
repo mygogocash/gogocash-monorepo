@@ -81,6 +81,7 @@ import {
 } from "@mobile/components/AccountPageShell";
 import { ContactSupportSection } from "@mobile/components/ContactSupportSection";
 import { CustomerSectionTabs } from "@mobile/components/CustomerSectionTabs";
+import { StatusPill, type StatusPillTone } from "@mobile/components/StatusPill";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
   minimumTapTargetStyle,
@@ -600,11 +601,10 @@ export function WalletTransactions({
                   >
                     {`${row.amount} ${row.currency}`}
                   </Text>
-                  <View style={[styles.txStatusPill, walletStatusPillStyle(row.status, styles)]}>
-                    <Text style={[styles.txStatusText, walletStatusTextStyle(row.status, styles)]}>
-                      {tc(row.statusLabel)}
-                    </Text>
-                  </View>
+                  <StatusPill
+                    label={tc(row.statusLabel)}
+                    tone={WALLET_STATUS_TONE[row.status]}
+                  />
                 </View>
               </View>
             ))}
@@ -701,21 +701,15 @@ function WalletFilterOption({
   );
 }
 
-function walletStatusPillStyle(status: WalletTxStatus, styles: ReturnType<typeof createWalletScreenStyles>) {
-  return status === "success"
-    ? styles.txStatusPillSuccess
-    : status === "pending"
-      ? styles.txStatusPillPending
-      : styles.txStatusPillFailed;
-}
-
-function walletStatusTextStyle(status: WalletTxStatus, styles: ReturnType<typeof createWalletScreenStyles>) {
-  return status === "success"
-    ? styles.txStatusTextSuccess
-    : status === "pending"
-      ? styles.txStatusTextPending
-      : styles.txStatusTextFailed;
-}
+/**
+ * The wallet's statuses onto the shared tag's tones. A total Record, so a new transaction
+ * status fails the typecheck here rather than rendering an unstyled tag.
+ */
+const WALLET_STATUS_TONE: Record<WalletTxStatus, StatusPillTone> = {
+  success: "success",
+  pending: "pending",
+  failed: "failed",
+};
 
 
 // #1158 — help lines match the four wallet metric rows.
@@ -1677,36 +1671,8 @@ function createWalletScreenStyles(colors: ThemeColors) {
   txAmountWithdraw: {
     color: pickThemed(colors, "#C0392B", colors.danger),
   },
-  txStatusPill: {
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-  },
   // Normal weight — the pill's tinted background already carries the emphasis
   // (design feedback 2026-07-10).
-  txStatusText: {
-    fontFamily: typography.family,
-    fontSize: 12,
-    fontWeight: "400",
-  },
-  txStatusPillSuccess: {
-    backgroundColor: pickThemed(colors, "#E6F7ED", colors.primarySoft),
-  },
-  txStatusTextSuccess: {
-    color: "#00B14F",
-  },
-  txStatusPillPending: {
-    backgroundColor: pickThemed(colors, "#FFF4E5", colors.warningSoft),
-  },
-  txStatusTextPending: {
-    color: pickThemed(colors, "#B26A00", "#E8B057"),
-  },
-  txStatusPillFailed: {
-    backgroundColor: pickThemed(colors, "#FDECEC", "rgba(248, 113, 113, 0.16)"),
-  },
-  txStatusTextFailed: {
-    color: pickThemed(colors, "#C0392B", colors.danger),
-  },
   tableShell: {
     backgroundColor: colors.fieldMuted,
     borderColor: colors.border,
