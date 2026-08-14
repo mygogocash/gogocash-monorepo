@@ -500,6 +500,57 @@ describe("Missing Orders — two sub-sections", () => {
     });
   });
 
+  /*
+   * Founder call 2026-08-14: the first form section is "Create Missing Order", at the size
+   * Personal Information's panel heading uses.
+   *
+   * The size is READ from that panel rather than re-typed, so retuning the heading it was
+   * matched to retunes this one with it. Both of this page's section headings move — they
+   * are siblings, and one at 24 beside one at 16 would read as a mistake.
+   */
+  describe("section heading", () => {
+    it("names the thing being created", () => {
+      expect(webMissingOrdersPage.sections[0].title).toBe("Create Missing Order");
+    });
+
+    it("renders it, and the old wording is gone", async () => {
+      renderMissingOrders();
+
+      await waitFor(() => {
+        expect(screen.getByText("Create Missing Order")).toBeTruthy();
+      });
+      expect(screen.queryByText("Your purchase")).toBeNull();
+    });
+
+    it("matches Personal Information's heading, read from it rather than copied", () => {
+      const panel = readFileSync(
+        resolve(
+          dirname(fileURLToPath(import.meta.url)),
+          "../components/ProfileInfoPanel.tsx",
+        ),
+        "utf8",
+      );
+      const reference = styleBody(panel, "infoTitle");
+      const heading = styleBody(missingOrdersSource, "sectionTitle");
+
+      for (const property of ["fontSize", "fontWeight"]) {
+        expect(declaration(heading, property), property).toBe(
+          declaration(reference, property),
+        );
+      }
+    });
+
+    it("the new wording carries Thai — tc() resolves by the English string", async () => {
+      // Rewording drops the old Thai silently: tc() looks the ENGLISH text up, so a title
+      // that is not in the catalog renders English to Thai members with nothing failing.
+      const { EN_VALUE_TO_KEY, MESSAGES } = await import("@mobile/i18n/messages");
+      const key = EN_VALUE_TO_KEY.get("Create Missing Order");
+
+      expect(key).toBeDefined();
+      expect(MESSAGES.th[key!]).not.toBe("Create Missing Order");
+    });
+  });
+
   it("the helpers stay with the form, because they exist to help fill it in", async () => {
     renderMissingOrders();
 

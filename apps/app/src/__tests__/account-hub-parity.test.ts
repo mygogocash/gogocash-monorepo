@@ -777,7 +777,9 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("webMissingOrdersPage");
     expect(designFile).toContain("Self-service form: add your purchase details");
     expect(designFile).toContain("Get help on LINE");
-    expect(designFile).toContain("Your purchase");
+    // Renamed from "Your purchase" on 2026-08-14 (founder call): the heading names the
+    // thing being created, matching the sub-section it sits under.
+    expect(designFile).toContain("Create Missing Order");
     expect(designFile).toContain("Store or marketplace");
     expect(designFile).toContain("Order ID");
     expect(designFile).toContain("Purchase Amount in THB");

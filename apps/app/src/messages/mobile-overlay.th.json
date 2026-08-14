@@ -664,5 +664,6 @@
   "missingOrdersNoticeWindow": "ส่งคำขอภายใน 90 วันหลังการซื้อ",
   "missingOrdersNoticeWait": "รอ 3 วันหลังการซื้อจึงแจ้งได้",
   "missingOrdersNoticeModels": "ไม่รองรับค่าคอมมิชชั่นแบบ CPC, CPO, CPI, CPUC และ CPIO",
-  "contactSupportChatOnLine": "แชทกับเราทาง LINE"
+  "contactSupportChatOnLine": "แชทกับเราทาง LINE",
+  "missingOrdersCreateSectionTitle": "สร้างคำสั่งซื้อที่หายไป"
 }

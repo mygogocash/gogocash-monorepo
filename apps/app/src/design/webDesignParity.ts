@@ -3709,7 +3709,7 @@ export const webMissingOrdersPage = {
   sections: [
     {
       id: "purchase",
-      title: "Your purchase",
+      title: "Create Missing Order",
       help: "Choose where you bought the item and enter the same order details you see in the store's app or confirmation email.",
       fields: [
         {

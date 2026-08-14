@@ -1439,12 +1439,17 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     sectionHeader: {
       gap: 5,
     },
+    /**
+     * Matched to Personal Information's panel heading — `infoTitle` in ProfileInfoPanel,
+     * 24/500 (founder call 2026-08-14). Both of this page's section headings take it: they
+     * are siblings, and one at 24 beside one at 16 would read as a mistake.
+     */
     sectionTitle: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 16,
-      fontWeight: "600",
-      lineHeight: 22,
+      fontSize: 24,
+      fontWeight: "500",
+      lineHeight: 30,
     },
     sectionHelp: {
       color: "#656565",
