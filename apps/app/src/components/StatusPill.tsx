@@ -17,11 +17,15 @@ import { typography } from "@mobile/theme/tokens";
  * statuses onto them, so a surface with four states and a surface with three can share one
  * tag without either inheriting the other's vocabulary.
  *
+ * `info` is blue and was added for "under review" (founder call 2026-08-14): a claim that
+ * is WITH the team is a different state from one waiting to be picked up, and amber for
+ * both said they were the same.
+ *
  * Colours are per-theme. One green cannot serve both a near-white row and a dark one — the
  * light fills are the wallet's original values, and dark reaches for the palette's own soft
  * tones so the tag stays legible on the dark card.
  */
-export type StatusPillTone = "success" | "pending" | "failed";
+export type StatusPillTone = "success" | "pending" | "failed" | "info";
 
 export function StatusPill({
   label,
@@ -68,5 +72,9 @@ function createStatusPillStyles(colors: ThemeColors) {
       ),
     },
     failedText: { color: pickThemed(colors, "#C0392B", colors.danger) },
+    infoPill: {
+      backgroundColor: pickThemed(colors, "#E8F1FE", "rgba(91, 155, 255, 0.16)"),
+    },
+    infoText: { color: colors.link },
   });
 }

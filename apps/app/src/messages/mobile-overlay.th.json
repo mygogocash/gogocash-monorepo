@@ -667,5 +667,11 @@
   "contactSupportChatOnLine": "แชทกับเราทาง LINE",
   "missingOrdersCreateSectionTitle": "สร้างคำสั่งซื้อที่หายไป",
   "missingOrdersClaimCopyAria": "คัดลอกรหัสคำสั่งซื้อ",
-  "missingOrdersClaimCopiedToast": "คัดลอกรหัสคำสั่งซื้อแล้ว"
+  "missingOrdersClaimCopiedToast": "คัดลอกรหัสคำสั่งซื้อแล้ว",
+  "profileHeroUserIdReveal": "แสดงรหัสผู้ใช้",
+  "profileHeroUserIdHide": "ซ่อนรหัสผู้ใช้",
+  "profileHeroUserIdCopy": "คัดลอกรหัสผู้ใช้",
+  "profileHeroUserIdCopied": "คัดลอกรหัสผู้ใช้แล้ว",
+  "profileHeroInviteLinkCopy": "คัดลอกลิงก์เชิญ",
+  "profileHeroInviteLinkCopied": "คัดลอกลิงก์เชิญแล้ว"
 }

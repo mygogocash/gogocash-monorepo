@@ -41,7 +41,7 @@ describe("StatusPill — one status tag for wallet rows and claim rows", () => {
   it("carries the wallet's three tones, each with its own fill and text colour", () => {
     const pill = read(PILL);
 
-    for (const tone of ["success", "pending", "failed"]) {
+    for (const tone of ["success", "pending", "failed", "info"]) {
       // Each tone owns BOTH halves — a fill without its text colour is how a tag ends up
       // unreadable on its own background.
       expect(pill, `${tone} fill`).toContain(`${tone}Pill: {`);
@@ -58,7 +58,9 @@ describe("StatusPill — one status tag for wallet rows and claim rows", () => {
     expect(map).toMatch(/approved:\s*"success"/);
     expect(map).toMatch(/rejected:\s*"failed"/);
     expect(map).toMatch(/pending:\s*"pending"/);
-    expect(map).toMatch(/under_review:\s*"pending"/);
+    // Blue, not amber (founder call 2026-08-14): "under review" is with the team, which
+    // is a different state from "pending", waiting to be picked up.
+    expect(map).toMatch(/under_review:\s*"info"/);
   });
 
   it("every claim status has a tone — a new one cannot fall through to a default", () => {

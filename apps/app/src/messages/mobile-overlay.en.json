@@ -667,5 +667,11 @@
   "contactSupportChatOnLine": "Chat with us on LINE",
   "missingOrdersCreateSectionTitle": "Create Missing Order",
   "missingOrdersClaimCopyAria": "Copy order ID",
-  "missingOrdersClaimCopiedToast": "Order ID copied"
+  "missingOrdersClaimCopiedToast": "Order ID copied",
+  "profileHeroUserIdReveal": "Show User ID",
+  "profileHeroUserIdHide": "Hide User ID",
+  "profileHeroUserIdCopy": "Copy User ID",
+  "profileHeroUserIdCopied": "User ID copied",
+  "profileHeroInviteLinkCopy": "Copy invite link",
+  "profileHeroInviteLinkCopied": "Invite link copied"
 }

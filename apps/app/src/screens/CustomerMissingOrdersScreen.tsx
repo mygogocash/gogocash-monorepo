@@ -182,7 +182,7 @@ const MISSING_ORDER_STATUS_TONE: Record<
   StatusPillTone
 > = {
   pending: "pending",
-  under_review: "pending",
+  under_review: "info",
   approved: "success",
   rejected: "failed",
 };
