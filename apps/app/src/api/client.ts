@@ -12,6 +12,10 @@ import {
   type MobileSessionStore,
 } from "@mobile/auth/session";
 import { analyticsIdentityHeaders } from "@mobile/analytics/identityHeaders";
+import {
+  PDPA_CONSENT_ID_HEADER,
+  readValidatedConsentId,
+} from "@mobile/pdpa/consentIdRead";
 import { requestLegalAcceptanceRecheck } from "@mobile/legal/legalAcceptanceRecheck";
 
 export class ApiError extends Error {
@@ -233,19 +237,17 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
         // #1496 — the consent-heal pair's client half. The API links
         // X-PDPA-Consent-ID to the token's owner on refresh, which is the
         // self-healing path for members whose sessions predate consent
-        // linking. Fail-open: a broken consent store must never break refresh.
-        let refreshConsentId: string | null = null;
-        try {
-          refreshConsentId = (await options.getConsentId?.()) ?? null;
-        } catch {
-          refreshConsentId = null;
-        }
+        // linking. Fail-open: a broken consent store must never break refresh,
+        // and `readValidatedConsentId` is bounded so it cannot stall one either.
+        const refreshConsentId = await readValidatedConsentId(
+          options.getConsentId,
+        );
         const refreshHeaders: Record<string, string> = {
           Accept: "application/json",
           "Content-Type": "application/json",
         };
         if (refreshConsentId) {
-          refreshHeaders["X-PDPA-Consent-ID"] = refreshConsentId;
+          refreshHeaders[PDPA_CONSENT_ID_HEADER] = refreshConsentId;
         }
         const response = await fetchImpl(buildUrl(baseUrl, "/auth/refresh"), {
           body: JSON.stringify({ refresh_token: refreshToken }),
@@ -307,14 +309,18 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       // First-run consent may touch SecureStore. Resolve it before the
       // authoritative identity read so an A snapshot cannot sit stale while B
       // signs in and then be sent after the consent wait finishes.
-      const consentId = await (options.getConsentId?.() ?? null);
+      //
+      // That ordering is exactly why the read must be bounded: it sits directly
+      // in front of the session read, so an unbounded one blocked the request
+      // rather than merely arriving late.
+      const consentId = await readValidatedConsentId(options.getConsentId);
       const session = await options.sessionStore.getSession();
       return { consentId, session };
     }
 
     const [session, consentId] = await Promise.all([
       options.sessionStore.getSession(),
-      options.getConsentId?.() ?? null,
+      readValidatedConsentId(options.getConsentId),
     ]);
     return { consentId, session };
   }
@@ -423,7 +429,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       headers.Authorization = `Bearer ${token}`;
     }
     if (consentId) {
-      headers["X-PDPA-Consent-ID"] = consentId;
+      headers[PDPA_CONSENT_ID_HEADER] = consentId;
     }
 
     const init: RequestInit = {
@@ -573,7 +579,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       headers.Authorization = `Bearer ${token}`;
     }
     if (consentId) {
-      headers["X-PDPA-Consent-ID"] = consentId;
+      headers[PDPA_CONSENT_ID_HEADER] = consentId;
     }
 
     const endpointGroup = toEndpointGroup(path);

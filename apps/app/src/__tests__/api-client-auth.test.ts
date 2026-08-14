@@ -1087,4 +1087,179 @@ describe("createMobileApiClient consent header on refresh (#1496)", () => {
     expect(headers()).toBeDefined();
     expect(headers()?.["X-PDPA-Consent-ID"]).toBeUndefined();
   });
+
+  /*
+   * The refresh path always had a try/catch, so a THROWING reader was handled —
+   * but it had no time bound, and a hung SecureStore is the realistic failure,
+   * not a throwing one. An unbounded read here stalls the token rotation that
+   * every 401'd request is queued behind, so one stuck consent read froze the
+   * session instead of merely skipping the heal.
+   */
+  it("given a consent reader that never settles > then refresh still rotates the token", async () => {
+    const { fetchImpl, headers } = refreshCapturingFetch();
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      getConsentId: () => new Promise(() => undefined),
+      sessionStore: makeStore("stale-access", "old-refresh"),
+    });
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const outcome = await Promise.race([
+      client.get<{ ok: boolean }>("/offer"),
+      new Promise<"DEADLINE">((resolve) => {
+        timer = setTimeout(resolve, 3_000, "DEADLINE");
+      }),
+    ]);
+    if (timer) clearTimeout(timer);
+
+    expect(outcome).not.toBe("DEADLINE");
+    expect(outcome).toMatchObject({ ok: true });
+    expect(headers()?.["X-PDPA-Consent-ID"]).toBeUndefined();
+  });
+});
+
+/*
+ * The consent read on the REQUEST path had none of the rails the shared helper
+ * applies (#1496 follow-up).
+ *
+ * `readPdpaConsentHeaders` deliberately bounds the read to 500ms, validates the
+ * id against a header-safe charset and a 200-character cap, and catches — its
+ * documented promise is that corrupted or unavailable consent storage can never
+ * break authentication. The client hand-rolled its own read instead and got none
+ * of that: no timeout, no validation, and (on the request path) no catch. So a
+ * hung SecureStore hung every authenticated request, and a rejecting reader
+ * rejected it — the exact opposite of the fail-open guarantee.
+ *
+ * Each case races the request against a deadline rather than relying on the
+ * suite timeout, so a regression fails fast and says why.
+ */
+describe("consent read cannot break a request (#1496)", () => {
+  const DEADLINE_MS = 3_000;
+
+  function okFetch() {
+    const calls: Array<Record<string, string>> = [];
+    const fetchImpl = vi.fn(
+      async (_url: RequestInfo | URL, init?: RequestInit) => {
+        calls.push((init?.headers ?? {}) as Record<string, string>);
+        return Response.json({ ok: true }, { status: 200 });
+      },
+    );
+    return { calls, fetchImpl: fetchImpl as unknown as typeof fetch };
+  }
+
+  async function withDeadline<T>(work: Promise<T>): Promise<T | "DEADLINE"> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        work,
+        new Promise<"DEADLINE">((resolve) => {
+          timer = setTimeout(resolve, DEADLINE_MS, "DEADLINE");
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  it("given a consent reader that never settles > then the request still completes without the header", async () => {
+    const { calls, fetchImpl } = okFetch();
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl,
+      getConsentId: () => new Promise(() => undefined),
+      sessionStore: makeStore(),
+    });
+
+    const outcome = await withDeadline(client.get<{ ok: boolean }>("/offer"));
+
+    expect(outcome).not.toBe("DEADLINE");
+    expect(calls[0]?.["X-PDPA-Consent-ID"]).toBeUndefined();
+    expect(calls[0]?.Authorization).toBe("Bearer backend-jwt");
+  });
+
+  it("given a consent reader that rejects > then the request still completes without the header", async () => {
+    const { calls, fetchImpl } = okFetch();
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl,
+      getConsentId: async () => {
+        throw new Error("secure store unavailable");
+      },
+      sessionStore: makeStore(),
+    });
+
+    const outcome = await withDeadline(client.get<{ ok: boolean }>("/offer"));
+
+    expect(outcome).toMatchObject({ ok: true });
+    expect(calls[0]?.["X-PDPA-Consent-ID"]).toBeUndefined();
+  });
+
+  // Header injection: the API validates the same charset before Mongo, so a
+  // stored id carrying CRLF must be dropped rather than spliced into the request.
+  it("given a corrupted consent id > then it is dropped instead of sent", async () => {
+    const { calls, fetchImpl } = okFetch();
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl,
+      getConsentId: async () => "c_bad\r\nX-Injected: yes",
+      sessionStore: makeStore(),
+    });
+
+    await client.get("/offer");
+
+    expect(calls[0]?.["X-PDPA-Consent-ID"]).toBeUndefined();
+  });
+
+  it("given an over-long consent id > then it is dropped instead of sent", async () => {
+    const { calls, fetchImpl } = okFetch();
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl,
+      getConsentId: async () => `c${"a".repeat(200)}`,
+      sessionStore: makeStore(),
+    });
+
+    await client.get("/offer");
+
+    expect(calls[0]?.["X-PDPA-Consent-ID"]).toBeUndefined();
+  });
+
+  it("given a healthy reader > then the header is still sent", async () => {
+    // The guard against over-correcting: dropping every id would also make the
+    // four cases above pass.
+    const { calls, fetchImpl } = okFetch();
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl,
+      getConsentId: async () => "c_install_ok",
+      sessionStore: makeStore(),
+    });
+
+    await client.get("/offer");
+
+    expect(calls[0]?.["X-PDPA-Consent-ID"]).toBe("c_install_ok");
+  });
+
+  // The identity-bound path reads consent BEFORE the authoritative session read
+  // (client.ts:306-312) precisely so an A snapshot cannot be sent after B signs
+  // in. That ordering is what makes an unbounded read here block the request.
+  it("given an identity-bound request and a hanging reader > then it still completes", async () => {
+    const { calls, fetchImpl } = okFetch();
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl,
+      getConsentId: () => new Promise(() => undefined),
+      sessionStore: makeStore(),
+    });
+
+    const outcome = await withDeadline(
+      client.get<{ ok: boolean }>("/offer", {
+        expectedSessionIdentity: { accessToken: "backend-jwt", accountId: null },
+      }),
+    );
+
+    expect(outcome).not.toBe("DEADLINE");
+    expect(calls[0]?.["X-PDPA-Consent-ID"]).toBeUndefined();
+  });
 });
