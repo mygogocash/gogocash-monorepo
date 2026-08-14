@@ -67,6 +67,13 @@ const FRAME_PAGES: ReadonlyArray<{ file: string; contentStyle: string | null }> 
     { file: "src/screens/CustomerMoneyActionScreen.tsx", contentStyle: null },
     // Keeps a contentStyle for its desktop reading width only — no spacing in it.
     { file: "src/screens/CustomerAccountSettingsScreen.tsx", contentStyle: "content" },
+    // Joined 2026-08-14, the last page still hand-rolling the frame. It had drifted
+    // furthest: gap 40 and paddingBottom 118 against the locked 24/16.
+    { file: "src/screens/CustomerFavoriteBrandsScreen.tsx", contentStyle: null },
+    // Joined 2026-08-14. This one drew no frame at all — no sheet, no title, and no way
+    // back — so there was nothing to un-drift, only to adopt. The file also holds the
+    // Quest TAB, which is not a sub-page and keeps its own shell.
+    { file: "src/screens/CustomerQuestScreen.tsx", contentStyle: null },
   ];
 
 /** Pull one `StyleSheet.create` entry's body, comments stripped. */

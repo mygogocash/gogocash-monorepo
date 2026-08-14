@@ -94,16 +94,21 @@ export function ListFilterBar({
           value={searchValue}
         />
       </View>
-      <View style={styles.filterPillRow}>
-        {filters.map((filter) => (
-          <FilterPill
-            icon={filter.icon}
-            key={filter.id}
-            label={filter.pillLabel}
-            onPress={() => setOpenFilterId(filter.id)}
-          />
-        ))}
-      </View>
+      {/* Omitted entirely when there is nothing to filter by — Favorite Brands mounts this
+          bar for its search alone, and an empty pill row would still contribute the
+          column's `gap` and leave a stripe of dead space under the box. */}
+      {filters.length > 0 ? (
+        <View style={styles.filterPillRow}>
+          {filters.map((filter) => (
+            <FilterPill
+              icon={filter.icon}
+              key={filter.id}
+              label={filter.pillLabel}
+              onPress={() => setOpenFilterId(filter.id)}
+            />
+          ))}
+        </View>
+      ) : null}
       <Modal
         animationType="fade"
         onRequestClose={() => setOpenFilterId(null)}

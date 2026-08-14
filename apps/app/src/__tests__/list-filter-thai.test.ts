@@ -32,6 +32,31 @@ const REQUIRED_THAI: readonly (readonly [string, string])[] = [
   ],
 ];
 
+/*
+ * Favorite Brands gained the same search bar on 2026-08-14. Its filtered-empty state is
+ * new; the two beneath it are not — "No saved brands yet" and its invitation have been
+ * English to Thai members since the section was built, and only came to light because the
+ * search sits directly above them.
+ */
+const REQUIRED_THAI_FAVORITES: readonly (readonly [string, string])[] = [
+  ["No brands match", "ไม่พบแบรนด์ที่ตรงกัน"],
+  ["Try a different brand name.", "ลองค้นหาด้วยชื่อแบรนด์อื่น"],
+  ["No saved brands yet", "ยังไม่มีแบรนด์ที่บันทึกไว้"],
+  [
+    "Tap the heart on a brand to save it here for quick access.",
+    "แตะรูปหัวใจบนแบรนด์เพื่อบันทึกไว้ที่นี่ สำหรับเข้าถึงได้รวดเร็ว",
+  ],
+];
+
+describe("favorite-brands search > every string reaches Thai", () => {
+  it.each(REQUIRED_THAI_FAVORITES)("%s", (english, thai) => {
+    const key = EN_VALUE_TO_KEY.get(english);
+
+    expect(key, `"${english}" is not in the catalog at all`).toBeDefined();
+    expect(MESSAGES.th[key!]).toBe(thai);
+  });
+});
+
 describe("claim-list filters > every string reaches Thai", () => {
   it.each(REQUIRED_THAI)("%s", (english, thai) => {
     const key = EN_VALUE_TO_KEY.get(english);

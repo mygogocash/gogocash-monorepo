@@ -680,5 +680,11 @@
   "missingOrderNoClaimsMatch": "ไม่พบรายการที่ตรงกัน",
   "missingOrderNoClaimsMatchBody": "ลองเปลี่ยนคำค้นหา สถานะ หรือช่วงวันที่",
   "missingOrderClaimHistoryTitle": "รายการเคลมของคุณ",
-  "missingOrderClaimHistoryIntro": "ติดตามสถานะการตรวจสอบเคลมที่ส่งจากบัญชีของคุณ"
+  "missingOrderClaimHistoryIntro": "ติดตามสถานะการตรวจสอบเคลมที่ส่งจากบัญชีของคุณ",
+  "favoriteBrandsNoMatch": "ไม่พบแบรนด์ที่ตรงกัน",
+  "favoriteBrandsNoMatchBody": "ลองค้นหาด้วยชื่อแบรนด์อื่น",
+  "favoriteBrandsEmptyTitle": "ยังไม่มีแบรนด์ที่บันทึกไว้",
+  "favoriteBrandsEmptyBody": "แตะรูปหัวใจบนแบรนด์เพื่อบันทึกไว้ที่นี่ สำหรับเข้าถึงได้รวดเร็ว",
+  "questRankTargetTemplate": "อีก {gap} แต้ม จะถึงอันดับ {rank}",
+  "questRankLeading": "คุณอยู่อันดับหนึ่ง"
 }

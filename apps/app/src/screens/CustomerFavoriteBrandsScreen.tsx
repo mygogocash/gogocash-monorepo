@@ -1,13 +1,9 @@
-import { Link } from "expo-router";
-import {
-  ChevronLeft as ChevronLeftIcon,
-  Heart as HeartIcon,
-  Search as SearchIcon,
-} from "@mobile/theme/icons";
-import { useCallback, useMemo, useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Heart as HeartIcon } from "@mobile/theme/icons";
+import { useCallback, useMemo, useState } from "react";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
-import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import { ListFilterBar } from "@mobile/components/ListFilterBar";
+import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { BrandCard } from "@mobile/components/BrandCard";
 import { FavoriteBrandsHero } from "@mobile/components/FavoriteBrandsHero";
@@ -29,7 +25,7 @@ import { getFavoriteBrandGridMetrics } from "@mobile/screens/favoriteBrandGrid";
 import { type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
-import { shadows, spacing, typography } from "@mobile/theme/tokens";
+import { typography } from "@mobile/theme/tokens";
 
 // One row shape for both sources: the static fixture rows and the live catalog
 // rows mapped from GET /offer (which add an optional logo URL + derived tint).
@@ -76,63 +72,45 @@ export function CustomerFavoriteBrandsScreen() {
       : webFavoriteBrandsPage.recentBrands;
 
   return (
-    <FavoriteBrandsSubPage>
-      <View style={styles.favoriteShell}>
-        {isDesktop ? null : <FavoriteBrandsTopBar />}
-        <View style={styles.content}>
-          {isDesktop ? (
-            <Text style={styles.pageTitle}>{tc(webFavoriteBrandsPage.title)}</Text>
-          ) : null}
-          <FavoriteBrandsHero />
-          {catalogResource.status !== "ready" ? (
-            <CustomerAccountResourceState
-              emptyBody={tc("No partner brands are available right now.")}
-              emptyTitle={tc("Nothing to explore yet")}
-              resource={catalogResource}
-              resourceLabel="catalog"
-            />
-          ) : (
-            <>
-              {/* #1415 — the member's own saved list leads. This page is reached
-                  by tapping "Favorite Brands"; opening it on a suggestions grid
-                  buried the thing that was asked for below the fold, and the
-                  saved section is also where the empty state lives, so a member
-                  with nothing saved previously had to scroll to find out why. */}
-              <FavoriteBrandsListPreview
-                brands={brands}
-                favoriteBrands={favoriteBrands}
-                favoriteIds={favoriteIds}
-              />
-              <RecentlyVisitedBrandsGrid brands={brands} />
-            </>
-          )}
-        </View>
-      </View>
-    </FavoriteBrandsSubPage>
-  );
-}
-
-function FavoriteBrandsSubPage({ children }: { children: ReactNode }) {
-  const styles = useThemedStyles(createFavoriteBrandsScreenStyles);
-  const tc = useCopy();
-  return (
-    <AccountPageShell activeRouteId="profile" showTitle={false} title={tc(webFavoriteBrandsPage.title)}>
-      <View style={[styles.surface, styles.favoriteBrandsSurfaceSpacing]}>{children}</View>
-    </AccountPageShell>
-  );
-}
-
-function FavoriteBrandsTopBar() {
-  const styles = useThemedStyles(createFavoriteBrandsScreenStyles);
-  const { colors } = useTheme();
-  const tc = useCopy();
-  return (
-    <Link asChild href="/profile">
-      <Pressable accessibilityRole="link" hitSlop={8} style={styles.topBar}>
-        <ChevronLeftIcon color={colors.accent} size={28} strokeWidth={typography.iconStrokeWidth} />
-        <Text style={styles.topBarTitle}>{tc(webFavoriteBrandsPage.title)}</Text>
-      </Pressable>
-    </Link>
+    /*
+     * The shared Profile sub-page layout — see ProfileSubPageFrame. It supplies the back
+     * bar, the sheet and the edge-to-edge shell this page used to hand-roll, and with them
+     * the locked 24/16 rhythm.
+     *
+     * This page was the last one still drawing its own: a back bar INSIDE a floating card,
+     * its own gap 40 / paddingBottom 118, and a `minHeight: 980` standing in for the fill
+     * the frame does properly. That is the drift the extraction exists to stop.
+     */
+    <ProfileSubPageFrame title={tc(webFavoriteBrandsPage.title)}>
+      {/* Desktop hides the back bar (the sidebar navigates there), so on a wide screen
+          this heading is the only thing naming the page. */}
+      {isDesktop ? (
+        <Text style={styles.pageTitle}>{tc(webFavoriteBrandsPage.title)}</Text>
+      ) : null}
+      <FavoriteBrandsHero />
+      {catalogResource.status !== "ready" ? (
+        <CustomerAccountResourceState
+          emptyBody={tc("No partner brands are available right now.")}
+          emptyTitle={tc("Nothing to explore yet")}
+          resource={catalogResource}
+          resourceLabel="catalog"
+        />
+      ) : (
+        <>
+          {/* #1415 — the member's own saved list leads. This page is reached
+              by tapping "Favorite Brands"; opening it on a suggestions grid
+              buried the thing that was asked for below the fold, and the
+              saved section is also where the empty state lives, so a member
+              with nothing saved previously had to scroll to find out why. */}
+          <FavoriteBrandsListPreview
+            brands={brands}
+            favoriteBrands={favoriteBrands}
+            favoriteIds={favoriteIds}
+          />
+          <RecentlyVisitedBrandsGrid brands={brands} />
+        </>
+      )}
+    </ProfileSubPageFrame>
   );
 }
 
@@ -179,27 +157,66 @@ function FavoriteBrandsListPreview({
   const savedBrands =
     favoriteBrands ?? brands.filter((brand) => favoriteIds.includes(brand.id));
 
+  /*
+   * Founder call 2026-08-14: the box under this heading is a real control now.
+   *
+   * It used to be a `<Text>` inside a rounded `<View>` — it looked exactly like a search
+   * field and accepted nothing. It is the shared `ListFilterBar` today, the same one the
+   * claim list uses, so the shape cannot drift and the control cannot be a decoration on
+   * one page and a control on the other.
+   *
+   * Filtering happens HERE, unlike the claim list, and correctly so: every saved brand is
+   * already in memory and there is no pagination to disagree with. Nothing is hidden past
+   * a page boundary, so there is no server round-trip to justify.
+   */
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const visibleBrands = query
+    ? savedBrands.filter(
+        (brand) =>
+          brand.name.toLowerCase().includes(query) ||
+          brand.category.toLowerCase().includes(query),
+      )
+    : savedBrands;
+  /** The search emptied a list that had something in it — as opposed to nothing saved. */
+  const filteredOut = savedBrands.length > 0 && visibleBrands.length === 0;
+
   return (
     <View style={styles.section}>
       <View style={styles.favoriteListHeader}>
         <Text style={styles.sectionTitle}>{tc(webFavoriteBrandsPage.favoritesTitle)}</Text>
-        <View style={styles.searchPill}>
-          <SearchIcon color={colors.muted} size={16} strokeWidth={typography.iconStrokeWidth} />
-          <Text style={styles.searchText}>{tc(webFavoriteBrandsPage.searchPlaceholder)}</Text>
-        </View>
+        <ListFilterBar
+          filters={[]}
+          onSearchChange={setSearch}
+          searchPlaceholder={tc(webFavoriteBrandsPage.searchPlaceholder)}
+          searchValue={search}
+        />
       </View>
-      {savedBrands.length === 0 ? (
+      {visibleBrands.length === 0 ? (
         <View style={styles.favoritesEmpty}>
           <View style={styles.favoritesEmptyHeart}>
             <HeartIcon color={colors.primaryDark} size={26} strokeWidth={2} />
           </View>
-          <Text style={styles.favoritesEmptyTitle}>{tc("No saved brands yet")}</Text>
+          {/* A member who searched needs a different answer from one who has saved
+              nothing: "No saved brands yet" would be a lie to someone with twelve saved
+              brands and a typo, and it invites them to save what they already have.
+
+              Keyed on `filteredOut`, NOT on the query alone. Found in the browser against
+              an account with nothing saved: typing anything flipped this to "No brands
+              match", which is true but useless — it hid the empty list and dropped the one
+              line saying how to fill it. "No brands match" only answers a search that
+              narrowed something. */}
+          <Text style={styles.favoritesEmptyTitle}>
+            {filteredOut ? tc("No brands match") : tc("No saved brands yet")}
+          </Text>
           <Text style={styles.favoritesEmptyBody}>
-            {tc("Tap the heart on a brand to save it here for quick access.")}
+            {filteredOut
+              ? tc("Try a different brand name.")
+              : tc("Tap the heart on a brand to save it here for quick access.")}
           </Text>
         </View>
       ) : (
-        <FavoriteBrandsVirtualizedGrid brands={savedBrands} isDesktop={isDesktop} />
+        <FavoriteBrandsVirtualizedGrid brands={visibleBrands} isDesktop={isDesktop} />
       )}
     </View>
   );
@@ -272,46 +289,6 @@ function FavoriteBrandsVirtualizedGrid({
 
 function createFavoriteBrandsScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
-  surface: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: 24,
-    borderWidth: 1,
-    boxShadow: shadows.cardCss,
-    overflow: "hidden",
-    width: "100%",
-  },
-  favoriteBrandsSurfaceSpacing: {
-    marginTop: 18,
-  },
-  favoriteShell: {
-    backgroundColor: "transparent",
-    minHeight: 980,
-    width: "100%",
-  },
-  topBar: {
-    alignItems: "center",
-    borderBottomColor: colors.border,
-    borderBottomWidth: 1,
-    flexDirection: "row",
-    gap: spacing.md,
-    minHeight: 66,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 14,
-  },
-  topBarTitle: {
-    color: colors.accent,
-    fontFamily: typography.family,
-    fontSize: 24,
-    fontWeight: "700",
-    lineHeight: 30,
-  },
-  content: {
-    gap: 40,
-    paddingBottom: 118,
-    paddingHorizontal: spacing.md,
-    paddingTop: 24,
-  },
   pageTitle: {
     color: colors.ink,
     fontFamily: typography.family,
@@ -339,23 +316,6 @@ function createFavoriteBrandsScreenStyles(colors: ThemeColors) {
   },
   favoriteListHeader: {
     gap: 12,
-  },
-  searchPill: {
-    alignItems: "center",
-    backgroundColor: colors.field,
-    borderColor: colors.border,
-    borderRadius: 16,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: spacing.sm,
-    minHeight: 44,
-    paddingHorizontal: spacing.md,
-  },
-  searchText: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 15,
-    lineHeight: 20,
   },
   favoritesEmpty: {
     alignItems: "center",

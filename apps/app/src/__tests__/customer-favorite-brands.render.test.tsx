@@ -68,6 +68,12 @@ const heroSource = readFileSync(
   "utf8",
 );
 
+// Owns the back bar for every Profile sub-page; this page joined them 2026-08-14.
+const frameSource = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), "../components/ProfileSubPageFrame.tsx"),
+  "utf8",
+);
+
 describe("CustomerFavoriteBrandsScreen (render)", () => {
   it("mounts without throwing", () => {
     expect(() => renderScreen()).not.toThrow();
@@ -158,7 +164,10 @@ describe("CustomerFavoriteBrandsScreen (render)", () => {
 
 describe("CustomerFavoriteBrandsScreen — Wave B treatments (source signals)", () => {
   it("gives the icon-only back chevron a hitSlop for a comfortable tap target", () => {
-    expect(screenSource).toContain("hitSlop");
+    // The back chevron moved into ProfileSubPageFrame on 2026-08-14 along with the rest
+    // of the page frame, so the 26px icon's tap target is guaranteed where it is drawn.
+    // The guarantee is unchanged: an icon-only control still reaches 44pt.
+    expect(frameSource).toContain("hitSlop");
   });
 
   it("truncates the hero title with numberOfLines so Thai copy does not overflow", () => {

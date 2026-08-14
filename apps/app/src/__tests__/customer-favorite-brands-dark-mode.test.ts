@@ -15,10 +15,23 @@ describe("customer favorite brands dark mode surfaces", () => {
   it("favorite brands shell > given dark theme > then matches other account sub-pages", () => {
     const source = readMobileFile(favoriteBrandsFile);
 
-    expect(source).toMatch(/surface:[\s\S]*backgroundColor: colors\.card/);
-    expect(source).toMatch(/surface:[\s\S]*borderColor: colors\.border/);
-    expect(source).toMatch(/topBar:[\s\S]*borderBottomColor: colors\.border/);
+    /*
+     * The surface and the top bar moved into ProfileSubPageFrame on 2026-08-14, so the
+     * themed tokens they carried are asserted where they now live — this page draws
+     * neither any more. "Matches other account sub-pages" became literal: it is the
+     * SAME component, not a copy that happens to use the same tokens.
+     */
+    const frame = readMobileFile("src/components/ProfileSubPageFrame.tsx");
+
+    expect(source).toContain("ProfileSubPageFrame");
+    expect(frame).toMatch(/sheet:[\s\S]*backgroundColor: colors\.card/);
+    expect(frame).toMatch(/desktopSurface:[\s\S]*borderColor: colors\.border/);
+    // The frame's bar sits on the page background with NO divider — a themed rule there
+    // read as a detached strip hovering above the sheet.
+    expect(frame).toMatch(/topBar:[\s\S]*backgroundColor: "transparent"/);
+    // The hardcoded light-mode rule this suite was written to catch stays gone.
     expect(source).not.toContain('borderBottomColor: "rgba(16, 53, 34, 0.12)"');
+    expect(frame).not.toContain('borderBottomColor: "rgba(16, 53, 34, 0.12)"');
   });
 
   it("section headers > given dark theme > then use readable ink tokens", () => {
@@ -41,7 +54,13 @@ describe("customer favorite brands dark mode surfaces", () => {
     expect(heroSource).toMatch(/heroCard: \{[\s\S]*?borderColor: pickThemed\(/);
     expect(heroSource).toMatch(/heroDescription: \{[\s\S]*?color: colors\.muted/);
     expect(heroSource).not.toMatch(/heroDescription:[\s\S]*color: "#3A4B61"/);
-    expect(source).toMatch(/searchPill:[\s\S]*backgroundColor: colors\.field/);
+    // The search box became the shared `ListFilterBar` on 2026-08-14 — one locked design
+    // for this page and the claim list — so its themed fill is asserted where it is drawn.
+    // `colors.card` rather than `colors.field`: that is the locked pill, and it is now the
+    // same surface on both pages instead of two tokens that happened to match in light.
+    const filterBar = readMobileFile("src/components/ListFilterBar.tsx");
+    expect(filterBar).toMatch(/searchPill:[\s\S]*backgroundColor: colors\.card/);
+    expect(filterBar).toMatch(/searchInput:[\s\S]*color: colors\.ink/);
     expect(source).toMatch(/favoritesEmpty:[\s\S]*backgroundColor: colors\.fieldMuted/);
   });
 });

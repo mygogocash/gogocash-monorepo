@@ -27,6 +27,7 @@ const SUB_PAGE_SCREENS = [
   "src/screens/CustomerWithdrawMethodScreen.tsx",
   "src/screens/CustomerAccountSettingsScreen.tsx",
   "src/screens/CustomerMissingOrdersScreen.tsx",
+  "src/screens/CustomerFavoriteBrandsScreen.tsx",
 ];
 
 describe("ProfileSubPageFrame (shared Profile sub-page layout)", () => {

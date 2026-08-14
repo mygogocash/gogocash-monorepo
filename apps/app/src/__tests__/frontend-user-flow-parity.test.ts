@@ -474,6 +474,10 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "src/screens/CustomerFavoriteBrandsScreen.tsx",
       // Hero extracted 2026-07-11 — its See More CTA carries the /shops link.
       "src/components/FavoriteBrandsHero.tsx",
+      // Owns the back link + page frame for every Profile sub-page. This page joined
+      // them on 2026-08-14, so /profile is reached through the frame rather than the
+      // top bar the screen used to draw itself.
+      "src/components/ProfileSubPageFrame.tsx",
     ],
     userFlow:
       "Customer views recent/favorite brands, searches favorites, and opens shop cards.",
