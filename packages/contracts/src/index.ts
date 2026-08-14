@@ -1,4 +1,20 @@
 export {
+  AUTH_PLATFORMS,
+  AUTH_PROVIDER_IDS,
+  IOS_EQUIVALENT_LOGIN_PROVIDER,
+  IOS_EQUIVALENT_LOGIN_RULE_MESSAGE,
+  enforceIosEquivalentLoginRule,
+  isAuthPlatform,
+  isAuthProviderId,
+  violatesIosEquivalentLoginRule,
+} from "./auth-provider-availability";
+export type {
+  AuthPlatform,
+  AuthProviderAvailability,
+  AuthProviderId,
+  PlatformProviderAvailability,
+} from "./auth-provider-availability";
+export {
   DEFAULT_OFFER_DISPLAY_TAGS,
   normalizeOfferDisplayTags,
 } from "./offer-display-tags";
