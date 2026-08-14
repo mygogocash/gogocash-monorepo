@@ -480,11 +480,22 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
       ),
       "utf8"
     );
+    const cardSource = readFileSync(
+      resolve(
+        dirname(fileURLToPath(import.meta.url)),
+        "../components/ShortcutCard.tsx"
+      ),
+      "utf8"
+    );
 
     expect(walletSource).toContain("ContactSupportSection");
     expect(walletSource).not.toContain("WalletSupportBanner");
-    expect(supportSource).toMatch(/numberOfLines=\{1\}[\s\S]*?styles\.title/);
-    expect(supportSource).toMatch(/title:[\s\S]*?fontSize: 14/);
+    // 2026-08-14: the row became the shortcut card, which draws its copy as svg text.
+    // Svg text is a single line by construction — it cannot wrap at any width — and the
+    // card shrinks a long accent to fit rather than letting it run. So the guarantee is
+    // stronger than the `numberOfLines` it replaced, and asserted where it now lives.
+    expect(supportSource).toContain("<ShortcutCard");
+    expect(cardSource).toContain("ACCENT_MAX_WIDTH");
   });
 
   it("has state-driven transaction tabs + mock rows (all cases) + working Search/Status/Date filters", () => {

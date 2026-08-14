@@ -15,6 +15,7 @@ export const LinearGradient = Container;
 export const RadialGradient = Container;
 export const ClipPath = Container;
 export const Mask = Container;
+export const Filter = Container;
 export const Circle = Leaf;
 export const Ellipse = Leaf;
 export const Rect = Leaf;
@@ -26,5 +27,7 @@ export const Stop = Leaf;
 export const Text = Leaf;
 export const TSpan = Leaf;
 export const Use = Leaf;
+export const FeDropShadow = Leaf;
+export const Image = Leaf;
 
 export default Svg;
