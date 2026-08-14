@@ -686,5 +686,11 @@
   "favoriteBrandsEmptyTitle": "ยังไม่มีแบรนด์ที่บันทึกไว้",
   "favoriteBrandsEmptyBody": "แตะรูปหัวใจบนแบรนด์เพื่อบันทึกไว้ที่นี่ สำหรับเข้าถึงได้รวดเร็ว",
   "questRankTargetTemplate": "อีก {gap} แต้ม จะถึงอันดับ {rank}",
-  "questRankLeading": "คุณอยู่อันดับหนึ่ง"
+  "questRankLeading": "คุณอยู่อันดับหนึ่ง",
+  "pdpaAgeVerifyProtectedTag": "คุ้มครองตาม PDPA",
+  "legalMenuChoicesHeading": "ตัวเลือกของคุณ",
+  "legalMenuDocumentsHeading": "เอกสาร",
+  "privacyCenterNotOfferedTag": "ยังไม่เปิดให้ใช้งาน",
+  "privacyCenterTurnAllOff": "ปิดทั้งหมด",
+  "privacyCenterHeroState": "เปิดใช้งาน {on} จาก {total} รายการ"
 }

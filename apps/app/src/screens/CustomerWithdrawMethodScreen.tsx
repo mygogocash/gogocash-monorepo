@@ -1,19 +1,21 @@
 import { Link } from "expo-router";
-import { Landmark as BankIcon, SquarePlus as AddIcon } from "@mobile/theme/icons";
+import { SquarePlus as AddIcon } from "@mobile/theme/icons";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { WithdrawMethodEmptyIllustration } from "@mobile/components/WithdrawMethodEmptyIllustration";
+import { PayoutMethodCard } from "@mobile/components/PayoutMethodCard";
 import { haptics } from "@mobile/lib/haptics";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { mobileShellLayout, webWithdrawMethodPage } from "@mobile/design/webDesignParity";
 import { maskAccountNumber, type PayoutMethod } from "@mobile/withdraw/payoutMethodModel";
 import { usePayoutMethods } from "@mobile/withdraw/usePayoutMethods";
-import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 
 type WithdrawMethodListItem = {
   id: string;
@@ -77,7 +79,7 @@ function WithdrawMethodAddAction() {
   return (
     <Link asChild href="/method/create">
       <MotionPressable pressScale={0.98} style={styles.addButton}>
-        <AddIcon color={colors.onPrimaryDark} size={16} strokeWidth={typography.iconStrokeWidth} />
+        <AddIcon color={colors.onPrimary} size={16} strokeWidth={typography.iconStrokeWidth} />
         <Text style={styles.addButtonText}>{tc(webWithdrawMethodPage.addLabel)}</Text>
       </MotionPressable>
     </Link>
@@ -115,8 +117,6 @@ function WithdrawMethodBankCard({
   method: WithdrawMethodListItem;
   style: object;
 }) {
-  const styles = useThemedStyles(createWithdrawMethodScreenStyles);
-  const { colors } = useTheme();
   return (
     <Link asChild href={`/method/create?id=${method.id}` as never}>
       {/* Wave B (B3) — selecting a saved payout method is a meaningful pick, so a
@@ -127,32 +127,18 @@ function WithdrawMethodBankCard({
           void haptics.impact();
         }}
         pressScale={0.99}
-        style={StyleSheet.flatten([styles.methodCard, style])}
+        style={StyleSheet.flatten([style])}
       >
-        {method.isDefault ? <DefaultBadge /> : null}
-        <View style={styles.methodCardContent}>
-          <BankIcon color={colors.primaryDark} size={32} strokeWidth={1.5} />
-          <View style={styles.methodCopy}>
-            <Text style={styles.methodAccountName}>{method.accountName}</Text>
-            <Text style={styles.methodMeta}>
-              {method.bankName}
-              {"  ·  "}
-              <Text style={styles.methodAccountTail}>{method.maskedAccount}</Text>
-            </Text>
-          </View>
-        </View>
+        {/* The card owns its own surface — ground, radius, padding and lift — so this stays
+            a bare pressable wrapper and the list only decides the WIDTH. */}
+        <PayoutMethodCard
+          accountName={method.accountName}
+          bankName={method.bankName}
+          isDefault={method.isDefault}
+          maskedAccount={method.maskedAccount}
+        />
       </MotionPressable>
     </Link>
-  );
-}
-
-function DefaultBadge() {
-  const styles = useThemedStyles(createWithdrawMethodScreenStyles);
-  const tc = useCopy();
-  return (
-    <View style={styles.defaultBadge}>
-      <Text style={styles.defaultBadgeText}>{tc(webWithdrawMethodPage.defaultLabel)}</Text>
-    </View>
   );
 }
 
@@ -194,15 +180,10 @@ function createWithdrawMethodScreenStyles(colors: ThemeColors) {
     justifyContent: "space-between",
     minWidth: 0,
   },
-  heading: {
-    color: pickThemed(colors, "#102217", colors.accent),
+  heading: sectionHeaderStyle(colors, {
     flex: 1,
-    fontFamily: typography.family,
-    fontSize: 22,
-    fontWeight: "600",
-    lineHeight: 31,
     minWidth: 0,
-  },
+  }),
   // Owner design 2026-08-12: illustration centred over two lines of direction,
   // with the Add Methods pill following below (kept there by #1427).
   emptyState: {
@@ -238,7 +219,7 @@ function createWithdrawMethodScreenStyles(colors: ThemeColors) {
     alignSelf: "center",
   },
   addButtonText: {
-    color: colors.onPrimaryDark,
+    color: colors.onPrimary,
     fontFamily: typography.family,
     fontSize: 16,
     fontWeight: "500",
@@ -249,20 +230,6 @@ function createWithdrawMethodScreenStyles(colors: ThemeColors) {
     gap: 24,
     width: "100%",
   },
-  methodCard: {
-    alignItems: "flex-start",
-    backgroundColor: pickThemed(colors, "#F6FDFB", colors.primarySoft),
-    borderColor: pickThemed(colors, "#D8EDE4", colors.border),
-    borderRadius: radii.md,
-    borderWidth: 1,
-    boxShadow: shadows.cardCss,
-    justifyContent: "space-between",
-    minHeight: 183,
-    overflow: "visible",
-    paddingHorizontal: 24,
-    paddingVertical: 16,
-    position: "relative",
-  },
   methodCardMobile: {
     width: "100%",
   },
@@ -270,51 +237,6 @@ function createWithdrawMethodScreenStyles(colors: ThemeColors) {
     flexGrow: 1,
     flexShrink: 1,
     width: "47%",
-  },
-  methodCardContent: {
-    gap: 16,
-  },
-  methodCopy: {
-    gap: 4,
-  },
-  methodAccountName: {
-    color: pickThemed(colors, "#103522", colors.accent),
-    fontFamily: typography.family,
-    fontSize: 20,
-    fontWeight: "600",
-    lineHeight: 28,
-  },
-  methodMeta: {
-    color: pickThemed(colors, "#3D6B5C", colors.muted),
-    flexWrap: "wrap",
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: "400",
-    lineHeight: 20,
-  },
-  methodAccountTail: {
-    color: pickThemed(colors, "#2D6A4F", colors.accentSoft),
-    fontWeight: "500",
-  },
-  defaultBadge: {
-    alignItems: "center",
-    backgroundColor: colors.primary,
-    borderBottomLeftRadius: 100,
-    borderTopLeftRadius: 100,
-    boxShadow: "0 2px 12px rgba(0,204,153,0.35)",
-    justifyContent: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 4,
-    position: "absolute",
-    right: 0,
-    top: 30,
-  },
-  defaultBadgeText: {
-    color: colors.onPrimaryDark,
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: "500",
-    lineHeight: 20,
   },
 });
 }

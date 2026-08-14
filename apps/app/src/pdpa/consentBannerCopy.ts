@@ -135,6 +135,28 @@ export function resolvePrivacyCenterAcceptAllGrants(
   };
 }
 
+/**
+ * "Turn all off" — the counterpart to accept-all (founder call 2026-08-14).
+ *
+ * Until now the Privacy Center offered one tap to grant every optional purpose and NO way
+ * to revoke them together: withdrawing meant finding each switch. Easy to grant and harder
+ * to withdraw is exactly the asymmetry PDPA consent rules exist to prevent.
+ *
+ * Unlike accept-all this is NOT platform-scoped, and does not need to be. Accept-all is
+ * scoped so a row the member cannot see is never switched ON behind their back; turning
+ * everything OFF grants nothing, so the same risk does not exist in reverse. Every key is
+ * returned false so no purpose can be left granted by omission.
+ */
+export function resolvePrivacyCenterTurnAllOffGrants(
+  _platformOS: string,
+): PrivacyCenterAcceptAllGrants {
+  return {
+    product_analytics: false,
+    marketing_analytics: false,
+    session_replay: false,
+  };
+}
+
 export const nativePrivacyCenterHeroHint =
   "One tap turns on in-app analytics. You can switch it off again below at any time.";
 

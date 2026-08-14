@@ -686,5 +686,11 @@
   "favoriteBrandsEmptyTitle": "No saved brands yet",
   "favoriteBrandsEmptyBody": "Tap the heart on a brand to save it here for quick access.",
   "questRankTargetTemplate": "{gap} points to reach {rank}",
-  "questRankLeading": "You are in the lead"
+  "questRankLeading": "You are in the lead",
+  "pdpaAgeVerifyProtectedTag": "PDPA protected",
+  "legalMenuChoicesHeading": "Your choices",
+  "legalMenuDocumentsHeading": "Documents",
+  "privacyCenterNotOfferedTag": "Not offered",
+  "privacyCenterTurnAllOff": "Turn all off",
+  "privacyCenterHeroState": "{on} of {total} optional uses are on"
 }

@@ -31,6 +31,9 @@ function legalHref(slug: string): string {
   return `/legal/${slug}`;
 }
 
+/** Where the document index lives; every published document sits under it. */
+const LEGAL_DOCUMENT_INDEX_HREF = "/legal";
+
 const CANONICAL_LEGAL_HREFS = new Set([
   "/privacy-notice",
   "/term-of-use",
@@ -116,6 +119,38 @@ export function mergeLegalFooterSections(
 
 /** #1344 — the single profile row that now fronts every legal destination. */
 export const LEGAL_GROUP_HREF = "/legal-terms";
+/**
+ * Split the legal menu into the row a member CHANGES and the rows they READ (founder call
+ * 2026-08-14).
+ *
+ * The predicate is the ROUTE, deliberately, not a list of known labels. Documents are
+ * merged from a backend index, so the menu can grow at any time — and a hardcoded list
+ * would drop every new document into the wrong group, silently, only in production. Where
+ * a row goes is the one thing a new document is guaranteed to have.
+ *
+ * Anything that is not a document route counts as a choice. That is the safer default: a
+ * setting listed under Documents is merely odd, whereas a document under "Your choices"
+ * tells the member it is something they can change.
+ */
+export function isLegalDocumentHref(href: string): boolean {
+  return (
+    href === LEGAL_DOCUMENT_INDEX_HREF ||
+    href.startsWith(`${LEGAL_DOCUMENT_INDEX_HREF}/`) ||
+    CANONICAL_LEGAL_HREFS.has(href)
+  );
+}
+
+export function partitionLegalGroupChildren(
+  items: readonly NavigationItem[],
+): { choices: NavigationItem[]; documents: NavigationItem[] } {
+  const choices: NavigationItem[] = [];
+  const documents: NavigationItem[] = [];
+  for (const item of items) {
+    (isLegalDocumentHref(item.href) ? documents : choices).push(item);
+  }
+  return { choices, documents };
+}
+
 export const LEGAL_GROUP_LABEL = "GoGoCash Terms and Conditions";
 
 /**

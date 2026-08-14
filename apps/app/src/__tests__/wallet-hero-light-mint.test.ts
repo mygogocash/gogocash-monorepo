@@ -33,8 +33,11 @@ const MINT_BEZEL = "#E3F4EC";
 const MINT_EDGE = "#BFE3D4";
 const MINT_SHADOW = "0 8px 24px rgba(0, 90, 66, 0.14)";
 const MINT_PANEL_FALLBACK = "#E4F1EA";
-const MINT_PANEL_GRADIENT =
-  "linear-gradient(180deg, #A9DBC6 0%, #CFE9DE 18%, #E4F1EA 55%, #EDF6F1 100%)";
+/* The light fade's stops. Held as offset/colour PAIRS rather than one CSS string: the fade
+   is painted with react-native-svg now, because `backgroundImage` is web-only and the shipped
+   phone app was dropping it and rendering flat (see wallet-hero-gradient-native). The stops
+   themselves are unchanged — option B still ends in mint, not at the page colour. */
+const MINT_PANEL_STOPS = ['["0", "#A9DBC6"]', '["0.18", "#CFE9DE"]', '["0.55", "#E4F1EA"]', '["1", "#EDF6F1"]'];
 const MINT_KICKER = "#2F4A41";
 const MINT_AMOUNT = "#123B30";
 const MINT_UPDATED = "rgba(47, 74, 65, 0.8)";
@@ -43,8 +46,7 @@ const MINT_UPDATED = "rgba(47, 74, 65, 0.8)";
 const GREY_BEZEL = "webProfileWalletHeroSurface.outerColor";
 const GREY_EDGE = "rgba(255,255,255,0.85)";
 const GREY_SHADOW = "0 10px 30px rgba(12,20,18,0.22)";
-const GREY_PANEL_GRADIENT =
-  "linear-gradient(180deg, #A9DBC6 0%, #D3EAE0 16%, #EDF3EF 45%, #F7F8F7 100%)";
+const GREY_PANEL_STOPS = ['["0", "#A9DBC6"]', '["0.16", "#D3EAE0"]', '["0.45", "#EDF3EF"]', '["1", "#F7F8F7"]'];
 const INK = "#3B3B3B";
 
 describe("wallet hero card surface — light gets the mint bezel", () => {
@@ -67,16 +69,15 @@ describe("wallet hero card surface — light gets the mint bezel", () => {
 
 describe("wallet hero panel — the fade stops in mint, not at the page colour", () => {
   it("ships both fades and picks by theme", () => {
-    expect(shell).toContain(MINT_PANEL_GRADIENT);
-    expect(shell).toContain(GREY_PANEL_GRADIENT);
-    // The gradient string cannot live in StyleSheet.create (backgroundImage is
-    // not in the RN ViewStyle type), so the pick happens at the call site.
-    expect(shell).toMatch(
-      /colors\.isDark\s*\?\s*walletHeroPanelBodyGradient\s*:\s*walletHeroPanelBodyGradientLight/,
-    );
+    for (const stop of [...MINT_PANEL_STOPS, ...GREY_PANEL_STOPS]) {
+      expect(shell, stop).toContain(stop);
+    }
+    // The pick still happens at the call site, now by handing the painter the theme flag.
+    expect(shell).toMatch(/WALLET_HERO_PANEL_STOPS\[isDark \? "dark" : "light"\]/);
+    expect(shell).toContain("<WalletHeroPanelFade isDark={colors.isDark} />");
   });
 
-  it("themes the flat fallback under the gradient", () => {
+  it("themes the flat colour under the fade", () => {
     const body = styleBlock("walletHeroPanelBody");
     expect(body).toContain(`pickThemed(colors, "${MINT_PANEL_FALLBACK}", "#EDF3EF")`);
   });

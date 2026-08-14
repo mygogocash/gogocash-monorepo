@@ -15,10 +15,19 @@ describe("customer privacy center dark mode surfaces", () => {
   it("consent preferences shell > given dark theme > then matches other account sub-pages", () => {
     const source = readMobileFile(privacyCenterFile);
 
-    expect(source).toMatch(/surface:[\s\S]*backgroundColor: colors\.card/);
-    expect(source).toMatch(/surface:[\s\S]*borderColor: colors\.border/);
-    expect(source).toMatch(/privacyTintShell:[\s\S]*backgroundColor: "transparent"/);
-    expect(source).toMatch(/topBar:[\s\S]*backgroundColor: colors\.card/);
+    /*
+     * The page surface moved into ProfileSubPageFrame on 2026-08-14, so its themed tokens
+     * are asserted where they are drawn. "Matches other account sub-pages" became literal:
+     * it is the SAME component now, not a copy that happens to use the same tokens.
+     */
+    const frame = readMobileFile("src/components/ProfileSubPageFrame.tsx");
+
+    expect(source).toContain("ProfileSubPageFrame");
+    expect(frame).toMatch(/sheet:[\s\S]*backgroundColor: colors\.card/);
+    expect(frame).toMatch(/desktopSurface:[\s\S]*borderColor: colors\.border/);
+    // The page wrapper is gone (2026-08-14) — the frame owns the surface, and its own
+    // themed tokens are asserted above against ProfileSubPageFrame.
+    expect(source).not.toContain("privacyTintShell");
     expect(source).not.toMatch(/privacyTintShell:[\s\S]*pickThemed\(colors, "#F3FCF9"/);
   });
 
@@ -39,7 +48,10 @@ describe("customer privacy center dark mode surfaces", () => {
     expect(source).toMatch(/toggleTrack:[\s\S]*backgroundColor: colors\.border/);
     expect(source).not.toMatch(/toggleTrack:[\s\S]*backgroundColor: "#E4E4E4"/);
     expect(source).toMatch(/requiredBadge:[\s\S]*backgroundColor: pickThemed\(/);
-    expect(source).toMatch(/acceptButtonDisabled:[\s\S]*backgroundColor: pickThemed\(/);
+    // The disabled face is gone: the hero button always has somewhere to go (accept all,
+    // or turn all off once everything is on). Its second face is themed instead.
+    expect(source).not.toContain("acceptButtonDisabled");
+    expect(source).toMatch(/acceptButtonQuiet:[\s\S]*borderColor: colors\.border/);
   });
 
   it("toggle thumbs > given dark theme > then stay white against the track (privacy + GoGoTrack)", () => {
@@ -61,7 +73,12 @@ describe("customer privacy center dark mode surfaces", () => {
   it("consent preferences top bar > given dark theme > then uses themed divider border", () => {
     const source = readMobileFile(privacyCenterFile);
 
-    expect(source).toMatch(/topBar:[\s\S]*borderBottomColor: colors\.border/);
+    // The bar is the frame's. It sits on the page background with NO divider — a themed
+    // rule there read as a detached strip hovering above the sheet.
+    const frame = readMobileFile("src/components/ProfileSubPageFrame.tsx");
+
+    expect(frame).toMatch(/topBar:[\s\S]*backgroundColor: "transparent"/);
+    expect(source).not.toContain("topBar:");
     expect(source).not.toContain('borderBottomColor: "rgba(16, 53, 34, 0.12)"');
   });
 });

@@ -27,10 +27,15 @@ import {
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
-  type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Svg, { Path as SvgPath } from "react-native-svg";
+import Svg, {
+  Defs,
+  LinearGradient,
+  Path as SvgPath,
+  Rect as SvgRect,
+  Stop,
+} from "react-native-svg";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { MaskedUserIdRow } from "@mobile/components/MaskedUserIdRow";
@@ -518,25 +523,69 @@ function DesktopProfileRail({ onLogoutPress }: { onLogoutPress: () => void }) {
 // ENG.svg dip only: the panel is ONE uninterrupted gradient surface and the
 // notch is this flat header-green intrusion drawn over its top edge — no
 // gradient joint exists, so no seam can render at any width.
-const WALLET_HERO_NOTCH_VIEWBOX = "0.327 84.297 352.452 12.769";
+/*
+ * Widened from "0.327 84.297 352.452 12.769" so the dip is EXACTLY centred.
+ *
+ * The exported box left 112.974 units of gap to the dip's left shoulder and 113.427 to its
+ * right — a fifth of a pixel once rendered, invisible but genuinely lopsided in the source.
+ * Starting at 0 and running to 352.653 puts 113.301 on both sides, which is the same number
+ * as the path's own left shoulder. The path is untouched.
+ */
+const WALLET_HERO_NOTCH_VIEWBOX = "0 84.297 352.653 12.769";
 const WALLET_HERO_NOTCH_DIP_HEIGHT = 13;
 const WALLET_HERO_NOTCH_PATH =
   "M113.301 84.2969C122.012 84.2969 129.379 91.3678 137.188 95.231C139.562 96.4054 142.235 97.0654 145.063 97.0654H207.589C210.417 97.0654 213.091 96.4053 215.464 95.231C223.273 91.3678 230.64 84.2969 239.352 84.2969L113.301 84.2969Z";
 
-const walletHeroPanelBodyGradient = {
-  // The approved frosted fade, on one surface — the notch dip is a flat green
-  // overlay, so there is no second gradient to join (and no seam to show).
-  backgroundImage:
-    "linear-gradient(180deg, #A9DBC6 0%, #D3EAE0 16%, #EDF3EF 45%, #F7F8F7 100%)",
-} as unknown as ViewStyle;
+const WALLET_HERO_PANEL_GRADIENT = "walletHeroPanelGradient";
 
-// Light, owner call 2026-08-12 ("Option B · mint bezel"). The dark fade ends at
-// #F7F8F7, which is the light page background exactly, so the bottom of the card
-// dissolved into the page. This one stops in mint and stays part of the card.
-const walletHeroPanelBodyGradientLight = {
-  backgroundImage:
-    "linear-gradient(180deg, #A9DBC6 0%, #CFE9DE 18%, #E4F1EA 55%, #EDF6F1 100%)",
-} as unknown as ViewStyle;
+/*
+ * The approved frosted fade, on one surface — the notch dip is a flat green overlay, so
+ * there is no second gradient to join and no seam can render at any width.
+ *
+ * PAINTED WITH SVG, NOT A CSS GRADIENT: this used to be a `backgroundImage` string, which is
+ * a react-native-web property. React Native has no CSS gradients, so the shipped iOS and
+ * Android app silently dropped it and rendered the flat fallback colour instead — the browser
+ * showed the fade, the phone did not, from the same source. Svg renders on both, and it is
+ * already how every other gradient in this app is drawn.
+ *
+ * Light, owner call 2026-08-12 ("Option B · mint bezel"): the dark fade ends at #F7F8F7,
+ * which is the light page background exactly, so the bottom of the card dissolved into the
+ * page. The light one stops in mint and stays part of the card.
+ */
+const WALLET_HERO_PANEL_STOPS = {
+  dark: [
+    ["0", "#A9DBC6"],
+    ["0.16", "#D3EAE0"],
+    ["0.45", "#EDF3EF"],
+    ["1", "#F7F8F7"],
+  ],
+  light: [
+    ["0", "#A9DBC6"],
+    ["0.18", "#CFE9DE"],
+    ["0.55", "#E4F1EA"],
+    ["1", "#EDF6F1"],
+  ],
+} as const;
+
+/** The panel's fade, painted behind its content. */
+function WalletHeroPanelFade({ isDark }: { isDark: boolean }) {
+  return (
+    <Svg height="100%" style={StyleSheet.absoluteFill} width="100%">
+      <Defs>
+        <LinearGradient id={WALLET_HERO_PANEL_GRADIENT} x1="0" x2="0" y1="0" y2="1">
+          {WALLET_HERO_PANEL_STOPS[isDark ? "dark" : "light"].map(([offset, color]) => (
+            <Stop key={offset} offset={offset} stopColor={color} />
+          ))}
+        </LinearGradient>
+      </Defs>
+      <SvgRect
+        fill={`url(#${WALLET_HERO_PANEL_GRADIENT})`}
+        height="100%"
+        width="100%"
+      />
+    </Svg>
+  );
+}
 
 const COMPACT_WALLET_HERO_MAX_WIDTH = 560;
 const COMPACT_WALLET_AVATAR_SIZE = 52;
@@ -600,12 +649,10 @@ export function AccountWalletHeroCard({
         </View>
       </View>
       <View style={styles.walletHeroPanel}>
-        <View
-          style={[
-            styles.walletHeroPanelBody,
-            colors.isDark ? walletHeroPanelBodyGradient : walletHeroPanelBodyGradientLight,
-          ]}
-        >
+        <View style={styles.walletHeroPanelBody}>
+          {/* Behind the notch on purpose: the dip is drawn over the panel's top edge, so a
+              fade painted after it would cover the dip. */}
+          <WalletHeroPanelFade isDark={colors.isDark} />
           <Svg
             height={WALLET_HERO_NOTCH_DIP_HEIGHT}
             preserveAspectRatio="none"
@@ -630,7 +677,7 @@ export function AccountWalletHeroCard({
           <MotionPressable pressScale={0.98} style={styles.walletWithdrawButton}>
             <Text style={styles.walletWithdrawText}>{tc("Withdraw")}</Text>
             <ArrowsClockwiseIcon
-              color={colors.white}
+              color={colors.onPrimary}
               size={16}
               strokeWidth={typography.iconStrokeWidth}
             />
@@ -954,7 +1001,7 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
   },
   walletHeroPanelBody: {
     alignItems: "center",
-    // Flat fallback beneath the gradient (native ignores backgroundImage).
+    // Base colour under the Svg fade — if the paint ever fails, the card is still a card.
     backgroundColor: pickThemed(colors, "#E4F1EA", "#EDF3EF"),
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,

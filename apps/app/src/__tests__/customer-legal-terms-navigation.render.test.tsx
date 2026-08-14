@@ -28,19 +28,35 @@ const legalTermsSource = readFileSync(
   ),
   "utf8",
 );
+/*
+ * The back row moved into ProfileSubPageFrame on 2026-08-14. #1423 built this page's bar
+ * "same shape as those screens rather than a new one"; that shape is now the shared
+ * component, so the contract is asserted against the frame. The guarantee is unchanged and
+ * still fails if the row is DROPPED — only its address moved.
+ */
+const frameSource = readFileSync(
+  resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../components/ProfileSubPageFrame.tsx",
+  ),
+  "utf8",
+);
 
 describe("CustomerLegalTermsScreen navigation (#1423)", () => {
   it("gives mobile a back row to /profile", () => {
-    expect(legalTermsSource).toContain("LegalTermsTopBar");
-    expect(legalTermsSource).toContain('href="/profile"');
-    expect(legalTermsSource).toContain("ChevronLeftIcon");
+    expect(legalTermsSource).toContain("ProfileSubPageFrame");
+    // The page must NOT draw a second one — two links to /profile would mean two back
+    // controls announced to a screen reader.
+    expect(legalTermsSource).not.toContain('href="/profile"');
+    expect(frameSource).toContain('href="/profile"');
+    expect(frameSource).toContain("ChevronLeftIcon");
   });
 
   it("hides that row on desktop, where the shell already provides navigation", () => {
-    expect(legalTermsSource).toContain(
-      "{isDesktop ? null : <LegalTermsTopBar />}",
+    expect(frameSource).toContain(
+      "isDesktop ? null : (",
     );
-    expect(legalTermsSource).toContain(
+    expect(frameSource).toContain(
       "width >= mobileShellLayout.desktopBreakpoint",
     );
   });

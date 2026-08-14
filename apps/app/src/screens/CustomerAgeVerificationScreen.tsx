@@ -1,26 +1,22 @@
-import { Link } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
+import Svg, { Defs, LinearGradient, Path, Stop } from "react-native-svg";
 import {
-  ChevronLeft as ChevronLeftIcon,
-  Check as CheckIcon,
-  ShieldCheck as ShieldCheckIcon,
+  LockKeyhole as LockKeyholeIcon,
 } from "@mobile/theme/icons";
-import { useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { planAgeVerificationSubmit } from "@mobile/account/ageVerification";
 import { persistVerifiedBirthdate } from "@mobile/account/ageVerificationResource";
 import { invalidateCustomerProfileQueries } from "@mobile/account/invalidateCustomerProfileQueries";
 import { useStoredAgeVerification } from "@mobile/account/useStoredAgeVerification";
-import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { BirthDateField } from "@mobile/components/BirthDateField";
 import { resolveMobileSessionIdentity } from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
-import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { haptics } from "@mobile/lib/haptics";
-import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import {
   premiumOutlineButtonStyle,
@@ -28,7 +24,7 @@ import {
 } from "@mobile/theme/premiumPanelCard";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
-import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
+import { radii, spacing, typography } from "@mobile/theme/tokens";
 
 const pdpaAgeVerifyTitle = "Age verification";
 const pdpaAgeVerifyBody =
@@ -38,6 +34,8 @@ const pdpaAgeVerifySubmit = "Verify";
 const pdpaAgeVerifyHint =
   "Use your real birth date. Access is available only for users who are at least 20 years old.";
 const pdpaAgeVerifySuccess = "Verification complete";
+/** Founder call 2026-08-14: the mark names the law it satisfies. */
+const pdpaAgeVerifyProtectedTag = "PDPA protected";
 const pdpaAgeVerifyIncompleteCode = "Please enter your birth date, then tap Verify.";
 const pdpaAgeVerifyUnder20 = "You must be at least 20 years old to continue.";
 const pdpaAgeVerifyChecking = "Checking your age verification…";
@@ -75,12 +73,74 @@ function resolveAgeVerificationMessage({
   return isLoading ? pdpaAgeVerifyChecking : pdpaAgeVerifyHint;
 }
 
-export function CustomerAgeVerificationScreen() {
+/**
+ * Module constant because react-native-svg resolves `url(#id)` against a DOCUMENT-wide
+ * table: two mounts of the same literal collide, and the second paints with the first
+ * one's stops.
+ */
+const AGE_SHIELD_GRADIENT_ID = "ageVerificationShieldGradient";
+
+/**
+ * The security mark (founder call 2026-08-14, option 3 of three shown in preview).
+ *
+ * A shield SILHOUETTE rather than an icon inside a rounded square — the square read as
+ * decorative header chrome and would have looked at home on any page in the app. The
+ * keyhole sits over the shape rather than being composed into the path, so it stays a real
+ * icon the theme can recolour.
+ */
+function AgeVerificationSecurityMark({
+  children,
+}: {
+  /**
+   * Rendered UNDER the PDPA tag, in the mark's second column. The verified confirmation
+   * lives here (founder call 2026-08-14) so the badge and the words it vouches for read
+   * as one block instead of two stacked rows.
+   */
+  children?: ReactNode;
+}) {
   const styles = useThemedStyles(createAgeVerificationScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
-  const { width } = useWindowDimensions();
-  const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
+
+  return (
+    <View style={styles.securityMark}>
+      <View style={styles.securityShield}>
+        <Svg height={64} viewBox="0 0 24 24" width={64}>
+          <Defs>
+            <LinearGradient id={AGE_SHIELD_GRADIENT_ID} x1="0" x2="1" y1="0" y2="1">
+              <Stop
+                offset="0"
+                stopColor={pickThemed(colors, "#7BE3C0", colors.accent)}
+              />
+              <Stop offset="1" stopColor={colors.primaryDark} />
+            </LinearGradient>
+          </Defs>
+          <Path
+            d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5l8-3z"
+            fill={`url(#${AGE_SHIELD_GRADIENT_ID})`}
+          />
+        </Svg>
+        <View style={styles.securityGlyph}>
+          <LockKeyholeIcon
+            color={colors.white}
+            size={24}
+            strokeWidth={typography.iconStrokeWidth}
+          />
+        </View>
+      </View>
+      <View style={styles.securityColumn}>
+        <View style={styles.securityTag}>
+          <Text style={styles.securityTagText}>{tc(pdpaAgeVerifyProtectedTag)}</Text>
+        </View>
+        {children}
+      </View>
+    </View>
+  );
+}
+
+export function CustomerAgeVerificationScreen() {
+  const styles = useThemedStyles(createAgeVerificationScreenStyles);
+  const tc = useCopy();
   const env = useMemo(() => getMobileEnv(), []);
   const queryClient = useQueryClient();
   const sessionSnapshot = useMobileSessionSnapshot();
@@ -181,62 +241,45 @@ export function CustomerAgeVerificationScreen() {
   };
 
   return (
-    <AccountPageShell activeRouteId="profile" showTitle={false} title={tc(pdpaAgeVerifyTitle)}>
-      <KeyboardAwareScreen>
-        <View style={styles.surface}>
-          {/* Mobile-only back link — on desktop the persistent sidebar handles navigation
-              (web parity: the SubPage topbar is md:hidden). */}
-          {isDesktop ? null : (
-            <Link asChild href="/profile">
-              <Pressable accessibilityRole="link" style={styles.topBar}>
-                <ChevronLeftIcon
-                  color={colors.accent}
-                  size={26}
-                  strokeWidth={typography.iconStrokeWidth}
-                />
-                <Text style={styles.topBarTitle}>{tc(pdpaAgeVerifyTitle)}</Text>
-              </Pressable>
-            </Link>
-          )}
+    /*
+     * The shared Profile sub-page layout — see ProfileSubPageFrame. It supplies the back
+     * bar, the sheet and the edge-to-edge shell this page used to hand-roll, along with
+     * the locked 24/16 rhythm.
+     *
+     * `keyboardAware` replaces the KeyboardAwareScreen the page wrapped itself in: the
+     * frame mounts the same component, so the birth-date field keeps its keyboard-
+     * occlusion fix. Layout no-op on web.
+     */
+    <ProfileSubPageFrame keyboardAware title={tc(pdpaAgeVerifyTitle)}>
+      <View accessibilityLabel={tc(pdpaAgeVerifyTitle)} style={styles.card}>
+        {/* Founder call 2026-08-14: the shield sits UNDER the description. These are plain
+            siblings in one column, so their ORDER is the whole layout — nothing else puts
+            them where they are. */}
+        <View style={styles.copy}>
+          <Text style={styles.title}>{tc(pdpaAgeVerifyTitle)}</Text>
+          <Text style={styles.body}>{tc(pdpaAgeVerifyBody)}</Text>
+        </View>
+        {/* #1425 — once verified this is a fact, not a task. It used to keep rendering the
+            whole form: a disabled birth-date input and a disabled button relabelled
+            "Verification complete", which reads as an action you failed to complete rather
+            than one already done.
 
-          <View accessibilityLabel={tc(pdpaAgeVerifyTitle)} style={styles.card}>
-            <View style={styles.iconFrame}>
-              <ShieldCheckIcon
-                color={colors.white}
-                size={28}
-                strokeWidth={typography.iconStrokeWidth}
-              />
+            2026-08-14: the confirmation moved INTO the security mark's second column, under
+            the PDPA tag. The green tick went with the move — the shield badge directly above
+            the words already says "verified", so the tick was saying it a second time. */}
+        <AgeVerificationSecurityMark>
+          {isVerified ? (
+            <View accessibilityRole="summary" style={styles.verifiedCopy}>
+              <Text style={styles.verifiedTitle}>{tc(pdpaAgeVerifySuccess)}</Text>
+              {fieldValue ? (
+                <Text style={styles.storedBirthdate}>
+                  {`${tc(pdpaAgeVerifyStoredBirthdateLabel)}: ${fieldValue}`}
+                </Text>
+              ) : null}
             </View>
-            <View style={styles.copy}>
-              <Text style={styles.title}>{tc(pdpaAgeVerifyTitle)}</Text>
-              <Text style={styles.body}>{tc(pdpaAgeVerifyBody)}</Text>
-            </View>
-            {/* #1425 — once verified this is a fact, not a task.
-                It used to keep rendering the whole form: a disabled birth-date
-                input and a disabled button relabelled "Verification complete",
-                which reads as an action you failed to complete rather than one
-                already done. Verified members now get a status row; the form is
-                only built while there is still something to submit. Both strings
-                are already keyed with Thai, so no new copy. */}
-            {isVerified ? (
-              <View accessibilityRole="summary" style={styles.verifiedStatus}>
-                <CheckIcon
-                  color={colors.primaryDark}
-                  size={20}
-                  strokeWidth={typography.iconStrokeWidth}
-                />
-                <View style={styles.verifiedCopy}>
-                  <Text style={styles.verifiedTitle}>
-                    {tc(pdpaAgeVerifySuccess)}
-                  </Text>
-                  {fieldValue ? (
-                    <Text style={styles.storedBirthdate}>
-                      {`${tc(pdpaAgeVerifyStoredBirthdateLabel)}: ${fieldValue}`}
-                    </Text>
-                  ) : null}
-                </View>
-              </View>
-            ) : (
+          ) : null}
+        </AgeVerificationSecurityMark>
+            {isVerified ? null : (
               <View style={styles.formRow}>
                 <View style={styles.inputWrap}>
                   <Text style={styles.inputLabel}>{tc(pdpaAgeVerifyPlaceholder)}</Text>
@@ -274,49 +317,58 @@ export function CustomerAgeVerificationScreen() {
               {tc(resolvedMessage)}
             </Text>
           </View>
-        </View>
-      </KeyboardAwareScreen>
-    </AccountPageShell>
+    </ProfileSubPageFrame>
   );
 }
 
 function createAgeVerificationScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
-  surface: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    boxShadow: shadows.cardCss,
-    marginTop: 18,
-    overflow: "hidden",
-  },
-  topBar: {
-    alignItems: "center",
-    borderBottomColor: colors.border,
-    borderBottomWidth: 1,
-    flexDirection: "row",
-    gap: spacing.md,
-    minHeight: 66,
-    paddingHorizontal: spacing.md,
-  },
-  topBarTitle: {
-    color: colors.accent,
-    fontFamily: typography.family,
-    fontSize: 24,
-    fontWeight: "700",
-  },
+  /**
+   * Inner rhythm only. The padding moved out on 2026-08-14: the frame's sheet already
+   * gutters 16, and a second 24 inside it made this page's content sit further from the
+   * edge than its six siblings.
+   */
   card: {
     gap: spacing.md,
-    padding: spacing.lg,
   },
-  iconFrame: {
+  /**
+   * The security mark (founder call 2026-08-14). Replaces `iconFrame`, a 52pt mint
+   * rounded square that read as decorative header chrome rather than a security signal.
+   */
+  securityMark: {
+    // Top-aligned, not centred: column two grows once the confirmation is in it, and a
+    // centred shield would drift down the page as the copy got taller.
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  securityShield: {
     alignItems: "center",
-    backgroundColor: colors.primary,
-    borderRadius: 18,
-    height: 52,
+    height: 64,
     justifyContent: "center",
-    width: 52,
+    width: 64,
+  },
+  /** Column two: the PDPA tag, and the confirmation beneath it once verified. */
+  securityColumn: {
+    flexShrink: 1,
+    gap: spacing.sm,
+    minWidth: 0,
+  },
+  /** Over the silhouette, not composed into it — the glyph stays themeable. */
+  securityGlyph: {
+    position: "absolute",
+  },
+  securityTag: {
+    backgroundColor: pickThemed(colors, "#E4FBF4", colors.primarySoft),
+    borderRadius: radii.chip,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  securityTagText: {
+    color: colors.primaryDark,
+    fontFamily: typography.family,
+    fontSize: 12,
+    fontWeight: "700",
   },
   copy: {
     gap: spacing.sm,
@@ -368,11 +420,6 @@ function createAgeVerificationScreenStyles(colors: ThemeColors) {
   submitButton: premiumOutlineButtonStyle(colors),
   submitText: premiumOutlineButtonTextStyle(colors),
   // #1425 — the verified state reads as a status, not a disabled form control.
-  verifiedStatus: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.sm,
-  },
   verifiedCopy: {
     flex: 1,
     gap: 2,
@@ -384,11 +431,17 @@ function createAgeVerificationScreenStyles(colors: ThemeColors) {
     fontWeight: "600",
     lineHeight: 20,
   },
+  /**
+   * Founder call 2026-08-14: regular weight, in the system gray.
+   *
+   * `colors.muted` is what every other piece of secondary text on this page uses,
+   * including the description above it — so the stored date now reads as supporting
+   * detail under "Verification complete" rather than competing with it in bold ink.
+   */
   storedBirthdate: {
-    color: colors.ink,
+    color: colors.muted,
     fontFamily: typography.family,
     fontSize: typography.caption,
-    fontWeight: "700",
   },
   hint: {
     color: colors.muted,
@@ -400,9 +453,14 @@ function createAgeVerificationScreenStyles(colors: ThemeColors) {
     color: colors.danger,
     fontWeight: "700",
   },
+  /**
+   * Regular weight (founder call 2026-08-14) — the colour already carries the tone.
+   *
+   * `hintError` deliberately keeps its bold: a failure has to interrupt, a confirmation
+   * does not.
+   */
   hintSuccess: {
     color: colors.primaryDark,
-    fontWeight: "700",
   },
 });
 }

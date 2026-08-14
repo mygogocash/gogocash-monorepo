@@ -1,27 +1,20 @@
 import { Link } from "expo-router";
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
-import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
   getProfileMenuIcon,
   type ProfileMenuIcon,
 } from "@mobile/components/profileMenuIcons";
-import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
   LEGAL_GROUP_LABEL,
+  partitionLegalGroupChildren,
   useLegalGroupChildren,
 } from "@mobile/legal/legalNavigation";
 import { type ThemeColors } from "@mobile/theme/colorPalettes";
 import {
-  ChevronLeft as ChevronLeftIcon,
   ChevronRight as ChevronRightIcon,
 } from "@mobile/theme/icons";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
@@ -40,23 +33,60 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
  * published legal document appears here automatically instead of reappearing
  * as a loose top-level row.
  */
+/**
+ * The two group headings (founder call 2026-08-14). Declared here rather than inline so the
+ * Thai-coverage suite can see them: `tc()` resolves Thai by looking the ENGLISH string up,
+ * so a literal it cannot find renders English to Thai members with nothing failing.
+ */
+const LEGAL_CHOICES_HEADING = "Your choices";
+const LEGAL_DOCUMENTS_HEADING = "Documents";
+
 export function CustomerLegalTermsScreen() {
+  const tc = useCopy();
+  const { choices, documents } = partitionLegalGroupChildren(
+    useLegalGroupChildren(),
+  );
+
+  return (
+    /*
+     * The shared Profile sub-page layout — see ProfileSubPageFrame.
+     *
+     * #1423 gave this page a back row because it had none: a member who tapped in could
+     * only leave with the OS gesture. It was built "same shape as those screens rather
+     * than a new one", and that shape is now a component — so the copy goes and the page
+     * takes the original, along with the sheet and the locked 24/16 rhythm.
+     */
+    <ProfileSubPageFrame title={tc(LEGAL_GROUP_LABEL)}>
+      {/* Founder call 2026-08-14: the row you CHANGE is split from the rows you READ. All
+          four looked identical, so the only actionable one was buried among three a member
+          opens once. Each group renders only when it has rows — the document list is
+          dynamic, and a heading over nothing is worse than no heading. */}
+      <LegalMenuGroup heading={LEGAL_CHOICES_HEADING} items={choices} />
+      <LegalMenuGroup heading={LEGAL_DOCUMENTS_HEADING} items={documents} />
+    </ProfileSubPageFrame>
+  );
+}
+
+
+/** One headed group of menu rows. Renders nothing at all when it has no rows. */
+function LegalMenuGroup({
+  heading,
+  items,
+}: {
+  heading: string;
+  items: readonly { href: string; label: string }[];
+}) {
   const styles = useThemedStyles(createLegalTermsStyles);
   const { colors } = useTheme();
   const tc = useCopy();
-  const { width } = useWindowDimensions();
-  const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-  const children = useLegalGroupChildren();
+
+  if (items.length === 0) return null;
 
   return (
-    <AccountPageShell activeRouteId="profile" title={tc(LEGAL_GROUP_LABEL)}>
-      {/* #1423 — every other account sub-page (Personal Information, Withdraw
-          Method, Missing Orders) gives mobile a back row to /profile; this one
-          did not, so a member who tapped in had no way out but the OS gesture.
-          Same shape as those screens rather than a new one. */}
-      {isDesktop ? null : <LegalTermsTopBar />}
+    <View>
+      <Text style={styles.groupHeading}>{tc(heading)}</Text>
       <View style={styles.group}>
-        {children.map((item) => {
+        {items.map((item) => {
           const Icon: ProfileMenuIcon = getProfileMenuIcon(item.label);
           return (
             <Link asChild href={item.href} key={item.href}>
@@ -84,48 +114,21 @@ export function CustomerLegalTermsScreen() {
           );
         })}
       </View>
-    </AccountPageShell>
-  );
-}
-
-function LegalTermsTopBar() {
-  const styles = useThemedStyles(createLegalTermsStyles);
-  const { colors } = useTheme();
-  const tc = useCopy();
-  return (
-    <Link asChild href="/profile">
-      <Pressable accessibilityRole="link" hitSlop={8} style={styles.topBar}>
-        <ChevronLeftIcon
-          color={colors.accent}
-          size={26}
-          strokeWidth={typography.iconStrokeWidth}
-        />
-        <Text style={styles.topBarTitle}>{tc(LEGAL_GROUP_LABEL)}</Text>
-      </Pressable>
-    </Link>
+    </View>
   );
 }
 
 function createLegalTermsStyles(colors: ThemeColors) {
   return StyleSheet.create({
-    // Mirrors the sub-page top bar on Missing Orders / Withdraw Method so the
-    // account section keeps one back-navigation shape.
-    topBar: {
-      alignItems: "center",
-      backgroundColor: colors.card,
-      borderBottomColor: colors.border,
-      borderBottomWidth: 1,
-      flexDirection: "row",
-      gap: spacing.sm,
-      minHeight: 48,
-      paddingHorizontal: 12,
-      paddingVertical: 10,
-    },
-    topBarTitle: {
-      color: colors.ink,
+    groupHeading: {
+      color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 16,
-      fontWeight: "600",
+      fontSize: 12,
+      fontWeight: "700",
+      letterSpacing: 0.6,
+      paddingBottom: 6,
+      paddingHorizontal: 4,
+      textTransform: "uppercase",
     },
     group: {
       backgroundColor: colors.card,

@@ -61,11 +61,14 @@ const LOCKED: ReadonlyArray<readonly [string, string]> = [
   ["screens/CustomerMissingOrdersScreen.tsx", "faqTitle"],
   ["screens/CustomerMissingOrdersScreen.tsx", "sectionTitle"],
   ["screens/CustomerMoneyActionScreen.tsx", "withdrawHeading"],
+  ["screens/CustomerPrivacyCenterScreen.tsx", "optionalTitle"],
+  ["screens/CustomerPrivacyCenterScreen.tsx", "sectionTitle"],
   ["screens/CustomerProfilePhoneScreen.tsx", "sectionTitle"],
   ["screens/CustomerQuestScreen.tsx", "historySectionTitle"],
   /* Referral joined on 2026-08-14. Its three headings were 32/700, 24/700 and 22/700 — the
      Invitation one was the largest heading anywhere in the app. */
   ["screens/CustomerShopDetailScreen.tsx", "sectionTitle"],
+  ["screens/CustomerWithdrawMethodScreen.tsx", "heading"],
   ["screens/ExploreOtherShopsSection.tsx", "sectionTitle"],
   ["screens/discovery/customerDiscoveryStyles.ts", "sectionTitle"],
   ["screens/search/createSearchScreenStyles.ts", "resultsHeading"],
@@ -79,6 +82,7 @@ const LOCKED: ReadonlyArray<readonly [string, string]> = [
  */
 const EYEBROWS: ReadonlyArray<readonly [string, string]> = [
   ["components/CustomerLocaleRegionControl.tsx", "desktopLocaleSectionTitle"],
+  ["screens/CustomerLegalTermsScreen.tsx", "groupHeading"],
   ["screens/search/createSearchScreenStyles.ts", "resultsSubheading"],
 ];
 

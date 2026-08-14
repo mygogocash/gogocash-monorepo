@@ -74,6 +74,14 @@ const FRAME_PAGES: ReadonlyArray<{ file: string; contentStyle: string | null }> 
     // back — so there was nothing to un-drift, only to adopt. The file also holds the
     // Quest TAB, which is not a sub-page and keeps its own shell.
     { file: "src/screens/CustomerQuestScreen.tsx", contentStyle: null },
+    // Joined 2026-08-14. Its card carried `padding: spacing.lg` inside a sheet that
+    // already gutters 16, so its content sat further from the edge than its siblings'.
+    { file: "src/screens/CustomerAgeVerificationScreen.tsx", contentStyle: null },
+    // Joined 2026-08-14. #1423 had already copied the frame's back row onto it by hand;
+    // adopting the frame retires the copy.
+    { file: "src/screens/CustomerLegalTermsScreen.tsx", contentStyle: null },
+    // Joined 2026-08-14. Its own rhythm was gap 28 / paddingBottom 112.
+    { file: "src/screens/CustomerPrivacyCenterScreen.tsx", contentStyle: null },
   ];
 
 /** Pull one `StyleSheet.create` entry's body, comments stripped. */

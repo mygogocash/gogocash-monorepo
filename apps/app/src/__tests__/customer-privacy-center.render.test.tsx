@@ -89,9 +89,10 @@ describe("CustomerPrivacyCenterScreen (render)", () => {
 });
 
 describe("CustomerPrivacyCenterScreen (web parity source signals)", () => {
-  it("draws its design from the shared webPrivacyCenterPage module + AccountPageShell", () => {
+  it("draws its design from the shared webPrivacyCenterPage module + the locked frame", () => {
     expect(privacyCenterSource).toContain("webPrivacyCenterPage");
-    expect(privacyCenterSource).toContain("AccountPageShell");
+    // 2026-08-14: the shell is reached THROUGH ProfileSubPageFrame now.
+    expect(privacyCenterSource).toContain("ProfileSubPageFrame");
     expect(privacyCenterSource).toContain("useConsentStore");
     expect(privacyCenterSource).toContain("unavailablePurposes");
   });

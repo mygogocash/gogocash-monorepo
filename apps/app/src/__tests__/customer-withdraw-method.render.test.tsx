@@ -74,15 +74,19 @@ describe("CustomerWithdrawMethodScreen (render)", () => {
     expect(screen.getByText("Bangkok Bank", { exact: false })).toBeTruthy();
   });
 
-  it("renders both masked account tails (nested <Text>)", () => {
+  it("renders both masked account tails", () => {
     render(createElement(CustomerWithdrawMethodScreen));
-    expect(screen.getByText("****7890")).toBeTruthy();
-    expect(screen.getByText("****3210")).toBeTruthy();
+    // The card masks with bullets rather than asterisks (founder call 2026-08-14) — an
+    // asterisk sits at the top of the line box, a bullet is centred. The stored value and
+    // the shared `maskAccountNumber` still produce `****7890`; this is presentation only.
+    expect(screen.getByText("•••• 7890")).toBeTruthy();
+    expect(screen.getByText("•••• 3210")).toBeTruthy();
   });
 
   it("shows the account holder name on both methods", () => {
     render(createElement(CustomerWithdrawMethodScreen));
-    expect(screen.getAllByText("Demo Shopper").length).toBe(2);
+    // Set in caps by the card, the way a card prints a holder's name.
+    expect(screen.getAllByText("DEMO SHOPPER").length).toBe(2);
   });
 
   it("marks the default method with the [Default] badge", () => {
@@ -96,12 +100,24 @@ describe("CustomerWithdrawMethodScreen (render)", () => {
 });
 
 describe("CustomerWithdrawMethodScreen — dark mode method card surfaces (source signals)", () => {
-  it("themes method card surfaces with pickThemed instead of light-only hex literals", () => {
-    expect(withdrawMethodSource).toContain('pickThemed(colors, "#F6FDFB", colors.primarySoft)');
-    expect(withdrawMethodSource).toContain('pickThemed(colors, "#D8EDE4", colors.border)');
-    expect(withdrawMethodSource).toContain('pickThemed(colors, "#3D6B5C", colors.muted)');
-    expect(withdrawMethodSource).toContain('pickThemed(colors, "#2D6A4F", colors.accentSoft)');
-    expect(withdrawMethodSource).not.toMatch(/methodCard:[\s\S]*backgroundColor:\s*"#F6FDFB"/);
+  it("draws a ground built for the theme, never one light surface in both", () => {
+    /*
+     * This used to require `pickThemed` on four properties of a single card surface. The
+     * card is now TWO designs rather than one surface tinted two ways (founder call
+     * 2026-08-14), so the guard asserts the same thing about the new mechanism: the theme
+     * is read, and each mode has its own ground. The failure it exists to catch is
+     * unchanged — a light-only card shipped into dark mode.
+     */
+    const cardSource = readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), "../components/PayoutMethodCard.tsx"),
+      "utf8",
+    );
+
+    expect(cardSource).toContain("colors.isDark");
+    expect(cardSource).toContain("ObsidianGround");
+    expect(cardSource).toContain("PlatinumGround");
+    // The screen no longer owns a card surface at all, so it cannot leak a light-only one.
+    expect(withdrawMethodSource).not.toContain("methodCard:");
   });
 });
 
@@ -119,6 +135,6 @@ describe("CustomerWithdrawMethodScreen — Wave B foundations adopted (source si
     render(createElement(CustomerWithdrawMethodScreen));
     // Two cards, each showing the holder name — proves the MotionPressable card tap
     // wiring did not break the list render.
-    expect(screen.getAllByText("Demo Shopper").length).toBe(2);
+    expect(screen.getAllByText("DEMO SHOPPER").length).toBe(2);
   });
 });

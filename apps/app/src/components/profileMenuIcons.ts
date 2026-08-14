@@ -8,6 +8,7 @@ import {
   Globe2 as GlobeIcon,
   Heart as HeartIcon,
   ShieldCheck as ShieldCheckIcon,
+  SlidersHorizontal as SlidersHorizontalIcon,
   Star as GoGoPassIcon,
   Trophy as QuestIcon,
   UserPlus as InviteIcon,
@@ -24,7 +25,10 @@ export type ProfileMenuIcon = ComponentType<{ color?: string; size?: number; str
 const PROFILE_MENU_ICONS: Record<string, ProfileMenuIcon> = {
   "Age Verification": BadgeCheckIcon,
   "Connect with GoGoCash": GlobeIcon,
-  "Consent Preferences": ShieldCheckIcon,
+  // Founder call 2026-08-14: sliders, not a shield. It shared the shield with Privacy
+  // Notice, so the icons told a member nothing about which row does what — and this is
+  // the one row here that CHANGES something rather than opening a document.
+  "Consent Preferences": SlidersHorizontalIcon,
   "Favorite Brands": HeartIcon,
   // #1344 — parent row fronting every legal destination.
   "GoGoCash Terms and Conditions": FileTextIcon,

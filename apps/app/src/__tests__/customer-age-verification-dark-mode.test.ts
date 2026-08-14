@@ -15,9 +15,18 @@ describe("customer age verification dark mode surfaces", () => {
   it("shell > given dark theme > then matches other account sub-pages", () => {
     const source = readMobileFile(ageVerificationFile);
 
-    expect(source).toMatch(/surface:[\s\S]*backgroundColor: colors\.card/);
-    expect(source).toMatch(/surface:[\s\S]*borderColor: colors\.border/);
-    expect(source).not.toMatch(/surface:[\s\S]*pickThemed\(colors, "#F3FCF9"/);
+    /*
+     * The page surface moved into ProfileSubPageFrame on 2026-08-14, so its themed tokens
+     * are asserted where they are now drawn. "Matches other account sub-pages" became
+     * literal: it is the SAME component, not a copy that happens to use the same tokens.
+     */
+    const frame = readMobileFile("src/components/ProfileSubPageFrame.tsx");
+
+    expect(source).toContain("ProfileSubPageFrame");
+    expect(frame).toMatch(/sheet:[\s\S]*backgroundColor: colors\.card/);
+    expect(frame).toMatch(/desktopSurface:[\s\S]*borderColor: colors\.border/);
+    // The hardcoded light-mode fill this suite was written to catch stays gone.
+    expect(source).not.toMatch(/pickThemed\(colors, "#F3FCF9"/);
   });
 
   it("birth date field > given dark theme > then uses recessed field surface on card", () => {
@@ -36,6 +45,14 @@ describe("customer age verification dark mode surfaces", () => {
     expect(source).toMatch(/title:[\s\S]*color: colors\.ink/);
     expect(source).toMatch(/body:[\s\S]*color: colors\.muted/);
     expect(source).toContain("premiumOutlineButtonStyle(colors)");
-    expect(source).toMatch(/iconFrame:[\s\S]*backgroundColor: colors\.primary/);
+    /*
+     * `iconFrame` was a flat mint square. Founder call 2026-08-14 replaced it with a shield
+     * silhouette, so the themed guarantee moves to the emblem: its gradient and its tag
+     * both have to come from the palette, not from a hardcoded light-mode green.
+     */
+    expect(source).toMatch(/securityTagText:[\s\S]*color: colors\.primaryDark/);
+    expect(source).toMatch(/securityTag:[\s\S]*pickThemed\(colors,/);
+    expect(source).toContain("stopColor={colors.primaryDark}");
+    expect(source).toContain("pickThemed(colors, \"#7BE3C0\", colors.accent)");
   });
 });

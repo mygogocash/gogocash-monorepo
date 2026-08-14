@@ -1,31 +1,50 @@
-import { Link } from "expo-router";
-import { ChevronLeft as ChevronLeftIcon, Lock as LockIcon } from "@mobile/theme/icons";
-import type { ReactNode } from "react";
-import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Lock as LockIcon } from "@mobile/theme/icons";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
-import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { mobileShellLayout, webPrivacyCenterPage } from "@mobile/design/webDesignParity";
+import { webPrivacyCenterPage } from "@mobile/design/webDesignParity";
 import {
   resolvePrivacyCenterAcceptAllGrants,
   resolvePrivacyCenterHeroHint,
   resolvePrivacyCenterPurposes,
+  resolvePrivacyCenterTurnAllOffGrants,
 } from "@mobile/pdpa/consentBannerCopy";
 import { useConsentStore } from "@mobile/pdpa/consentStore";
 import type { GranularConsent } from "@mobile/pdpa/cookieConsentStorage";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import {
-  premiumOutlineButtonDisabledStyle,
   premiumOutlineButtonStyle,
-  premiumOutlineButtonTextDisabledStyle,
   premiumOutlineButtonTextStyle,
   premiumPanelCardStyle,
 } from "@mobile/theme/premiumPanelCard";
 import { motion } from "@mobile/theme/motion";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
-import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
+import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
+
+/**
+ * Short marker on a purpose that is not offered yet, plus the hero's state line and its
+ * turn-everything-off label. Declared here rather than inline so the Thai-coverage suite can
+ * see them — `tc()` resolves Thai by looking the ENGLISH string up, so a literal it cannot
+ * find renders English with nothing failing.
+ *
+ * The state line is ONE template, not concatenated fragments: Thai does not order "N of M"
+ * the way English does, and a translator handed the pieces has no way to fix that.
+ */
+const PRIVACY_NOT_OFFERED_TAG = "Not offered";
+const PRIVACY_HERO_STATE_TEMPLATE = "{on} of {total} optional uses are on";
+const PRIVACY_TURN_ALL_OFF_LABEL = "Turn all off";
+
+/** Fill an already-translated template. Global replace so a repeated token still renders. */
+function fillTemplate(template: string, values: Record<string, string>): string {
+  return Object.entries(values).reduce(
+    (acc, [key, value]) => acc.split(`{${key}}`).join(value),
+    template,
+  );
+}
 
 type OptionalPurpose = (typeof webPrivacyCenterPage.optionalPurposes)[number];
 type OptionalPurposeId = OptionalPurpose["id"];
@@ -40,8 +59,6 @@ function purposeCodeToConsentKey(
 export function CustomerPrivacyCenterScreen() {
   const styles = useThemedStyles(createPrivacyCenterScreenStyles);
   const tc = useCopy();
-  const { width } = useWindowDimensions();
-  const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const { consent, updateConsent } = useConsentStore();
   // Native hides the marketing and session-replay rows: both are web-only in
   // effect, and the marketing row is where "advertising measurement cookies"
@@ -68,109 +85,126 @@ export function CustomerPrivacyCenterScreen() {
   );
 
   return (
-    <PrivacyCenterSubPage>
-      <View style={styles.privacyTintShell}>
-        {/* Mobile-only back link — on desktop the persistent sidebar handles navigation
-            (web parity: the SubPage topbar is md:hidden). */}
-        {isDesktop ? null : <PrivacyCenterTopBar />}
-        <View style={styles.content}>
-          <View style={styles.sectionIntro}>
-            <Text style={styles.sectionTitle}>{tc(webPrivacyCenterPage.sectionTitle)}</Text>
-            <Text style={styles.microNotice}>{tc(webPrivacyCenterPage.microNotice)}</Text>
-          </View>
-          <ConsentHeroCard
-            allOptionalEnabled={allOptionalEnabled}
-            onAcceptAll={() => {
-              // Only grant what this platform actually shows — a hidden row must
-              // never be switched on by a button the person cannot audit.
-              void updateConsent(resolvePrivacyCenterAcceptAllGrants(Platform.OS));
-            }}
-          />
-          <View style={styles.optionalSection}>
-            <Text style={styles.optionalTitle}>{tc(webPrivacyCenterPage.optionalTitle)}</Text>
-            <View style={styles.optionalStack}>
-              {optionalPurposes.map((purpose) => (
-                <OptionalConsentCard
-                  enabled={optionalEnabled(purpose.id)}
-                  key={purpose.id}
-                  onToggle={() =>
-                    setOptionalConsent(purpose.id, !optionalEnabled(purpose.id))
-                  }
-                  purpose={purpose}
-                />
-              ))}
-              {webPrivacyCenterPage.unavailablePurposes.map((purpose) => (
-                <UnavailableConsentCard key={purpose.id} purpose={purpose} />
-              ))}
-            </View>
-          </View>
-          <RequiredConsentCard />
+    /*
+     * The shared Profile sub-page layout — see ProfileSubPageFrame. It supplies the back
+     * bar, the sheet and the edge-to-edge shell this page used to hand-roll, plus the
+     * locked 24/16 rhythm in place of its own gap 28 / paddingBottom 112.
+     *
+     * The sections sit DIRECTLY under the frame so they take that 24. A single wrapper
+     * around them has no gap of its own and swallows the rhythm — which is exactly what
+     * happened on the first pass, and the four sections rendered flush.
+     */
+    <ProfileSubPageFrame title={tc(webPrivacyCenterPage.title)}>
+      <View style={styles.sectionIntro}>
+        <Text style={styles.sectionTitle}>{tc(webPrivacyCenterPage.sectionTitle)}</Text>
+        <Text style={styles.microNotice}>{tc(webPrivacyCenterPage.microNotice)}</Text>
+      </View>
+      <ConsentHeroCard
+        allOptionalEnabled={allOptionalEnabled}
+        enabledCount={
+          optionalPurposes.filter((purpose) => optionalEnabled(purpose.id)).length
+        }
+        onAcceptAll={() => {
+          // Only grant what this platform actually shows — a hidden row must
+          // never be switched on by a button the person cannot audit.
+          void updateConsent(resolvePrivacyCenterAcceptAllGrants(Platform.OS));
+        }}
+        onTurnAllOff={() => {
+          // No platform scoping needed in reverse: turning everything off grants
+          // nothing, so there is no hidden row to protect.
+          void updateConsent(resolvePrivacyCenterTurnAllOffGrants(Platform.OS));
+        }}
+        total={optionalPurposes.length}
+      />
+      <View style={styles.optionalSection}>
+        <Text style={styles.optionalTitle}>{tc(webPrivacyCenterPage.optionalTitle)}</Text>
+        <View style={styles.optionalStack}>
+          {optionalPurposes.map((purpose) => (
+            <OptionalConsentCard
+              enabled={optionalEnabled(purpose.id)}
+              key={purpose.id}
+              onToggle={() =>
+                setOptionalConsent(purpose.id, !optionalEnabled(purpose.id))
+              }
+              purpose={purpose}
+            />
+          ))}
+          {webPrivacyCenterPage.unavailablePurposes.map((purpose) => (
+            <UnavailableConsentCard key={purpose.id} purpose={purpose} />
+          ))}
         </View>
       </View>
-    </PrivacyCenterSubPage>
+      <RequiredConsentCard />
+    </ProfileSubPageFrame>
   );
 }
 
-function PrivacyCenterSubPage({ children }: { children: ReactNode }) {
-  const styles = useThemedStyles(createPrivacyCenterScreenStyles);
-  const tc = useCopy();
-  return (
-    <AccountPageShell activeRouteId="profile" showTitle={false} title={tc(webPrivacyCenterPage.title)}>
-      <View style={[styles.surface, styles.privacyCenterSurfaceSpacing]}>{children}</View>
-    </AccountPageShell>
-  );
-}
 
-function PrivacyCenterTopBar() {
-  const styles = useThemedStyles(createPrivacyCenterScreenStyles);
-  const { colors } = useTheme();
-  const tc = useCopy();
-  return (
-    <Link asChild href="/profile">
-      <Pressable accessibilityRole="link" style={styles.topBar}>
-        <ChevronLeftIcon color={colors.accent} size={28} strokeWidth={typography.iconStrokeWidth} />
-        <Text style={styles.topBarTitle}>{tc(webPrivacyCenterPage.title)}</Text>
-      </Pressable>
-    </Link>
-  );
-}
 
+/**
+ * The hero (founder call 2026-08-14, option 3 of three shown in preview).
+ *
+ * It used to offer one tap to switch every optional purpose ON and no way to switch them
+ * back — withdrawing meant finding each switch below — and once everything was on the
+ * button greyed out, leaving a card the member could not act on at all. Easy to grant and
+ * harder to withdraw is the asymmetry PDPA consent rules exist to prevent.
+ *
+ * Now the card says where the member stands and its ONE button always has somewhere to go.
+ *
+ * The generic benefits paragraph is gone; the platform-aware hint stays. That order matters
+ * — the hint is the FACTUAL disclosure of what a tap turns on, and it differs by platform
+ * because native shows only analytics. Dropping it to shorten the card would tell a native
+ * member that marketing and session replay were enabled when they were not.
+ */
 function ConsentHeroCard({
   allOptionalEnabled,
+  enabledCount,
   onAcceptAll,
+  onTurnAllOff,
+  total,
 }: {
   allOptionalEnabled: boolean;
+  enabledCount: number;
   onAcceptAll: () => void;
+  onTurnAllOff: () => void;
+  total: number;
 }) {
   const styles = useThemedStyles(createPrivacyCenterScreenStyles);
   const tc = useCopy();
   return (
     <View style={styles.heroCard}>
-      <View style={styles.heroCopy}>
-        <Text style={styles.heroTitle}>{tc(webPrivacyCenterPage.hero.title)}</Text>
-        <Text style={styles.heroBody}>{tc(webPrivacyCenterPage.hero.body)}</Text>
+      <Text style={styles.heroTitle}>{tc(webPrivacyCenterPage.hero.title)}</Text>
+      {/* The web hint names marketing and session replay; native shows neither. */}
+      <Text style={styles.heroHint}>{tc(resolvePrivacyCenterHeroHint(Platform.OS))}</Text>
+      <View style={styles.heroStateRow}>
+        <View
+          style={[styles.heroStateDot, enabledCount > 0 ? styles.heroStateDotOn : null]}
+        />
+        <Text style={styles.heroStateText}>
+          {fillTemplate(tc(PRIVACY_HERO_STATE_TEMPLATE), {
+            on: String(enabledCount),
+            total: String(total),
+          })}
+        </Text>
       </View>
       <MotionPressable
         accessibilityRole="button"
-        disabled={allOptionalEnabled}
         hoverLift={false}
-        onPress={onAcceptAll}
+        onPress={allOptionalEnabled ? onTurnAllOff : onAcceptAll}
         pressScale={motion.scale.subtlePress}
-        style={[styles.acceptButton, allOptionalEnabled ? styles.acceptButtonDisabled : null]}
+        style={[styles.acceptButton, allOptionalEnabled ? styles.acceptButtonQuiet : null]}
       >
         <Text
           style={[
             styles.acceptButtonText,
-            allOptionalEnabled ? styles.acceptButtonTextDisabled : null,
+            allOptionalEnabled ? styles.acceptButtonTextQuiet : null,
           ]}
         >
           {allOptionalEnabled
-            ? tc(webPrivacyCenterPage.hero.allEnabledLabel)
+            ? tc(PRIVACY_TURN_ALL_OFF_LABEL)
             : tc(webPrivacyCenterPage.hero.actionLabel)}
         </Text>
       </MotionPressable>
-      {/* The web hint names marketing and session replay; native shows neither. */}
-      <Text style={styles.heroHint}>{tc(resolvePrivacyCenterHeroHint(Platform.OS))}</Text>
     </View>
   );
 }
@@ -187,25 +221,35 @@ function OptionalConsentCard({
   const styles = useThemedStyles(createPrivacyCenterScreenStyles);
   const tc = useCopy();
   return (
-    <View style={styles.optionalCard}>
-      <View style={styles.optionalCopy}>
-        <Text style={styles.optionalCardTitle}>{tc(purpose.title)}</Text>
-        <Text style={styles.optionalCardDescription}>{tc(purpose.description)}</Text>
-      </View>
-      <Pressable
-        accessibilityLabel={tc(purpose.title)}
-        accessibilityRole="switch"
-        accessibilityState={{ checked: enabled }}
-        onPress={onToggle}
-        style={styles.toggleRow}
-      >
-        <Text style={styles.toggleLabel}>
-          {enabled ? tc(webPrivacyCenterPage.onLabel) : tc(webPrivacyCenterPage.offLabel)}
+    /*
+     * The switch sits beside the title it controls — it used to be bottom-right, a whole
+     * description away, with an "On"/"Off" word repeating what the switch already showed.
+     * An enabled purpose is tinted so a member can see what they agreed to without reading
+     * a word, which is the one question this screen exists to answer.
+     *
+     * The tint is an ADDITION, never the signal on its own (WCAG 1.4.1): the thumb's
+     * position encodes on/off, and assistive tech reads `accessibilityState`.
+     */
+    <View style={[styles.optionalCard, enabled ? styles.optionalCardOn : null]}>
+      <View style={styles.optionalHeader}>
+        <Text
+          style={[styles.optionalCardTitle, enabled ? styles.optionalCardTitleOn : null]}
+        >
+          {tc(purpose.title)}
         </Text>
-        <View style={[styles.toggleTrack, enabled ? styles.toggleTrackOn : null]}>
-          <View style={[styles.toggleThumb, enabled ? styles.toggleThumbOn : null]} />
-        </View>
-      </Pressable>
+        <Pressable
+          accessibilityLabel={tc(purpose.title)}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: enabled }}
+          onPress={onToggle}
+          style={styles.toggleRow}
+        >
+          <View style={[styles.toggleTrack, enabled ? styles.toggleTrackOn : null]}>
+            <View style={[styles.toggleThumb, enabled ? styles.toggleThumbOn : null]} />
+          </View>
+        </Pressable>
+      </View>
+      <Text style={styles.optionalCardDescription}>{tc(purpose.description)}</Text>
     </View>
   );
 }
@@ -215,22 +259,17 @@ function UnavailableConsentCard({ purpose }: { purpose: UnavailablePurpose }) {
   const tc = useCopy();
   return (
     <View style={[styles.optionalCard, styles.unavailableCard]}>
-      <View style={styles.optionalCopy}>
+      {/* A TAG, not a switch showing "Off". This purpose carries no consent decision at
+          all, and a disabled switch reading "Off" implies the member chose that — a claim
+          about consent, which is the one thing this screen must never fake. */}
+      <View style={styles.optionalHeader}>
         <Text style={styles.optionalCardTitle}>{tc(purpose.title)}</Text>
-        <Text style={styles.optionalCardDescription}>{tc(purpose.description)}</Text>
-        <Text style={styles.unavailableNote}>{tc(purpose.note)}</Text>
+        <Text accessibilityRole="text" style={styles.notOfferedTag}>
+          {tc(PRIVACY_NOT_OFFERED_TAG)}
+        </Text>
       </View>
-      <View
-        accessibilityLabel={tc(purpose.title)}
-        accessibilityRole="text"
-        accessibilityState={{ disabled: true }}
-        style={styles.toggleRow}
-      >
-        <Text style={styles.toggleLabel}>{tc(webPrivacyCenterPage.offLabel)}</Text>
-        <View style={[styles.toggleTrack, styles.toggleTrackDisabled]}>
-          <View style={styles.toggleThumb} />
-        </View>
-      </View>
+      <Text style={styles.optionalCardDescription}>{tc(purpose.description)}</Text>
+      <Text style={styles.unavailableNote}>{tc(purpose.note)}</Text>
     </View>
   );
 }
@@ -255,57 +294,10 @@ function RequiredConsentCard() {
 
 function createPrivacyCenterScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
-  surface: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: 24,
-    borderWidth: 1,
-    boxShadow: shadows.cardCss,
-    overflow: "hidden",
-    width: "100%",
-  },
-  privacyCenterSurfaceSpacing: {
-    marginTop: 18,
-  },
-  privacyTintShell: {
-    backgroundColor: "transparent",
-    minHeight: 780,
-    width: "100%",
-  },
-  topBar: {
-    alignItems: "center",
-    backgroundColor: colors.card,
-    borderBottomColor: colors.border,
-    borderBottomWidth: 1,
-    flexDirection: "row",
-    gap: spacing.md,
-    minHeight: 66,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 14,
-  },
-  topBarTitle: {
-    color: colors.accent,
-    fontFamily: typography.family,
-    fontSize: 24,
-    fontWeight: "700",
-    lineHeight: 30,
-  },
-  content: {
-    gap: 28,
-    paddingBottom: 112,
-    paddingHorizontal: spacing.md,
-    paddingTop: 24,
-  },
   sectionIntro: {
     gap: 6,
   },
-  sectionTitle: {
-    color: colors.accent,
-    fontFamily: typography.family,
-    fontSize: 22,
-    fontWeight: "700",
-    lineHeight: 29,
-  },
+  sectionTitle: sectionHeaderStyle(colors),
   microNotice: {
     color: colors.muted,
     fontFamily: typography.family,
@@ -316,9 +308,6 @@ function createPrivacyCenterScreenStyles(colors: ThemeColors) {
     gap: spacing.sm,
     padding: spacing.lg,
   }),
-  heroCopy: {
-    gap: spacing.xs,
-  },
   heroTitle: {
     color: colors.ink,
     fontFamily: typography.family,
@@ -326,52 +315,91 @@ function createPrivacyCenterScreenStyles(colors: ThemeColors) {
     fontWeight: "700",
     lineHeight: typography.titleLineHeight,
   },
-  heroBody: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-    lineHeight: typography.bodyLineHeight,
-  },
   acceptButton: premiumOutlineButtonStyle(colors),
-  acceptButtonDisabled: premiumOutlineButtonDisabledStyle(colors),
   acceptButtonText: premiumOutlineButtonTextStyle(colors),
-  acceptButtonTextDisabled: premiumOutlineButtonTextDisabledStyle(colors),
   heroHint: {
     color: colors.muted,
     fontFamily: typography.family,
     fontSize: 15,
     lineHeight: 22,
   },
+  heroStateRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.xs,
+  },
+  heroStateDot: {
+    backgroundColor: colors.border,
+    borderRadius: 4,
+    height: 8,
+    width: 8,
+  },
+  heroStateDotOn: {
+    backgroundColor: colors.primary,
+  },
+  heroStateText: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: 13,
+  },
+  /** The turn-everything-off face of the same button: same size, quieter edge. */
+  acceptButtonQuiet: {
+    borderColor: colors.border,
+    boxShadow: "none",
+  },
+  acceptButtonTextQuiet: {
+    color: colors.muted,
+  },
   optionalSection: {
     gap: 8,
   },
-  optionalTitle: {
-    color: colors.accent,
-    fontFamily: typography.family,
-    fontSize: 21,
-    fontWeight: "500",
-    lineHeight: 28,
-  },
+  optionalTitle: sectionHeaderStyle(colors),
   optionalStack: {
     gap: 14,
   },
+  /**
+   * Shorter since 2026-08-14: the switch moved up beside the title, so the card no longer
+   * needs 24pt padding and a 150pt floor to hold a control stranded at the bottom.
+   */
   optionalCard: premiumPanelCardStyle(colors, {
-    gap: spacing.lg,
-    minHeight: 150,
-    padding: spacing.lg,
+    gap: spacing.xs,
+    padding: spacing.md,
   }),
+  /** An enabled purpose, tinted. Never the ONLY signal — see the card's comment. */
+  optionalCardOn: {
+    backgroundColor: pickThemed(colors, "#F1FFFC", colors.primarySoft),
+    borderColor: pickThemed(colors, "#CDEAE0", colors.primaryDark),
+  },
+  optionalHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  notOfferedTag: {
+    backgroundColor: colors.fieldMuted,
+    borderRadius: radii.chip,
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: 11,
+    fontWeight: "700",
+    overflow: "hidden",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
   unavailableCard: {
     opacity: 0.72,
   },
-  optionalCopy: {
-    gap: spacing.sm,
-  },
   optionalCardTitle: {
     color: colors.ink,
+    flex: 1,
     fontFamily: typography.family,
     fontSize: typography.body,
     fontWeight: "600",
     lineHeight: 23,
+    minWidth: 0,
+  },
+  optionalCardTitleOn: {
+    color: colors.primaryDark,
   },
   optionalCardDescription: {
     color: colors.muted,
@@ -388,15 +416,8 @@ function createPrivacyCenterScreenStyles(colors: ThemeColors) {
   },
   toggleRow: {
     alignItems: "center",
-    alignSelf: "flex-end",
     flexDirection: "row",
     gap: spacing.sm,
-  },
-  toggleLabel: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 16,
-    lineHeight: 22,
   },
   toggleTrack: {
     backgroundColor: colors.border,
@@ -408,9 +429,6 @@ function createPrivacyCenterScreenStyles(colors: ThemeColors) {
   },
   toggleTrackOn: {
     backgroundColor: colors.primaryDark,
-  },
-  toggleTrackDisabled: {
-    opacity: 0.55,
   },
   toggleThumb: {
     // White in BOTH themes — the knob must contrast with the track, not
