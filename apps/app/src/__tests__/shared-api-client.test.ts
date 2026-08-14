@@ -81,3 +81,57 @@ describe("useCustomerAccountResource source contract", () => {
     expect(sharedClientFile).not.toContain("getCachedFirebaseIdToken");
   });
 });
+
+/*
+ * The one consent path in the app that is silent by construction rather than by
+ * fail-closed design (#1496).
+ *
+ * Every other injectable consent reader survives an unwired caller: the five
+ * auth transports funnel through `readPdpaConsentHeaders`, whose parameter
+ * carries a default. `api/client.ts` does not — `getConsentId` there is optional
+ * with no default (client.ts:104) and is read through optional chaining
+ * (client.ts:310, :317), so the header simply never gets built.
+ *
+ * `sharedClient.ts` is the only non-test construction site of
+ * createMobileApiClient, which makes that one property the sole thing putting
+ * X-PDPA-Consent-ID on authenticated traffic. Deleting it was verified to leave
+ * `tsc --noEmit` clean apart from the now-unused import, and the whole unit lane
+ * green at 455 files / 4198 tests — nothing else notices.
+ *
+ * Asserted behaviourally rather than by source text so a rename cannot pass, and
+ * so wiring a reader that resolves nothing fails too.
+ */
+describe("shared api client consent wiring (#1496)", () => {
+  afterEach(() => {
+    resetSharedMobileApiClientForTests();
+    resetSharedSessionStoreForTests();
+    vi.unstubAllGlobals();
+  });
+
+  it("puts X-PDPA-Consent-ID on an authenticated request", async () => {
+    await seedSharedStore(makeStore());
+    // Parameters are declared so `mock.calls[0][1]` is a two-element tuple —
+    // an argument-less mock infers a length-0 tuple and the header read below
+    // stops typechecking.
+    const fetchSpy = vi.fn(
+      async (_url: RequestInfo | URL, _init?: RequestInit) =>
+        Response.json({ ok: true }, { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const client = await getSharedMobileApiClient(
+      "https://api-staging.gogocash.co",
+    );
+    await client?.get("/offer");
+
+    const headers = fetchSpy.mock.calls[0]?.[1]?.headers as Record<
+      string,
+      string
+    >;
+    // The real getOrCreateConsentId is deliberately not mocked: it mints a
+    // `c_<base36>_<random>` id even when storage is unavailable, which is the
+    // node lane's situation, so the assertion still proves the whole chain from
+    // the wiring through to the header.
+    expect(headers["X-PDPA-Consent-ID"]).toMatch(/^c_/);
+  });
+});
