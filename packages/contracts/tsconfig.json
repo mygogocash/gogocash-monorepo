@@ -9,6 +9,10 @@
     // strip types without semantic transforms.
     "module": "esnext",
     "moduleResolution": "bundler",
+    // The barrel names its internal files with explicit .ts extensions so the
+    // API's Node runtime can load this package without a build step; every
+    // consumer tsconfig already sets this flag.
+    "allowImportingTsExtensions": true,
     "target": "ES2021",
     "strict": true,
     "noEmit": true,

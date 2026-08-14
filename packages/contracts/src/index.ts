@@ -7,33 +7,33 @@ export {
   isAuthPlatform,
   isAuthProviderId,
   violatesIosEquivalentLoginRule,
-} from "./auth-provider-availability";
+} from "./auth-provider-availability.ts";
 export type {
   AuthPlatform,
   AuthProviderAvailability,
   AuthProviderId,
   PlatformProviderAvailability,
-} from "./auth-provider-availability";
+} from "./auth-provider-availability.ts";
 export {
   DEFAULT_OFFER_DISPLAY_TAGS,
   normalizeOfferDisplayTags,
-} from "./offer-display-tags";
-export type { OfferDisplayTags } from "./offer-display-tags";
-export { MISSING_ORDER_STATUSES } from "./missing-order";
+} from "./offer-display-tags.ts";
+export type { OfferDisplayTags } from "./offer-display-tags.ts";
+export { MISSING_ORDER_STATUSES } from "./missing-order.ts";
 export type {
   MissingOrderBrandOption,
   MissingOrderClaim,
   MissingOrderNote,
   MissingOrderStatus,
-} from "./missing-order";
+} from "./missing-order.ts";
 export {
   CATEGORY_ICON_KEYS,
   CATEGORY_ICON_LABELS,
   CATEGORY_ICON_OPTIONS,
   isCategoryIconKey,
-} from "./category-icon-keys";
-export type { CategoryIconKey } from "./category-icon-keys";
-export { GUEST_AFF_SUB_ID } from "./aff-sub";
+} from "./category-icon-keys.ts";
+export type { CategoryIconKey } from "./category-icon-keys.ts";
+export { GUEST_AFF_SUB_ID } from "./aff-sub.ts";
 export {
   APP_OPEN_POPUP_DURATIONS,
   APP_OPEN_POPUP_TIMEZONE,
@@ -46,7 +46,7 @@ export {
   isAppOpenPopupActive,
   isAppOpenPopupCustomerVisible,
   selectActiveAppOpenPopups,
-} from "./app-open-popup";
+} from "./app-open-popup.ts";
 export type {
   AppOpenPopup,
   AppOpenPopupDuration,
@@ -55,24 +55,24 @@ export type {
   AppOpenPopupReplaceSetRequest,
   AppOpenPopupSetResponse,
   AppOpenPopupUiStatus,
-} from "./app-open-popup";
+} from "./app-open-popup.ts";
 export type {
   UserRatingResponse,
   UserRatingTier,
   UserRatingTierName,
-} from "./user-rating";
+} from "./user-rating.ts";
 export {
   isManualWithdrawCurrency,
   MANUAL_WITHDRAW_CURRENCIES,
   normalizeManualWithdrawCurrency,
-} from "./manual-withdraw";
-export type { ManualWithdrawCurrency } from "./manual-withdraw";
+} from "./manual-withdraw.ts";
+export type { ManualWithdrawCurrency } from "./manual-withdraw.ts";
 export {
   canonicalWithdrawStatus,
   isSettledWithdrawStatus,
   WITHDRAW_SETTLED_STATUSES,
-} from "./withdraw-status";
-export type { WithdrawSettledStatus } from "./withdraw-status";
+} from "./withdraw-status.ts";
+export type { WithdrawSettledStatus } from "./withdraw-status.ts";
 export {
   assertRankBearingAllowed,
   canonicalizePartnerAction,
@@ -86,7 +86,7 @@ export {
   rankBearingLedgerPrefix,
   VALUE_KINDS,
   VERIFICATION_MODES,
-} from "./partner-program";
+} from "./partner-program.ts";
 export type {
   PartnerAction,
   PartnerActionSourceType,
@@ -97,12 +97,12 @@ export type {
   PartnerStatus,
   ValueKind,
   VerificationMode,
-} from "./partner-program";
+} from "./partner-program.ts";
 export {
   ADMIN_NOTIFICATION_KEY_PATTERN,
   ADMIN_NOTIFICATION_KINDS,
   isAdminNotificationKey,
-} from "./admin-notifications";
+} from "./admin-notifications.ts";
 export type {
   AdminNotificationInboxResponse,
   AdminNotificationItem,
@@ -110,21 +110,21 @@ export type {
   AdminNotificationReadRequest,
   AdminNotificationReadResponse,
   AdminNotificationUnreadCountResponse,
-} from "./admin-notifications";
+} from "./admin-notifications.ts";
 export {
   LEGACY_PRODUCTION_ORIGINS,
   PRODUCTION_ORIGINS,
-} from "./production-domains";
+} from "./production-domains.ts";
 export {
   MCB_WITHDRAW_MIN_AVAILABLE_GGC_THB,
   MCB_WITHDRAW_MIN_GGC_AMOUNT_THB,
   evaluateMyCashbackWithdrawGate,
-} from "./mycashback-withdraw-gate";
+} from "./mycashback-withdraw-gate.ts";
 export type {
   MyCashbackWithdrawGateInput,
   MyCashbackWithdrawGateReason,
   MyCashbackWithdrawGateResult,
-} from "./mycashback-withdraw-gate";
+} from "./mycashback-withdraw-gate.ts";
 export {
   QUEST_MEDIA_REQUIRED_SLOTS,
   QUEST_MEDIA_SLOT_KEYS,
@@ -132,21 +132,21 @@ export {
   isQuestMediaSlotKey,
   questMediaAspectRatio,
   questMediaSlotsForSurface,
-} from "./quest-media";
+} from "./quest-media.ts";
 export type {
   QuestMediaLocale,
   QuestMediaSlot,
   QuestMediaSlotKey,
   QuestMediaSurface,
-} from "./quest-media";
+} from "./quest-media.ts";
 export {
   LEGAL_DOCUMENT_MAX_MARKDOWN_BYTES,
   LEGAL_DOCUMENT_MAX_SLUG_LENGTH,
   LEGAL_DOCUMENT_SLUG_PATTERN,
   LEGAL_DOCUMENT_TYPES,
-} from "./legal-documents";
-export { parseLegalMarkdown } from "./legal-markdown";
-export type { LegalMarkdownBlock } from "./legal-markdown";
+} from "./legal-documents.ts";
+export { parseLegalMarkdown } from "./legal-markdown.ts";
+export type { LegalMarkdownBlock } from "./legal-markdown.ts";
 export type {
   AcceptLegalTermsRequest,
   LegalDocumentContent,
@@ -157,7 +157,7 @@ export type {
   LegalTermsAcceptanceStatusResponse,
   LegalTermsAcceptanceTarget,
   LegalTermsAcceptedEvidence,
-} from "./legal-documents";
+} from "./legal-documents.ts";
 export {
   BANNER_APP_DESTINATION_OPTIONS,
   BANNER_APP_DESTINATIONS,
@@ -167,21 +167,21 @@ export {
   isBannerAppDestination,
   isBannerLinkKind,
   resolveBannerAppDestinationPath,
-} from "./banner-destination";
+} from "./banner-destination.ts";
 export type {
   BannerAppDestinationKey,
   BannerAppParamDestinationKey,
   BannerLinkKind,
-} from "./banner-destination";
+} from "./banner-destination.ts";
 export {
   getBannerSlotRowFields,
   getBannerSlotUiStatus,
   listInactiveBannerSlots,
-} from "./banner-slot-status";
+} from "./banner-slot-status.ts";
 export type {
   BannerSlotScheduleInput,
   BannerSlotSource,
   BannerSlotUiStatus,
   InactiveBannerSlotInfo,
   InactiveBannerSlotReason,
-} from "./banner-slot-status";
+} from "./banner-slot-status.ts";
