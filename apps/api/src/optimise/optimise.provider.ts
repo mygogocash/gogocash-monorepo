@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { seedOnlyPartnerTrackingLink } from 'src/affiliate/affiliate-commercial-sync';
+import {
+  seedOnlyPartnerPreviewUrl,
+  seedOnlyPartnerTrackingLink,
+} from 'src/affiliate/affiliate-commercial-sync';
 import {
   AffiliateNetworkProvider,
   NetworkSource,
@@ -82,6 +85,12 @@ export class OptimiseAffiliateProvider implements AffiliateNetworkProvider {
     Object.assign(
       patch,
       seedOnlyPartnerTrackingLink(offer, refreshed.tracking_link),
+    );
+    // #1516 — preview_url is a routing authority and is seeded on the same
+    // terms: it fills a row that has none and never overwrites one.
+    Object.assign(
+      patch,
+      seedOnlyPartnerPreviewUrl(offer, refreshed.preview_url),
     );
     if (typeof refreshed.commission_tracking === 'string') {
       patch.commission_tracking = refreshed.commission_tracking;

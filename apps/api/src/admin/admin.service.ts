@@ -119,6 +119,7 @@ import {
   requireOneOf,
   requireTrimmedString,
 } from 'src/common/mongo-query';
+import { resolveAdminOfferLinkFields } from './admin-offer-link-fields';
 import { buildFeeRateUpdate } from './fee-rate-update';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import { PolicyMediaCleanupService } from 'src/policy/policy-media-cleanup.service';
@@ -1562,11 +1563,10 @@ export class AdminService {
           offer.banner ?? offer.banner_mobile ?? offer.logo_circle,
         )
       : undefined;
-    const trackingLink =
-      typeof updateData.tracking_link === 'string' &&
-      updateData.tracking_link.trim()
-        ? updateData.tracking_link.trim()
-        : offer.tracking_link;
+    // #1516 — preview_url and directory_page ride with an edited tracking_link.
+    // preview_url is a routing authority, so leaving it behind let the mint
+    // authorize a stale destination while the operator's edit appeared to stick.
+    const linkFields = resolveAdminOfferLinkFields(offer, updateData);
     const nextLogoDesktop = logoAsset ?? offer.logo_desktop;
     const nextLogoMobile = logoAsset ?? offer.logo_mobile;
     const nextBanner = bannerAsset ?? offer.banner;
@@ -1602,7 +1602,7 @@ export class AdminService {
           max_cap: updateData.max_cap ?? offer.max_cap ?? 0,
           extra_store: Boolean(updateData.extra_store ?? offer.extra_store),
           is_platform: Boolean(updateData.is_platform ?? offer.is_platform),
-          tracking_link: trackingLink,
+          ...linkFields,
           ...(updateData.merchant_domains !== undefined
             ? { merchant_domains: updateData.merchant_domains }
             : {}),
@@ -1694,11 +1694,10 @@ export class AdminService {
     let bannerAsset: string | undefined;
     let logoAssetProof: PolicyMediaWriteAssets[string] | undefined;
     let bannerAssetProof: PolicyMediaWriteAssets[string] | undefined;
-    const trackingLink =
-      typeof updateData.tracking_link === 'string' &&
-      updateData.tracking_link.trim()
-        ? updateData.tracking_link.trim()
-        : offer.tracking_link;
+    // #1516 — same rule as the legacy path, from the same helper so the two
+    // cannot drift again. This is the drift that produced the bug: tracking_link
+    // was moved in both builders, preview_url in neither.
+    const linkFields = resolveAdminOfferLinkFields(offer, updateData);
     const buildUpdateDocument = () => {
       const nextLogoDesktop = logoAsset ?? offer.logo_desktop;
       const nextLogoMobile = logoAsset ?? offer.logo_mobile;
@@ -1734,7 +1733,7 @@ export class AdminService {
         max_cap: updateData.max_cap ?? offer.max_cap ?? 0,
         extra_store: Boolean(updateData.extra_store ?? offer.extra_store),
         is_platform: Boolean(updateData.is_platform ?? offer.is_platform),
-        tracking_link: trackingLink,
+        ...linkFields,
         ...(updateData.merchant_domains !== undefined
           ? { merchant_domains: updateData.merchant_domains }
           : {}),

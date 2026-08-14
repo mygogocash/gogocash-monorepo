@@ -2,6 +2,7 @@ import {
   AFFILIATE_SYNC_FORBIDDEN_FIELDS,
   buildManagedAffiliateRefreshPatch,
   buildManagedAffiliateSyncUpdate,
+  seedOnlyPartnerPreviewUrl,
   unavailableAffiliateSyncPatch,
 } from './affiliate-commercial-sync';
 
@@ -79,10 +80,65 @@ describe('buildManagedAffiliateSyncUpdate', () => {
     });
 
     // #1331 — an unsafe partner URL is dropped from the insert seed too, never
-    // silently persisted; the safe preview_url still rides the commercial $set.
+    // silently persisted.
     expect(update?.$set).not.toHaveProperty('tracking_link');
     expect(update?.$setOnInsert).not.toHaveProperty('tracking_link');
-    expect(update?.$set.preview_url).toBe('https://safe.example/store');
+
+    /*
+     * #1516 — this assertion INVERTED on purpose; it is not a test relaxed to go
+     * green. It previously read `$set.preview_url`, which pinned the defect: a
+     * resync overwrote an admin-authored preview_url with the partner's. Because
+     * `reviewedMerchantAuthorities` falls back to preview_url and the mint path
+     * selects it, that reverted the one field deciding where a member lands —
+     * the same revert #1486 was filed for. It is now seeded exactly like
+     * tracking_link: insert only.
+     */
+    expect(update?.$set).not.toHaveProperty('preview_url');
+    expect(update?.$setOnInsert.preview_url).toBe('https://safe.example/store');
+  });
+
+  /*
+   * #1516 revert fence, in the style of the tracking_link fence above. An
+   * existing offer is the case that matters: the seed rides $setOnInsert, so a
+   * resync of a row an operator has edited cannot touch either link field.
+   */
+  it('never $set-s preview_url, so a resync cannot revert an operator edit', () => {
+    const update = buildManagedAffiliateSyncUpdate('involve', {
+      offer_id: 77,
+      merchant_id: 88,
+      tracking_link: 'https://partner.example/track',
+      preview_url: 'https://partner.example/preview',
+      currency: 'THB',
+    });
+
+    expect(update?.$set).not.toHaveProperty('preview_url');
+    expect(update?.$set).not.toHaveProperty('tracking_link');
+    // Still seeded for a genuinely new campaign — the fix withdraws the revert,
+    // not the ability to populate a freshly discovered offer.
+    expect(update?.$setOnInsert.preview_url).toBe(
+      'https://partner.example/preview',
+    );
+    // The commercial fields it exists to carry are untouched by all this.
+    expect(update?.$set.currency).toBe('THB');
+  });
+
+  it('refresh seeds preview_url only when the stored offer has none', () => {
+    expect(
+      seedOnlyPartnerPreviewUrl({}, 'https://partner.example/preview'),
+    ).toEqual({ preview_url: 'https://partner.example/preview' });
+
+    // The operator's value wins. Once stored, a partner-seeded and an
+    // admin-authored value are indistinguishable, so "has one" is the only safe
+    // test — the same rule seedOnlyPartnerTrackingLink applies.
+    expect(
+      seedOnlyPartnerPreviewUrl(
+        { preview_url: 'https://operator.example/authored' },
+        'https://partner.example/preview',
+      ),
+    ).toEqual({});
+
+    expect(seedOnlyPartnerPreviewUrl({}, 'javascript:alert(1)')).toEqual({});
+    expect(seedOnlyPartnerPreviewUrl({}, undefined)).toEqual({});
   });
 
   it('refreshes an attached integration through the same commercial-only boundary', () => {
