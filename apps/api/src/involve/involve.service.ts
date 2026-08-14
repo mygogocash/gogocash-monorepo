@@ -167,6 +167,13 @@ type AffiliateMintDiagnosticErrorClass =
   | 'tracked_deeplink_missing'
   | 'completion_fence_missing';
 
+type AffiliateProviderCallOutcome =
+  | 'success'
+  | 'auth_rejected'
+  | 'definitive_rejection'
+  | 'uncertain_failure'
+  | 'invalid_response';
+
 function affiliateMintDiagnosticStatus(
   status: unknown,
 ): AffiliateMintDiagnosticStatus {
@@ -1447,6 +1454,27 @@ export class InvolveService implements OnModuleInit {
     this.logger.error(message);
   }
 
+  private logAffiliateProviderCall(input: {
+    startedAtMs: number;
+    outcome: AffiliateProviderCallOutcome;
+    statusCode?: number | null;
+  }): void {
+    const durationMs = Math.max(0, Math.round(Date.now() - input.startedAtMs));
+    const fields = [
+      'affiliate_deeplink_provider_call',
+      `outcome=${input.outcome}`,
+      `duration_ms=${durationMs}`,
+    ];
+    if (
+      Number.isInteger(input.statusCode) &&
+      Number(input.statusCode) >= 100 &&
+      Number(input.statusCode) <= 599
+    ) {
+      fields.push(`status_code=${input.statusCode}`);
+    }
+    this.logger.log(fields.join(' '));
+  }
+
   private assertReservationMatches(
     reservation: AffiliateMintReservation,
     identity: DestinationIdentity,
@@ -2286,6 +2314,7 @@ export class InvolveService implements OnModuleInit {
     const canonicalDestination = canonicalRequestedDestination(
       createInvolveDto.deeplink,
     );
+    const startedAtMs = Date.now();
     try {
       const res = await axios.post(
         `${this.endpoint}/deeplink/generate`,
@@ -2303,16 +2332,35 @@ export class InvolveService implements OnModuleInit {
         },
       );
       const response = res.data as ResponseGenerateDeeplink;
+      const trackingLink = trustedInvolveTrackingDestination(
+        response.data?.tracking_link,
+      );
+      this.logAffiliateProviderCall({
+        startedAtMs,
+        outcome: 'success',
+        statusCode: typeof res.status === 'number' ? res.status : 200,
+      });
       return {
         ...response,
         data: {
           ...response.data,
-          tracking_link: trustedInvolveTrackingDestination(
-            response.data?.tracking_link,
-          ),
+          tracking_link: trackingLink,
         },
       };
     } catch (error: any) {
+      const statusCode = providerHttpStatus(error);
+      this.logAffiliateProviderCall({
+        startedAtMs,
+        outcome:
+          error instanceof HttpException
+            ? 'invalid_response'
+            : statusCode === 401
+              ? 'auth_rejected'
+              : isDefinitiveProviderRejection(error)
+                ? 'definitive_rejection'
+                : 'uncertain_failure',
+        statusCode,
+      });
       // URL validation above deliberately maps an unsafe provider response to
       // a stable 502. Preserve that boundary instead of wrapping it as a plain
       // Error (which Nest would render as an opaque 500).

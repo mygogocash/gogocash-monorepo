@@ -2122,6 +2122,9 @@ describe('InvolveService', () => {
         const warn = jest
           .spyOn((service as any).logger, 'warn')
           .mockImplementation(() => undefined);
+        const providerCallLog = jest
+          .spyOn((service as any).logger, 'log')
+          .mockImplementation(() => undefined);
 
         await expect(
           service.createAffiliate(dto, user._id.toString()),
@@ -2135,6 +2138,12 @@ describe('InvolveService', () => {
           `error_class=provider_http_error status_code=500`;
         expect(warn).toHaveBeenCalledTimes(1);
         expect(warn).toHaveBeenCalledWith(diagnostic);
+        expect(providerCallLog).toHaveBeenCalledTimes(1);
+        expect(providerCallLog).toHaveBeenCalledWith(
+          expect.stringMatching(
+            /^affiliate_deeplink_provider_call outcome=uncertain_failure duration_ms=\d+ status_code=500$/,
+          ),
+        );
         expectForbiddenFieldsAbsent(JSON.stringify(warn.mock.calls), [
           user._id.toString(),
           requestedDeeplink,
@@ -2142,6 +2151,16 @@ describe('InvolveService', () => {
           reservation.attempt_token,
           providerMessage,
         ]);
+        expectForbiddenFieldsAbsent(
+          JSON.stringify(providerCallLog.mock.calls),
+          [
+            user._id.toString(),
+            requestedDeeplink,
+            reservation.owner_token,
+            reservation.attempt_token,
+            providerMessage,
+          ],
+        );
       });
 
       it.each([
@@ -2547,6 +2566,9 @@ describe('InvolveService', () => {
     // When no token is cached, the service must authenticate first, then call
     // the deeplink endpoint with a Bearer token and the user-scoped aff_sub.
     it('createDeeplinkInvolve > given no cached token > then signs in then posts with Bearer auth and aff_sub', async () => {
+      const providerCallLog = jest
+        .spyOn((service as any).logger, 'log')
+        .mockImplementation(() => undefined);
       cache.get
         .mockResolvedValueOnce(undefined) // first read: empty
         .mockResolvedValueOnce('fresh-tok'); // after signIn
@@ -2580,6 +2602,13 @@ describe('InvolveService', () => {
         headers: { Authorization: 'Bearer fresh-tok' },
         timeout: 10_000,
       });
+      expect(providerCallLog).toHaveBeenCalledTimes(1);
+      expect(providerCallLog).toHaveBeenCalledWith(
+        expect.stringMatching(
+          /^affiliate_deeplink_provider_call outcome=success duration_ms=\d+ status_code=200$/,
+        ),
+      );
+      expect(JSON.stringify(providerCallLog.mock.calls)).not.toContain('u-123');
     });
 
     it('createDeeplinkInvolve > passes the exact canonical coupon destination to the provider payload', async () => {
