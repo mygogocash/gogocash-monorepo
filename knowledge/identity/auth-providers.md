@@ -48,6 +48,52 @@ wallet · apple · x · microsoft
 
 Everything not in that set is shown — **including Facebook and Telegram**.
 
+## Admin-controlled availability (per platform)
+
+Since 2026-08-14 an operator can hide a provider per platform from the admin panel
+at **/auth-providers**, without a code change or a new build. The API is
+`GET /auth/provider-availability` (public, read by every client at startup) and
+`GET`/`PATCH /admin/auth-provider-availability` (`superadmin`).
+
+**The matrix narrows; it never widens.** Precedence, narrowest wins:
+
+1. compiled platform capability — native module present, client ids configured.
+   This is a hard ceiling.
+2. the admin matrix — removes only, within that ceiling.
+3. the iOS Guideline 4.8 rail — applied last, unconditionally.
+
+So a remote `enabled: true` cannot add a provider this binary has no code for.
+That asymmetry is deliberate: a toggle that surfaced a button which then failed
+would be a 2.1 App Completeness rejection, strictly worse than showing fewer
+buttons.
+
+**An absent row is not `false`.** Absent means "no opinion recorded", and each
+client falls back to its compiled default. This is what makes the empty
+collection a no-op rather than a global removal of social login, and it is why
+the admin screen renders three states — on, off, and *not configured*.
+
+**Not seeded, on purpose.** The original plan called for seeding the collection
+with today's values so that enabling the feature changed nothing. That turned out
+to be both unnecessary and harmful: absent-means-no-opinion already makes day one
+a no-op, and writing explicit rows would *freeze* today's values against future
+build changes — a later release that adds Sign in with Apple to Android would be
+silently overridden by a seeded `apple: false`. The collection starts empty and
+gains a row only when an operator makes a real decision.
+
+**The 4.8 rule is enforced twice**, from one definition in
+`packages/contracts/src/auth-provider-availability.ts`: the API refuses an illegal
+write with 409, and the client coerces an illegal payload into a safe one. Two
+enforcement points because the API and an installed binary ship on different
+release cycles — a phone from six weeks ago must be unable to render an illegal
+screen even if the server is wrong.
+
+`PLATFORM_PROVIDER_SUPPORT` in the same file records which provider each platform
+can actually complete, and why not when it cannot, so the admin UI can explain an
+untoggleable cell. It is a declarative **mirror** of what
+`resolveAuthSocialProviders` decides imperatively;
+`apps/app/src/__tests__/platform-provider-support.test.ts` asserts the two agree
+cell by cell, so changing one tells you about the other.
+
 ## iOS: Sign in with Apple first, Google second, coupled (App Review 4.8)
 
 **Current state.** `resolveAuthSocialProviders` returns `["apple", "google"]` on

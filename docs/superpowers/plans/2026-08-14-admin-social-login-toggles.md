@@ -1,5 +1,30 @@
 # Admin-controlled social login, per platform
 
+## Status (2026-08-14)
+
+| Slice | State |
+| --- | --- |
+| Shared contract + the 4.8 rule | shipped — #1815 |
+| 1. Backend contract + the rail | shipped — #1823 |
+| 2. Client consumption, fail-safe | shipped — #1824 |
+| 3. Admin UI | shipped — #1825 |
+| 4. Docs + rollout | this change |
+
+**Slice 4 deviates from the plan below, deliberately: the collection is NOT
+seeded.** The plan called for seeding today's values so enabling the feature
+changed nothing on day one. Once absent-means-no-opinion was implemented, seeding
+became both unnecessary and harmful — an empty collection is already a no-op, and
+explicit rows would *freeze* today's values against future build changes. A later
+release adding Sign in with Apple to Android would be silently overridden by a
+seeded `apple: false`. The collection starts empty and gains a row only when an
+operator makes a real decision, so the "seed check" in Verification below is
+replaced by that guarantee being unit-tested (`readMatrix` returns `{}` for an
+empty collection; the client treats `undefined` and `{}` as "keep compiled
+defaults").
+
+Remaining before the team uses the screen: nothing in code. The founder decides
+when to announce it.
+
 ## Context
 
 Today the provider matrix is compile-time: `apps/app/src/api/backendIntegrationScope.ts`
