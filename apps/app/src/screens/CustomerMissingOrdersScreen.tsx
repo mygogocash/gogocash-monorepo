@@ -1718,11 +1718,16 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     claimHistoryHeader: {
       gap: 4,
     },
+    /**
+     * The same heading as the form section's — it is the other sub-section's heading, and
+     * one at 20/700 beside one at 24/500 read as two different kinds of title.
+     */
     claimHistoryTitle: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 20,
-      fontWeight: "700",
+      fontSize: 24,
+      fontWeight: "500",
+      lineHeight: 30,
     },
     claimHistoryIntro: {
       color: colors.muted,

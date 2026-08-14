@@ -540,6 +540,20 @@ describe("Missing Orders — two sub-sections", () => {
       }
     });
 
+    it("the claim-list heading is the same heading, not a near-match", () => {
+      // Founder call 2026-08-14. It was 20/700 against the form section's 24/500 — two
+      // headings on one page, one bolder and smaller than the other. Read from the section
+      // style rather than re-typed, so the pair cannot drift apart again.
+      const section = styleBody(missingOrdersSource, "sectionTitle");
+      const claimList = styleBody(missingOrdersSource, "claimHistoryTitle");
+
+      for (const property of ["fontSize", "fontWeight", "color"]) {
+        expect(declaration(claimList, property), property).toBe(
+          declaration(section, property),
+        );
+      }
+    });
+
     it("the new wording carries Thai — tc() resolves by the English string", async () => {
       // Rewording drops the old Thai silently: tc() looks the ENGLISH text up, so a title
       // that is not in the catalog renders English to Thai members with nothing failing.
