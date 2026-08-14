@@ -57,6 +57,14 @@ export function mintFailureKind(
   // instead of "try again later", which is why it needs a kind of its own.
   if (reason === "terms_required") return "consent";
   if (UNRECOVERABLE_REASONS.has(reason)) return "unrecoverable";
+  // #1817 — the offer itself cannot be activated (API 422,
+  // PROVIDER_PROGRAM_UNAVAILABLE: disabled, or no reviewed merchant domains).
+  // Classified before the transport reasons because it is a property of the
+  // OFFER, not of this attempt: no number of retries changes it, so it must never
+  // reach the retryable allowlist. Deliberately narrow — widening `unrecoverable`
+  // to cover transport failures would trade a false "try again" for a false "give
+  // up", abandoning mints that would have succeeded.
+  if (reason === "offer_unavailable") return "unrecoverable";
   if (reason === "timeout" || reason === "network_error") return "transient";
   if (reason === "server_error") {
     return status === UNRECOVERABLE_SERVER_STATUS

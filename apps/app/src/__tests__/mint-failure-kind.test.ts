@@ -119,4 +119,39 @@ describe("mintFailureKind", () => {
     expect(mintFailureKind("unauthorized", 503)).toBe("unrecoverable");
     expect(mintFailureKind("invalid_url", 500)).toBe("unrecoverable");
   });
+
+  /*
+   * #1817 — a disabled offer must never offer a retry.
+   *
+   * Before this, a provider 422 fell through to `http_error`, classified
+   * `provider`, and `provider` is in the retryable allowlist. The member was told
+   * "did not activate in time — trying again usually works" above a button that
+   * could never succeed, for an offer that was disabled. Reported on #1525 as a
+   * TikTok Shop failure; it affected every brand whose offer was disabled.
+   */
+  it("classifies offer_unavailable as unrecoverable and never retryable", () => {
+    expect(mintFailureKind("offer_unavailable")).toBe("unrecoverable");
+    expect(isRetryableMintFailure("offer_unavailable")).toBe(false);
+    expect(isRetryableMintFailureKind("unrecoverable")).toBe(false);
+  });
+
+  it("keeps offer_unavailable unrecoverable whatever status accompanies it", () => {
+    // The reason is a property of the offer, not of this attempt, so no status
+    // may soften it back into a retry.
+    expect(mintFailureKind("offer_unavailable", 422)).toBe("unrecoverable");
+    expect(mintFailureKind("offer_unavailable", 503)).toBe("unrecoverable");
+  });
+
+  it("still retries genuine transport failures", () => {
+    // The guard against over-correcting: a false "give up" abandons a mint that
+    // would have worked, which is the more expensive error.
+    //
+    // `http_error` is NOT in this list — it is already in UNRECOVERABLE_REASONS.
+    // #1817 was filed believing 422 fell through to a retryable `provider`; it
+    // did not, so splitting `offer_unavailable` out buys naming and telemetry,
+    // not a behaviour fix. This assertion is what caught that.
+    expect(isRetryableMintFailure("timeout")).toBe(true);
+    expect(isRetryableMintFailure("network_error")).toBe(true);
+    expect(isRetryableMintFailure("http_error")).toBe(false);
+  });
 });

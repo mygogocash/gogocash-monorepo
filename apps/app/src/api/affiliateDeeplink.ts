@@ -105,6 +105,17 @@ export type MintFallbackReason =
   | "terms_required"
   | "rate_limited"
   | "server_error"
+  /**
+   * The program itself cannot be activated — the provider returned 422, which the
+   * API raises as `PROVIDER_PROGRAM_UNAVAILABLE` for a disabled offer or one with
+   * no reviewed merchant domains.
+   *
+   * #1817: this used to fall through to `http_error`, which classifies as
+   * `provider` and IS retryable, so the member saw "did not activate in time —
+   * trying again usually works" above a button that could never succeed. The
+   * signal existed at the boundary the whole time; only this mapping was missing.
+   */
+  | "offer_unavailable"
   | "http_error"
   | "timeout"
   | "network_error"
@@ -178,6 +189,12 @@ function fallbackReasonForStatus(status: number): MintFallbackReason {
   if (status === 401) return "unauthorized";
   if (status === 428) return "terms_required";
   if (status === 429) return "rate_limited";
+  // 422 is the API's PROVIDER_PROGRAM_UNAVAILABLE — a disabled offer, or one with
+  // no reviewed merchant domains. Permanent for this offer, so it must not be
+  // retryable (#1817). 404 (`provider_offer_not_found`) is deliberately NOT
+  // included: a stale offer id can resolve on a refreshed catalogue, so treating
+  // it as permanent would abandon a mint that could still succeed.
+  if (status === 422) return "offer_unavailable";
   if (status >= 500) return "server_error";
   return "http_error";
 }
