@@ -48,15 +48,34 @@ ASC → App Review Information → Sign-in required → provide credentials + no
 
 ```text
 1. Open GoGoCash.
-2. Tap Log in / Sign in.
-3. Choose Email (email/password path).
-4. Enter the credentials in this form.
-5. Home shows offers / brands after sign-in.
-6. Wallet shows balance; payout methods are PromptPay / bank — do not complete
+2. A consent prompt appears on first launch. Either choice continues; nothing
+   is restricted by declining. This prompt is analytics consent required by
+   Thailand's PDPA. It is not a cookie or tracking prompt: the iOS app has no
+   web view and sets no cookies, and the app does not track users, so App
+   Tracking Transparency does not apply.
+3. Tap Log in / Sign in.
+4. Tap "Use email instead", below the phone number field.
+5. Enter the credentials in this form.
+6. Home shows offers / brands after sign-in.
+7. Wallet shows balance; payout methods are PromptPay / bank — do not complete
    a real withdrawal during review unless asked.
-7. Account deletion: Profile → Account Settings → delete, or
+8. Account deletion: Profile → Account Settings → delete, or
    https://app.gogocash.co/account-deletion
+
+Sign-in options on iOS are phone number with SMS one-time code, and email with
+password. Both are GoGoCash's own account system. The app offers no third-party
+login service on iOS, and no third-party account linking in Profile.
 ```
+
+Both added paragraphs exist because of the 2026-08-13 rejection
+(`64251591-0394-46a3-a9d5-10d3111b83bd`): Guideline 4.8 for login services and
+5.1.2(i) for the consent prompt. Keep them in Review Notes until Sign in with
+Apple ships — a reviewer who has to infer either answer is a reviewer who can
+reach the wrong one twice.
+
+Step 4 is worded literally on purpose. The screen leads with a phone number
+field; "Use email instead" is the link that switches paths, and a reviewer
+looking for an "Email" button will not find one.
 
 ### Contact
 
