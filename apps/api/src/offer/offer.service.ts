@@ -44,7 +44,22 @@ import { TopBrandConfig } from './schemas/top-brand-config.schema';
 import { LandingRailConfig } from './schemas/landing-rail-config.schema';
 import { Coupon } from './schemas/coupon.schema';
 import { UpdateCouponDto } from './dto/update-offer.dto';
-import { MissionOrder } from './schemas/missing-order.schema';
+import {
+  MISSION_ORDER_STATUSES,
+  MissionOrder,
+  type MissionOrderStatus,
+} from './schemas/missing-order.schema';
+
+/**
+ * Customer-facing filters on the claim list (founder call 2026-08-14). Every field is
+ * optional and caller-supplied, so each is validated in `getMissingOrder` before it can
+ * reach the query.
+ */
+export type MissingOrderListFilters = {
+  status?: string;
+  dateFrom?: string;
+  dateTo?: string;
+};
 import {
   type CommandOwnedStoredMediaAsset,
   StoredMediaService,
@@ -2512,15 +2527,47 @@ export class OfferService implements OnApplicationBootstrap {
     limit: number,
     search: string,
     user_id: string,
+    filters?: MissingOrderListFilters,
   ) {
     // Escape user input before using it as a regex (ReDoS / injection guard).
     const safeSearch = escapeRegexLiteral(search ?? '');
+    /*
+     * Status and date filters (founder call 2026-08-14) are applied in the QUERY, never to
+     * an already-paginated page: filtering after the fact returns a short page and a total
+     * that disagrees with it.
+     *
+     * Every caller-supplied value is validated before it reaches the filter. `user_id` is
+     * assigned last and unconditionally, so no filter can widen the caller's own scope.
+     */
+    const status = MISSION_ORDER_STATUSES.includes(
+      filters?.status as MissionOrderStatus,
+    )
+      ? (filters?.status as MissionOrderStatus)
+      : undefined;
+    // An Invalid Date in a Mongo comparison matches nothing, so a typo would silently empty
+    // the member's list. Dropped instead.
+    const parseDate = (value?: string) => {
+      if (!value) return undefined;
+      const parsed = new Date(value);
+      return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+    };
+    const dateFrom = parseDate(filters?.dateFrom);
+    const dateTo = parseDate(filters?.dateTo);
+    const purchaseDateRange = {
+      ...(dateFrom ? { $gte: dateFrom } : {}),
+      ...(dateTo ? { $lte: dateTo } : {}),
+    };
+
     const filter = {
-      user_id: new Types.ObjectId(user_id),
       $or: [
         { order_id: { $regex: safeSearch, $options: 'i' } },
         { orderId: { $regex: safeSearch, $options: 'i' } },
       ],
+      ...(status ? { status } : {}),
+      ...(Object.keys(purchaseDateRange).length
+        ? { purchase_date: purchaseDateRange }
+        : {}),
+      user_id: new Types.ObjectId(user_id),
     };
     const data = await this.missionOrderModel
       .find(filter)

@@ -2566,6 +2566,74 @@ describe('OfferService', () => {
       expect(result.total).toBe(1);
     });
 
+    /*
+     * Founder call 2026-08-14: the claim list gains Status and Date Range filters, to match
+     * the wallet's. They are applied in the QUERY, not to a fetched page — filtering after
+     * pagination would return a short page and a total that disagreed with it.
+     *
+     * These are filters on a money-adjacent record, so each test below pins the boundary:
+     * the caller's own scope is never widened, and no caller-supplied value reaches the
+     * query without validation.
+     */
+    it('getMissingOrder > given a known status > then the query filters on it', async () => {
+      const userId = new Types.ObjectId().toHexString();
+
+      await service.getMissingOrder(1, 10, '', userId, {
+        status: 'approved',
+      });
+
+      expect(missionOrderModel.find.mock.calls[0][0].status).toBe('approved');
+    });
+
+    it('getMissingOrder > given an unknown status > then it is ignored rather than queried', async () => {
+      const userId = new Types.ObjectId().toHexString();
+
+      await service.getMissingOrder(1, 10, '', userId, {
+        status: 'not-a-status' as never,
+      });
+
+      expect(missionOrderModel.find.mock.calls[0][0].status).toBeUndefined();
+    });
+
+    it('getMissingOrder > given a date range > then the query bounds purchase_date', async () => {
+      const userId = new Types.ObjectId().toHexString();
+
+      await service.getMissingOrder(1, 10, '', userId, {
+        dateFrom: '2026-07-01T00:00:00.000Z',
+        dateTo: '2026-07-31T00:00:00.000Z',
+      });
+
+      const range = missionOrderModel.find.mock.calls[0][0].purchase_date;
+      expect(range.$gte).toEqual(new Date('2026-07-01T00:00:00.000Z'));
+      expect(range.$lte).toEqual(new Date('2026-07-31T00:00:00.000Z'));
+    });
+
+    it('getMissingOrder > given an unparseable date > then it is dropped instead of reaching the query', async () => {
+      // An Invalid Date in a Mongo comparison matches nothing, so a typo would silently
+      // empty the member's list rather than being ignored.
+      const userId = new Types.ObjectId().toHexString();
+
+      await service.getMissingOrder(1, 10, '', userId, {
+        dateFrom: 'yesterday-ish',
+      });
+
+      expect(
+        missionOrderModel.find.mock.calls[0][0].purchase_date,
+      ).toBeUndefined();
+    });
+
+    it('getMissingOrder > given filters > then they never widen the user scope', async () => {
+      const userId = new Types.ObjectId();
+
+      await service.getMissingOrder(1, 10, '', userId.toHexString(), {
+        status: 'approved',
+        dateFrom: '2026-07-01T00:00:00.000Z',
+      });
+
+      const filter = missionOrderModel.find.mock.calls[0][0];
+      expect(filter.user_id.toHexString()).toBe(userId.toHexString());
+    });
+
     it('getMissingOrder > given a canonical claim > then returns the explicit customer DTO without Admin or migration fields', async () => {
       const userId = new Types.ObjectId();
       const claimId = new Types.ObjectId();

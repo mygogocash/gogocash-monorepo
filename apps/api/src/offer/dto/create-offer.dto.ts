@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
+import { MISSION_ORDER_STATUSES } from '../schemas/missing-order.schema';
 
 /**
  * Legacy create-offer body stub. Admin offer writes use UpdateOfferAdminDto /
@@ -55,4 +56,26 @@ export class GetMissingOrderDto {
   @IsOptional()
   @IsString()
   search?: string;
+
+  /*
+   * Claim-list filters (founder call 2026-08-14). Typed as strings here and VALIDATED in
+   * the service against the canonical status list and real date parsing — the DTO only
+   * guarantees the shape, not that the values are meaningful.
+   */
+  @ApiProperty({ required: false, enum: MISSION_ORDER_STATUSES })
+  @IsOptional()
+  @IsString()
+  status?: string;
+
+  /** ISO date. Claims with a purchase date before this are excluded. */
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  dateFrom?: string;
+
+  /** ISO date. Claims with a purchase date after this are excluded. */
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  dateTo?: string;
 }

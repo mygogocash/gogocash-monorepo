@@ -453,7 +453,13 @@ export class OfferController {
     @Body() body: GetMissingOrderDto,
   ) {
     const id = request.user?.sub ?? '';
-    const { page, limit, search } = body;
-    return this.offerService.getMissingOrder(page, limit, search, id);
+    const { page, limit, search, status, dateFrom, dateTo } = body;
+    // The id comes from the verified token, never the body — filters narrow a member's own
+    // claims, they can never reach someone else's.
+    return this.offerService.getMissingOrder(page, limit, search, id, {
+      status,
+      dateFrom,
+      dateTo,
+    });
   }
 }

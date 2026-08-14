@@ -500,6 +500,33 @@ describe('OfferController', () => {
   });
 
   describe('getMissingOrder', () => {
+    it('getMissingOrder > given filters in the body > then they reach the service, and the caller id still comes from the token', async () => {
+      const body = {
+        page: 1,
+        limit: 10,
+        search: '',
+        status: 'approved',
+        dateFrom: '2026-07-01T00:00:00.000Z',
+        dateTo: '2026-07-31T00:00:00.000Z',
+        // A body-supplied user id must be ignored: the scope comes from the token.
+        user_id: 'someone-else',
+      } as GetMissingOrderDto;
+
+      await controller.getMissingOrder(makeAuthRequest('user-11'), body);
+
+      expect(service.getMissingOrder).toHaveBeenCalledWith(
+        1,
+        10,
+        '',
+        'user-11',
+        {
+          status: 'approved',
+          dateFrom: '2026-07-01T00:00:00.000Z',
+          dateTo: '2026-07-31T00:00:00.000Z',
+        },
+      );
+    });
+
     // This endpoint destructures pagination out of the BODY (not the query) and
     // scopes results to the authenticated caller.
     it('getMissingOrder > given a body with pagination > then forwards page/limit/search plus the caller id', async () => {
@@ -512,11 +539,14 @@ describe('OfferController', () => {
       await controller.getMissingOrder(makeAuthRequest('user-11'), body);
 
       expect(service.getMissingOrder).toHaveBeenCalledTimes(1);
+      // The filter bag arrived on 2026-08-14; absent fields stay undefined so the service
+      // applies nothing rather than defaulting a member into a narrower list.
       expect(service.getMissingOrder).toHaveBeenCalledWith(
         2,
         5,
         'pending',
         'user-11',
+        { status: undefined, dateFrom: undefined, dateTo: undefined },
       );
     });
   });
