@@ -507,6 +507,8 @@
   "mobileRegionSoutheastAsia": "เอเชียตะวันออกเฉียงใต้",
   "mobileGoLinkChecking": "กำลังตรวจสอบร้านค้า…",
   "mobileGoLinkUnsupportedStore": "GoGoLink ยังไม่รองรับร้านค้านี้",
+  "mobileGoLinkProductNotCovered": "ยังไม่มีเงินคืนสำหรับสินค้าของร้านนี้",
+  "mobileGoLinkProductNotCoveredHint": "คุณยังซื้อได้ตามปกติ เพียงแต่จะไม่ได้รับเงินคืนจากลิงก์นี้",
   "mobileGoLinkRealRateNote": "อัตราเงินคืนที่แสดงคืออัตราสูงสุดปัจจุบันของร้านค้า การอนุมัติขั้นสุดท้ายขึ้นอยู่กับร้านค้าและเงื่อนไขของข้อเสนอ",
   "mobileSearchPlaceholder": "ค้นหาแบรนด์",
   "mobileSearchTrendingHeading": "การค้นหายอดนิยม",

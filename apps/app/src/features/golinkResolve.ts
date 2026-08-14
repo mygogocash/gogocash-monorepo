@@ -302,6 +302,39 @@ export function shouldLookupGoLinkXtraShop(options: {
   return code === "TH";
 }
 
+/**
+ * True when tracking THIS pasted link depends on Xtra shop coverage, so falling
+ * back to the parent brand campaign would mis-sell it (#1410).
+ *
+ * The parent Shopee campaign deeplink does not preserve a product: the member
+ * lands on the Shopee home feed. Confirmed on build 0.7.0 (73), which already
+ * contains #1803's click-boundary re-resolution — both the short link and the
+ * fully resolved canonical product URL opened HomeActivity, while a direct
+ * Android VIEW intent on that same URL opened the product. So the destroyed
+ * product identity is inside the affiliate hop, not in anything this app sends,
+ * and no further client change can recover it.
+ *
+ * Given that, falling back to the parent offer is worse than refusing: it
+ * advertises a cashback rate, drops the member on a home feed, and lets them shop
+ * believing they are tracked. An explicit promise followed by silent non-payment
+ * is the worst available outcome — strictly worse than saying so upfront.
+ *
+ * Scoped to PRODUCT urls on purpose. A Shopee shop or home link has no product to
+ * preserve, so the parent campaign is the right answer there and keeps earning;
+ * only a parsed `shopId` (i.e. an `i.{shopId}.{itemId}` product path) makes
+ * coverage load-bearing.
+ */
+export function goLinkProductRequiresXtraCoverage(options: {
+  readonly brandToken: string | null;
+  readonly pastedUrl: string;
+  readonly region?: string | null;
+}): boolean {
+  if (!shouldLookupGoLinkXtraShop(options)) {
+    return false;
+  }
+  return parseShopeeShopIdFromUrl(options.pastedUrl) !== null;
+}
+
 /** Exact shopId lookup against GET /explore/shops (Involve country label). */
 export function buildGoLinkXtraShopQuery(options: {
   readonly shopId: string | number;

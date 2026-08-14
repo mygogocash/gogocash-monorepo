@@ -724,6 +724,30 @@ export function GoLinkResultDialog({
                 ) : null}
               </View>
             ) : null}
+            {/*
+              #1410 — deliberately NOT the "store isn't supported" copy above.
+              Shopee is supported and promoted elsewhere in the app, so telling
+              the member otherwise would answer a real problem with a false
+              explanation. This says what is actually true: cashback cannot be
+              tracked for THIS shop's products, and no rate is advertised.
+            */}
+            {live && match.status === "product_not_covered" ? (
+              <View style={styles.resultResolvingWrap}>
+                <Text style={styles.resultTitle}>
+                  {tc("Cashback isn't available for this shop's products yet.")}
+                </Text>
+                <Text style={styles.resultHost}>
+                  {tc(
+                    "You can still buy it — you just won't earn cashback on this link.",
+                  )}
+                </Text>
+                {sourceHost ? (
+                  <Text numberOfLines={1} style={styles.resultHost}>
+                    {tc("Link from")} {sourceHost}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
             {matchedOffer ? (
               <>
                 <View style={styles.resultProductWrap}>

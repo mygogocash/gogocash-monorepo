@@ -32,6 +32,7 @@ import {
   goLinkBrandTokenFromUrl,
   mapXtraShopToGoLinkOffer,
   matchGoLinkOffer,
+  goLinkProductRequiresXtraCoverage,
   parseShopeeShopIdFromUrl,
   shouldLookupGoLinkXtraShop,
   type GoLinkOfferLike,
@@ -53,7 +54,15 @@ function goLinkBrandId(offer: GoLinkOfferLike): string {
 
 export type GoLinkResolutionState = {
   offer: GoLinkOfferLike | null;
-  status: "loading" | "matched" | "unmatched";
+  /**
+   * `product_not_covered` is distinct from `unmatched` on purpose (#1410).
+   *
+   * `unmatched` renders "This store isn't supported by GoGoLink yet", which is
+   * false for a Shopee product: Shopee IS supported, and the member can see it
+   * promoted elsewhere in the app. Only this shop's products cannot be tracked.
+   * Reusing `unmatched` would answer a true problem with a false explanation.
+   */
+  status: "loading" | "matched" | "unmatched" | "product_not_covered";
 };
 
 const EMPTY_PRODUCT_PREVIEW: GoLinkProductPreview = {
@@ -155,10 +164,37 @@ export function useGoLinkResolution(
         const xtraOffer = xtraRow
           ? mapXtraShopToGoLinkOffer(xtraRow, parentOffer)
           : null;
-        const offer = xtraOffer ?? parentOffer;
+
+        /*
+         * #1410 — fail closed instead of selling the parent campaign.
+         *
+         * For a Shopee PRODUCT url with no Xtra shop row, `xtraOffer` is null and
+         * this used to fall back to `parentOffer`. That parent campaign deeplink
+         * does not preserve the product: the member was shown a cashback rate,
+         * sent to the Shopee home feed, and shopped believing they were tracked.
+         * Proven on build 0.7.0 (73) — which already contains #1803's
+         * re-resolution — so it is not a client bug left to fix.
+         *
+         * Refusing costs real earnings on uncovered products, which is why it is
+         * scoped to product urls only: a Shopee shop or home link has nothing to
+         * preserve and still mints through the parent.
+         */
+        const requiresCoverage = goLinkProductRequiresXtraCoverage({
+          brandToken,
+          pastedUrl: href,
+          region,
+        });
+        const offer = xtraOffer ?? (requiresCoverage ? null : parentOffer);
 
         if (active) {
-          setMatch({ offer, status: offer ? "matched" : "unmatched" });
+          setMatch({
+            offer,
+            status: offer
+              ? "matched"
+              : requiresCoverage
+                ? "product_not_covered"
+                : "unmatched",
+          });
         }
         if (offer && active) {
           const preview = await fetchGoLinkPreview({
