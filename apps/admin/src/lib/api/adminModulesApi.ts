@@ -713,9 +713,21 @@ export async function patchAuthProviderAvailability(
     enabled: boolean;
   }>,
 ) {
+  // The wire shape is the API's UpdateAuthProviderAvailabilityDto: a
+  // platform-keyed matrix, validated with forbidNonWhitelisted — any other
+  // top-level key is rejected with 400 before the 4.8 rail is even consulted.
+  // The per-cell list stays the function's signature because it matches how
+  // the matrix component stages edits; only the body is reshaped.
+  const body: Partial<
+    Record<AuthPlatform, Partial<Record<AuthProviderId, boolean>>>
+  > = {};
+  for (const { platform, provider, enabled } of changes) {
+    (body[platform] ??= {})[provider] = enabled;
+  }
+
   const { data } = await client.patch<AuthProviderAvailability>(
     "/admin/auth-provider-availability",
-    { changes },
+    body,
   );
   return data ?? {};
 }

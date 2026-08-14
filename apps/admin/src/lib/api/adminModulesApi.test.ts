@@ -4,6 +4,7 @@ const mockClient = vi.hoisted(() => ({
   get: vi.fn(),
   put: vi.fn(),
   post: vi.fn(),
+  patch: vi.fn(),
   delete: vi.fn(),
 }));
 
@@ -25,6 +26,7 @@ import {
   getSubscriptionStats,
   getSubscriptions,
   postMissingOrderNote,
+  patchAuthProviderAvailability,
   postStuckReservationsClear,
   postWalletAdjust,
   putMissingOrderReject,
@@ -305,6 +307,34 @@ describe("adminModulesApi", () => {
     expect(mockClient.post).toHaveBeenCalledWith(
       "/admin/affiliate/stuck-reservations/clear",
       { reservation_ids: ["res-1", "res-2"] },
+    );
+  });
+
+  /**
+   * The wire shape is the API's UpdateAuthProviderAvailabilityDto: a
+   * platform-keyed matrix validated with forbidNonWhitelisted. The first
+   * shipped client sent `{ changes: [...] }` and EVERY save died with 400
+   * "property changes should not exist" — including legal ones. Verified
+   * against production 2026-08-14; the API was crash-looping when this client
+   * was written, so no integration run ever exercised the body.
+   */
+  it("patchAuthProviderAvailability__given_cell_changes__then_sends_the_platform_keyed_matrix", async () => {
+    mockClient.patch.mockResolvedValueOnce({ data: { ios: { apple: true } } });
+
+    await expect(
+      patchAuthProviderAvailability([
+        { platform: "ios", provider: "apple", enabled: true },
+        { platform: "ios", provider: "google", enabled: true },
+        { platform: "web", provider: "line", enabled: false },
+      ]),
+    ).resolves.toEqual({ ios: { apple: true } });
+
+    expect(mockClient.patch).toHaveBeenCalledWith(
+      "/admin/auth-provider-availability",
+      {
+        ios: { apple: true, google: true },
+        web: { line: false },
+      },
     );
   });
 });
