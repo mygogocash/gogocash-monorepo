@@ -649,5 +649,11 @@
   "mobileRatingRetry": "ลองอีกครั้ง",
   "walletTotalCashbackAvailable": "ยอดเงินคืนที่ถอนได้",
   "withdrawMethodEmptyLine1": "เลือกวิธีรับเงินที่คุณต้องการ",
-  "withdrawMethodEmptyLine2": "เพิ่มช่องทางรับเงินของคุณด้านล่าง"
+  "withdrawMethodEmptyLine2": "เพิ่มช่องทางรับเงินของคุณด้านล่าง",
+  "pdpaConsentBannerNativeTitle": "เราใช้การวิเคราะห์ในแอปเพื่อพัฒนา GoGoCash",
+  "pdpaConsentBannerNativeBodyPart1": "GoGoCash ไม่ติดตามคุณข้ามแอปหรือเว็บไซต์ของบริษัทอื่น และไม่แบ่งปันข้อมูลของคุณให้นายหน้าข้อมูลหรือผู้โฆษณา หากต้องการดูข้อมูลที่เราเก็บและเปลี่ยนการตั้งค่า โปรดอ่าน",
+  "pdpaConsentNativeSettings": "ตั้งค่าความเป็นส่วนตัว",
+  "pdpaConsentNativeEssentialOnly": "เฉพาะที่จำเป็น",
+  "pdpaConsentNativeAllow": "อนุญาตการวิเคราะห์",
+  "pdpaConsentNativeHeroHint": "แตะครั้งเดียวเพื่อเปิดการวิเคราะห์ในแอป คุณปิดได้ทุกเมื่อจากด้านล่าง"
 }

@@ -1,0 +1,33 @@
+appId: co.gogocash.app
+---
+# App Review 5.1.2(i) — submission 64251591-0394-46a3-a9d5-10d3111b83bd,
+# rejected 2026-08-13. The native consent prompt was showing the website's
+# cookie wording ("We use cookies in the delivery of our services", "Accept all
+# cookies"), so the reviewer read it as a tracking consent and asked for App
+# Tracking Transparency. The binary has no WebView and sets no cookies; only the
+# wording was wrong.
+#
+# This flow is the on-device receipt for that fix: it asserts the running app
+# shows the corrected prompt and the word "cookie" appears nowhere on it, then
+# follows the prompt's own settings link and asserts the same of the Privacy
+# Center — the screen that used to say "advertising measurement cookies" one tap
+# behind the prompt.
+#
+# Run this against a fresh install (clearState) — the prompt shows once per
+# install, and a dismissed one would make every assertion below vacuous.
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Allow analytics"
+    timeout: 30000
+- assertVisible: "We use in-app analytics to improve GoGoCash."
+- assertVisible: "Essential only"
+- assertVisible: "Privacy settings"
+- assertNotVisible: ".*[Cc]ookie.*"
+- tapOn: "Privacy settings"
+- extendedWaitUntil:
+    visible: "Consent preferences"
+    timeout: 30000
+- assertNotVisible: ".*[Cc]ookie.*"
+- assertNotVisible: "Marketing analytics"
+- assertNotVisible: "Session replay"

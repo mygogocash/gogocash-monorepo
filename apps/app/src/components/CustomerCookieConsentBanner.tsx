@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "expo-router";
-import { Cookie as CookieIcon } from "@mobile/theme/icons";
+import {
+  Cookie as CookieIcon,
+  ShieldCheck as ShieldCheckIcon,
+} from "@mobile/theme/icons";
 import {
   Platform,
   ScrollView,
@@ -13,6 +16,10 @@ import Svg, { Path } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { webCookieConsentBanner } from "@mobile/design/webDesignParity";
+import {
+  resolveBannerAcceptGrants,
+  resolveConsentBannerCopy,
+} from "@mobile/pdpa/consentBannerCopy";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
@@ -98,6 +105,10 @@ function dispatchCookieDismissedEvent() {
 }
 
 export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean }) {
+  // Native says nothing about cookies — there are none in the binary (App Review
+  // 5.1.2(i), 2026-08-13). See pdpa/consentBannerCopy.ts for the full reasoning.
+  const copy = resolveConsentBannerCopy(Platform.OS);
+  const ConsentIcon = Platform.OS === "web" ? CookieIcon : ShieldCheckIcon;
   const styles = useThemedStyles(createCookieConsentBannerStyles);
   const tc = useCopy();
   const router = useRouter();
@@ -142,8 +153,15 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
     // banner dismissed once the server confirms it — previously this POSTed to a
     // non-existent web-relative `/api/pdpa/consent`, swallowed the 404, and
     // dismissed regardless, so consent was never recorded.
-    // "Accept all cookies" grants product + marketing analytics (GA/Ads). Session
-    // replay stays opt-in via Privacy Center (more invasive surface).
+    // On web "Accept all cookies" grants product + marketing analytics (GA/Ads).
+    // On native the affirmative button grants product analytics ONLY: marketing
+    // maps to the GA destination, which is web-only, so granting it on iOS would
+    // record an ad-adjacent consent that nothing consumes. Session replay stays
+    // opt-in via Privacy Center on every platform (more invasive surface).
+    const grants = resolveBannerAcceptGrants(Platform.OS);
+    // PDPA demonstrability: the audit row must name the wording the person
+    // actually saw, and the two platforms no longer show the same prompt.
+    const surface = Platform.OS === "web" ? "web" : "app";
     void (async () => {
       let recorded = false;
       setSubmitting(true);
@@ -153,20 +171,24 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
           method: "IN_APP_ONBOARDING",
           purposes: [
             {
-              consentText: "Essential cashback & contract — banner accept",
+              consentText: `Essential cashback & contract — banner accept (${surface})`,
               granted: true,
               purposeCode: "CASHBACK_TRACKING",
             },
             {
-              consentText: "Product analytics — banner accept",
-              granted: true,
+              consentText: `Product analytics — banner accept (${surface})`,
+              granted: grants.product_analytics,
               purposeCode: "ANALYTICS_TRACKING",
             },
-            {
-              consentText: "Marketing analytics — banner accept",
-              granted: true,
-              purposeCode: "marketing_analytics",
-            },
+            ...(grants.marketing_analytics
+              ? [
+                  {
+                    consentText: `Marketing analytics — banner accept (${surface})`,
+                    granted: true,
+                    purposeCode: "marketing_analytics",
+                  },
+                ]
+              : []),
           ],
         });
       } catch {
@@ -177,7 +199,10 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
         // PDPA: persist grants so PostHog + GA may initialize on the next load.
         // skipRemote: the audit row was just written above.
         await writeGranularConsent(
-          { product_analytics: true, marketing_analytics: true },
+          {
+            product_analytics: grants.product_analytics,
+            marketing_analytics: grants.marketing_analytics,
+          },
           { skipRemote: true },
         );
         dismissCookieBanner();
@@ -193,6 +218,7 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
   }, [router]);
 
   const rejectNonEssential = useCallback(() => {
+    const surface = Platform.OS === "web" ? "web" : "app";
     void (async () => {
       let recorded = false;
       setSubmitting(true);
@@ -202,17 +228,17 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
           method: "IN_APP_ONBOARDING",
           purposes: [
             {
-              consentText: "Essential cashback & contract — reject non-essential",
+              consentText: `Essential cashback & contract — reject non-essential (${surface})`,
               granted: true,
               purposeCode: "CASHBACK_TRACKING",
             },
             {
-              consentText: "Product analytics — reject non-essential",
+              consentText: `Product analytics — reject non-essential (${surface})`,
               granted: false,
               purposeCode: "ANALYTICS_TRACKING",
             },
             {
-              consentText: "Marketing analytics — banner decline",
+              consentText: `Marketing analytics — banner decline (${surface})`,
               granted: false,
               purposeCode: "marketing_analytics",
             },
@@ -247,18 +273,20 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
       ]}
     >
       <View style={[styles.cookieIconWrap, isDesktop ? null : styles.cookieIconWrapMobile]}>
-        <CookieIcon color="#F4C430" size={isDesktop ? 34 : 28} strokeWidth={2} />
+        {/* A cookie glyph over "we do not track you" is the same defect as the
+            old wording, so native draws a shield instead. */}
+        <ConsentIcon color="#F4C430" size={isDesktop ? 34 : 28} strokeWidth={2} />
       </View>
       <View style={styles.cookieCopy}>
         <Text style={[styles.cookieTitle, isDesktop ? null : styles.cookieTitleMobile]}>
-          {tc(webCookieConsentBanner.title)}
+          {tc(copy.title)}
         </Text>
         <Text style={[styles.cookieBody, isDesktop ? null : styles.cookieBodyMobile]}>
-          {tc(webCookieConsentBanner.bodyPart1)}
+          {tc(copy.bodyPart1)}
           <Text onPress={openPrivacyNotice} style={styles.cookiePrivacyLink}>
-            {tc(webCookieConsentBanner.privacyNoticeLabel)}
+            {tc(copy.privacyNoticeLabel)}
           </Text>
-          {tc(webCookieConsentBanner.bodyPart2)}
+          {tc(copy.bodyPart2)}
         </Text>
       </View>
     </View>
@@ -266,7 +294,7 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
 
   return (
     <View
-      accessibilityLabel={tc(webCookieConsentBanner.title)}
+      accessibilityLabel={tc(copy.title)}
       accessibilityRole="alert"
       style={[
         styles.cookieBanner,
@@ -320,7 +348,7 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
                 isDesktop ? null : styles.cookieSettingsLinkText,
               ]}
             >
-              {tc(webCookieConsentBanner.decline)}
+              {tc(copy.decline)}
             </Text>
             {isDesktop ? null : <CookieSettingsArrow color={SETTINGS_LINK_COLOR} />}
           </MotionPressable>
@@ -346,7 +374,7 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
                   isDesktop ? null : styles.cookieDecisionText,
                 ]}
               >
-                {tc(webCookieConsentBanner.rejectNonEssential)}
+                {tc(copy.rejectNonEssential)}
               </Text>
             </MotionPressable>
             <MotionPressable
@@ -367,7 +395,7 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
                   isDesktop ? null : styles.cookieDecisionText,
                 ]}
               >
-                {tc(webCookieConsentBanner.allow)}
+                {tc(copy.allow)}
               </Text>
             </MotionPressable>
           </View>
@@ -557,8 +585,10 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
     width: "auto",
   },
   // flexBasis 0 + equal grow: both halves stay identical however long either
-  // label is, so "Reject non-essential" can never out-size "Accept all cookies"
-  // and reintroduce the 360pt clipping this layout already had once.
+  // label is, so the decline can never out-size the accept and reintroduce the
+  // 360pt clipping this layout already had once. The labels differ per platform
+  // ("Reject non-essential"/"Accept all cookies" on web, "Essential only"/"Allow
+  // analytics" on native), which is exactly why the widths are computed, not set.
   cookieDecisionButton: {
     flexBasis: 0,
     flexGrow: 1,

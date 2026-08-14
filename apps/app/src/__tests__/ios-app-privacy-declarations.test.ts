@@ -56,6 +56,41 @@ describe("iOS App Privacy declarations kit (#1124)", () => {
     expect(declarations).not.toMatch(/REPLACE_WITH|CHANGE_ME|TODO_FILL/i);
   });
 
+  it("store kit > given no tracking > then the binary declares no ATT and no cookie prompt", () => {
+    // App Review 5.1.2(i), submission 64251591-0394-46a3-a9d5-10d3111b83bd
+    // (2026-08-13). Apple read the native consent prompt's cookie wording as a
+    // tracking consent and asked for App Tracking Transparency. We answered with
+    // Apple's first remediation option — the app does not track, so the wording
+    // was corrected rather than ATT added — and told App Review exactly that.
+    //
+    // This is the CI guard behind that reply. "We do not track" stops being a
+    // claim in an email and becomes an invariant: the day someone adds an
+    // advertising or attribution SDK, this fails and the ASC privacy answer
+    // ("Do you use data for tracking? -> No") must be revisited first.
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(mobileRoot, "package.json"), "utf8"),
+    ) as { dependencies?: Record<string, string> };
+    const dependencies = Object.keys(pkg.dependencies ?? {});
+
+    expect(dependencies).not.toContain("expo-tracking-transparency");
+    expect(dependencies).not.toContain("react-native-tracking-transparency");
+    expect(appConfig).not.toMatch(/NSUserTrackingUsageDescription/);
+    expect(appConfig).not.toMatch(/NSPrivacyTrackingDomains/);
+    expect(appConfig).not.toMatch(/SKAdNetworkItems/);
+    // The declaration the reply rests on must stay "No".
+    expect(appPrivacy).toMatch(/tracking[^\n]*\bNo\b/i);
+
+    // The prompt itself: native copy is resolved per platform and must never
+    // speak of cookies again. Values live in consent-banner-copy.test.ts; this
+    // asserts the seam exists so the web copy cannot leak back into the binary.
+    const banner = fs.readFileSync(
+      path.join(mobileRoot, "src/components/CustomerCookieConsentBanner.tsx"),
+      "utf8",
+    );
+    expect(banner).toMatch(/resolveConsentBannerCopy\(Platform\.OS\)/);
+    expect(banner).not.toMatch(/tc\(webCookieConsentBanner\.(title|allow)\)/);
+  });
+
   it("store kit > given phone-only listing > then tablet is not claimed", () => {
     expect(appConfig).toMatch(/supportsTablet:\s*false/);
     expect(listing).toMatch(/phone-only|supportsTablet:\s*false/i);

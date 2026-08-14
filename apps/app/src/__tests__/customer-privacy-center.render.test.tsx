@@ -93,7 +93,20 @@ describe("CustomerPrivacyCenterScreen (web parity source signals)", () => {
     expect(privacyCenterSource).toContain("webPrivacyCenterPage");
     expect(privacyCenterSource).toContain("AccountPageShell");
     expect(privacyCenterSource).toContain("useConsentStore");
-    expect(privacyCenterSource).toContain("session_replay");
     expect(privacyCenterSource).toContain("unavailablePurposes");
+  });
+
+  it("routes the purpose list and the accept-all grants through the platform resolver", () => {
+    // App Review 5.1.2(i) (2026-08-13): the marketing row says "advertising
+    // measurement cookies" and sits one tap behind the consent prompt, so native
+    // hides it. The `session_replay` grant literal that used to be inlined in
+    // this screen's onAcceptAll now lives in pdpa/consentBannerCopy.ts, which is
+    // what makes the per-platform grant set possible — assert the wiring here
+    // and the values in consent-banner-copy.test.ts.
+    expect(privacyCenterSource).toContain("resolvePrivacyCenterPurposes");
+    expect(privacyCenterSource).toContain("resolvePrivacyCenterAcceptAllGrants");
+    expect(privacyCenterSource).toContain("resolvePrivacyCenterHeroHint");
+    // The screen must not re-inline a hardcoded grant set behind the resolver.
+    expect(privacyCenterSource).not.toContain("session_replay: true");
   });
 });

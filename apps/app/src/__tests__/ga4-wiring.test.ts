@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { resolveBannerAcceptGrants } from "@mobile/pdpa/consentBannerCopy";
+
 const mobileRoot = path.resolve(__dirname, "../..");
 
 function readMobileFile(relativePath: string): string {
@@ -34,11 +36,18 @@ describe("GA4 client restore wiring", () => {
     );
   });
 
-  it("cookie banner accept > grants marketing_analytics with product analytics", () => {
+  it("cookie banner accept > grants marketing_analytics on web, where GA actually loads", () => {
     const banner = readMobileFile(
       "src/components/CustomerCookieConsentBanner.tsx",
     );
     expect(banner).toContain('purposeCode: "marketing_analytics"');
-    expect(banner).toContain("marketing_analytics: true");
+    // The grant is platform-resolved since App Review 5.1.2(i) (2026-08-13):
+    // gtag needs a DOM, so on native the marketing grant has no destination and
+    // recording it would contradict the "we do not track" reply to Apple. The
+    // literal `marketing_analytics: true` moved into pdpa/consentBannerCopy.ts —
+    // assert the wiring here and the value behaviourally below.
+    expect(banner).toContain("resolveBannerAcceptGrants(Platform.OS)");
+    expect(resolveBannerAcceptGrants("web").marketing_analytics).toBe(true);
+    expect(resolveBannerAcceptGrants("ios").marketing_analytics).toBe(false);
   });
 });

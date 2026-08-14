@@ -11,9 +11,23 @@ TestFlight build, physical-device acceptance, review approval, and live URL.
 - EAS environment: `production`
 - Runtime: production API and web hosts
 - Export compliance: `ITSAppUsesNonExemptEncryption=false`
-- Apple Sign-In: hidden for v1; shipping providers are phone/email and native
-  Google. Facebook/Apple are explicit native rollout gates; LINE/Telegram are
-  web-only. Browser-to-native auth handoff is disabled.
+- Sign-in on iOS: **phone OTP and email/password only — no third-party login
+  service at all**, and no Google account-linking in Profile either. App Review
+  rejected submission `64251591-0394-46a3-a9d5-10d3111b83bd` on 2026-08-13 under
+  Guideline 4.8: offering a third-party login service obliges an equivalent
+  option (Sign in with Apple qualifies), and Google alone still trips it. Android
+  keeps native Google — 4.8 is an App Store rule with no Play equivalent.
+  Facebook is an explicit native rollout gate; LINE/Telegram are web-only.
+  Browser-to-native auth handoff is disabled. Sign in with Apple plus Google
+  return together in a later release; the console prerequisites are recorded in
+  `knowledge/identity/auth-providers.md`.
+- Consent prompt on iOS: says nothing about cookies. Same rejection, Guideline
+  5.1.2(i) — the website's cookie wording was reaching the native binary, which
+  has no WebView and sets no cookies, so Apple read it as a tracking consent.
+  Resolved with Apple's first remediation option (revise the prompt), **not** by
+  adding App Tracking Transparency; the ASC privacy answer stays "tracking → No".
+  Copy is resolved per platform in `apps/app/src/pdpa/consentBannerCopy.ts` and
+  pinned by `src/__tests__/consent-banner-copy.test.ts`.
 - Sentry: disabled by founder policy
 - GoGoTrack and GoGoPass: disabled
 

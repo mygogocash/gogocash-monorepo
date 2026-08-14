@@ -1,12 +1,17 @@
 import { Link } from "expo-router";
 import { ChevronLeft as ChevronLeftIcon, Lock as LockIcon } from "@mobile/theme/icons";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { mobileShellLayout, webPrivacyCenterPage } from "@mobile/design/webDesignParity";
+import {
+  resolvePrivacyCenterAcceptAllGrants,
+  resolvePrivacyCenterHeroHint,
+  resolvePrivacyCenterPurposes,
+} from "@mobile/pdpa/consentBannerCopy";
 import { useConsentStore } from "@mobile/pdpa/consentStore";
 import type { GranularConsent } from "@mobile/pdpa/cookieConsentStorage";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
@@ -38,22 +43,27 @@ export function CustomerPrivacyCenterScreen() {
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const { consent, updateConsent } = useConsentStore();
+  // Native hides the marketing and session-replay rows: both are web-only in
+  // effect, and the marketing row is where "advertising measurement cookies"
+  // lives — one tap from the consent prompt Apple rejected under 5.1.2(i).
+  // See pdpa/consentBannerCopy.ts.
+  const optionalPurposes = resolvePrivacyCenterPurposes(Platform.OS);
 
   const optionalEnabled = (id: OptionalPurposeId): boolean => {
-    const purpose = webPrivacyCenterPage.optionalPurposes.find((p) => p.id === id);
+    const purpose = optionalPurposes.find((p) => p.id === id);
     if (!purpose) return false;
     return consent[purposeCodeToConsentKey(purpose.purposeCode)];
   };
 
   const setOptionalConsent = (id: OptionalPurposeId, enabled: boolean) => {
-    const purpose = webPrivacyCenterPage.optionalPurposes.find((p) => p.id === id);
+    const purpose = optionalPurposes.find((p) => p.id === id);
     if (!purpose) return;
     void updateConsent({
       [purposeCodeToConsentKey(purpose.purposeCode)]: enabled,
     });
   };
 
-  const allOptionalEnabled = webPrivacyCenterPage.optionalPurposes.every((purpose) =>
+  const allOptionalEnabled = optionalPurposes.every((purpose) =>
     optionalEnabled(purpose.id),
   );
 
@@ -71,17 +81,15 @@ export function CustomerPrivacyCenterScreen() {
           <ConsentHeroCard
             allOptionalEnabled={allOptionalEnabled}
             onAcceptAll={() => {
-              void updateConsent({
-                product_analytics: true,
-                marketing_analytics: true,
-                session_replay: true,
-              });
+              // Only grant what this platform actually shows — a hidden row must
+              // never be switched on by a button the person cannot audit.
+              void updateConsent(resolvePrivacyCenterAcceptAllGrants(Platform.OS));
             }}
           />
           <View style={styles.optionalSection}>
             <Text style={styles.optionalTitle}>{tc(webPrivacyCenterPage.optionalTitle)}</Text>
             <View style={styles.optionalStack}>
-              {webPrivacyCenterPage.optionalPurposes.map((purpose) => (
+              {optionalPurposes.map((purpose) => (
                 <OptionalConsentCard
                   enabled={optionalEnabled(purpose.id)}
                   key={purpose.id}
@@ -161,7 +169,8 @@ function ConsentHeroCard({
             : tc(webPrivacyCenterPage.hero.actionLabel)}
         </Text>
       </MotionPressable>
-      <Text style={styles.heroHint}>{tc(webPrivacyCenterPage.hero.hint)}</Text>
+      {/* The web hint names marketing and session replay; native shows neither. */}
+      <Text style={styles.heroHint}>{tc(resolvePrivacyCenterHeroHint(Platform.OS))}</Text>
     </View>
   );
 }

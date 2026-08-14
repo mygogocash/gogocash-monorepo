@@ -1,0 +1,146 @@
+// Platform-scoped PDPA consent copy — the one place that decides whether a
+// surface speaks in cookie language or in app language.
+//
+// WHY THIS EXISTS. Apple rejected iOS submission 64251591-0394-46a3-a9d5-
+// 10d3111b83bd on 2026-08-13 under Guideline 5.1.2(i): the consent prompt said
+// "We use cookies in the delivery of our services" and offered "Accept all
+// cookies", so the reviewer read it as a tracking consent and asked for App
+// Tracking Transparency. The iOS build has no WebView and no in-app browser
+// (click-outs go through Linking.openURL to Safari), so it sets no cookies at
+// all — the wording was simply inaccurate. It reached the binary because the
+// same codebase serves app.gogocash.co, where the cookie wording is correct and
+// PDPA-required. Apple's own remediation offers "revise them to clarify you do
+// not track users" as the first option; this module is that revision.
+//
+// DESIGN. `webCookieConsentBanner` and `webPrivacyCenterPage` are NOT modified.
+// Every existing web test — the parity suites, the render suite, the Playwright
+// lane — keeps asserting them byte for byte, which is the proof that web is
+// untouched. Platform selection is an injectable `platformOS` argument rather
+// than a `.native.ts` file suffix, following lib/haptics.ts: the vitest lanes
+// alias `react-native` to `react-native-web`, so a `.native` copy module could
+// never be exercised by the fast source suite.
+//
+// This module imports no React and no `react-native`, so it stays testable in
+// the node lane.
+
+import {
+  webCookieConsentBanner,
+  webPrivacyCenterPage,
+} from "@mobile/design/webDesignParity";
+
+type BannerCopyKey =
+  | "title"
+  | "bodyPart1"
+  | "privacyNoticeLabel"
+  | "bodyPart2"
+  | "decline"
+  | "rejectNonEssential"
+  | "allow";
+
+export type ConsentBannerCopy = Record<BannerCopyKey, string>;
+
+/**
+ * Assigning the web object to the shared type is the compile-time shape check:
+ * rename or drop a copy field on `webCookieConsentBanner` and this line fails
+ * before the native variant can silently drift away from it.
+ */
+export const webConsentBannerCopy: ConsentBannerCopy = webCookieConsentBanner;
+
+/**
+ * Native wording. The first sentence of `bodyPart1` is deliberately the literal
+ * denial Apple's remediation asks for, so a reviewer sees it without opening a
+ * link. `privacyNoticeLabel` reuses the web string on purpose — it is already a
+ * translated catalog value and carries no cookie meaning.
+ */
+export const nativeConsentBanner: ConsentBannerCopy = {
+  title: "We use in-app analytics to improve GoGoCash.",
+  bodyPart1:
+    "GoGoCash does not track you across other companies' apps or websites, and we never share your data with data brokers or advertisers. To see what we collect and change your choices, read our ",
+  privacyNoticeLabel: webCookieConsentBanner.privacyNoticeLabel,
+  bodyPart2: ".",
+  decline: "Privacy settings",
+  rejectNonEssential: "Essential only",
+  allow: "Allow analytics",
+};
+
+export function resolveConsentBannerCopy(platformOS: string): ConsentBannerCopy {
+  return platformOS === "web" ? webConsentBannerCopy : nativeConsentBanner;
+}
+
+export type ConsentBannerAcceptGrants = {
+  product_analytics: boolean;
+  marketing_analytics: boolean;
+};
+
+/**
+ * What the affirmative button actually grants.
+ *
+ * On native `marketing_analytics` is withheld. It maps to the GA destination
+ * (packages/analytics-schema DESTINATION_CONSENT_PURPOSE), and GA4/gtag is
+ * structurally web-only — `ensureGtagLoaded` needs a DOM — so on iOS the grant
+ * has no destination to feed. Granting an ad-adjacent purpose that nothing
+ * consumes is the loose thread in the reply to App Review, so the native button
+ * grants product analytics and nothing else.
+ *
+ * `session_replay` stays off on every platform here; it is opt-in through the
+ * Privacy Center only, because it is the more invasive surface.
+ */
+export function resolveBannerAcceptGrants(
+  platformOS: string,
+): ConsentBannerAcceptGrants {
+  return {
+    product_analytics: true,
+    marketing_analytics: platformOS === "web",
+  };
+}
+
+type OptionalPurpose = (typeof webPrivacyCenterPage.optionalPurposes)[number];
+
+/**
+ * Purpose rows the Privacy Center shows. "Cookie settings" on the banner links
+ * straight here, so leaving the web rows in place on native would put the exact
+ * phrase Apple objected to — "advertising measurement cookies" — one tap behind
+ * a prompt we just cleaned up.
+ *
+ * Native keeps `analytics` only. `marketing` and `session_replay` are hidden
+ * rather than reworded: both are web-only in effect, and a toggle that controls
+ * nothing is worse than an absent one.
+ */
+export function resolvePrivacyCenterPurposes(
+  platformOS: string,
+): readonly OptionalPurpose[] {
+  if (platformOS === "web") {
+    return webPrivacyCenterPage.optionalPurposes;
+  }
+  return webPrivacyCenterPage.optionalPurposes.filter(
+    (purpose) => purpose.id === "analytics",
+  );
+}
+
+export type PrivacyCenterAcceptAllGrants = {
+  product_analytics: boolean;
+  marketing_analytics: boolean;
+  session_replay: boolean;
+};
+
+/** "Accept all optional consents" must only grant the purposes actually shown. */
+export function resolvePrivacyCenterAcceptAllGrants(
+  platformOS: string,
+): PrivacyCenterAcceptAllGrants {
+  const isWeb = platformOS === "web";
+  return {
+    product_analytics: true,
+    marketing_analytics: isWeb,
+    session_replay: isWeb,
+  };
+}
+
+export const nativePrivacyCenterHeroHint =
+  "One tap turns on in-app analytics. You can switch it off again below at any time.";
+
+/** The web hint names marketing and session replay, which native does not show. */
+export function resolvePrivacyCenterHeroHint(platformOS: string): string {
+  return platformOS === "web"
+    ? webPrivacyCenterPage.hero.hint
+    : nativePrivacyCenterHeroHint;
+}

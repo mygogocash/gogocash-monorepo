@@ -2,10 +2,13 @@ appId: co.gogocash.app
 ---
 - launchApp:
     clearState: true
+# Native says "Allow analytics" since App Review 5.1.2(i); web still says
+# "Accept all cookies". Maestro treats `text` as a regex — match either so this
+# flow keeps working against older binaries.
 - extendedWaitUntil:
-    visible: "Accept all cookies"
+    visible: "Allow analytics|Accept all cookies"
     timeout: 30000
-- tapOn: "Accept all cookies"
+- tapOn: "Allow analytics|Accept all cookies"
 - tapOn: "Profile"
 - extendedWaitUntil:
     visible: "Sign in"

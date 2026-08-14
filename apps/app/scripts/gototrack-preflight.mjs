@@ -91,14 +91,21 @@ function uiXmlContainsGoGoTrackHub(uiXml = "") {
   return gototrackHubMarkers.some((marker) => uiXml.includes(marker));
 }
 
+// The consent prompt's affirmative label is platform-scoped since App Review
+// 5.1.2(i) (2026-08-13): native reads "Allow analytics", web still reads
+// "Accept all cookies". Both are matched so this preflight keeps dismissing the
+// prompt on binaries built either side of that change.
+const consentAcceptLabels = ["Allow analytics", "Accept all cookies"];
+
 function dismissCookieBannerFromXml(adb, deviceOptions, uiXml = "") {
-  if (!uiXml.includes("Accept all cookies")) {
+  const label = consentAcceptLabels.find((candidate) => uiXml.includes(candidate));
+  if (!label) {
     return false;
   }
 
   for (const nodeMatch of uiXml.matchAll(/<node\b[^>]*>/g)) {
     const node = nodeMatch[0];
-    if (!node.includes('text="Accept all cookies"')) continue;
+    if (!node.includes(`text="${label}"`)) continue;
     const bounds = node.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
     if (!bounds) continue;
 

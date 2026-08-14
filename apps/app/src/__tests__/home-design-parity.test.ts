@@ -117,7 +117,13 @@ describe("Expo home design parity", () => {
 
     expect(cookieConsentStorageFile).toContain("webCookieConsentBanner.dismissedStorageKey");
     expect(cookieBannerFile).toContain("webCookieConsentBanner.dismissedEventName");
-    expect(cookieBannerFile).toContain("webCookieConsentBanner.privacyNoticeLabel");
+    // Copy is platform-resolved since App Review 5.1.2(i) (2026-08-13) — native
+    // must not say "cookies" — but the storage key and the DOM event name are
+    // NOT copy and still come straight off the shared web object, which is what
+    // the two assertions above pin. The Privacy Notice link label is copy, so it
+    // now arrives through the resolver; web still resolves to the same string.
+    expect(cookieBannerFile).toContain("resolveConsentBannerCopy(Platform.OS)");
+    expect(cookieBannerFile).toContain("tc(copy.privacyNoticeLabel)");
   });
 
   it("desktop navbar icons > given the Phosphor icon contract > then home and auth headers do not use legacy PNG category icons", () => {

@@ -1,9 +1,18 @@
 appId: co.gogocash.app
 ---
+# The consent prompt's affirmative label is platform-scoped since App Review
+# 5.1.2(i) (2026-08-13): native says "Allow analytics", web still says "Accept
+# all cookies". Maestro matches `text` as a regex, so accept either — these
+# flows are also run against previously-built binaries, and a hard swap would
+# fail on every one of them.
+#
+# Proof that the new binary carries no cookie language lives in
+# flows/consent-prompt-no-cookie-language.yaml, not here: this subflow must stay
+# version-agnostic.
 - extendedWaitUntil:
-    visible: "Accept all cookies"
+    visible: "Allow analytics|Accept all cookies"
     timeout: 30000
     optional: true
 - tapOn:
-    text: "Accept all cookies"
+    text: "Allow analytics|Accept all cookies"
     optional: true
