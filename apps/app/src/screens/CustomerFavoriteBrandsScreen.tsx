@@ -2,6 +2,7 @@ import { Heart as HeartIcon } from "@mobile/theme/icons";
 import { useCallback, useMemo, useState } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
+import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { ListFilterBar } from "@mobile/components/ListFilterBar";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
@@ -194,28 +195,42 @@ function FavoriteBrandsListPreview({
         />
       </View>
       {visibleBrands.length === 0 ? (
-        <View style={styles.favoritesEmpty}>
-          <View style={styles.favoritesEmptyHeart}>
-            <HeartIcon color={colors.primaryDark} size={26} strokeWidth={2} />
-          </View>
-          {/* A member who searched needs a different answer from one who has saved
-              nothing: "No saved brands yet" would be a lie to someone with twelve saved
-              brands and a typo, and it invites them to save what they already have.
+        /* #1864 — the shared empty state, still split by WHY it is empty. A member
+           who searched needs a different answer from one who has saved nothing:
+           "No saved brands yet" would be a lie to someone with twelve saved brands
+           and a typo, and it invites them to save what they already have.
 
-              Keyed on `filteredOut`, NOT on the query alone. Found in the browser against
-              an account with nothing saved: typing anything flipped this to "No brands
-              match", which is true but useless — it hid the empty list and dropped the one
-              line saying how to fill it. "No brands match" only answers a search that
-              narrowed something. */}
-          <Text style={styles.favoritesEmptyTitle}>
-            {filteredOut ? tc("No brands match") : tc("No saved brands yet")}
-          </Text>
-          <Text style={styles.favoritesEmptyBody}>
-            {filteredOut
+           Keyed on `filteredOut`, NOT on the query alone. Found in the browser
+           against an account with nothing saved: typing anything flipped this to
+           "No brands match", which is true but useless — it hid the empty list and
+           dropped the one line saying how to fill it. "No brands match" only
+           answers a search that narrowed something — so only that answer carries
+           the clear-search reset (the bar owns no filter state; the closure lives
+           here with the state it clears).
+
+           The heart badge is founder-approved artwork riding the `icon` prop —
+           the variant's default inbox glyph must not replace it. */
+        <CustomerRouteState
+          action={
+            filteredOut
+              ? { label: tc("Clear search"), onPress: () => setSearch("") }
+              : undefined
+          }
+          body={
+            filteredOut
               ? tc("Try a different brand name.")
-              : tc("Tap the heart on a brand to save it here for quick access.")}
-          </Text>
-        </View>
+              : tc("Tap the heart on a brand to save it here for quick access.")
+          }
+          embedded
+          icon={
+            <View style={styles.favoritesEmptyHeart} testID="favorites-empty-heart">
+              <HeartIcon color={colors.primaryDark} size={26} strokeWidth={2} />
+            </View>
+          }
+          reason={filteredOut ? "no-results" : "zero"}
+          title={filteredOut ? tc("No brands match") : tc("No saved brands yet")}
+          variant="empty"
+        />
       ) : (
         <FavoriteBrandsVirtualizedGrid brands={visibleBrands} isDesktop={isDesktop} />
       )}
@@ -312,16 +327,8 @@ function createFavoriteBrandsScreenStyles(colors: ThemeColors) {
   favoriteListHeader: {
     gap: 12,
   },
-  favoritesEmpty: {
-    alignItems: "center",
-    backgroundColor: colors.fieldMuted,
-    borderColor: colors.border,
-    borderRadius: 16,
-    borderWidth: 1,
-    gap: 10,
-    paddingHorizontal: 24,
-    paddingVertical: 36,
-  },
+  // #1864 — the empty card/typography moved to the shared CustomerRouteState;
+  // only the founder-approved heart badge stays local (it rides the `icon` prop).
   favoritesEmptyHeart: {
     alignItems: "center",
     backgroundColor: colors.primarySoft,
@@ -329,22 +336,6 @@ function createFavoriteBrandsScreenStyles(colors: ThemeColors) {
     height: 56,
     justifyContent: "center",
     width: 56,
-  },
-  favoritesEmptyTitle: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 18,
-    fontWeight: "700",
-    lineHeight: 24,
-    textAlign: "center",
-  },
-  favoritesEmptyBody: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 14,
-    lineHeight: 20,
-    maxWidth: 320,
-    textAlign: "center",
   },
 });
 }

@@ -12,6 +12,7 @@ import {
 } from "react-native";
 
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
+import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { mapReferralPointsToInviteRows, type ReferralInviteRow } from "@mobile/api/referralMapper";
 import { isReferralPointList } from "@mobile/api/referralTypes";
@@ -398,6 +399,9 @@ function ReferralInvitationPanel({ liveRows }: { liveRows: ReferralInviteRow[] |
         activeTab={activeTab}
         liveRows={liveRows}
         onChangePage={setPage}
+        // The reset closure lives with the state it clears (the bar and the table own no
+        // filter state); the table only decides WHEN to offer it (#1864).
+        onClearSearch={() => applyFilter(() => setSearch(""))}
         page={page}
         search={search}
       />
@@ -410,12 +414,14 @@ function ReferralInvitationTable({
   activeTab,
   liveRows,
   onChangePage,
+  onClearSearch,
   page,
   search,
 }: {
   activeTab: number;
   liveRows: ReferralInviteRow[] | null;
   onChangePage: (page: number) => void;
+  onClearSearch: () => void;
   page: number;
   search: string;
 }) {
@@ -441,10 +447,28 @@ function ReferralInvitationTable({
   return (
     <View style={styles.tableCard}>
       {showEmptyInvites ? (
-        <View style={styles.tableEmptyState}>
-          <Text style={styles.tableEmptyTitle}>{tc("It's been a while since your last invite.")}</Text>
-          <Text style={styles.tableEmptySubtitle}>{tc("Share with friends and earn rewards together!")}</Text>
-        </View>
+        /* #1864 — the shared empty state, split by WHY it is empty. Filtering here
+           is search-only (the tabs are views, not filters), so a typed query that
+           matched nothing is a no-results answer with a clear-search reset; the
+           invite pitch is reserved for a member who truly has no invites. */
+        query ? (
+          <CustomerRouteState
+            action={{ label: tc("Clear search"), onPress: onClearSearch }}
+            body={tc("Try a different search.")}
+            embedded
+            reason="no-results"
+            title={tc("No invites match")}
+            variant="empty"
+          />
+        ) : (
+          <CustomerRouteState
+            body={tc("Share with friends and earn rewards together!")}
+            embedded
+            reason="zero"
+            title={tc("It's been a while since your last invite.")}
+            variant="empty"
+          />
+        )
       ) : (
         pageRows.map((row) => (
           <View key={`${row.date}-${row.user}`} style={styles.inviteRow}>
@@ -657,27 +681,7 @@ function createReferralScreenStyles(colors: ThemeColors) {
     fontFamily: typography.family,
     fontSize: typography.caption,
   },
-  tableEmptyState: {
-    alignItems: "center",
-    gap: spacing.xs,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.xl,
-  },
-  tableEmptyTitle: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-    fontWeight: typography.titleWeight,
-    lineHeight: typography.bodyLineHeight,
-    textAlign: "center",
-  },
-  tableEmptySubtitle: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: typography.label,
-    lineHeight: typography.labelLineHeight,
-    textAlign: "center",
-  },
+  // #1864 — the empty-invites card/typography moved to the shared CustomerRouteState.
   rewardPill: {
     alignItems: "center",
     alignSelf: "flex-start",

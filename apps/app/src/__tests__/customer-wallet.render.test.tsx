@@ -214,11 +214,18 @@ describe("CustomerWalletScreen (render)", () => {
     expect(screen.queryByText("Quick Cart")).toBeNull();
   });
 
-  it("shows the empty state when filters match no rows", () => {
+  it("shows the no-results state — not the zero-state — when filters match no rows", () => {
+    // #1864 replaced this test's old contract: a filtered-to-empty list used to
+    // show the zero-state invite ("It's been a while since your last wallet
+    // visit."), which is a lie to a member with transactions and a typo. The
+    // shared CustomerRouteState now answers with no-results copy instead.
     renderScreen();
     fireEvent.change(screen.getByPlaceholderText("Search"), { target: { value: "zzz-no-match" } });
     expect(screen.queryByText("Glow Theory")).toBeNull();
-    expect(screen.getByText("It's been a while since your last wallet visit.")).toBeTruthy();
+    expect(screen.getByText("No transactions match")).toBeTruthy();
+    expect(
+      screen.queryByText("It's been a while since your last wallet visit."),
+    ).toBeNull();
   });
 });
 

@@ -23,6 +23,9 @@ vi.mock("react-native", async (importOriginal) => {
 vi.mock("expo-router", () => ({
   Link: ({ children }: { children: ReactNode }) => createElement("a", {}, children),
   useLocalSearchParams: () => localSearchParamsMock(),
+  // CustomerRouteState (mounted by the no-results/error states, #1864) reads the
+  // pathname for its friction telemetry.
+  usePathname: () => "/search",
   useRouter: () => ({
     back: vi.fn(),
     canGoBack: () => true,

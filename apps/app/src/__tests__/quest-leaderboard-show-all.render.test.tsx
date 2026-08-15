@@ -262,3 +262,32 @@ describe("GoGoQuest leaderboard — shows all participants", () => {
     failed.unmount();
   });
 });
+
+// #1864 — the leaderboard's fatal-error and settled-empty answers migrate from a
+// bare multiplexed <Text> to the shared CustomerRouteState; the transient
+// notices (refresh delayed / updating) stay light because cached rows are still
+// on screen and a full state card over them would read as an outage.
+describe("GoGoQuest leaderboard — shared route state (#1864)", () => {
+  it("fatal error renders the shared error state whose retry re-asks both hooks", () => {
+    liveUi.leaderboardStatus = "error";
+    liveUi.rows = [];
+    renderQuest();
+    fireEvent.click(screen.getByText(/Leaderboard/));
+
+    expect(screen.getByTestId("quest-leaderboard-error")).toBeTruthy();
+    fireEvent.click(screen.getByText("Try again"));
+    expect(liveUi.leaderboardRetry).toHaveBeenCalledOnce();
+    expect(liveUi.myRankRetry).toHaveBeenCalledOnce();
+  });
+
+  it("settled empty renders the shared empty state, not a bare text line", () => {
+    liveUi.rows = [];
+    renderQuest();
+    fireEvent.click(screen.getByText(/Leaderboard/));
+
+    expect(screen.getByTestId("quest-leaderboard-empty")).toBeTruthy();
+    expect(
+      screen.getByText("No points recorded in this Quest yet."),
+    ).toBeTruthy();
+  });
+});

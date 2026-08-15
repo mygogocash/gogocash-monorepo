@@ -20,6 +20,7 @@ import {
 
 import walletNoDataImage from "../../assets/wallet-no-data.png";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
+import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { trackWalletViewed } from "@mobile/analytics/events";
 import { WalletSkeleton } from "@mobile/components/Skeleton";
 import {
@@ -458,6 +459,25 @@ export function WalletTransactions({
     setPage(1);
   };
 
+  // #1864 — any narrowing control counts, tabs included: an empty Withdraw tab
+  // with a search typed is a no-results answer, not a zero-state one.
+  const isFiltered =
+    activeTab !== "all" ||
+    statusFilter !== "all" ||
+    dateDays > 0 ||
+    search.trim() !== "";
+
+  // The bar owns no filter state (by design), so the reset closure lives here
+  // with the four states it clears. All four, not just search: a clear-filters
+  // button that leaves the member on an empty Withdraw tab did nothing visible.
+  const clearFilters = () =>
+    applyFilter(() => {
+      setActiveTab("all");
+      setSearch("");
+      setStatusFilter("all");
+      setDateDays(0);
+    });
+
   // Paging from the BOTTOM toolbar would otherwise drop the shopper at row 15
   // of the new page, which reads as "nothing happened" (#1420). Web scrolls the
   // anchor into view; native measures it against the shell's page ScrollView.
@@ -573,16 +593,37 @@ export function WalletTransactions({
         style={styles.tableShell}
       >
         {rows.length === 0 ? (
-          <View style={styles.emptyWallet}>
-            <Image
-              alt={tc("Wallet empty state illustration")}
-              resizeMode="contain"
-              source={walletNoDataImage}
-              style={styles.emptyImage}
+          /* #1864 — the shared empty state, split by WHY it is empty. `rows` is the
+             FILTERED list, so "go shopping!" would be a lie to a member with fifty-two
+             transactions and a typo. No-results names the real problem and hands them
+             the fix; the true zero-state keeps the founder illustration via `icon`. */
+          isFiltered ? (
+            <CustomerRouteState
+              action={{ label: tc("Clear filters"), onPress: clearFilters }}
+              body={tc("Try a different word, status or date range.")}
+              embedded
+              reason="no-results"
+              title={tc("No transactions match")}
+              variant="empty"
             />
-            <Text style={styles.emptyTitle}>{tc(webWalletEmptyState.title)}</Text>
-            <Text style={styles.emptySubtitle}>{tc(webWalletEmptyState.subtitle)}</Text>
-          </View>
+          ) : (
+            <CustomerRouteState
+              body={tc(webWalletEmptyState.subtitle)}
+              embedded
+              icon={
+                <Image
+                  alt={tc("Wallet empty state illustration")}
+                  resizeMode="contain"
+                  source={walletNoDataImage}
+                  style={styles.emptyImage}
+                  testID="wallet-empty-illustration"
+                />
+              }
+              reason="zero"
+              title={tc(webWalletEmptyState.title)}
+              variant="empty"
+            />
+          )
         ) : (
           <View style={styles.txList}>
             {pageRows.map((row) => (
@@ -1489,36 +1530,12 @@ function createWalletScreenStyles(colors: ThemeColors) {
   },
   // #1340/#1420 pagination controls live in @mobile/wallet/WalletTransactionPagination —
   // the toolbar renders at BOTH ends of the list, so its styles belong with it.
-  emptyWallet: {
-    alignItems: "center",
-    backgroundColor: colors.card,
-    gap: spacing.sm,
-    justifyContent: "center",
-    minHeight: 280,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: 48,
-  },
+  // #1864 — the empty-state card/typography moved to the shared CustomerRouteState;
+  // only the founder illustration's sizing stays local (it rides the `icon` prop).
   emptyImage: {
     height: 123,
     opacity: 0.62,
     width: 190,
-  },
-  emptyTitle: {
-    color: colors.primaryDark,
-    fontFamily: typography.family,
-    fontSize: typography.title,
-    fontWeight: "500",
-    lineHeight: 26,
-    marginTop: spacing.sm,
-    textAlign: "center",
-  },
-  emptySubtitle: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-    lineHeight: 22,
-    maxWidth: 420,
-    textAlign: "center",
   },
 });
 }

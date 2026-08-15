@@ -37,12 +37,17 @@ describe("customer favorite brands dark mode surfaces", () => {
   it("section headers > given dark theme > then use readable ink tokens", () => {
     const source = readMobileFile(favoriteBrandsFile);
 
-    expect(source).toMatch(/pageTitle:[\s\S]*color: colors\.ink/);
-    expect(source).toMatch(/sectionTitle:[\s\S]*color: colors\.ink/);
+    expect(source).toMatch(/pageTitle: \{\n    color: colors\.ink/);
+    // Section headings delegate to the shared themed header style — the old
+    // greedy regex was actually satisfied by the (now-removed) bespoke
+    // empty-state title further down the file, not by sectionTitle itself.
+    expect(source).toMatch(/sectionTitle: sectionHeaderStyle\(colors\)/);
     expect(source).not.toMatch(/pageTitle:[\s\S]*color: "#3A4B61"/);
     expect(source).not.toMatch(/sectionTitle:[\s\S]*color: "#3A4B61"/);
-    expect(source).toMatch(/favoritesEmptyTitle:[\s\S]*color: colors\.ink/);
-    expect(source).not.toMatch(/favoritesEmptyTitle:[\s\S]*color: "#3A4B61"/);
+    // #1864: the empty-state title/body are drawn by the shared CustomerRouteState
+    // (colors.ink / colors.muted), so the screen can no longer hardcode them.
+    expect(source).toContain("<CustomerRouteState");
+    expect(source).not.toContain("favoritesEmptyTitle:");
   });
 
   it("hero and nested controls > given dark theme > then use themed surfaces and muted body copy", () => {
@@ -61,6 +66,9 @@ describe("customer favorite brands dark mode surfaces", () => {
     const filterBar = readMobileFile("src/components/ListFilterBar.tsx");
     expect(filterBar).toMatch(/searchPill:[\s\S]*backgroundColor: colors\.card/);
     expect(filterBar).toMatch(/searchInput:[\s\S]*color: colors\.ink/);
-    expect(source).toMatch(/favoritesEmpty:[\s\S]*backgroundColor: colors\.fieldMuted/);
+    // #1864: the empty card surface is the shared CustomerRouteState card
+    // (colors.card); only the founder-approved heart badge stays local, on its
+    // themed soft-primary chip.
+    expect(source).toMatch(/favoritesEmptyHeart:[\s\S]*backgroundColor: colors\.primarySoft/);
   });
 });

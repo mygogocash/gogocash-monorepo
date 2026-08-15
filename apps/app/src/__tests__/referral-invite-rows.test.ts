@@ -83,7 +83,9 @@ describe("the invitation list", () => {
 
   it("still filters by tab and still shows the empty state", () => {
     expect(code).toContain("REFERRAL_TAB_CATEGORIES[activeTab]");
-    expect(code).toContain("styles.tableEmptyState");
+    // #1864: the bespoke empty block became the shared CustomerRouteState.
+    expect(code).toContain("showEmptyInvites");
+    expect(code).toContain("<CustomerRouteState");
   });
 });
 

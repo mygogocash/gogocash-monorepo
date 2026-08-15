@@ -325,3 +325,74 @@ describe("Missing Orders claim list > no card around the list", () => {
     }
   });
 });
+
+// #1864 — the claim list's no-results state carries a clear-filters reset (the
+// bar owns no filter state, so the reset closure lives with the screen's four
+// filter states), and the raw English the route states used to pass verbatim
+// is tc()-wrapped so the existing Thai (missingOrderNoClaimsMatch/-Body) stops
+// being dead weight in the catalog.
+describe("Missing Orders claim list > clearing filters from no-results (#1864)", () => {
+  it("clear filters > resets search, status and date and re-asks the API unfiltered", async () => {
+    await openReviewTab();
+    listResponse = { data: [], limit: 10, page: 1, total: 0, totalPages: 0 };
+
+    fireEvent.change(screen.getByPlaceholderText("Search"), {
+      target: { value: "no-such-order" },
+    });
+    await waitFor(() => {
+      expect(screen.getByText(/No claims match/i)).toBeTruthy();
+    });
+
+    listResponse = {
+      data: [claim(1), claim(2, "rejected")],
+      limit: 10,
+      page: 1,
+      total: 2,
+      totalPages: 1,
+    };
+    fireEvent.click(screen.getByText("Clear filters"));
+
+    await waitFor(() => {
+      const body = lastListBody();
+      // The list request always carries `search` (empty means unfiltered); status
+      // and dateFrom are omitted entirely when nothing narrows the list.
+      expect(body.search).toBe("");
+      expect(body).not.toHaveProperty("status");
+      expect(body).not.toHaveProperty("dateFrom");
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Merchant 1")).toBeTruthy();
+    });
+  });
+
+  it("zero-state > given no claims and no filters > shows the first-claim invitation, without a reset", async () => {
+    listResponse = { data: [], limit: 10, page: 1, total: 0, totalPages: 0 };
+    await openReviewTab();
+
+    await waitFor(() => {
+      expect(screen.getByText("No missing conversions yet")).toBeTruthy();
+    });
+    expect(
+      screen.getByText(
+        "Claims you submit will appear here with their review status.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("Clear filters")).toBeNull();
+  });
+
+  it("route-state copy > every literal is tc()-wrapped so the authored Thai resolves", () => {
+    // The shared CustomerRouteState renders title/body verbatim; raw English
+    // here bypasses the catalog even when the Thai already exists (th
+    // missingOrderNoClaimsMatch/-Body were authored and never wired).
+    expect(screenSource).toContain('tc("No claims match")');
+    expect(screenSource).toContain(
+      'tc("Try a different word, status or date range.")',
+    );
+    expect(screenSource).toContain('tc("No missing conversions yet")');
+    expect(screenSource).toContain(
+      'tc("Claims you submit will appear here with their review status.")',
+    );
+    expect(screenSource).toContain('tc("We could not load missing conversions")');
+    expect(screenSource).toContain('tc("Loading missing conversions")');
+  });
+});

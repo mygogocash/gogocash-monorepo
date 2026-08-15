@@ -154,7 +154,10 @@ describe("CustomerReferralScreen — Wave B foundations adopted (source signals)
   it("does not replace the whole page when referral activity is empty", () => {
     expect(referralSource).toContain("isReferralResourceBlocking");
     expect(referralSource).toContain('referralResource.status === "empty"');
-    expect(referralSource).toContain("styles.tableEmptyState");
+    // #1864: the in-table empty state is the shared CustomerRouteState, mounted
+    // embedded so the link card and stats above the table stay up.
+    expect(referralSource).toContain("<CustomerRouteState");
+    expect(referralSource).toContain("showEmptyInvites");
     expect(referralSource).not.toContain('emptyTitle={tc("No referral activity yet")');
   });
 

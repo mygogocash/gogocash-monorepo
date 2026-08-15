@@ -114,3 +114,16 @@ describe("withdrawal methods — when the empty state must NOT appear", () => {
     expect(screen.queryByText(LINE_1)).toBeNull();
   });
 });
+
+// #1864 — the bespoke empty layout becomes the shared CustomerRouteState; the
+// founder-approved wallet illustration (owner design 2026-08-12) rides the
+// component's `icon` prop instead of being redrawn.
+describe("withdrawal methods — the empty state is the shared route state (#1864)", () => {
+  it("renders through CustomerRouteState with the illustration as the icon", () => {
+    renderScreen("empty");
+    expect(screen.getByTestId("withdraw-method-empty-state")).toBeTruthy();
+    expect(screen.getByTestId(ILLUSTRATION)).toBeTruthy();
+    expect(screen.getByText(LINE_1)).toBeTruthy();
+    expect(screen.getByText(LINE_2)).toBeTruthy();
+  });
+});

@@ -172,3 +172,23 @@ describe("quest history period picker (render)", () => {
     expect(screen.queryByText("7th")).toBeNull();
   });
 });
+
+// #1864 — the monthly-points and bonuses sections migrate their bare-Text
+// empties to the shared CustomerRouteState (embedded, so the sections keep
+// their headings and rhythm).
+describe("quest history — shared empty states (#1864)", () => {
+  it("monthly points > given no real rows > renders the shared empty state with the honest copy", () => {
+    renderHistory();
+    expect(screen.getByTestId("quest-monthly-empty")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Once you earn quest points, you will see each month here with a simple bar so you can compare at a glance.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("bonuses > given no closed-quest rewards endpoint > renders the shared empty state, never fabricated rows", () => {
+    renderHistory();
+    expect(screen.getByTestId("quest-rewards-empty")).toBeTruthy();
+  });
+});

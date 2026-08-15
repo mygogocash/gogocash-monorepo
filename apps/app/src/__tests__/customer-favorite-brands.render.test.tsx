@@ -185,3 +185,54 @@ describe("CustomerFavoriteBrandsScreen — Wave B treatments (source signals)", 
     expect(screenSource).not.toContain("FavoriteBrandCard");
   });
 });
+
+// #1864 — the saved-brands empty block adopts the shared CustomerRouteState.
+// Zero-state (nothing saved) keeps the invite copy and the heart badge (via the
+// icon prop — founder-approved artwork, not the variant's default inbox glyph);
+// a search that matches nothing gets the distinct no-results answer plus a
+// clear-search reset wired from the consumer (the bar owns no filter state).
+describe("favorite brands — zero-state vs no-results (#1864)", () => {
+  function clearPreSaved() {
+    fireEvent.click(screen.getAllByLabelText("Remove from saved brands: Grocery Galaxy")[0]);
+    fireEvent.click(screen.getAllByLabelText("Remove from saved brands: Glow Theory")[0]);
+  }
+
+  it("zero-state > shows the invite copy and heart badge, without a reset it cannot use", () => {
+    renderScreen();
+    clearPreSaved();
+    expect(screen.getByText("No saved brands yet")).toBeTruthy();
+    expect(
+      screen.getByText("Tap the heart on a brand to save it here for quick access."),
+    ).toBeTruthy();
+    expect(screen.getByTestId("favorites-empty-heart")).toBeTruthy();
+    expect(screen.queryByText("No brands match")).toBeNull();
+    expect(screen.queryByText("Clear search")).toBeNull();
+  });
+
+  it("no-results > a search that matches nothing shows distinct copy, not the zero-state lie", () => {
+    renderScreen();
+    fireEvent.change(screen.getByPlaceholderText("Search brands"), {
+      target: { value: "zzz-no-match" },
+    });
+    expect(screen.getByText("No brands match")).toBeTruthy();
+    expect(screen.getByText("Try a different brand name.")).toBeTruthy();
+    // Two brands ARE saved — "No saved brands yet" would be a lie.
+    expect(screen.queryByText("No saved brands yet")).toBeNull();
+  });
+
+  it("no-results > clear search brings the saved brands back", () => {
+    renderScreen();
+    fireEvent.change(screen.getByPlaceholderText("Search brands"), {
+      target: { value: "zzz-no-match" },
+    });
+    expect(screen.getByText("No brands match")).toBeTruthy();
+
+    fireEvent.click(screen.getByText("Clear search"));
+
+    expect(screen.queryByText("No brands match")).toBeNull();
+    expect(screen.getAllByText("Grocery Galaxy").length).toBeGreaterThanOrEqual(1);
+    expect(
+      (screen.getByPlaceholderText("Search brands") as HTMLInputElement).value,
+    ).toBe("");
+  });
+});

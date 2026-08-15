@@ -2,6 +2,7 @@ import { Link } from "expo-router";
 import { SquarePlus as AddIcon } from "@mobile/theme/icons";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
+import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { WithdrawMethodEmptyIllustration } from "@mobile/components/WithdrawMethodEmptyIllustration";
@@ -49,16 +50,20 @@ export function CustomerWithdrawMethodScreen() {
 }
 
 function WithdrawMethodEmptyState() {
-  const styles = useThemedStyles(createWithdrawMethodScreenStyles);
   const tc = useCopy();
+  // #1864 — the shared route state carries the copy; the founder-approved wallet
+  // illustration (owner design 2026-08-12) rides the `icon` prop rather than
+  // being redrawn or cropped into the variant's default icon chip.
   return (
-    <View style={styles.emptyState}>
-      <WithdrawMethodEmptyIllustration />
-      <View style={styles.emptyCopy}>
-        <Text style={styles.emptyLine}>{tc(webWithdrawMethodPage.emptyLine1)}</Text>
-        <Text style={styles.emptyLine}>{tc(webWithdrawMethodPage.emptyLine2)}</Text>
-      </View>
-    </View>
+    <CustomerRouteState
+      body={tc(webWithdrawMethodPage.emptyLine2)}
+      embedded
+      icon={<WithdrawMethodEmptyIllustration />}
+      reason="zero"
+      testID="withdraw-method-empty-state"
+      title={tc(webWithdrawMethodPage.emptyLine1)}
+      variant="empty"
+    />
   );
 }
 
@@ -184,26 +189,9 @@ function createWithdrawMethodScreenStyles(colors: ThemeColors) {
     flex: 1,
     minWidth: 0,
   }),
-  // Owner design 2026-08-12: illustration centred over two lines of direction,
-  // with the Add Methods pill following below (kept there by #1427).
-  emptyState: {
-    alignItems: "center",
-    gap: spacing.lg,
-    paddingVertical: spacing.xl,
-    width: "100%",
-  },
-  emptyCopy: {
-    alignItems: "center",
-    gap: 2,
-  },
-  emptyLine: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-    fontWeight: "400",
-    lineHeight: typography.bodyLineHeight,
-    textAlign: "center",
-  },
+  // #1864 — the empty-state layout/typography moved to the shared CustomerRouteState
+  // (illustration centred over the two lines of direction, Add Methods still below —
+  // kept there by #1427).
   addButton: {
     alignItems: "center",
     backgroundColor: colors.primary,

@@ -70,8 +70,11 @@ import { BirthDateField } from "@mobile/components/BirthDateField";
 import { ContactSupportSection } from "@mobile/components/ContactSupportSection";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { CustomerFaqAccordion } from "@mobile/components/CustomerFaqAccordion";
+import { MISSING_ORDER_EVIDENCE_MAX_FILES } from "@gogocash/contracts";
+
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
+  MINIMUM_TAP_TARGET,
   TAP_TARGET_HIT_SLOP,
 } from "@mobile/theme/tapTarget";
 import { copyToClipboard } from "@mobile/lib/clipboard";
@@ -142,7 +145,10 @@ const MISSING_ORDERS_SHOPS = [
 ] as const;
 
 const MISSING_ORDERS_USER_ID = "mock-user-001";
-const MAX_MISSING_ORDER_IMAGES = 5;
+// #1861: the cap is the shared evidence contract, not a screen-local literal —
+// the API enforces the same value through its contract-parity spec, so the
+// number the member is told is the number the server actually applies.
+const MAX_MISSING_ORDER_IMAGES = MISSING_ORDER_EVIDENCE_MAX_FILES;
 
 type MissingOrderImage = { id: string; name: string; uri: string };
 
@@ -161,16 +167,17 @@ function pickMissingOrderImages(
   input.accept = "image/*";
   input.multiple = true;
   input.onchange = () => {
-    const picked = Array.from(input.files ?? [])
-      .slice(0, MAX_MISSING_ORDER_IMAGES)
-      .map((file, index) => ({
-        id: `${file.name}-${file.size}-${index}`,
-        name: file.name,
-        uri:
-          typeof URL !== "undefined" && URL.createObjectURL
-            ? URL.createObjectURL(file)
-            : "",
-      }));
+    // No cap here: the component's addImages owns the limit, and it is the one
+    // place that can NAME the refusal. Slicing silently at the picker was #1861's
+    // bug — a member who chose 8 images saw 5 render and no explanation.
+    const picked = Array.from(input.files ?? []).map((file, index) => ({
+      id: `${file.name}-${file.size}-${index}`,
+      name: file.name,
+      uri:
+        typeof URL !== "undefined" && URL.createObjectURL
+          ? URL.createObjectURL(file)
+          : "",
+    }));
     if (picked.length > 0) onPicked(picked);
   };
   input.click();
@@ -300,6 +307,7 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
   const styles = useThemedStyles(createMissingOrdersScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
+  const toast = useToast();
   const env = getMobileEnv();
   const queryClient = useQueryClient();
   const { width } = useWindowDimensions();
@@ -423,9 +431,17 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
   const hasAttachment = attachments.length > 0;
 
   const addImages = (images: MissingOrderImage[]) => {
-    setAttachments((prev) =>
-      [...prev, ...images].slice(0, MAX_MISSING_ORDER_IMAGES),
-    );
+    // #1861: the cap refuses OUT LOUD. The old .slice() kept the limit but ate
+    // the overflow silently, so a member who picked 8 images saw 5 with no
+    // explanation. The copy already exists in both locales
+    // (missingOrdersAttachmentMaxReached) — it was authored and never wired.
+    setAttachments((prev) => {
+      const merged = [...prev, ...images];
+      if (merged.length > MAX_MISSING_ORDER_IMAGES) {
+        toast.show(tc("You can add up to 5 images."));
+      }
+      return merged.slice(0, MAX_MISSING_ORDER_IMAGES);
+    });
     setSubmitError(null);
   };
   const removeImage = (id: string) =>
@@ -1067,6 +1083,7 @@ function MissingOrdersAttachmentField({
   onRemove: (id: string) => void;
 }) {
   const styles = useThemedStyles(createMissingOrdersScreenStyles);
+  const { colors } = useTheme();
   const tc = useCopy();
   return (
     <View style={styles.attachmentBox}>
@@ -1082,7 +1099,7 @@ function MissingOrdersAttachmentField({
         style={styles.attachmentButton}
       >
         <ImageIcon
-          color="#00AA80"
+          color={colors.primaryDark}
           size={20}
           strokeWidth={typography.iconStrokeWidth}
         />
@@ -1106,7 +1123,7 @@ function MissingOrdersAttachmentField({
               <Pressable
                 accessibilityLabel={`${tc("Remove")} ${image.name}`}
                 accessibilityRole="button"
-                hitSlop={6}
+                hitSlop={TAP_TARGET_HIT_SLOP}
                 onPress={() => onRemove(image.id)}
                 style={styles.attachmentRemove}
               >
@@ -1172,6 +1189,17 @@ function MissingOrdersClaimHistory() {
     mutate();
     setPage(1);
   };
+
+  // #1864 — the bar owns no filter state (by design), so the reset closure lives
+  // here with the three states it clears. All three, not just search: a
+  // clear-filters button that leaves a member on an empty "Rejected · last 7
+  // days" view did nothing visible.
+  const clearFilters = () =>
+    applyFilter(() => {
+      setSearch("");
+      setStatusFilter(MISSING_ORDER_STATUS_ANY);
+      setDateDays(0);
+    });
 
   const enabled =
     env.accountDataSource === "backend" &&
@@ -1277,35 +1305,45 @@ function MissingOrdersClaimHistory() {
         onSearchChange={(next) => applyFilter(() => setSearch(next))}
         searchValue={search}
       />
+      {/* #1864 — CustomerRouteState renders title/body VERBATIM, so raw English
+          here bypassed the catalog even where the Thai already existed
+          (missingOrderNoClaimsMatch/-Body were authored and never wired).
+          Every literal below goes through tc(). */}
       {query.isPending ? (
         <CustomerRouteState
-          body="Fetching your latest submitted claims."
+          body={tc("Fetching your latest submitted claims.")}
           embedded
-          title="Loading missing conversions"
+          title={tc("Loading missing conversions")}
           variant="loading"
         />
       ) : query.isError ? (
         <CustomerRouteState
           action={{
-            accessibilityLabel: "Retry claim history",
-            label: "Try again",
+            accessibilityLabel: tc("Retry claim history"),
+            label: tc("Try again"),
             onPress: () => void query.refetch(),
           }}
           body={formatMissingOrderApiError(query.error)}
           embedded
-          title="We could not load missing conversions"
+          title={tc("We could not load missing conversions")}
           variant="error"
         />
       ) : claims.length === 0 ? (
         <CustomerRouteState
+          action={
+            isFiltered
+              ? { label: tc("Clear filters"), onPress: clearFilters }
+              : undefined
+          }
           body={
             isFiltered
-              ? "Try a different word, status or date range."
-              : "Claims you submit will appear here with their review status."
+              ? tc("Try a different word, status or date range.")
+              : tc("Claims you submit will appear here with their review status.")
           }
           embedded
+          reason={isFiltered ? "no-results" : "zero"}
           title={
-            isFiltered ? "No claims match" : "No missing conversions yet"
+            isFiltered ? tc("No claims match") : tc("No missing conversions yet")
           }
           variant="empty"
         />
@@ -1702,7 +1740,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     },
     attachmentBox: {
       backgroundColor: colors.card,
-      borderColor: "#D4D4D4",
+      borderColor: colors.border,
       borderRadius: 12,
       borderStyle: "dashed",
       borderWidth: 1,
@@ -1727,7 +1765,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     attachmentButton: {
       alignItems: "center",
       alignSelf: "flex-start",
-      borderColor: "#00CC99",
+      borderColor: colors.primary,
       borderRadius: 16,
       borderWidth: 1.5,
       flexDirection: "row",
@@ -1738,7 +1776,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       paddingHorizontal: 16,
     },
     attachmentButtonText: {
-      color: "#00AA80",
+      color: colors.primaryDark,
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "600",
@@ -2027,11 +2065,14 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 12,
     },
+    // #1861: the PAINTED box meets the 24pt WCAG 2.5.8 floor. react-native-web
+    // ignores hitSlop (theme/tapTarget.ts:8-10), so 18x18 + hitSlop was an 18px
+    // target on web no matter what the props said.
     attachmentRemove: {
       alignItems: "center",
-      height: 18,
+      height: MINIMUM_TAP_TARGET,
       justifyContent: "center",
-      width: 18,
+      width: MINIMUM_TAP_TARGET,
     },
     attachmentRemoveText: {
       color: colors.muted,

@@ -33,6 +33,7 @@ import questRank3 from "../../assets/quest-rank/rank3.png";
 import questRank4 from "../../assets/quest-rank/rank4.png";
 import questRank5 from "../../assets/quest-rank/rank5.png";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { BrandLogoTile } from "@mobile/components/BrandLogoTile";
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -745,7 +746,29 @@ function QuestMyRankCard({
 
       <View style={styles.myRankBody}>
         <View style={styles.myRankTopRow}>
-          <View style={styles.myRankHeadlineBlock}>
+          {/*
+           * #1868 — while `waitingForRank`, this block is a loading window and
+           * has to say so. The announcement sits on the WRAPPER because
+           * Skeleton.tsx hides its placeholders from assistive tech on purpose
+           * (Skeleton.tsx:20-21,:31-41); same shape as
+           * CustomerRouteState.tsx:169-178. The role is conditional so a
+           * settled rank is a value, not a permanent progress bar.
+           *
+           * The label is composed from the card's OWN heading rather than a new
+           * "Loading your rank" string: both halves already resolve to Thai, so
+           * this needs no catalog key, and a rename of the heading carries the
+           * announcement with it instead of leaving the two to drift.
+           */}
+          <View
+            accessibilityLabel={
+              waitingForRank
+                ? `${tc("Loading…")} ${tc(data.rankLabel)}`
+                : undefined
+            }
+            accessibilityLiveRegion={waitingForRank ? "polite" : undefined}
+            accessibilityRole={waitingForRank ? "progressbar" : undefined}
+            style={styles.myRankHeadlineBlock}
+          >
             <Text numberOfLines={1} style={styles.myRankLabel}>
               {tc(data.rankLabel)}
             </Text>
@@ -760,7 +783,20 @@ function QuestMyRankCard({
               </Text>
             )}
           </View>
-          <View style={styles.myRankPointsBlock}>
+          {/* Labelled separately from the rank block above. The two settle on
+              the same flag, but they are two different facts, so a reader who
+              lands on either one should hear which value is still pending
+              rather than a second unqualified "loading". */}
+          <View
+            accessibilityLabel={
+              waitingForRank
+                ? `${tc("Loading…")} ${tc(data.pointsLabel)}`
+                : undefined
+            }
+            accessibilityLiveRegion={waitingForRank ? "polite" : undefined}
+            accessibilityRole={waitingForRank ? "progressbar" : undefined}
+            style={styles.myRankPointsBlock}
+          >
             {waitingForRank ? (
               <Skeleton height={26} testID="quest-my-points-loading" width={80} />
             ) : (
@@ -920,41 +956,65 @@ function QuestLeaderboardFeedback({
     return <QuestLeaderboardLoading />;
   }
 
-  const message =
-    status === "error"
-      ? "We couldn’t load the live Quest ranking."
-      : updateDelayed
-        ? "Live score update is delayed. Your last confirmed view is still shown."
-        : refreshing
-          ? "Updating live Quest points…"
-          : status === "ready" && !hasRows
-            ? emptyMessage
-            : null;
+  // #1864 — the fatal-error and settled-empty answers are the shared route
+  // state now. The two transient notices below stay as the light inline text:
+  // both render OVER cached rows that are still correct, and a full state card
+  // on top of visible data would read as an outage that is not happening.
+  if (status === "error") {
+    return (
+      <CustomerRouteState
+        action={{ label: tc("Try again"), onPress: onRetry }}
+        body={tc("We couldn’t load the live Quest ranking.")}
+        embedded
+        testID="quest-leaderboard-error"
+        variant="error"
+      />
+    );
+  }
 
-  if (!message) return null;
+  const notice = updateDelayed
+    ? "Live score update is delayed. Your last confirmed view is still shown."
+    : refreshing
+      ? "Updating live Quest points…"
+      : null;
 
-  const retryable = status === "error" || updateDelayed;
-  return (
-    <View style={styles.questResourceState}>
-      <Text
-        accessibilityLiveRegion="polite"
-        style={styles.questResourceMessage}
-      >
-        {tc(message)}
-      </Text>
-      {retryable ? (
-        <MotionPressable
-          accessibilityLabel={tc("Try again")}
-          accessibilityRole="button"
-          onPress={onRetry}
-          pressScale={0.98}
-          style={styles.questRetryButton}
+  if (notice) {
+    return (
+      <View style={styles.questResourceState}>
+        <Text
+          accessibilityLiveRegion="polite"
+          style={styles.questResourceMessage}
         >
-          <Text style={styles.questRetryText}>{tc("Try again")}</Text>
-        </MotionPressable>
-      ) : null}
-    </View>
-  );
+          {tc(notice)}
+        </Text>
+        {updateDelayed ? (
+          <MotionPressable
+            accessibilityLabel={tc("Try again")}
+            accessibilityRole="button"
+            onPress={onRetry}
+            pressScale={0.98}
+            style={styles.questRetryButton}
+          >
+            <Text style={styles.questRetryText}>{tc("Try again")}</Text>
+          </MotionPressable>
+        ) : null}
+      </View>
+    );
+  }
+
+  if (status === "ready" && !hasRows) {
+    return (
+      <CustomerRouteState
+        body={tc(emptyMessage)}
+        embedded
+        reason="zero"
+        testID="quest-leaderboard-empty"
+        variant="empty"
+      />
+    );
+  }
+
+  return null;
 }
 
 function QuestLeaderboardPanel({
@@ -1470,14 +1530,9 @@ function QuestHistoryView() {
     monthly.status === "ready" &&
     monthlyRows.some((row) => row.points > 0) &&
     monthlyMax > 0;
-  const monthlyEmptyCopy =
-    monthly.status === "loading"
-      ? "Loading your monthly points…"
-      : monthly.status === "error"
-        ? "We could not load your monthly points."
-        : monthly.status === "signed-out"
-          ? webQuestHistory.signInHint
-          : webQuestHistory.emptyMonthly;
+  // #1864 — the multiplexed one-liner became per-status shared route states
+  // below: loading announces itself, an error is an error, signed-out asks for
+  // a sign-in, and only a settled empty gets the honest empty copy.
 
   return (
     /*
@@ -1510,9 +1565,9 @@ function QuestHistoryView() {
         <Text style={styles.historySectionHint}>
           {tc(webQuestHistory.monthlySectionHint)}
         </Text>
-        <View style={styles.historyMonthlyCard}>
-          {showMonthlyBars ? (
-            monthlyRows.map((row) => (
+        {showMonthlyBars ? (
+          <View style={styles.historyMonthlyCard}>
+            {monthlyRows.map((row) => (
               <View key={row.key} style={styles.historyMonthlyRow}>
                 <Text numberOfLines={1} style={styles.historyMonthlyLabel}>
                   {row.label}
@@ -1531,13 +1586,44 @@ function QuestHistoryView() {
                   {`${row.points} ${tc(webQuestHistory.pointsSuffix)}`}
                 </Text>
               </View>
-            ))
-          ) : (
-            <Text style={styles.historyLeaderboardEmpty}>
-              {tc(monthlyEmptyCopy)}
-            </Text>
-          )}
-        </View>
+            ))}
+          </View>
+        ) : monthly.status === "loading" ? (
+          /* Loading/error lean on the variant's own catalog-backed copy: the old
+             section-specific one-liners ("Loading your monthly points…", "We
+             could not load your monthly points.") were assembled in a variable,
+             which hid them from the tc()-coverage gate — they had no Thai and
+             quietly rendered English to Thai members. The shared defaults are
+             translated; restoring sharper section copy needs catalog keys first
+             (flagged in #1864's handoff). */
+          <CustomerRouteState
+            embedded
+            loadingPresentation="status"
+            testID="quest-monthly-loading"
+            variant="loading"
+          />
+        ) : monthly.status === "error" ? (
+          <CustomerRouteState
+            embedded
+            testID="quest-monthly-error"
+            variant="error"
+          />
+        ) : monthly.status === "signed-out" ? (
+          <CustomerRouteState
+            body={tc(webQuestHistory.signInHint)}
+            embedded
+            testID="quest-monthly-signed-out"
+            variant="unauthenticated"
+          />
+        ) : (
+          <CustomerRouteState
+            body={tc(webQuestHistory.emptyMonthly)}
+            embedded
+            reason="zero"
+            testID="quest-monthly-empty"
+            variant="empty"
+          />
+        )}
       </View>
 
       {/* Bonuses — no closed-quest rewards endpoint yet; stay honest. */}
@@ -1548,11 +1634,13 @@ function QuestHistoryView() {
         <Text style={styles.historySectionHint}>
           {tc(webQuestHistory.rewardsSectionHint)}
         </Text>
-        <View style={styles.historyRewardsCard}>
-          <Text style={styles.historyLeaderboardEmpty}>
-            {tc(webQuestHistory.emptyRewards)}
-          </Text>
-        </View>
+        <CustomerRouteState
+          body={tc(webQuestHistory.emptyRewards)}
+          embedded
+          reason="zero"
+          testID="quest-rewards-empty"
+          variant="empty"
+        />
       </View>
     </>
   );
@@ -1678,15 +1766,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
       textAlign: "right",
       width: 64,
     },
-    historyRewardsCard: {
-      backgroundColor: colors.card,
-      borderColor: colors.border,
-      borderRadius: radii.lg,
-      borderWidth: 1,
-      gap: spacing.md,
-      marginTop: spacing.xs,
-      padding: spacing.lg,
-    },
+    // #1864 — the bonuses card became the shared CustomerRouteState empty state.
     historyRewardRow: {
       alignItems: "center",
       flexDirection: "row",
@@ -1829,15 +1909,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 13,
     },
-    // Empty/loading/error line inside the leaderboard card, where the rank rows would be.
-    historyLeaderboardEmpty: {
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: 14,
-      lineHeight: 20,
-      paddingVertical: spacing.md,
-      textAlign: "center",
-    },
+    // #1864 — the empty/loading/error lines moved to the shared CustomerRouteState.
     heroBanner: {
       borderRadius: radii.lg,
       width: "100%",

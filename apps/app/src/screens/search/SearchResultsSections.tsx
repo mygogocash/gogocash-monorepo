@@ -1,8 +1,10 @@
 import { Text, View } from "react-native";
 import { useMemo } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
 import type { OfferSearchMatch } from "@mobile/account/useOfferSearch";
 import { trackSearchResultClicked } from "@mobile/analytics/events";
+import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { webHomeSearchPopularPanel } from "@mobile/design/webDesignParity";
 import { getThemeSurfaces } from "@mobile/theme/themeSurfaces";
@@ -34,6 +36,7 @@ export function SearchResultsSections({ matches, query, status }: SearchResultsS
     [homeStyles, colors, surfaces]
   );
   const tc = useCopy();
+  const queryClient = useQueryClient();
   const trimmed = query.trim();
 
   if (!trimmed) {
@@ -47,13 +50,34 @@ export function SearchResultsSections({ matches, query, status }: SearchResultsS
       {status === "loading" ? (
         <Text style={styles.resultsSubheading}>{tc("Searching brands and shops…")}</Text>
       ) : null}
+      {/* #1864 — one bare <Text> used to serve BOTH answers, so a backend outage
+          read exactly like a typo. The shared route state keeps them distinct:
+          an error is retryable (invalidating the offer-search key re-runs the
+          active query — the hook exposes no refetch of its own), and no-results
+          is an empty state. reason is always "no-results": a member searching
+          has a catalog to search over, so "zero" would be a lie by construction. */}
       {status === "error" ? (
-        <Text style={styles.noMatchCard}>
-          {tc("Search is temporarily unavailable. Try again in a moment.")}
-        </Text>
+        <CustomerRouteState
+          action={{
+            label: tc("Try again"),
+            onPress: () =>
+              void queryClient.invalidateQueries({ queryKey: ["offer-search"] }),
+          }}
+          body={tc("Search is temporarily unavailable. Try again in a moment.")}
+          embedded
+          testID="search-error"
+          variant="error"
+        />
       ) : null}
       {status === "ready" && matches.length === 0 ? (
-        <Text style={styles.noMatchCard}>{tc(webHomeSearchPopularPanel.noMatches)}</Text>
+        <CustomerRouteState
+          body={tc(webHomeSearchPopularPanel.noMatches)}
+          embedded
+          reason="no-results"
+          testID="search-no-results"
+          title={tc("No matches found")}
+          variant="empty"
+        />
       ) : null}
       {matches.length > 0 ? (
         <HomeScreenThemeProvider value={homeTheme}>

@@ -91,6 +91,31 @@ describe("CustomerRouteState (render)", () => {
     // the bare empty state shows only its title + body, no extra button labels
     expect(within(root).queryByText("Try again")).toBeNull();
   });
+
+  // #1864 — screens with founder-approved artwork (withdraw wallet illustration,
+  // favorites heart badge) adopt the shared component without redrawing it.
+  it("renders a caller-supplied icon in place of the variant's default icon shell", () => {
+    render(
+      createElement(CustomerRouteState, {
+        variant: "empty",
+        icon: createElement("div", { "data-testid": "founder-artwork" }),
+        testID: "state",
+      }),
+    );
+    expect(screen.getByTestId("founder-artwork")).toBeTruthy();
+  });
+
+  it("loading keeps its spinner even when an icon is supplied", () => {
+    render(
+      createElement(CustomerRouteState, {
+        variant: "loading",
+        loadingPresentation: "status",
+        icon: createElement("div", { "data-testid": "founder-artwork" }),
+      }),
+    );
+    expect(screen.getByRole("progressbar")).toBeTruthy();
+    expect(screen.queryByTestId("founder-artwork")).toBeNull();
+  });
 });
 
 describe("CustomerRouteState friction telemetry (D9)", () => {
@@ -120,6 +145,31 @@ describe("CustomerRouteState friction telemetry (D9)", () => {
       "empty_state_shown",
       expect.objectContaining({ page_type: "home" }),
     );
+  });
+
+  // #1864 — trackEmptyStateShown has declared emptyReason since events.ts grew
+  // it, but no caller ever supplied one. The component threads it through so
+  // adopters can distinguish "member has nothing" from "filters matched nothing".
+  it("empty variant > passes reason through as empty_reason", () => {
+    render(
+      createElement(CustomerRouteState, {
+        variant: "empty",
+        reason: "no-results",
+      }),
+    );
+    expect(capture).toHaveBeenCalledWith(
+      "empty_state_shown",
+      expect.objectContaining({ page_type: "home", empty_reason: "no-results" }),
+    );
+  });
+
+  it("empty variant > omits empty_reason when no reason is given", () => {
+    render(createElement(CustomerRouteState, { variant: "empty" }));
+    const call = capture.mock.calls.find(
+      ([event]) => event === "empty_state_shown",
+    );
+    expect(call).toBeTruthy();
+    expect(call?.[1]).not.toHaveProperty("empty_reason");
   });
 
   it("error variant > emits error_screen_shown", () => {

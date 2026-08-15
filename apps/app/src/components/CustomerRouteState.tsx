@@ -99,12 +99,21 @@ const routeStateCopy = {
   { body: { defaultMessage: string; id: string }; title: { defaultMessage: string; id: string } }
 >;
 
+/**
+ * Why an empty state is empty (#1864). "zero" = the member genuinely has
+ * nothing yet; "no-results" = their filters/search matched nothing. Emitted as
+ * `empty_reason` on empty_state_shown so the funnel can tell the two apart.
+ */
+export type CustomerRouteStateEmptyReason = "zero" | "no-results";
+
 export function CustomerRouteState({
   action,
   body,
   embedded = false,
+  icon,
   loadingPresentation = "skeleton",
   loadingSkeleton,
+  reason,
   secondaryAction,
   testID,
   title,
@@ -113,8 +122,19 @@ export function CustomerRouteState({
   action?: CustomerRouteStateAction;
   body?: string;
   embedded?: boolean;
+  /**
+   * Founder-approved artwork in place of the variant's default icon shell
+   * (#1864: withdraw's wallet illustration, favorites' heart badge). The node
+   * replaces the whole 76pt chip, not just the glyph inside it, because the
+   * approved drawings carry their own size and surface — cropping them into
+   * the chip is exactly the redraw the review forbade. Callers that want the
+   * chip look bring their own badge wrapper. Ignored while loading: a spinner
+   * is a promise of progress no artwork should silently replace.
+   */
+  icon?: ReactNode;
   loadingPresentation?: CustomerRouteLoadingPresentation;
   loadingSkeleton?: ReactNode;
+  reason?: CustomerRouteStateEmptyReason;
   secondaryAction?: CustomerRouteStateAction;
   testID?: string;
   title?: string;
@@ -140,7 +160,7 @@ export function CustomerRouteState({
     }
     try {
       if (variant === "empty") {
-        trackEmptyStateShown({ pageType });
+        trackEmptyStateShown({ pageType, emptyReason: reason });
         return;
       }
       if (
@@ -157,7 +177,7 @@ export function CustomerRouteState({
     } catch {
       // Telemetry must never break route-state rendering.
     }
-  }, [variant, pageType, isRetryable]);
+  }, [variant, pageType, isRetryable, reason]);
 
   // Passive route hydration is content-shaped by default. A screen can still
   // supply a closer skeleton (Wallet, Shop Detail, etc.), while the surrounding
@@ -212,20 +232,24 @@ export function CustomerRouteState({
       }
       style={styles.card}
     >
-      <View style={[styles.iconShell, styles[`${variant}IconShell`]]}>
-        {variant === "loading" ? (
-          <ActivityIndicator
-            accessibilityElementsHidden
-            accessible={false}
-            aria-hidden
-            color={colors.primaryDark}
-            importantForAccessibility="no-hide-descendants"
-            size="large"
-          />
-        ) : (
-          renderStateIcon(variant, colors)
-        )}
-      </View>
+      {icon !== undefined && variant !== "loading" ? (
+        icon
+      ) : (
+        <View style={[styles.iconShell, styles[`${variant}IconShell`]]}>
+          {variant === "loading" ? (
+            <ActivityIndicator
+              accessibilityElementsHidden
+              accessible={false}
+              aria-hidden
+              color={colors.primaryDark}
+              importantForAccessibility="no-hide-descendants"
+              size="large"
+            />
+          ) : (
+            renderStateIcon(variant, colors)
+          )}
+        </View>
+      )}
       <Text style={styles.title}>{resolvedTitle}</Text>
       <Text style={styles.body}>{resolvedBody}</Text>
       {action || secondaryAction ? (

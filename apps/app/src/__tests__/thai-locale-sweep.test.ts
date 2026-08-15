@@ -51,7 +51,11 @@ describe("Thai locale sweep — catalog coverage", () => {
   it("auth + toast error copy translates", () => {
     expectAllTranslatedToThai([
       "Already have an account",
-      "Email or password is incorrect. Check them and try again.",
+      // Current invalidCredentials wording (toastMessages.ts). The overlay key
+      // had gone stale against an earlier reword — the pre-reword sentence sat
+      // here green while members saw untranslated English. Keep this literal in
+      // sync with the source string, not with the catalog.
+      "Email or password is incorrect. Try again, or use “Forgot password?” to set a new one.",
       "That email already has an account. Sign in instead.",
       "Password must be at least 6 characters.",
       "That email doesn't look valid. Check it and try again.",
