@@ -14,7 +14,7 @@ import { useToast } from "@mobile/hooks/useToast";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { webProfileHeroCard } from "@mobile/design/webDesignParity";
 import { Copy as CopyIcon, Eye as EyeIcon, EyeSlash as EyeSlashIcon } from "@mobile/theme/icons";
-import { typography } from "@mobile/theme/tokens";
+import { radii, typography } from "@mobile/theme/tokens";
 
 type MaskedUserIdRowProps = {
   iconColor: string;
@@ -113,7 +113,7 @@ function createStyles() {
     // full 44pt Apple HIG target from hitSlop on the Pressables below.
     iconButton: {
       alignItems: "center",
-      borderRadius: 6,
+      borderRadius: radii.chip,
       height: 24,
       justifyContent: "center",
       width: 24,

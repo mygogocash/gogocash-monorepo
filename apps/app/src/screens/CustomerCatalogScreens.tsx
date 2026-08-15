@@ -19,6 +19,7 @@ import { captureHandledException } from "@mobile/observability/client";
 import { classifyClientError } from "@mobile/observability/exceptionIdentity";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
+import { radii } from "@mobile/theme/tokens";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import {
   mobileSessionMatchesIdentity,
@@ -445,7 +446,7 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
   headerButton: {
-    borderRadius: 10,
+    borderRadius: radii.chip,
     borderWidth: 1,
     paddingHorizontal: 14,
     paddingVertical: 9,
@@ -523,7 +524,7 @@ const styles = StyleSheet.create({
   primaryButton: {
     alignItems: "center",
     backgroundColor: "#0064D6",
-    borderRadius: 12,
+    borderRadius: radii.chip,
     minHeight: 48,
     justifyContent: "center",
     paddingHorizontal: 18,

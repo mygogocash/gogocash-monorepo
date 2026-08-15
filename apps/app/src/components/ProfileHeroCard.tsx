@@ -486,14 +486,14 @@ function createProfileHeroCardStyles(colors: ThemeColors) {
     iconButton: {
       alignItems: "center",
       backgroundColor: pickThemed(colors, colors.primarySoft, "#376C63"),
-      borderRadius: 7,
+      borderRadius: radii.chip,
       flexShrink: 0,
       height: 28,
       justifyContent: "center",
       width: 28,
     },
     iconButtonWide: {
-      borderRadius: 8,
+      borderRadius: radii.chip,
       height: 34,
       width: 34,
     },

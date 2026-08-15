@@ -104,7 +104,9 @@ describe("hero meta rows — the SVG's field rects", () => {
     const button = styleBlock(hero, "iconButton");
     expect(button).toContain("#376C63");
     expect(button).toContain("height: 28"); // 116
-    expect(button).toContain("borderRadius: 7"); // rx 28
+    // The SVG export drew rx 28 (7 at app scale); the owner's 2026-08-15
+    // fully-round-buttons rule supersedes it — see button-pill-parity.test.ts.
+    expect(button).toContain("borderRadius: radii.chip");
   });
 
   it("restores the 44pt native tap target the 28pt box gives up", () => {

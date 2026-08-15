@@ -1,4 +1,12 @@
 {
+  "legalGroupLabel": "ข้อกำหนดและเงื่อนไขของ GoGoCash",
+  "legalIndexTitle": "เอกสารกฎหมาย",
+  "legalIndexBody": "ดูเงื่อนไข ประกาศความเป็นส่วนตัว และนโยบายที่มีผลใช้ในปัจจุบัน",
+  "missingOrdersQuickReadOur": "อ่าน",
+  "learnCenterViewerTitle": "ศูนย์การเรียนรู้",
+  "learnCenterOpenInBrowser": "เปิดในเบราว์เซอร์",
+  "learnCenterCloseGuide": "ปิดคู่มือ",
+  "learnCenterPreviewEmbedFallback": "บิลด์พรีวิวนี้ไม่สามารถแสดงคู่มือภายในแอปได้",
   "brandDirectoryExploreTitle": "ค้นหาแบรนด์",
   "authLegalConsentJoiner": "และ",
   "authConsentRequiredPrompt": "กรุณายอมรับเงื่อนไขที่จำเป็นเพื่อดำเนินการต่อ",

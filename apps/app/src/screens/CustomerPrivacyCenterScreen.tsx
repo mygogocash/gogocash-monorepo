@@ -1,8 +1,12 @@
+import { useCallback } from "react";
 import { Lock as LockIcon } from "@mobile/theme/icons";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { useRouter } from "expo-router";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { LEGAL_GROUP_LABEL } from "@mobile/legal/legalNavigation";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { webPrivacyCenterPage } from "@mobile/design/webDesignParity";
 import {
@@ -59,6 +63,24 @@ function purposeCodeToConsentKey(
 export function CustomerPrivacyCenterScreen() {
   const styles = useThemedStyles(createPrivacyCenterScreenStyles);
   const tc = useCopy();
+  const router = useRouter();
+  const session = useMobileSessionSnapshot();
+  /*
+   * The frame's default back row is a fixed link to /profile, which skips whatever the
+   * member was actually on: this page is reached from the legal menu's "Consent
+   * Preferences" row and from the cookie banner's "Cookie settings" as well as from
+   * Profile. Returning to the real previous page is what the owner asked for.
+   *
+   * The fallback is session-aware because the route is PUBLIC and the cookie banner
+   * shows to signed-out visitors — /profile would bounce them to the sign-in screen.
+   */
+  const goBackFromPrivacyCenter = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace(session ? "/profile" : "/");
+  }, [router, session]);
   const { consent, updateConsent } = useConsentStore();
   // Native hides the marketing and session-replay rows: both are web-only in
   // effect, and the marketing row is where "advertising measurement cookies"
@@ -94,7 +116,12 @@ export function CustomerPrivacyCenterScreen() {
      * around them has no gap of its own and swallows the rhythm — which is exactly what
      * happened on the first pass, and the four sections rendered flush.
      */
-    <ProfileSubPageFrame title={tc(webPrivacyCenterPage.title)}>
+    <ProfileSubPageFrame
+      onBackPress={goBackFromPrivacyCenter}
+      /* The bar names the SECTION, not the page (owner call 2026-08-15) — this
+         page's own "Consent preferences" heading is the first thing under it. */
+      title={tc(LEGAL_GROUP_LABEL)}
+    >
       <View style={styles.sectionIntro}>
         <Text style={styles.sectionTitle}>{tc(webPrivacyCenterPage.sectionTitle)}</Text>
         <Text style={styles.microNotice}>{tc(webPrivacyCenterPage.microNotice)}</Text>

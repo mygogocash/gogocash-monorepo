@@ -441,7 +441,7 @@ describe("Missing Orders — two sub-sections", () => {
       // the import and their arrival on screen is counted here.
       for (const asset of [
         "shortcut-card-cashback.png",
-        "shortcut-card-user-guide.png",
+        "shortcut-card-terms.png",
       ]) {
         expect(missingOrdersSource).toContain(`from "../../assets/${asset}"`);
       }
@@ -461,7 +461,7 @@ describe("Missing Orders — two sub-sections", () => {
       // Founder call 2026-08-14: Contact Support was a separate block above the topic
       // cards, so it sat a page-gap away from two cards that were a smaller gap apart —
       // three identical cards in two different rhythms. Same parent, one gap.
-      const cards = ["Contact Support", "How to get Cashback", "Step by step User Guide"]
+      const cards = ["Contact Support", "How to get Cashback", "Read our Terms of Service"]
         .map((name) =>
           screen
             .getAllByRole("link")
@@ -510,7 +510,7 @@ describe("Missing Orders — two sub-sections", () => {
     it("artwork is matched to its topic, not indexed by position", () => {
       // Position-indexed art silently mismatches the moment the catalog order changes.
       expect(missingOrdersSource).toMatch(
-        /SHORTCUT_CARD_ART[\s\S]{0,200}shopping[\s\S]{0,200}guide/,
+        /SHORTCUT_CARD_ART[\s\S]{0,200}shopping[\s\S]{0,200}terms/,
       );
     });
   });
@@ -641,7 +641,7 @@ describe("Missing Orders — two sub-sections", () => {
     // Quick cards + FAQ — founder call: only the claim list moves. The cards' own copy is
     // svg text now, which this harness stubs out, so the CONTROL is what gets asserted.
     expect(
-      screen.getByRole("link", { name: "Step by step User Guide" }),
+      screen.getByRole("link", { name: "Read our Terms of Service" }),
     ).toBeTruthy();
     expect(screen.getByText("What is GoGoCash?")).toBeTruthy();
 
@@ -649,7 +649,7 @@ describe("Missing Orders — two sub-sections", () => {
 
     await waitFor(() => {
       expect(
-        screen.queryByRole("link", { name: "Step by step User Guide" }),
+        screen.queryByRole("link", { name: "Read our Terms of Service" }),
       ).toBeNull();
     });
     expect(screen.queryByText("What is GoGoCash?")).toBeNull();

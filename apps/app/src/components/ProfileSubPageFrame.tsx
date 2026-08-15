@@ -169,7 +169,15 @@ export function ProfileSubPageFrame({
   );
 }
 
-function ProfileSubPageTopBar({
+/**
+ * Exported for the PUBLIC legal documents (/terms-of-service and friends), which
+ * need this exact back row but must not take the whole frame: they are reachable
+ * signed-out, `desktop-shell-parity` lists them as self-chrome routes, and the
+ * frame's shell would strip the header and bottom nav they own. Those pages pass
+ * `onBackPress` so the chevron returns where the member came from instead of
+ * pushing a signed-out reader at the protected /profile.
+ */
+export function ProfileSubPageTopBar({
   onBackPress,
   title,
 }: {

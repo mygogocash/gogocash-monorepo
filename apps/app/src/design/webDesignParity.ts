@@ -1549,6 +1549,35 @@ export const learnCenterUrls = {
   production: LEARN_CENTER_PUBLIC_HREF,
 } as const;
 
+/**
+ * Shortcut cards that appear on MORE THAN ONE page, defined once here so the two
+ * surfaces can never drift apart (owner decision 2026-08-15, expanding the cards
+ * beyond Missing Orders).
+ *
+ * A card's copy lives here; where it GOES lives with the component that renders
+ * it — `ShortcutCardGroup` for the shared pages, the screen itself for Missing
+ * Orders, which owns its own ordering.
+ */
+export const shortcutCardCatalog = {
+  /** Opens the in-app /terms-of-service document, not the /legal-terms menu. */
+  terms: { title: "Read our", accent: "Terms of Service", icon: "terms" },
+} as const;
+
+/**
+ * Learn Center articles opened by the in-app viewer (owner decision 2026-08-15)
+ * rather than handing the member to a browser mid-task.
+ */
+export const learnCenterGuideLinks = {
+  /** "How to get Cashback" card → the shopping walkthrough article. */
+  shopping: `${LEARN_CENTER_PUBLIC_HREF}/learn-center/how-to-shopping`,
+  /**
+   * The Learn Center hub. Carried the "Step by step User Guide" card until that
+   * card became Terms & Conditions the same day; kept because the hub still needs
+   * a home in the app and the owner asked for one to be proposed.
+   */
+  guide: `${LEARN_CENTER_PUBLIC_HREF}/learn-center`,
+} as const;
+
 export function resolveLearnCenterHref(_args?: {
   currentHostname?: string;
   frontendUrl?: string;
@@ -3784,7 +3813,21 @@ export const webMissingOrdersPage = {
   ],
   quickCards: [
     { title: "How to get", accent: "Cashback", icon: "shopping" },
-    { title: "Step by step", accent: "User Guide", icon: "guide" },
+    // Owner call 2026-08-15: this card became the terms card. It points at the in-app
+    // /terms-of-service route — the app serves the real accepted document from the
+    // legal-documents API, so sending members to public docs would show them a
+    // different text than the one they agreed to.
+    //
+    // The accent names that DOCUMENT, not the "GoGoCash Terms and Conditions" legal
+    // menu at /legal-terms. The owner caught the earlier "Terms & Conditions" wording
+    // opening a page headed "Terms of Service" — and the mismatch repeated in Thai
+    // (ข้อกำหนดและเงื่อนไข vs เงื่อนไขการให้บริการ). Card and destination now read the same
+    // in both languages.
+    //
+    // Referenced from `shortcutCardCatalog` rather than retyped: the same card also
+    // renders on Personal Information and Account Settings, and two copies of this
+    // copy would drift the moment one of them is reworded.
+    shortcutCardCatalog.terms,
     { title: "Contact", accent: "Team Support", icon: "support" },
   ],
   faqTitle: "Need help with cashback? We're here to assist you.",

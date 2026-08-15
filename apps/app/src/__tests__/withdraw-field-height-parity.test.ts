@@ -175,11 +175,12 @@ describe("Apply button takes Manage Method's height", () => {
   });
 
   it("keeps its own shape otherwise", () => {
-    // Height only. Apply stays a filled rectangle (radii.md); Manage Method stays an
-    // outlined pill (radii.chip) — the founder matched the height, not the button.
+    // Height and roundness now both match: the owner's 2026-08-15 rule makes
+    // every action button fully round, so Apply joins Manage Method as a pill.
+    // Fill stays Apply's own — solid primary vs the outlined Manage Method.
     const apply = styleBody(withdraw, "couponActionButton");
 
-    expect(declaration(apply, "borderRadius")).toBe("radii.md");
+    expect(declaration(apply, "borderRadius")).toBe("radii.chip");
     expect(declaration(apply, "backgroundColor")).toBe("colors.primary");
   });
 });

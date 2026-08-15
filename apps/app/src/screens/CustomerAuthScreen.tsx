@@ -4050,7 +4050,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
     alignItems: "center",
     backgroundColor: colors.card,
     borderColor: colors.border,
-    borderRadius: 14,
+    borderRadius: radii.chip,
     borderWidth: 1.5,
     gap: 4,
     height: 60,

@@ -3354,7 +3354,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       alignItems: "center",
       backgroundColor: colors.primary,
       borderColor: colors.primary,
-      borderRadius: radii.md,
+      borderRadius: radii.chip,
       borderWidth: 1,
       justifyContent: "center",
       // Founder call 2026-08-13: matches `manageButton`, the other secondary action on

@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ProfileInfoPanel } from "@mobile/components/ProfileInfoPanel";
+import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -124,6 +125,10 @@ export function CustomerProfileDetailScreen({ mode }: { mode: ProfileDetailMode 
           profileResource={profileResource}
           session={session ?? {}}
         />
+        {/* Owner placement 2026-08-15. Below the form, never above it: someone here
+            came to correct their details, and the shortcuts are what they might want
+            NEXT. Same position the Missing Orders cards hold under its claim form. */}
+        <ShortcutCardGroup cards={["terms"]} />
       </ProfileSubPageFrame>
     );
   }

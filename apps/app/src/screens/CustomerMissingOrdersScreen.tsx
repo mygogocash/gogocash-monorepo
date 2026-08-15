@@ -1,4 +1,4 @@
-import { Link } from "expo-router";
+import { Link, useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check as CheckIcon,
@@ -29,7 +29,7 @@ import {
 import type { LayoutRectangle } from "react-native";
 
 import cashbackShortcutArt from "../../assets/shortcut-card-cashback.png";
-import userGuideShortcutArt from "../../assets/shortcut-card-user-guide.png";
+import termsShortcutArt from "../../assets/shortcut-card-terms.png";
 import { CustomerSectionTabs } from "@mobile/components/CustomerSectionTabs";
 import { ShortcutCard } from "@mobile/components/ShortcutCard";
 import {
@@ -81,10 +81,12 @@ import { copyToClipboard } from "@mobile/lib/clipboard";
 import { haptics } from "@mobile/lib/haptics";
 import { useToast } from "@mobile/hooks/useToast";
 import {
+  learnCenterGuideLinks,
   mobileShellLayout,
   webMissingOrdersPage,
   webProfileHeroCard,
 } from "@mobile/design/webDesignParity";
+import { LearnCenterViewer } from "@mobile/components/LearnCenterViewer";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -128,7 +130,24 @@ const SHORTCUT_CARD_TOPICS = webMissingOrdersPage.quickCards.filter(
 
 const SHORTCUT_CARD_ART: Record<string, number> = {
   shopping: cashbackShortcutArt,
-  guide: userGuideShortcutArt,
+  terms: termsShortcutArt,
+};
+
+/**
+ * Where each card goes. Two kinds of destination, because two kinds of content:
+ *
+ * - `SHORTCUT_CARD_GUIDE_LINKS` — public Learn Center articles, opened INSIDE the
+ *   app by `LearnCenterViewer` (owner decision 2026-08-15) instead of dead-ending.
+ * - `SHORTCUT_CARD_ROUTES` — real app screens, pushed as normal navigation. The
+ *   terms card belongs here: the app serves the document the member actually
+ *   accepted from the legal-documents API, which the public docs site does not.
+ */
+const SHORTCUT_CARD_GUIDE_LINKS: Record<string, string> = {
+  shopping: learnCenterGuideLinks.shopping,
+};
+
+const SHORTCUT_CARD_ROUTES: Record<string, string> = {
+  terms: "/terms-of-service",
 };
 
 // Preset stores for the "Store or marketplace" dropdown (web parity: a real <Select>).
@@ -1464,6 +1483,8 @@ function MissingOrderClaimCard({
 function MissingOrdersQuickCards() {
   const styles = useThemedStyles(createMissingOrdersScreenStyles);
   const tc = useCopy();
+  const router = useRouter();
+  const [openGuideUrl, setOpenGuideUrl] = useState<string | null>(null);
 
   return (
     <View style={styles.quickCardsGrid}>
@@ -1490,9 +1511,20 @@ function MissingOrdersQuickCards() {
             />
           }
           key={card.accent}
+          onPress={() => {
+            const route = SHORTCUT_CARD_ROUTES[card.icon];
+            if (route) {
+              router.push(route);
+              return;
+            }
+            setOpenGuideUrl(SHORTCUT_CARD_GUIDE_LINKS[card.icon]);
+          }}
           title={tc(card.title)}
         />
       ))}
+      {openGuideUrl ? (
+        <LearnCenterViewer onClose={() => setOpenGuideUrl(null)} url={openGuideUrl} />
+      ) : null}
     </View>
   );
 }
@@ -1765,8 +1797,10 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     attachmentButton: {
       alignItems: "center",
       alignSelf: "flex-start",
+      // main took the hardcoded #00CC99 to the theme token (#1875); this branch made
+      // the control a pill. Both are right, so both survive the rebase.
       borderColor: colors.primary,
-      borderRadius: 16,
+      borderRadius: radii.chip,
       borderWidth: 1.5,
       flexDirection: "row",
       gap: 8,

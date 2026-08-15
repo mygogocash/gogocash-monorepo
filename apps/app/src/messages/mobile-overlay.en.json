@@ -1,4 +1,12 @@
 {
+  "legalGroupLabel": "GoGoCash Terms and Conditions",
+  "legalIndexTitle": "Legal documents",
+  "legalIndexBody": "Review the current terms, privacy notice, and other published policies.",
+  "missingOrdersQuickReadOur": "Read our",
+  "learnCenterViewerTitle": "Learn Center",
+  "learnCenterOpenInBrowser": "Open in browser",
+  "learnCenterCloseGuide": "Close guide",
+  "learnCenterPreviewEmbedFallback": "This preview build cannot show the guide inside the app.",
   "brandDirectoryExploreTitle": "Explore Brands",
   "authLegalConsentJoiner": "and",
   "authConsentRequiredPrompt": "Please accept the required terms to continue",

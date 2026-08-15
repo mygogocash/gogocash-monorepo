@@ -521,7 +521,7 @@ function createStyles(colors: ThemeColors) {
     button: {
       alignItems: "center",
       backgroundColor: colors.primary,
-      borderRadius: radii.md,
+      borderRadius: radii.chip,
       paddingHorizontal: spacing.lg,
       paddingVertical: spacing.sm,
     },
@@ -544,7 +544,7 @@ function createStyles(colors: ThemeColors) {
     dismissButton: {
       alignItems: "center",
       borderColor: colors.border,
-      borderRadius: radii.md,
+      borderRadius: radii.chip,
       borderWidth: 1,
       paddingHorizontal: spacing.lg,
       paddingVertical: spacing.sm,
