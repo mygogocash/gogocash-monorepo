@@ -27,16 +27,16 @@ import { MarkAdminNotificationsReadDto } from './dto/mark-admin-notifications-re
  *    viewer can already see on `/withdraw` and `/brands`, both of which are
  *    `*:view`. Gating the bell higher would hide information the same person can
  *    read one click away.
- *  - WRITES are `support`. Read state is SHARED across admins, so marking an item
- *    read clears it from every operator's queue. That is a team-visible mutation,
- *    not a personal preference, and a read-only viewer should not be able to
- *    silence someone else's work queue.
+ *  - WRITES are also `viewer` since #1863. Read state is now PER-ADMIN, so
+ *    marking an item read only clears the caller's own badge and cannot touch
+ *    anyone else's queue. It is a personal preference, not a team-visible
+ *    mutation, and gating a personal preference above the read tier would leave
+ *    a viewer able to see the bell but never dismiss anything in it.
  *
- * The frontend cannot enforce this: `apps/admin/src/lib/rbac/roles.ts` collapses
- * API `support` AND `approver` into a single frontend `viewer`, so the UI cannot
- * tell a real support admin from a viewer. The API is therefore the only
- * enforcement point, and the UI must not pre-disable "Read all" — a 403 is
- * rendered inline using RolesGuard's already user-facing message.
+ * This reverses the previous split, where writes required `support` precisely
+ * because read state was shared. If the shared model ever returns (see the
+ * index comment on AdminNotificationReadSchema), this tier must rise with it —
+ * the two are one decision, not two.
  */
 @ApiTags('Admin Notifications')
 @Controller('admin/notifications')
@@ -57,25 +57,26 @@ export class AdminNotificationController {
       }),
     )
     query: ListAdminNotificationsQueryDto,
+    @Req() req: Request,
   ) {
-    return this.service.list(query);
+    return this.service.list(query, requireAdminActor(req).id);
   }
 
   /** Cheap badge poll: same derivation, counts only. */
   @Get('unread-count')
   @Roles('viewer')
-  unreadCount() {
-    return this.service.unreadCount();
+  unreadCount(@Req() req: Request) {
+    return this.service.unreadCount(requireAdminActor(req).id);
   }
 
   @Post('read')
-  @Roles('support')
+  @Roles('viewer')
   markRead(@Body() dto: MarkAdminNotificationsReadDto, @Req() req: Request) {
     return this.service.markRead(dto.keys, requireAdminActor(req).id);
   }
 
   @Post('read-all')
-  @Roles('support')
+  @Roles('viewer')
   markAllRead(@Req() req: Request) {
     return this.service.markAllRead(requireAdminActor(req).id);
   }

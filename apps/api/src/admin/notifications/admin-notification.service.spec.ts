@@ -110,7 +110,7 @@ describe('AdminNotificationService', () => {
     it('reads pending withdrawals and pending-review offers only', async () => {
       const { service, withdrawModel, offerModel } = await buildHarness();
 
-      await service.list({});
+      await service.list({}, ADMIN_ID);
 
       expect(withdrawModel.find).toHaveBeenCalledWith({ status: 'pending' });
       expect(offerModel.find).toHaveBeenCalledWith({
@@ -128,7 +128,7 @@ describe('AdminNotificationService', () => {
         offers: [newer],
       });
 
-      const { items } = await service.list({ filter: 'all' });
+      const { items } = await service.list({ filter: 'all' }, ADMIN_ID);
 
       expect(items.map((i) => i.kind)).toEqual([
         'offer_pending_review',
@@ -143,7 +143,7 @@ describe('AdminNotificationService', () => {
         users: [{ _id: userId, username: 'alice' }],
       });
 
-      const { items } = await service.list({ filter: 'all' });
+      const { items } = await service.list({ filter: 'all' }, ADMIN_ID);
 
       expect(items[0]).toEqual({
         key: `w:${String(row._id)}`,
@@ -162,7 +162,7 @@ describe('AdminNotificationService', () => {
       const row = offer({ offer_name_display: 'Banana IT TH' });
       const { service } = await buildHarness({ offers: [row] });
 
-      const { items } = await service.list({ filter: 'all' });
+      const { items } = await service.list({ filter: 'all' }, ADMIN_ID);
 
       expect(items[0]).toMatchObject({
         key: `o:${String(row._id)}`,
@@ -186,7 +186,7 @@ describe('AdminNotificationService', () => {
         users: [{ _id: shared, username: 'alice' }],
       });
 
-      await service.list({ filter: 'all' });
+      await service.list({ filter: 'all' }, ADMIN_ID);
 
       expect(userModel.find).toHaveBeenCalledTimes(1);
       // Deduplicated: the repeated member id is looked up once.
@@ -197,7 +197,7 @@ describe('AdminNotificationService', () => {
     it('skips the user query entirely when there are no withdrawals', async () => {
       const { service, userModel } = await buildHarness({ offers: [offer()] });
 
-      await service.list({ filter: 'all' });
+      await service.list({ filter: 'all' }, ADMIN_ID);
 
       expect(userModel.find).not.toHaveBeenCalled();
     });
@@ -211,7 +211,7 @@ describe('AdminNotificationService', () => {
         users: 'username' in user ? [{ _id: userId, ...user }] : [],
       });
 
-      const { items } = await service.list({ filter: 'all' });
+      const { items } = await service.list({ filter: 'all' }, ADMIN_ID);
 
       expect(items[0].primary).toBe(expected);
     });
@@ -221,7 +221,7 @@ describe('AdminNotificationService', () => {
         withdrawals: [withdrawal({ amount_net: undefined })],
       });
 
-      const { items } = await service.list({ filter: 'all' });
+      const { items } = await service.list({ filter: 'all' }, ADMIN_ID);
 
       expect(items[0].secondary).toBe('Amount unavailable');
     });
@@ -231,7 +231,7 @@ describe('AdminNotificationService', () => {
         withdrawals: [withdrawal({ createdAt: undefined })],
       });
 
-      const { items } = await service.list({ filter: 'all' });
+      const { items } = await service.list({ filter: 'all' }, ADMIN_ID);
 
       // Epoch, not '' — sorting must stay total.
       expect(items[0].occurredAt).toBe('1970-01-01T00:00:00.000Z');
@@ -246,7 +246,10 @@ describe('AdminNotificationService', () => {
         readKeys: [`w:${String(row._id)}`],
       });
 
-      const { items, unreadCount } = await service.list({ filter: 'all' });
+      const { items, unreadCount } = await service.list(
+        { filter: 'all' },
+        ADMIN_ID,
+      );
 
       expect(items[0].read).toBe(true);
       expect(unreadCount).toBe(0);
@@ -261,10 +264,10 @@ describe('AdminNotificationService', () => {
         readKeys: [`w:${String(readRow._id)}`],
       });
 
-      const unread = await harness.service.list({ filter: 'unread' });
+      const unread = await harness.service.list({ filter: 'unread' }, ADMIN_ID);
       expect(unread.items.map((i) => i.kind)).toEqual(['offer_pending_review']);
 
-      const all = await harness.service.list({ filter: 'all' });
+      const all = await harness.service.list({ filter: 'all' }, ADMIN_ID);
       expect(all.items).toHaveLength(2);
       // The count is of unread items regardless of which filter is applied.
       expect(all.unreadCount).toBe(1);
@@ -344,6 +347,34 @@ describe('AdminNotificationService', () => {
       );
     });
 
+    /**
+     * #1863: read state became PER-ADMIN. These two are the whole point of that
+     * change — without them the collection still answers team-wide and every
+     * other test in this file passes while admin A keeps clearing admin B's
+     * badge. Both assert the query shape, because that is where the isolation
+     * either exists or does not.
+     */
+    it('scopes the unread derivation to the calling admin', async () => {
+      const w = withdrawal();
+      const { service, readModel } = await buildHarness({ withdrawals: [w] });
+
+      await service.list({ filter: 'unread', limit: 50 }, ADMIN_ID);
+
+      expect(readModel.find).toHaveBeenCalledWith(
+        expect.objectContaining({ read_by_admin_id: ADMIN_ID }),
+      );
+    });
+
+    it('keys the mark-read upsert per admin, so one admin cannot clear another', async () => {
+      const { service, readModel } = await buildHarness();
+      const key = 'w:507f1f77bcf86cd799439011';
+
+      await service.markRead([key], ADMIN_ID);
+
+      const filter = readModel.bulkWrite.mock.calls[0][0][0].updateOne.filter;
+      expect(filter).toEqual({ item_key: key, read_by_admin_id: ADMIN_ID });
+    });
+
     it('read-all is a no-op when nothing is unread', async () => {
       const w = withdrawal();
       const { service, readModel } = await buildHarness({
@@ -362,7 +393,7 @@ describe('AdminNotificationService', () => {
     it('caps each bucket at 50 so the bell cannot scan the whole collection', async () => {
       const { service, withdrawChain, offerChain } = await buildHarness();
 
-      await service.list({});
+      await service.list({}, ADMIN_ID);
 
       expect(withdrawChain.limit).toHaveBeenCalledWith(50);
       expect(offerChain.limit).toHaveBeenCalledWith(50);
@@ -373,7 +404,10 @@ describe('AdminNotificationService', () => {
         withdrawals: Array.from({ length: 50 }, () => withdrawal()),
       });
 
-      const result = await service.list({ filter: 'all', limit: 100 });
+      const result = await service.list(
+        { filter: 'all', limit: 100 },
+        ADMIN_ID,
+      );
 
       expect(result.hasMore).toBe(true);
       expect(result.unreadCount).toBe(50);
@@ -384,7 +418,7 @@ describe('AdminNotificationService', () => {
         withdrawals: [withdrawal(), withdrawal()],
       });
 
-      const result = await service.list({ filter: 'all', limit: 1 });
+      const result = await service.list({ filter: 'all', limit: 1 }, ADMIN_ID);
 
       expect(result.items).toHaveLength(1);
       expect(result.hasMore).toBe(true);
@@ -395,7 +429,7 @@ describe('AdminNotificationService', () => {
     it('is empty and honest when there is no pending work', async () => {
       const { service } = await buildHarness();
 
-      await expect(service.list({})).resolves.toEqual({
+      await expect(service.list({}, ADMIN_ID)).resolves.toEqual({
         items: [],
         unreadCount: 0,
         hasMore: false,
@@ -408,7 +442,7 @@ describe('AdminNotificationService', () => {
         offers: [offer()],
       });
 
-      await expect(service.unreadCount()).resolves.toEqual({
+      await expect(service.unreadCount(ADMIN_ID)).resolves.toEqual({
         unreadCount: 2,
         hasMore: false,
       });

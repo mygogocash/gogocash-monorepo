@@ -258,17 +258,18 @@ describe('Admin Phase-2 RBAC gap closures', () => {
 });
 
 /**
- * The notification bell splits its tiers, so it gets its own block rather than
- * joining the uniform-tier lists above.
+ * The notification bell is uniformly `viewer` since #1863, but it keeps its own
+ * block because the reasoning is worth stating rather than folding into a list.
  *
  * Reads are `viewer`: they surface only ids, offer names and amounts a viewer can
- * already see on /withdraw and /brands. Writes are `support`, because read state
- * is SHARED across admins — marking an item read clears it from every operator's
- * queue, which is a team-visible mutation, not a personal preference.
+ * already see on /withdraw and /brands. Writes are ALSO `viewer`, because read
+ * state is now PER-ADMIN — marking an item read clears only the caller's badge,
+ * so it is a personal preference rather than a team-visible mutation.
  *
- * The frontend cannot enforce this split: apps/admin/src/lib/rbac/roles.ts
- * collapses API `support` AND `approver` into one frontend `viewer`, so the UI
- * cannot distinguish them. The API is the only enforcement point.
+ * Before #1863 read state was shared and writes required `support`, so that a
+ * read-only viewer could not silence the team's queue. That reason disappeared
+ * with the shared model. If shared read state ever returns, this tier must rise
+ * with it — see the index comment on AdminNotificationReadSchema.
  */
 describe('Admin notification inbox role split', () => {
   it('attaches both admin guards at the class level', () => {
@@ -287,11 +288,11 @@ describe('Admin notification inbox role split', () => {
   );
 
   it.each([['markRead'], ['markAllRead']])(
-    'write route %s requires support+, so a viewer cannot clear the team queue',
+    'write route %s is viewer-writable, because it only clears the caller badge',
     (method) => {
-      const roles = rolesOnMethod(AdminNotificationController, method);
-      expect(roles).toContain('support');
-      expect(roles).not.toContain('viewer');
+      expect(rolesOnMethod(AdminNotificationController, method)).toContain(
+        'viewer',
+      );
     },
   );
 });

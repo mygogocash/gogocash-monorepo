@@ -61,10 +61,18 @@ export class AdminNotificationService {
     private readonly readModel: Model<AdminNotificationRead>,
   ) {}
 
-  async list(query: {
-    filter?: 'unread' | 'all';
-    limit?: number;
-  }): Promise<AdminNotificationInboxResponse> {
+  /**
+   * #1863: `adminId` is REQUIRED, not optional. Read state is per-admin, and an
+   * optional parameter here would silently fall back to a team-wide answer at
+   * any call site that forgot it — the exact bug this change removes.
+   */
+  async list(
+    query: {
+      filter?: 'unread' | 'all';
+      limit?: number;
+    },
+    adminId: string,
+  ): Promise<AdminNotificationInboxResponse> {
     const filter = query.filter ?? 'unread';
     const limit = query.limit ?? DEFAULT_LIMIT;
 
@@ -103,7 +111,10 @@ export class AdminNotificationService {
       ...offerRows.map((row) => this.toOfferItem(row)),
     ].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
 
-    const readKeys = await this.readKeysAmong(items.map((item) => item.key));
+    const readKeys = await this.readKeysAmong(
+      items.map((item) => item.key),
+      adminId,
+    );
     const withRead = items.map((item) => ({
       ...item,
       read: readKeys.has(item.key),
@@ -125,17 +136,22 @@ export class AdminNotificationService {
     };
   }
 
-  async unreadCount(): Promise<AdminNotificationUnreadCountResponse> {
-    const { unreadCount, hasMore } = await this.list({
-      filter: 'unread',
-      limit: DEFAULT_LIMIT,
-    });
+  async unreadCount(
+    adminId: string,
+  ): Promise<AdminNotificationUnreadCountResponse> {
+    const { unreadCount, hasMore } = await this.list(
+      { filter: 'unread', limit: DEFAULT_LIMIT },
+      adminId,
+    );
     return { unreadCount, hasMore };
   }
 
   /**
-   * Mark the given keys read for EVERY admin. Idempotent and concurrency-safe:
-   * the upsert races on a unique index, so a second caller's E11000 is a no-op.
+   * Mark the given keys read FOR THIS ADMIN ONLY (#1863). Idempotent and
+   * concurrency-safe: the upsert races on the compound unique index
+   * (item_key + read_by_admin_id), so the same admin double-clicking gets an
+   * E11000 no-op rather than a duplicate row, while a different admin's row is
+   * a separate document and is never touched.
    */
   async markRead(
     keys: readonly string[],
@@ -151,8 +167,8 @@ export class AdminNotificationService {
     const result = await this.readModel.bulkWrite(
       valid.map((item_key) => ({
         updateOne: {
-          filter: { item_key },
-          // $setOnInsert only: re-marking must not overwrite who read it first.
+          filter: { item_key, read_by_admin_id: adminId },
+          // $setOnInsert only: re-marking must not move this admin's read_at.
           update: {
             $setOnInsert: { item_key, read_by_admin_id: adminId, read_at: now },
           },
@@ -166,12 +182,15 @@ export class AdminNotificationService {
     return { marked: result.upsertedCount ?? 0 };
   }
 
-  /** Mark every currently-unread item read. */
+  /** Mark every item currently unread FOR THIS ADMIN read. */
   async markAllRead(adminId: string): Promise<{ marked: number }> {
     // Deliberately the derived unread set rather than a timestamp watermark: a
     // watermark is one document cheaper but cannot support the per-row "Read"
     // chip or the All tab's read/unread split, both of which the UI renders.
-    const { items } = await this.list({ filter: 'unread', limit: 200 });
+    const { items } = await this.list(
+      { filter: 'unread', limit: 200 },
+      adminId,
+    );
     return this.markRead(
       items.map((item) => item.key),
       adminId,
@@ -246,10 +265,16 @@ export class AdminNotificationService {
     };
   }
 
-  private async readKeysAmong(keys: readonly string[]): Promise<Set<string>> {
+  private async readKeysAmong(
+    keys: readonly string[],
+    adminId: string,
+  ): Promise<Set<string>> {
     if (keys.length === 0) return new Set();
+    // Scoped to the caller: this is the single query that decides read/unread
+    // for the whole inbox, so leaving it team-wide would keep the old shared
+    // behaviour no matter what the write path does.
     const rows = (await this.readModel
-      .find({ item_key: { $in: [...keys] } })
+      .find({ item_key: { $in: [...keys] }, read_by_admin_id: adminId })
       .select({ item_key: 1 })
       .lean()) as unknown as { item_key: string }[];
     return new Set(rows.map((row) => row.item_key));

@@ -189,11 +189,33 @@ export default function NotificationDropdown() {
 
   const markAll = useMutation({
     mutationFn: () => markAllAdminNotificationsRead(),
-    onMutate: () => setWriteError(null),
-    onError: (err) =>
+    onMutate: () => {
+      setWriteError(null);
+      // Same optimistic contract as markRead above: the badge has to answer the
+      // press immediately. Keys come from the snapshot rather than the rendered
+      // `items`, which is derived further down and would be a stale closure.
+      const previous =
+        queryClient.getQueryData<AdminNotificationInboxResponse>(queryKey);
+      if (previous) {
+        queryClient.setQueryData<AdminNotificationInboxResponse>(
+          queryKey,
+          applyOptimisticRead(
+            previous,
+            previous.items.map((item) => item.key),
+            inboxFilter,
+          ),
+        );
+      }
+      return { previous };
+    },
+    onError: (err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(queryKey, context.previous);
+      }
       setWriteError(
         getApiErrorMessage(err, "Could not mark notifications as read."),
-      ),
+      );
+    },
     onSuccess: () => void invalidate(),
   });
 

@@ -68,6 +68,7 @@
     "migrate:gogopass-indexes": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-gogopass-indexes.ts",
     "migrate:mycashback-link-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-mycashback-link-index.ts",
     "migrate:telegram-id-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-telegram-id-index.ts",
+    "migrate:admin-notification-read-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-admin-notification-read-index.ts",
     "migrate:withdraw-method-identity-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-withdraw-method-index.ts",
     "migrate:user-identity-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-user-identity-index.ts",
     "migrate:partner-indexes": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-partner-indexes.ts",
