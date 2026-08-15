@@ -62,7 +62,7 @@ describe('reviewedMerchantAuthorities', () => {
       // it could never contain a raw entry for any of these cases and
       // `not.toContain(entry)` would pass even if the character class were
       // loosened into accepting one.
-      expect(result.authorities).toEqual(['https://fallback.example']);
+      expect(result.authorities).toEqual([]);
       expect(result.discarded).toContain(entry);
     },
   );
@@ -72,27 +72,76 @@ describe('reviewedMerchantAuthorities', () => {
    * is invalid, so the list silently becomes preview_url-only. The offer looks
    * configured for several hosts and behaves as if configured for one.
    */
-  it('falls back to preview_url when every entry was invalid, and says which were lost', () => {
+  it('authorizes nothing when every entry was invalid, and says which were lost', () => {
     const result = reviewedMerchantAuthorities(
       'involve',
       offer({ merchant_domains: ['https://shop.tiktok.com', 'bad domain'] }),
     );
 
-    expect(result.authorities).toEqual(['https://fallback.example']);
+    expect(result.authorities).toEqual([]);
     expect(result.discarded).toHaveLength(2);
   });
 
-  it('keeps accesstrade fallback empty — its preview_url is a provider endpoint', () => {
+  it('keeps every source fallback empty — preview_url is never an authority (#1516)', () => {
     const result = reviewedMerchantAuthorities('accesstrade', offer());
 
     expect(result.authorities).toEqual([]);
+  });
+
+  /*
+   * THE FAIL-CLOSED FENCE (#1516). Do not relax this to a per-source check.
+   *
+   * `preview_url` is partner-supplied and unreviewed. It became the de facto
+   * merchant authority for the entire catalogue precisely because this function
+   * reached for it whenever `merchant_domains` yielded nothing — #1835 measured
+   * that as all 187 mintable offers. Restoring the fallback for ANY source
+   * regenerates the class one newly synced offer at a time, so every source is
+   * asserted here rather than the one that happened to be exempt before.
+   */
+  it.each(['involve', 'optimise', 'accesstrade', 'manual'] as const)(
+    'authorizes nothing for source %s when no reviewed domain exists',
+    (source) => {
+      const result = reviewedMerchantAuthorities(
+        source as Parameters<typeof reviewedMerchantAuthorities>[0],
+        offer({ preview_url: 'https://partner-supplied.example' }),
+      );
+
+      expect(result.authorities).toEqual([]);
+      // `fellBack` still reports the state — the caller logs on it, and the
+      // Mintability badge derives `product_authority` from it.
+      expect(result.fellBack).toBe(true);
+    },
+  );
+
+  it('never returns the preview_url host under any input shape', () => {
+    for (const merchant_domains of [
+      undefined,
+      null,
+      [],
+      ['   '],
+      'partner-supplied.example',
+      ['not a hostname!!'],
+      [123],
+    ]) {
+      const result = reviewedMerchantAuthorities(
+        'involve',
+        offer({
+          merchant_domains,
+          preview_url: 'https://partner-supplied.example',
+        }),
+      );
+
+      expect(
+        result.authorities.some((a) => String(a).includes('partner-supplied')),
+      ).toBe(false);
+    }
   });
 
   it('survives a non-array or non-string merchant_domains', () => {
     expect(
       reviewedMerchantAuthorities('involve', offer({ merchant_domains: null }))
         .authorities,
-    ).toEqual(['https://fallback.example']);
+    ).toEqual([]);
     const mixed = reviewedMerchantAuthorities(
       'involve',
       offer({ merchant_domains: [123, 'tiktok.com'] }),
@@ -123,7 +172,7 @@ describe('reviewedMerchantAuthorities', () => {
       offer({ merchant_domains: 'tiktok.com' }),
     );
 
-    expect(result.authorities).toEqual(['https://fallback.example']);
+    expect(result.authorities).toEqual([]);
     expect(result.discarded).toHaveLength(1);
     // Name the shape, so the log says why it was unusable.
     expect(result.discarded[0]).toMatch(/string/);
@@ -146,7 +195,7 @@ describe('reviewedMerchantAuthorities', () => {
         offer({ merchant_domains: value }),
       );
 
-      expect(result.authorities).toEqual(['https://fallback.example']);
+      expect(result.authorities).toEqual([]);
       expect(result.discarded).toEqual([]);
     },
   );

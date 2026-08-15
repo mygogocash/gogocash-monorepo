@@ -332,19 +332,18 @@ export class AffiliateTrackingService {
     );
     if (discarded.length > 0) {
       const dropped = `Offer ${request.offer_id} merchant_domains dropped ${discarded.length} invalid entr${discarded.length === 1 ? 'y' : 'ies'}: ${discarded.join(', ')}`;
-      // Name the outcome, and name it correctly. These are three different
-      // states and the operator has to fix a different field in each, so they
-      // must not collapse into one sentence: `authorities` is EMPTY only for
-      // accesstrade, whose fallback is deliberately `[]` and never preview_url
-      // (see reviewedMerchantAuthorities) — telling that operator to look at
-      // preview_url points them at the one field the code refuses to use.
+      // Two states now, not three. This used to carry a middle branch for
+      // "fell back to preview_url", which existed because `authorities` was
+      // empty ONLY for accesstrade. #1516 made every source fail closed, so
+      // `fellBack` always implies an empty authority list and that branch
+      // became unreachable — removed rather than left to read as live.
+      //
+      // The remaining split still matters: a total drop means the operator must
+      // fix merchant_domains before any product link works, while a partial one
+      // leaves the offer minting.
       if (authorities.length === 0) {
         this.logger.warn(
-          `${dropped} — no merchant authority remains, so EVERY product URL will be rejected. Fix merchant_domains; preview_url is not consulted for this source.`,
-        );
-      } else if (fellBack) {
-        this.logger.warn(
-          `${dropped} — falling back to preview_url, so most product URLs will be rejected.`,
+          `${dropped} — no merchant authority remains, so EVERY product URL will be rejected. Fix merchant_domains; preview_url is deliberately not consulted for any source (#1516).`,
         );
       } else {
         // Partial drop: the offer still mints, so this is not a failure — and a
@@ -369,16 +368,12 @@ export class AffiliateTrackingService {
       const key = `${request.source}:${request.offer_id}`;
       if (!this.unreviewedAuthorityWarned.has(key)) {
         this.unreviewedAuthorityWarned.add(key);
-        // `authorities` can hold a single `undefined` when a non-accesstrade
-        // offer has no preview_url either, so length alone would call that a
-        // working fallback. Count the real ones for the MESSAGE only; the array
-        // itself is left exactly as returned, because what the mint does with
-        // it is out of scope for a visibility change.
-        const usable = authorities.filter(Boolean).length;
+        // One message, not two. This used to split on whether a preview_url
+        // fallback survived, because a non-accesstrade offer got
+        // `[offer.preview_url]` here. #1516 made the fallback fail closed for
+        // every source, so there is exactly one outcome left to report.
         this.logger.warn(
-          usable === 0
-            ? `Offer ${request.offer_id} (${request.source}) has no reviewed merchant_domains and no usable fallback authority, so EVERY product URL will be rejected. Set merchant_domains; preview_url is not consulted for this source. #1835 (once per offer per process)`
-            : `Offer ${request.offer_id} (${request.source}) has no reviewed merchant_domains, so preview_url is its only merchant authority and product URLs on any other host will be rejected. #1835 (once per offer per process)`,
+          `Offer ${request.offer_id} (${request.source}) has no reviewed merchant_domains, so it authorizes no product URL at all and EVERY product link will be rejected. Set merchant_domains; preview_url is deliberately not consulted (#1516). General click-outs still mint. #1835 (once per offer per process)`,
         );
       }
     }

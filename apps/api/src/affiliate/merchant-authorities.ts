@@ -89,11 +89,29 @@ export function reviewedMerchantAuthorities(
   // malformed container scored as a harmless partial drop and was logged at
   // debug, invisible in production, which is the opposite of what it needs.
   //
-  // Accesstrade preview_url historically held its run_tracking endpoint, not
-  // the advertiser. Never trust that provider host as a merchant authority.
-  return {
-    authorities: source === 'accesstrade' ? [] : [offer.preview_url],
-    discarded,
-    fellBack: true,
-  };
+  // #1516 — FAIL CLOSED. An offer with no reviewed merchant domain authorizes
+  // NOTHING at product level.
+  //
+  // This used to return `[offer.preview_url]` for non-accesstrade sources, and
+  // that fallback was the whole bug. `preview_url` is partner-supplied and
+  // nobody reviews it, so it became the de facto merchant authority for the
+  // entire catalogue by accident: #1835 measured `merchant_domains` as absent on
+  // all 262 offers, which meant all 187 mintable ones routed against one
+  // uncurated field. It is also why the accesstrade exception existed — that
+  // provider's preview_url held a run_tracking endpoint, not the advertiser, so
+  // the code already refused to trust it there.
+  //
+  // Reviewed domains now exist on every mintable offer, so this branch is
+  // unreachable for the live catalogue and changes nothing a member can see
+  // today. It exists for what comes NEXT: a newly synced partner offer arrives
+  // with no merchant_domains, and under the old behaviour it would silently
+  // start authorizing product links against whatever host the partner supplied
+  // — regenerating the exact class #1835 closed, one offer at a time. Returning
+  // nothing makes that offer's product links fail visibly instead, which the
+  // dashboard alert (#1836) and the Mintability badge (#1837) already surface.
+  //
+  // Scope of the refusal is deliberately narrow: `authorities` is only consulted
+  // when the caller supplied a product URL, so a general click-out on an
+  // unreviewed offer still mints normally.
+  return { authorities: [], discarded, fellBack: true };
 }

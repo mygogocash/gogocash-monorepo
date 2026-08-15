@@ -26,6 +26,14 @@ describe('AffiliateTrackingService', () => {
             source: 'optimise',
             preview_url: 'https://merchant.example',
             tracking_link: 'https://tracking.example/c/5031',
+            // #1516 — the default offer is REVIEWED. It used to omit this and
+            // lean on the preview_url fallback, which encoded the old
+            // catalogue-wide default of no reviewed domains anywhere. That
+            // fallback now fails closed, and production carries a reviewed
+            // domain on every mintable offer, so a fixture without one no
+            // longer represents a normal offer. Tests that exercise the
+            // UNREVIEWED path override `offer` and omit this deliberately.
+            merchant_domains: ['merchant.example'],
           }
         : overrides.offer;
     const lean = jest.fn().mockResolvedValue(offer);
@@ -317,21 +325,27 @@ describe('AffiliateTrackingService', () => {
       .mockImplementation(() => undefined);
 
     try {
-      // A product URL on the merchant's own host still mints, so this asserts the
-      // diagnostic on a path that is NOT already failing.
+      // A GENERAL mint, so this asserts the diagnostic on a path that is not
+      // already failing. It used to pass a product URL on the merchant's own
+      // host, which worked only because the preview_url fallback authorized it;
+      // #1516 closed that, and the malformed-container warning is about the
+      // container, not about whether one particular link is accepted.
       await service.mintForUser(
         {
           source: 'optimise',
           offer_id: 5031,
           merchant_id: 103877,
-          deeplink: 'https://merchant.example/product/1',
+          deeplink: '',
         },
         userId,
       );
 
       const warned = warn.mock.calls.map((c) => String(c[0])).join('\n');
       expect(warned).toMatch(/not an array: string/);
-      expect(warned).toMatch(/falling back to preview_url/);
+      // #1516 — a malformed container leaves NO authority for any source now,
+      // where this used to report a surviving preview_url fallback.
+      expect(warned).toMatch(/no merchant authority remains/);
+      expect(warned).not.toMatch(/falling back to preview_url/);
       const debugged = debug.mock.calls.map((c) => String(c[0])).join('\n');
       expect(debugged).not.toMatch(/not an array/);
     } finally {
@@ -375,13 +389,16 @@ describe('AffiliateTrackingService', () => {
         .mockImplementation(() => undefined);
 
       try {
+        // General mints: this fence counts EMISSIONS per resolveMintTarget
+        // call, and an unreviewed offer now rejects product URLs outright
+        // (#1516), which would abort the loop before the third call.
         for (let attempt = 0; attempt < 3; attempt += 1) {
           await service.mintForUser(
             {
               source: 'optimise',
               offer_id: 5031,
               merchant_id: 103877,
-              deeplink: 'https://merchant.example/product/1',
+              deeplink: '',
             },
             userId,
           );
@@ -392,7 +409,9 @@ describe('AffiliateTrackingService', () => {
           .filter((line) => line.includes('#1835'));
         expect(authorityWarns).toHaveLength(1);
         expect(authorityWarns[0]).toMatch(/no reviewed merchant_domains/);
-        expect(authorityWarns[0]).toMatch(/preview_url is its only/);
+        // #1516 — no fallback survives, so the message says so outright.
+        expect(authorityWarns[0]).toMatch(/authorizes no product URL at all/);
+        expect(authorityWarns[0]).not.toMatch(/preview_url is its only/);
       } finally {
         warn.mockRestore();
       }
@@ -436,7 +455,7 @@ describe('AffiliateTrackingService', () => {
         const line = warn.mock.calls
           .map((call) => String(call[0]))
           .find((entry) => entry.includes('#1835'));
-        expect(line).toMatch(/EVERY product URL will be rejected/);
+        expect(line).toMatch(/EVERY product link will be rejected/);
         expect(line).not.toMatch(/preview_url is its only/);
       } finally {
         warn.mockRestore();
@@ -477,10 +496,57 @@ describe('AffiliateTrackingService', () => {
         const line = warn.mock.calls
           .map((call) => String(call[0]))
           .find((entry) => entry.includes('#1835'));
-        expect(line).toMatch(/no usable fallback authority/);
+        expect(line).toMatch(/authorizes no product URL at all/);
       } finally {
         warn.mockRestore();
       }
+    });
+
+    /*
+     * #1516's blast radius, pinned in both directions.
+     *
+     * Failing closed had to be narrow: an unreviewed offer must stop
+     * authorizing PRODUCT links while a general click-out keeps working, since
+     * authorities are only consulted when the caller supplied a target URL. If
+     * the first assertion ever flips, an unreviewed offer has started trusting
+     * a partner-supplied host again; if the second flips, fail-closed has
+     * spread to general mints and taken the whole offer offline.
+     */
+    it('rejects a product URL but still mints a general click-out', async () => {
+      const unreviewed = {
+        offer_id: 5031,
+        merchant_id: 103877,
+        source: 'optimise',
+        preview_url: 'https://merchant.example',
+        tracking_link: 'https://tracking.example/c/5031',
+      };
+
+      const rejecting = build({ offer: unreviewed });
+      await expect(
+        rejecting.service.mintForUser(
+          {
+            source: 'optimise',
+            offer_id: 5031,
+            merchant_id: 103877,
+            // The preview_url's OWN host — accepted before #1516.
+            deeplink: 'https://merchant.example/product/1',
+          },
+          userId,
+        ),
+      ).rejects.toThrow(/does not match the selected merchant/);
+
+      const general = build({ offer: unreviewed });
+      await expect(
+        general.service.mintForUser(
+          {
+            source: 'optimise',
+            offer_id: 5031,
+            merchant_id: 103877,
+            deeplink: '',
+          },
+          userId,
+        ),
+      ).resolves.toEqual({ deeplink: 'https://tracking.example/member-link' });
     });
 
     it('stays silent for an offer that has reviewed domains', async () => {
@@ -589,6 +655,11 @@ describe('AffiliateTrackingService', () => {
         source: 'involve',
         preview_url: 'https://shopee.co.th/daily-deals',
         tracking_link: 'https://invol.co/c/5031',
+        // #1516 — the alias table maps a REVIEWED authority to its short
+        // domain. This used to reach shopee.co.th through the preview_url
+        // fallback; with that closed, the authority has to be reviewed, which
+        // is also how every production Shopee offer now looks.
+        merchant_domains: ['shopee.co.th'],
       },
       deeplink: 'https://invol.co/member-link',
     });

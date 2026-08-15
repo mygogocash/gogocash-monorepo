@@ -21,16 +21,25 @@ export type MintabilityReason =
 /**
  * Which hostnames an offer's product URLs are checked against.
  *
- * `'preview_url_fallback'` means the offer has no usable `merchant_domains`, so
- * the mint authorizes product URLs against the partner-supplied `preview_url`
- * alone — or, for Accesstrade, against nothing at all.
+ * `'preview_url_fallback'` means the offer has no usable `merchant_domains`.
  *
- * #1835 measured this as the state of ALL 262 production offers. It is not a
- * blocker, which is why it is reported separately from `can_mint`: such an offer
- * mints fine whenever the member's URL happens to share a host with the preview
- * link, and marking 187 live rows un-mintable would be false. It is a warning —
- * the offer looks configured while a member on a sibling regional host gets a
- * Shop Now button that never works.
+ * The NAME is now historical and the value is deliberately not renamed: it is a
+ * published API value that `MintabilityBadge` reads, and churning it would break
+ * the admin client for no gain. What changed underneath is the consequence.
+ * Until #1516 such an offer authorized product URLs against the partner-supplied
+ * `preview_url` (or, for Accesstrade, against nothing). The mint now authorizes
+ * NOTHING at product level for any source — see `reviewedMerchantAuthorities`
+ * for why an uncurated partner field must not be a routing authority.
+ *
+ * Still reported separately from `can_mint`, and still not a blocker: a general
+ * click-out on such an offer mints normally, because authorities are only
+ * consulted when the caller supplied a product URL. What it now means is
+ * sharper than before — every product-level link on this offer is rejected, not
+ * merely the ones whose host differs from the preview link.
+ *
+ * #1835 measured this as the state of ALL 262 production offers; the reviewed
+ * backfill has since brought that to zero, so today this value marks a newly
+ * synced offer awaiting review rather than the catalogue-wide default.
  */
 export type ProductAuthority = 'reviewed' | 'preview_url_fallback';
 
