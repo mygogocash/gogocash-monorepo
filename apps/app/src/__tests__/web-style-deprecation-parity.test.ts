@@ -64,12 +64,22 @@ describe("react-native-web style deprecation warnings stay fixed", () => {
       );
     }
 
-    for (const file of ["src/components/Toast.tsx", "src/security/PrivacyScreenGuard.tsx"]) {
-      const source = readMobileFile(file);
-      expect(source, `${file} must keep the non-interactive intent in style`).toContain(
-        'pointerEvents: "none"'
-      );
-    }
+    // #1868 made the toast pill tap-to-dismiss, so its OVERLAY moved from
+    // "none" to "box-none": touches pass through the band to the app, and only
+    // the pill (a direct child) is interactive. "none" would make the pill
+    // untappable again; a missing entry would let the overlay swallow every
+    // touch across its band. Both regressions matter, hence the exact value.
+    const toast = readMobileFile("src/components/Toast.tsx");
+    expect(
+      toast,
+      "src/components/Toast.tsx overlay must stay box-none in style: pass-through band, interactive pill"
+    ).toContain('pointerEvents: "box-none"');
+
+    const privacyGuard = readMobileFile("src/security/PrivacyScreenGuard.tsx");
+    expect(
+      privacyGuard,
+      "src/security/PrivacyScreenGuard.tsx must keep the non-interactive intent in style"
+    ).toContain('pointerEvents: "none"');
   });
 
   it("profile popover hero name > given the user name shadow > then textShadow is branched per platform (web shorthand, native textShadow*)", () => {

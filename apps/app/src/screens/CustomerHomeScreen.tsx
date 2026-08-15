@@ -306,13 +306,13 @@ export function CustomerHomeScreen() {
         // #1410 — not retryable: the offer cannot preserve this product, so
         // "try again" would be false. Same explanation as the result dialog.
         showToast(tc("Cashback isn't available for this shop's products yet."), {
-          durationMs: 6000,
+          durationMs: motion.duration.toastLong,
         });
         return;
       }
       if (remedy === "notice") {
         showToast("Cashback tracking could not be activated. Please try again.", {
-          durationMs: 6000,
+          durationMs: motion.duration.toastLong,
         });
       }
     });
@@ -342,7 +342,7 @@ export function CustomerHomeScreen() {
     if (requestLegalAcceptancePrompt() === 0) {
       showToast(
         tc("We could not open the Terms right now. Please try again in a moment."),
-        { durationMs: 6000 },
+        { durationMs: motion.duration.toastLong },
       );
       return;
     }

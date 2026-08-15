@@ -44,6 +44,26 @@ function contrastRatio(foreground: string, background: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
+/*
+ * #1868 — the pill gained variants (success / error / info). Every variant is
+ * the SAME shape of pair as the neutral one: a surface token opposite the
+ * theme's `background`, with `background` itself as the label. That single
+ * invariant is why the table below can be one loop rather than four.
+ *
+ * The palette has no `success` or `info` token, so the variants are built from
+ * what exists. Notably NOT from brand green: colorPalettes.ts:38-43 records the
+ * founder accepting white-on-#00CC99 at 2.08:1, and `primary`/`primaryDark`
+ * measure 1.84:1 / 2.63:1 against the light-mode label — a "success" toast
+ * built on the obvious brand colour would be the least readable thing in the
+ * app. `accent` is the green that survives both themes (7.00:1 / 12.81:1).
+ */
+const VARIANT_SURFACES = [
+  ["neutral", "ink"],
+  ["success", "accent"],
+  ["error", "danger"],
+  ["info", "link"],
+] as const;
+
 describe("toast contrast (#1421)", () => {
   it.each([
     ["light", lightColors],
@@ -54,6 +74,36 @@ describe("toast contrast (#1421)", () => {
 
     // WCAG AA for body text. The broken pairing scored ~1.05 in dark mode.
     expect(ratio).toBeGreaterThanOrEqual(4.5);
+  });
+
+  describe("variant surfaces (#1868)", () => {
+    it.each(
+      VARIANT_SURFACES.flatMap(([variant, surface]) =>
+        (
+          [
+            ["light", lightColors],
+            ["dark", darkColors],
+          ] as const
+        ).map(([theme, colors]) => [variant, surface, theme, colors] as const),
+      ),
+    )(
+      "%s pill on colors.%s clears AA in %s mode",
+      (_variant, surface, _theme, colors: ThemeColors) => {
+        const ratio = contrastRatio(colors.background, colors[surface]);
+        expect(ratio).toBeGreaterThanOrEqual(4.5);
+      },
+    );
+
+    it("wires each variant to the surface this test measured", () => {
+      // The ratios above are only meaningful if the component actually paints
+      // these tokens. Pinning the wiring keeps the two halves from drifting.
+      for (const [, surface] of VARIANT_SURFACES) {
+        expect(toastSource).toContain(`backgroundColor: colors.${surface}`);
+      }
+      // Brand green would pass in dark and fail in light — keep it out.
+      expect(toastSource).not.toContain("backgroundColor: colors.primary");
+      expect(toastSource).not.toContain("backgroundColor: colors.primaryDark");
+    });
   });
 
   it("pairs the label with the theme, never a fixed white", () => {

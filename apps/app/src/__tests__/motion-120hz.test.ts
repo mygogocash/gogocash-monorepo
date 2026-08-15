@@ -17,6 +17,19 @@ describe("motion 120Hz compositor contract", () => {
     expect(motion.cssTransition.property).toBe("transform, opacity");
   });
 
+  it("toast dwell > given auto-dismiss timing > then it comes from motion tokens, not a local literal (#1868)", () => {
+    const source = readMobileFile("src/components/Toast.tsx");
+
+    // Dwell time is motion, so it belongs beside every other duration rather
+    // than as a private constant only the toast can see. `toastLong` is the
+    // failure dwell — 6000 is not a new number, it is what the app's failure
+    // toasts already pass by hand at six call sites.
+    expect(motion.duration.toast).toBe(2500);
+    expect(motion.duration.toastLong).toBe(6000);
+    expect(source).toContain("motion.duration.toast");
+    expect(source).not.toMatch(/=\s*2500\b/);
+  });
+
   it("MotionPressable > given web hover and press > then feedback is transform-only", () => {
     const source = readMobileFile("src/components/MotionPressable.tsx");
 

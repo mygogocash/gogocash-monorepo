@@ -9,37 +9,60 @@ import {
 import { Animated, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import { getToastBottomClearance } from "@mobile/design/webDesignParity";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import {
   ToastContext,
   type ToastContextValue,
   type ToastOptions,
+  type ToastVariant,
 } from "@mobile/hooks/useToast";
+import { useCopy } from "@mobile/i18n/useCopy";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
+import { motion } from "@mobile/theme/motion";
+import {
+  minimumTapTargetStyle,
+  TAP_TARGET_HIT_SLOP,
+} from "@mobile/theme/tapTarget";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import { runFadeSlideTiming } from "@mobile/theme/animatedMotion";
 
 /** Default auto-dismiss timeout for a toast (~2.5s). */
-export const TOAST_DEFAULT_DURATION_MS = 2500;
+export const TOAST_DEFAULT_DURATION_MS = motion.duration.toast;
+
+/** Auto-dismiss timeout for a failure, which takes longer to read (~6s). */
+export const TOAST_LONG_DURATION_MS = motion.duration.toastLong;
+
+/** Which painted surface each variant uses. See createToastStyles. */
+const TOAST_SURFACE_STYLE = {
+  neutral: "surfaceNeutral",
+  success: "surfaceSuccess",
+  error: "surfaceError",
+  info: "surfaceInfo",
+} as const satisfies Record<ToastVariant, string>;
 
 type ToastState = {
   readonly message: string;
   // Monotonic id so re-showing the same message restarts the timer/animation.
   readonly id: number;
+  readonly variant: ToastVariant;
 };
 
 type ToastViewProps = {
   readonly message: string;
+  readonly onDismiss: () => void;
   // Re-mount key changes per show() so the entrance animation replays.
   readonly toastKey: number;
+  readonly variant: ToastVariant;
 };
 
 // Presentational toast surface. Slides up + fades in on mount; when reduced
 // motion is on it appears instantly (no slide/fade), per A1.
-function ToastView({ message, toastKey }: ToastViewProps) {
+function ToastView({ message, onDismiss, toastKey, variant }: ToastViewProps) {
   const reducedMotion = useReducedMotion();
+  const tc = useCopy();
   // The nav's occupied height is inset-dependent (#1456), so the space the
   // toast must clear is too. Read it live instead of baking in a constant.
   const insets = useSafeAreaInsets();
@@ -77,9 +100,24 @@ function ToastView({ message, toastKey }: ToastViewProps) {
       <Animated.View
         accessibilityLiveRegion="polite"
         accessibilityRole="alert"
-        style={[styles.toast, { opacity, transform: [{ translateY }] }]}
+        style={[styles.pillLayout, { opacity, transform: [{ translateY }] }]}
       >
-        <Text style={styles.text}>{message}</Text>
+        {/*
+         * The pill itself is the dismiss target. No accessibilityLabel here on
+         * purpose: the accessible NAME must stay the message so the surrounding
+         * alert still announces what happened. The hint carries the affordance.
+         */}
+        <MotionPressable
+          accessibilityHint={tc("Dismiss")}
+          accessibilityRole="button"
+          hitSlop={TAP_TARGET_HIT_SLOP}
+          onPress={onDismiss}
+          pressScale={motion.scale.subtlePress}
+          style={[styles.toast, styles[TOAST_SURFACE_STYLE[variant]]]}
+          testID="toast-pill"
+        >
+          <Text style={styles.text}>{message}</Text>
+        </MotionPressable>
       </Animated.View>
     </View>
   );
@@ -99,13 +137,23 @@ export function ToastProvider({ children }: PropsWithChildren) {
     }
   }, []);
 
+  // Tap-to-dismiss. Must clear the pending timer as well as the state: a
+  // surviving timer fires mid-dwell and closes whatever toast is up by then.
+  const dismiss = useCallback(() => {
+    clearTimer();
+    setToast(null);
+  }, [clearTimer]);
+
   const show = useCallback(
     (message: string, opts?: ToastOptions) => {
       clearTimer();
       counterRef.current += 1;
       const id = counterRef.current;
-      setToast({ message, id });
-      const durationMs = opts?.durationMs ?? TOAST_DEFAULT_DURATION_MS;
+      const variant = opts?.variant ?? "neutral";
+      setToast({ message, id, variant });
+      const durationMs =
+        opts?.durationMs ??
+        (variant === "error" ? TOAST_LONG_DURATION_MS : TOAST_DEFAULT_DURATION_MS);
       timerRef.current = setTimeout(() => {
         // Only dismiss if this timer still owns the visible toast (a newer show()
         // would have cleared this timer already, but guard against races).
@@ -124,7 +172,14 @@ export function ToastProvider({ children }: PropsWithChildren) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      {toast ? <ToastView message={toast.message} toastKey={toast.id} /> : null}
+      {toast ? (
+        <ToastView
+          message={toast.message}
+          onDismiss={dismiss}
+          toastKey={toast.id}
+          variant={toast.variant}
+        />
+      ) : null}
     </ToastContext.Provider>
   );
 }
@@ -138,30 +193,40 @@ function createToastStyles(colors: ThemeColors) {
       // it depends on the device safe-area inset, which a static StyleSheet
       // cannot see. See getToastBottomClearance.
       paddingHorizontal: spacing.lg,
-      // Non-interactive overlay — kept in style (not the deprecated prop) so touches pass
-      // through to the app content below. Cross-platform in RN 0.85 + react-native-web 0.21.
-      pointerEvents: "none",
+      /*
+       * #1868 — was "none", which made tap-to-dismiss structurally impossible:
+       * no touch could reach the pill at all.
+       *
+       * "box-none" is the exact contract wanted here — the overlay itself never
+       * takes a touch (app content in that band stays reachable) but its
+       * children do. react-native-web 0.21 compiles it to
+       * `pointer-events: none!important` on the overlay plus
+       * `pointer-events: auto` on `> *`, so the behaviour matches native.
+       * Kept in style, not the deprecated prop, as before.
+       */
+      pointerEvents: "box-none",
       position: "absolute",
       right: 0,
       // Keep the toast above app content.
       zIndex: 9999,
     },
+    /*
+     * The animated wrapper. It carries the entrance transform and, critically,
+     * shrinks to the pill: `box-none` grants `pointer-events: auto` to the
+     * overlay's direct children, so a full-width wrapper here would swallow
+     * every tap across the toast's band even where nothing is painted.
+     */
+    pillLayout: {
+      alignSelf: "center",
+      maxWidth: 480,
+    },
     toast: {
       alignSelf: "center",
-      /*
-       * #1421 — an INVERSE surface, and it has to be built as a pair.
-       *
-       * `ink` is the theme's primary *text* colour, so using it as a background
-       * flips with the theme: it is #3B3B3B in light mode and #E8ECEA in dark.
-       * Paired with a hardcoded white label that made the dark-mode toast
-       * near-white text on a near-white pill — the "low contrast" in the report.
-       *
-       * Pairing `ink` with `background` keeps the inversion but makes it
-       * deliberate: dark pill / light text in light mode, light pill / dark text
-       * in dark mode. Contrast holds in both by construction rather than by a
-       * colour that happens to work in one theme.
-       */
-      backgroundColor: colors.ink,
+      // react-native-web ignores hitSlop (theme/tapTarget.ts:8-10), so the
+      // painted box has to clear the floor on its own. The label's line box
+      // plus padding already does; this makes it a guarantee rather than a
+      // coincidence of the current type scale.
+      ...minimumTapTargetStyle,
       borderRadius: radii.md,
       maxWidth: 480,
       paddingHorizontal: spacing.lg,
@@ -169,6 +234,42 @@ function createToastStyles(colors: ThemeColors) {
       // Use the boxShadow token (cross-platform on RN 0.85; react-native-web
       // deprecates the spread-in shadow* props) to match the app-wide card pattern.
       boxShadow: shadows.cardCss,
+    },
+    /*
+     * #1421 / #1868 — the surfaces, and every one of them is an INVERSE PAIR
+     * with the single label colour below.
+     *
+     * `ink` is the theme's primary *text* colour, so using it as a background
+     * flips with the theme: #3B3B3B in light, #E8ECEA in dark. Paired with a
+     * hardcoded white label that made the dark-mode toast near-white text on a
+     * near-white pill — the "low contrast" in the report. Pairing it with
+     * `background` keeps the inversion but makes it deliberate, and the same
+     * trick generalises: each variant picks a surface that sits on the opposite
+     * side of the luminance from `background` in BOTH themes, so one label
+     * colour serves all four.
+     *
+     * On what is missing: the palette has no `success` or `info` token, so
+     * these are built from what exists — and deliberately NOT from brand green.
+     * colorPalettes.ts:38-43 records the founder accepting white on #00CC99 at
+     * 2.08:1; measured against the light-mode label, `primary` is 1.84:1 and
+     * `primaryDark` 2.63:1. A success toast on the obvious brand colour would
+     * be the least readable surface in the app. `accent` is the green that
+     * survives both themes (7.00:1 light / 12.81:1 dark).
+     *
+     * Every pair is measured in toast-contrast.test.ts. Do not add a variant
+     * without adding it there.
+     */
+    surfaceNeutral: {
+      backgroundColor: colors.ink,
+    },
+    surfaceSuccess: {
+      backgroundColor: colors.accent,
+    },
+    surfaceError: {
+      backgroundColor: colors.danger,
+    },
+    surfaceInfo: {
+      backgroundColor: colors.link,
     },
     text: {
       // The other half of the inverse pair above — never a fixed white.

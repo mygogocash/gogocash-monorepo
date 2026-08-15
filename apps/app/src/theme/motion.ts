@@ -98,6 +98,19 @@ export const motion = {
     accordionExpand: 300,
     scorePulse: 1000,
     shimmer: 1500,
+    /*
+     * Toast dwell. Dwell time IS motion, so it lives beside every other
+     * duration rather than as a constant only Toast.tsx can see.
+     *
+     * `toast` is the confirmation default — long enough to read "Copied!".
+     * `toastLong` is the failure default: a failure carries a reason and a
+     * next step, so it needs longer. 6000 is not a new number — it is what the
+     * app's failure toasts already pass by hand (CustomerGoLinkScreen,
+     * CustomerHomeScreen, CustomerCatalogScreens), lifted to a token so the
+     * remaining literals have somewhere to point.
+     */
+    toast: 2500,
+    toastLong: 6000,
   },
   easing: {
     in: cubicBezier(0.4, 0, 1, 1),

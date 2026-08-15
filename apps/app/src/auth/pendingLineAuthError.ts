@@ -12,7 +12,16 @@ export type PendingLineAuthError = {
   title: string;
 };
 
-/** Auth / social failure toasts must outlast the default 2.5s flash (#1053). */
+/**
+ * Auth / social failure toasts must outlast the default 2.5s flash (#1053).
+ *
+ * Deliberately longer than `motion.duration.toastLong` (6000): an auth failure
+ * interrupts a sign-in the member cannot see behind the toast, and the copy
+ * carries both a reason and a next step. Not derived from the token so a retune
+ * of ordinary failure toasts cannot silently shorten the auth read window;
+ * if a `toastAuth` duration token lands in @mobile/theme/motion, fold this
+ * constant onto it and delete this comment.
+ */
 export const AUTH_SOCIAL_TOAST_DURATION_MS = 8000;
 
 const SESSION_KEY = "gogocash.pendingLineAuthError.v1";

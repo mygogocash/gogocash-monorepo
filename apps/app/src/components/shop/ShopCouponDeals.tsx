@@ -65,7 +65,7 @@ export function ShopCouponDeals({
   return (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>{tc(title)}</Text>
-      {status === "loading" ? <DealsLoadingState /> : null}
+      {status === "loading" ? <DealsLoadingState title={title} /> : null}
       {status === "error" || status === "offline" || status === "disabled" ? (
         <DealsErrorState onRetry={onRetry} />
       ) : null}
@@ -91,10 +91,28 @@ export function ShopCouponDeals({
   );
 }
 
-function DealsLoadingState() {
+function DealsLoadingState({ title }: { title: string }) {
   const styles = useThemedStyles(createStyles);
+  const tc = useCopy();
   return (
-    <View style={styles.loadingCard} testID="shop-coupon-loading">
+    /*
+     * #1868 — the shimmer used to be silent. Skeleton.tsx hides every
+     * placeholder from assistive tech on purpose (Skeleton.tsx:20-21,:31-41),
+     * so the announcement has to live on the WRAPPER: one progressbar with one
+     * human label, rather than a screen reader walking four decorative blocks.
+     * Same shape as CustomerRouteState.tsx:169-178.
+     *
+     * The label reuses the section's own `title` rather than a new "Loading
+     * deals" string: the caller already decides what this section is called, so
+     * composing keeps the two in step and needs no new catalog key.
+     */
+    <View
+      accessibilityLabel={`${tc("Loading…")} ${tc(title)}`}
+      accessibilityLiveRegion="polite"
+      accessibilityRole="progressbar"
+      style={styles.loadingCard}
+      testID="shop-coupon-loading"
+    >
       <Skeleton height={24} width="35%" />
       <SkeletonText lines={3} />
     </View>
