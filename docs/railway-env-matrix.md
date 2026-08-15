@@ -172,8 +172,9 @@ plus `CHAIN_ID_WITHDRAW_CELO`, `RPC_URL_CELO`, and
 withdrawal on-chain (`PRIVATE_KEY_WITHDRAW`, `CHAIN_ID_WITHDRAW_*`, `RPC_URL_*`, `CONTRACT_WITHDRAW_ADDRESS_*`),
 legacy Google Drive (`GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI/REFRESH_TOKEN`).
 
-> ⚠️ `.env.example` misspells `INVOLVE_SECRET`/`INVOLVE_SECRET_OLD` as `INVOVLE_*`. The code reads the
-> correctly-spelled names — use those on Railway.
+> ⚠️ `INVOLVE_SECRET_OLD` is a separate active contract, not a stale fallback: `signInOld()` reads it
+> for legacy conversion. Verified 2026-08-15 as NOT set on `gogocash-api`, so those reads authenticate
+> with `undefined` — see #1707.
 
 ## gogocash-admin
 
