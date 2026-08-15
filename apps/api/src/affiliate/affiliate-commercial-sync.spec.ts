@@ -56,9 +56,16 @@ describe('buildManagedAffiliateSyncUpdate', () => {
         disabled: true,
       }),
     );
-    // Without an operator market context, insert seeds no countries — the
-    // feed's own `countries` value ('Thailand' above) must never leak in.
-    expect(update?.$setOnInsert).not.toHaveProperty('countries');
+    // Insert-only country seed from the row's own feed value (M2: one shared
+    // credential serves a mixed-market catalog, so the feed is the only
+    // per-offer market signal). The $set fence below still proves a resync
+    // can never rewrite an admin's later curation.
+    expect(update?.$setOnInsert).toEqual(
+      expect.objectContaining({
+        countries: 'Thailand',
+        countries_iso: ['TH'],
+      }),
+    );
 
     for (const field of AFFILIATE_SYNC_FORBIDDEN_FIELDS) {
       expect(update?.$set).not.toHaveProperty(field);
@@ -75,14 +82,14 @@ describe('buildManagedAffiliateSyncUpdate', () => {
     ).toBeNull();
   });
 
-  it('seeds the credential market as countries on INSERT only (M0.4)', () => {
+  it('feed countries win over the credential market on INSERT (shared-credential catalogs)', () => {
     const update = buildManagedAffiliateSyncUpdate(
       'involve',
       {
         offer_id: 77,
         merchant_id: 88,
-        // Feed-supplied countries must still be discarded even when a market
-        // context is present — only the operator-authored market seeds.
+        // A shared Involve credential returns rows from EVERY attached
+        // market; the row's own countries is the only per-offer signal.
         countries: 'Malaysia, Singapore',
         currency: 'VND',
       },
@@ -91,13 +98,29 @@ describe('buildManagedAffiliateSyncUpdate', () => {
     );
 
     expect(update?.$setOnInsert).toEqual(
-      expect.objectContaining({ countries: 'VN' }),
+      expect.objectContaining({
+        countries: 'Malaysia, Singapore',
+        countries_iso: ['MY', 'SG'],
+      }),
     );
     // The fence holds: a resync of an existing offer never writes countries.
     expect(update?.$set).not.toHaveProperty('countries');
+    expect(update?.$set).not.toHaveProperty('countries_iso');
   });
 
-  it('seeds no countries when the credential has no market configured', () => {
+  it('falls back to the credential market when the row carries no countries', () => {
+    const update = buildManagedAffiliateSyncUpdate(
+      'involve',
+      { offer_id: 77, merchant_id: 88 },
+      syncedAt,
+      'vn ',
+    );
+    expect(update?.$setOnInsert).toEqual(
+      expect.objectContaining({ countries: 'VN', countries_iso: ['VN'] }),
+    );
+  });
+
+  it('seeds no countries when neither feed nor credential knows the market', () => {
     const update = buildManagedAffiliateSyncUpdate(
       'involve',
       { offer_id: 77, merchant_id: 88 },
