@@ -1,7 +1,9 @@
 import enCatalog from "@gogocash/i18n/messages/en.json";
 import thCatalog from "@gogocash/i18n/messages/th.json";
+import viCatalog from "@gogocash/i18n/messages/vi.json";
 import overlayEn from "@mobile/messages/mobile-overlay.en.json";
 import overlayTh from "@mobile/messages/mobile-overlay.th.json";
+import overlayVi from "@mobile/messages/mobile-overlay.vi.json";
 import type { Locale } from "@mobile/i18n/locales";
 
 export type FlatMessages = Record<string, string>;
@@ -35,6 +37,13 @@ export const MESSAGES: Record<Locale, FlatMessages> = {
   th: {
     ...flattenMessages(thCatalog as Record<string, unknown>),
     ...flattenMessages(overlayTh as Record<string, unknown>),
+  },
+  // vi lives ONLY in this repo for now: sync:i18n copies en/th from the web
+  // app source of truth and does not touch vi.json — add vi there when the
+  // web app gains the locale (tracked in M2).
+  vi: {
+    ...flattenMessages(viCatalog as Record<string, unknown>),
+    ...flattenMessages(overlayVi as Record<string, unknown>),
   },
 };
 

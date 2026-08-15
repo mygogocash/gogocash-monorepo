@@ -746,7 +746,9 @@ function PdpaDataRightsSection() {
         return;
       }
       await createPdpaApi(client, requestIdentity).requestDataExport({
-        locale,
+        // The PDPA export email ships in en/th only; other locales (vi, M2)
+        // receive the English export until a translated template exists.
+        locale: locale === "th" ? "th" : "en",
       });
       const currentSession = await sessionStore.getSession();
       if (!mobileSessionMatchesIdentity(currentSession, requestIdentity)) {

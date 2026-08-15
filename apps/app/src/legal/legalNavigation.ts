@@ -8,7 +8,10 @@ import {
 import { useLegalDocumentIndex } from "./useLegalDocumentIndex";
 import type { LegalDocumentSummary } from "./runtimeLegalDocuments";
 
-type LegalLocale = "en" | "th";
+// Every app locale; legal documents carry en/th labels only, so any other
+// locale (vi, M2) reads the English label until translated legal documents
+// exist for it (terms-vn is a separate M2 work item).
+type LegalLocale = "en" | "th" | "vi";
 type NavigationItem = {
   activePrefix?: string;
   /**

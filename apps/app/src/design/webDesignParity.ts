@@ -1498,6 +1498,9 @@ export const webLocaleRegionPanel = {
   languages: [
     { code: "en", flag: "🇬🇧", label: "English" },
     { code: "th", flag: "🇹🇭", label: "ไทย" },
+    // M2 (SEA expansion): vi leads the web chooser — the Next.js panel must
+    // add it before/at VN launch to restore strict parity.
+    { code: "vi", flag: "🇻🇳", label: "Tiếng Việt" },
   ],
   regions: [
     { code: "TH", flag: "🇹🇭", label: "Thailand" },

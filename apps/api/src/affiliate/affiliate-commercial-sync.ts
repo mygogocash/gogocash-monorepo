@@ -4,11 +4,13 @@ import { countriesToIso2Tokens } from 'src/utils/country';
 import { toMarket } from 'src/utils/market';
 
 /**
- * Launch market a sync credential is configured for (M0.4): reads the
+ * Fallback launch market for a sync credential (M0.4, revised M2): reads the
  * per-network env knob (`INVOLVE_MARKET`, `ACCESSTRADE_MARKET`,
  * `OPTIMISE_MARKET`) and canonicalises through the market allowlist —
- * unknown or absent values land on TH, matching the historical single-market
- * deployment. M2 replaces the scalar knobs with a per-credential registry.
+ * unknown or absent values land on TH. Only consulted for rows whose feed
+ * carries no `countries` of its own (see seedInsertCountries below); the
+ * shared Involve credential returns every attached market's rows mixed, so
+ * the feed value is the primary signal.
  */
 export function resolveConfiguredSyncMarket(
   envValue: string | undefined | null,

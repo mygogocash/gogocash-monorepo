@@ -6,7 +6,7 @@
  */
 
 export type AnalyticsLoginState = "authenticated" | "guest";
-export type AnalyticsLocale = "en" | "th";
+export type AnalyticsLocale = "en" | "th" | "vi";
 
 let ambientLoginState: AnalyticsLoginState = "guest";
 let ambientLocale: AnalyticsLocale = "en";

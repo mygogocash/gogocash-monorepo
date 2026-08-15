@@ -184,6 +184,9 @@ describe("Expo home design parity", () => {
     expect(webLocaleRegionPanel.languages).toEqual([
       { code: "en", flag: "🇬🇧", label: "English" },
       { code: "th", flag: "🇹🇭", label: "ไทย" },
+      // M2 (SEA expansion): vi leads the web chooser intentionally — the
+      // Next.js panel must add it before/at VN launch to restore strict parity.
+      { code: "vi", flag: "🇻🇳", label: "Tiếng Việt" },
     ]);
     expect(webLocaleRegionPanel.regions.map((region) => region.label)).toEqual([
       "Thailand",

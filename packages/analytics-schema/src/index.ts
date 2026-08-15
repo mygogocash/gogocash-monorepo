@@ -45,7 +45,7 @@ export interface GlobalSuperProperties {
   app_version: string;
   app_build?: string;
   env: "production" | "staging" | "development";
-  locale: "en" | "th";
+  locale: "en" | "th" | "vi";
   region?: string;
   login_state: "authenticated" | "guest";
   session_id: string;
