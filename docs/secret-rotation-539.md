@@ -70,6 +70,28 @@ Never reuse values across keys or environments. Never paste a value, raw match,
 decrypted environment output, or author identity into chat, issues, commits, or
 logs.
 
+## #1707 scope and mechanism (verified 2026-08-15)
+
+Production canon is Railway. A value-free key inventory found **zero managed
+references anywhere in the project** and 20 in-scope credentials on
+`gogocash-api` @ production — excluding platform-injected
+`RAILWAY_PRIVATE_DOMAIN`, the public client keys `FIREBASE_API_KEY` /
+`POSTHOG_KEY` (already restricted under #539), and `PRIVATE_KEY_WITHDRAW`
+(excluded by #1707's own guardrail).
+
+Mechanism decision: **no shared-variable migration.** The only two
+cross-service duplicates (`RESEND_API_KEY`, `POSTHOG_PERSONAL_API_KEY` on the
+admin services) were dead copies — `apps/admin` never reads either — and were
+deleted from `gogocash-admin` (production) and `gogocash-admin-preview`
+(preview) on 2026-08-15. Do not reprovision them on admin: the sole consumers
+are `apps/api/src/email/resend.provider.ts` and
+`apps/api/src/analytics/posthog-person-deletion.service.ts`, API-only. With
+duplication at zero a reference layer consolidates nothing, and an external
+secret manager was rejected on the bootstrap paradox (its own credential would
+itself live as Railway plaintext). The remaining #1707 work is rotation +
+provider scoping + revocation, in the ladder order recorded on the issue,
+starting with `RESEND_API_KEY`.
+
 ## Railway preseed contract
 
 Create a filled, gitignored `.env.railway.production` with

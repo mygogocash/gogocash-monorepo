@@ -177,6 +177,13 @@ legacy Google Drive (`GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI/REFRESH_TOKEN`).
 
 ## gogocash-admin
 
+> RUNTIME GUARD (#1707, 2026-08-15): do NOT provision `RESEND_API_KEY` or
+> `POSTHOG_PERSONAL_API_KEY` on `gogocash-admin` or `gogocash-admin-preview`.
+> The admin app never reads them — both are consumed only by `gogocash-api`
+> (`email/resend.provider.ts`, `analytics/posthog-person-deletion.service.ts`).
+> Dead copies were removed on 2026-08-15; reprovisioning them recreates
+> plaintext drift of live credentials on a service that cannot use them.
+
 ```bash
 # BUILD-TIME (set BEFORE build; Dockerfile declares ARG NEXT_PUBLIC_API_URL)
 railway variables --set 'NEXT_PUBLIC_API_URL=https://api-staging.gogocash.co' --service gogocash-admin
