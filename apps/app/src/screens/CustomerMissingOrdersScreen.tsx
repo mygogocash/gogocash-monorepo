@@ -43,12 +43,17 @@ import {
   type CustomerMissingOrderClaim,
   formatMissingOrderStatus,
   formatMissingOrderApiError,
+  formatMissingOrderEvidenceRejectionReason,
   listMissingOrders,
   MISSING_ORDER_STATUS_ANY,
   MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE,
+  type MissingOrderEvidenceRejection,
+  readMissingOrderEvidenceRejection,
   resolveMissingOrderHistoryQueryKey,
   submitMissingOrder,
+  submitMissingOrderWithEvidence,
 } from "@mobile/account/missingOrderResource";
+import { isMissingOrderEvidenceUploadEnabled } from "@mobile/config/featureFlags";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import {
@@ -150,7 +155,11 @@ const MISSING_ORDERS_USER_ID = "mock-user-001";
 // number the member is told is the number the server actually applies.
 const MAX_MISSING_ORDER_IMAGES = MISSING_ORDER_EVIDENCE_MAX_FILES;
 
-type MissingOrderImage = { id: string; name: string; uri: string };
+// `file` holds the picked File itself on web (#1861 slice 2) — it is what the
+// upload path actually sends; the uri exists only to preview the thumbnail.
+type MissingOrderImage = { id: string; name: string; uri: string; file?: Blob };
+
+const MISSING_ORDER_EVIDENCE_INPUT_TEST_ID = "missing-order-evidence-input";
 
 // Opens the device image picker (web parity: <input type="file" accept="image/*" multiple>).
 // On web it uses a real hidden file input; on native (where this mock is not exercised) it
@@ -162,15 +171,25 @@ function pickMissingOrderImages(
     onPicked([{ id: `mock-${Date.now()}`, name: "receipt.png", uri: "" }]);
     return;
   }
+  // One input at a time: a member who opens the dialog twice without choosing
+  // must not leave stale inputs behind.
+  document
+    .querySelector(`[data-testid="${MISSING_ORDER_EVIDENCE_INPUT_TEST_ID}"]`)
+    ?.remove();
   const input = document.createElement("input");
   input.type = "file";
   input.accept = "image/*";
   input.multiple = true;
+  input.style.display = "none";
+  input.setAttribute("data-testid", MISSING_ORDER_EVIDENCE_INPUT_TEST_ID);
   input.onchange = () => {
     // No cap here: the component's addImages owns the limit, and it is the one
     // place that can NAME the refusal. Slicing silently at the picker was #1861's
     // bug — a member who chose 8 images saw 5 render and no explanation.
     const picked = Array.from(input.files ?? []).map((file, index) => ({
+      // The File itself rides along (#1861 slice 2): the evidence upload sends
+      // these exact bytes; the object URL below is only the chip thumbnail.
+      file,
       id: `${file.name}-${file.size}-${index}`,
       name: file.name,
       uri:
@@ -178,8 +197,12 @@ function pickMissingOrderImages(
           ? URL.createObjectURL(file)
           : "",
     }));
+    input.remove();
     if (picked.length > 0) onPicked(picked);
   };
+  // Parked in the DOM (hidden) rather than detached: some browsers ignore
+  // .click() on a detached input, and the render suite drives it directly.
+  document.body.appendChild(input);
   input.click();
 }
 
@@ -318,6 +341,14 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
   // query, which is how Shopee and Lazada went missing here. A claim is filed
   // against a PAST purchase, so the form needs every brand, live or not.
   const liveBackend = env.accountDataSource === "backend";
+  // #1861 slice 2 — whether the receipt picker reaches the live backend. The
+  // flag is dark by default AND web-only (the platform gate lives inside
+  // isMissingOrderEvidenceUploadEnabled, injected as Platform.OS): the web
+  // picker ships today, while the NATIVE picker is a separate store-build
+  // slice — a native build with the env var set must keep today's
+  // "unavailable" notice.
+  const evidenceUploadEnabled =
+    liveBackend && isMissingOrderEvidenceUploadEnabled();
   const browseResource = useClaimBrandOptions(liveBackend);
   const profileResource = useCustomerAccountResource({
     fixtureData: { _id: MISSING_ORDERS_USER_ID, provider: "fixture" },
@@ -407,6 +438,23 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submittedOpen, setSubmittedOpen] = useState(false);
+  // #1861 slice 2 — ONE aggregate progress figure for the claim: the server
+  // contract is one atomic multipart request that succeeds or 400s whole, so
+  // per-file progress would be fiction (per-file status is slice 3's contract).
+  const [uploadProgress, setUploadProgress] = useState<{
+    loaded: number;
+    total: number;
+  } | null>(null);
+  // Retry is offered only after a real evidence-submit failure — never after a
+  // local validation refusal, where "try again" would just re-run validation.
+  const [submitRetryAvailable, setSubmitRetryAvailable] = useState(false);
+  // #1861 slice 3 — the one file the server's 400 named, or null. Null means
+  // no chip is marked (the flag-off tree and every unparseable failure stay
+  // exactly as shipped). The whole claim was refused — nothing stored — so at
+  // most ONE chip carries a failed mark and none may claim success.
+  const [evidenceRejection, setEvidenceRejection] =
+    useState<MissingOrderEvidenceRejection | null>(null);
+  const uploadAbortRef = useRef<(() => void) | null>(null);
   const [shop, setShop] = useState("");
   const [selectedOfferId, setSelectedOfferId] = useState("");
   const [orderId, setOrderId] = useState("");
@@ -429,6 +477,14 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
   }, [shopOptions, shopQuery]);
 
   const hasAttachment = attachments.length > 0;
+  // 0% until the transport reports a computable total — never a fake estimate.
+  const uploadPercent =
+    uploadProgress && uploadProgress.total > 0
+      ? Math.min(
+          100,
+          Math.round((uploadProgress.loaded / uploadProgress.total) * 100),
+        )
+      : 0;
 
   const addImages = (images: MissingOrderImage[]) => {
     // #1861: the cap refuses OUT LOUD. The old .slice() kept the limit but ate
@@ -443,9 +499,18 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
       return merged.slice(0, MAX_MISSING_ORDER_IMAGES);
     });
     setSubmitError(null);
+    // A fresh pick may re-add a file with the failed one's name; the old
+    // verdict belongs to the old bytes, not the new pick.
+    setEvidenceRejection(null);
   };
-  const removeImage = (id: string) =>
+  const removeImage = (id: string) => {
+    // Removing the failed file IS the recovery — its mark leaves with it.
+    const removed = attachments.find((image) => image.id === id);
+    if (removed && evidenceRejection && removed.name === evidenceRejection.file) {
+      setEvidenceRejection(null);
+    }
     setAttachments((prev) => prev.filter((image) => image.id !== id));
+  };
 
   /*
    * Clears the whole claim, with no confirm step (founder call 2026-08-14, taken knowing
@@ -461,6 +526,7 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
     setNote("");
     setAttachments([]);
     setSubmitError(null);
+    setEvidenceRejection(null);
     setShopOpen(false);
     setShopQuery("");
   };
@@ -485,11 +551,18 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
         !purchaseDate.trim()
       ) {
         setSubmitError(MISSING_ORDER_REQUIRED_FIELDS_MESSAGE);
+        setSubmitRetryAvailable(false);
         haptics.error();
         return;
       }
 
       setSubmitting(true);
+      setSubmitRetryAvailable(false);
+      // A validated submit starts clean: an earlier refusal's message must not
+      // outlive the attempt that fixed it — nor may the last attempt's failed
+      // chip mark outlive the attempt now in flight.
+      setSubmitError(null);
+      setEvidenceRejection(null);
       void (async () => {
         try {
           const sessionStore = await getSharedSessionStore();
@@ -506,16 +579,40 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
               "SESSION_CHANGED",
             );
           }
-          await submitMissingOrder({
+          const claim = {
             amount: amount.trim(),
             apiUrl: env.apiUrl,
-            files: [],
             note: note.trim(),
             offerId: selectedOfferId,
             orderId: orderId.trim(),
             purchaseDate: purchaseDate.trim(),
             requestIdentity: formOwner,
-          });
+          };
+          if (evidenceUploadEnabled) {
+            // #1861 slice 2 — the same atomic claim, now carrying the picked
+            // receipts. Progress + abort come from the resource handle; the
+            // 0-file case still rides this path so flag-on web has ONE submit
+            // transport.
+            setUploadProgress(null);
+            const handle = submitMissingOrderWithEvidence(
+              {
+                ...claim,
+                files: attachments.map((image) => ({
+                  file: image.file,
+                  name: image.name,
+                  uri: image.uri,
+                })),
+              },
+              {
+                onUploadProgress: (loaded, total) =>
+                  setUploadProgress({ loaded, total }),
+              },
+            );
+            uploadAbortRef.current = handle.abort;
+            await handle.promise;
+          } else {
+            await submitMissingOrder({ ...claim, files: [] });
+          }
           if (
             !sessionStore ||
             !mobileSessionMatchesIdentity(
@@ -537,9 +634,28 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
             queryKey: resolveMissingOrderHistoryQueryKey(env.apiUrl, formOwner),
           });
         } catch (error) {
+          if (error instanceof Error && error.name === "AbortError") {
+            // Member-initiated cancel: back to an editable form with the
+            // picked files intact — an outcome, not an error state.
+            return;
+          }
           setSubmitError(formatMissingOrderApiError(error));
+          // #1861 slice 3 — a parsed EVIDENCE_FILE_REJECTED additionally marks
+          // the named file's chip; everything the reader cannot fully parse
+          // (network, 500s, legacy strings, a payload missing file/reason)
+          // keeps exactly this aggregate banner and nothing else.
+          setEvidenceRejection(
+            evidenceUploadEnabled
+              ? readMissingOrderEvidenceRejection(error)
+              : null,
+          );
+          // The claim state is untouched, so Try again can re-submit the SAME
+          // claim — including the server's named 400 refusals.
+          setSubmitRetryAvailable(evidenceUploadEnabled);
           haptics.error();
         } finally {
+          uploadAbortRef.current = null;
+          setUploadProgress(null);
           setSubmitting(false);
         }
       })();
@@ -646,7 +762,10 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
               onChangeText={setNote}
               value={note}
             />
-            {env.accountDataSource === "backend" ? (
+            {env.accountDataSource === "backend" && !evidenceUploadEnabled ? (
+              // The client fence's face: backend mode without the evidence
+              // flag (or on native, where the flag resolves off) keeps the
+              // notice — the resource still 503s any file that slips past it.
               <View style={styles.attachmentBox}>
                 <Text style={styles.attachmentLabel}>
                   Receipt upload unavailable
@@ -656,21 +775,79 @@ function MissingOrdersFormPanel({ onSubmitted }: { onSubmitted: () => void }) {
                 </Text>
               </View>
             ) : (
+              // #1861 slice 2 — the EXISTING picker (already shipping in
+              // fixtures mode), now also rendered in backend mode when the
+              // evidence flag is on for this web build.
               <MissingOrdersAttachmentField
                 attachments={attachments}
                 helper={extraSection.fields[1].helper}
                 label={extraSection.fields[1].label}
                 onAdd={addImages}
                 onRemove={removeImage}
+                rejection={evidenceRejection}
               />
             )}
           </MissingOrdersFormSection>
         </View>
 
         {submitError ? (
-          <Text accessibilityRole="alert" style={styles.submitError}>
-            {tc(submitError)}
-          </Text>
+          <View style={styles.submitErrorBlock}>
+            <Text accessibilityRole="alert" style={styles.submitError}>
+              {tc(submitError)}
+            </Text>
+            {submitRetryAvailable ? (
+              <Pressable
+                accessibilityRole="button"
+                hitSlop={TAP_TARGET_HIT_SLOP}
+                onPress={handleSubmit}
+                style={styles.submitRetryButton}
+              >
+                <Text style={styles.submitRetryText}>{tc("Try again")}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+
+        {submitting && evidenceUploadEnabled ? (
+          <View style={styles.uploadProgressBlock}>
+            {/* ONE aggregate bar for the whole claim: the server accepts or
+                400s the multipart request atomically, so a per-file breakdown
+                would be invented (slice 3 owns per-file status). The fill's
+                width is set directly from the transport's own progress events —
+                no animated layer exists, so there is no motion for
+                useReducedMotion to reduce: reduced-motion safe by construction. */}
+            <View
+              accessibilityLabel={tc("Uploading your claim…")}
+              accessibilityRole="progressbar"
+              // RN's cross-platform aria-value* props (0.71+): react-native-web
+              // writes them straight to the DOM attributes, native maps them to
+              // accessibilityValue — one spelling serves both.
+              aria-valuemax={100}
+              aria-valuemin={0}
+              aria-valuenow={uploadPercent}
+              style={styles.uploadProgressTrack}
+            >
+              <View
+                style={[
+                  styles.uploadProgressFill,
+                  { width: `${uploadPercent}%` },
+                ]}
+              />
+            </View>
+            <View style={styles.uploadProgressMetaRow}>
+              <Text style={styles.uploadProgressLabel}>
+                {tc("Uploading your claim…")}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                hitSlop={TAP_TARGET_HIT_SLOP}
+                onPress={() => uploadAbortRef.current?.()}
+                style={styles.uploadCancelButton}
+              >
+                <Text style={styles.uploadCancelText}>{tc("Cancel")}</Text>
+              </Pressable>
+            </View>
+          </View>
         ) : null}
 
         {/* Footer mirrors the web: a top-bordered action row with the green pill
@@ -1069,18 +1246,23 @@ function MissingOrdersDateField({
 }
 
 // Dashed attachment uploader (web parity): label* + hint + an outlined "Add images" button.
+// #1861 slice 3 — `rejection` marks the ONE chip the server's 400 named. With
+// it null (flag off, no failure, unparseable failure) the rendered tree is
+// byte-identical to the shipped one.
 function MissingOrdersAttachmentField({
   attachments,
   helper,
   label,
   onAdd,
   onRemove,
+  rejection = null,
 }: {
   attachments: readonly MissingOrderImage[];
   helper: string;
   label: string;
   onAdd: (images: MissingOrderImage[]) => void;
   onRemove: (id: string) => void;
+  rejection?: MissingOrderEvidenceRejection | null;
 }) {
   const styles = useThemedStyles(createMissingOrdersScreenStyles);
   const { colors } = useTheme();
@@ -1107,30 +1289,65 @@ function MissingOrdersAttachmentField({
       </Pressable>
       {attachments.length > 0 ? (
         <View style={styles.attachmentChips}>
-          {attachments.map((image) => (
-            <View key={image.id} style={styles.attachmentChip}>
-              {image.uri ? (
-                <Image
-                  alt=""
-                  resizeMode="cover"
-                  source={{ uri: image.uri }}
-                  style={styles.attachmentThumb}
-                />
-              ) : null}
-              <Text numberOfLines={1} style={styles.attachmentChipName}>
-                {image.name}
-              </Text>
-              <Pressable
-                accessibilityLabel={`${tc("Remove")} ${image.name}`}
-                accessibilityRole="button"
-                hitSlop={TAP_TARGET_HIT_SLOP}
-                onPress={() => onRemove(image.id)}
-                style={styles.attachmentRemove}
-              >
-                <Text style={styles.attachmentRemoveText}>×</Text>
-              </Pressable>
-            </View>
-          ))}
+          {attachments.map((image) => {
+            const failed =
+              rejection !== null && rejection.file === image.name;
+            const chipBody = (
+              <>
+                {image.uri ? (
+                  <Image
+                    alt=""
+                    resizeMode="cover"
+                    source={{ uri: image.uri }}
+                    style={styles.attachmentThumb}
+                  />
+                ) : null}
+                <Text numberOfLines={1} style={styles.attachmentChipName}>
+                  {image.name}
+                </Text>
+                {/* The shipped 24pt remove control — on a failed chip it IS
+                    the recovery: removing the named file lets Try again
+                    re-submit the remaining ones. */}
+                <Pressable
+                  accessibilityLabel={`${tc("Remove")} ${image.name}`}
+                  accessibilityRole="button"
+                  hitSlop={TAP_TARGET_HIT_SLOP}
+                  onPress={() => onRemove(image.id)}
+                  style={styles.attachmentRemove}
+                >
+                  <Text style={styles.attachmentRemoveText}>×</Text>
+                </Pressable>
+              </>
+            );
+            if (!failed) {
+              return (
+                <View key={image.id} style={styles.attachmentChip}>
+                  {chipBody}
+                </View>
+              );
+            }
+            // Theme tokens only (colors.danger exists in both palettes, so the
+            // dark pair holds by construction) and no animation — the mark is
+            // static state, reduced-motion safe by having no motion at all.
+            const reasonCopy = tc(
+              formatMissingOrderEvidenceRejectionReason(rejection.reason),
+            );
+            return (
+              <View key={image.id} style={styles.attachmentChipFailedGroup}>
+                <View
+                  style={[styles.attachmentChip, styles.attachmentChipFailed]}
+                >
+                  {chipBody}
+                </View>
+                <Text
+                  accessibilityLabel={`${image.name}: ${reasonCopy}`}
+                  style={styles.attachmentChipReason}
+                >
+                  {reasonCopy}
+                </Text>
+              </View>
+            );
+          })}
         </View>
       ) : null}
     </View>
@@ -1884,6 +2101,62 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       fontWeight: "600",
       lineHeight: 18,
     },
+    submitErrorBlock: {
+      gap: 4,
+    },
+    /**
+     * Painted MINIMUM_TAP_TARGET boxes (#1749): on web the painted box IS the
+     * tap target — hitSlop alone reaches 44 only on native. Both text controls
+     * below share the app's underlined text-button shape.
+     */
+    submitRetryButton: {
+      alignSelf: "flex-start",
+      justifyContent: "center",
+      minHeight: MINIMUM_TAP_TARGET,
+    },
+    submitRetryText: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: "600",
+      textDecorationLine: "underline",
+    },
+    uploadProgressBlock: {
+      gap: 6,
+    },
+    uploadProgressTrack: {
+      backgroundColor: colors.border,
+      borderRadius: 999,
+      height: 8,
+      overflow: "hidden",
+    },
+    uploadProgressFill: {
+      backgroundColor: colors.primary,
+      borderRadius: 999,
+      height: "100%",
+    },
+    uploadProgressMetaRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+    },
+    uploadProgressLabel: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+    },
+    uploadCancelButton: {
+      alignSelf: "flex-start",
+      justifyContent: "center",
+      minHeight: MINIMUM_TAP_TARGET,
+    },
+    uploadCancelText: {
+      color: colors.danger,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: "500",
+      textDecorationLine: "underline",
+    },
     formFooter: {
       borderTopColor: colors.border,
       borderTopWidth: 1,
@@ -2079,6 +2352,23 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 16,
       lineHeight: 18,
+    },
+    // #1861 slice 3 — the failed chip's mark: danger accents from the theme
+    // tokens (both palettes define `danger`, so dark mode pairs by
+    // construction), the mapped reason beneath. Static styles only — no new
+    // animation, nothing for reduced motion to reduce.
+    attachmentChipFailed: {
+      borderColor: colors.danger,
+    },
+    attachmentChipFailedGroup: {
+      gap: 4,
+      maxWidth: "100%",
+    },
+    attachmentChipReason: {
+      color: colors.danger,
+      fontFamily: typography.family,
+      fontSize: 11,
+      lineHeight: 16,
     },
     successRoot: {
       alignItems: "center",

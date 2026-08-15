@@ -102,6 +102,27 @@ function readRateLimitMeta(responseBody: unknown): {
 /** Verbs the mobile client speaks. PUT is the API's self-service profile-update verb. */
 type MobileApiMethod = "GET" | "PATCH" | "POST" | "PUT";
 
+// #1861 slice 2 — the structural slice of XMLHttpRequest the upload path uses.
+// Typed structurally (not against lib.dom's XMLHttpRequest) so the client stays
+// portable across the RN/web type surfaces and unit tests can hand in a plain
+// mock class.
+type UploadProgressEventLike = { loaded: number; total: number };
+
+export type XhrLike = {
+  abort(): void;
+  onabort: (() => void) | null;
+  onerror: (() => void) | null;
+  onload: (() => void) | null;
+  open(method: string, url: string): void;
+  responseText: string;
+  send(body: unknown): void;
+  setRequestHeader(name: string, value: string): void;
+  status: number;
+  upload?: { onprogress: ((event: UploadProgressEventLike) => void) | null };
+};
+
+export type XhrConstructor = new () => XhrLike;
+
 export type MobileApiClientOptions = {
   baseUrl: string;
   fetchImpl?: typeof fetch;
@@ -109,6 +130,8 @@ export type MobileApiClientOptions = {
   /** Full token-conditional teardown for an authenticated 401. */
   invalidateSession?: (failedToken: string) => Promise<void> | void;
   sessionStore: MobileSessionStore;
+  /** Upload transport override for tests; defaults to the global XMLHttpRequest. */
+  xhrImpl?: XhrConstructor;
 };
 
 export type MobileApiRequestOptions = {
@@ -116,6 +139,27 @@ export type MobileApiRequestOptions = {
   expectedSessionIdentity?: MobileSessionIdentity;
   signal?: AbortSignal;
 };
+
+export type MobileApiUploadRequestOptions = MobileApiRequestOptions & {
+  /**
+   * Fires as the request BODY leaves the device — the reason this path exists
+   * at all: fetch has no upload progress events, so evidence uploads ride
+   * XMLHttpRequest instead. `total` can be 0 when the transport cannot compute
+   * a length; callers must guard the division.
+   */
+  onUploadProgress?: (loaded: number, total: number) => void;
+};
+
+/**
+ * A member-initiated cancel, distinct from every failure: callers detect it by
+ * `error.name === "AbortError"` — the same convention the fetch path already
+ * rethrows untouched — and must never surface it as an error state.
+ */
+function createUploadAbortError(): Error {
+  const error = new Error("Upload aborted.");
+  error.name = "AbortError";
+  return error;
+}
 
 function isAuthRefreshPath(path: string): boolean {
   const normalized = path.startsWith("/") ? path : `/${path}`;
@@ -681,6 +725,182 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
     }
   }
 
+  // #1861 slice 2 — executeFormDataRequest's progress-capable XHR sibling.
+  // fetch cannot report upload progress, so evidence uploads ride
+  // XMLHttpRequest; every check the fetch path applies to a multipart response
+  // (401 rotate-and-retry, token-conditional invalidation, the 428 legal
+  // recheck, telemetry, ApiError shape) is mirrored here so callers cannot
+  // tell the transports apart on anything but progress events.
+  async function executeXhrFormDataRequest<TResponse>({
+    formData,
+    consentId,
+    isRefreshRetry,
+    path,
+    token,
+    onSuccess,
+    onUploadProgress,
+    signal,
+  }: {
+    formData: FormData;
+    consentId: string | null;
+    isRefreshRetry: boolean;
+    path: string;
+    token: string;
+    onSuccess: (token: string) => void;
+    onUploadProgress?: (loaded: number, total: number) => void;
+    signal?: AbortSignal;
+  }): Promise<TResponse> {
+    const XhrCtor =
+      options.xhrImpl ??
+      (globalThis as { XMLHttpRequest?: XhrConstructor }).XMLHttpRequest;
+    if (!XhrCtor) {
+      throw new ApiError(
+        "Upload transport is unavailable on this platform.",
+        0,
+        "UPLOAD_TRANSPORT_UNAVAILABLE",
+      );
+    }
+
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      // Consent-gated and fails closed to `{}` — see the sibling request path.
+      ...analyticsIdentityHeaders(),
+    };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    if (consentId) {
+      headers[PDPA_CONSENT_ID_HEADER] = consentId;
+    }
+
+    const endpointGroup = toEndpointGroup(path);
+    const startedAt = Date.now();
+
+    let raw: { bodyText: string; status: number };
+    try {
+      if (signal?.aborted) {
+        throw createUploadAbortError();
+      }
+      raw = await new Promise<{ bodyText: string; status: number }>(
+        (resolvePromise, rejectPromise) => {
+          const xhr = new XhrCtor();
+          const abortFromSignal = () => xhr.abort();
+          const detach = () =>
+            signal?.removeEventListener("abort", abortFromSignal);
+          xhr.open("POST", buildUrl(baseUrl, path));
+          // Content-Type is deliberately NOT set: XHR writes the multipart
+          // boundary itself, exactly as fetch does on the sibling path.
+          for (const [name, value] of Object.entries(headers)) {
+            xhr.setRequestHeader(name, value);
+          }
+          if (xhr.upload) {
+            xhr.upload.onprogress = (event) =>
+              onUploadProgress?.(event.loaded, event.total);
+          }
+          xhr.onload = () => {
+            detach();
+            resolvePromise({
+              bodyText: xhr.responseText ?? "",
+              status: xhr.status,
+            });
+          };
+          xhr.onerror = () => {
+            detach();
+            rejectPromise(new Error("Network request failed"));
+          };
+          xhr.onabort = () => {
+            detach();
+            rejectPromise(createUploadAbortError());
+          };
+          signal?.addEventListener("abort", abortFromSignal);
+          xhr.send(formData);
+        },
+      );
+    } catch (error) {
+      // A member-initiated cancel is a DISTINCT outcome, never remapped to
+      // NETWORK_ERROR — mirrors the fetch path's AbortError passthrough.
+      if (error instanceof Error && error.name === "AbortError") {
+        throw error;
+      }
+      emitApiRequestFailed({
+        endpointGroup,
+        latencyMs: Date.now() - startedAt,
+        retryCount: isRefreshRetry ? 1 : 0,
+        statusCode: 0,
+      });
+      throw new ApiError("Network request failed", 0, "NETWORK_ERROR", undefined, undefined, {
+        cause: error,
+      });
+    }
+
+    const responseBody = parseBodyText(raw.bodyText);
+    const latencyMs = Date.now() - startedAt;
+
+    if (raw.status < 200 || raw.status >= 300) {
+      const errorMessage =
+        responseBody &&
+        typeof responseBody === "object" &&
+        "message" in responseBody
+          ? String(responseBody.message)
+          : `Request failed with status ${raw.status}`;
+
+      if (
+        raw.status === 401 &&
+        !isRefreshRetry &&
+        !isAuthRefreshPath(path) &&
+        token
+      ) {
+        const rotated = await rotateAccessToken(token);
+        if (rotated) {
+          return executeXhrFormDataRequest<TResponse>({
+            formData,
+            consentId,
+            isRefreshRetry: true,
+            path,
+            token: rotated,
+            onSuccess,
+            onUploadProgress,
+            signal,
+          });
+        }
+      }
+
+      const sessionInvalidationFailed =
+        raw.status === 401 && token
+          ? !(await invalidateAuthenticatedSession(token))
+          : false;
+
+      // #1359 — same one-place 428 handling as both sibling paths; see the
+      // executeRequest comment for the full story.
+      if (raw.status === 428 && token) {
+        requestLegalAcceptanceRecheck();
+      }
+
+      emitApiRequestFailed({
+        endpointGroup,
+        latencyMs,
+        retryCount: isRefreshRetry ? 1 : 0,
+        statusCode: raw.status,
+      });
+      const rateLimitMeta = readRateLimitMeta(responseBody);
+      throw new ApiError(
+        sessionInvalidationFailed
+          ? "Could not clear the expired session."
+          : errorMessage,
+        raw.status,
+        sessionInvalidationFailed
+          ? "SESSION_TEARDOWN_FAILED"
+          : readSafeApiErrorCode(responseBody),
+        rateLimitMeta.retryAfterSeconds,
+        rateLimitMeta.bucket,
+      );
+    }
+
+    emitApiSlowResponseIfNeeded(endpointGroup, latencyMs);
+    onSuccess(token);
+    return responseBody as TResponse;
+  }
+
   return {
     get<TResponse = unknown>(
       path: string,
@@ -760,6 +980,57 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       );
       return responseBody;
     },
+    /**
+     * #1861 slice 2 — postFormData's progress-capable sibling. Same
+     * session-identity fencing on both sides of the wire (that fencing is why
+     * uploads go through this client at all), same ApiError shape on HTTP
+     * errors, plus upload progress events and a caller-owned AbortSignal whose
+     * cancel rejects with a distinct AbortError.
+     */
+    async postFormDataWithProgress<TResponse = unknown>(
+      path: string,
+      formData: FormData,
+      requestOptions: MobileApiUploadRequestOptions = {},
+    ) {
+      const { consentId, session } = await readRequestContext(
+        requestOptions.expectedSessionIdentity,
+      );
+      const sessionToken =
+        typeof session?.access_token === "string" ? session.access_token : "";
+
+      if (
+        requestOptions.expectedSessionIdentity &&
+        !mobileSessionMatchesIdentity(
+          session,
+          requestOptions.expectedSessionIdentity,
+        )
+      ) {
+        throw new ApiError(
+          "Authenticated session changed before request.",
+          0,
+          "SESSION_CHANGED",
+        );
+      }
+
+      let successfulToken = sessionToken;
+      const responseBody = await executeXhrFormDataRequest<TResponse>({
+        formData,
+        consentId,
+        isRefreshRetry: false,
+        path,
+        token: sessionToken,
+        onSuccess: (token) => {
+          successfulToken = token;
+        },
+        onUploadProgress: requestOptions.onUploadProgress,
+        signal: requestOptions.signal,
+      });
+      await assertResponseOwner(
+        requestOptions.expectedSessionIdentity,
+        successfulToken,
+      );
+      return responseBody;
+    },
   };
 }
 
@@ -810,8 +1081,11 @@ function buildUrl(baseUrl: string, path: string): string {
 }
 
 async function parseResponseBody(response: Response): Promise<unknown> {
-  const text = await response.text();
+  return parseBodyText(await response.text());
+}
 
+/** Shared by the fetch and XHR transports so both parse bodies identically. */
+function parseBodyText(text: string): unknown {
   if (!text) {
     return null;
   }

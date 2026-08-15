@@ -181,6 +181,34 @@ export function isGoLinkEnabled(): boolean {
   return resolveGoLinkMode() === "enabled";
 }
 
+// ── #1861 slice 2: missing-order evidence upload (client half) ──────────────
+// EXPO_PUBLIC_MISSING_ORDER_EVIDENCE gates whether the claim form's receipt
+// picker reaches the live backend. Like GoLink coming-soon above, this INVERTS
+// the file's default-on contract, and for the same class of reason: a
+// member-facing UPLOAD surface must never appear because a Dockerfile ARG was
+// omitted (an unset env must fail CLOSED, not open) — only the literal "1"
+// opens it. The server keeps its own flag on POST /offer/saveMissingOrder, so
+// even a mis-set client is fenced by the backstop.
+//
+// `platformOS` is INJECTED, not read here, on the GoGoTrack precedent: the
+// decision stays pure and assertable per platform, and the REQUIRED parameter
+// stops a new call site silently re-exposing the surface on native by
+// forgetting it. Web-only because the web picker ships today; the native
+// picker is a separate store-build slice (#1861 slice 3+).
+export function resolveMissingOrderEvidenceUploadEnabled(
+  value: string | undefined,
+  platformOS: string,
+): boolean {
+  return value === "1" && platformOS === "web";
+}
+
+export function isMissingOrderEvidenceUploadEnabled(): boolean {
+  return resolveMissingOrderEvidenceUploadEnabled(
+    process.env.EXPO_PUBLIC_MISSING_ORDER_EVIDENCE,
+    Platform.OS,
+  );
+}
+
 // Which profile menu hrefs are hidden by which flag. Shared by ALL
 // profileHubMenuItems consumers (profile hub, desktop rail, account popover) so
 // no menu surface can be missed when a flag flips.

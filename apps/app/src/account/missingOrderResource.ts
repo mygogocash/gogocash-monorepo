@@ -5,6 +5,7 @@ import {
   resolveMobileSessionAccountScope,
   type MobileSessionIdentity,
 } from "@mobile/auth/session";
+import { isMissingOrderEvidenceUploadEnabled } from "@mobile/config/featureFlags";
 
 export const MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE =
   "Secure evidence uploads are temporarily unavailable. Submit this claim without attachments.";
@@ -12,7 +13,14 @@ export const MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE =
 export type MissingOrderSubmission = {
   amount: string;
   apiUrl: string;
-  files: readonly { name: string; uri: string }[];
+  /**
+   * #1861 slice 2 — `file` carries the picked bytes on web (a real File/Blob
+   * from the picker's `<input type="file">`). It is optional because the
+   * metadata-only path never has one; a files entry WITHOUT it cannot be
+   * uploaded (see submitMissingOrderWithEvidence) — the native descriptor path
+   * is a separate store-build slice.
+   */
+  files: readonly { name: string; uri: string; file?: Blob }[];
   note: string;
   offerId: string;
   orderId: string;
@@ -122,27 +130,193 @@ export function formatMissingOrderStatus(
   return MISSING_ORDER_STATUS_LABELS[status];
 }
 
-export async function submitMissingOrder(
-  payload: MissingOrderSubmission,
-): Promise<unknown> {
-  if (payload.files.length > 0) {
-    throw new ApiError(MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE, 503);
-  }
-  const client = await getSharedMobileApiClient(payload.apiUrl);
-  if (!client) {
-    throw new Error("No mobile session store is available.");
-  }
-
+/** The one claim body both transports send — metadata fields exactly as always. */
+function buildMissingOrderFormData(payload: MissingOrderSubmission): FormData {
   const formData = new FormData();
   formData.append("offer_id", payload.offerId);
   formData.append("orderId", payload.orderId);
   formData.append("purchaseDate", payload.purchaseDate);
   formData.append("note", payload.note);
   formData.append("amount", payload.amount);
+  return formData;
+}
 
-  return client.postFormData("/offer/saveMissingOrder", formData, {
-    expectedSessionIdentity: payload.requestIdentity,
-  });
+export async function submitMissingOrder(
+  payload: MissingOrderSubmission,
+): Promise<unknown> {
+  if (payload.files.length > 0) {
+    // #1861 slice 2 — the client fence, now flag-shaped: with
+    // EXPO_PUBLIC_MISSING_ORDER_EVIDENCE off (the default) evidence still fails
+    // closed with the exact 503 the screen already maps; with it on, the same
+    // atomic claim rides the progress-capable path below.
+    if (!isMissingOrderEvidenceUploadEnabled()) {
+      throw new ApiError(MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE, 503);
+    }
+    return submitMissingOrderWithEvidence(payload).promise;
+  }
+  const client = await getSharedMobileApiClient(payload.apiUrl);
+  if (!client) {
+    throw new Error("No mobile session store is available.");
+  }
+
+  return client.postFormData(
+    "/offer/saveMissingOrder",
+    buildMissingOrderFormData(payload),
+    {
+      expectedSessionIdentity: payload.requestIdentity,
+    },
+  );
+}
+
+export type MissingOrderSubmissionHandle = {
+  /**
+   * Resolves/rejects exactly like submitMissingOrder. A member-initiated
+   * abort() rejects with an error whose `name === "AbortError"` — a DISTINCT
+   * outcome callers must not render as a failure.
+   */
+  promise: Promise<unknown>;
+  /** Cancels the in-flight upload; safe to call at any time, any number of times. */
+  abort: () => void;
+};
+
+/**
+ * #1861 slice 2 — the evidence-carrying claim submit. ONE atomic multipart
+ * request: the server (slice 1) re-encodes every image and 400s the WHOLE
+ * claim if any file fails, so there is no per-file result to report — the
+ * progress callback is aggregate for the request body.
+ *
+ * Every file is appended under `documents`, the exact field name the server's
+ * FilesInterceptor reads.
+ */
+export function submitMissingOrderWithEvidence(
+  payload: MissingOrderSubmission,
+  handlers: {
+    onUploadProgress?: (loaded: number, total: number) => void;
+  } = {},
+): MissingOrderSubmissionHandle {
+  const controller = new AbortController();
+  const promise = (async () => {
+    if (payload.files.length > 0 && !isMissingOrderEvidenceUploadEnabled()) {
+      // Same fence, same copy, no matter which resource entry a caller used:
+      // the flag is the only thing that may open this path.
+      throw new ApiError(MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE, 503);
+    }
+    const client = await getSharedMobileApiClient(payload.apiUrl);
+    if (!client) {
+      throw new Error("No mobile session store is available.");
+    }
+
+    const formData = buildMissingOrderFormData(payload);
+    for (const file of payload.files) {
+      // Web-first (slice 2): the picker hands over real File objects. The
+      // native descriptor path ({ uri, name, type }) is slice 3's store-build
+      // work; refusing with the same fence beats uploading "[object Object]"
+      // as evidence.
+      if (!file.file) {
+        throw new ApiError(MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE, 503);
+      }
+      formData.append("documents", file.file, file.name);
+    }
+
+    return client.postFormDataWithProgress("/offer/saveMissingOrder", formData, {
+      expectedSessionIdentity: payload.requestIdentity,
+      onUploadProgress: handlers.onUploadProgress,
+      signal: controller.signal,
+    });
+  })();
+
+  return {
+    abort: () => controller.abort(),
+    promise,
+  };
+}
+
+/**
+ * #1861 slice 3 — the per-file rejection contract
+ * (packages/contracts/src/missing-order-evidence.ts). The server refuses the
+ * WHOLE claim with 400 { message, code: 'EVIDENCE_FILE_REJECTED', file,
+ * reason }: nothing is stored, so the app may mark exactly ONE chip failed —
+ * the named file — and must never invent per-file success for the rest.
+ */
+export const MISSING_ORDER_EVIDENCE_REJECTED_CODE = "EVIDENCE_FILE_REJECTED";
+
+export const MISSING_ORDER_EVIDENCE_REJECTION_REASONS = [
+  "mime_mismatch",
+  "unreadable",
+  "too_large",
+  "too_many",
+] as const;
+
+export type MissingOrderEvidenceRejectionReason =
+  (typeof MISSING_ORDER_EVIDENCE_REJECTION_REASONS)[number];
+
+export type MissingOrderEvidenceRejection = {
+  /** The one file the server named — matched against the chip's file name. */
+  file: string;
+  /** The server's own sentence, already shown by the aggregate banner. */
+  message: string;
+  reason: MissingOrderEvidenceRejectionReason;
+};
+
+// Member-facing copy per stable reason kind. English is the tc() key (the
+// locale catalogs translate it); numbers stay aligned with the shared
+// constraints in @gogocash/contracts (5 images, 5 MB each).
+const MISSING_ORDER_EVIDENCE_REJECTION_REASON_COPY: Record<
+  MissingOrderEvidenceRejectionReason,
+  string
+> = {
+  mime_mismatch: "This file's contents don't match its image type.",
+  too_large: "This image is larger than 5 MB.",
+  too_many: "This claim can include at most 5 images.",
+  unreadable: "This image could not be opened as a picture.",
+};
+
+export function formatMissingOrderEvidenceRejectionReason(
+  reason: MissingOrderEvidenceRejectionReason,
+): string {
+  return MISSING_ORDER_EVIDENCE_REJECTION_REASON_COPY[reason];
+}
+
+/**
+ * Recover the per-file rejection from a failed evidence submit, or null.
+ *
+ * The transport keeps only the validated `code` on ApiError, so `file` and
+ * `reason` must ride as the payload's own fields on the error object itself or
+ * on its `cause` — this reader is the ONE seam the passthrough has to satisfy.
+ * Anything it cannot fully parse (today's transport included, which still
+ * drops both fields) returns null, and the screen keeps its existing
+ * aggregate-error + Try again behaviour with no chip marking.
+ */
+export function readMissingOrderEvidenceRejection(
+  error: unknown,
+): MissingOrderEvidenceRejection | null {
+  if (
+    !(error instanceof ApiError) ||
+    error.code !== MISSING_ORDER_EVIDENCE_REJECTED_CODE
+  ) {
+    return null;
+  }
+  const carriers: unknown[] = [error, (error as { cause?: unknown }).cause];
+  for (const carrier of carriers) {
+    if (!carrier || typeof carrier !== "object") continue;
+    const file = (carrier as { file?: unknown }).file;
+    const reason = (carrier as { reason?: unknown }).reason;
+    if (
+      typeof file === "string" &&
+      file.trim() !== "" &&
+      typeof reason === "string" &&
+      (MISSING_ORDER_EVIDENCE_REJECTION_REASONS as readonly string[]).includes(
+        reason,
+      )
+    ) {
+      return {
+        file,
+        message: error.message,
+        reason: reason as MissingOrderEvidenceRejectionReason,
+      };
+    }
+  }
+  return null;
 }
 
 export function mapBrandCatalogToMissingOrderShops(
