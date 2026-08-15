@@ -138,8 +138,10 @@ Live provider readback for issue #1793:
 
 - Google requires a closed test with at least 12 testers continuously opted in
   for 14 days before the production-access application is enabled.
-- All 12 required testers are opted in. On 2026-08-14, Play reported 3
-  continuous days complete and 11 days remaining.
+- All 12 required testers are opted in. The dated readback and the derived
+  remaining-day count live in `scripts/check-play-production-access.mjs`; run
+  `npm run store-release:play-production-gate -- --profile production` rather
+  than trusting a countdown transcribed into prose, which goes stale overnight.
 - Production is inactive and **Apply for production** is disabled.
 - Internal testing is active on 0.7.0 (version code 72). This artifact uses
   the normal `production` OTA channel and remains internal-only.
@@ -156,6 +158,11 @@ Until Play grants production access, do not retry
 request with `Precondition check failed` even though the service account and AAB
 are valid. Use `production-closed` for the `alpha` track and keep the closed test
 active without dropping below 12 opted-in testers.
+
+`npm run store-release:play-production-gate -- --profile production` enforces
+that in code. It fails closed while access is gated and opens only when a dated
+Play grant is recorded — never on the tester clock alone, because 14 elapsed days
+enable the production-access *application*, not the submission.
 
 Remaining critical path:
 

@@ -18,22 +18,36 @@ eas submit --platform android --profile production-closed --id <BUILD_ID>
 # iOS production candidate, only after interactive Apple credentials exist
 eas build --platform ios --profile production
 eas submit --platform ios --profile production --id <BUILD_ID>
-
-# Android final production release, only after Play grants production access
-eas build --platform android --profile production
-eas submit --platform android --profile production --id <BUILD_ID>
 ```
+
+The Android `production` submit profile is deliberately absent from that block.
+It cannot succeed today, and printing it beside the lanes that work is how it was
+retried across two release cycles (#1793). Ask the gate instead of copying a
+command:
+
+```bash
+npm run store-release:play-production-gate -- --profile production
+```
+
+It exits `1` with the live remaining-day count while access is gated, and `0`
+only once a dated Play grant is recorded.
 
 ### Current Android production gate (#1793)
 
-As of 2026-08-14, the GoGoCash Play account has 12 required closed-test users
-opted in for 3 continuous days. Play requires 14 continuous days before the
-production-access application is enabled. Until Play grants that access:
+The GoGoCash Play account is a personal account, so Play requires a closed test
+with 12 testers opted in for 14 **continuous** days, then an approved
+production-access application, before the production track accepts any API
+write. The dated provider readback and the day count live in one place —
+`scripts/check-play-production-access.mjs` — because the same number copied into
+three runbooks was already wrong the morning after it was written. Until Play
+grants access:
 
 - use `production-closed` to deliver reviewed builds to the closed `alpha`
   track;
 - do not run the final `production` submit profile, because Play will return
-  `Precondition check failed` before it can create a draft; and
+  `Precondition check failed` before it can create a draft;
+- do not read the 14-day clock as permission — elapsed days enable the
+  *application*, not the submission; and
 - do not treat an internal or closed-track release as public production proof.
 
 Build 0.7.0/version code 72 remains internal-only. It uses the normal
@@ -95,7 +109,7 @@ detail that most often looks like "the token isn't set" when it is.
 | ---------------------------------------------- | ----------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | Production Android + iOS Firebase files in EAS | Founder                 | Blocked        | Download prod files → local validator PASS → EAS `production` secrets; project `gogocash-7518f`; device OTP proof        |
 | Play app + internal/closed tracks              | Founder                 | ◐ active / gated | App 4972038426485039964 exists; internal 0.7.0/72; Alpha 0.5.1/70; fresh `production-closed` AAB + opt-in URL required |
-| Play tester clock                              | Founder                 | ◐ day 3 of 14  | 12 testers continuously opted in; Play reported 11 days remaining on 2026-08-14                                         |
+| Play tester clock                              | Founder                 | ◐ running      | 12 testers continuously opted in; run `npm run store-release:play-production-gate -- --profile production` for the live remaining-day count instead of trusting a number written here |
 | Play Google OAuth signing association          | Founder + repo          | Blocked        | Play App Signing SHA-1 registered in Firebase; refreshed JSON passes type-1 OAuth validator; device Google login         |
 | Play App Links signing association              | Founder + repo          | Blocked        | 32-pair SHA-256 committed, live assetlinks match, device verification                                                    |
 | Apple credentials + ASC app                    | Founder                 | Blocked        | team, distribution certificate, provisioning profile, numeric ASC app ID                                                 |

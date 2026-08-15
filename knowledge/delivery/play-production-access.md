@@ -52,15 +52,25 @@ Retrying the production profile cannot bypass the policy gate.
 
 Use an explicit build ID. Never use `--latest` for a store submission.
 
+Ask the gate before submitting anything to Play. It resolves the submit profile's
+track out of `apps/app/eas.json`, so any future profile aimed at the production
+track inherits the refusal instead of finding a second door into the same wall:
+
+```bash
+npm run store-release:play-production-gate -- --profile production-closed  # exit 0
+npm run store-release:play-production-gate -- --profile production         # exit 1 while gated
+```
+
 ```bash
 cd apps/app
 
 # Allowed while production access is gated.
 eas submit --platform android --profile production-closed --id <REVIEWED_BUILD_ID>
-
-# Blocked until Play grants production access. Do not retry while gated.
-eas submit --platform android --profile production --id <REVIEWED_BUILD_ID>
 ```
+
+The `production` submit command is intentionally not written out here. It cannot
+succeed until Play grants access, and keeping it in copy-paste range is what
+turned this into two lost release cycles.
 
 `production-closed` targets the closed `alpha` track. A successful closed-track
 submission proves only store ingestion for that track. Build 72 is not eligible
@@ -74,12 +84,18 @@ fresh `production-closed` AAB before the next Alpha promotion.
 2. Confirm the dashboard reports 14 continuous days and enables **Apply for
    production**.
 3. Submit the Play production-access questionnaire and retain the provider
-   acknowledgement.
+   acknowledgement. The clock reaching 14 days enables this application; it is
+   not itself access, and the submit gate will keep refusing until step 5.
 4. Wait for Play to grant production access.
-5. Submit one reviewed AAB with the `production` profile and an explicit EAS
+5. Record the grant: set `status: "granted"` and `grantedOn: "<provider date>"`
+   in `PLAY_PRODUCTION_ACCESS` in `scripts/check-play-production-access.mjs`,
+   then confirm
+   `npm run store-release:play-production-gate -- --profile production` exits 0.
+   An undated grant is rejected on purpose.
+6. Submit one reviewed AAB with the `production` profile and an explicit EAS
    build ID.
-6. Verify that EAS completed and Play created the requested production draft.
-7. Review the draft, countries, release notes, device changes, and warnings.
+7. Verify that EAS completed and Play created the requested production draft.
+8. Review the draft, countries, release notes, device changes, and warnings.
    Public rollout is a separate explicit operator decision.
 
 The attempted closed 0.7.0 change was removed from review and its draft was
