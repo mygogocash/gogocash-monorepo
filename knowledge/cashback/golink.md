@@ -94,7 +94,9 @@ Product URLs whose shop has no Xtra row resolve NO offer and render
 `product_not_covered` (#1828): the parent Shopee campaign deeplink is proven
 (build 0.7.0 (73)) to drop the member on the home feed, so falling back to it
 would advertise a rate that never pays. Shop/home links still mint through the
-parent campaign.
+parent campaign. A FAILED `/explore/shops` lookup is tracked apart from an
+empty result: coverage UNKNOWN renders the retryable `coverage_check_failed`
+state, never the non-retryable verdict copy.
 
 **Short links resolve before matching (#1410).** For redirect-only Shopee hosts
 (`shp.ee`, `*.shp.ee`, `s.shopee.*`) the hook runs the preview redirect walk

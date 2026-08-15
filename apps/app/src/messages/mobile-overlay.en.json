@@ -511,6 +511,8 @@
   "mobileGoLinkProductNotCoveredHint": "You can still buy it — you just won't earn cashback on this link.",
   "mobileGoLinkLinkUnresolved": "We couldn't check where this link leads.",
   "mobileGoLinkLinkUnresolvedHint": "Copy the link again and retry. Cashback can't be tracked without the destination.",
+  "mobileGoLinkCoverageCheckFailed": "We couldn't check cashback for this link.",
+  "mobileGoLinkCoverageCheckFailedHint": "Please close this and try again in a moment.",
   "mobileGoLinkRealRateNote": "Cashback rate shown is the store's current maximum. Final approval depends on the store and offer terms.",
   "mobileSearchPlaceholder": "Search brands",
   "mobileSearchTrendingHeading": "Trending searches",

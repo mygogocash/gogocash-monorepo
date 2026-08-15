@@ -429,6 +429,10 @@ describe("GoGoLink live wiring (source signals)", () => {
       // redirect walk could not resolve. Same native-speaker caveat.
       "We couldn't check where this link leads.",
       "Copy the link again and retry. Cashback can't be tracked without the destination.",
+      // #1410 follow-up — the retryable copy for a coverage lookup that
+      // failed (coverage UNKNOWN, not refused). Same native-speaker caveat.
+      "We couldn't check cashback for this link.",
+      "Please close this and try again in a moment.",
     ].filter((s) => translateCopy(s, "th") === s);
     expect(untranslated).toEqual([]);
   });

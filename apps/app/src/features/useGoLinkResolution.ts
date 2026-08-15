@@ -68,12 +68,19 @@ export type GoLinkResolutionState = {
    * product needing Xtra coverage — so advertising a rate would be the same
    * mis-sell the coverage gate exists to stop, and `unmatched`'s copy would be
    * false for a Shopee link. No offer, no rate, honest copy.
+   *
+   * `coverage_check_failed` (#1410) is a product url whose Xtra lookup FAILED,
+   * which is not the same fact as "no coverage": the shop may well be covered
+   * and the request hit a blip. `product_not_covered`'s copy is a non-retryable
+   * verdict, so rendering it here would refuse a covered shop with a false
+   * explanation. Coverage unknown gets retryable copy instead.
    */
   status:
     | "loading"
     | "matched"
     | "unmatched"
     | "product_not_covered"
+    | "coverage_check_failed"
     | "link_unresolved";
 };
 
@@ -194,8 +201,14 @@ export function useGoLinkResolution(
           matchUrl = expanded;
         }
 
-        let xtraPromise: Promise<GoLinkXtraShopRow | null> =
-          Promise.resolve(null);
+        // A FAILED lookup is tracked apart from an empty rows result: mapping
+        // both to null made a transient /explore/shops blip indistinguishable
+        // from "shop has no coverage", refusing covered shops with the
+        // non-retryable verdict copy.
+        let xtraPromise: Promise<{
+          row: GoLinkXtraShopRow | null;
+          failed: boolean;
+        }> = Promise.resolve({ row: null, failed: false });
         const shopId = parseShopeeShopIdFromUrl(matchUrl);
         if (shopId && shouldLookupGoLinkXtraShop({ brandToken, region })) {
           const xtraParams = buildGoLinkXtraShopQuery({ shopId });
@@ -204,22 +217,22 @@ export function useGoLinkResolution(
             { headers: { Accept: "application/json" } },
           )
             .then(async (response) => {
-              if (!response.ok) return null;
+              if (!response.ok) return { row: null, failed: true };
               const payload = (await response.json()) as {
                 data?: GoLinkXtraShopRow[];
               };
-              return payload?.data?.[0] ?? null;
+              return { row: payload?.data?.[0] ?? null, failed: false };
             })
-            .catch(() => null);
+            .catch(() => ({ row: null, failed: true }));
         }
 
-        const [offers, xtraRow] = await Promise.all([
+        const [offers, xtraLookup] = await Promise.all([
           catalogPromise,
           xtraPromise,
         ]);
         const parentOffer = matchGoLinkOffer(targetHref, offers);
-        const xtraOffer = xtraRow
-          ? mapXtraShopToGoLinkOffer(xtraRow, parentOffer)
+        const xtraOffer = xtraLookup.row
+          ? mapXtraShopToGoLinkOffer(xtraLookup.row, parentOffer)
           : null;
 
         /*
@@ -251,7 +264,9 @@ export function useGoLinkResolution(
             status: offer
               ? "matched"
               : requiresCoverage
-                ? "product_not_covered"
+                ? xtraLookup.failed
+                  ? "coverage_check_failed"
+                  : "product_not_covered"
                 : "unmatched",
           });
         }

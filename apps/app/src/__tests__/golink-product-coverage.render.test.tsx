@@ -72,16 +72,38 @@ const XTRA_ROW = {
   trackingLink: "https://invol.co/covered",
 };
 
-function stubFetch(options: { xtraRows: unknown[] }) {
+function stubFetch(options: {
+  xtraRows: unknown[];
+  /**
+   * How the /explore/shops request behaves: a clean 200 (default), an HTTP
+   * error status, or a thrown network error. A FAILED lookup is not the same
+   * fact as an empty rows result — the hook must keep them apart (#1410).
+   */
+  xtraResponse?: "ok" | "http_error" | "network_error";
+}) {
   const calls: string[] = [];
   const impl = vi.fn(async (url: RequestInfo | URL) => {
     const href = String(url);
     calls.push(href);
-    const body = href.includes("/explore/shops")
-      ? { data: options.xtraRows }
-      : { data: [PARENT_OFFER] };
+    if (href.includes("/explore/shops")) {
+      if (options.xtraResponse === "network_error") {
+        throw new Error("network down");
+      }
+      if (options.xtraResponse === "http_error") {
+        return {
+          json: async () => ({ message: "upstream unavailable" }),
+          ok: false,
+          status: 503,
+        } as unknown as Response;
+      }
+      return {
+        json: async () => ({ data: options.xtraRows }),
+        ok: true,
+        status: 200,
+      } as unknown as Response;
+    }
     return {
-      json: async () => body,
+      json: async () => ({ data: [PARENT_OFFER] }),
       ok: true,
       status: 200,
     } as unknown as Response;
@@ -322,5 +344,82 @@ describe("useGoLinkResolution — pasted short link (#1410)", () => {
     expect(fetchGoLinkPreview).toHaveBeenCalledWith(
       expect.objectContaining({ url: SHOPEE_PRODUCT }),
     );
+  });
+});
+
+/*
+ * #1410 follow-up — a FAILED Xtra lookup is not "no coverage".
+ *
+ * The lookup used to map both an HTTP error and a thrown network error to the
+ * same null as an empty rows result, so a transient /explore/shops failure was
+ * indistinguishable from "shop genuinely has no coverage" and rendered the
+ * non-retryable "Cashback isn't available for this shop's products yet." —
+ * false for a covered shop that hit a blip. Coverage UNKNOWN must surface a
+ * retryable state, not a verdict.
+ */
+describe("useGoLinkResolution — Xtra lookup failure (#1410)", () => {
+  it("given the coverage lookup returns an HTTP error > then reports coverage_check_failed, not a verdict", async () => {
+    stubFetch({ xtraRows: [], xtraResponse: "http_error" });
+
+    const { result } = renderHook(() =>
+      useGoLinkResolution(true, SHOPEE_PRODUCT),
+    );
+
+    await waitFor(() => expect(result.current.match.status).not.toBe("loading"));
+    expect(result.current.match.offer).toBeNull();
+    expect(result.current.match.status).toBe("coverage_check_failed");
+  });
+
+  it("given the coverage lookup throws > then reports coverage_check_failed, not a verdict", async () => {
+    stubFetch({ xtraRows: [], xtraResponse: "network_error" });
+
+    const { result } = renderHook(() =>
+      useGoLinkResolution(true, SHOPEE_PRODUCT),
+    );
+
+    await waitFor(() => expect(result.current.match.status).not.toBe("loading"));
+    expect(result.current.match.offer).toBeNull();
+    expect(result.current.match.status).toBe("coverage_check_failed");
+  });
+
+  // The dominant exposure: a short link expands to a product, then the lookup
+  // blips. Refusing with the coverage verdict here would mis-explain a
+  // transient failure for the most common share format.
+  it("given a short link expands to a product and the lookup fails > then reports coverage_check_failed", async () => {
+    fetchGoLinkPreview.mockResolvedValueOnce(previewResolvingTo(EXPANDED_PRODUCT));
+    stubFetch({ xtraRows: [], xtraResponse: "http_error" });
+
+    const { result } = renderHook(() =>
+      useGoLinkResolution(true, REPORTED_SHORT_LINK),
+    );
+
+    await waitFor(() => expect(result.current.match.status).not.toBe("loading"));
+    expect(result.current.match.offer).toBeNull();
+    expect(result.current.match.status).toBe("coverage_check_failed");
+  });
+
+  // An empty rows result stays the real verdict — the retryable state must not
+  // swallow the honest refusal the gate exists for.
+  it("given the lookup succeeds with zero rows > then the verdict stays product_not_covered", async () => {
+    stubFetch({ xtraRows: [], xtraResponse: "ok" });
+
+    const { result } = renderHook(() =>
+      useGoLinkResolution(true, SHOPEE_PRODUCT),
+    );
+
+    await waitFor(() => expect(result.current.match.status).not.toBe("loading"));
+    expect(result.current.match.status).toBe("product_not_covered");
+  });
+
+  // A shop url never needed the lookup, so its failure must not block the
+  // parent campaign that is the correct answer there.
+  it("given a shop url > then a lookup blip cannot block the parent match", async () => {
+    stubFetch({ xtraRows: [], xtraResponse: "network_error" });
+
+    const { result } = renderHook(() => useGoLinkResolution(true, SHOPEE_SHOP));
+
+    await waitFor(() => expect(result.current.match.status).not.toBe("loading"));
+    expect(result.current.match.status).toBe("matched");
+    expect(result.current.match.offer).not.toBeNull();
   });
 });

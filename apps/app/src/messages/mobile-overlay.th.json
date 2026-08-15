@@ -511,6 +511,8 @@
   "mobileGoLinkProductNotCoveredHint": "คุณยังซื้อได้ตามปกติ เพียงแต่จะไม่ได้รับเงินคืนจากลิงก์นี้",
   "mobileGoLinkLinkUnresolved": "เราไม่สามารถตรวจสอบปลายทางของลิงก์นี้ได้",
   "mobileGoLinkLinkUnresolvedHint": "โปรดคัดลอกลิงก์แล้วลองใหม่อีกครั้ง ระบบต้องทราบปลายทางของลิงก์จึงจะติดตามเงินคืนได้",
+  "mobileGoLinkCoverageCheckFailed": "เราไม่สามารถตรวจสอบเงินคืนสำหรับลิงก์นี้ได้",
+  "mobileGoLinkCoverageCheckFailedHint": "โปรดปิดหน้านี้แล้วลองใหม่อีกครั้งในอีกสักครู่",
   "mobileGoLinkRealRateNote": "อัตราเงินคืนที่แสดงคืออัตราสูงสุดปัจจุบันของร้านค้า การอนุมัติขั้นสุดท้ายขึ้นอยู่กับร้านค้าและเงื่อนไขของข้อเสนอ",
   "mobileSearchPlaceholder": "ค้นหาแบรนด์",
   "mobileSearchTrendingHeading": "การค้นหายอดนิยม",

@@ -763,6 +763,27 @@ export function GoLinkResultDialog({
               </View>
             ) : null}
             {/*
+              #1410 — the Xtra coverage lookup FAILED, which is not the same
+              fact as "no coverage": the shop may be covered and the request
+              hit a blip. The verdict copy above is non-retryable, so showing
+              it here would refuse a covered shop with a false explanation.
+            */}
+            {live && match.status === "coverage_check_failed" ? (
+              <View style={styles.resultResolvingWrap}>
+                <Text style={styles.resultTitle}>
+                  {tc("We couldn't check cashback for this link.")}
+                </Text>
+                <Text style={styles.resultHost}>
+                  {tc("Please close this and try again in a moment.")}
+                </Text>
+                {sourceHost ? (
+                  <Text numberOfLines={1} style={styles.resultHost}>
+                    {tc("Link from")} {sourceHost}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+            {/*
               #1410 — a redirect-only share link whose destination the preview
               walk could not resolve. It may be a product needing Xtra coverage,
               so no offer and no rate: advertising one for an unknown
