@@ -84,6 +84,21 @@ replaced by the 3.3.18 override/lockfile update, not extended. Repository code
 has no direct nanoid/custom-generator call path; the observed copies remain
 transitive through expo-router and postcss.
 
+**Resolved, 2026-08-15.** 3.3.18 cleared `min-release-age=7` at
+2026-08-14T16:41:05Z. The overrides block now pins nanoid to 3.3.18, the
+lockfile follows, and the `pkg:npm/nanoid@3.3.17` exception was deleted from
+`.trivyignore.yaml` and from the `ACCEPTED_TRIVY_EXCEPTIONS` contract in
+`scripts/ci-workflows.test.mjs` — replaced by the pin one day before expiry,
+exactly as its own statement instructed and as js-yaml 4.3.1 was handled on
+2026-08-07. Two no-fix image-size acceptances remain.
+
+Worth keeping: this advisory was retired twice. The first retirement
+(2026-08-12, after 3.3.17 landed) was correct on the evidence available and
+still went stale two days later, when the advisory moved the fixed version to
+3.3.18. The dated, exact-version waiver is what made the second round a one-line
+pin instead of a rediscovery — a range-scoped or undated entry would have
+silently kept covering a version that had itself become affected.
+
 In that DB snapshot, Trivy found exactly **one** vulnerability in the whole tree
 at every severity including UNKNOWN and LOW. All four packages are
 `scope=runtime`.

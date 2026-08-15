@@ -49,34 +49,17 @@ vulnerabilities:
       replaces the dependency; do not extend it without re-deriving
       reachability.
 
-  - id: CVE-2026-67213
-    purls:
-      - "pkg:npm/nanoid@3.3.17"
-    expired_at: 2026-08-16
-    statement: >-
-      Security/CTO temporary exception for GHSA-2v37-7h3g-55p8: custom nanoid
-      generators can loop when explicitly invoked with size zero. The affected
-      3.3.17 copy is pulled by expo-router and postcss; repository-owned code
-      has no direct nanoid import and neither dependency path invokes the
-      vulnerable custom-generator API with a zero size.
-
-      The fix is 3.3.18, published 2026-08-07T16:41:05Z. The root .npmrc sets
-      min-release-age=7, a deliberate supply-chain control, so the fixed
-      version is not safely resolvable until 2026-08-14T16:41:05Z. Do not
-      weaken or bypass that control to pull a newer package early.
-
-      Residual risk is accepted only for the hold window: application-owned
-      call paths do not supply the triggering arguments. Expires 2026-08-16.
-      Replace this entry with a lockfile/override bump to 3.3.18 as soon as the
-      package clears the release-age gate; do not extend the exception.
-
 # Empty is the goal state.
 #
-# GHSA-2v37-7h3g-55p8 (nanoid, CVE-2026-67213) was first retired 2026-08-12
-# after 3.3.17 landed. Re-opened 2026-08-14 when the advisory and fresh Trivy
-# DB identified 3.3.17 as affected and moved the fixed 3.x version to 3.3.18.
-# The exact 3.3.17 exception above expires after 3.3.18 clears min-release-age=7;
-# replace it with the version pin instead of extending it.
+# GHSA-2v37-7h3g-55p8 (nanoid, CVE-2026-67213) retired 2026-08-15, for the
+# second and final time. First retired 2026-08-12 after 3.3.17 landed, then
+# re-opened 2026-08-14 when the advisory and a fresh Trivy DB identified 3.3.17
+# as affected and moved the fixed 3.x version to 3.3.18. That exact-version
+# exception did what its own statement instructed: 3.3.18 (published
+# 2026-08-07T16:41:05Z) cleared min-release-age=7 on 2026-08-14T16:41:05Z, the
+# overrides block now pins nanoid to 3.3.18, and every resolved copy follows.
+# The waiver was replaced by the pin one day before its 2026-08-16 expiry
+# rather than extended.
 #
 # GHSA-5p4m-2wfm-xmqj (js-yaml 4.3.0, CVE-2026-59870) retired 2026-08-07. Its
 # own statement said the patch was held only by min-release-age=7 and that both
