@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Modal, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
+import { configureStageChange } from "@mobile/theme/stageChange";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
   // CalendarDays, not Calendar: they are different glyphs (PhCalendarBlank vs
@@ -75,6 +77,7 @@ export function ListFilterBar({
   const { colors } = useTheme();
   const tc = useCopy();
   const [openFilterId, setOpenFilterId] = useState<string | null>(null);
+  const reducedMotion = useReducedMotion();
 
   const openFilter = filters.find((filter) => filter.id === openFilterId);
 
@@ -130,6 +133,9 @@ export function ListFilterBar({
                 key={option.value}
                 label={option.label}
                 onSelect={() => {
+                  // The select refilters the list this bar sits above — a layout
+                  // reflow of every row below, so it rides one native transition.
+                  configureStageChange(reducedMotion);
                   // Closing here rather than in the caller: every caller would otherwise
                   // repeat it, and the one that forgot would leave the menu covering the
                   // list it had just filtered.

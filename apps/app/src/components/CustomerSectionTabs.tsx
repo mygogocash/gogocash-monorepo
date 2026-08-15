@@ -2,6 +2,8 @@ import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
+import { configureStageChange } from "@mobile/theme/stageChange";
 import type { IconComponent } from "@mobile/theme/icons";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -52,6 +54,7 @@ export function CustomerSectionTabs<TValue extends string>({
   const styles = useThemedStyles(createCustomerSectionTabsStyles);
   const { colors } = useTheme();
   const [focusedTab, setFocusedTab] = useState<TValue | null>(null);
+  const reducedMotion = useReducedMotion();
 
   return (
     <View accessibilityRole="tablist" style={styles.tabStrip}>
@@ -70,7 +73,12 @@ export function CustomerSectionTabs<TValue extends string>({
               setFocusedTab((current) => (current === item.id ? null : current))
             }
             onFocus={() => setFocusedTab(item.id)}
-            onPress={() => onValueChange(item.id)}
+            onPress={() => {
+              // Selection redistributes tab widths (the selected tab keeps its
+              // full label) and usually swaps the panel below — one layout pass.
+              if (!selected) configureStageChange(reducedMotion);
+              onValueChange(item.id);
+            }}
             pressScale={0.98}
             style={[
               styles.tabButton,

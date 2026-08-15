@@ -8,7 +8,6 @@ import {
 import {
   Animated,
   findNodeHandle,
-  LayoutAnimation,
   Platform,
   RefreshControl,
   ScrollView,
@@ -73,6 +72,7 @@ import { getThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { motion } from "@mobile/theme/motion";
+import { configureStageChange } from "@mobile/theme/stageChange";
 
 import { createHomeScreenStyles } from "./home/customerHomeStyles";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
@@ -375,15 +375,7 @@ export function CustomerHomeScreen() {
    * treats configureNext as a no-op, so web behavior is unchanged.
    */
   const toggleMobileTabletGoLinkCovered = useCallback(() => {
-    if (!reducedMotion) {
-      LayoutAnimation.configureNext(
-        LayoutAnimation.create(
-          motion.duration.accordionExpand,
-          LayoutAnimation.Types.easeInEaseOut,
-          LayoutAnimation.Properties.opacity,
-        ),
-      );
-    }
+    configureStageChange(reducedMotion);
     setMobileTabletGoLinkCovered((covered) => !covered);
   }, [reducedMotion]);
 
