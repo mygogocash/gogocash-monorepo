@@ -31,6 +31,17 @@ export class User {
   @Prop({ type: Number, required: false, default: 0 })
   quest_task_award_lock_seq: number;
 
+  // #1880 — the customer half of the admin `session_version` mechanism
+  // (user-admin.schema.ts). Minted into both the access and refresh token and
+  // compared on every authenticated request, so incrementing it revokes every
+  // session for this account. Without it a stolen 30-day refresh token could
+  // not be revoked by any means short of disabling the whole account.
+  //
+  // Absent on every row predating this field, which normalizes to 0 — the same
+  // value legacy tokens carry — so shipping this signs nobody out.
+  @Prop({ type: Number, required: false, default: 0 })
+  session_version: number;
+
   @Prop({ required: false, unique: false, default: '' })
   address: string;
 

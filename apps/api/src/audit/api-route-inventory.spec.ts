@@ -208,11 +208,11 @@ describe('API route inventory', () => {
     // PATCH also declares auth.provider_availability, which names it a candidate
     // for the native admin app and opens nothing while approvals stay empty.
     expect(inventory.counts).toEqual({
-      total: 417,
+      total: 418,
       controllers: 58,
-      paths: 362,
+      paths: 363,
       public: 67,
-      authenticated: 95,
+      authenticated: 96,
       role_gated: 248,
       partner_scoped: 1,
       internal: 6,

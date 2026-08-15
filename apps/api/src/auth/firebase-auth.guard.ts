@@ -37,6 +37,41 @@ const cacheSet = (key: string, value: CachedDecode): void => {
   FIREBASE_TOKEN_CACHE.set(key, value);
 };
 
+/*
+ * #1880 — customer session revocation.
+ *
+ * Path 1 below used to set `request['user']` straight from the claims and
+ * return, with no database read at all. That is why "sign out everywhere" was
+ * unimplementable, and why even `disabled: true` left already-issued access
+ * tokens working until they expired — up to 24 hours.
+ *
+ * The version is therefore checked on EVERY authenticated request. Keyed by
+ * SUBJECT, not by token: keying on the token would let a revoked session keep
+ * riding its own cached entry, because the entry needing invalidation is the
+ * one it refreshes. Cache TTL is the revocation latency — 60s here, matching
+ * the founder's "within a minute" call on #1880.
+ */
+type CachedSessionVersion = { expiresAt: number; version: number | null };
+
+const SESSION_VERSION_CACHE = new Map<string, CachedSessionVersion>();
+const SESSION_VERSION_CACHE_TTL_MS = 60 * 1000;
+const SESSION_VERSION_CACHE_MAX = 5000;
+
+/** Test seam. The cache is module-level, so specs would otherwise bleed. */
+export const resetSessionVersionCacheForTests = (): void => {
+  SESSION_VERSION_CACHE.clear();
+};
+
+/**
+ * A token minted before this field existed carries no `session_version`, and a
+ * user row predating it has none either. Both read as 0, so deploying this does
+ * not sign anyone out — only an actual revocation moves the number.
+ */
+const readSessionVersion = (value: unknown): number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : 0;
+
 @Injectable()
 export class FirebaseAuthGuard implements CanActivate {
   private readonly logger = new Logger(FirebaseAuthGuard.name);
@@ -45,6 +80,56 @@ export class FirebaseAuthGuard implements CanActivate {
     @InjectModel(User.name) private userModel: Model<User>,
     private jwtService: JwtService,
   ) {}
+
+  /**
+   * Current `session_version` for a subject, or null when it cannot be
+   * established — account missing, or the read failed.
+   *
+   * Cached for 60s, which IS the revocation window: a bump takes effect once
+   * every cached entry has aged out. Callers treat null as a refusal rather
+   * than as "unknown, carry on", so a database outage cannot quietly disable
+   * revocation for everyone.
+   */
+  private async resolveSessionVersion(subject: string): Promise<number | null> {
+    const cached = SESSION_VERSION_CACHE.get(subject);
+    if (cached && cached.expiresAt >= Date.now()) {
+      return cached.version;
+    }
+    SESSION_VERSION_CACHE.delete(subject);
+
+    let version: number | null = null;
+    try {
+      const stored = (await this.userModel
+        .findOne({ _id: subject }, { disabled: 1, session_version: 1 })
+        .lean()
+        .exec()) as { disabled?: unknown; session_version?: unknown } | null;
+      // A disabled account is refused on the same read. `disabled` used to be
+      // checked only at refresh, so disabling an account left its live access
+      // tokens working for up to 24 hours; null here means "refuse", which is
+      // exactly the treatment a missing account already gets.
+      version =
+        stored && stored.disabled !== true
+          ? readSessionVersion(stored.session_version)
+          : null;
+    } catch (error) {
+      // Do NOT cache a failed read — a transient outage must not pin every
+      // session shut for the full TTL. Refuse this request and retry the next.
+      this.logger.error(
+        `session_version lookup failed for ${subject}: ${String(error)}`,
+      );
+      return null;
+    }
+
+    if (SESSION_VERSION_CACHE.size >= SESSION_VERSION_CACHE_MAX) {
+      const firstKey = SESSION_VERSION_CACHE.keys().next().value;
+      if (firstKey) SESSION_VERSION_CACHE.delete(firstKey);
+    }
+    SESSION_VERSION_CACHE.set(subject, {
+      expiresAt: Date.now() + SESSION_VERSION_CACHE_TTL_MS,
+      version,
+    });
+    return version;
+  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
@@ -95,6 +180,24 @@ export class FirebaseAuthGuard implements CanActivate {
           ? backendClaims.userId.trim()
           : '';
       if (!subject) {
+        throw new UnauthorizedException(
+          'Your session has expired. Please sign in again.',
+        );
+      }
+
+      // #1880. The one authoritative read on this path. Without it the claims
+      // are self-certifying and nothing can revoke them.
+      const currentVersion = await this.resolveSessionVersion(subject);
+      if (currentVersion === null) {
+        // The account is gone, or the lookup failed. Fail closed: serving the
+        // request would silently skip a security control.
+        throw new UnauthorizedException(
+          'Your session has expired. Please sign in again.',
+        );
+      }
+      if (
+        readSessionVersion(backendClaims.session_version) !== currentVersion
+      ) {
         throw new UnauthorizedException(
           'Your session has expired. Please sign in again.',
         );

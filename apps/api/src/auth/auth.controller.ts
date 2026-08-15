@@ -803,6 +803,42 @@ export class AuthController {
     };
   }
 
+  /**
+   * Sign out every session for the calling account (#1880).
+   *
+   * Authorization comes from the guard, and the subject comes from the verified
+   * token — never from the body. A caller-supplied user id here would be an
+   * account-takeover primitive: anyone could sign anyone else out.
+   *
+   * Revocation takes effect within about a minute, which is the guard's
+   * session-version cache TTL. Rate-limited because it is a state-changing
+   * authenticated write, and repeated calls are only ever a mistake or an
+   * attack — the second increment revokes the token the first one just minted.
+   */
+  @Post('sign-out-everywhere')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  // Deliberately `essential`, not `current_required`. This is the control a
+  // member reaches for when their account is compromised; making them accept an
+  // updated legal document first would gate a security action behind paperwork
+  // at the exact moment it matters most.
+  @TermsAccess('essential')
+  @RateLimit({ windowMs: 60_000, max: 5 })
+  @ApiOperation({ summary: 'Revoke every session for the current account' })
+  @ApiResponse({
+    status: 201,
+    description: 'Every access and refresh token for this account is revoked',
+  })
+  async signOutEverywhere(@Req() req: Request) {
+    const subject = (req as unknown as { user?: { sub?: unknown } }).user?.sub;
+    if (typeof subject !== 'string' || !subject.trim()) {
+      throw new UnauthorizedException('Invalid session');
+    }
+    const { session_version } = await this.auth.revokeAllSessions(
+      subject.trim(),
+    );
+    return { session_version, success: true };
+  }
+
   // @Post('sign-out')
   // @ApiResponse({
   //   status: 200,

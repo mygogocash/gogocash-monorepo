@@ -324,6 +324,31 @@ export class UserService {
     );
   }
 
+  /**
+   * Atomically bump `session_version`, revoking every token for this account
+   * (#1880). Returns the new version, or null when the account does not exist.
+   *
+   * `$inc` rather than read-then-write on purpose: two concurrent "sign out
+   * everywhere" calls that both read 2 and both write 3 would leave one caller
+   * believing they had revoked when the version never moved past the tokens
+   * they were trying to kill. It is also deliberately NOT routed through
+   * `update()` — `session_version` is server-controlled and must never become
+   * mass-assignable through an UpdateUserDto.
+   */
+  async incrementSessionVersion(id: Types.ObjectId): Promise<number | null> {
+    const updated = await this.userModel
+      .findByIdAndUpdate(
+        id,
+        { $inc: { session_version: 1 } },
+        { returnDocument: 'after' },
+      )
+      .lean()
+      .exec();
+    const next = (updated as { session_version?: unknown } | null)
+      ?.session_version;
+    return typeof next === 'number' && Number.isSafeInteger(next) ? next : null;
+  }
+
   async update(id: Types.ObjectId, updateUserDto: UpdateUserDto) {
     // delete updateUserDto.mobile; // prevent updating mobile directly;
     // Order matters: unwrap the legacy { data: {...} } envelope FIRST, THEN
