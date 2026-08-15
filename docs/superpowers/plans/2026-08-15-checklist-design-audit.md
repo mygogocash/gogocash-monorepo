@@ -74,6 +74,24 @@ and against the live authenticated admin:
 | Audit log | PASS — Platform Activity + AdminActivityService, appended atomically with money-path writes; login-event coverage unverified (minor) |
 | Danger zone | **FIXED (first consumer)** — ConfirmDialog gained an opt-in `typedConfirmation` phrase gate (the checklist's exact tip); wired to the permanent offer delete. Remaining irreversible actions adopt it case by case. |
 
+## Backlog — filed on GitHub 2026-08-15
+
+Every remaining improvement carries acceptance criteria, test cases, and an
+action plan on its issue. Recommended order:
+
+| Priority | Issue | Area |
+| --- | --- | --- |
+| 1 | #1869 | Executive dashboard serves mock data — wire or gate (p1) |
+| 2 | #1861 | Evidence upload UX on Missing Orders (money-path) |
+| 3 | #1864 | Shared empty-state system, zero vs no-results |
+| 4 | #1865 | Reset-password sent-confirmation + next steps |
+| 5 | #1863 | Admin notifications mark-all-as-read |
+| 6 | #1866 | Account: password change + save confirmation audit |
+| 7 | #1867 | GoGoPass paywall audit (needs authed sim + RC sandbox) |
+| 8 | #1868 | Toast + Loading design-system conformance |
+| — | #1862 | DECISION: first-run onboarding + splash color (founder) |
+| — | #1870 | DECISION: biometric re-auth, Gate 1 (founder + security review) |
+
 ## Tracks (priority order)
 
 ### A. Customer app — mobile checklists
