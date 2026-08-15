@@ -49,6 +49,27 @@ Before activation, all of the following are required:
 
 Keep the policies in dry-run if any item is missing.
 
+**`--dry-run` does not print the candidate list.** It writes
+`BatchDeleteVersions` with `validateOnly: true` into Cloud Audit Logs about a
+day later. That is why item 2 has never been produced: the step everyone
+reached for does not exist. Compute the projection offline instead —
+`scripts/gcp/artifact-registry-cleanup-policy.mjs`, procedure in
+[gcp-cicd](../../docs/gcp-cicd.md).
+
+The policy file itself was verified schema-valid against Google's contract on
+2026-08-15 (`tagState` lowercase, `olderThan`, `tagPrefixes` legal only when
+`tagState` is `tagged`), and CI now holds it that way. The remaining blocker is
+access, not format: the operator account cannot list Artifact Registry
+repositories on `gogocash-staging`, so a project owner must grant at least
+`roles/artifactregistry.viewer` before item 2 is even attemptable.
+
+Note what the keep rules do **not** cover. Cloud Run revisions pin a resolved
+digest and the exact-SHA gate deploys a `$COMMIT_SHA` tag; neither carries
+`staging-candidate` or `latest`. A serving image is protected only by the
+ten-version floor, so enough builds in one week can push it past position ten
+while it is still serving. Always cross-check the projection against the live
+serving digests, never against the pointer tags alone.
+
 ## Parked production credentials — rotation backlog
 
 The parked production project was observed with 11 credentials stored as plain

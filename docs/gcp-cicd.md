@@ -177,6 +177,56 @@ age condition is a short inspection/rollback window; the 10-version keep rule
 prevents a quiet service from losing its rollback floor and bounds high-volume
 repositories much more tightly than a 30-day window.
 
+### Repository guards (no credentials, runs in CI)
+
+`scripts/gcp/artifact-registry-cleanup-policy.mjs` validates the policy against
+Google's documented contract, checks that a repository-wide version floor backs
+every delete rule, and checks that every moving tag the Cloud Build configs
+publish is covered by a keep rule. Run it with `npm run test:delivery-scripts`,
+or directly for a readable summary:
+
+```bash
+node scripts/gcp/artifact-registry-cleanup-policy.mjs
+```
+
+The pointer-tag check exists because that coupling is invisible: rename
+`staging-candidate` in `cloudbuild/build-staging.yaml` and the keep rule matches
+nothing, while the policy keeps reporting healthy.
+
+### Projected deletion set (operator, read-only)
+
+**`--dry-run` does not print a candidate list.** It emits `BatchDeleteVersions`
+with `validateOnly: true` into Cloud Audit Logs roughly a day later. The
+projected deletion set has to be computed from a version inventory, then
+reconciled against that log.
+
+Compute it offline from two read-only inputs:
+
+```bash
+gcloud artifacts versions list \
+  --project=gogocash-staging --location=asia-southeast1 \
+  --repository=gogocash --package=PACKAGE \
+  --format=json > /tmp/versions.json
+
+gcloud run revisions list --project=gogocash-staging \
+  --region=asia-southeast1 \
+  --format='value(status.imageDigest)' > /tmp/serving-digests.txt
+
+AR_VERSIONS_JSON=/tmp/versions.json \
+AR_PROTECTED_DIGESTS=/tmp/serving-digests.txt \
+  node scripts/gcp/artifact-registry-cleanup-policy.mjs
+```
+
+It exits non-zero when a digest something is still serving appears in the
+projected deletion set. That is the failure worth catching: Cloud Run revisions
+pin a resolved digest and the exact-SHA gate deploys a `$COMMIT_SHA` tag, so a
+serving image carries neither pointer tag and is protected only by the
+ten-version floor. Enough builds in one week push it past position ten while it
+is still serving.
+
+Run the inventory once per package in the repository — a per-package run proves
+nothing about the packages it did not read.
+
 Repository validation does not apply the policy. The following commands are
 **operator-only external mutations** and were not run as part of this change.
 
@@ -190,10 +240,25 @@ gcloud artifacts repositories set-cleanup-policies gogocash \
   --dry-run
 ```
 
-Wait at least one cleanup cycle (approximately one day), enable/review Artifact
-Registry Data Write audit logs, and confirm the candidate deletions preserve
-the pointer tags and rollback floor. Only after explicit owner approval may an
-authorized operator activate deletion:
+Enable Artifact Registry Data Write audit logs **before** the dry run, then wait
+at least one cleanup cycle (approximately one day). The dry run's candidates
+appear only as `BatchDeleteVersions` entries carrying `validateOnly: true`;
+nothing is printed to the terminal. Reconcile those entries against the
+projection computed above — a candidate the projection did not predict means the
+inventory was incomplete or the policy is not the one being evaluated, and
+either way the rollback proof does not hold yet.
+
+Read the live policy back with:
+
+```bash
+gcloud artifacts repositories list-cleanup-policies gogocash \
+  --project=gogocash-staging \
+  --location=asia-southeast1
+```
+
+Only after the projection, the audit-log reconciliation, a demonstrated redeploy
+from an artifact the policy keeps, and explicit owner approval may an authorized
+operator activate deletion — one policy at a time:
 
 ```bash
 gcloud artifacts repositories set-cleanup-policies gogocash \
