@@ -6,9 +6,19 @@ import { buildR2PublicUrl } from 'src/media/stored-media.util';
 
 import { CreateMediaUploadDto } from './dto/catalog.dto';
 
+/**
+ * Last-resort signing key for local development. Public by definition — it is
+ * committed here — so reaching it in production means upload signatures can be
+ * forged. `signUpload` says so loudly rather than letting that happen quietly.
+ */
+const CATALOG_MEDIA_DEV_SIGNING_KEY = 'local-catalog-media';
+
 @Injectable()
 export class CatalogMediaService {
   private readonly logger = new Logger(CatalogMediaService.name);
+
+  /** Warn-once, so a per-upload path cannot flood production logs. */
+  private devSigningKeyWarned = false;
 
   createSignedUpload(dto: CreateMediaUploadDto) {
     const safeName = normalizeSlugSegment(dto.filename, 120);
@@ -64,8 +74,28 @@ export class CatalogMediaService {
     const secret =
       process.env.MEDIA_UPLOAD_SIGNING_SECRET?.trim() ||
       process.env.GCS_CATALOG_UPLOAD_SIGNING_SECRET?.trim() ||
-      process.env.JWT_SECRET ||
-      'local-catalog-media';
+      // `.trim()` like its neighbours: a whitespace-only JWT_SECRET is truthy
+      // and would otherwise silently become the signing key.
+      process.env.JWT_SECRET?.trim() ||
+      CATALOG_MEDIA_DEV_SIGNING_KEY;
+    if (
+      secret === CATALOG_MEDIA_DEV_SIGNING_KEY &&
+      process.env.NODE_ENV === 'production' &&
+      !this.devSigningKeyWarned
+    ) {
+      this.devSigningKeyWarned = true;
+      // #1707 — the analytics actor key warns when it falls back to a derived
+      // secret; this chain warned about nothing, so its LAST resort could be
+      // reached in silence. That resort is a literal committed to this repo,
+      // which makes upload signatures forgeable by anyone who reads the source.
+      //
+      // Audited 2026-08-15: a dedicated secret is set on both the production
+      // and the preview API stacks, so this guards a future stack provisioned
+      // without one rather than a live exposure.
+      this.logger.error(
+        'MEDIA_UPLOAD_SIGNING_SECRET, GCS_CATALOG_UPLOAD_SIGNING_SECRET and JWT_SECRET are all unset: catalog media uploads are being signed with a PUBLIC repository constant, so their signatures are forgeable. Set MEDIA_UPLOAD_SIGNING_SECRET.',
+      );
+    }
     return createHmac('sha256', secret)
       .update(`${key}:${contentType}:${sizeBytes}:${expiresAt.toISOString()}`)
       .digest('hex');
