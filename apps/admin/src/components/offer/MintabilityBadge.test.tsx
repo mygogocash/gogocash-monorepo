@@ -78,4 +78,60 @@ describe("MintabilityBadge", () => {
     );
     expect(container).toBeEmptyDOMElement();
   });
+
+  /*
+   * #1835 — an offer with no reviewed `merchant_domains` mints FINE whenever the
+   * member's URL happens to share a host with `preview_url`, so `can_mint` is
+   * true and the old contract rendered nothing. That silence is the bug: the row
+   * looks configured while a member on a sibling regional host gets a Shop Now
+   * button that never works. It was the state of all 262 production offers.
+   */
+  it("warns about a preview_url-only authority even though the offer mints", () => {
+    const { container } = render(
+      <MintabilityBadge
+        mintability={{
+          can_mint: true,
+          reason: "ok",
+          product_authority: "preview_url_fallback",
+        }}
+      />,
+    );
+    expect(container.textContent).toContain("Needs merchant domains");
+  });
+
+  it("stays quiet once domains are reviewed", () => {
+    const { container } = render(
+      <MintabilityBadge
+        mintability={{
+          can_mint: true,
+          reason: "ok",
+          product_authority: "reviewed",
+        }}
+      />,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("leads with the blocking reason, not the domains warning", () => {
+    // A disabled offer serves nothing at all; naming its missing domains first
+    // would point the operator at the smaller of two problems.
+    const { container } = render(
+      <MintabilityBadge
+        mintability={{
+          can_mint: false,
+          reason: "disabled",
+          product_authority: "preview_url_fallback",
+        }}
+      />,
+    );
+    expect(container.textContent).toContain("Cannot mint — disabled");
+    expect(container.textContent).not.toContain("Needs merchant domains");
+  });
+
+  it("renders nothing when an older API omits the field", () => {
+    const { container } = render(
+      <MintabilityBadge mintability={{ can_mint: true, reason: "ok" }} />,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
 });

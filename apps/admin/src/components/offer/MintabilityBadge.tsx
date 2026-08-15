@@ -55,7 +55,29 @@ export default function MintabilityBadge({
 }: {
   mintability?: Mintability;
 }) {
-  if (!mintability || mintability.can_mint) return null;
+  if (!mintability) return null;
+  /*
+   * #1835 — checked BEFORE the can_mint gate, because this offer mints fine. It
+   * has no reviewed `merchant_domains`, so the mint authorizes product URLs
+   * against the partner-supplied preview link alone: a member whose link is on a
+   * sibling regional host (shopee.co.th against a preview naming shopee.co.id)
+   * gets a Shop Now button that never works, while the row looks configured.
+   *
+   * Shown only when the offer is otherwise mintable, so a disabled or rejected
+   * row still leads with the reason it serves nothing at all.
+   */
+  if (mintability.can_mint) {
+    if (mintability.product_authority !== "preview_url_fallback") return null;
+    return (
+      <span
+        title="Product links are authorized against this offer's preview_url alone, so a member's link on any other host of the same merchant is rejected. Fix: add the merchant's reviewed hostnames to Merchant domains."
+        className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium whitespace-nowrap text-amber-800 ring-1 ring-amber-200 ring-inset dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30"
+      >
+        <span aria-hidden="true">⚠</span>
+        Needs merchant domains
+      </span>
+    );
+  }
   if (mintability.reason === "ok") return null;
   const copy = COPY[mintability.reason];
   if (!copy) return null;

@@ -1,3 +1,5 @@
+import { reviewedMerchantAuthorities } from '../affiliate/merchant-authorities';
+
 /** Why an offer cannot mint a tracking link, or `'ok'`. Display-only. */
 export type MintabilityReason =
   | 'ok'
@@ -16,7 +18,56 @@ export type MintabilityReason =
  * badge that is still correctly shown, whereas a wrong boolean would hide the
  * badge entirely, which is the invisible-failure mode this exists to prevent.
  */
-export type Mintability = { can_mint: boolean; reason: MintabilityReason };
+/**
+ * Which hostnames an offer's product URLs are checked against.
+ *
+ * `'preview_url_fallback'` means the offer has no usable `merchant_domains`, so
+ * the mint authorizes product URLs against the partner-supplied `preview_url`
+ * alone — or, for Accesstrade, against nothing at all.
+ *
+ * #1835 measured this as the state of ALL 262 production offers. It is not a
+ * blocker, which is why it is reported separately from `can_mint`: such an offer
+ * mints fine whenever the member's URL happens to share a host with the preview
+ * link, and marking 187 live rows un-mintable would be false. It is a warning —
+ * the offer looks configured while a member on a sibling regional host gets a
+ * Shop Now button that never works.
+ */
+export type ProductAuthority = 'reviewed' | 'preview_url_fallback';
+
+export type Mintability = {
+  can_mint: boolean;
+  reason: MintabilityReason;
+  product_authority: ProductAuthority;
+};
+
+/** The subset of an offer the product-authority derivation reads. */
+export type ProductAuthorityInput = {
+  merchant_domains?: string[];
+  preview_url?: string;
+  source?: unknown;
+};
+
+/**
+ * Derived from `reviewedMerchantAuthorities` — the SAME function the mint calls
+ * — rather than re-checking `merchant_domains` here.
+ *
+ * That is the whole point. A second implementation would drift from the first,
+ * and the drift would be invisible in exactly the direction that hurts: the
+ * badge would report an offer as configured while the mint threw its entries
+ * away and rejected the member's URL. #1516 is that bug, one layer down.
+ */
+export function productAuthorityFor(
+  offer: ProductAuthorityInput,
+): ProductAuthority {
+  const { fellBack } = reviewedMerchantAuthorities(
+    offer.source as Parameters<typeof reviewedMerchantAuthorities>[0],
+    {
+      merchant_domains: offer.merchant_domains,
+      preview_url: offer.preview_url ?? '',
+    } as Parameters<typeof reviewedMerchantAuthorities>[1],
+  );
+  return fellBack ? 'preview_url_fallback' : 'reviewed';
+}
 
 /** The subset of an offer the reason mapping reads. */
 export type MintabilityInput = {

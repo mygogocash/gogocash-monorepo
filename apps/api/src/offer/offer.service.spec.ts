@@ -1293,7 +1293,13 @@ describe('OfferService', () => {
       // registry yields, mirroring a real `source: 'manual'` row.
       await expect(service.findOneAdmin(offerId)).resolves.toEqual({
         ...adminOffer,
-        mintability: { can_mint: false, reason: 'no_provider_for_source' },
+        mintability: {
+          can_mint: false,
+          reason: 'no_provider_for_source',
+          // #1835 — this fixture DOES configure merchant_domains, so it reports a
+          // reviewed authority. The 262 production rows report the fallback.
+          product_authority: 'reviewed',
+        },
       });
       expect(offerModel.findById).toHaveBeenCalledWith(offerId);
     });

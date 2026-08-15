@@ -672,7 +672,21 @@ export type MintabilityReason =
  * same liveness rule the affiliate mint's own query uses, ANDed with a
  * registered provider for the row's source. `reason` is advisory, for display.
  */
-export type Mintability = { can_mint: boolean; reason: MintabilityReason };
+/**
+ * Which hostnames an offer's product URLs are checked against. `"preview_url_fallback"`
+ * means no reviewed `merchant_domains`, so the mint authorizes against the
+ * partner-supplied preview link alone — the state of all 262 production offers
+ * when #1835 was raised.
+ *
+ * Optional: an older API build omits it, and absent renders no badge.
+ */
+export type ProductAuthority = "reviewed" | "preview_url_fallback";
+
+export type Mintability = {
+  can_mint: boolean;
+  reason: MintabilityReason;
+  product_authority?: ProductAuthority;
+};
 
 // Offer Types (from /offer endpoint)
 export interface Offer {
