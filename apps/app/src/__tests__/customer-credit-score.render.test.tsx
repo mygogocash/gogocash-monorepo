@@ -126,9 +126,12 @@ describe("CustomerCreditScoreScreen — Wave B (B5) foundations adopted (source 
     // heaviest weight the app's typography rule allows (800 — no true 900 in DM Sans).
     expect(creditScoreSource).toContain('"#103522"');
     expect(creditScoreSource).toMatch(/scoreValue: \{[\s\S]*?fontWeight: "800"/);
-    // Progress fills carry the web's #00AA80→#00CC99 gradient (web-only backgroundImage).
-    expect(creditScoreSource).toContain("progressFillGradient");
-    expect(creditScoreSource).toContain("linear-gradient(to right, #00AA80, #00CC99)");
+    // Progress fills carry the web's #00AA80→#00CC99 fade, svg-painted now
+    // (native parity): same colours, same order.
+    expect(creditScoreSource).toContain("PROGRESS_FILL_STOPS");
+    expect(creditScoreSource).toContain('["0", "#00AA80"]');
+    expect(creditScoreSource).toContain('["1", "#00CC99"]');
+    expect(creditScoreSource).toContain('direction="toRight" stops={PROGRESS_FILL_STOPS}');
     // The streak-tracker assertions (monthConnector / monthStatusPill / the
     // amber "#FEF3C7" pill) are gone with the card itself — it rendered a
     // literal [1, 2, 3] with month 2 always "In progress" and no streak is
