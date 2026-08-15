@@ -1,3 +1,6 @@
+import { isSupportedLocale } from "@mobile/i18n/locales";
+import { readStoredLocaleSync } from "@mobile/i18n/localeStorage";
+
 import {
   assertRevenueCatIdentityMatches,
   assertRevenueCatProductMatches,
@@ -18,7 +21,16 @@ type NativePackage = {
   };
 };
 type NativePurchasesSdk = {
-  configure(configuration: { apiKey: string; appUserID: string }): void;
+  configure(configuration: {
+    apiKey: string;
+    appUserID: string;
+    /**
+     * Documented SDK option; maps to the native `preferredLocale` argument.
+     * Configure-time only — the SDK's runtime-configuration surface covers
+     * login/logout, subscriber attributes and logging, with no locale setter.
+     */
+    preferredUILocaleOverride?: string;
+  }): void;
   getOfferings(): Promise<{
     current: {
       annual?: NativePackage | null;
@@ -37,8 +49,28 @@ async function loadNativeRevenueCatSdk(): Promise<NativePurchasesSdk> {
   return module.default;
 }
 
+/**
+ * The in-app language choice, for the hosted paywall (#1867).
+ *
+ * RevenueCat renders the paywall itself, so it follows the DEVICE locale and is
+ * blind to our language picker — leaving a Thai-reading member on an English
+ * phone looking at an English paywall on the one screen that asks for money.
+ *
+ * Read synchronously and React-free on purpose: this client is not a component
+ * and cannot call `useLocale()`. Returning null means "no in-app preference",
+ * in which case the override is omitted entirely and the device locale keeps
+ * deciding — which is the correct default, not a failure.
+ */
+export type ResolvePreferredUILocale = () => string | null;
+
+function readAppLocale(): string | null {
+  const stored = readStoredLocaleSync();
+  return stored && isSupportedLocale(stored) ? stored : null;
+}
+
 export function createRevenueCatPlatformClient(
   loadSdk: LoadNativeRevenueCatSdk = loadNativeRevenueCatSdk,
+  resolvePreferredUILocale: ResolvePreferredUILocale = readAppLocale,
 ): RevenueCatPlatformClient {
   let sdk: NativePurchasesSdk | null = null;
   let apiKey: string | null = null;
@@ -68,9 +100,23 @@ export function createRevenueCatPlatformClient(
     }
     if (!sdk) {
       const loadedSdk = await loadSdk();
+      // Resolved here rather than at the four call sites in
+      // revenuecatPurchase.ts: a fifth caller added later would otherwise
+      // silently drop the paywall back to the device locale with no test
+      // failing. `preferredUILocaleOverride` is configure-time only, so this is
+      // the single moment it can be set at all.
+      let preferredUILocale: string | null = null;
+      try {
+        preferredUILocale = resolvePreferredUILocale();
+      } catch {
+        // A locale lookup must never be able to block a purchase.
+      }
       loadedSdk.configure({
         apiKey: configuration.apiKey,
         appUserID: configuration.appUserId,
+        ...(preferredUILocale
+          ? { preferredUILocaleOverride: preferredUILocale }
+          : {}),
       });
       sdk = loadedSdk;
       apiKey = configuration.apiKey;
