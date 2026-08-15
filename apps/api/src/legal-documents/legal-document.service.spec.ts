@@ -14,6 +14,68 @@ import {
   TERMS_2_2_CONTENT_SHA256,
 } from './legal-baseline-hashes';
 
+describe('getCurrentForMarket (M2, SEA expansion)', () => {
+  const { NotFoundException } = jest.requireActual('@nestjs/common');
+  const callWith = (getCurrent: jest.Mock, market?: string) =>
+    (
+      LegalDocumentService.prototype.getCurrentForMarket as (
+        this: unknown,
+        slug: string,
+        market?: string,
+      ) => Promise<unknown>
+    ).call({ getCurrent }, 'privacy-policy', market);
+
+  it('serves the market variant slug when one is authored', async () => {
+    const getCurrent = jest
+      .fn()
+      .mockResolvedValue({ slug: 'privacy-policy-vn' });
+    await expect(callWith(getCurrent, ' VN ')).resolves.toEqual({
+      slug: 'privacy-policy-vn',
+    });
+    expect(getCurrent).toHaveBeenCalledWith(
+      'privacy-policy-vn',
+      expect.any(Date),
+    );
+  });
+
+  it('falls back to the base document when the variant is absent', async () => {
+    const getCurrent = jest
+      .fn()
+      .mockRejectedValueOnce(new NotFoundException('Legal document not found'))
+      .mockResolvedValueOnce({ slug: 'privacy-policy' });
+    await expect(callWith(getCurrent, 'VN')).resolves.toEqual({
+      slug: 'privacy-policy',
+    });
+    expect(getCurrent).toHaveBeenNthCalledWith(
+      1,
+      'privacy-policy-vn',
+      expect.any(Date),
+    );
+    expect(getCurrent).toHaveBeenNthCalledWith(
+      2,
+      'privacy-policy',
+      expect.any(Date),
+    );
+  });
+
+  it('skips variant lookup for absent or malformed market values', async () => {
+    const getCurrent = jest.fn().mockResolvedValue({ slug: 'privacy-policy' });
+    await callWith(getCurrent, undefined);
+    await callWith(getCurrent, 'SEA'); // pseudo-region, not ISO-2
+    await callWith(getCurrent, '../etc');
+    expect(getCurrent).toHaveBeenCalledTimes(3);
+    for (const call of getCurrent.mock.calls) {
+      expect(call[0]).toBe('privacy-policy');
+    }
+  });
+
+  it('propagates non-NotFound errors from the variant lookup', async () => {
+    const boom = new Error('database down');
+    const getCurrent = jest.fn().mockRejectedValue(boom);
+    await expect(callWith(getCurrent, 'VN')).rejects.toBe(boom);
+  });
+});
+
 describe('legal document content boundary', () => {
   it('canonicalizes line endings and Unicode before hashing', () => {
     const composed = canonicalizeLegalMarkdown('English\r\nภาษาไทย e\u0301');

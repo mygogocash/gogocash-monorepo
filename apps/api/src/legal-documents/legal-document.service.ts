@@ -303,6 +303,37 @@ export class LegalDocumentService {
     return asPublic(row);
   }
 
+  /**
+   * Market-aware current-document resolution (M2, SEA expansion): a market
+   * variant lives under the suffixed slug `<slug>-<market>` (e.g.
+   * `privacy-policy-vn`), authored through the existing admin tooling like
+   * any other document. A market with no variant falls back to the base
+   * document, so opening a market never 404s a legal surface — it serves the
+   * base (English) document until counsel delivers the localized one.
+   *
+   * DELIBERATELY NOT USED by the registration terms-acceptance path:
+   * `registrationTermsAcceptance` validates evidence against the BASE terms
+   * target, so the sign-in screen must keep displaying the base terms. Making
+   * acceptance market-aware is its own work item (per-market terms target +
+   * baseline hashes) gated on counsel deciding per-market terms at all.
+   */
+  async getCurrentForMarket(
+    slug: string,
+    market?: string,
+    now = new Date(),
+  ): Promise<LegalDocumentPublic> {
+    const suffix =
+      typeof market === 'string' ? market.trim().toLowerCase() : '';
+    if (/^[a-z]{2}$/.test(suffix)) {
+      try {
+        return await this.getCurrent(`${slug}-${suffix}`, now);
+      } catch (error) {
+        if (!(error instanceof NotFoundException)) throw error;
+      }
+    }
+    return this.getCurrent(slug, now);
+  }
+
   async getVersion(slug: string, version: string, now = new Date()) {
     this.assertSlug(slug);
     this.assertVersion(version);

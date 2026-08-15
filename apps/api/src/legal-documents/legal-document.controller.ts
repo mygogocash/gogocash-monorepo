@@ -5,6 +5,7 @@ import {
   HttpException,
   Param,
   Post,
+  Query,
   Req,
   Res,
   UseGuards,
@@ -53,8 +54,13 @@ export class LegalDocumentController {
   async current(
     @Param('slug') slug: string,
     @Res({ passthrough: true }) response: Response,
+    @Query('market') market?: string,
   ) {
-    const document = await this.service.getCurrent(slug);
+    // ?market serves the market variant slug (<slug>-<market>) when one is
+    // authored, falling back to the base document (M2). The registration
+    // terms-acceptance flow deliberately does not send this — see
+    // getCurrentForMarket.
+    const document = await this.service.getCurrentForMarket(slug, market);
     this.setContentHeaders(response, document.contentSha256);
     return document;
   }

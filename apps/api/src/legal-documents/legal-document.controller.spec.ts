@@ -118,6 +118,9 @@ describe('legal document route security contract', () => {
     const service = {
       getVersion: jest.fn().mockResolvedValue({ contentSha256: 'abc' }),
       getCurrent: jest.fn().mockResolvedValue({ contentSha256: 'def' }),
+      getCurrentForMarket: jest
+        .fn()
+        .mockResolvedValue({ contentSha256: 'def' }),
     };
     const response = { setHeader: jest.fn() };
     const controller = new LegalDocumentController(service as never);
