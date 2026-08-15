@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ConfirmDialog from "./ConfirmDialog";
@@ -73,5 +73,45 @@ describe("ConfirmDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onConfirm).not.toHaveBeenCalled();
+  });
+});
+
+describe("ConfirmDialog typed confirmation (checklist.design admin panel — danger zone)", () => {
+  it("keeps confirm disabled until the exact phrase is typed", () => {
+    const onConfirm = vi.fn();
+    render(
+      <ConfirmDialog
+        isOpen
+        title="Delete this offer?"
+        typedConfirmation="DELETE"
+        onConfirm={onConfirm}
+        onCancel={() => undefined}
+      />,
+    );
+
+    const confirm = screen.getByRole("button", { name: "Confirm" });
+    expect(confirm).toBeDisabled();
+
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "DELET" } });
+    expect(confirm).toBeDisabled();
+
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "DELETE" } });
+    expect(confirm).toBeEnabled();
+
+    fireEvent.click(confirm);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders no input when typedConfirmation is not requested", () => {
+    render(
+      <ConfirmDialog
+        isOpen
+        title="Archive?"
+        onConfirm={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled();
   });
 });

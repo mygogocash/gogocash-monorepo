@@ -59,6 +59,21 @@ states left as slice A4 audit items.
 "brand background" is white rather than brand green — design call, queued as
 a one-line question for the founder, not a defect.
 
+## Crosscheck results — admin panel (2026-08-15)
+
+Against checklist.design "Admin Panel — Web app" (7 items), audited in source
+and against the live authenticated admin:
+
+| Item | Verdict |
+| --- | --- |
+| Role-based access | **PASS, exceeds** — 4-tier RBAC enforced server-side on every route (the route inventory pins zero ungated admin routes), 19KB client permission catalog with enforcement tests, plus the 4-control native-write gate |
+| User management | PASS — invite, role change, disable, delete in AdminUsersTable + admin-invite service |
+| Organisation settings | N/A — single-tenant admin; product config lives in dedicated pages (fee, policy, search-config) |
+| Usage overview | **GAP — the executive dashboard serves illustrative mock data** ("Filters apply to live API once connected", 2.04M fictional users) with only faint labeling, and offers no export. Follow-up: wiring real metrics is API work beyond this checklist. |
+| Billing & plan management | N/A at org level (no seats/invoices); member plans managed under gogopass/membership/subscription |
+| Audit log | PASS — Platform Activity + AdminActivityService, appended atomically with money-path writes; login-event coverage unverified (minor) |
+| Danger zone | **FIXED (first consumer)** — ConfirmDialog gained an opt-in `typedConfirmation` phrase gate (the checklist's exact tip); wired to the permanent offer delete. Remaining irreversible actions adopt it case by case. |
+
 ## Tracks (priority order)
 
 ### A. Customer app — mobile checklists

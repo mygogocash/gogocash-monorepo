@@ -853,6 +853,7 @@ export default function OffersTable({
         busy={deleteOfferMutation.isPending}
         confirmLabel="Permanently delete"
         description="This permanently removes the brand from the admin list and customer app. This cannot be undone. Historical conversions are kept."
+        typedConfirmation="DELETE"
         isOpen={deleteConfirmOpen}
         onCancel={() => {
           if (!deleteOfferMutation.isPending) {
