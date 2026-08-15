@@ -3541,11 +3541,16 @@ export const profileHubMenuItems = [
     href: "/privacy-center",
     activePrefix: "/privacy-center",
   },
-  {
-    label: "Legal documents",
-    href: "/legal",
-    activePrefix: "/legal",
-  },
+  /*
+   * "Legal documents" (/legal) sat here until 2026-08-15 (owner call). It opened an
+   * index of exactly the two documents listed immediately below it — a row whose only
+   * destination was a longer way to reach its own neighbours.
+   *
+   * Removing it hides nothing, now or later: mergeLegalProfileMenuItems adds a row per
+   * published document with navigation.profile, so anything legal publishes still turns
+   * up in this group on its own. The /legal route itself is untouched and still serves
+   * that index for a deep link.
+   */
   {
     label: "Privacy Notice",
     href: "/privacy-notice",
