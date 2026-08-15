@@ -56,8 +56,14 @@ trending, live results PASS; keyboard auto-focus and skeleton/no-results
 states left as slice A4 audit items.
 
 **Splash (6 items)**: expo-splash-screen configured (logo, contain) PASS;
-"brand background" is white rather than brand green — design call, queued as
-a one-line question for the founder, not a defect.
+"brand background" **RESOLVED 2026-08-15** — founder chose brand green over
+white (#1862). `app.config.js` now sets `backgroundColor: "#00CC99"`, the
+`primary` token shared by the light and dark palettes. Two consequences worth
+carrying forward: the splash background is baked into the native project, so
+this cannot ship over OTA and needs a store build; and `assets/splash.png` is a
+rounded tile with a vertical gradient (#1BC99B to #07B68A), so it does not sit
+flush on a flat fill. A transparent-background splash asset (white GO mark only)
+would remove the seam — open artwork request, not a config defect.
 
 ## Tracks (priority order)
 
@@ -65,6 +71,14 @@ a one-line question for the founder, not a defect.
 Login (above) → Account (Profile/Account Settings) → Onboarding (first-run +
 consent wall) → Search (home search + suggestions) → Splash Screen → Paywall
 (GoGoPass subscription surface). Cart/checkout: N/A, no cart.
+
+**Onboarding (7 items): PASS-WITH-RATIONALE, 2026-08-15 (#1862).** Founder
+delegated the call and the recorded decision is **deliberate no-onboarding**:
+cold launch lands on home + the consent banner, permission prompts stay
+point-of-use, and no tour screens exist to maintain. Instant value beats a walk
+through at current scale; revisit only if retention data argues for it. The
+checklist's steps/progress/skip items are therefore N/A by decision, not by
+accident — which is all the audit asked to establish.
 
 ### B. Design system checklists → the shared components
 Map each to its owner: Button (`MotionPressable` + on-green label locks from

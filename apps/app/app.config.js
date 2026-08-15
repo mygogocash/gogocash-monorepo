@@ -404,7 +404,17 @@ const mobileExpoConfig = ({ config }) => ({
     [
       "expo-splash-screen",
       {
-        backgroundColor: "#ffffff",
+        // Founder call 2026-08-15 (#1862): brand background, not white — the
+        // checklist.design Splash item. #00CC99 is the `primary` token from
+        // src/theme/colorPalettes.ts, identical in the light and dark palettes.
+        //
+        // Known artwork seam: assets/splash.png is a rounded green tile with a
+        // vertical gradient (#1BC99B at the top, #07B68A at the bottom), so it
+        // does not sit flush on a flat fill — the top edge blends, the bottom
+        // reads slightly darker than the ground. The clean fix is a splash asset
+        // with a transparent background (white GO mark only); that is an
+        // artwork request, not a config change.
+        backgroundColor: "#00CC99",
         image: "./assets/splash.png",
         resizeMode: "contain",
       },
