@@ -1,5 +1,5 @@
 import { createElement, type ReactNode } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const TERMS_EVIDENCE = {
@@ -51,7 +51,11 @@ vi.mock("@mobile/auth/firebaseLogin", () => ({
 import { ToastProvider } from "@mobile/components/Toast";
 import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
 import { mobileSessionStorageKey } from "@mobile/auth/session";
+import { PASSWORD_RESET_COOLDOWN_SECONDS } from "@mobile/auth/otpSendCooldown";
 import { authEmailNoticeMessages } from "@mobile/i18n/toastMessages";
+
+const RESET_PANEL_TEST_ID = "reset-email-sent-panel";
+const RESET_COOLDOWN_TIMER_TEST_ID = "reset-email-cooldown-timer";
 
 function readStoredSession(): Record<string, unknown> | null {
   const raw = window.localStorage.getItem(mobileSessionStorageKey);
@@ -86,6 +90,27 @@ function fillEmailForm(email: string, password: string) {
       name: "I have read and understand Privacy Notice and Terms of Service",
     }),
   );
+}
+
+async function requestPasswordReset(email: string) {
+  openEmailFormWithToast();
+  fireEvent.change(screen.getByPlaceholderText("Email address"), {
+    target: { value: email },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
+  await waitFor(() => {
+    expect(screen.getByTestId(RESET_PANEL_TEST_ID)).toBeTruthy();
+  });
+}
+
+/** Whole seconds left on the rendered mm:ss reset gate, or 0 when no timer is shown. */
+function latchedResetCooldownSeconds(): number {
+  const timer = screen.queryByTestId(RESET_COOLDOWN_TIMER_TEST_ID);
+  if (!timer) {
+    return 0;
+  }
+  const [minutes, seconds] = (timer.textContent ?? "").split(":");
+  return Number(minutes) * 60 + Number(seconds);
 }
 
 describe("CustomerAuthScreen — email/password (backend mode)", () => {
@@ -232,6 +257,68 @@ describe("CustomerAuthScreen — email/password (backend mode)", () => {
     expect(screen.queryByText(/not found|doesn't exist|no account/i)).toBeNull();
     expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
     expect(readStoredSession()).toBeNull();
+  });
+
+  // #1865 — a 2.5s toast is gone before the member has switched to their mail
+  // app. The confirmation has to survive the trip to the inbox and back.
+  it("Forgot password > then a persistent panel echoes the masked address and inbox guidance", async () => {
+    await requestPasswordReset("locked@example.com");
+
+    const panel = screen.getByTestId(RESET_PANEL_TEST_ID);
+    expect(panel.textContent).toContain(authEmailNoticeMessages.resetEmailSent);
+    expect(panel.textContent).toContain(authEmailNoticeMessages.resetEmailInboxHint);
+    // The echo is masked even though the member typed it themselves — the panel
+    // is shoulder-surfable on a shared screen and the mask costs nothing.
+    expect(panel.textContent).toContain("l***@example.com");
+    expect(panel.textContent).not.toContain("locked@example.com");
+    // No invented TTL: the Firebase reset-link expiry is a console setting that
+    // exists nowhere in this repo, so no number may be promised here.
+    expect(panel.textContent).not.toMatch(/\d+\s*(hour|minute|day)/i);
+  });
+
+  /*
+   * #1865 / #1220 — ENUMERATION. If the cooldown latched on the success branch
+   * only, "did a countdown appear?" would answer "does this email have an
+   * account?" just as loudly as a distinct error message would. Both branches
+   * must gate identically.
+   */
+  it("Forgot password > then latches the same cooldown for a registered and an unknown email", async () => {
+    await requestPasswordReset("known@example.com");
+    const registeredCooldown = latchedResetCooldownSeconds();
+    const registeredPanelText =
+      screen.getByTestId(RESET_PANEL_TEST_ID).textContent ?? "";
+    cleanup();
+
+    sendEmailPasswordReset.mockRejectedValue(
+      Object.assign(new Error("missing"), { code: "auth/user-not-found" }),
+    );
+    await requestPasswordReset("known@example.com");
+    const unknownCooldown = latchedResetCooldownSeconds();
+    const unknownPanelText =
+      screen.getByTestId(RESET_PANEL_TEST_ID).textContent ?? "";
+
+    expect(registeredCooldown).toBeGreaterThan(0);
+    expect(unknownCooldown).toBeGreaterThan(0);
+    // Same gate, not merely "a gate on both": a shorter latch is still an oracle.
+    expect(Math.abs(registeredCooldown - unknownCooldown)).toBeLessThanOrEqual(2);
+    expect(registeredCooldown).toBeLessThanOrEqual(PASSWORD_RESET_COOLDOWN_SECONDS);
+    expect(registeredCooldown).toBeGreaterThan(PASSWORD_RESET_COOLDOWN_SECONDS - 3);
+    // And the rendered response stays byte-identical between the two branches.
+    expect(unknownPanelText).toBe(registeredPanelText);
+  });
+
+  it("Forgot password > then the countdown is announced as a timer and blocks a second send", async () => {
+    await requestPasswordReset("locked@example.com");
+
+    const timer = screen.getByTestId(RESET_COOLDOWN_TIMER_TEST_ID);
+    expect(timer.getAttribute("role")).toBe("timer");
+    expect(timer.textContent).toMatch(/^\d{2}:\d{2}$/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
+    await waitFor(() => {
+      expect(screen.getByTestId(RESET_PANEL_TEST_ID)).toBeTruthy();
+    });
+    expect(sendEmailPasswordReset).toHaveBeenCalledTimes(1);
   });
 
   it("create-account mode > hides the 'Forgot password?' link", () => {

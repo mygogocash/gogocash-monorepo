@@ -88,6 +88,20 @@ export const authEmailNoticeMessages = {
   // reset request can never confirm which emails exist (enumeration guard).
   resetEmailSent:
     "If that email is registered, we've sent a link to reset your password.",
+  /** Mirrors the OTP panel's destination row; the value beside it is masked. */
+  resetEmailSentToLabel: "Link sent to",
+  /**
+   * #1865 — where to look next, and why not to sit on the link.
+   *
+   * Carries NO expiry figure on purpose: the Firebase reset-link TTL is a
+   * console setting that appears nowhere in this repository, so any number here
+   * would be copy the product has not agreed to honour. "Only valid for a short
+   * time" is the strongest claim the code can actually back.
+   */
+  resetEmailInboxHint:
+    "Check your inbox, then your spam folder. The link is only valid for a short time, so open it as soon as it arrives.",
+  /** Sits above the mm:ss gate on the reset control. */
+  resetEmailCooldownLabel: "You can request another link in",
   passwordChanged: "Password updated. Use it next time you sign in.",
   // Reset needs an address before Firebase can send anything.
   missingEmail: "Enter your email above first, then tap “Forgot password?”.",

@@ -77,9 +77,11 @@ import {
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { haptics } from "@mobile/lib/haptics";
 import { toValidPhoneE164 } from "@mobile/auth/phoneE164";
+import { maskEmailForDisplay } from "@mobile/auth/maskEmail";
 import {
   canAttemptPhoneOtpSend,
   nextOtpSendCooldownSeconds,
+  PASSWORD_RESET_COOLDOWN_SECONDS,
 } from "@mobile/auth/otpSendCooldown";
 import {
   secondsUntilDeadline,
@@ -377,12 +379,19 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const [emailMode, setEmailMode] = useState<"signin" | "signup">("signin");
   const [emailError, setEmailError] = useState<EmailAuthErrorKind | null>(null);
   const [emailBusy, setEmailBusy] = useState(false);
+  // #1865 — reset confirmation is a panel, not a 2.5s toast: the member leaves
+  // for their mail app and comes back, and the toast is long gone by then. Holds
+  // the MASKED form of the address they typed themselves, so the rendered
+  // response stays byte-identical for registered and unregistered emails.
+  const [resetSentMask, setResetSentMask] = useState<string | null>(null);
+  const [resetCooldownUntil, setResetCooldownUntil] = useState<number | null>(null);
   const [otpInput, setOtpInput] = useState("");
   const [resendUnlocksAt, setResendUnlocksAt] = useState<number | null>(
     () => Date.now() + otpResendDurationSeconds * 1000,
   );
   const resendSecondsRemaining = useDeadlineCountdown(resendUnlocksAt);
   const sendCooldownSeconds = useDeadlineCountdown(sendCooldownUntil);
+  const resetCooldownSeconds = useDeadlineCountdown(resetCooldownUntil);
   const [phoneLocal, setPhoneLocal] = useState("");
   const [phoneFocused, setPhoneFocused] = useState(false);
   const [legalConsentFocused, setLegalConsentFocused] = useState(false);
@@ -774,6 +783,8 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     : webAuthPage.socialDividerByMode[mode];
   const resendCountdownLabel = formatOtpCountdown(resendSecondsRemaining);
   const sendCooldownLabel = formatOtpCountdown(sendCooldownSeconds);
+  const resetCooldownLabel = formatOtpCountdown(resetCooldownSeconds);
+  const canRequestPasswordReset = !authOperationBusy && resetCooldownSeconds <= 0;
   const maskedPhone = activePhoneOtpSnapshot?.maskedDestination ?? selectedCountry.dialCode;
 
   const isAuthOperationInFlight = () => authOperationInFlightRef.current;
@@ -853,6 +864,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       return;
     }
     setEmailError(null);
+    setResetSentMask(null);
     setAuthPhase("phone");
   };
 
@@ -861,6 +873,10 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       return;
     }
     setEmailInput(value);
+    // The panel names the address the link went to; once that address is being
+    // edited the panel is about something else. The COOLDOWN deliberately
+    // survives — otherwise a keystroke would be a one-character bypass.
+    setResetSentMask(null);
   };
 
   const handlePasswordChange = (value: string) => {
@@ -882,6 +898,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       return next;
     });
     setEmailError(null);
+    setResetSentMask(null);
   };
 
   const clearVerifiedPhoneAttempt = () => {
@@ -1389,7 +1406,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   // Recovery escape hatch for migrated users with no Firebase password
   // credential (and anyone who forgot theirs): fire a Firebase reset email.
   const handleForgotPassword = () => {
-    if (isAuthOperationInFlight()) {
+    if (isAuthOperationInFlight() || resetCooldownSeconds > 0) {
       return;
     }
     const email = emailInput.trim();
@@ -1404,13 +1421,22 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     authOperationInFlightRef.current = true;
     setEmailBusy(true);
     setEmailError(null);
+    // ENUMERATION (#1220, #1865): latch the gate BEFORE the provider answers, so
+    // the cooldown is a property of "a request went out", never of what came
+    // back. Setting it inside the success branch alone would make "is there a
+    // countdown?" answer "does this address have an account?" just as loudly as
+    // a distinct error message would.
+    setResetCooldownUntil(Date.now() + PASSWORD_RESET_COOLDOWN_SECONDS * 1000);
+    // Masked from the member's OWN typed input — echoing it back reveals nothing
+    // they did not just type, so it is identical whether or not an account exists.
+    const maskedDestination = maskEmailForDisplay(email);
     void (async () => {
       try {
         const { sendEmailPasswordReset } = await import(
           "@mobile/auth/emailPasswordAuth"
         );
         await sendEmailPasswordReset(email);
-        toastCtx?.show(tc(authEmailNoticeMessages.resetEmailSent));
+        setResetSentMask(maskedDestination);
         haptics.success();
       } catch (error) {
         const { toEmailAuthErrorKind } = await import(
@@ -1422,9 +1448,16 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         // notice so a reset request can never confirm which emails exist.
         if (kind === "invalid-email" || kind === "rate-limit") {
           setEmailError(kind);
+          if (kind === "invalid-email") {
+            // Releasing the gate here leaks nothing: an address Firebase rejects
+            // as malformed cannot be an account, and the inline error already
+            // says so out loud. Without this a single typo costs five minutes.
+            // `rate-limit` KEEPS the gate — that is the case it exists for.
+            setResetCooldownUntil(null);
+          }
           haptics.error();
         } else {
-          toastCtx?.show(tc(authEmailNoticeMessages.resetEmailSent));
+          setResetSentMask(maskedDestination);
           haptics.success();
         }
       } finally {
@@ -2595,15 +2628,17 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                       {emailMode === "signin" ? (
                         <MotionPressable
                           accessibilityRole="button"
-                          accessibilityState={{ disabled: authOperationBusy }}
-                          disabled={authOperationBusy}
+                          accessibilityState={{ disabled: !canRequestPasswordReset }}
+                          disabled={!canRequestPasswordReset}
                           hitSlop={8}
                           hoverLift={false}
                           onPress={handleForgotPassword}
                           pressScale={motion.scale.subtlePress}
                           style={[
                             styles.forgotPasswordButton,
-                            authOperationBusy ? styles.phoneOtpTransitionDisabled : null,
+                            !canRequestPasswordReset
+                              ? styles.phoneOtpTransitionDisabled
+                              : null,
                           ]}
                         >
                           <Text style={styles.forgotPasswordText}>
@@ -2611,7 +2646,45 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                           </Text>
                         </MotionPressable>
                       ) : null}
+                      {emailMode === "signin" && resetCooldownSeconds > 0 ? (
+                        // Countdown sits with the control it gates, mirroring the
+                        // phone path's send-cooldown notice — a link that is dim
+                        // for no stated reason reads as a broken button.
+                        <View style={styles.resetSentCooldownRow}>
+                          <Text style={styles.resetSentCooldownLabel}>
+                            {tc(authEmailNoticeMessages.resetEmailCooldownLabel)}
+                          </Text>
+                          <Text
+                            accessibilityRole="timer"
+                            style={styles.resetSentCooldownValue}
+                            testID="reset-email-cooldown-timer"
+                          >
+                            {resetCooldownLabel}
+                          </Text>
+                        </View>
+                      ) : null}
                     </View>
+
+                    {resetSentMask ? (
+                      <View
+                        accessibilityRole="alert"
+                        style={styles.resetSentPanel}
+                        testID="reset-email-sent-panel"
+                      >
+                        <Text style={styles.resetSentTitle}>
+                          {tc(authEmailNoticeMessages.resetEmailSent)}
+                        </Text>
+                        <View style={styles.resetSentDestinationRow}>
+                          <Text style={styles.resetSentLabel}>
+                            {tc(authEmailNoticeMessages.resetEmailSentToLabel)}
+                          </Text>
+                          <Text style={styles.resetSentDestination}>{resetSentMask}</Text>
+                        </View>
+                        <Text style={styles.resetSentHint}>
+                          {tc(authEmailNoticeMessages.resetEmailInboxHint)}
+                        </Text>
+                      </View>
+                    ) : null}
 
                     {privacyConsentRow}
                     {ageAttestationRow}
@@ -3785,6 +3858,72 @@ function createAuthScreenStyles(colors: ThemeColors) {
     fontFamily: typography.family,
     fontSize: 13,
     fontWeight: "500",
+  },
+  // #1865 — reset-sent confirmation. Styled as a quiet inset panel rather than an
+  // alert surface: nothing has gone wrong, and a danger-toned block next to a
+  // sign-in form reads as a failure.
+  resetSentCooldownRow: {
+    alignItems: "center",
+    alignSelf: "flex-end",
+    flexDirection: "row",
+    gap: 4,
+  },
+  resetSentCooldownLabel: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: 12,
+    fontWeight: "400",
+    lineHeight: 18,
+  },
+  resetSentCooldownValue: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: 12,
+    fontWeight: "700",
+    lineHeight: 18,
+  },
+  resetSentPanel: {
+    backgroundColor: colors.fieldMuted,
+    borderColor: colors.border,
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 6,
+    padding: 12,
+    width: "100%",
+  },
+  resetSentTitle: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: 13,
+    fontWeight: "700",
+    lineHeight: 19,
+  },
+  resetSentDestinationRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 4,
+  },
+  resetSentLabel: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: 12,
+    fontWeight: "600",
+    lineHeight: 18,
+  },
+  resetSentDestination: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: 13,
+    fontWeight: "800",
+    lineHeight: 18,
+  },
+  resetSentHint: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: 12,
+    fontWeight: "400",
+    lineHeight: 18,
   },
   otpInputWrap: {
     height: 48,

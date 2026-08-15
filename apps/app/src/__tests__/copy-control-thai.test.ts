@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { translateCopy } from "@mobile/i18n/messages";
-import { toastErrorMessages } from "@mobile/i18n/toastMessages";
+import {
+  authEmailNoticeMessages,
+  toastErrorMessages,
+} from "@mobile/i18n/toastMessages";
 import { webProfileHeroCard } from "@mobile/design/webDesignParity";
 
 /*
@@ -21,6 +24,25 @@ describe("copy controls speak Thai", () => {
     webProfileHeroCard.inviteLinkCopyAria,
     webProfileHeroCard.inviteLinkCopiedToast,
     toastErrorMessages.copyFailed,
+  ];
+
+  it.each(strings)("%s resolves to Thai rather than falling back to English", (english) => {
+    expect(translateCopy(english, "th")).not.toBe(english);
+  });
+});
+
+/*
+ * #1865 — the reset-password confirmation was a 2.5s toast and is now a panel a
+ * member reads properly, so English leaking through it is a much louder defect
+ * than it was. Same silent failure mode as the copy controls above: tc() falls
+ * back to the English input on a catalog miss, so nothing fails without a guard.
+ */
+describe("password-reset confirmation speaks Thai", () => {
+  const strings = [
+    authEmailNoticeMessages.resetEmailSent,
+    authEmailNoticeMessages.resetEmailSentToLabel,
+    authEmailNoticeMessages.resetEmailInboxHint,
+    authEmailNoticeMessages.resetEmailCooldownLabel,
   ];
 
   it.each(strings)("%s resolves to Thai rather than falling back to English", (english) => {
