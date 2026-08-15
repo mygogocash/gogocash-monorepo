@@ -631,6 +631,21 @@ export default function OffersTable({
                                           No square logo
                                         </span>
                                       )}
+                                      {/*
+                                        #1835 — no "no merchant domains" pill
+                                        here on purpose. #1837 landed the same
+                                        signal in the Mintability column below,
+                                        as "Needs merchant domains", derived
+                                        SERVER-side from product_authority. Two
+                                        badges for one condition trained the eye
+                                        to skip both, and a second client-side
+                                        predicate could drift from the mint's
+                                        own rule.
+
+                                        The shared predicate still backs the
+                                        inline hint in FormOffer, which is the
+                                        surface where the field is fixed.
+                                      */}
                                       {availability.isGlobal && (
                                         <span
                                           className="bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wide uppercase"

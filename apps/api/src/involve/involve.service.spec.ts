@@ -3612,11 +3612,24 @@ describe('InvolveService', () => {
         offer_id: 1,
       });
       expect(options).toEqual({ upsert: true });
+      /*
+       * #1516 — `preview_url` deliberately left this $set expectation; the
+       * assertion moved rather than being relaxed. It is a routing authority
+       * (reviewedMerchantAuthorities falls back to it, and the mint selects it),
+       * so $set-ing it on every catalog sync reverted operator-authored values
+       * and routed members to the partner's stale destination. It is now seeded
+       * on insert only, asserted below.
+       */
+      expect(update.$set).not.toHaveProperty('preview_url');
+      expect(update.$setOnInsert).toEqual(
+        expect.objectContaining({
+          preview_url: 'https://partner.example/store',
+        }),
+      );
       expect(update.$set).toEqual(
         expect.objectContaining({
           source: 'involve',
           sync_mode: 'managed',
-          preview_url: 'https://partner.example/store',
           currency: 'THB',
           commissions: [{ Commission: '5%' }],
           partner_availability: 'available',

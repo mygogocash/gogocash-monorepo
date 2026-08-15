@@ -112,6 +112,7 @@ import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
 import {
   type Mintability,
   type MintabilityInput,
+  productAuthorityFor,
   reasonFor,
 } from './mintability';
 
@@ -783,6 +784,13 @@ export class OfferService implements OnApplicationBootstrap {
         mintability: {
           can_mint: liveIds.has(String(offer._id)) && hasProvider,
           reason: reasonFor(offer as MintabilityInput, hasProvider),
+          // Reported alongside `can_mint`, not folded into it: an offer with no
+          // reviewed domains still mints whenever the member's URL shares a host
+          // with `preview_url` (#1835). It is a warning about WHICH urls will be
+          // accepted, which no existing field expressed.
+          product_authority: productAuthorityFor(
+            offer as Parameters<typeof productAuthorityFor>[0],
+          ),
         },
       };
     });

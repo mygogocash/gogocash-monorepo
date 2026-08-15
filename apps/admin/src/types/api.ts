@@ -363,6 +363,20 @@ export interface DashboardCatalogHealth {
   missingBanner: number;
   missingTrackingLink: number;
   missingCommission: number;
+  /**
+   * #1835. OPTIONAL on purpose, and they must stay optional — do not "tidy"
+   * these into the required list in `isDashboardCatalogHealth`. The admin app
+   * and the API deploy independently, so an admin build that lands first would
+   * fail the whole validator and blank every catalog number on the dashboard,
+   * to report two fields that were never the point.
+   *
+   * `mintableOffers` is the denominator for `missingMerchantDomains` and is not
+   * interchangeable with `liveOffers`: it counts the offers that can actually
+   * mint (`ACTIVE_OFFER_FILTER`), while `liveOffers` counts everything not
+   * disabled.
+   */
+  mintableOffers?: number;
+  missingMerchantDomains?: number;
   sources: { source: string; total: number; live: number }[];
   categories: { category: string; total: number; live: number }[];
 }
@@ -672,7 +686,21 @@ export type MintabilityReason =
  * same liveness rule the affiliate mint's own query uses, ANDed with a
  * registered provider for the row's source. `reason` is advisory, for display.
  */
-export type Mintability = { can_mint: boolean; reason: MintabilityReason };
+/**
+ * Which hostnames an offer's product URLs are checked against. `"preview_url_fallback"`
+ * means no reviewed `merchant_domains`, so the mint authorizes against the
+ * partner-supplied preview link alone — the state of all 262 production offers
+ * when #1835 was raised.
+ *
+ * Optional: an older API build omits it, and absent renders no badge.
+ */
+export type ProductAuthority = "reviewed" | "preview_url_fallback";
+
+export type Mintability = {
+  can_mint: boolean;
+  reason: MintabilityReason;
+  product_authority?: ProductAuthority;
+};
 
 // Offer Types (from /offer endpoint)
 export interface Offer {
@@ -708,6 +736,17 @@ export interface Offer {
   tracking_link: string;
   /** Admin-reviewed hostname-only advertiser authority for product-level redirects; never derived from tracking or preview URLs. */
   merchant_domains?: string[];
+  /**
+   * Which integration the row came from. Mirrors `OfferSource` in the API
+   * schema. The admin list branch of `findAll` applies no projection, so this
+   * has always been on the wire; it was simply never declared here.
+   *
+   * Optional because legacy rows predate the field. It is load-bearing for
+   * merchant-authority copy (#1835): accesstrade's authority fallback is
+   * deliberately empty rather than `preview_url`, so any message naming
+   * preview_url is wrong for that source.
+   */
+  source?: "involve" | "optimise" | "manual" | "accesstrade";
   tracking_type: string;
   validation_terms: number;
   /** Cashback tracking-period config ('auto' derives from validation_terms). */

@@ -309,6 +309,7 @@ jobs:
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run knip
       - run: npm run test:dependency-hygiene
+      - run: npm run test:check-links
       - run: npm run check:links
 
   secrets:

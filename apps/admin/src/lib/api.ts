@@ -402,6 +402,13 @@ function isDashboardCatalogHealth(value: unknown): boolean {
       "missingTrackingLink",
       "missingCommission",
     ]) &&
+    // #1835 — checked as optional, NOT added to the list above. An admin deploy
+    // that lands before the API would otherwise fail this validator outright
+    // and blank the entire catalog block rather than omit two new numbers.
+    (value.mintableOffers === undefined ||
+      isFiniteNumber(value.mintableOffers)) &&
+    (value.missingMerchantDomains === undefined ||
+      isFiniteNumber(value.missingMerchantDomains)) &&
     Array.isArray(value.sources) &&
     value.sources.every(
       (row) =>

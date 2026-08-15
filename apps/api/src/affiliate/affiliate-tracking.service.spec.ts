@@ -340,6 +340,186 @@ describe('AffiliateTrackingService', () => {
     }
   });
 
+  /*
+   * #1835 — the branch that reported nothing.
+   *
+   * Every diagnostic above is gated on `discarded.length > 0`. An offer with NO
+   * `merchant_domains` discards nothing, so it skipped all of them and fell back
+   * to preview_url in complete silence. Measured 2026-08-15 that is not a corner
+   * case: the field is absent from all 262 offer documents, so this was the path
+   * every mintable offer took.
+   */
+  describe('unreviewed merchant authority reporting (#1835)', () => {
+    /**
+     * THE LOG-VOLUME FENCE. Do not relax this to "at least one".
+     *
+     * `resolveMintTarget` is reached on every click-out AND every mint status
+     * poll. At 187 unconfigured offers, a per-mint warn here emits in proportion
+     * to member traffic — which is exactly why the partial-drop branch above was
+     * deliberately left at debug. If this assertion ever fails, someone has made
+     * the emission per-event again and the Railway bill scales with clicks.
+     */
+    it('warns once per offer, not once per mint', async () => {
+      const { service } = build({
+        offer: {
+          offer_id: 5031,
+          merchant_id: 103877,
+          source: 'optimise',
+          preview_url: 'https://merchant.example',
+          tracking_link: 'https://tracking.example/c/5031',
+          // No merchant_domains key at all — production's actual shape.
+        },
+      });
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      try {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          await service.mintForUser(
+            {
+              source: 'optimise',
+              offer_id: 5031,
+              merchant_id: 103877,
+              deeplink: 'https://merchant.example/product/1',
+            },
+            userId,
+          );
+        }
+
+        const authorityWarns = warn.mock.calls
+          .map((call) => String(call[0]))
+          .filter((line) => line.includes('#1835'));
+        expect(authorityWarns).toHaveLength(1);
+        expect(authorityWarns[0]).toMatch(/no reviewed merchant_domains/);
+        expect(authorityWarns[0]).toMatch(/preview_url is its only/);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    /*
+     * Accesstrade's fallback is `[]` by design — its preview_url historically
+     * held a run_tracking endpoint, not the advertiser. Naming preview_url to
+     * that operator sends them to the one field the mint refuses to read for
+     * their source, which is the mistake the helper's own comment warns about.
+     */
+    it('never points an accesstrade operator at preview_url', async () => {
+      const { service } = build({
+        offer: {
+          offer_id: 7781,
+          merchant_id: 220011,
+          source: 'accesstrade',
+          preview_url: 'https://run.accesstrade.example/redirect',
+          tracking_link: 'https://tracking.example/c/7781',
+        },
+      });
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      try {
+        // A general mint carries an EMPTY deeplink, not an absent one —
+        // `resolveMintTarget` calls `request.deeplink.trim()` unguarded. With
+        // no product URL the host check is skipped, so this asserts the
+        // diagnostic rather than the rejection it would otherwise cause.
+        await service.mintForUser(
+          {
+            source: 'accesstrade',
+            offer_id: 7781,
+            merchant_id: 220011,
+            deeplink: '',
+          },
+          userId,
+        );
+
+        const line = warn.mock.calls
+          .map((call) => String(call[0]))
+          .find((entry) => entry.includes('#1835'));
+        expect(line).toMatch(/EVERY product URL will be rejected/);
+        expect(line).not.toMatch(/preview_url is its only/);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    /*
+     * The empty-preview_url case both the count and the copy can get wrong:
+     * `reviewedMerchantAuthorities` returns `[offer.preview_url]` for a
+     * non-accesstrade source without checking it holds anything, so the array
+     * has length 1 while containing nothing usable. Length alone would call
+     * that a working fallback.
+     */
+    it('reports no usable authority when preview_url is missing too', async () => {
+      const { service } = build({
+        offer: {
+          offer_id: 6100,
+          merchant_id: 500,
+          source: 'involve',
+          tracking_link: 'https://tracking.example/c/6100',
+        },
+      });
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      try {
+        await service.mintForUser(
+          {
+            source: 'involve',
+            offer_id: 6100,
+            merchant_id: 500,
+            deeplink: '',
+          },
+          userId,
+        );
+
+        const line = warn.mock.calls
+          .map((call) => String(call[0]))
+          .find((entry) => entry.includes('#1835'));
+        expect(line).toMatch(/no usable fallback authority/);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it('stays silent for an offer that has reviewed domains', async () => {
+      const { service } = build({
+        offer: {
+          offer_id: 5031,
+          merchant_id: 103877,
+          source: 'optimise',
+          preview_url: 'https://merchant.example',
+          tracking_link: 'https://tracking.example/c/5031',
+          merchant_domains: ['merchant.example'],
+        },
+      });
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      try {
+        await service.mintForUser(
+          {
+            source: 'optimise',
+            offer_id: 5031,
+            merchant_id: 103877,
+            deeplink: 'https://merchant.example/product/1',
+          },
+          userId,
+        );
+
+        expect(
+          warn.mock.calls
+            .map((call) => String(call[0]))
+            .filter((line) => line.includes('#1835')),
+        ).toHaveLength(0);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  });
+
   it('rejects an Accesstrade product target until an admin reviews its merchant domain', async () => {
     const { service, provider } = build({
       offer: {

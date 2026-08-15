@@ -16,7 +16,13 @@ import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
  * below), never in the `$set` that touches an already-stored offer.
  */
 export const AFFILIATE_COMMERCIAL_SYNC_FIELDS = [
-  'preview_url',
+  // #1516 — `preview_url` left this list for the same reason `tracking_link`
+  // did under #1331, and it matters more: `reviewedMerchantAuthorities` falls
+  // back to it when a row has no `merchant_domains`, and the mint path selects
+  // it, so it is a ROUTING AUTHORITY. While it stayed here every resync reverted
+  // an admin-authored value to the partner's — the exact revert #1486 was filed
+  // for, still live on the one field that decides where a member lands. It is
+  // now seeded on insert only; see buildManagedAffiliateSyncUpdate.
   'commissions',
   'special_commissions',
   'currency',
@@ -113,13 +119,9 @@ function commercialFields(
   for (const field of AFFILIATE_COMMERCIAL_SYNC_FIELDS) {
     const value = mapped[field];
     if (value === undefined) continue;
-    // #1331 — tracking_link left this list (it is admin-owned, seeded only on
-    // insert); preview_url stays and remains URL-sanitized before it persists.
-    if (field === 'preview_url') {
-      const safeUrl = safeTrackingUrlOrNull(value);
-      if (safeUrl) commercial[field] = safeUrl;
-      continue;
-    }
+    // #1331 removed tracking_link and #1516 removed preview_url: both are
+    // admin-owned and seeded only on insert, so nothing left in this list is a
+    // URL and no per-field sanitization is needed here.
     commercial[field] = value;
   }
   return commercial;
@@ -155,6 +157,11 @@ export function buildManagedAffiliateSyncUpdate(
   // above): a resync must never overwrite an operator's manual value, so it
   // rides in $setOnInsert, not $set.
   const seededTrackingLink = safeTrackingUrlOrNull(mapped.tracking_link);
+  // #1516 — preview_url is seeded on the same terms for the same reason. A new
+  // campaign still arrives with the partner's value; an existing row keeps
+  // whatever the operator authored, so a resync can no longer revert the field
+  // the mint routes against.
+  const seededPreviewUrl = safeTrackingUrlOrNull(mapped.preview_url);
   return {
     $set: {
       ...commercial,
@@ -175,6 +182,7 @@ export function buildManagedAffiliateSyncUpdate(
       status: 'pending_review',
       disabled: true,
       ...(seededTrackingLink ? { tracking_link: seededTrackingLink } : {}),
+      ...(seededPreviewUrl ? { preview_url: seededPreviewUrl } : {}),
       ...(candidateName ? { partner_display_name: candidateName } : {}),
       ...(candidateDescription
         ? { partner_description: candidateDescription }
@@ -204,6 +212,29 @@ export function seedOnlyPartnerTrackingLink(
   if (existing) return {};
   const safe = safeTrackingUrlOrNull(refreshedTrackingLink);
   return safe ? { tracking_link: safe } : {};
+}
+
+/**
+ * #1516 — the `preview_url` twin of `seedOnlyPartnerTrackingLink`, for the same
+ * per-offer refresh paths.
+ *
+ * Needed because dropping `preview_url` from the commercial field list stops
+ * refresh writing it at all, and a row discovered before this change may hold
+ * none. Seeding fills that gap without reintroducing the revert: an existing
+ * value — partner-seeded or operator-authored, indistinguishable once stored —
+ * always wins.
+ */
+export function seedOnlyPartnerPreviewUrl(
+  storedOffer: Record<string, unknown>,
+  refreshedPreviewUrl: unknown,
+): { preview_url: string } | Record<string, never> {
+  const existing =
+    typeof storedOffer.preview_url === 'string'
+      ? storedOffer.preview_url.trim()
+      : '';
+  if (existing) return {};
+  const safe = safeTrackingUrlOrNull(refreshedPreviewUrl);
+  return safe ? { preview_url: safe } : {};
 }
 
 /**

@@ -342,6 +342,27 @@ export function DashboardInsightDetails({
                   label="Missing banners"
                   value={catalog.missingBanner.toLocaleString()}
                 />
+                {/* #1835. Rendered only when the API supplies it — an admin
+                    deploy that lands first must show no tile rather than a
+                    "0", which would read as "backlog closed" when it means
+                    "not measured".
+
+                    The tile exists alongside the Action-center alert because
+                    the alert DISAPPEARS at zero. Without a number that stays
+                    put, an operator can never positively confirm the backlog
+                    is closed, only notice an absence and guess why. The
+                    denominator is mintableOffers, not liveOffers: those count
+                    different populations. */}
+                {catalog.missingMerchantDomains !== undefined && (
+                  <Metric
+                    label="No merchant domains"
+                    value={
+                      catalog.mintableOffers !== undefined
+                        ? `${catalog.missingMerchantDomains.toLocaleString()} / ${catalog.mintableOffers.toLocaleString()}`
+                        : catalog.missingMerchantDomains.toLocaleString()
+                    }
+                  />
+                )}
                 <Metric
                   label="Pending under 24h"
                   value={queue.pendingAgeBuckets.under24h.toLocaleString()}

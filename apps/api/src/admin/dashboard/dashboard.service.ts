@@ -103,6 +103,85 @@ const DASHBOARD_AVAILABILITY = {
   },
 } as const;
 
+/**
+ * `ACTIVE_OFFER_FILTER` as an aggregation expression (#1835).
+ *
+ * The sibling accumulators in the offer `health` group gate on `disabled` alone
+ * — a looser population than the one that can actually mint. That is fine for
+ * media gaps, which are a presentation concern, but the merchant-authority
+ * count below is compared against the mint's own behaviour, so it has to be
+ * measured over exactly the offers the mint will accept. Keep this in step with
+ * `src/offer/active-offer-filter.ts`; the two are the same rule in two dialects
+ * and nothing but this comment forces them to agree.
+ *
+ * Absent fields resolve the same way the query form does: a missing `status`
+ * yields `null`, which is not in the excluded list, so a legacy row with no
+ * status stays active.
+ */
+const ACTIVE_OFFER_MATCH_EXPR = {
+  $and: [
+    { $ne: ['$disabled', true] },
+    { $not: [{ $in: ['$status', ['pending_review', 'rejected']] }] },
+    { $ne: ['$partner_availability', 'unavailable'] },
+  ],
+};
+
+/**
+ * True when an offer has no usable reviewed merchant domain (#1835).
+ *
+ * "Usable" here is the MINT's rule, not the backfill tool's. `merchant_domains`
+ * has two validators in this repo and they answer different questions:
+ *
+ *   - `reviewedMerchantAuthorities` (affiliate-tracking.service.ts) decides
+ *     whether the mint has an authority to route against. Loose: any non-blank
+ *     string survives the container check.
+ *   - `normalizedHostname` (merchant-domain-authority-backfill.ts) decides what
+ *     is safe to WRITE. Stricter — it also rejects IPs and anything `tldts`
+ *     cannot resolve to a registrable domain.
+ *
+ * This count answers the first question, because an operator reading it wants
+ * to know how many offers the mint currently treats as unconfigured. An entry
+ * that is present but malformed is therefore NOT counted here; it already
+ * raises the `discarded` warn on the mint path, which is a different signal
+ * with a different fix.
+ *
+ * `$and` in the aggregation language is not specified to short-circuit, so the
+ * length check re-guards the type rather than relying on the clause before it.
+ */
+const UNREVIEWED_MERCHANT_DOMAINS_EXPR = {
+  $eq: [
+    {
+      $size: {
+        $filter: {
+          input: {
+            $cond: [{ $isArray: '$merchant_domains' }, '$merchant_domains', []],
+          },
+          as: 'domain',
+          cond: {
+            $gt: [
+              {
+                $strLenCP: {
+                  $trim: {
+                    input: {
+                      $cond: [
+                        { $eq: [{ $type: '$$domain' }, 'string'] },
+                        '$$domain',
+                        '',
+                      ],
+                    },
+                  },
+                },
+              },
+              0,
+            ],
+          },
+        },
+      },
+    },
+    0,
+  ],
+};
+
 function finiteNumber(value: unknown): number {
   const number = Number(value);
   return Number.isFinite(number) ? number : 0;
@@ -1248,6 +1327,29 @@ export class DashboardService {
                       ],
                     },
                   },
+                  // #1835 numerator and denominator, deliberately adjacent and
+                  // deliberately sharing one predicate. Reported as a pair so
+                  // the surface can print "187 of 187" from two measured
+                  // numbers rather than one number beside a hardcoded total —
+                  // which is how the same tile would keep claiming 187 after
+                  // the catalogue grew.
+                  mintableOffers: {
+                    $sum: { $cond: [ACTIVE_OFFER_MATCH_EXPR, 1, 0] },
+                  },
+                  missingMerchantDomains: {
+                    $sum: {
+                      $cond: [
+                        {
+                          $and: [
+                            ACTIVE_OFFER_MATCH_EXPR,
+                            UNREVIEWED_MERCHANT_DOMAINS_EXPR,
+                          ],
+                        },
+                        1,
+                        0,
+                      ],
+                    },
+                  },
                 },
               },
             ],
@@ -1526,6 +1628,13 @@ export class DashboardService {
       missingBanner: finiteNumber(offerHealth.missingBanner),
       missingTrackingLink: finiteNumber(offerHealth.missingTrackingLink),
       missingCommission: finiteNumber(offerHealth.missingCommission),
+      // #1835. `mintableOffers` is not `liveOffers`: the fields above count
+      // anything not disabled, while these two count what the mint will
+      // actually accept. Naming them apart is the point — a reader comparing
+      // `missingMerchantDomains` against `liveOffers` would compute a ratio out
+      // of two different populations.
+      mintableOffers: finiteNumber(offerHealth.mintableOffers),
+      missingMerchantDomains: finiteNumber(offerHealth.missingMerchantDomains),
       sources: (offerFacet.sources ?? []).map((raw) => {
         const row = raw as Record<string, unknown>;
         return {
@@ -1701,6 +1810,31 @@ export class DashboardService {
         metric: 'conversion_period_delta',
         evidence: `${current.count} current vs ${prior?.count ?? 0} prior`,
         deltaPct: conversionDeltaPct,
+      });
+    }
+
+    // #1835. `medium`, not `low`: this is not a completeness gap like the media
+    // one below it. An offer with no reviewed authority rejects any product URL
+    // whose host the fallback does not happen to cover, which has already cost
+    // real click-outs (see the 2026-08-07 note in reviewedMerchantAuthorities).
+    // It is not `high` either — it is a standing backlog rather than a new
+    // outage, and a permanent card at the top of the list devalues the ones
+    // that mean something is on fire right now.
+    //
+    // The body stays source-neutral on purpose. For most sources the fallback
+    // is `[preview_url]`, but for accesstrade it is `[]` — naming preview_url
+    // here would point an accesstrade operator at the one field that source
+    // deliberately refuses to consult.
+    if (catalogHealth.missingMerchantDomains > 0) {
+      alerts.push({
+        id: 'catalog-merchant-authority-gap',
+        category: 'catalog',
+        severity: 'medium',
+        title: 'Mintable offers have no reviewed merchant domains',
+        body: `${catalogHealth.missingMerchantDomains} of ${catalogHealth.mintableOffers} mintable offer(s) have no reviewed merchant domain, so the mint has no curated host to authorize product links against and falls back to whatever the partner supplied.`,
+        href: '/brands',
+        metric: 'catalog_merchant_authority_gap',
+        evidence: `${catalogHealth.missingMerchantDomains}/${catalogHealth.mintableOffers} unconfigured — #1835 backlog, not an outage. Populate with: npm run inventory:merchant-domain-authority`,
       });
     }
 

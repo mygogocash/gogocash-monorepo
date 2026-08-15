@@ -246,6 +246,12 @@ describe('DashboardService response contract', () => {
             missingBanner: 2,
             missingTrackingLink: 0,
             missingCommission: 1,
+            // #1835. Deliberately different from `live`: the merchant-authority
+            // pair is measured over ACTIVE_OFFER_FILTER, which is narrower than
+            // "not disabled". A fixture where the two agreed would hide a
+            // mapping that read the wrong accumulator.
+            mintableOffers: 7,
+            missingMerchantDomains: 3,
           },
         ],
         sources: [{ _id: 'involve', total: 10, live: 8 }],
@@ -378,6 +384,9 @@ describe('DashboardService response contract', () => {
         disabledOffers: 2,
         missingLogo: 1,
         missingBanner: 2,
+        // #1835 — mapped from their own accumulators, not from `live`.
+        mintableOffers: 7,
+        missingMerchantDomains: 3,
       },
       withdrawQueue: {
         pendingAgeBuckets: {
@@ -501,6 +510,31 @@ describe('DashboardService response contract', () => {
         'withdrawQueue',
       ].sort(),
     );
+
+    /*
+     * #1835. Both numbers are asserted together because the pair is the point:
+     * a numerator beside a hardcoded or borrowed denominator would keep
+     * reading "3 of 8" after the catalogue changed. Severity is `medium`, not
+     * the `low` its neighbour catalog-media-gaps uses — an offer with no
+     * reviewed authority rejects product links, which is a money-path failure
+     * rather than a presentation gap.
+     */
+    const authorityAlert = result.alerts.find(
+      (alert) => alert.id === 'catalog-merchant-authority-gap',
+    );
+    expect(authorityAlert).toMatchObject({
+      category: 'catalog',
+      severity: 'medium',
+      href: '/brands',
+      body: expect.stringContaining('3 of 7'),
+    });
+    /*
+     * The body must never name preview_url. This count spans every source, and
+     * accesstrade's fallback is deliberately `[]` — pointing that operator at
+     * preview_url sends them to the one field the mint refuses to read for
+     * their source.
+     */
+    expect(authorityAlert?.body).not.toMatch(/preview_url/);
   });
 
   it('surfaces first-party deeplink clicks in the statistics series and marks clicks available', async () => {
@@ -786,6 +820,17 @@ describe('DashboardService response contract', () => {
         }),
       ]),
     );
+    /*
+     * #1835 — the negative, and it doubles as the rolling-deploy case. This
+     * fixture's offer health row carries no `missingMerchantDomains` at all,
+     * exactly like an API pod that has not yet been redeployed. The count maps
+     * to 0 and the alert must stay away rather than firing "0 of 0".
+     */
+    expect(
+      result.alerts.some(
+        (alert) => alert.id === 'catalog-merchant-authority-gap',
+      ),
+    ).toBe(false);
   });
 
   // `quarantined` is app-owned, written by the postback attribution guard for a

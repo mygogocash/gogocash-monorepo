@@ -1,4 +1,4 @@
-// Repo-wide broken-link check for markdown.
+// Broken-link check for every markdown file git tracks.
 //
 // WHY: commit 916e72f5 deleted three docs and left five other files pointing at
 // them; the GitHub Actions retirement broke nine more. Nothing failed, because
@@ -7,27 +7,32 @@
 //
 // Runs repo-wide rather than path-filtered on purpose: deleting a SOURCE file
 // can break a link in a doc that was not touched by the same commit.
-import { readdir, readFile } from 'node:fs/promises';
+//
+// TRACKED FILES ONLY (#1838): the file list comes from git's index, not a
+// directory walk. One `expo run:ios` drops ~40k gitignored files under
+// apps/app/ios/, vendored CocoaPods READMEs with broken links included, and the
+// old walk read them all — so anyone with prebuild output in the tree could not
+// push. The gate guards what can ship, and only the index can ship.
+//
+// Do NOT replace this with a skip-list of directory NAMES. A bare `ios` or
+// `android` entry matches at any depth and would silently stop covering the
+// tracked native modules (apps/app/modules/*/ios, apps/app/modules/*/android) —
+// the same trap apps/app/.gitignore documents for its own load-bearing leading
+// slashes.
+import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { findRelativeLinks } from './knowledge/links.mjs';
 
-const SKIP_DIRS = new Set([
-  'node_modules', '.git', '.turbo', 'dist', '.next', 'out',
-  '.claude', 'test-results', 'coverage', '.expo',
-]);
+const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' })
+  .split('\0')
+  .filter((file) => file.endsWith('.md'))
+  // The index keeps a file until its deletion is committed; skip the ghosts
+  // rather than crash reading a path that is no longer in the worktree.
+  .filter((file) => existsSync(file))
+  .sort();
 
-async function collect(dir, found = []) {
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    if (SKIP_DIRS.has(entry.name)) continue;
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) await collect(full, found);
-    else if (entry.name.endsWith('.md')) found.push(full);
-  }
-  return found;
-}
-
-const files = (await collect('.')).sort();
 const broken = [];
 
 for (const file of files) {

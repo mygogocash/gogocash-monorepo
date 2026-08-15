@@ -11,6 +11,7 @@ import {
   mapXtraShopToGoLinkOffer,
   matchGoLinkOffer,
   parseShopeeShopIdFromUrl,
+  goLinkProductRequiresXtraCoverage,
   shouldLookupGoLinkXtraShop,
 } from "@mobile/features/golinkResolve";
 import { translateCopy } from "@mobile/i18n/messages";
@@ -383,7 +384,98 @@ describe("GoGoLink live wiring (source signals)", () => {
       "Checking store…",
       "This store isn't supported by GoGoLink yet.",
       "Cashback rate shown is the store's current maximum. Final approval depends on the store and offer terms.",
+      // #1410 — a Thai member seeing English here would be told, in a language
+      // they may not read, that they are about to not earn cashback. The Thai
+      // strings need a native-speaker pass before this ships.
+      "Cashback isn't available for this shop's products yet.",
+      "You can still buy it — you just won't earn cashback on this link.",
     ].filter((s) => translateCopy(s, "th") === s);
     expect(untranslated).toEqual([]);
+  });
+});
+
+/*
+ * #1410 — the fail-closed gate.
+ *
+ * A Shopee PRODUCT url whose shop has no Xtra coverage used to fall back to the
+ * parent brand campaign. That campaign deeplink does not preserve the product, so
+ * the member saw a cashback rate, landed on the Shopee home feed, and shopped
+ * believing they were tracked. Confirmed on build 0.7.0 (73), which already
+ * contains #1803's click-boundary re-resolution, with a direct Android VIEW
+ * intent on the same canonical URL opening the product correctly — so the product
+ * identity is destroyed inside the affiliate hop and no client change recovers it.
+ *
+ * Refusing costs real earnings, which is why the gate is scoped to product urls.
+ */
+describe("goLinkProductRequiresXtraCoverage (#1410)", () => {
+  const shopee = (path: string) => `https://shopee.co.th${path}`;
+
+  it.each([
+    ["dotted i.shopId.itemId path", "/product-name-i.123456.7890123"],
+    ["explicit /product/ path", "/product/123456/7890123"],
+  ])("requires coverage for a Shopee product url (%s)", (_label, path) => {
+    expect(
+      goLinkProductRequiresXtraCoverage({
+        brandToken: "shopee",
+        pastedUrl: shopee(path),
+        region: "TH",
+      }),
+    ).toBe(true);
+  });
+
+  /*
+   * The earnings guard. A shop or home link has no product to preserve, so the
+   * parent campaign is the correct answer and must keep minting — scoping the gate
+   * to product urls is what keeps this fix from being a blanket Shopee outage.
+   */
+  it.each([
+    ["shop page", "/shop/123456"],
+    ["home", "/"],
+    ["search", "/search?keyword=shoes"],
+  ])(
+    "does not require coverage for a non-product Shopee url (%s)",
+    (_label, path) => {
+      expect(
+        goLinkProductRequiresXtraCoverage({
+          brandToken: "shopee",
+          pastedUrl: shopee(path),
+          region: "TH",
+        }),
+      ).toBe(false);
+    },
+  );
+
+  // Xtra inventory is Shopee Thailand only, so the gate must not fire elsewhere —
+  // it would withdraw cashback from brands this defect does not touch.
+  it("does not require coverage for another brand", () => {
+    expect(
+      goLinkProductRequiresXtraCoverage({
+        brandToken: "lazada",
+        pastedUrl: "https://www.lazada.co.th/products/i123456-s7890.html",
+        region: "TH",
+      }),
+    ).toBe(false);
+  });
+
+  it("does not require coverage outside Thailand", () => {
+    expect(
+      goLinkProductRequiresXtraCoverage({
+        brandToken: "shopee",
+        pastedUrl: "https://shopee.com.my/product-i.123456.7890123",
+        region: "MY",
+      }),
+    ).toBe(false);
+  });
+
+  // A short link has no shopId until it is expanded, so it cannot be judged here.
+  // It must stay out of the gate: the expanded url is what gets evaluated.
+  it("does not require coverage for an unexpanded short link", () => {
+    expect(
+      goLinkProductRequiresXtraCoverage({
+        brandToken: "shopee",
+        pastedUrl: "https://s.shopee.co.th/AbCdEfGh",
+        region: "TH",
+      }),
+    ).toBe(false);
   });
 });
