@@ -191,7 +191,9 @@ describe("shrunk-state geometry", () => {
 
   it("labels > given the shrunk state > then the box surrenders its height", () => {
     // Opacity alone would leave the space behind and the bar could not shrink.
-    expect(nav).toMatch(/labelHeight/);
+    // Both fade and height live in one labelBoxStyle worklet so they cannot
+    // run on different threads or clocks.
+    expect(nav).toMatch(/labelBoxStyle/);
     expect(nav).toMatch(/bottomNavLabelBox:[\s\S]*?overflow: "hidden"/);
   });
 
@@ -204,9 +206,8 @@ describe("shrunk-state geometry", () => {
     expect(nav).toMatch(
       /onLayout=\{labelBox === null \? onLabelLayout : undefined\}/,
     );
-    expect(nav).toMatch(
-      /labelHeight === undefined \? null : \{ height: labelHeight \}/,
-    );
+    // Until measured the worklet omits height entirely, leaving `auto` intact.
+    expect(nav).toMatch(/if \(labelBox !== null\)[\s\S]{0,120}height = interpolate/);
   });
 
   /**
@@ -223,7 +224,7 @@ describe("shrunk-state geometry", () => {
   });
 
   it("dead zone > given the shrunk bar > then the vacated strip absorbs taps", () => {
-    expect(nav).toMatch(/deadZoneHeight/);
+    expect(nav).toMatch(/deadZoneStyle/);
     // Sized from the difference between the two heights, so it cannot drift.
     expect(nav).toMatch(
       /mobileShellLayout\.bottomNavMinHeight - BOTTOM_NAV_COLLAPSED_MIN_HEIGHT/,
@@ -237,8 +238,8 @@ describe("shrunk-state geometry", () => {
   it("active tab > given the labels are hidden > then a non-colour marker fades in", () => {
     expect(nav).toMatch(/bottomNavActiveDot/);
     expect(nav).toMatch(/styles\.bottomNavActiveDot,/);
-    // Nesting keeps the JS-driven collapse value out of the native selection graph.
-    expect(nav).toMatch(/styles\.bottomNavActiveDot, \{ opacity: collapse \}/);
+    // Collapse visibility is a UI-thread animated style; selection nests inside.
+    expect(nav).toMatch(/styles\.bottomNavActiveDot, dotVisibilityStyle/);
     expect(nav).toMatch(
       /opacity: selection, transform: \[\{ scale: dotScale \}\]/,
     );
@@ -246,11 +247,59 @@ describe("shrunk-state geometry", () => {
   });
 
   it("motion > given reduce motion > then the state still changes, without animating", () => {
-    // Reduce motion must not mean a nav that stops responding.
+    // Reduce motion must not mean a nav that stops responding: assign the end
+    // value directly, no withTiming.
     expect(store).toMatch(
-      /if \(reduceMotion\)[\s\S]{0,200}setValue\(toValue\)/,
+      /if \(reduceMotion\)[\s\S]{0,400}collapseProgress\.value = toValue/,
     );
-    expect(store).toMatch(/useNativeDriver: false/);
+  });
+
+  /**
+   * The premium contract (2026-08-15): the collapse animates on the UI THREAD.
+   *
+   * The first implementation ran Animated.timing with useNativeDriver: false —
+   * height cannot ride RN's native driver — and its own header predicted the
+   * consequence: "a busy JS thread can stutter the 220ms transition. If that
+   * shows up on a real device, Reanimated is the fix." It showed up, on Android,
+   * where list mounts own the JS thread mid-scroll. This suite now pins the
+   * prescribed fix so nobody quietly regresses to the bridge.
+   */
+  describe("the collapse animates off the JS thread", () => {
+    it("store > drives a reanimated shared value with withTiming", () => {
+      expect(store).toMatch(/makeMutable/);
+      expect(store).toMatch(/withTiming/);
+      expect(store).toContain('from "react-native-reanimated"');
+    });
+
+    it("store > never touches the RN Animated bridge again", () => {
+      // Comment-stripped: the header NAMES the old flag while telling the story
+      // of its removal, and prose about a property must not read as a use of it.
+      const storeCode = store
+        .replace(/\/\/.*$/gm, "")
+        .replace(/\/\*[\s\S]*?\*\//g, "");
+      expect(storeCode).not.toMatch(/useNativeDriver/);
+      expect(storeCode).not.toContain('Animated,');
+    });
+
+    it("store > keeps the exact approved feel: 220ms, motion.easing.out curve", () => {
+      // Easing.bezier must carry motion.easing.out's control points verbatim —
+      // reanimated needs its own worklet easing, so the numbers are restated and
+      // this pin is what stops them drifting from src/theme/motion.ts.
+      expect(store).toMatch(/Easing\.bezier\(0\.16, 1, 0\.3, 1\)/);
+      expect(store).toMatch(/duration: motion\.duration\.base/);
+    });
+
+    it("nav > builds every collapse-driven style as a UI-thread worklet", () => {
+      expect(nav).toContain('from "react-native-reanimated"');
+      expect(nav).toMatch(/useAnimatedStyle/);
+      // The five collapse consumers, all off the bridge: shell inset+height,
+      // dead zone, label box, dot visibility.
+      expect(nav).toMatch(/shellCollapseStyle/);
+      expect(nav).toMatch(/deadZoneStyle/);
+      expect(nav).toMatch(/labelBoxStyle/);
+      expect(nav).toMatch(/dotVisibilityStyle/);
+      expect(nav).not.toMatch(/collapse\.interpolate/);
+    });
   });
 
   /**

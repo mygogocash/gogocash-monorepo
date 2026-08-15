@@ -1,9 +1,14 @@
 import { useEffect } from "react";
 import {
-  Animated,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
+import {
+  Easing,
+  makeMutable,
+  withTiming,
+  type SharedValue,
+} from "react-native-reanimated";
 
 import { motion } from "@mobile/theme/motion";
 
@@ -23,20 +28,21 @@ import { motion } from "@mobile/theme/motion";
  * mount sites purely to connect two components that are already unique. The value
  * below is that connection.
  *
- * ## Why this is not expensive
+ * ## Why this runs on the UI thread (2026-08-15)
  *
- * Two properties make an apparently costly layout animation cheap here:
+ * The first implementation used RN's own Animated with `useNativeDriver: false` —
+ * height cannot ride the native driver — and its header predicted the consequence
+ * verbatim: "a busy JS thread can stutter the 220ms transition. If that shows up
+ * on a real device, Reanimated is the fix — do not paper over it by shortening
+ * the duration." It showed up, on Android, where list mounts own the JS thread
+ * mid-scroll and the shrink visibly hitched while iOS glossed over it.
  *
- * 1. The nav is an overlay, so its height change reflows nothing. Nothing else on
- *    the page measures against it.
- * 2. This is a direction TOGGLE, not a scroll-linked animation. It fires once per
- *    change of direction and settles in 220ms; it is not recomputed per frame.
- *
- * That is why the app's existing `Animated` is enough and Reanimated is not needed.
- * The tradeoff is real though: interpolating height keeps this off the native
- * driver, so a busy JS thread can stutter the 220ms transition. If that shows up on
- * a real device, Reanimated is the fix — do not paper over it by shortening the
- * duration.
+ * So this is now a Reanimated shared value: the toggle still fires once per
+ * direction change, but the 220ms tween itself runs on the UI thread, where no
+ * amount of JS work — list virtualization, bridge traffic, a busy render — can
+ * drop its frames. The scroll HANDLER stays on JS deliberately: it does one
+ * comparison per event and only writes on a direction flip, which is not the
+ * part that stuttered.
  */
 
 /** Below this offset the nav is always open, whichever way the finger moved. */
@@ -190,8 +196,20 @@ export function decideNavCollapse({
  * 0 = open (icons + labels), 1 = shrunk (icons only). Every consumer interpolates
  * from this one value so the bar, the labels and the Wallet disc cannot drift out
  * of step with each other.
+ *
+ * `makeMutable` rather than `useSharedValue` because this is a module singleton —
+ * there is no component to own the hook, and the nav plus thirteen screens all
+ * reach it through the module.
  */
-const collapseProgress = new Animated.Value(0);
+const collapseProgress = makeMutable(0);
+
+/**
+ * motion.easing.out's control points, restated for Reanimated's own worklet
+ * easing (an RN easing function cannot cross the thread boundary). The
+ * scroll-collapse suite pins these numbers against src/theme/motion.ts so they
+ * cannot drift.
+ */
+const collapseEasing = Easing.bezier(0.16, 1, 0.3, 1);
 
 let collapsed = false;
 let lastOffsetY = 0;
@@ -208,25 +226,22 @@ function applyIntent(intent: NavCollapseIntent): void {
 
   if (reduceMotion) {
     // Snap. The state change still happens — reduce motion means no animation, not
-    // a nav that stops responding.
-    collapseProgress.setValue(toValue);
+    // a nav that stops responding. Direct assignment also cancels any tween in
+    // flight, so a fast direction flip cannot leave a stale animation running.
+    collapseProgress.value = toValue;
     return;
   }
 
-  Animated.timing(collapseProgress, {
+  collapseProgress.value = withTiming(toValue, {
     duration: motion.duration.base,
-    easing: motion.easing.out,
-    toValue,
-    // Height cannot run on the native driver. Deliberate, and the reason the
-    // caveat above exists — do not "fix" this by flipping the flag, it throws.
-    useNativeDriver: false,
-  }).start();
+    easing: collapseEasing,
+  });
 }
 
 /** Read side, for the nav itself. */
 export function useBottomNavCollapseProgress(
   reducedMotion: boolean,
-): Animated.Value {
+): SharedValue<number> {
   useEffect(() => {
     reduceMotion = reducedMotion;
   }, [reducedMotion]);
@@ -237,7 +252,7 @@ export function useBottomNavCollapseProgress(
   useEffect(() => {
     collapsed = false;
     lastOffsetY = 0;
-    collapseProgress.setValue(0);
+    collapseProgress.value = 0;
   }, []);
 
   return collapseProgress;
@@ -278,5 +293,5 @@ export function resetBottomNavCollapseForTests(): void {
   collapsed = false;
   lastOffsetY = 0;
   reduceMotion = false;
-  collapseProgress.setValue(0);
+  collapseProgress.value = 0;
 }

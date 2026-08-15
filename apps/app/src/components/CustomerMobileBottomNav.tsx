@@ -17,6 +17,11 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import Reanimated, {
+  interpolate,
+  useAnimatedStyle,
+  type SharedValue,
+} from "react-native-reanimated";
 import { BlurView } from "expo-blur";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import {
@@ -191,53 +196,50 @@ export function CustomerMobileBottomNav({
   const navAvailableWidth =
     Math.min(windowWidth, mobileShellLayout.bottomNavMaxWidth) -
     mobileShellLayout.bottomNavEdgeGap * 2;
-  const navSideInset = collapse.interpolate({
-    inputRange: [0, 1],
-    outputRange: [
-      0,
-      resolveCollapsedNavInset({
-        availableWidth: navAvailableWidth,
-        // Chrome the tabs never get to share. Derived, not a literal: the pill's
-        // border and padding plus the Wallet frame's margins. Omitting it measured
-        // 38.2pt per neighbour on a 320pt phone while the sums claimed 44.
-        chromeWidth:
-          BOTTOM_NAV_PILL_BORDER * 2 +
-          BOTTOM_NAV_PILL_PAD_X * 2 +
-          BOTTOM_NAV_WALLET_FRAME_MARGIN_X * 2,
-        // Flex UNITS, not a tab count: Wallet is wider, so the narrowest tab gets
-        // the remainder / (4 + WALLET_TAB_FLEX). Counting tabs put a 320pt phone
-        // at 43.99pt per neighbour.
-        flexUnits: visibleNavItems.length - 1 + WALLET_TAB_FLEX,
-      }),
-    ],
+  const collapsedInset = resolveCollapsedNavInset({
+    availableWidth: navAvailableWidth,
+    // Chrome the tabs never get to share. Derived, not a literal: the pill's
+    // border and padding plus the Wallet frame's margins. Omitting it measured
+    // 38.2pt per neighbour on a 320pt phone while the sums claimed 44.
+    chromeWidth:
+      BOTTOM_NAV_PILL_BORDER * 2 +
+      BOTTOM_NAV_PILL_PAD_X * 2 +
+      BOTTOM_NAV_WALLET_FRAME_MARGIN_X * 2,
+    // Flex UNITS, not a tab count: Wallet is wider, so the narrowest tab gets
+    // the remainder / (4 + WALLET_TAB_FLEX). Counting tabs put a 320pt phone
+    // at 43.99pt per neighbour.
+    flexUnits: visibleNavItems.length - 1 + WALLET_TAB_FLEX,
   });
-  const navMinHeight = collapse.interpolate({
-    inputRange: [0, 1],
-    outputRange: [
-      mobileShellLayout.bottomNavMinHeight,
-      BOTTOM_NAV_COLLAPSED_MIN_HEIGHT,
-    ],
-  });
-  const labelOpacity = collapse.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 0],
-  });
-  const labelHeight =
-    labelBox === null
-      ? undefined
-      : collapse.interpolate({
-          inputRange: [0, 1],
-          outputRange: [labelBox, 0],
-        });
+  /*
+   * Every collapse-driven style is a Reanimated worklet, so the 220ms shrink
+   * renders on the UI thread — the Android stutter was these exact properties
+   * tweening on a JS thread that list mounts owned mid-scroll. Non-shared
+   * inputs (widths, heights) are dependencies: the worklet captures them at
+   * build time, so a rotation or tab-count change must rebuild it.
+   */
+  const shellCollapseStyle = useAnimatedStyle(
+    () => ({
+      marginHorizontal: interpolate(collapse.value, [0, 1], [0, collapsedInset]),
+      minHeight: interpolate(
+        collapse.value,
+        [0, 1],
+        [mobileShellLayout.bottomNavMinHeight, BOTTOM_NAV_COLLAPSED_MIN_HEIGHT],
+      ),
+    }),
+    [collapsedInset],
+  );
   // Holds the strip the pill gave up, so a scroll-and-tap cannot reach the offer
   // underneath it — the exact mis-tap Instagram users report on their own collapse.
-  const deadZoneHeight = collapse.interpolate({
-    inputRange: [0, 1],
-    outputRange: [
-      0,
-      mobileShellLayout.bottomNavMinHeight - BOTTOM_NAV_COLLAPSED_MIN_HEIGHT,
-    ],
-  });
+  const deadZoneStyle = useAnimatedStyle(
+    () => ({
+      height: interpolate(
+        collapse.value,
+        [0, 1],
+        [0, mobileShellLayout.bottomNavMinHeight - BOTTOM_NAV_COLLAPSED_MIN_HEIGHT],
+      ),
+    }),
+    [],
+  );
   const walletFabRef = useRef<View | null>(null);
   // Cancels an in-flight FAB measurement (see measureWalletFabOrigin). Must
   // be invoked on unmount: otherwise a measureInWindow callback that
@@ -364,10 +366,8 @@ export function CustomerMobileBottomNav({
         {/* Inert filler for the height the pill gave up. It must sit OUTSIDE the
             pill: once the pill is short, this is the only thing standing between a
             mid-scroll tap and the offer card underneath. */}
-        <Animated.View
-          style={[styles.bottomNavDeadZone, { height: deadZoneHeight }]}
-        />
-        <Animated.View
+        <Reanimated.View style={[styles.bottomNavDeadZone, deadZoneStyle]} />
+        <Reanimated.View
           style={[
             styles.bottomNav,
             {
@@ -381,11 +381,10 @@ export function CustomerMobileBottomNav({
               borderColor: usesLiquidGlass
                 ? "transparent"
                 : surfaces.bottomNavBorder,
-              // Pulls the pill in from both sides while shrunk. The tabs are
-              // flex:1 so they redistribute themselves inside the narrower bar.
-              marginHorizontal: navSideInset,
-              minHeight: navMinHeight,
             },
+            // Pulls the pill in from both sides while shrunk (the tabs are flex:1
+            // and redistribute) and shortens it — on the UI thread.
+            shellCollapseStyle,
           ]}
         >
           {/* Frosted pill: the blur samples whatever scrolls beneath the nav, and
@@ -469,8 +468,6 @@ export function CustomerMobileBottomNav({
                   initials={profileInitials}
                   label={label}
                   labelBox={labelBox}
-                  labelHeight={labelHeight}
-                  labelOpacity={labelOpacity}
                   name={item.icon}
                   onLabelLayout={onLabelLayout}
                   profileMode={profileMode}
@@ -482,7 +479,7 @@ export function CustomerMobileBottomNav({
               </MotionPressable>
             );
           })}
-        </Animated.View>
+        </Reanimated.View>
       </View>
       {goLinkSheetOpen ? (
         <Modal animationType="none" statusBarTranslucent transparent visible>
@@ -566,8 +563,6 @@ function BottomNavSelectionVisual({
   initials,
   label,
   labelBox,
-  labelHeight,
-  labelOpacity,
   name,
   onLabelLayout,
   profileMode,
@@ -578,14 +573,12 @@ function BottomNavSelectionVisual({
 }: {
   active: boolean;
   avatarUrl: string | null;
-  collapse: Animated.Value;
+  collapse: SharedValue<number>;
   comingSoon: boolean;
   emphasized: boolean;
   initials: string | null;
   label: string;
   labelBox: number | null;
-  labelHeight: Animated.AnimatedInterpolation<number> | undefined;
-  labelOpacity: Animated.AnimatedInterpolation<number>;
   name: string;
   onLabelLayout: (event: LayoutChangeEvent) => void;
   profileMode: "pending" | "signedIn" | "signedOut";
@@ -615,6 +608,24 @@ function BottomNavSelectionVisual({
     inputRange: [0, 1],
     outputRange: [motion.bottomNavSelection.inactiveDotScale, 1],
   });
+  /*
+   * Collapse-driven styles are UI-thread worklets; selection stays on RN
+   * Animated above (opacity/transform ride its native driver already). The
+   * label box keeps `height: auto` until measured — the nav mounts open, and a
+   * number is only needed once the user scrolls.
+   */
+  const labelBoxStyle = useAnimatedStyle(() => {
+    const style: { opacity: number; height?: number } = {
+      opacity: interpolate(collapse.value, [0, 1], [1, 0]),
+    };
+    if (labelBox !== null) {
+      style.height = interpolate(collapse.value, [0, 1], [labelBox, 0]);
+    }
+    return style;
+  }, [labelBox]);
+  const dotVisibilityStyle = useAnimatedStyle(() => ({
+    opacity: collapse.value,
+  }), []);
   const crossfadeIcon = name !== "profile" || profileMode === "signedOut";
   const iconProps = {
     avatarUrl,
@@ -672,8 +683,8 @@ function BottomNavSelectionVisual({
       {/* The dot is rendered for every item so deselection can fade out rather
           than disappearing for a frame. Collapse still owns whether dots are
           visible at all; selection only owns which one is visible. */}
-      <Animated.View
-        style={[styles.bottomNavActiveDot, { opacity: collapse }]}
+      <Reanimated.View
+        style={[styles.bottomNavActiveDot, dotVisibilityStyle]}
         testID={`bottom-nav-active-dot-${routeId}`}
       >
         <Animated.View
@@ -684,14 +695,10 @@ function BottomNavSelectionVisual({
             { opacity: selection, transform: [{ scale: dotScale }] },
           ]}
         />
-      </Animated.View>
-      <Animated.View
+      </Reanimated.View>
+      <Reanimated.View
         onLayout={labelBox === null ? onLabelLayout : undefined}
-        style={[
-          styles.bottomNavLabelBox,
-          { opacity: labelOpacity },
-          labelHeight === undefined ? null : { height: labelHeight },
-        ]}
+        style={[styles.bottomNavLabelBox, labelBoxStyle]}
       >
         <Animated.View
           accessibilityElementsHidden
@@ -732,7 +739,7 @@ function BottomNavSelectionVisual({
             {label}
           </Text>
         </Animated.View>
-      </Animated.View>
+      </Reanimated.View>
     </>
   );
 }

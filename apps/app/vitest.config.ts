@@ -30,6 +30,16 @@ export default defineConfig({
         ),
       },
       // react-native is Flow-typed; node tests alias to react-native-web (compiled JS).
+      // Reanimated is externalized here, so both its real entry and its official
+      // mock import an un-aliased "react-native" Node cannot resolve — the
+      // flash-list failure class. Local stub with the mock's own semantics.
+      {
+        find: "react-native-reanimated",
+        replacement: path.resolve(
+          __dirname,
+          "./src/test-support/reanimatedStub.ts",
+        ),
+      },
       { find: "react-native", replacement: "react-native-web" },
       // @shopify/flash-list is externalized in the node env, so its internal
       // require("react-native") bypasses the alias above and hits the real

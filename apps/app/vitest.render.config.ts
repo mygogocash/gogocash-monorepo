@@ -147,6 +147,16 @@ export default defineConfig({
       // wherever it is installed. In this monorepo it is HOISTED to the workspace
       // root node_modules (not apps/app/node_modules), so a hardcoded per-app
       // ./node_modules/react-native-web path would not exist.
+      // Reanimated is externalized here, so both its real entry and its official
+      // mock import an un-aliased "react-native" Node cannot resolve — the
+      // flash-list failure class. Local stub with the mock's own semantics.
+      {
+        find: "react-native-reanimated",
+        replacement: path.resolve(
+          __dirname,
+          "./src/test-support/reanimatedStub.ts",
+        ),
+      },
       { find: "react-native", replacement: "react-native-web" },
       { find: "@mobile", replacement: path.resolve(__dirname, "./src") },
     ],
