@@ -1,0 +1,96 @@
+# EAS build archive excludes (#1410 delivery).
+#
+# When this file exists, EAS CLI uses it INSTEAD of .gitignore to decide what
+# enters the build archive — so it must carry the union: everything .gitignore
+# excludes, plus repo content that git tracks but a mobile build never reads.
+#
+# Why it exists: the EAS directory copy does not honor git's local excludes,
+# so `.claude/` (session worktrees with their own node_modules, ~670 MB) and
+# `.git/` (~115 MB) inflated the archive to 594 MB and the metadata upload
+# failed with 400. Measured 2026-08-15 via `eas build:inspect --stage archive`.
+
+# ── everything .gitignore excludes (keep in sync) ──────────────────────────
+# dependencies
+# No trailing slash: `node_modules/` matches directories ONLY, so a SYMLINK
+# named node_modules stayed untracked-but-visible and `git add -A` would commit
+# it. That is the normal setup when working in a `git worktree`, which gets no
+# node_modules of its own. The other dir-only patterns below keep their trailing
+# slash on purpose — a real file named `build`, `out` or `dist` is plausible and
+# should still be trackable, whereas a file named node_modules is not.
+node_modules
+.pnp.*
+
+# builds / outputs
+dist/
+.next/
+out/
+build/
+.expo/
+web-build/
+apps/app/.bundle-measure/
+
+# turborepo
+.turbo/
+.e2e/
+
+# env / secrets
+.env
+.env.*
+!.env.example
+!.env.e2e.example
+!.env.railway.production.example
+
+# Railway variable dumps — plaintext connection strings, API keys and JWT secrets.
+# Generated when exporting service variables; never commit (this repo is public).
+vars-*.json
+err-*.txt
+
+# Build-time env manifests (#646) — generated into public/ by each front-end's
+# build so the DEPLOYED artifact can state which API host it was built against.
+# Regenerated every build (they carry a timestamp); never commit one.
+apps/app/public/env-manifest.json
+apps/admin/public/env-manifest.json
+
+# Generated web metadata — written into public/ by apps/app's
+# generate-web-metadata.mjs (which `export:web` always runs first), so a real
+# deploy never depends on a committed copy. Their content embeds
+# EXPO_PUBLIC_FRONTEND_URL, so while they were tracked, ANY local build for a
+# non-staging environment dirtied the working tree — and CI's placeholder host
+# (staging.example.invalid) was one `git commit -a` away from shipping as the
+# real sitemap. Content is asserted in web-metadata-content.test.ts, not by
+# reading these files. Never commit one.
+apps/app/public/robots.txt
+apps/app/public/sitemap.xml
+
+# Editor/tool backup copies. `packages/contracts/src/offer-display-tags.ts.bak`
+# reached main this way — swept in by the Phase 4 shared-packages migration
+# (ae5cb923c) and byte-identical to the real contract, so nothing failed and
+# nobody noticed. That is the hazard: a duplicate of a cross-app contract sitting
+# next to the original, guaranteed to drift the first time the real one changes,
+# and invisible to the parity spec that fences the real one. No .bak file was ever
+# deliberately tracked here, so ignoring the pattern outright costs nothing.
+*.bak
+*.orig
+
+# misc
+.worktrees/
+.superpowers/
+.DS_Store
+*.log
+coverage/
+test-results/
+**/test-results/
+.idea/
+.vscode/
+
+# ── agent session state (git-local-excluded, invisible to git status) ──────
+.claude/
+.git/
+
+# ── tracked content a mobile build never reads ─────────────────────────────
+# NOT excluded: apps/api and apps/admin (npm workspaces — removing their
+# package.json breaks install), packages/*, scripts/ (eas-build-pre-install
+# hook), e2e/ (small).
+docs/
+knowledge/
+evidence/
