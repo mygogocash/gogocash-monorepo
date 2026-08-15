@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import Svg, {
   Defs,
@@ -106,6 +106,23 @@ export function ShortcutCard({
 }) {
   const { colors } = useTheme();
   const dark = colors.isDark;
+  /*
+   * Per-instance ids for this card's gradients and filters.
+   *
+   * They used to be fixed strings, so three cards on one page meant three elements
+   * sharing each id and `url(#scAccent)` resolving to whichever came first — every
+   * card painted from the first card's definition, and all of them went blank
+   * together whenever that card re-rendered or detached.
+   *
+   * useId is per-instance but its output carries delimiters that are not valid inside
+   * an svg fragment reference, so it is stripped to alphanumerics before use.
+   */
+  const instanceId = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const washId = `scWash-${instanceId}`;
+  const accentId = `scAccent-${instanceId}`;
+  const cardShadowId = `scCardShadow-${instanceId}`;
+  const objShadowId = `scObjShadow-${instanceId}`;
+  const softShadowId = `scSoftShadow-${instanceId}`;
   // The icon is a component, not svg geometry, so it needs a real size — measured rather
   // than fixed, or it would stay phone-sized on a wide card while the rest scaled.
   const [cardWidth, setCardWidth] = useState(0);
@@ -127,7 +144,7 @@ export function ShortcutCard({
         <Defs>
           <LinearGradient
             gradientUnits="userSpaceOnUse"
-            id="scWash"
+            id={washId}
             x1="0"
             x2="1600"
             y1="0"
@@ -140,7 +157,7 @@ export function ShortcutCard({
           </LinearGradient>
           <LinearGradient
             gradientUnits="userSpaceOnUse"
-            id="scAccent"
+            id={accentId}
             x1="650"
             x2="980"
             y1="130"
@@ -149,7 +166,7 @@ export function ShortcutCard({
             <Stop stopColor={dark ? "#2DD4AA" : "#0B8F68"} />
             <Stop offset="1" stopColor={dark ? "#7BEFC9" : "#16B784"} />
           </LinearGradient>
-          <Filter height="160%" id="scCardShadow" width="120%" x="-10%" y="-20%">
+          <Filter height="160%" id={cardShadowId} width="120%" x="-10%" y="-20%">
             <FeDropShadow
               dx="0"
               dy="12"
@@ -158,7 +175,7 @@ export function ShortcutCard({
               stdDeviation="14"
             />
           </Filter>
-          <Filter height="160%" id="scObjShadow" width="160%" x="-30%" y="-30%">
+          <Filter height="160%" id={objShadowId} width="160%" x="-30%" y="-30%">
             <FeDropShadow
               dx="0"
               dy="10"
@@ -167,7 +184,7 @@ export function ShortcutCard({
               stdDeviation="10"
             />
           </Filter>
-          <Filter height="160%" id="scSoftShadow" width="160%" x="-30%" y="-30%">
+          <Filter height="160%" id={softShadowId} width="160%" x="-30%" y="-30%">
             <FeDropShadow
               dx="0"
               dy="6"
@@ -179,9 +196,9 @@ export function ShortcutCard({
         </Defs>
 
         {/* Card */}
-        <G filter="url(#scCardShadow)">
+        <G filter={`url(#${cardShadowId})`}>
           <Rect
-            fill="url(#scWash)"
+            fill={`url(#${washId})`}
             height="380"
             rx="42"
             stroke={dark ? "#243430" : "#D9E1DE"}
@@ -212,7 +229,7 @@ export function ShortcutCard({
           {title}
         </SvgText>
         <SvgText
-          fill="url(#scAccent)"
+          fill={`url(#${accentId})`}
           fontFamily={typography.family}
           fontSize={fitAccentFontSize(accent)}
           fontWeight="700"
