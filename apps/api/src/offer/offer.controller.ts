@@ -43,6 +43,10 @@ import {
   FilesInterceptor,
 } from '@nestjs/platform-express';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
+import {
+  MISSING_ORDER_EVIDENCE_MAX_FILES,
+  resolveMissingOrderEvidenceMaxBytes,
+} from './missing-order-evidence.constraints';
 import { resolveDeploymentProof } from './deployment-proof';
 import { resolveIsolationAttestation } from './isolation-attestation';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
@@ -426,7 +430,18 @@ export class OfferController {
     return this.offerService.getFavoriteOfferByUser(id, page, limit);
   }
 
-  @UseInterceptors(FilesInterceptor('documents', 10))
+  // prod-readiness F11 / #1861: cap BOTH the file count and the per-file body
+  // size at the multer layer. Multer buffers each field into memory before any
+  // guard-passed handler or service code runs, so without these an
+  // authenticated caller (10 req/min below) could stream unbounded bytes into
+  // API heap and only then be told evidence upload is unavailable. The count
+  // and byte ceilings are the shared contract values, not route-local numbers —
+  // see missing-order-evidence.constraints.ts.
+  @UseInterceptors(
+    FilesInterceptor('documents', MISSING_ORDER_EVIDENCE_MAX_FILES, {
+      limits: { fileSize: resolveMissingOrderEvidenceMaxBytes() },
+    }),
+  )
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
   @TermsAccess('essential')
   @RateLimit({ windowMs: 60_000, max: 10 })

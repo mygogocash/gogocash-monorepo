@@ -107,6 +107,7 @@ import {
   MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE,
   toCustomerMissionOrderClaim,
 } from './mission-order.contract';
+import { assertMissingOrderEvidenceAcceptable } from './missing-order-evidence.constraints';
 import { AffiliateProviderRegistry } from '../affiliate/affiliate-provider.registry';
 import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
 import {
@@ -2431,6 +2432,20 @@ export class OfferService implements OnApplicationBootstrap {
         MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE,
       );
     }
+    /*
+     * #1861 — armed, not live. The fence above rejects every attachment until
+     * malware scanning exists, so with the fence standing this call always sees
+     * an empty set and does nothing.
+     *
+     * It sits here on purpose: whoever lifts the fence deletes the four lines
+     * above, and the count/type/size gate is already in the path rather than
+     * being something they must remember to add. It is unit-tested directly in
+     * missing-order-evidence.spec.ts precisely because the fence hides it from
+     * any end-to-end route today. It is a shape gate, never a safety verdict —
+     * a declared mime type is a client-supplied label, and the scan is still
+     * the thing that must land before the fence comes down.
+     */
+    assertMissingOrderEvidenceAcceptable(files);
     const [offer, user] = await Promise.all([
       this.offerModel
         .findById(offerObjectId)
