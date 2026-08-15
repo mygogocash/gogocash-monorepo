@@ -12,6 +12,7 @@ import {
   writeGranularConsent,
   _resetConsentCacheForTesting,
 } from "@mobile/pdpa/cookieConsentStorage";
+import { scannableAnalyticsPayload } from "../test-support/analyticsPayloadScan";
 
 const capture = vi.fn();
 
@@ -87,6 +88,9 @@ describe("BrandCard brand-detail navigation boundary (#1500)", () => {
       brand_id: "offer-shopee",
       source_section: "xtra",
     });
-    expect(JSON.stringify(opened?.[1])).not.toContain("9988");
+    // #1847 — scan everything EXCEPT the ids the bus mints from Math.random()
+    // and Date.now(). One of them containing "9988" by chance failed this guard
+    // on an unrelated branch; the ids cannot carry a shop id, so nothing is lost.
+    expect(scannableAnalyticsPayload(opened?.[1])).not.toContain("9988");
   });
 });

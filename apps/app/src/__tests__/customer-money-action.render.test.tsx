@@ -54,6 +54,7 @@ import {
   resolveWithdrawAvailableBalance,
   shouldStackWithdrawMyCashbackToggle,
 } from "@mobile/screens/CustomerMoneyActionScreen";
+import { scannableAnalyticsPayload } from "../test-support/analyticsPayloadScan";
 
 // Bug-hunt fixes for CustomerMoneyActionScreen:
 //  #2 — withdrawal amount was parsed with raw parseFloat ("1,500.00" -> 1, "500abc" -> 500).
@@ -354,7 +355,9 @@ describe("CustomerMoneyActionScreen D9 withdraw analytics", () => {
       entry_point: "withdraw",
     });
     expect(started?.[1]).not.toHaveProperty("balance");
-    expect(JSON.stringify(started?.[1])).not.toContain("3180");
+    // #1847 — same random-id lottery as the brand-detail guard: "3180" is a
+    // four-digit run that a base36 session or journey id can contain by chance.
+    expect(scannableAnalyticsPayload(started?.[1])).not.toContain("3180");
   });
 
   it("min-amount reject > withdraw_form_error + withdraw_blocked, no account PII", async () => {
