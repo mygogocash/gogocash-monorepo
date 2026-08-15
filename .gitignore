@@ -70,3 +70,10 @@ test-results/
 **/test-results/
 .idea/
 .vscode/
+
+# Raw design-asset drops sitting in the repo root. The exported set is the SOURCE
+# for card artwork — 768x768, opaque, wide margins — and never what ships: assets
+# are knocked out, trimmed and resized into apps/app/assets/shortcut-card-*.png
+# before use. Left untracked AND unignored, "gogocash_3d_png_set copy/" was one
+# `git add .` away from landing several MB of unusable source art in a PR.
+gogocash_3d_png_set*/
