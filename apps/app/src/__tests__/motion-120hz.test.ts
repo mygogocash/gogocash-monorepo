@@ -47,6 +47,20 @@ describe("motion 120Hz compositor contract", () => {
     expect(source).not.toContain("animatedHeight");
   });
 
+  it("GoLink sheet toggle > given a cover/uncover press > then the whole reflow rides one native LayoutAnimation", () => {
+    const source = readMobileFile("src/screens/CustomerHomeScreen.tsx");
+
+    // The cover state reflows three siblings at once (the banner unmount, the
+    // sticky-search padding, and the content sheet). Animating any one of them
+    // in isolation desynchronizes the other two — verified live on the
+    // simulator — so the toggle configures a LayoutAnimation for the NEXT
+    // layout pass and lets the native UI thread move the entire tree together.
+    // Reduced motion skips the configure call and keeps the instant snap.
+    expect(source).toContain("LayoutAnimation.configureNext");
+    expect(source).toContain("toggleMobileTabletGoLinkCovered");
+    expect(source).toMatch(/if \(!reducedMotion\)[\s\S]{0,200}LayoutAnimation\.configureNext/);
+  });
+
   it("auth web polish > given OTP and consent cells > then CSS transitions avoid paint-heavy properties", () => {
     const source = readMobileFile("src/screens/CustomerAuthScreen.tsx");
 
