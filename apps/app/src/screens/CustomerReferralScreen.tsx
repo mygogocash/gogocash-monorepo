@@ -25,6 +25,7 @@ import { trackReferralLinkShared } from "@mobile/analytics/events";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { haptics } from "@mobile/lib/haptics";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { LinearGradientFill } from "@mobile/components/GradientFill";
 import {
   FacebookBrandIcon,
   InstagramBrandIcon,
@@ -147,6 +148,32 @@ function useCopyReferralLink(
 
 
 
+/*
+ * The mint sweep under the two copy controls — the base layer of the My Wallet hero's
+ * glass panel, which is the surface the owner pointed at.
+ *
+ * Painted through LinearGradientFill (Svg) rather than the wallet's `backgroundImage`
+ * string: that property is react-native-web only, so a CSS gradient here would fade in the
+ * browser and render flat on the shipped phone.
+ */
+const EARN_PANEL_STOPS = [
+  ["0", "#8FC4F2"],
+  ["0.48", "#BFEAF0"],
+  ["1", "#B6E8D4"],
+] as const;
+
+/*
+ * Lets a test find the copy panel through the control inside it rather than through a
+ * generated class name — the same handle `account-wallet-hero` gives the wallet card.
+ */
+const EARN_PANEL_TEST_ID = "referral-earn-panel";
+
+/*
+ * One constant for the capsule's curve, because the band behind it has to bend on exactly
+ * the same radius — two literals here would drift and reopen the green corner wedges.
+ */
+const EARN_PANEL_RADIUS = 20;
+
 function ReferralEarnCard({
   displayLink,
   inviteUrl,
@@ -171,13 +198,15 @@ function ReferralEarnCard({
     setTimeout(() => setCopied(false), 1600);
   };
   return (
-    <View style={[styles.earnCard, isDesktop ? styles.earnCardDesktop : null]}>
-      <View style={styles.earnContent}>
-        <View style={styles.earnHeader}>
-          <Text numberOfLines={2} style={styles.earnTitle}>
+    <View style={styles.earnCard}>
+      {/* Owner call 2026-08-15 (option B of four, shown in preview): the heading takes a
+          solid green band, the way the My Wallet hero opens. */}
+      <View style={[styles.earnBand, isDesktop ? styles.earnBandDesktop : null]}>
+        <View style={[styles.earnHeader, isDesktop ? styles.earnHeaderDesktop : null]}>
+          <Text numberOfLines={2} style={[styles.earnTitle, styles.earnBandTitle]}>
             {tc(webReferralPage.earn.title)}
           </Text>
-          <Text numberOfLines={2} style={styles.earnBodyText}>
+          <Text numberOfLines={2} style={[styles.earnBodyText, styles.earnBandBody]}>
             {tc(webReferralPage.earn.subtitle)}
           </Text>
           {/* Hidden with the reward itself (founder call 2026-08-14): this pill is the
@@ -192,7 +221,13 @@ function ReferralEarnCard({
             </View>
           ) : null}
         </View>
-        <View style={styles.copySection}>
+        {/* The owner's one amendment to the previewed option: rounded on all four sides,
+            so the copy area reads as a capsule floating on the band rather than a panel
+            joined to it. It therefore sits INSIDE the band — the green wraps every corner.
+            `overflow` is what keeps the gradient's square corners inside the radius. */}
+        <View style={styles.earnPanel} testID={EARN_PANEL_TEST_ID}>
+          <LinearGradientFill direction="toRight" stops={EARN_PANEL_STOPS} />
+          <View style={styles.copySection}>
           <View style={styles.copyGroup}>
             <Text style={styles.copyFieldLabel}>
               {tc(webReferralPage.earn.shareTitle)}
@@ -247,7 +282,12 @@ function ReferralEarnCard({
               />
             </MotionPressable>
           </View>
+          </View>
         </View>
+      </View>
+      {/* Back on the card's own white, below the band — the share row keeps the surface it
+          already had, so its four brand marks are read against the same background. */}
+      <View style={[styles.earnBody, isDesktop ? styles.earnBodyDesktop : null]}>
         <View style={styles.socialSection}>
           <Text numberOfLines={2} style={styles.earnBodyText}>
             {tc(webReferralPage.earn.socialTitle)}
@@ -550,21 +590,76 @@ function ReferralFaqsSection({ rewardEnabled }: { rewardEnabled: boolean }) {
 
 function createReferralScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
+  /*
+   * Still the shared panel card — same white, same border, same radius, same shadow. What
+   * moved is the padding: the band and the body each own their own inset now, so the card
+   * itself is a clipping shell and the green can run edge to edge.
+   */
   earnCard: premiumPanelCardStyle(colors, {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
+    overflow: "hidden",
   }),
-  earnCardDesktop: {
-    paddingHorizontal: 32,
-    paddingVertical: 32,
+  /*
+   * Top inset only.
+   *
+   * No SIDE padding (owner call, second pass): the capsule fills the band edge to edge, so
+   * that inset belongs to the heading, the one child that still needs it.
+   *
+   * No BOTTOM padding (owner call, third pass): the capsule is the band's last child, so any
+   * bottom padding here paints a green strip between it and the white body below.
+   */
+  earnBand: {
+    backgroundColor: colors.primaryDark,
+    /* Matches the capsule's own bottom curve. The band is behind it and exactly as wide, so
+       without this the capsule's rounded bottom corners are windows onto the green. */
+    borderBottomLeftRadius: EARN_PANEL_RADIUS,
+    borderBottomRightRadius: EARN_PANEL_RADIUS,
+    gap: 28,
+    paddingTop: spacing.md,
+  },
+  earnBandDesktop: {
+    paddingTop: 32,
+  },
+  earnBody: {
+    padding: spacing.md,
+  },
+  earnBodyDesktop: {
+    padding: 32,
+  },
+  /*
+   * The capsule. Rounded on all four sides (owner amendment), full width of the band, and
+   * closing it — so the green wraps its top two corners only.
+   *
+   * `overflow: hidden` is load-bearing, not tidiness: LinearGradientFill lays an absolutely
+   * positioned Svg across the whole box, and its square corners render outside the radius
+   * on native without it.
+   */
+  earnPanel: {
+    borderRadius: EARN_PANEL_RADIUS,
+    overflow: "hidden",
+    padding: spacing.md,
   },
   earnContent: {
     gap: 28,
   },
+  /* Carries the side inset the band gave up, so the heading keeps its margin while the
+     capsule below it runs the full width. */
   earnHeader: {
     gap: 10,
+    paddingHorizontal: spacing.md,
+  },
+  earnHeaderDesktop: {
+    paddingHorizontal: 32,
   },
   earnTitle: sectionHeaderStyle(colors),
+  /* The heading colour ONLY. Kept off `earnTitle` so the locked section header stays the
+     one source of its size, weight and line height. #102217 is 1.9:1 on primaryDark. */
+  earnBandTitle: {
+    color: colors.white,
+  },
+  /* Same, for the subtitle: 5.3:1 on primaryDark, where accentSoft is 1.3:1. */
+  earnBandBody: {
+    color: "#CFF5E8",
+  },
   /* Both of the card's body lines (founder call 2026-08-14): the subtitle and the social
      heading share ONE regular-weight style, so the pair cannot drift the way this card's
      four separate type sizes did. */
@@ -576,8 +671,17 @@ function createReferralScreenStyles(colors: ThemeColors) {
     lineHeight: typography.bodyLineHeight,
   },
   copyGroup: { gap: 6 },
+  /*
+   * Fixed, not `colors.muted`, because the surface under it is fixed.
+   *
+   * Both labels moved onto the painted mint sweep with the two-tone card, and that sweep is
+   * the same three stops in light and dark — it is artwork, not a theme surface. A
+   * theme-swapping grey therefore has nothing to swap against, and muted lands at 2.16:1 on
+   * the blue stop and 3.10:1 on the lightest, under the 4.5:1 bar in BOTH themes. This dark
+   * green runs 5.53–7.92:1 across the sweep. Pinned by `referral-earn-card-two-tone`.
+   */
   copyFieldLabel: {
-    color: colors.muted,
+    color: "#0B4A38",
     fontFamily: typography.family,
     fontSize: typography.caption,
   },
@@ -617,11 +721,13 @@ function createReferralScreenStyles(colors: ThemeColors) {
     fontWeight: "700",
     lineHeight: 26,
   },
+  /*
+   * The divider is gone with the two-tone card: the band's own edge now separates this row
+   * from the copy controls, and a hairline 16 below it drew a second separator for the same
+   * break. The 18 gap between the heading and the icons is unchanged.
+   */
   socialSection: {
-    borderTopColor: colors.border,
-    borderTopWidth: 1,
     gap: 18,
-    paddingTop: 24,
   },
   socialRow: {
     alignItems: "center",
