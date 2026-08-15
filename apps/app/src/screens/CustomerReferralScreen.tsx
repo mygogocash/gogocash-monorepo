@@ -45,6 +45,7 @@ import {
 } from "@mobile/design/webDesignParity";
 import { getMobileEnv } from "@mobile/config/env";
 import { isReferralRewardEnabled } from "@mobile/config/featureFlags";
+import { referralFaqItems } from "@mobile/design/referralFaqVisibility";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -113,7 +114,7 @@ export function CustomerReferralScreen() {
       />
       <ReferralInvitationPanel liveRows={liveInviteRows} />
       {rewardEnabled ? <ReferralStepsSection /> : null}
-      <ReferralFaqsSection />
+      <ReferralFaqsSection rewardEnabled={rewardEnabled} />
     </ProfileSubPageFrame>
   );
 }
@@ -508,13 +509,15 @@ function ReferralStepsSection() {
   );
 }
 
-function ReferralFaqsSection() {
+function ReferralFaqsSection({ rewardEnabled }: { rewardEnabled: boolean }) {
   const styles = useThemedStyles(createReferralScreenStyles);
   const tc = useCopy();
   return (
     <View style={styles.faqSection}>
       <Text style={styles.faqTitle}>{tc(webReferralPage.faq.title)}</Text>
-      <CustomerFaqAccordion items={webReferralPage.faq.items} />
+      {/* Three of the four answers presuppose a live reward; the shared module
+          keeps them out of flagged-off builds. Tracking Disclaimers always shows. */}
+      <CustomerFaqAccordion items={referralFaqItems(rewardEnabled)} />
     </View>
   );
 }

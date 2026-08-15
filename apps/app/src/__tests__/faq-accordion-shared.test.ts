@@ -65,7 +65,14 @@ describe("both FAQs render one shared accordion", () => {
   });
 
   it("each page still supplies its own questions", () => {
-    expect(read(REFERRAL)).toContain("webReferralPage.faq.items");
+    // Referral's questions now pass through referralFaqVisibility, which gates the
+    // reward-presupposing entries behind the reward flag (2026-08-15). The source
+    // is still webReferralPage.faq.items — asserted where it moved, so this test
+    // keeps proving the page owns its content without pinning the plumbing.
+    expect(read(REFERRAL)).toContain("referralFaqItems(rewardEnabled)");
+    expect(read("src/design/referralFaqVisibility.ts")).toContain(
+      "webReferralPage.faq.items",
+    );
     expect(read(MISSING)).toContain("webMissingOrdersPage.faqs");
   });
 

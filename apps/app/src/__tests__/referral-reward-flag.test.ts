@@ -7,6 +7,11 @@ import {
   isReferralRewardEnabled,
   resolveReferralRewardEnabled,
 } from "@mobile/config/featureFlags";
+import {
+  REWARD_PRESUPPOSING_FAQ_QUESTIONS,
+  referralFaqItems,
+} from "@mobile/design/referralFaqVisibility";
+import { webReferralPage } from "@mobile/design/webDesignParity";
 
 /*
  * Founder call 2026-08-14: the ฿20 referral reward is not live, so the page must stop
@@ -78,6 +83,12 @@ describe("the referral screen gates every ฿20 claim behind it", () => {
     expect(screen).not.toContain("process.env.EXPO_PUBLIC_ENABLE_REFERRAL_REWARD");
   });
 
+  it("gates the FAQ list through the shared visibility module", () => {
+    // The screen must not filter inline: the question list and the filter live in
+    // referralFaqVisibility.ts, where the reward-flag suite can test them by import.
+    expect(screen).toMatch(/referralFaqItems\(rewardEnabled\)/);
+  });
+
   it("leaves the invite mechanics alone — only the payout is unavailable", () => {
     for (const kept of [
       "Copy referral link",
@@ -85,6 +96,39 @@ describe("the referral screen gates every ฿20 claim behind it", () => {
       "<ReferralFaqsSection",
     ]) {
       expect(screen, `${kept} should still render`).toContain(kept);
+    }
+  });
+});
+
+describe("referralFaqItems — the FAQs stop presupposing a reward the flag hides", () => {
+  /*
+   * Founder-call follow-up, 2026-08-15: with the payout flagged off, three of the
+   * four FAQ answers still spoke of "referral rewards" being excluded, adjusted,
+   * or changed — quietly implying a live reward under a page that promises none.
+   * Same flag, same pattern as the pill and the steps. Gated, not reworded,
+   * because the copy is web parity and an English rewording would orphan the
+   * Thai lookup (tc resolves Thai by the English text).
+   */
+  it("given the reward is off > then only reward-neutral FAQs remain", () => {
+    const questions = referralFaqItems(false).map((item) => item.question);
+
+    expect(questions).toEqual(["Tracking Disclaimers"]);
+  });
+
+  it("given the reward is on > then the full parity list renders", () => {
+    expect(referralFaqItems(true)).toEqual(webReferralPage.faq.items);
+  });
+
+  it("given the parity copy is ever reworded > then the gating list cannot silently orphan", () => {
+    // The filter matches by question text. If a question in webDesignParity.ts is
+    // renamed and this list is not, the reward FAQs would reappear in flagged-off
+    // builds with no signal — this pins every listed question to a real one.
+    const parityQuestions = webReferralPage.faq.items.map(
+      (item) => item.question,
+    );
+
+    for (const question of REWARD_PRESUPPOSING_FAQ_QUESTIONS) {
+      expect(parityQuestions).toContain(question);
     }
   });
 });
