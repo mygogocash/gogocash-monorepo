@@ -180,7 +180,6 @@ describe('InvolveService', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     process.env.INVOLVE_SECRET = 'secret-new';
-    process.env.INVOLVE_SECRET_OLD = 'secret-old';
     process.env.INVOLVE_TRACKING_HOSTS = [
       'existing.example',
       'existing-ai.example',
@@ -329,24 +328,6 @@ describe('InvolveService', () => {
         upstreamStatusCode: 401,
       });
       expect(JSON.stringify(body)).not.toContain('secret-new');
-    });
-
-    it('signInOld > given valid credentials > then caches the token under access_token_involve_old', async () => {
-      mockedAxios.post.mockResolvedValue({
-        data: { data: { token: 'tok-old' } },
-      });
-
-      await service.signInOld();
-
-      expect(mockedAxios.post).toHaveBeenCalledWith(
-        'https://api.involve.asia/api/authenticate',
-        { secret: 'secret-old', key: 'general' },
-        { timeout: 10_000 },
-      );
-      expect(cache.set).toHaveBeenCalledWith(
-        'access_token_involve_old',
-        'tok-old',
-      );
     });
   });
 

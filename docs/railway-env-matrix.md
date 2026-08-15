@@ -162,7 +162,7 @@ Optional / feature-gated (set only if used): `CORS_EXTRA_ORIGINS` (comma-separat
 origins merged into the API CORS allow-list at runtime — use for Railway preview hosts
 `*.up.railway.app` or new custom domains without a code deploy; no wildcards), e.g.
 `https://admin-staging.gogocash.co,https://app-staging.gogocash.co,https://gogocash-admin-production.up.railway.app`,
-`INVOLVE_SECRET_OLD`, MiniPay (`MINIPAY_ENABLED=false` by default;
+MiniPay (`MINIPAY_ENABLED=false` by default;
 production `SIWE_EXPECTED_DOMAIN=app.gogocash.co,beta.gogocash.co,gogocash.co,www.gogocash.co`;
 preview `SIWE_EXPECTED_DOMAIN=preview.gogocash.co,app-staging.gogocash.co`;
 plus `CHAIN_ID_WITHDRAW_CELO`, `RPC_URL_CELO`, and
@@ -172,12 +172,8 @@ plus `CHAIN_ID_WITHDRAW_CELO`, `RPC_URL_CELO`, and
 withdrawal on-chain (`PRIVATE_KEY_WITHDRAW`, `CHAIN_ID_WITHDRAW_*`, `RPC_URL_*`, `CONTRACT_WITHDRAW_ADDRESS_*`),
 legacy Google Drive (`GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI/REFRESH_TOKEN`).
 
-> ⚠️ `INVOLVE_SECRET_OLD` is **not set on `gogocash-api`** and does not need to be. Verified 2026-08-15:
-> its only consumer chain is `syncConversionOld()` → `getConversionRangeOld()` → `signInOld()`, and
-> `handleCronOld()` — the sole caller of `syncConversionOld()` — is commented out in
-> `apps/api/src/withdraw/tasksService.ts`. The legacy Involve conversion path is dormant, so the absent
-> value has no runtime effect. `docs/secret-rotation-539.md` still describes it as an active contract;
-> that is stale. Treat it as a removal candidate, not a rotation target — see #1707.
+> ⚠️ `INVOLVE_SECRET_OLD` no longer exists. Its only consumer was a legacy conversion cron whose
+> entry point had been commented out, and #1707 removed the whole chain. Do not set it on any stack.
 
 ## gogocash-admin
 

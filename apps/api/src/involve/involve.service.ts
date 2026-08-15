@@ -853,23 +853,6 @@ export class InvolveService implements OnModuleInit {
     return token;
   }
 
-  async signInOld() {
-    const res = await axios.post(
-      `${this.endpoint}/authenticate`,
-      {
-        secret: process.env.INVOLVE_SECRET_OLD,
-        key: 'general',
-      },
-      { timeout: PROVIDER_TIMEOUT_MS },
-    );
-
-    await this.cacheManager.set(
-      'access_token_involve_old',
-      res.data.data.token,
-    );
-
-    return res.data;
-  }
   createDeeplinkMongo(
     createInvolveDto: CreateAffiliateDto & {
       user_id: string;
@@ -2830,92 +2813,6 @@ export class InvolveService implements OnModuleInit {
       if (error.response?.data?.status_code === 401) {
         await this.signIn();
         return this.getConversionRange(payload, range, filters);
-      }
-      throw new Error(error.message || 'Failed to get conversion');
-    }
-  }
-
-  async getConversionRangeOld(
-    payload: RequestGetConversion,
-    filter: any = null,
-  ) {
-    let token = await this.cacheManager.get('access_token_involve_old');
-    if (!token) {
-      await this.signInOld();
-      token = await this.cacheManager.get('access_token_involve_old');
-    }
-    try {
-      let filters = {
-        page: payload.page?.toString() || '1',
-        limit: payload.limit?.toString() || '100',
-      };
-      if (filter) {
-        filters = { ...filters, ...filter };
-      }
-      this.logger.debug(`filters: ${JSON.stringify(filters)}`);
-
-      const res = await axios.post(
-        `${this.endpoint}/conversions/range`,
-        {
-          ...filters,
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        },
-      );
-      return res.data;
-    } catch (error: any) {
-      console.error(
-        'Error get conversion:',
-        error.response?.data || error.message,
-      );
-      if (error.response?.data?.status_code === 401) {
-        await this.signInOld();
-        return this.getConversionAllOld(payload);
-      }
-      throw new Error(error.message || 'Failed to get conversion');
-    }
-  }
-
-  async getConversionAllOld(payload: RequestGetConversion, filter: any = null) {
-    let token = await this.cacheManager.get('access_token_involve_old');
-    if (!token) {
-      await this.signInOld();
-      token = await this.cacheManager.get('access_token_involve_old');
-    }
-    try {
-      const filters = {
-        page: payload.page || 1,
-        limit: payload.limit || 100,
-      };
-      if (filter) {
-        filters['filters'] = filter;
-      }
-      const res = await axios.post(
-        `${this.endpoint}/conversions/all`,
-        {
-          ...filters,
-          // filters: {
-          //   offer_id: Number(offer_id),
-          // },
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        },
-      );
-      return res.data;
-    } catch (error: any) {
-      console.error(
-        'Error get conversion:',
-        error.response?.data || error.message,
-      );
-      if (error.response?.data?.status_code === 401) {
-        await this.signInOld();
-        return this.getConversionAllOld(payload);
       }
       throw new Error(error.message || 'Failed to get conversion');
     }

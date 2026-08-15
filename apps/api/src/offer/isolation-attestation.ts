@@ -200,10 +200,10 @@ function buildAttestation(
       host_class: r2HostClass,
     },
     providers: {
-      involve:
-        env.INVOLVE_SECRET?.trim() || env.INVOLVE_SECRET_OLD?.trim()
-          ? 'present'
-          : 'absent',
+      // #1707 — INVOLVE_SECRET_OLD used to count as presence here. Its only
+      // consumer (the legacy conversion cron) was dead code and has been
+      // removed, so a stack carrying only that variable configures nothing.
+      involve: env.INVOLVE_SECRET?.trim() ? 'present' : 'absent',
       optimise: env.OPTIMISE_API_KEY?.trim() ? 'present' : 'absent',
       accesstrade: env.ACCESSTRADE_POSTBACK_SECRET?.trim()
         ? 'present'

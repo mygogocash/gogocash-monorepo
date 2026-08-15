@@ -44,11 +44,13 @@ test("Railway apply contract preseeds rotation dependencies without printing val
   )?.[1];
   assert.ok(preseedBlock, "rotation preseed key contract must exist");
 
+  // #1707 — INVOLVE_SECRET_OLD was removed from the preseed contract with the
+  // dead legacy conversion chain it fed. Requiring a variable that must no
+  // longer be set would break the preseed run outright.
   const expectedPreseedKeys = [
     "ANALYTICS_ACTOR_HMAC_SECRET",
     "MEDIA_UPLOAD_SIGNING_SECRET",
     "INVOLVE_SECRET",
-    "INVOLVE_SECRET_OLD",
   ];
   assert.deepEqual(
     preseedBlock
@@ -80,7 +82,8 @@ test("rotation runbook treats Railway as live and GCP as rollback only", () => {
 
   assert.match(runbook, /Canonical production is Railway/);
   assert.match(runbook, /Cloud Run.*rollback/i);
-  assert.match(runbook, /INVOLVE_SECRET_OLD/);
+  // #1707 — the runbook keeps the name only to say it was removed.
+  assert.match(runbook, /INVOLVE_SECRET_OLD[\s\S]{0,400}removed/);
   assert.match(runbook, /ANALYTICS_ACTOR_HMAC_SECRET/);
   assert.match(runbook, /MEDIA_UPLOAD_SIGNING_SECRET/);
   assert.match(runbook, /before (?:either )?JWT/i);

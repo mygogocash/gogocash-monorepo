@@ -409,12 +409,19 @@ describe('resolveIsolationAttestation — feature flags and provider flags', () 
     expect(result.providers.analytics).toBe('present');
   });
 
-  it('reads INVOLVE_SECRET_OLD as involve presence fallback', () => {
+  /*
+   * #1707 — inverted deliberately. INVOLVE_SECRET_OLD was a presence fallback
+   * for a legacy conversion cron that has been removed as dead code, so a stack
+   * carrying only that variable now configures no Involve integration at all
+   * and must not report itself as provisioned.
+   */
+  it('no longer treats INVOLVE_SECRET_OLD as involve presence', () => {
     const result = resolveIsolationAttestation({
       ...PREVIEW_ISOLATED_ENV,
+      INVOLVE_SECRET: '',
       INVOLVE_SECRET_OLD: 'old-secret',
     });
-    expect(result.providers.involve).toBe('present');
+    expect(result.providers.involve).toBe('absent');
   });
 
   it('disables cron only when CRON_ENABLED=false', () => {

@@ -53,10 +53,11 @@ restriction/revocation receipt for each confirmed provider credential.
 1. Restrict the historical Firebase browser/API keys in Google Cloud to the
    intended applications and required APIs. Attach value-free restriction
    receipts.
-2. Rotate both Involve credentials in the provider portal:
-   `INVOLVE_SECRET` is the current integration and `INVOLVE_SECRET_OLD` is still
-   consumed by legacy conversion methods. They are separate active contracts,
-   not a temporary old-value fallback.
+2. Rotate `INVOLVE_SECRET` in the provider portal. This step previously also
+   covered `INVOLVE_SECRET_OLD`, described here as a separate active contract
+   consumed by legacy conversion methods. That was stale: its entry point
+   (`handleCronOld`) had been commented out, so the chain was unreachable.
+   #1707 removed the code and the variable — do not rotate or reprovision it.
 3. Preseed independent `ANALYTICS_ACTOR_HMAC_SECRET` and
    `MEDIA_UPLOAD_SIGNING_SECRET` values on every active and rollback API stack.
 4. Verify Involve activation/current and legacy conversion reads, analytics
@@ -87,7 +88,6 @@ That mode requires and stages only:
 - `ANALYTICS_ACTOR_HMAC_SECRET`
 - `MEDIA_UPLOAD_SIGNING_SECRET`
 - `INVOLVE_SECRET`
-- `INVOLVE_SECRET_OLD`
 
 The script passes each value through stdin, never process arguments, and stages
 the complete phase with `--skip-deploys`. After every variable succeeds, it
@@ -104,7 +104,7 @@ Run rollback secret versions without sending traffic or enabling schedulers.
 | 1   | Cloudflare R2 media access key     | Cloudflare R2 token management       | Active and rollback media stacks | Keep separate from backup and restore credentials.                     |
 | 2   | Cloudflare API token               | Cloudflare API Tokens                | DNS/Workers automation consumers | Scope the replacement minimally.                                       |
 | 3   | Resend API key                     | Resend API Keys                      | Active and rollback API stacks   | Verify a transactional email before revocation.                        |
-| 4   | Current and legacy Involve secrets | Involve Asia portal                  | Active and rollback API stacks   | Verify both current activation and legacy conversion reads.            |
+| 4   | Involve integration secret         | Involve Asia portal                  | Active and rollback API stacks   | Verify current activation reads. (Legacy chain removed in #1707.)               |
 | 5   | MongoDB application credential     | Atlas Database Access                | Active and rollback API stacks   | Prefer a scoped app user over root.                                    |
 | 6   | Analytics/media derivation secrets | Generate independent 32+ byte values | Active and rollback API stacks   | Must exist before either JWT rotation.                                 |
 | 7   | `JWT_ADMIN_SECRET`                 | Generate a fresh 32+ byte value      | Every admin trust domain         | Rotate independently; prove old-token rejection.                       |

@@ -21,12 +21,6 @@ export class TasksService {
     await this.jobService.syncConversion();
   }
 
-  // @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
-  // async handleCronOld() {
-  //   this.logger.debug('Called when the current time is every day at midnight');
-  //   await this.jobService.syncConversionOld();
-  // }
-
   // add conversion reward every 7th day of every month
   // @Cron('0 0 0 7 * *')
   // @Cron(CronExpression.EVERY_MINUTE)

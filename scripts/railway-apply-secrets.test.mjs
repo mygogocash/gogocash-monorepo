@@ -1369,7 +1369,6 @@ test("rotation preseed > requires and applies JWT-independent dependencies only"
         "ANALYTICS_ACTOR_HMAC_SECRET=analytics-test-only",
         "MEDIA_UPLOAD_SIGNING_SECRET=media-test-only",
         "INVOLVE_SECRET=current-test-only",
-        "INVOLVE_SECRET_OLD=rollback-test-only",
         "JWT_SECRET=must-not-apply",
         "JWT_ADMIN_SECRET=must-not-apply-either",
       ].join("\n"),
@@ -1381,28 +1380,32 @@ test("rotation preseed > requires and applies JWT-independent dependencies only"
     "ANALYTICS_ACTOR_HMAC_SECRET",
     "MEDIA_UPLOAD_SIGNING_SECRET",
     "INVOLVE_SECRET",
-    "INVOLVE_SECRET_OLD",
   ]) {
     assert.match(result.output, new RegExp(`set\\s+${key} -> gogocash-api`));
   }
+  // #1707 — removed with the dead legacy conversion chain. Staging it again
+  // would reprovision a credential that must no longer exist anywhere.
+  assert.doesNotMatch(result.output, /set\s+INVOLVE_SECRET_OLD/);
   assert.doesNotMatch(result.output, /set\s+JWT_SECRET/);
   assert.doesNotMatch(result.output, /set\s+JWT_ADMIN_SECRET/);
   assert.doesNotMatch(result.output, /test-only|must-not-apply/);
 });
 
 test("rotation preseed > missing a dependency fails before writes", () => {
+  // #1707 — this used to omit INVOLVE_SECRET_OLD, which is no longer required
+  // and would now pass. Omit a key that is still part of the contract so the
+  // guard is actually exercised.
   const result = runPreseed(
     envFile(
       [
         "ANALYTICS_ACTOR_HMAC_SECRET=analytics-test-only",
         "MEDIA_UPLOAD_SIGNING_SECRET=media-test-only",
-        "INVOLVE_SECRET=current-test-only",
       ].join("\n"),
     ),
   );
 
   assert.notEqual(result.status, 0);
-  assert.match(result.output, /INVOLVE_SECRET_OLD/);
+  assert.match(result.output, /INVOLVE_SECRET/);
   assert.doesNotMatch(result.output, /set\s+/);
 });
 
@@ -1412,14 +1415,12 @@ test("rotation preseed > passes values on stdin, suppresses partial deploys, the
     "analytics-test-only",
     "media-test-only",
     "current-test-only",
-    "rollback-test-only",
   ];
   const file = mutationEnvFile(
     [
       `ANALYTICS_ACTOR_HMAC_SECRET=${secretValues[0]}`,
       `MEDIA_UPLOAD_SIGNING_SECRET=${secretValues[1]}`,
       `INVOLVE_SECRET=${secretValues[2]}`,
-      `INVOLVE_SECRET_OLD=${secretValues[3]}`,
     ].join("\n"),
     "production",
   );
@@ -1436,10 +1437,10 @@ test("rotation preseed > passes values on stdin, suppresses partial deploys, the
   const output = `${result.stdout}${result.stderr}${calls}`;
 
   assert.equal(result.status, 0, output);
-  assert.equal((calls.match(/<variable> <set>/g) ?? []).length, 4);
+  assert.equal((calls.match(/<variable> <set>/g) ?? []).length, 3);
   assert.equal((calls.match(/<redeploy>/g) ?? []).length, 1);
-  assert.equal((calls.match(/<--stdin>/g) ?? []).length, 4);
-  assert.equal((calls.match(/<--skip-deploys>/g) ?? []).length, 4);
+  assert.equal((calls.match(/<--stdin>/g) ?? []).length, 3);
+  assert.equal((calls.match(/<--skip-deploys>/g) ?? []).length, 3);
   for (const value of secretValues) {
     assert.doesNotMatch(output, new RegExp(value));
   }

@@ -120,47 +120,6 @@ export class JobService {
     return { fetched: allConversions.length };
   }
 
-  async syncConversionOld() {
-    const allOffers = await this.involveService.getConversionRangeOld(
-      {
-        page: 1,
-        limit: 100,
-      },
-      {
-        start_date: this.start,
-        end_date: this.end,
-      },
-    );
-
-    let allConversions = allOffers.data.data;
-    let currentPage = 1;
-
-    while (allOffers.data.nextPage) {
-      currentPage++;
-      const nextConversions = await this.involveService.getConversionRangeOld(
-        {
-          page: currentPage,
-          limit: 100,
-        },
-        {
-          start_date: this.start,
-          end_date: this.end,
-        },
-      );
-      allConversions = allConversions.concat(nextConversions.data.data);
-      allOffers.data.nextPage = nextConversions.data.nextPage;
-    }
-    this.logger.log(`allConversions Old count: ${allConversions?.length}`);
-
-    for (const conversion of allConversions) {
-      await this.conversionIngestService.upsertFromAuthoritativePull(
-        conversion,
-        'involve',
-      );
-      await new Promise((r) => setTimeout(r, 1000));
-    }
-  }
-
   async syncOptimiseConversions(startDate?: string, endDate?: string) {
     if (process.env.ENABLE_OPTIMISE_CONVERSION_INGESTION !== 'true') {
       return;

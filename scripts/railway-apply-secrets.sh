@@ -150,7 +150,6 @@ API_KEYS=(
   MONGO_URI
   ANALYTICS_ACTOR_HMAC_SECRET
   MEDIA_UPLOAD_SIGNING_SECRET
-  INVOLVE_SECRET_OLD
   INVOLVE_SECRET
   JWT_SECRET
   JWT_ADMIN_SECRET
@@ -228,7 +227,6 @@ ROTATION_PRESEED_KEYS=(
   ANALYTICS_ACTOR_HMAC_SECRET
   MEDIA_UPLOAD_SIGNING_SECRET
   INVOLVE_SECRET
-  INVOLVE_SECRET_OLD
 )
 
 MANAGED_KEYS=(
@@ -893,7 +891,6 @@ require_rotation_preseed() {
     ANALYTICS_ACTOR_HMAC_SECRET
     MEDIA_UPLOAD_SIGNING_SECRET
     INVOLVE_SECRET
-    INVOLVE_SECRET_OLD
   )
   local missing=()
   local key
@@ -906,10 +903,6 @@ require_rotation_preseed() {
   fi
   if [[ "$ANALYTICS_ACTOR_HMAC_SECRET" == "$MEDIA_UPLOAD_SIGNING_SECRET" ]]; then
     echo "ERROR: analytics HMAC and media signing secrets must be independent." >&2
-    exit 1
-  fi
-  if [[ "$INVOLVE_SECRET" == "$INVOLVE_SECRET_OLD" ]]; then
-    echo "ERROR: current and legacy Involve credentials must differ." >&2
     exit 1
   fi
 }
