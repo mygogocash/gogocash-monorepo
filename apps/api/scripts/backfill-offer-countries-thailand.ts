@@ -28,6 +28,7 @@
 import 'dotenv/config';
 import mongoose, { Model } from 'mongoose';
 import { Offer, OfferSchema } from '../src/offer/schemas/offer.schema';
+import { countriesToIso2Tokens } from '../src/utils/country';
 
 const UNTAGGED_FILTER = {
   $or: [
@@ -75,13 +76,35 @@ async function main() {
   }
 
   const result = await OfferModel.updateMany(UNTAGGED_FILTER, {
-    $set: { countries: 'Thailand' },
+    $set: { countries: 'Thailand', countries_iso: ['TH'] },
   });
   console.log(
     `[backfill-offer-countries] done — matched=${toUpdate} updated=${
       result.modifiedCount ?? 0
     }`,
   );
+
+  // Phase 2 (M2): stamp `countries_iso` on every already-tagged row so the
+  // country filter can switch from $regex to the indexed $in. Idempotent —
+  // only rows still missing the derived field are touched.
+  const isoMissing = await OfferModel.find(
+    { countries: { $type: 'string', $ne: '' }, countries_iso: { $exists: false } },
+    { countries: 1 },
+  ).lean();
+  console.log(
+    `[backfill-offer-countries] countries_iso missing on ${isoMissing.length} tagged rows`,
+  );
+  let isoStamped = 0;
+  for (const row of isoMissing) {
+    const tokens = countriesToIso2Tokens(String(row.countries ?? ''));
+    if (tokens.length === 0) continue;
+    await OfferModel.updateOne(
+      { _id: row._id },
+      { $set: { countries_iso: tokens } },
+    );
+    isoStamped += 1;
+  }
+  console.log(`[backfill-offer-countries] countries_iso stamped=${isoStamped}`);
   await mongoose.disconnect();
 }
 

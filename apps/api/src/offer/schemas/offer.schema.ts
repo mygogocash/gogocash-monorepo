@@ -124,6 +124,20 @@ export class Offer {
   @Prop()
   countries: string;
 
+  /**
+   * ISO-2 tokens derived from `countries` (M2, SEA expansion) — multikey
+   * equality replacement for the `$regex` country filter, which the
+   * `brand_country_lookup` equality index cannot serve and which turns the
+   * hot browse path into a collection scan as the catalog multiplies.
+   * `GLOBAL`/`INTERNATIONAL` markers survive as their own tokens. Dual-
+   * written by every `countries` writer; backfilled by
+   * `backfill-offer-countries-thailand.ts`. Reads switch to
+   * `{ countries_iso: { $in: [...] } }` only after the production backfill
+   * is verified (expand → backfill → switch).
+   */
+  @Prop({ type: [String], required: false })
+  countries_iso?: string[];
+
   @Prop()
   commissions: { [key: string]: string }[];
 
@@ -476,3 +490,5 @@ OfferSchema.index(
   { brand_id: 1, countries: 1 },
   { name: 'brand_country_lookup' },
 );
+/** M2 — multikey ISO-2 country tokens; serves the post-backfill $in filter. */
+OfferSchema.index({ countries_iso: 1 }, { name: 'countries_iso_multikey' });

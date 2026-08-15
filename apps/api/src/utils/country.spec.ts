@@ -1,4 +1,46 @@
-import { countryFilterRegex } from './country';
+import {
+  countriesToIso2Tokens,
+  countryExactMatchRegex,
+  countryFilterRegex,
+} from './country';
+
+describe('countriesToIso2Tokens — countries_iso dual-write (M2)', () => {
+  it('canonicalises full names and ISO-2, dedup and order-preserving', () => {
+    expect(countriesToIso2Tokens('Thailand, vietnam, VN , PH')).toEqual([
+      'TH',
+      'VN',
+      'PH',
+    ]);
+  });
+
+  it('keeps the International/Global availability markers as tokens', () => {
+    expect(countriesToIso2Tokens('International')).toEqual(['INTERNATIONAL']);
+    expect(countriesToIso2Tokens('TH, global')).toEqual(['TH', 'GLOBAL']);
+  });
+
+  it('returns empty for blank input (row stays invisible, never mis-tagged)', () => {
+    expect(countriesToIso2Tokens('')).toEqual([]);
+    expect(countriesToIso2Tokens(undefined)).toEqual([]);
+    expect(countriesToIso2Tokens(' , ')).toEqual([]);
+  });
+});
+
+describe('countryExactMatchRegex — single-value country fields (M2)', () => {
+  it('matches every known spelling, whole-string anchored', () => {
+    const source = countryExactMatchRegex('VN');
+    expect(source).not.toBeNull();
+    const regex = new RegExp(source as string, 'i');
+    expect(regex.test('Vietnam')).toBe(true);
+    expect(regex.test('VN')).toBe(true);
+    expect(regex.test('Vietnam2')).toBe(false);
+    expect(regex.test('TH,Vietnam')).toBe(false);
+  });
+
+  it('returns null for blank input', () => {
+    expect(countryExactMatchRegex('')).toBeNull();
+    expect(countryExactMatchRegex(undefined)).toBeNull();
+  });
+});
 
 // #728: legacy `International`/`Global` offers are available in every market, so
 // the country browse filter must match them for any requested country while

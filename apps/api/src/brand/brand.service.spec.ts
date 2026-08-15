@@ -853,7 +853,7 @@ describe('BrandService', () => {
       );
       expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
         { _id: integrationId, brand_id: brandId },
-        { $set: { countries: 'Thailand' } },
+        { $set: { countries: 'Thailand', countries_iso: ['TH'] } },
         { returnDocument: 'after', session: { id: 'session' } },
       );
     });

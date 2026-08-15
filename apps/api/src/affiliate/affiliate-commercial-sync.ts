@@ -204,7 +204,10 @@ export function buildManagedAffiliateSyncUpdate(
       status: 'pending_review',
       disabled: true,
       ...(trimmedString(market)
-        ? { countries: trimmedString(market)!.toUpperCase() }
+        ? {
+            countries: trimmedString(market)!.toUpperCase(),
+            countries_iso: [trimmedString(market)!.toUpperCase()],
+          }
         : {}),
       ...(seededTrackingLink ? { tracking_link: seededTrackingLink } : {}),
       ...(seededPreviewUrl ? { preview_url: seededPreviewUrl } : {}),

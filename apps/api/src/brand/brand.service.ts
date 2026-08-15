@@ -13,7 +13,7 @@ import {
   mongoSetUpdate,
   mongoCaseInsensitiveRegex,
 } from 'src/common/mongo-query';
-import { countryFilterRegex } from 'src/utils/country';
+import { countriesToIso2Tokens, countryFilterRegex } from 'src/utils/country';
 import { Brand, BrandDocument } from './schemas/brand.schema';
 import { Offer, OfferDocument } from '../offer/schemas/offer.schema';
 import { BrandRoute, BrandRouteDocument } from './schemas/brand-route.schema';
@@ -887,6 +887,7 @@ export class BrandService {
             marketplace_store_offer: false,
             categories: '',
             countries: countries.join(', '),
+            countries_iso: countriesToIso2Tokens(countries.join(', ')),
             commissions: [],
             special_commissions: [],
             tracking_link: trackingLink,
@@ -1006,6 +1007,7 @@ export class BrandService {
           is_global: Boolean(brand.is_global),
           default_country: brand.default_country,
           countries: countries.join(', '),
+          countries_iso: countriesToIso2Tokens(countries.join(', ')),
         },
       },
       {
@@ -1434,7 +1436,12 @@ export class BrandService {
     ];
     await this.offerModel.findOneAndUpdate(
       { _id: integrationId, brand_id: brandId },
-      { $set: { countries: countries.join(', ') } },
+      {
+        $set: {
+          countries: countries.join(', '),
+          countries_iso: countriesToIso2Tokens(countries.join(', ')),
+        },
+      },
       { returnDocument: 'after', ...(session ? { session } : {}) },
     );
   }

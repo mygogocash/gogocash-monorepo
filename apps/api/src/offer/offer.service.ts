@@ -77,7 +77,7 @@ import { SearchBlacklist } from 'src/admin/search/schemas/blacklist.schema';
 import type { MissingOrderBrandOption } from '@gogocash/contracts';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
-import { countryFilterRegex } from 'src/utils/country';
+import { countriesToIso2Tokens, countryFilterRegex } from 'src/utils/country';
 import { toMarket } from 'src/utils/market';
 import { requireObjectId, mongoSetUpdate } from 'src/common/mongo-query';
 import {
@@ -1399,6 +1399,9 @@ export class OfferService implements OnApplicationBootstrap {
           categories:
             String(body.categories ?? 'Shopping').trim() || 'Shopping',
           countries: String(body.countries ?? 'Thailand').trim() || 'Thailand',
+          countries_iso: countriesToIso2Tokens(
+            String(body.countries ?? 'Thailand').trim() || 'Thailand',
+          ),
           commissions: [
             {
               Commission:
@@ -1496,6 +1499,9 @@ export class OfferService implements OnApplicationBootstrap {
           marketplace_store_offer: true,
           categories,
           countries: String(body.countries ?? 'Thailand').trim() || 'Thailand',
+          countries_iso: countriesToIso2Tokens(
+            String(body.countries ?? 'Thailand').trim() || 'Thailand',
+          ),
           commissions: [
             {
               Commission:
