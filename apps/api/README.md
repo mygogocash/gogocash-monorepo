@@ -21,7 +21,7 @@ This API lives in the `gogocash-monorepo` Turborepo alongside the apps that cons
 
 - Read these files first: `src/app.module.ts`, `src/auth/auth.service.ts`, `src/involve/involve.service.ts`, `src/withdraw/withdraw.service.ts`.
 - This repo is the contract source of truth. If you change controller response shapes, update both the `app` (Expo) and `admin` (Next.js) workspaces in the same task.
-- Involve secrets are `INVOLVE_SECRET` and `INVOLVE_SECRET_OLD`. Both are ACTIVE contracts — the second is not a stale fallback; `signInOld()` uses it for legacy conversion reads. `.env.example` used to misspell both as `INVOVLE_*`, which nothing reads; that is fixed, so do not re-add the misspelled names.
+- Involve secrets are `INVOLVE_SECRET` (active) and `INVOLVE_SECRET_OLD` (dormant — its consumer `handleCronOld()` is commented out in `withdraw/tasksService.ts`, so nothing reaches `signInOld()`). `.env.example` used to misspell both as `INVOVLE_*`, which nothing reads; that is fixed, so do not re-add the misspelled names.
 - Withdrawal, point, and conversion logic cross module boundaries. Search both controllers and services before changing finance behavior.
 - Product analytics now live in this repo too. Read `src/analytics/*`, `src/auth/auth.controller.ts`, and `src/withdraw/cronjob/job.service.ts` before touching PostHog events, headers, or flags.
 

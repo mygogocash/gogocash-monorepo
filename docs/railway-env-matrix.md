@@ -172,9 +172,12 @@ plus `CHAIN_ID_WITHDRAW_CELO`, `RPC_URL_CELO`, and
 withdrawal on-chain (`PRIVATE_KEY_WITHDRAW`, `CHAIN_ID_WITHDRAW_*`, `RPC_URL_*`, `CONTRACT_WITHDRAW_ADDRESS_*`),
 legacy Google Drive (`GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI/REFRESH_TOKEN`).
 
-> ⚠️ `INVOLVE_SECRET_OLD` is a separate active contract, not a stale fallback: `signInOld()` reads it
-> for legacy conversion. Verified 2026-08-15 as NOT set on `gogocash-api`, so those reads authenticate
-> with `undefined` — see #1707.
+> ⚠️ `INVOLVE_SECRET_OLD` is **not set on `gogocash-api`** and does not need to be. Verified 2026-08-15:
+> its only consumer chain is `syncConversionOld()` → `getConversionRangeOld()` → `signInOld()`, and
+> `handleCronOld()` — the sole caller of `syncConversionOld()` — is commented out in
+> `apps/api/src/withdraw/tasksService.ts`. The legacy Involve conversion path is dormant, so the absent
+> value has no runtime effect. `docs/secret-rotation-539.md` still describes it as an active contract;
+> that is stale. Treat it as a removal candidate, not a rotation target — see #1707.
 
 ## gogocash-admin
 
