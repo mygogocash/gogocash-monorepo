@@ -83,15 +83,17 @@ export class OfferController {
   }
 
   @Get('top-brands')
-  getTopBrands() {
+  getTopBrands(@Query('country') country?: string) {
     // Public home "top brands" — admin-curated via PUT /admin/top-brands.
-    return this.offerService.getDisplayTopBrands();
+    // ?country selects the market curation; absent → TH (M0.5).
+    return this.offerService.getDisplayTopBrands(country);
   }
 
   @Get('landing-rails')
-  getLandingRails() {
+  getLandingRails(@Query('country') country?: string) {
     // Public home curated rails — admin-managed via PUT /admin/landing-rails.
-    return this.offerService.getDisplayLandingRails();
+    // ?country selects the market rail set; absent → TH (M0.5).
+    return this.offerService.getDisplayLandingRails(country);
   }
 
   @UseInterceptors(

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import { countryExactMatchRegex } from 'src/utils/country';
 
 // mongoose 9 does not root-export FilterQuery; the codebase types query filters
 // as plain objects. Keep that idiom + cast at the model call sites.
@@ -72,10 +73,16 @@ export class ExploreService {
     now: Date = new Date(),
   ): Promise<Envelope<Record<string, unknown>>> {
     const country = query.country?.trim() || DEFAULT_COUNTRY;
+    // M2 — match every known spelling of the country, whole-string anchored:
+    // the app sends ISO-2 ("VN") while Involve rows store full names
+    // ("Vietnam"). The old `^<input>$` exact regex could never match across
+    // that spelling gap (same bug class as the 2026-07-10 offer-browse fix).
+    const countryRegexSource =
+      countryExactMatchRegex(country) ?? `^${escapeRegex(DEFAULT_COUNTRY)}$`;
     const filter: QueryFilter = {
       source: INVOLVE_SHOP_SOURCE,
       marketplace: INVOLVE_SHOP_MARKETPLACE,
-      country: new RegExp(`^${escapeRegex(country)}$`, 'i'),
+      country: new RegExp(countryRegexSource, 'i'),
       ...activeWindowClause('periodEnd', now),
     };
     if (query.shopType) filter.shopType = query.shopType;

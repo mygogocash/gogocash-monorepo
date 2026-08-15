@@ -38,6 +38,40 @@ export interface XtraSyncSummary {
   softDeleted: number;
 }
 
+/** ISO-2 → Involve Xtra `country` filter value. Launch markets only. */
+const XTRA_MARKET_COUNTRY: Readonly<Record<string, string>> = {
+  TH: 'Thailand',
+  VN: 'Vietnam',
+  PH: 'Philippines',
+  LA: 'Laos',
+};
+
+/**
+ * Markets the Xtra syncs pull (M2, SEA expansion): comma-separated ISO-2 in
+ * `INVOLVE_XTRA_MARKETS`, default TH — replacing the hardcoded 'Thailand'
+ * filter literals. Unknown codes are dropped with a warning rather than
+ * failing the sync; an empty result falls back to Thailand so a typo'd
+ * variable can never stop the existing market's catalog.
+ */
+export function resolveXtraMarketCountries(
+  env: NodeJS.ProcessEnv = process.env,
+  warn: (message: string) => void = () => undefined,
+): string[] {
+  const raw = String(env.INVOLVE_XTRA_MARKETS ?? 'TH');
+  const countries: string[] = [];
+  for (const token of raw.split(',')) {
+    const iso2 = token.trim().toUpperCase();
+    if (!iso2) continue;
+    const country = XTRA_MARKET_COUNTRY[iso2];
+    if (!country) {
+      warn(`INVOLVE_XTRA_MARKETS: unknown market '${token.trim()}' ignored`);
+      continue;
+    }
+    if (!countries.includes(country)) countries.push(country);
+  }
+  return countries.length > 0 ? countries : ['Thailand'];
+}
+
 interface InvolveEnvelope<T> {
   data?: {
     page?: number;
@@ -65,41 +99,53 @@ export class CommissionsXtraSyncService {
     private readonly analytics: AnalyticsService,
   ) {}
 
-  /** REQ-SYNC-1 — Shopee Commission Xtra shops (Thailand, v1). */
+  /** REQ-SYNC-1 — Shopee Commission Xtra shops (configured markets, M2). */
   async syncShopeeXtra(): Promise<XtraSyncSummary> {
     const now = new Date();
-    const { rows, pages } = await this.fetchAllPages<ShopeeXtraRow>(
-      '/shopeextra/all',
-      { filters: { country: 'Thailand', sort_type: 'default' }, limit: 200 },
+    const markets = resolveXtraMarketCountries(process.env, (message) =>
+      this.logger.warn(message),
     );
 
+    // Aggregate seen ids ACROSS markets before the soft-delete sweep — the
+    // sweep is source-wide ($nin over every active shop), so sweeping after
+    // a single market's pull would deactivate every other market's catalog.
     const seenShopIds: number[] = [];
+    let pages = 0;
+    let fetched = 0;
     let upserted = 0;
     let skipped = 0;
-    for (const raw of rows) {
-      const mapped = mapShopeeXtraRow(raw);
-      if (!mapped) {
-        skipped += 1;
-        continue;
+    for (const country of markets) {
+      const page = await this.fetchAllPages<ShopeeXtraRow>('/shopeextra/all', {
+        filters: { country, sort_type: 'default' },
+        limit: 200,
+      });
+      pages += page.pages;
+      fetched += page.rows.length;
+      for (const raw of page.rows) {
+        const mapped = mapShopeeXtraRow(raw);
+        if (!mapped) {
+          skipped += 1;
+          continue;
+        }
+        const offerId = await this.resolveOfferId(
+          mapped.parentOfferName,
+          mapped.country,
+        );
+        await this.shopModel.updateOne(
+          { source: mapped.source, shopId: mapped.shopId },
+          { $set: { ...mapped, offerId, active: true, syncedAt: now } },
+          { upsert: true },
+        );
+        seenShopIds.push(mapped.shopId);
+        upserted += 1;
       }
-      const offerId = await this.resolveOfferId(
-        mapped.parentOfferName,
-        mapped.country,
-      );
-      await this.shopModel.updateOne(
-        { source: mapped.source, shopId: mapped.shopId },
-        { $set: { ...mapped, offerId, active: true, syncedAt: now } },
-        { upsert: true },
-      );
-      seenShopIds.push(mapped.shopId);
-      upserted += 1;
     }
 
     const softDeleted = await this.softDeleteMissingShops(seenShopIds, now);
     const summary: XtraSyncSummary = {
       source: INVOLVE_SHOP_SOURCE,
       pages,
-      fetched: rows.length,
+      fetched,
       upserted,
       skipped,
       softDeleted,
@@ -108,38 +154,49 @@ export class CommissionsXtraSyncService {
     return summary;
   }
 
-  /** REQ-SYNC-2 — voucher campaigns (coupons only). */
+  /** REQ-SYNC-2 — voucher campaigns (coupons only, configured markets M2). */
   async syncCampaigns(): Promise<XtraSyncSummary> {
     const now = new Date();
-    const { rows, pages } = await this.fetchAllPages<CampaignRow>(
-      '/campaigns/all',
-      { filters: { coupons_only: true, country: 'Thailand' }, limit: 100 },
+    const markets = resolveXtraMarketCountries(process.env, (message) =>
+      this.logger.warn(message),
     );
 
+    // Same cross-market aggregation as syncShopeeXtra: the soft-delete sweep
+    // is source-wide, so it may only run once with every market's ids.
     const seenIds: number[] = [];
+    let pages = 0;
+    let fetched = 0;
     let upserted = 0;
     let skipped = 0;
-    for (const raw of rows) {
-      const mapped = mapCampaignRow(raw);
-      if (!mapped) {
-        skipped += 1;
-        continue;
+    for (const country of markets) {
+      const page = await this.fetchAllPages<CampaignRow>('/campaigns/all', {
+        filters: { coupons_only: true, country },
+        limit: 100,
+      });
+      pages += page.pages;
+      fetched += page.rows.length;
+      for (const raw of page.rows) {
+        const mapped = mapCampaignRow(raw);
+        if (!mapped) {
+          skipped += 1;
+          continue;
+        }
+        const offerId = await this.resolveOfferId(mapped.offerName, undefined);
+        await this.campaignModel.updateOne(
+          { source: mapped.source, campaignBannerId: mapped.campaignBannerId },
+          { $set: { ...mapped, offerId, active: true, syncedAt: now } },
+          { upsert: true },
+        );
+        seenIds.push(mapped.campaignBannerId);
+        upserted += 1;
       }
-      const offerId = await this.resolveOfferId(mapped.offerName, undefined);
-      await this.campaignModel.updateOne(
-        { source: mapped.source, campaignBannerId: mapped.campaignBannerId },
-        { $set: { ...mapped, offerId, active: true, syncedAt: now } },
-        { upsert: true },
-      );
-      seenIds.push(mapped.campaignBannerId);
-      upserted += 1;
     }
 
     const softDeleted = await this.softDeleteMissingCampaigns(seenIds, now);
     const summary: XtraSyncSummary = {
       source: INVOLVE_CAMPAIGN_SOURCE,
       pages,
-      fetched: rows.length,
+      fetched,
       upserted,
       skipped,
       softDeleted,

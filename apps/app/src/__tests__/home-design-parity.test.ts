@@ -195,6 +195,9 @@ describe("Expo home design parity", () => {
       "Indonesia",
       "Philippines",
       "Vietnam",
+      // M2 (SEA expansion): Laos leads the web chooser intentionally — the
+      // Next.js panel must add it before/at LA launch to restore strict parity.
+      "Laos",
       "Southeast Asia",
     ]);
     expect(localeControlFile).toContain("Animated.View");

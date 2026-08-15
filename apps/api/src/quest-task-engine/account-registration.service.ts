@@ -18,6 +18,7 @@ import { Point } from 'src/point/schemas/point.schema';
 import { assertSamePointLedgerEffect } from 'src/point/point-ledger-idempotency';
 import { User, UserDocument } from 'src/user/schemas/user.schema';
 import { toIso2Server } from 'src/utils/country';
+import { toMarket } from 'src/utils/market';
 import { TermsAcceptance } from 'src/legal-documents/schemas/terms-acceptance.schema';
 import { TermsDecision } from 'src/legal-documents/schemas/terms-decision.schema';
 
@@ -78,8 +79,27 @@ function payloadHash(value: unknown): string {
 function canonicalizeRegistrationUser<T extends Record<string, unknown>>(
   user: T,
 ): T {
-  if (typeof user.country !== 'string') return user;
-  return { ...user, country: toIso2Server(user.country) } as T;
+  // Every account belongs to exactly one launch market; unknown or absent
+  // input deliberately lands on the default (TH) so registration never fails
+  // on an unlaunched region. This is the single write point for market — no
+  // provider path sets it independently.
+  const canonical: Record<string, unknown> = {
+    ...user,
+    market: toMarket(user.market),
+  };
+  if (typeof user.country === 'string') {
+    const iso2 = toIso2Server(user.country);
+    if (iso2) {
+      canonical.country = iso2;
+    } else {
+      // Providers with no country signal send ''. Omit the field so the
+      // schema default ('TH') applies — '' is a real value to legacy paths
+      // that treat truthy country as present, and it used to leak through
+      // on the Firebase/MiniPay/email paths while LINE hardcoded 'TH'.
+      delete canonical.country;
+    }
+  }
+  return canonical as T;
 }
 
 @Injectable()

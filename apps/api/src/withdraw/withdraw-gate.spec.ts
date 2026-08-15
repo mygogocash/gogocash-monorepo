@@ -2,9 +2,11 @@ import { ServiceUnavailableException } from '@nestjs/common';
 import {
   assertProductionClosedWithdrawalContainment,
   assertWithdrawalRequestsEnabled,
+  assertWithdrawalRequestsEnabledForMarket,
   assertWithdrawalSettlementsEnabled,
   assertWithdrawalsEnabled,
   isWithdrawalRequestsEnabled,
+  isWithdrawalRequestsEnabledForMarket,
   isWithdrawalSettlementsEnabled,
   isWithdrawalsEnabled,
 } from './withdraw-gate';
@@ -64,6 +66,46 @@ describe('split withdrawal controls', () => {
   it('given split flags are unset > then existing default-enabled behavior is preserved', () => {
     expect(isWithdrawalRequestsEnabled(undefined, undefined)).toBe(true);
     expect(isWithdrawalSettlementsEnabled(undefined, undefined)).toBe(true);
+  });
+});
+
+describe('per-market request switch (M1)', () => {
+  it('pauses exactly one market while others flow', () => {
+    const env = {
+      WITHDRAWAL_REQUESTS_ENABLED_VN: 'false',
+    } as NodeJS.ProcessEnv;
+    expect(isWithdrawalRequestsEnabledForMarket('VN', env)).toBe(false);
+    expect(isWithdrawalRequestsEnabledForMarket('TH', env)).toBe(true);
+    expect(isWithdrawalRequestsEnabledForMarket('PH', env)).toBe(true);
+    expect(() => assertWithdrawalRequestsEnabledForMarket('VN', env)).toThrow(
+      ServiceUnavailableException,
+    );
+  });
+
+  it('global switches always win over a per-market open', () => {
+    const env = {
+      WITHDRAWALS_ENABLED: 'false',
+      WITHDRAWAL_REQUESTS_ENABLED_VN: 'true',
+    } as NodeJS.ProcessEnv;
+    expect(isWithdrawalRequestsEnabledForMarket('VN', env)).toBe(false);
+  });
+
+  it('absent market or unset per-market variable falls back to global posture', () => {
+    expect(
+      isWithdrawalRequestsEnabledForMarket(undefined, {} as NodeJS.ProcessEnv),
+    ).toBe(true);
+    expect(
+      isWithdrawalRequestsEnabledForMarket('', {} as NodeJS.ProcessEnv),
+    ).toBe(true);
+    expect(
+      isWithdrawalRequestsEnabledForMarket('VN', {} as NodeJS.ProcessEnv),
+    ).toBe(true);
+    // Only the literal 'false' pauses — a typo never silently stops payouts.
+    expect(
+      isWithdrawalRequestsEnabledForMarket('VN', {
+        WITHDRAWAL_REQUESTS_ENABLED_VN: 'flase',
+      } as NodeJS.ProcessEnv),
+    ).toBe(true);
   });
 });
 

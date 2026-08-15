@@ -1,4 +1,9 @@
-import { BadGatewayException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadGatewayException,
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
 import axios from 'axios';
@@ -6,6 +11,7 @@ import { Model, Types } from 'mongoose';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import {
   buildManagedAffiliateSyncUpdate,
+  resolveConfiguredSyncMarket,
   unavailableAffiliateSyncPatch,
 } from 'src/affiliate/affiliate-commercial-sync';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
@@ -50,7 +56,17 @@ export class OptimiseService {
     );
   }
   private contactId(): string {
-    return process.env.OPTIMISE_CONTACT_ID || '2442123';
+    // M2 — no hardcoded fallback: the contact id IS the market/account
+    // identity, and silently defaulting to one publisher account is exactly
+    // how a second market's conversions would land in the wrong books.
+    // Missing config now fails visibly at call time instead.
+    const contactId = process.env.OPTIMISE_CONTACT_ID?.trim();
+    if (!contactId) {
+      throw new ServiceUnavailableException(
+        'OPTIMISE_CONTACT_ID is not configured.',
+      );
+    }
+    return contactId;
   }
   private agencyId(): string {
     return process.env.OPTIMISE_AGENCY_ID ?? '';
@@ -147,7 +163,12 @@ export class OptimiseService {
       const mapped = mapOptimiseCampaignToOffer(campaign);
       const offerId = mapped.offer_id as number;
       if (!Number.isFinite(offerId) || offerId === 0) continue;
-      const update = buildManagedAffiliateSyncUpdate('optimise', mapped);
+      const update = buildManagedAffiliateSyncUpdate(
+        'optimise',
+        mapped,
+        new Date(),
+        resolveConfiguredSyncMarket(process.env.OPTIMISE_MARKET),
+      );
       if (!update) continue;
       ids.push(offerId);
       await this.offerModel.updateOne(

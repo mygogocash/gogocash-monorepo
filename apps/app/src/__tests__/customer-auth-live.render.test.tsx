@@ -270,6 +270,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
         country: "TH",
         idToken: "new-phone-id-token",
         intent: "register",
+        market: "TH",
       });
     });
     await waitFor(() => {
@@ -317,6 +318,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
         country: "TH",
         idToken: "new-phone-id-token",
         intent: "register",
+        market: "TH",
       });
     });
   });
@@ -556,6 +558,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
         country: "TH",
         idToken: "firebase-id-token",
         intent: "register",
+        market: "TH",
       });
     });
     await waitFor(() => {

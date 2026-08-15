@@ -39,6 +39,7 @@ export const mobileSessionFields = [
   "refresh_token",
   "wallet",
   "region",
+  "market",
   "mobile",
   "birthdate",
   "gender",

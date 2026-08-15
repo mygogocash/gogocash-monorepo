@@ -1,5 +1,17 @@
 export type WithdrawFeeDiscountMode = 'fixed' | 'percent' | 'waive';
 
+/**
+ * Admin-authored per-market fee rule (FeeRate.withdraw_regions). Written by
+ * the Fee admin since the schema shipped, but never read until M0.3 wired it
+ * into `resolveBaseWithdrawFee` for the SEA expansion.
+ */
+export type WithdrawFeeRegionRuleLike = {
+  countryCode?: string;
+  currency?: string;
+  feeWithdraw?: number;
+  minimumWithdraw?: number;
+};
+
 export type WithdrawFeeRateLike = {
   fee_withdraw_thb?: number;
   fee_withdraw_usd?: number;
@@ -8,6 +20,7 @@ export type WithdrawFeeRateLike = {
   global_withdraw_fee?: number;
   global_minimum_withdraw?: number;
   global_withdraw_currency?: string;
+  withdraw_regions?: WithdrawFeeRegionRuleLike[];
 };
 
 export type WithdrawFeeCouponLike = {
@@ -84,10 +97,35 @@ export function normalizeWithdrawFeeCouponCode(code: string): string {
 export function resolveBaseWithdrawFee(
   feeRate: WithdrawFeeRateLike,
   currency: string,
+  market?: string,
 ): { baseFee: number; minWithdraw: number; currency: string } {
   const normalized = currency.toUpperCase();
   const usesThbLane = normalized === 'THB';
   const feeCurrency = usesThbLane ? 'THB' : 'USD';
+
+  // A per-market region rule wins over every scalar lane below. Matched on
+  // (countryCode = user market, currency = fee lane); absent market or no
+  // matching rule falls through to the historical THB/USD behavior, so TH
+  // is byte-identical until an admin authors a TH rule.
+  const marketCode = market?.trim().toUpperCase();
+  if (marketCode) {
+    const rule = (feeRate.withdraw_regions ?? []).find(
+      (candidate) =>
+        String(candidate.countryCode ?? '').toUpperCase() === marketCode &&
+        String(candidate.currency ?? '').toUpperCase() === feeCurrency,
+    );
+    if (
+      rule &&
+      typeof rule.feeWithdraw === 'number' &&
+      typeof rule.minimumWithdraw === 'number'
+    ) {
+      return {
+        baseFee: asNonNegativeNumber(rule.feeWithdraw),
+        minWithdraw: asNonNegativeNumber(rule.minimumWithdraw),
+        currency: feeCurrency,
+      };
+    }
+  }
 
   const globalCurrency = (
     feeRate.global_withdraw_currency || 'THB'
@@ -253,13 +291,19 @@ export function resolveWithdrawFeePreview(input: {
   availableBalance: number;
   currency: string;
   method: string;
+  /** User's launch market — selects a FeeRate.withdraw_regions rule. */
+  market?: string;
   coupon?: WithdrawFeeCouponLike | null;
   userRedemptionCount?: number;
   now?: Date;
 }): WithdrawFeePreviewResult {
   const amount = asNonNegativeNumber(input.amount);
   const availableBalance = asNonNegativeNumber(input.availableBalance);
-  const base = resolveBaseWithdrawFee(input.feeRate, input.currency);
+  const base = resolveBaseWithdrawFee(
+    input.feeRate,
+    input.currency,
+    input.market,
+  );
   const canonicalAmount = normalizeWithdrawAmount(amount, base.currency);
   const canonicalAvailableBalance = normalizeWithdrawAmount(
     availableBalance,

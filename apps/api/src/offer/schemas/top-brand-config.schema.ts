@@ -32,6 +32,15 @@ export const TopBrandEntrySchema = SchemaFactory.createForClass(TopBrandEntry);
  */
 @Schema({ timestamps: true })
 export class TopBrandConfig {
+  /**
+   * Launch market this curation belongs to (M0.5, SEA expansion) — one
+   * document per market. Reads ladder exact market → 'TH' → legacy
+   * pre-market document (field absent), so a market without authored
+   * content falls back to the TH curation instead of an empty home.
+   */
+  @Prop({ type: String, required: false, default: 'TH' })
+  market?: string;
+
   /** Legacy / fallback ordered list (also mirrored from desktop on dual save). */
   @Prop({ type: [TopBrandEntrySchema], default: [] })
   brands: TopBrandEntry[];

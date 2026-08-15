@@ -82,6 +82,22 @@ export class SignInFirebaseDto extends RegistrationTermsEvidenceDto {
   @MaxLength(64)
   country?: string;
 
+  /**
+   * Launch market the client's region picker resolved to at registration
+   * (ISO-2). Server canonicalises via `toMarket` — unlaunched regions and
+   * absent values land on the default market, never a rejection. Only read
+   * when a NEW account is created; ignored for existing users.
+   */
+  @ApiProperty({
+    required: false,
+    example: 'VN',
+    description: 'Launch market (ISO-3166-1 alpha-2)',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(64)
+  market?: string;
+
   @ApiProperty()
   @IsString()
   @IsOptional()
@@ -184,6 +200,21 @@ export class TelegramAuthDto extends RegistrationTermsEvidenceDto {
   @IsBoolean()
   @IsOptional()
   age_attested?: boolean;
+
+  /**
+   * GoGoCash sibling field — NOT part of Telegram's signed payload; stripped
+   * before HMAC verification. Launch market at registration, see
+   * {@link SignInFirebaseDto.market}.
+   */
+  @ApiProperty({
+    required: false,
+    example: 'VN',
+    description: 'Launch market (ISO-3166-1 alpha-2)',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(64)
+  market?: string;
 }
 
 /**
@@ -211,6 +242,17 @@ export class TelegramMiniAppDto extends RegistrationTermsEvidenceDto {
   @IsBoolean()
   @IsOptional()
   age_attested?: boolean;
+
+  /** Launch market at registration, see {@link SignInFirebaseDto.market}. */
+  @ApiProperty({
+    required: false,
+    example: 'VN',
+    description: 'Launch market (ISO-3166-1 alpha-2)',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(64)
+  market?: string;
 }
 
 /** POST /auth/firebase body — phone verification idToken after FirebaseAuthGuard. */
@@ -292,6 +334,20 @@ export class MiniPaySiweDto extends RegistrationTermsEvidenceDto {
   @IsMongoId()
   @IsOptional()
   referral_id?: string;
+
+  /**
+   * Launch market at registration, see {@link SignInFirebaseDto.market}.
+   * NOT part of the signed SIWE message — read only when minting an account.
+   */
+  @ApiProperty({
+    required: false,
+    example: 'VN',
+    description: 'Launch market (ISO-3166-1 alpha-2)',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(64)
+  market?: string;
 }
 
 /**
@@ -359,6 +415,17 @@ export class LineAuthDto extends RegistrationTermsEvidenceDto {
   @IsOptional()
   country?: string;
 
+  /** Launch market at registration, see {@link SignInFirebaseDto.market}. */
+  @ApiProperty({
+    required: false,
+    example: 'VN',
+    description: 'Launch market (ISO-3166-1 alpha-2)',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(64)
+  market?: string;
+
   @ApiProperty({
     description: 'Whether email was verified via OTP',
     example: true,
@@ -414,6 +481,17 @@ export class VerifyOtpDto extends RegistrationTermsEvidenceDto {
   @IsString()
   @IsNotEmpty({ message: 'OTP code is required' })
   otp: string;
+
+  /** Launch market at registration, see {@link SignInFirebaseDto.market}. */
+  @ApiProperty({
+    required: false,
+    example: 'VN',
+    description: 'Launch market (ISO-3166-1 alpha-2)',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(64)
+  market?: string;
 }
 
 /** POST /auth/mobile/handoff — bind a web login to the native PKCE attempt. */

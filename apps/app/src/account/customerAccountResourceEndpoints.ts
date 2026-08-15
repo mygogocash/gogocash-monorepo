@@ -105,7 +105,8 @@ export function resolveCustomerAccountResourceEndpoint({
   }
 
   if (resourceId === "topBrand") {
-    return "/offer/top-brands";
+    // M0.5 — the market curation is server-selected by ?country.
+    return appendCountryQueryParam("/offer/top-brands", regionCode);
   }
 
   if (resourceId === "exploreXtraShops") {
@@ -133,7 +134,8 @@ export function resolveCustomerAccountResourceEndpoint({
   }
 
   if (resourceId === "landingRails") {
-    return "/offer/landing-rails";
+    // M0.5 — the market rail set is server-selected by ?country.
+    return appendCountryQueryParam("/offer/landing-rails", regionCode);
   }
 
   if (resourceId === "merchant") {

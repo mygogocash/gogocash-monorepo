@@ -204,6 +204,7 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
         termsEvidence: TERMS_EVIDENCE,
         apiUrl: "https://api-staging.gogocash.co",
         country: "TH",
+        market: "TH",
         profile: { userId: "line-user" },
       });
     });

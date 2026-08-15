@@ -48,6 +48,44 @@ export function assertWithdrawalRequestsEnabled(
   }
 }
 
+/**
+ * Per-market request switch (M1, SEA expansion), layered UNDER the global
+ * switches: the master and global request switches always win, then
+ * `WITHDRAWAL_REQUESTS_ENABLED_<MARKET>` (e.g. `_VN`) can pause one market's
+ * intake without touching the rest. Same literal-'false' idiom — an unset
+ * per-market variable never pauses payouts, and an unknown/absent market
+ * falls back to the global posture only.
+ */
+export function isWithdrawalRequestsEnabledForMarket(
+  market: string | undefined | null,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (
+    !isWithdrawalRequestsEnabled(
+      env.WITHDRAWAL_REQUESTS_ENABLED,
+      env.WITHDRAWALS_ENABLED,
+    )
+  ) {
+    return false;
+  }
+  const marketCode = market?.trim().toUpperCase();
+  if (!marketCode || !/^[A-Z]{2}$/.test(marketCode)) {
+    return true;
+  }
+  return env[`WITHDRAWAL_REQUESTS_ENABLED_${marketCode}`] !== 'false';
+}
+
+export function assertWithdrawalRequestsEnabledForMarket(
+  market: string | undefined | null,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  if (!isWithdrawalRequestsEnabledForMarket(market, env)) {
+    throw new ServiceUnavailableException(
+      'Withdrawal requests are temporarily paused. Please try again shortly.',
+    );
+  }
+}
+
 export function isWithdrawalSettlementsEnabled(
   raw: string | undefined = process.env.WITHDRAWAL_SETTLEMENTS_ENABLED,
   masterRaw: string | undefined = process.env.WITHDRAWALS_ENABLED,

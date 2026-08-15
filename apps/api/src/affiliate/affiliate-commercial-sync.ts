@@ -1,5 +1,19 @@
 import type { OfferSource } from 'src/offer/schemas/offer.schema';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
+import { toMarket } from 'src/utils/market';
+
+/**
+ * Launch market a sync credential is configured for (M0.4): reads the
+ * per-network env knob (`INVOLVE_MARKET`, `ACCESSTRADE_MARKET`,
+ * `OPTIMISE_MARKET`) and canonicalises through the market allowlist —
+ * unknown or absent values land on TH, matching the historical single-market
+ * deployment. M2 replaces the scalar knobs with a per-credential registry.
+ */
+export function resolveConfiguredSyncMarket(
+  envValue: string | undefined | null,
+): string {
+  return toMarket(envValue);
+}
 
 /**
  * Fields a partner catalogue sync is allowed to refresh on an existing
@@ -131,11 +145,19 @@ function commercialFields(
  * Builds the only update shape provider synchronizers may write. Identity and
  * partner review copy are insert-only; a resync is unable to overwrite a
  * Brand's authored identity or an admin's approval/disable decision.
+ *
+ * `market` (M0.4, SEA expansion) is the launch market the sync CREDENTIAL is
+ * configured for — operator-authored configuration, never provider feed data,
+ * which is why seeding it does not violate the `countries` fence above. It
+ * rides in `$setOnInsert` only: a newly discovered campaign is born tagged to
+ * its credential's market and immediately matches `countryFilterRegex`, while
+ * a resync can never rewrite an admin's later country curation.
  */
 export function buildManagedAffiliateSyncUpdate(
   source: ManagedAffiliateSource,
   mapped: Record<string, unknown>,
   now = new Date(),
+  market?: string,
 ): ManagedAffiliateSyncUpdate | null {
   const offerId = finiteNumber(mapped.offer_id);
   const merchantId = finiteNumber(mapped.merchant_id) ?? offerId;
@@ -181,6 +203,9 @@ export function buildManagedAffiliateSyncUpdate(
       // New partner campaigns are review candidates, never customer cards.
       status: 'pending_review',
       disabled: true,
+      ...(trimmedString(market)
+        ? { countries: trimmedString(market)!.toUpperCase() }
+        : {}),
       ...(seededTrackingLink ? { tracking_link: seededTrackingLink } : {}),
       ...(seededPreviewUrl ? { preview_url: seededPreviewUrl } : {}),
       ...(candidateName ? { partner_display_name: candidateName } : {}),

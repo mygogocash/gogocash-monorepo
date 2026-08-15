@@ -205,8 +205,22 @@ export type PayoutMethodTab = (typeof PAYOUT_METHOD_TABS)[number];
 
 export function resolvePayoutMethodTabs(
   source: AccountDataSource,
-  options?: { minipayRuntime?: boolean },
+  options?: { minipayRuntime?: boolean; market?: string },
 ): readonly PayoutMethodTab[] {
+  // M1 (SEA expansion): non-TH markets are stablecoin-only at launch
+  // (founder-locked 2026-08-16) — the crypto tab is their ONLY rail, on
+  // every platform. Showing PromptPay/Thai-bank tabs to a VN/PH/LA user
+  // would let them file a THB withdrawal to a Thai bank nobody can settle.
+  // Local fiat rails arrive post-launch with the WithdrawMethod rail work.
+  // The server enforces its own market/kill-switch gates regardless of what
+  // this client-side resolver shows.
+  const stablecoinOnlyMarket =
+    String(options?.market ?? "TH")
+      .trim()
+      .toUpperCase() !== "TH";
+  if (stablecoinOnlyMarket) {
+    return PAYOUT_METHOD_TABS.filter((tab) => tab === "crypto");
+  }
   if (isWeb3ExcludedFromMobileBackend(source) && !options?.minipayRuntime) {
     return PAYOUT_METHOD_TABS.filter((tab) => tab !== "crypto");
   }

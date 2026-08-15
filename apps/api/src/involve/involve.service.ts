@@ -71,6 +71,7 @@ import {
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import {
   buildManagedAffiliateSyncUpdate,
+  resolveConfiguredSyncMarket,
   unavailableAffiliateSyncPatch,
 } from 'src/affiliate/affiliate-commercial-sync';
 import {
@@ -2599,7 +2600,12 @@ export class InvolveService implements OnModuleInit {
       const mapped = offer;
       const offerId = mapped.offer_id as number;
       if (!Number.isFinite(offerId) || offerId <= 0) continue;
-      const update = buildManagedAffiliateSyncUpdate('involve', mapped);
+      const update = buildManagedAffiliateSyncUpdate(
+        'involve',
+        mapped,
+        new Date(),
+        resolveConfiguredSyncMarket(process.env.INVOLVE_MARKET),
+      );
       if (!update) continue;
       ids.push(offerId);
       await this.offerModel.updateOne(

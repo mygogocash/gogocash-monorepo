@@ -486,9 +486,19 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const methodSaveAttemptRef = useRef(0);
   const withdrawStartedRef = useRef(false);
   const minipayRuntime = Platform.OS === "web" && isMiniPayRuntime();
+  // Server-authoritative launch market (M0.1). Non-TH markets get the
+  // stablecoin payout tab on every platform (M1) — their launch rail.
+  const sessionMarket =
+    typeof sessionSnapshot?.market === "string"
+      ? sessionSnapshot.market
+      : undefined;
   const payoutMethodTabs = useMemo(
-    () => resolvePayoutMethodTabs(env.accountDataSource, { minipayRuntime }),
-    [env.accountDataSource, minipayRuntime],
+    () =>
+      resolvePayoutMethodTabs(env.accountDataSource, {
+        minipayRuntime,
+        market: sessionMarket,
+      }),
+    [env.accountDataSource, minipayRuntime, sessionMarket],
   );
   const showCryptoPayoutTab = payoutMethodTabs.includes("crypto");
   const { methods, saveMethod, findMethodById } = usePayoutMethods();

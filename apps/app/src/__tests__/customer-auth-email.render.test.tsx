@@ -134,6 +134,7 @@ describe("CustomerAuthScreen — email/password (backend mode)", () => {
         country: "TH",
         idToken: "email-id-token",
         intent: "login",
+        market: "TH",
       });
     });
     await waitFor(() => {
@@ -187,6 +188,7 @@ describe("CustomerAuthScreen — email/password (backend mode)", () => {
       country: "TH",
       idToken: "new-id-token",
       intent: "register",
+      market: "TH",
     });
     await waitFor(() => {
       expect(readStoredSession()?.access_token).toBe("new-backend-token");

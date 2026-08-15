@@ -121,4 +121,23 @@ export function countryFilterRegex(
   return `(^|,)\\s*(${alternation})\\s*(,|$)`;
 }
 
+/**
+ * Whole-string `$regex` source matching a single-value country field (e.g.
+ * `involve_shops.country`, which stores the provider's full English name) by
+ * a user-supplied country in ANY known spelling: `^(vn|vietnam)$`. Returns
+ * `null` for blank input. Same expansion as `countryFilterRegex`, anchored to
+ * the whole value instead of a comma-list token — the customer app sends
+ * ISO-2 while provider rows store full names, the exact mismatch that broke
+ * offer browsing on 2026-07-10 and lived on unfixed in the Xtra explore.
+ */
+export function countryExactMatchRegex(
+  value: string | null | undefined,
+): string | null {
+  const tokens = countryMatchTokens(value);
+  if (tokens.length === 0) {
+    return null;
+  }
+  return `^(${tokens.map(escapeRegexToken).join('|')})$`;
+}
+
 export { LABEL_TO_ISO2 };

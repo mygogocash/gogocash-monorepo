@@ -60,6 +60,82 @@ describe('resolveBaseWithdrawFee', () => {
     });
   });
 
+  it('resolveBaseWithdrawFee > given a matching market region rule > then the rule wins over scalars', () => {
+    const withRegions: WithdrawFeeRateLike = {
+      ...feeRate,
+      withdraw_regions: [
+        {
+          countryCode: 'VN',
+          currency: 'USD',
+          feeWithdraw: 0.5,
+          minimumWithdraw: 5,
+        },
+      ],
+    };
+    expect(resolveBaseWithdrawFee(withRegions, 'USDT', 'VN')).toEqual({
+      baseFee: 0.5,
+      minWithdraw: 5,
+      currency: 'USD',
+    });
+  });
+
+  it('resolveBaseWithdrawFee > given a market with no matching rule > then falls back to the scalar lane', () => {
+    const withRegions: WithdrawFeeRateLike = {
+      ...feeRate,
+      withdraw_regions: [
+        {
+          countryCode: 'VN',
+          currency: 'USD',
+          feeWithdraw: 0.5,
+          minimumWithdraw: 5,
+        },
+      ],
+    };
+    // PH has no rule → USD scalar lane. VN rule is USD-only → a THB request
+    // from a VN user also falls through to the THB lane.
+    expect(resolveBaseWithdrawFee(withRegions, 'USDT', 'PH')).toEqual({
+      baseFee: 1,
+      minWithdraw: 10,
+      currency: 'USD',
+    });
+    expect(resolveBaseWithdrawFee(withRegions, 'THB', 'VN')).toEqual({
+      baseFee: 20,
+      minWithdraw: 300,
+      currency: 'THB',
+    });
+  });
+
+  it('resolveBaseWithdrawFee > given no market (TH legacy callers) > then behavior is unchanged even with rules present', () => {
+    const withRegions: WithdrawFeeRateLike = {
+      ...feeRate,
+      withdraw_regions: [
+        {
+          countryCode: 'TH',
+          currency: 'THB',
+          feeWithdraw: 99,
+          minimumWithdraw: 999,
+        },
+      ],
+    };
+    expect(resolveBaseWithdrawFee(withRegions, 'THB')).toEqual({
+      baseFee: 20,
+      minWithdraw: 300,
+      currency: 'THB',
+    });
+  });
+
+  it('resolveBaseWithdrawFee > given an incomplete region rule > then ignores it and falls back', () => {
+    const withRegions: WithdrawFeeRateLike = {
+      ...feeRate,
+      withdraw_regions: [{ countryCode: 'VN', currency: 'USD' }],
+    };
+    expect(resolveBaseWithdrawFee(withRegions, 'USDT', 'VN')).toEqual({
+      baseFee: 1,
+      minWithdraw: 10,
+      currency: 'USD',
+    });
+  });
+
   it('resolveBaseWithdrawFee > given a global fee without a global minimum > then keeps the currency minimum', () => {
     expect(
       resolveBaseWithdrawFee(

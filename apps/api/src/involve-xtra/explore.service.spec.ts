@@ -33,8 +33,12 @@ describe('ExploreService.listShops', () => {
     expect(filter.source).toBe('involve_shopeextra');
     expect(filter.marketplace).toBe('shopee');
     expect(filter.active).toBe(true);
-    // Default country Thailand (case-insensitive exact).
-    expect(String(filter.country)).toContain('Thailand');
+    // Default country Thailand — every known spelling, whole-string anchored
+    // (M2: the app sends ISO-2 while Involve rows store full names).
+    expect(String(filter.country)).toBe('/^(thailand|th)$/i');
+    expect((filter.country as RegExp).test('Thailand')).toBe(true);
+    expect((filter.country as RegExp).test('TH')).toBe(true);
+    expect((filter.country as RegExp).test('Thailand2')).toBe(false);
     // Active-window $or includes now-cutoff.
     expect(filter.$or).toEqual(
       expect.arrayContaining([{ periodEnd: { $gte: NOW } }]),

@@ -23,6 +23,15 @@ export class LandingRailConfig {
   @Prop({ required: true, unique: true, index: true })
   railId: string;
 
+  /**
+   * Launch market this rail belongs to (M0.5, SEA expansion). Reads ladder
+   * exact market → 'TH' → legacy pre-market rails (field absent). NOTE:
+   * `railId` stays globally unique for now — per-market rails reusing a slug
+   * arrive with the M2 admin market selector, which widens the unique key.
+   */
+  @Prop({ type: String, required: false, default: 'TH' })
+  market?: string;
+
   /** Customer-facing rail heading (e.g. "Trending Brands"). */
   @Prop({ default: '' })
   title: string;

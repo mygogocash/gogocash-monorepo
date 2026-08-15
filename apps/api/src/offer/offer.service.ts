@@ -78,6 +78,7 @@ import type { MissingOrderBrandOption } from '@gogocash/contracts';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { countryFilterRegex } from 'src/utils/country';
+import { toMarket } from 'src/utils/market';
 import { requireObjectId, mongoSetUpdate } from 'src/common/mongo-query';
 import {
   coerceOptionalDayCount,
@@ -1849,13 +1850,37 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   /**
+   * Market ladder for singleton content documents (M0.5, SEA expansion):
+   * exact market → 'TH' → legacy pre-market document (no market field). A
+   * market with no authored content intentionally inherits the TH curation
+   * rather than serving an empty home.
+   */
+  private async findMarketContentDocument<T>(
+    model: Model<T>,
+    market: string,
+  ): Promise<T | null> {
+    const ladder: Record<string, unknown>[] =
+      market === 'TH'
+        ? [{ market: 'TH' }, { market: { $exists: false } }]
+        : [{ market }, { market: 'TH' }, { market: { $exists: false } }];
+    for (const filter of ladder) {
+      const document = await model.findOne(filter as any).exec();
+      if (document) return document;
+    }
+    return null;
+  }
+
+  /**
    * Public home "top brands": the admin-curated, ordered list (saveTopBrands).
    * Resolves each saved offerId to live brand name + logo, pairs it with the
    * admin-set cashback label, and preserves the saved order. Unknown offer ids
    * are dropped; no config → empty list (the client falls back to fixtures).
    */
-  async getDisplayTopBrands() {
-    const config = await this.topBrandConfigModel.findOne().exec();
+  async getDisplayTopBrands(country?: string) {
+    const config = await this.findMarketContentDocument(
+      this.topBrandConfigModel,
+      toMarket(country),
+    );
     const desktopEntries = resolveDeviceBrandEntries(config, 'desktop');
     const mobileEntries = resolveDeviceBrandEntries(config, 'mobile');
     const unionIds = [
@@ -2060,12 +2085,25 @@ export class OfferService implements OnApplicationBootstrap {
    * can fall back to its fixture for that rail. No rails → empty list (the
    * client falls back to fixtures entirely).
    */
-  async getDisplayLandingRails() {
-    const rails = sortLandingRails(
-      await this.landingRailConfigModel
-        .find({ enabled: { $ne: false } })
-        .exec(),
-    );
+  async getDisplayLandingRails(country?: string) {
+    const market = toMarket(country);
+    // Market ladder (M0.5): rails authored for the market win outright; a
+    // market with none falls back to the TH set, then to legacy pre-market
+    // rails. Sets never mix — a half-VN, half-TH home is worse than either.
+    let railDocs = await this.landingRailConfigModel
+      .find({ enabled: { $ne: false }, market })
+      .exec();
+    if (railDocs.length === 0 && market !== 'TH') {
+      railDocs = await this.landingRailConfigModel
+        .find({ enabled: { $ne: false }, market: 'TH' })
+        .exec();
+    }
+    if (railDocs.length === 0) {
+      railDocs = await this.landingRailConfigModel
+        .find({ enabled: { $ne: false }, market: { $exists: false } })
+        .exec();
+    }
+    const rails = sortLandingRails(railDocs);
     if (rails.length === 0) {
       return { data: [] };
     }

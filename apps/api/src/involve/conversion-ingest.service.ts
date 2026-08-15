@@ -8,6 +8,12 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { convertToUSD } from 'src/utils/helper';
+import {
+  isLedgerCurrency,
+  normalizeConversionCurrency,
+  type PinnedIngestFx,
+} from './conversion-currency-normalization';
 import {
   enrichConversionWithUserId,
   isGuestAffSub,
@@ -785,22 +791,32 @@ export class ConversionIngestService {
 
     const linked = await this.applyActivationLinkage(payload);
     const enriched = enrichConversionWithUserId(linked);
+
+    // M0.2 (SEA expansion): the ledger prices THB/USD only. Local-currency
+    // rows are converted to USD here — after activation linkage (which
+    // validates the PROVIDER currency against the catalog snapshot) and
+    // before any persist or lifecycle write. Unpriceable rows are refused
+    // whole and retried by the next pull/postback: delayed money over wrong
+    // money, and never the silent zero-valuation this replaces.
+    const priced = await this.priceConversionForLedger(enriched, conversionId);
+    if (priced === null) {
+      return null;
+    }
+
     const isAuthoritativePull =
       lifecycleOptions.adapter === 'authoritative_pull';
 
     if (this.lifecycleService) {
       const outcome = await this.lifecycleService.ingest(
-        enriched,
+        priced,
         lifecycleOptions,
       );
       const sideEffectPayload =
         outcome.outcome === 'quarantined'
-          ? this.quarantineActivationMismatch(
-              enriched,
-              'lifecycle_quarantined',
-              { lifecycle_outcome: 'quarantined' },
-            )
-          : enriched;
+          ? this.quarantineActivationMismatch(priced, 'lifecycle_quarantined', {
+              lifecycle_outcome: 'quarantined',
+            })
+          : priced;
       if (isAuthoritativePull) {
         this.captureAuthoritativeConversionRecorded(
           sideEffectPayload as Record<string, unknown>,
@@ -808,7 +824,7 @@ export class ConversionIngestService {
         );
       }
       if (outcome.outcome !== 'quarantined') {
-        await this.enqueueProvisionalScore(enriched, {
+        await this.enqueueProvisionalScore(priced, {
           authoritative: lifecycleOptions.authoritative === true,
           transitionVersion: outcome.transition_version,
         });
@@ -824,23 +840,61 @@ export class ConversionIngestService {
 
     await this.conversionModel.findOneAndUpdate(
       { conversion_id: conversionId },
-      enriched,
+      priced,
       { upsert: true, returnDocument: 'after' },
     );
     if (isAuthoritativePull) {
       this.captureAuthoritativeConversionRecorded(
-        enriched as Record<string, unknown>,
+        priced as Record<string, unknown>,
         true,
       );
     }
-    await this.enqueueProvisionalScore(enriched, {
+    await this.enqueueProvisionalScore(priced, {
       authoritative: lifecycleOptions.authoritative === true,
       transitionVersion:
-        typeof enriched.lifecycle_transition_version === 'number'
-          ? enriched.lifecycle_transition_version
+        typeof priced.lifecycle_transition_version === 'number'
+          ? priced.lifecycle_transition_version
           : undefined,
     });
-    return enriched;
+    return priced;
+  }
+
+  /**
+   * Convert a non-ledger-currency conversion to USD before it can touch the
+   * lifecycle machine or the collection. Returns null (row refused) when no
+   * rate is available; the caller's contract is that null means "not
+   * ingested", which every pull loop and postback handler already tolerates.
+   */
+  private async priceConversionForLedger<T extends Record<string, unknown>>(
+    conversion: T,
+    conversionId: unknown,
+  ): Promise<T | null> {
+    const currency = String(conversion.currency ?? 'THB')
+      .trim()
+      .toUpperCase();
+    // Only non-ledger currencies need the pinned-rate lookup; skip the read
+    // entirely on the (overwhelmingly common) THB/USD path.
+    const existing = isLedgerCurrency(currency || 'THB')
+      ? null
+      : ((await this.conversionModel
+          .findOne(
+            { conversion_id: conversionId },
+            { ingest_fx_rate: 1, original_currency: 1 },
+          )
+          .lean()
+          .exec()) as PinnedIngestFx | null);
+    const normalization = await normalizeConversionCurrency(
+      conversion,
+      convertToUSD,
+      existing,
+    );
+    if (normalization.outcome === 'unpriceable') {
+      this.logger.error(
+        `Refusing conversion ${String(conversionId)} at ingest: no USD rate for ${normalization.currency}. Row left for retry.`,
+      );
+      return null;
+    }
+    return normalization.conversion as T;
   }
 
   private async enqueueProvisionalScore(

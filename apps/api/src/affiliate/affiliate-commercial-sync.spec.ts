@@ -56,6 +56,10 @@ describe('buildManagedAffiliateSyncUpdate', () => {
         disabled: true,
       }),
     );
+    // Without an operator market context, insert seeds no countries — the
+    // feed's own `countries` value ('Thailand' above) must never leak in.
+    expect(update?.$setOnInsert).not.toHaveProperty('countries');
+
     for (const field of AFFILIATE_SYNC_FORBIDDEN_FIELDS) {
       expect(update?.$set).not.toHaveProperty(field);
     }
@@ -69,6 +73,39 @@ describe('buildManagedAffiliateSyncUpdate', () => {
         merchant_id: 0,
       }),
     ).toBeNull();
+  });
+
+  it('seeds the credential market as countries on INSERT only (M0.4)', () => {
+    const update = buildManagedAffiliateSyncUpdate(
+      'involve',
+      {
+        offer_id: 77,
+        merchant_id: 88,
+        // Feed-supplied countries must still be discarded even when a market
+        // context is present — only the operator-authored market seeds.
+        countries: 'Malaysia, Singapore',
+        currency: 'VND',
+      },
+      syncedAt,
+      'vn ',
+    );
+
+    expect(update?.$setOnInsert).toEqual(
+      expect.objectContaining({ countries: 'VN' }),
+    );
+    // The fence holds: a resync of an existing offer never writes countries.
+    expect(update?.$set).not.toHaveProperty('countries');
+  });
+
+  it('seeds no countries when the credential has no market configured', () => {
+    const update = buildManagedAffiliateSyncUpdate(
+      'involve',
+      { offer_id: 77, merchant_id: 88 },
+      syncedAt,
+      '   ',
+    );
+    expect(update?.$setOnInsert).not.toHaveProperty('countries');
+    expect(update?.$set).not.toHaveProperty('countries');
   });
 
   it('drops unsafe provider URLs instead of persisting them as commercial data', () => {

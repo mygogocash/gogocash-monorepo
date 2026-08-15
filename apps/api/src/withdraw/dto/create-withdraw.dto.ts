@@ -191,6 +191,18 @@ export class CreateManualWithdrawRequestDto {
   currency: ManualWithdrawCurrency;
 
   /**
+   * Payout chain (M1). Optional — absent means CELO, the lane's historical
+   * default. The service re-validates against the runtime registry
+   * (allowlisted AND env-configured AND asset available on that chain), so
+   * this enum is a wire-shape check only.
+   */
+  @ApiProperty({ required: false, enum: ['CELO', 'POLYGON', 'BNB'] })
+  @IsString()
+  @IsOptional()
+  @IsIn(['CELO', 'POLYGON', 'BNB'])
+  chain?: string;
+
+  /**
    * Cap at 1_000_000 USD-equiv to avoid obviously nonsensical requests. The
    * balance check in the service enforces the real ceiling; this guards
    * against float overflow / input garbage short-circuiting validation.

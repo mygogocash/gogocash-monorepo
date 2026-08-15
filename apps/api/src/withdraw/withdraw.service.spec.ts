@@ -127,6 +127,17 @@ interface Mocks {
 
 async function buildService(): Promise<Mocks> {
   const userModel = makeModelMock();
+  // resolveUserMarket (M0.3) projects {market: 1} on every fee preview and
+  // bank-transfer create. Default that exact call to "no market" (legacy
+  // account) so market-agnostic tests keep passing; any other findById call
+  // keeps the bare-mock default and per-test stubs still override.
+  userModel.findById.mockImplementation((_id: unknown, projection?: unknown) =>
+    projection &&
+    typeof projection === 'object' &&
+    'market' in (projection as Record<string, unknown>)
+      ? queryResult(null)
+      : undefined,
+  );
   const withdrawModel = makeModelMock();
   const feeRateModel = makeModelMock();
   const offerModel = makeModelMock();

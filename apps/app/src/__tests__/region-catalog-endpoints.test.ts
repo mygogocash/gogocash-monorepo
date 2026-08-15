@@ -24,9 +24,20 @@ describe("customer account resource > region-aware endpoints", () => {
     );
   });
 
-  it("landingRails > then resolves the public curated-rails endpoint", () => {
+  it("landingRails > then resolves the public curated-rails endpoint with the market country", () => {
+    // M0.5 — the server selects the market rail set by ?country; SEA (no
+    // ISO-2) degrades to no filter, matching the catalog resources above.
     expect(resolveCustomerAccountResourceEndpoint({ resourceId: "landingRails", regionCode: "TH" })).toBe(
+      "/offer/landing-rails?country=TH",
+    );
+    expect(resolveCustomerAccountResourceEndpoint({ resourceId: "landingRails", regionCode: "SEA" })).toBe(
       "/offer/landing-rails",
+    );
+  });
+
+  it("topBrand > then resolves the public top-brands endpoint with the market country", () => {
+    expect(resolveCustomerAccountResourceEndpoint({ resourceId: "topBrand", regionCode: "VN" })).toBe(
+      "/offer/top-brands?country=VN",
     );
   });
 });

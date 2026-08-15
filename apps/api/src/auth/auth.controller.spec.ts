@@ -689,6 +689,7 @@ describe('AuthController', () => {
           terms_content_sha256: undefined,
           terms_version: undefined,
         },
+        undefined,
       );
       expect(res.body).toMatchObject({
         message: 'Login successful!',

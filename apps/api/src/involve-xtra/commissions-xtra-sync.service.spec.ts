@@ -3,7 +3,34 @@ import { join } from 'node:path';
 
 import axios from 'axios';
 
-import { CommissionsXtraSyncService } from './commissions-xtra-sync.service';
+import {
+  CommissionsXtraSyncService,
+  resolveXtraMarketCountries,
+} from './commissions-xtra-sync.service';
+
+describe('resolveXtraMarketCountries', () => {
+  it('defaults to Thailand and canonicalises configured markets', () => {
+    expect(resolveXtraMarketCountries({} as NodeJS.ProcessEnv)).toEqual([
+      'Thailand',
+    ]);
+    expect(
+      resolveXtraMarketCountries({
+        INVOLVE_XTRA_MARKETS: ' th, vn ,VN,PH ',
+      } as NodeJS.ProcessEnv),
+    ).toEqual(['Thailand', 'Vietnam', 'Philippines']);
+  });
+
+  it('drops unknown codes with a warning and never returns empty', () => {
+    const warnings: string[] = [];
+    expect(
+      resolveXtraMarketCountries(
+        { INVOLVE_XTRA_MARKETS: 'XX,,SEA' } as NodeJS.ProcessEnv,
+        (message) => warnings.push(message),
+      ),
+    ).toEqual(['Thailand']);
+    expect(warnings).toHaveLength(2);
+  });
+});
 
 jest.mock('axios');
 const mockedPost = axios.post as jest.Mock;

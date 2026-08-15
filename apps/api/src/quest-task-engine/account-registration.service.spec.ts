@@ -276,6 +276,81 @@ describe('AccountRegistrationService', () => {
     },
   );
 
+  it.each([
+    ['enabled task-v2 registration', 'true', true],
+    ['legacy-compatible registration', 'false', false],
+  ])(
+    'canonicalizes the launch market for %s',
+    async (_label, enabled, expectsTransaction) => {
+      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: enabled };
+      const mocks = makeService();
+
+      await expect(
+        mocks.service.registerVerified({
+          ...input(),
+          user: { ...input().user, market: ' vietnam ' },
+        }),
+      ).resolves.toMatchObject({ created: true });
+
+      if (expectsTransaction) {
+        expect(mocks.userModel.create).toHaveBeenCalledWith(
+          [expect.objectContaining({ market: 'VN' })],
+          expect.anything(),
+        );
+      } else {
+        expect(mocks.userModel.findOneAndUpdate).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ market: 'VN' }),
+          expect.anything(),
+        );
+      }
+    },
+  );
+
+  it.each([
+    ['absent market', undefined],
+    ['unlaunched region', 'SG'],
+    ['pseudo-region', 'SEA'],
+  ])(
+    'defaults %s to the TH market so registration never fails on region',
+    async (_label, market) => {
+      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+      const mocks = makeService();
+
+      await expect(
+        mocks.service.registerVerified({
+          ...input(),
+          user: { ...input().user, ...(market ? { market } : {}) },
+        }),
+      ).resolves.toMatchObject({ created: true });
+
+      expect(mocks.userModel.create).toHaveBeenCalledWith(
+        [expect.objectContaining({ market: 'TH' })],
+        expect.anything(),
+      );
+    },
+  );
+
+  it('omits an empty country so the schema default applies uniformly', async () => {
+    // MiniPay/email providers send country: '' — before markets, that empty
+    // string was persisted verbatim while LINE hardcoded 'TH'. The funnel now
+    // strips it so every provider path lands on the schema default.
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+    const mocks = makeService();
+
+    await expect(
+      mocks.service.registerVerified({
+        ...input(),
+        user: { ...input().user, country: '' },
+      }),
+    ).resolves.toMatchObject({ created: true });
+
+    expect(mocks.userModel.create).toHaveBeenCalledWith(
+      [expect.not.objectContaining({ country: expect.anything() })],
+      expect.anything(),
+    );
+  });
+
   it('returns an existing account as login and emits nothing', async () => {
     process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
     const existing = {

@@ -932,6 +932,18 @@ export class PointService {
             group[currency].rate = converted.exchangeRate || 0;
             group[currency].currencyOld = 'USD';
             group[currency].currency = 'THB';
+          } else {
+            // Ingest normalization (involve/conversion-currency-normalization)
+            // prices every conversion to THB/USD before persist, so only a
+            // legacy row that predates it can land here. Alert and exclude it
+            // explicitly — this used to fall through silently and value the
+            // row at ZERO in the quest rank.
+            this.logger.error(
+              `Quest rank valuation skipped conversion ${String(
+                conv.conversion_id ?? 'unknown',
+              )}: unsupported ledger currency ${currency}`,
+            );
+            delete group[currency];
           }
           // group[currency].items.push(conv);
         }

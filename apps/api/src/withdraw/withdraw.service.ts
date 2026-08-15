@@ -51,8 +51,13 @@ import {
 } from 'src/customer-billing/revenuecat.types';
 import {
   assertWithdrawalRequestsEnabled,
+  assertWithdrawalRequestsEnabledForMarket,
   assertWithdrawalSettlementsEnabled,
 } from './withdraw-gate';
+import {
+  findManualStablecoinChain,
+  resolveManualPayoutChain,
+} from './manual-stablecoin-registry';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
 import {
@@ -760,6 +765,19 @@ export class WithdrawService {
     };
   }
 
+  /**
+   * Launch market of the requesting user — selects the admin-authored
+   * FeeRate.withdraw_regions rule (M0.3). Absent for pre-market accounts,
+   * which keeps them on the historical THB/USD scalar lanes.
+   */
+  private async resolveUserMarket(userId: string): Promise<string | undefined> {
+    const requester = await this.userModel
+      .findById(userId, { market: 1 })
+      .lean();
+    const market = (requester as { market?: unknown } | null)?.market;
+    return typeof market === 'string' && market.trim() ? market : undefined;
+  }
+
   async previewWithdrawFee(dto: PreviewWithdrawFeeDto, userId: string) {
     const currency = String(dto.currency || 'THB').toUpperCase();
     if (!hasWithdrawCurrencyPrecision(dto.amount, currency)) {
@@ -811,6 +829,7 @@ export class WithdrawService {
       availableBalance,
       currency,
       method,
+      market: await this.resolveUserMarket(userId),
       coupon,
       userRedemptionCount,
     });
@@ -3858,6 +3877,25 @@ export class WithdrawService {
         'The Idempotency-Key header you provided is not valid.',
       );
     }
+    // M1 — the payout chain must be allowlisted and carry the requested
+    // asset. Absent means CELO, the lane's historical default. Non-default
+    // chains must additionally be env-configured BEFORE a balance is
+    // reserved — never take a reservation we provably cannot settle; CELO
+    // keeps its pre-M1 intake semantics (settlement re-verifies the env).
+    const payoutChain = findManualStablecoinChain(dto.chain ?? 'CELO');
+    if (!payoutChain || !payoutChain.currencies.includes(currency)) {
+      throw new BadRequestException(
+        'This payout chain/asset pair is not available.',
+      );
+    }
+    if (
+      payoutChain.chain !== 'CELO' &&
+      resolveManualPayoutChain(payoutChain.chain) === null
+    ) {
+      throw new BadRequestException(
+        'This payout chain/asset pair is not available.',
+      );
+    }
     const canonicalAddress = dto.address.trim().toLowerCase();
     const idempotencyEffectHash = createHash('sha256')
       .update(
@@ -3866,6 +3904,10 @@ export class WithdrawService {
           amount,
           currency,
           method: 'minipay_manual',
+          // Replay compatibility: CELO requests keep the pre-M1 hash shape so
+          // an in-flight retry across the deploy boundary still replays; only
+          // non-default chains extend the effect identity.
+          ...(payoutChain.chain === 'CELO' ? {} : { chain: payoutChain.chain }),
         }),
       )
       .digest('hex');
@@ -3875,6 +3917,10 @@ export class WithdrawService {
     if (!user) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
+    // M1 — per-market launch valve, layered under the global switches above.
+    assertWithdrawalRequestsEnabledForMarket(
+      (user as { market?: string }).market,
+    );
     await this.reconcileExpiredSignatureReservations(userId);
 
     try {
@@ -3939,7 +3985,7 @@ export class WithdrawService {
                 amount_net: amount,
                 method: 'minipay_manual',
                 currency,
-                chain: 'CELO',
+                chain: payoutChain.chain,
                 conversion_id: [],
                 mycashback_id: [],
                 rate: 0,
@@ -4104,19 +4150,23 @@ export class WithdrawService {
   }
 
   /**
-   * MiniPay payouts are admin-sent USDT/USDC/cUSD treasury transfers on Celo.
-   * Trust model: complete request fields + a successful on-chain receipt for the
-   * attached TXID. We do not bind ERC-20 Transfer logs (no authoritative
-   * contract addresses in-repo); admin review + TXID is the settlement gate.
+   * Manual stablecoin payouts are admin-sent treasury transfers on a
+   * registry-allowlisted chain (M1 generalized this beyond the original
+   * Celo + USDT/USDC/cUSD trio — see manual-stablecoin-registry.ts).
+   * Trust model unchanged: complete request fields + a successful on-chain
+   * receipt for the attached TXID. We do not bind ERC-20 Transfer logs (no
+   * authoritative contract addresses in-repo); admin review + TXID is the
+   * settlement gate.
    */
   async assertManualPayoutEvidence(
     record: WithdrawDocument,
     transactionHash: string,
   ): Promise<void> {
     const currency = String(record.currency ?? '').toUpperCase();
+    const payoutChain = resolveManualPayoutChain(record.chain);
     if (
-      String(record.chain ?? '').toUpperCase() !== 'CELO' ||
-      !['USDT', 'USDC', 'CUSD'].includes(currency) ||
+      !payoutChain ||
+      !payoutChain.currencies.includes(currency) ||
       !record.address ||
       !ethers.isAddress(record.address) ||
       !Number.isFinite(Number(record.amount_net)) ||
@@ -4125,13 +4175,15 @@ export class WithdrawService {
       throw new HttpException(
         {
           message:
-            'The expected Celo stablecoin payout details are incomplete. The balance remains reserved for manual review.',
+            'The expected stablecoin payout details are incomplete. The balance remains reserved for manual review.',
         },
         503,
       );
     }
-    const celoChainId = Number(process.env.CHAIN_ID_WITHDRAW_CELO);
-    await this.requireSuccessfulPayoutReceipt(celoChainId, transactionHash);
+    await this.requireSuccessfulPayoutReceipt(
+      payoutChain.chainId,
+      transactionHash,
+    );
   }
 
   /**
@@ -4528,6 +4580,10 @@ export class WithdrawService {
     if (!user) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
+    // M1 — per-market launch valve, layered under the global switches above.
+    assertWithdrawalRequestsEnabledForMarket(
+      (user as { market?: string }).market,
+    );
     // New clients persist a command key. Older installed clients are reconciled
     // by effect inside the same per-user serialized transaction for a bounded
     // retry window, so a lost response does not create a second payout.
@@ -4682,6 +4738,7 @@ export class WithdrawService {
           availableBalance,
           currency,
           method: 'bank_transfer',
+          market: await this.resolveUserMarket(id),
           coupon: couponDoc ? this.toCouponLike(couponDoc) : null,
           userRedemptionCount,
         });

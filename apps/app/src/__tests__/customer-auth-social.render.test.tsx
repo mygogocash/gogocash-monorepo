@@ -363,6 +363,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
         country: "TH",
         idToken: "google-id-token",
         intent: "register",
+        market: "TH",
       });
     });
     await waitFor(() => {
@@ -395,6 +396,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
         country: "TH",
         idToken: "facebook-id-token",
         intent: "register",
+        market: "TH",
       });
     });
   });
@@ -419,6 +421,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
         country: "TH",
         idToken: "redirect-id-token",
         intent: "register",
+        market: "TH",
       });
     });
     await waitFor(() => {
@@ -538,6 +541,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
           country: "TH",
           idToken: "native-google-id-token",
           intent: "register",
+          market: "TH",
         });
       });
       expect(openURL).not.toHaveBeenCalled();

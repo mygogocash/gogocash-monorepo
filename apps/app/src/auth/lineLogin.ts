@@ -659,6 +659,7 @@ export async function exchangeLineAuth({
   country,
   fetchImpl = fetch,
   getConsentId,
+  market,
   profile,
   termsEvidence,
 }: {
@@ -669,11 +670,18 @@ export async function exchangeLineAuth({
   country?: string;
   fetchImpl?: typeof fetch;
   getConsentId?: ConsentIdReader;
+  /**
+   * Launch market from the region picker. `/auth/line-login` creates when
+   * new, so this is always sent; the server reads it only when minting a
+   * new account.
+   */
+  market?: string;
   profile: LineProfilePayload;
   termsEvidence?: import("@mobile/legal/registrationTermsEvidence").RegistrationTermsEvidence;
 }): Promise<MobileSession> {
   const baseUrl = apiUrl.replace(/\/+$/, "");
   const consentHeaders = await readPdpaConsentHeaders(getConsentId);
+  const registrationMarket = market?.trim();
   let response: Response;
   try {
     response = await fetchImpl(`${baseUrl}/auth/line-login`, {
@@ -682,6 +690,7 @@ export async function exchangeLineAuth({
         ...(profile.displayName ? { username: profile.displayName } : {}),
         ...(profile.pictureUrl ? { picture_url: profile.pictureUrl } : {}),
         ...(country ? { country } : {}),
+        ...(registrationMarket ? { market: registrationMarket } : {}),
         ...(ageAttested === true ? { age_attested: true } : {}),
         ...(ageAttested === true && termsEvidence ? termsEvidence : {}),
       }),

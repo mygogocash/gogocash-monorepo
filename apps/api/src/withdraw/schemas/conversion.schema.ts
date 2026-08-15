@@ -143,6 +143,33 @@ export class Conversion {
   @Prop({ type: Number, required: false, default: 0 })
   bonus_payout: number;
 
+  // ── Ingest FX audit (M0.2, SEA expansion) ──
+  // Present only on conversions that arrived in a non-ledger currency
+  // (VND, PHP, ...) and were converted to USD at ingest. `ingest_fx_rate`
+  // is pinned at first ingest and reused on every re-pull so credited
+  // amounts never drift with the market — see
+  // `involve/conversion-currency-normalization.ts`.
+  @Prop({ type: String, required: false })
+  original_currency?: string;
+
+  @Prop({ type: Number, required: false })
+  original_sale_amount?: number;
+
+  @Prop({ type: Number, required: false })
+  original_payout?: number;
+
+  @Prop({ type: Number, required: false })
+  original_base_payout?: number;
+
+  @Prop({ type: Number, required: false })
+  original_bonus_payout?: number;
+
+  @Prop({ type: Number, required: false })
+  ingest_fx_rate?: number;
+
+  @Prop({ type: Date, required: false })
+  ingest_fx_at?: Date;
+
   // Optional: keep original payload for audit/debug
   @Prop({ type: Object, required: false })
   raw: Record<string, any>;

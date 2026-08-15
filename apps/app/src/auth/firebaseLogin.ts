@@ -19,6 +19,7 @@ export type BackendLoginResponse = {
     email?: string;
     username?: string;
     country?: string;
+    market?: string;
     mobile?: string;
     wallet?: string;
     address?: string;
@@ -133,6 +134,9 @@ export function mapLoginResponseToMobileSession(response: BackendLoginResponse):
   if (user.email) session.email = user.email;
   if (user.username) session.username = user.username;
   if (user.country) session.region = user.country;
+  // Server-authoritative launch market (money/quests). Distinct from the
+  // display region above, which the user may flip freely while browsing.
+  if (user.market) session.market = user.market;
   if (user.mobile) session.mobile = user.mobile;
   const wallet = user.wallet ?? user.address;
   if (wallet) session.wallet = wallet;
@@ -158,6 +162,7 @@ export async function exchangeFirebaseIdToken({
   getConsentId,
   idToken,
   intent = "login",
+  market,
   referralId,
   termsEvidence,
 }: {
@@ -170,6 +175,12 @@ export async function exchangeFirebaseIdToken({
   idToken: string;
   intent?: "login" | "register";
   /**
+   * Launch market from the region picker. Only sent on `register` — the
+   * server reads it solely when minting a new account, and an existing
+   * user's market must never drift from a login.
+   */
+  market?: string;
+  /**
    * Referrer id captured from the invite link (`auth/pendingReferral`). Only
    * ever sent on `register` — `/auth/log-in` has no referral path, and an
    * existing user signing in must not carry one.
@@ -180,11 +191,13 @@ export async function exchangeFirebaseIdToken({
   const baseUrl = apiUrl.replace(/\/+$/, "");
   const endpoint = intent === "register" ? "register" : "log-in";
   const referral = intent === "register" ? referralId?.trim() : undefined;
+  const registrationMarket = intent === "register" ? market?.trim() : undefined;
   const consentHeaders = await readPdpaConsentHeaders(getConsentId);
   const response = await fetchImpl(`${baseUrl}/auth/${endpoint}`, {
     body: JSON.stringify({
       token: idToken,
       ...(country ? { country } : {}),
+      ...(registrationMarket ? { market: registrationMarket } : {}),
       ...(ageAttested === true ? { age_attested: true } : {}),
       ...(ageAttested === true && termsEvidence ? termsEvidence : {}),
       ...(referral ? { referral_id: referral } : {}),

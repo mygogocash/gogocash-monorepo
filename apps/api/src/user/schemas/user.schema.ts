@@ -63,6 +63,17 @@ export class User {
   @Prop({ default: 'TH' })
   country: string;
 
+  /**
+   * Launch market this account settles in — selects catalog default, fee
+   * region rule, and ledger currency lane (TH = THB, others = USD). One of
+   * `SUPPORTED_MARKETS` (`utils/market.ts`), uppercase, set at registration
+   * from the client's chosen region and server-authoritative thereafter.
+   * Distinct from `country` (dial-code residence signal above) and from the
+   * client display region (a free browse filter that is never persisted).
+   */
+  @Prop({ default: 'TH' })
+  market: string;
+
   @Prop()
   privilege: string; // e.g. standard, premium
 

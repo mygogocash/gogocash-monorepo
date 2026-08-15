@@ -288,6 +288,27 @@ describe("backendIntegrationScope", () => {
     ).toEqual(["promptpay", "bank", "crypto"]);
   });
 
+  it("resolvePayoutMethodTabs > backend + non-TH market > stablecoin is the ONLY rail (M1)", () => {
+    // Stablecoin-only launch: Thai fiat tabs must not be offered to a VN/PH/LA
+    // user — they would file THB withdrawals nobody can settle.
+    expect(resolvePayoutMethodTabs("backend", { market: "VN" })).toEqual([
+      "crypto",
+    ]);
+    expect(resolvePayoutMethodTabs("fixtures", { market: "PH" })).toEqual([
+      "crypto",
+    ]);
+    // TH keeps the historical MiniPay-runtime-only gate; an absent or
+    // unknown market behaves like TH.
+    expect(resolvePayoutMethodTabs("backend", { market: "TH" })).toEqual([
+      "promptpay",
+      "bank",
+    ]);
+    expect(resolvePayoutMethodTabs("backend", { market: undefined })).toEqual([
+      "promptpay",
+      "bank",
+    ]);
+  });
+
   it("resolvePayoutMethodTabs > fixtures > keeps crypto tab", () => {
     expect(resolvePayoutMethodTabs("fixtures")).toEqual([
       "promptpay",
