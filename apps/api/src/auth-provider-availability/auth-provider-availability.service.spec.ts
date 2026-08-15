@@ -59,6 +59,74 @@ describe('AuthProviderAvailabilityService', () => {
     ).rejects.toThrow(IOS_EQUIVALENT_LOGIN_RULE_MESSAGE);
   });
 
+  it('getMatrix > given a market > then overlays that market on the base (M2)', async () => {
+    storedEntries([
+      { platform: 'web', provider: 'line', enabled: true },
+      { platform: 'web', provider: 'google', enabled: true },
+      { platform: 'web', provider: 'line', market: 'VN', enabled: false },
+    ]);
+
+    // VN resolution: LINE off (overlay wins), Google inherited from base.
+    await expect(service.getMatrix('VN')).resolves.toEqual({
+      web: { line: false, google: true },
+    });
+    // Base callers (old clients, TH) never see the overlay.
+    await expect(service.getMatrix()).resolves.toEqual({
+      web: { line: true, google: true },
+    });
+    // A market with no overlay resolves to the base unchanged.
+    await expect(service.getMatrix('PH')).resolves.toEqual({
+      web: { line: true, google: true },
+    });
+  });
+
+  it('applyPatch > given a market edit whose RESOLVED iOS state is illegal > then refuses (4.8 per market)', async () => {
+    // Base is legal (Apple + Google). The VN overlay turns Apple off — the
+    // resolved VN screen would offer Google without the equivalent option:
+    // the exact rejected configuration, reached through an overlay.
+    storedEntries([
+      { platform: 'ios', provider: 'apple', enabled: true },
+      { platform: 'ios', provider: 'google', enabled: true },
+    ]);
+    await expect(
+      service.applyPatch({ ios: { apple: false } }, ACTOR, 'VN'),
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('applyPatch > given a base edit that breaks one market resolution > then refuses and names the market', async () => {
+    // VN overlay enables Google; base has only Apple on. Turning base Apple
+    // off is legal for the base alone (nothing enabled) but makes VN resolve
+    // to Google-without-Apple.
+    storedEntries([
+      { platform: 'ios', provider: 'apple', enabled: true },
+      { platform: 'ios', provider: 'google', market: 'VN', enabled: true },
+    ]);
+    await expect(
+      service.applyPatch({ ios: { apple: false } }, ACTOR),
+    ).rejects.toThrow(/market VN/);
+  });
+
+  it('applyPatch > given a market edit > then upserts rows keyed to that market', async () => {
+    storedEntries([]);
+    await service.applyPatch({ web: { line: false } }, ACTOR, 'vn');
+    expect(entryModel.bulkWrite).toHaveBeenCalledWith([
+      {
+        updateOne: {
+          filter: { platform: 'web', provider: 'line', market: 'VN' },
+          update: {
+            $set: expect.objectContaining({
+              platform: 'web',
+              provider: 'line',
+              market: 'VN',
+              enabled: false,
+            }),
+          },
+          upsert: true,
+        },
+      },
+    ]);
+  });
+
   it('applyPatch > given iOS would offer Google with Apple off > then refuses with 409', async () => {
     // 409 is the contract the admin UI branches on to render the rule text
     // instead of a generic "error" toast. A 400 would read as "malformed body".
@@ -100,7 +168,8 @@ describe('AuthProviderAvailabilityService', () => {
     expect(entryModel.bulkWrite).toHaveBeenCalledWith([
       {
         updateOne: {
-          filter: { platform: 'ios', provider: 'google' },
+          // market: null matches base rows whose field predates markets (M2).
+          filter: { platform: 'ios', provider: 'google', market: null },
           update: {
             $set: expect.objectContaining({
               enabled: true,

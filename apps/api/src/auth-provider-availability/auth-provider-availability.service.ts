@@ -28,7 +28,8 @@ export class AuthProviderAvailabilityService {
   ) {}
 
   /**
-   * Persist an admin edit to the matrix.
+   * Persist an admin edit to the matrix — the base matrix when `market` is
+   * absent, or one market's overlay (M2, SEA expansion).
    *
    * Refuses rather than coerces: an admin who asked for an illegal iOS state
    * must be told which rule stopped them, not silently handed back a different
@@ -37,26 +38,59 @@ export class AuthProviderAvailabilityService {
   async applyPatch(
     patch: AuthProviderAvailability,
     actor: AdminActor,
+    market?: string,
   ): Promise<AuthProviderAvailability> {
-    const current = await this.getMatrix();
-    const next = mergeAvailability(current, patch);
+    const marketCode = normalizeMarketCode(market);
+    const rows = await this.readRows();
+    const base = buildMatrix(rows, undefined);
 
-    // Evaluated against the RESULT of the save, never the delta. Switching
-    // Apple off is innocent on its own and is the rejected configuration when
-    // Google is already live — the same illegal state reached backwards.
-    if (next.ios && violatesIosEquivalentLoginRule(next.ios)) {
-      throw new ConflictException(IOS_EQUIVALENT_LOGIN_RULE_MESSAGE);
+    // Evaluated against the RESULT of the save AS EACH MARKET'S USER RESOLVES
+    // IT, never the delta. Switching Apple off is innocent on its own and is
+    // the rejected configuration when Google is already live — the same
+    // illegal state reached backwards. A base edit must also not push any
+    // market's base⊕overlay resolution illegal, and a market edit is judged
+    // on its own resolution.
+    if (marketCode) {
+      const overlay = buildMatrix(rows, marketCode);
+      const resolved = mergeAvailability(
+        base,
+        mergeAvailability(overlay, patch),
+      );
+      if (resolved.ios && violatesIosEquivalentLoginRule(resolved.ios)) {
+        throw new ConflictException(
+          `${IOS_EQUIVALENT_LOGIN_RULE_MESSAGE} (market ${marketCode})`,
+        );
+      }
+    } else {
+      const nextBase = mergeAvailability(base, patch);
+      if (nextBase.ios && violatesIosEquivalentLoginRule(nextBase.ios)) {
+        throw new ConflictException(IOS_EQUIVALENT_LOGIN_RULE_MESSAGE);
+      }
+      for (const existingMarket of distinctMarkets(rows)) {
+        const resolved = mergeAvailability(
+          nextBase,
+          buildMatrix(rows, existingMarket),
+        );
+        if (resolved.ios && violatesIosEquivalentLoginRule(resolved.ios)) {
+          throw new ConflictException(
+            `${IOS_EQUIVALENT_LOGIN_RULE_MESSAGE} (market ${existingMarket})`,
+          );
+        }
+      }
     }
 
     const cells = patchedCells(patch);
     const updatedAt = new Date();
     const operations = cells.map(({ platform, provider, enabled }) => ({
       updateOne: {
-        filter: { platform, provider },
+        // `market: null` matches base rows, whose field predates markets and
+        // is simply absent — Mongo equality on null covers both.
+        filter: { platform, provider, market: marketCode ?? null },
         update: {
           $set: {
             platform,
             provider,
+            ...(marketCode ? { market: marketCode } : {}),
             enabled,
             updated_at: updatedAt,
             updated_by: actor.id,
@@ -72,6 +106,7 @@ export class AuthProviderAvailabilityService {
 
     // After the write, so an audit row never claims a change that failed to
     // persist. A dropped row is a gap in history; a fabricated one is worse.
+    const previous = marketCode ? buildMatrix(rows, marketCode) : base;
     for (const { platform, provider, enabled } of cells) {
       await this.activity.append({
         actor_type: 'admin',
@@ -79,16 +114,19 @@ export class AuthProviderAvailabilityService {
         actor_label: actor.label,
         action: 'auth_provider_availability.updated',
         entity_type: 'auth_provider_availability',
-        entity_id: `${platform}.${provider}`,
-        summary: `${provider} on ${platform} is now ${enabled ? 'enabled' : 'disabled'}`,
+        entity_id: marketCode
+          ? `${platform}.${provider}.${marketCode}`
+          : `${platform}.${provider}`,
+        summary: `${provider} on ${platform}${marketCode ? ` (market ${marketCode})` : ''} is now ${enabled ? 'enabled' : 'disabled'}`,
         metadata: {
-          from: current[platform]?.[provider] ?? null,
+          from: previous[platform]?.[provider] ?? null,
           to: enabled,
+          ...(marketCode ? { market: marketCode } : {}),
         },
       });
     }
 
-    return next;
+    return this.getMatrix(marketCode);
   }
 
   /**
@@ -97,28 +135,74 @@ export class AuthProviderAvailabilityService {
    * from a newer writer or a hand-edited document, and passing an unknown key
    * through would hand the caller something it cannot resolve.
    *
-   * An empty collection yields `{}` — no opinion recorded anywhere — which is
-   * what every consumer resolves against its compiled defaults.
+   * With a `market`, that market's overlay rows merge ON TOP of the base
+   * matrix (M2) — absent still means "no opinion", resolved by the client
+   * against compiled defaults. Without one, the base matrix alone: exactly
+   * what every pre-market client keeps receiving.
+   *
+   * An empty collection yields `{}` — no opinion recorded anywhere.
    */
-  async getMatrix(): Promise<AuthProviderAvailability> {
-    const rows = (await this.entryModel.find().lean().exec()) as Array<{
-      platform?: unknown;
-      provider?: unknown;
-      enabled?: unknown;
-    }>;
-
-    const matrix: AuthProviderAvailability = {};
-    for (const row of rows) {
-      if (!isAuthPlatform(row.platform) || !isAuthProviderId(row.provider)) {
-        continue;
-      }
-      matrix[row.platform] = {
-        ...matrix[row.platform],
-        [row.provider]: row.enabled === true,
-      };
+  async getMatrix(market?: string): Promise<AuthProviderAvailability> {
+    const rows = await this.readRows();
+    const marketCode = normalizeMarketCode(market);
+    const base = buildMatrix(rows, undefined);
+    if (!marketCode) {
+      return base;
     }
-    return matrix;
+    return mergeAvailability(base, buildMatrix(rows, marketCode));
   }
+
+  private async readRows(): Promise<AvailabilityRow[]> {
+    return (await this.entryModel.find().lean().exec()) as AvailabilityRow[];
+  }
+}
+
+type AvailabilityRow = {
+  platform?: unknown;
+  provider?: unknown;
+  market?: unknown;
+  enabled?: unknown;
+};
+
+/** Uppercase ISO-2, or undefined for blank/absent input. */
+function normalizeMarketCode(market: unknown): string | undefined {
+  if (typeof market !== 'string') return undefined;
+  const code = market.trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(code) ? code : undefined;
+}
+
+function rowMarketCode(row: AvailabilityRow): string | undefined {
+  return normalizeMarketCode(row.market);
+}
+
+/** Matrix from rows of ONE scope: base (undefined) or one market's overlay. */
+function buildMatrix(
+  rows: AvailabilityRow[],
+  market: string | undefined,
+): AuthProviderAvailability {
+  const matrix: AuthProviderAvailability = {};
+  for (const row of rows) {
+    if (!isAuthPlatform(row.platform) || !isAuthProviderId(row.provider)) {
+      continue;
+    }
+    if (rowMarketCode(row) !== market) {
+      continue;
+    }
+    matrix[row.platform] = {
+      ...matrix[row.platform],
+      [row.provider]: row.enabled === true,
+    };
+  }
+  return matrix;
+}
+
+function distinctMarkets(rows: AvailabilityRow[]): string[] {
+  const markets: string[] = [];
+  for (const row of rows) {
+    const code = rowMarketCode(row);
+    if (code && !markets.includes(code)) markets.push(code);
+  }
+  return markets;
 }
 
 /**

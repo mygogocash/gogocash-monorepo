@@ -25,6 +25,15 @@ export class AuthProviderAvailabilityEntry {
   @Prop({ type: String, required: true, index: true })
   provider: AuthProviderId;
 
+  /**
+   * Launch market this opinion applies to (M2, SEA expansion). ABSENT means
+   * the base matrix — exactly the rows that existed before markets, resolved
+   * for every user. A market row overlays the base for that market's users
+   * only (e.g. LINE off for VN while TH keeps it). Uppercase ISO-2.
+   */
+  @Prop({ type: String, required: false })
+  market?: string;
+
   @Prop({ type: Boolean, required: true })
   enabled: boolean;
 
@@ -41,10 +50,16 @@ export const AuthProviderAvailabilityEntrySchema = SchemaFactory.createForClass(
 );
 
 /**
- * The pair IS the identity of the row, so the upsert path must not be able to
- * record two opinions for the same cell.
+ * The (platform, provider, market) triple IS the identity of the row, so the
+ * upsert path must not be able to record two opinions for the same cell.
+ * Base rows have no market field and index as null — still one base opinion
+ * per pair. Production migration:
+ * `scripts/migrate-auth-provider-availability-market-index.ts` drops the old
+ * (platform, provider) unique index first; until it runs, inserting the first
+ * market row on an existing pair fails with E11000 (fail-closed, base matrix
+ * untouched).
  */
 AuthProviderAvailabilityEntrySchema.index(
-  { platform: 1, provider: 1 },
-  { unique: true },
+  { platform: 1, provider: 1, market: 1 },
+  { unique: true, name: 'uniq_platform_provider_market' },
 );

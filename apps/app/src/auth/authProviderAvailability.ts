@@ -79,6 +79,7 @@ export function parseAuthProviderAvailability(
 export async function fetchAuthProviderAvailability(
   apiUrl: string,
   fetchImpl: typeof fetch = fetch,
+  market?: string,
 ): Promise<AuthProviderAvailability | undefined> {
   if (!apiUrl) {
     return lastGoodMatrix;
@@ -87,8 +88,15 @@ export async function fetchAuthProviderAvailability(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), AVAILABILITY_TIMEOUT_MS);
   try {
+    // ?market resolves that market's overlay server-side (M2). Sign-in runs
+    // pre-session, so the region picker value is the market signal here; the
+    // last-good cache is deliberately market-agnostic — a stale other-market
+    // matrix still passes the client's own 4.8 coercion and beats "no data".
+    const marketParam = market?.trim()
+      ? `?market=${encodeURIComponent(market.trim())}`
+      : "";
     const response = await fetchImpl(
-      `${apiUrl.replace(/\/+$/, "")}/auth/provider-availability`,
+      `${apiUrl.replace(/\/+$/, "")}/auth/provider-availability${marketParam}`,
       { headers: { Accept: "application/json" }, signal: controller.signal },
     );
     if (!response.ok) {

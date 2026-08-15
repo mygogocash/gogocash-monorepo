@@ -637,7 +637,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       return;
     }
     let cancelled = false;
-    void fetchAuthProviderAvailability(env.apiUrl).then((matrix) => {
+    void fetchAuthProviderAvailability(env.apiUrl, fetch, marketRegion).then((matrix) => {
       // A resolved screen must not be mutated by a request from a previous one.
       if (cancelled || !matrix) {
         return;

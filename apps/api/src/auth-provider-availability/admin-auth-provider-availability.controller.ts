@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Patch,
+  Query,
   Req,
   UseGuards,
   ValidationPipe,
@@ -34,8 +35,9 @@ export class AdminAuthProviderAvailabilityController {
   /** The full recorded matrix. Reveals no secret, so it sits at the read tier. */
   @Get()
   @Roles('viewer')
-  read() {
-    return this.availabilityService.getMatrix();
+  read(@Query('market') market?: string) {
+    // ?market shows that market's RESOLVED matrix (base ⊕ overlay, M2).
+    return this.availabilityService.getMatrix(market);
   }
 
   /**
@@ -65,7 +67,14 @@ export class AdminAuthProviderAvailabilityController {
     )
     dto: UpdateAuthProviderAvailabilityDto,
     @Req() req: Request,
+    @Query('market') market?: string,
   ) {
-    return this.availabilityService.applyPatch(dto, requireAdminActor(req));
+    // ?market writes that market's overlay rows (M2); absent edits the base
+    // matrix. The iOS 4.8 rail is enforced on every market's RESOLVED result.
+    return this.availabilityService.applyPatch(
+      dto,
+      requireAdminActor(req),
+      market,
+    );
   }
 }

@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 
 import { AuthProviderAvailabilityService } from './auth-provider-availability.service';
@@ -21,7 +21,9 @@ export class AuthProviderAvailabilityController {
   ) {}
 
   @Get()
-  read() {
-    return this.availabilityService.getMatrix();
+  read(@Query('market') market?: string) {
+    // ?market overlays that market's rows on the base matrix (M2). Old
+    // clients send nothing and receive the base matrix, byte-identical.
+    return this.availabilityService.getMatrix(market);
   }
 }
