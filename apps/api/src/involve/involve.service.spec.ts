@@ -284,7 +284,7 @@ describe('InvolveService', () => {
       expect(mockedAxios.post).toHaveBeenCalledWith(
         'https://api.involve.asia/api/authenticate',
         { secret: 'secret-new', key: 'general' },
-        { timeout: 10_000 },
+        { timeout: 20_000 },
       );
       // #1331 — cached with a bounded ttl (ms) so a stale token cannot linger
       // in the per-instance cache indefinitely; pre-warm keeps it fresh.
@@ -340,7 +340,7 @@ describe('InvolveService', () => {
       expect(mockedAxios.post).toHaveBeenCalledWith(
         'https://api.involve.asia/api/authenticate',
         { secret: 'secret-new', key: 'general' },
-        { timeout: 10_000 },
+        { timeout: 20_000 },
       );
       expect(cache.set).toHaveBeenCalledWith(
         'access_token_involve',
@@ -426,7 +426,7 @@ describe('InvolveService', () => {
           limit: 10,
           filters: { conversion_id: '12345' },
         });
-        expect(call[2]).toMatchObject({ timeout: 10_000 });
+        expect(call[2]).toMatchObject({ timeout: 20_000 });
       }
       expect(warn).toHaveBeenCalledWith(
         'involve_conversion_sync_failed code=INVOLVE_CONVERSION_SYNC_AUTH_FAILED status=401',
@@ -1230,7 +1230,7 @@ describe('InvolveService', () => {
         identity,
         'dead-owner',
         'dead-attempt',
-        new Date(Date.now() - 60_000),
+        new Date(Date.now() - 180_000),
       );
       reservationStore.set(expired._id, expired);
 
@@ -1973,10 +1973,10 @@ describe('InvolveService', () => {
         identity,
         'lost-owner',
         'lost-attempt',
-        new Date(Date.now() - 60_000),
+        new Date(Date.now() - 180_000),
       );
       uncertain.status = 'provider_started';
-      uncertain.provider_started_at = new Date(Date.now() - 60_000);
+      uncertain.provider_started_at = new Date(Date.now() - 180_000);
       reservationStore.set(uncertain._id, uncertain);
 
       await expect(
@@ -2581,7 +2581,7 @@ describe('InvolveService', () => {
       });
       expect(deeplinkCall[2]).toEqual({
         headers: { Authorization: 'Bearer fresh-tok' },
-        timeout: 10_000,
+        timeout: 20_000,
       });
       expect(providerCallLog).toHaveBeenCalledTimes(1);
       expect(providerCallLog).toHaveBeenCalledWith(
@@ -2613,7 +2613,7 @@ describe('InvolveService', () => {
           aff_sub: 'user_id:u-123',
           deeplink: 'https://merchant.example/exact?coupon=339',
         },
-        { headers: { Authorization: 'Bearer tok' }, timeout: 10_000 },
+        { headers: { Authorization: 'Bearer tok' }, timeout: 20_000 },
       );
     });
 
@@ -3264,7 +3264,7 @@ describe('InvolveService', () => {
       });
       expect(config).toEqual({
         headers: { Authorization: 'Bearer tok' },
-        timeout: 10_000,
+        timeout: 20_000,
       });
     });
 
@@ -3907,7 +3907,7 @@ describe('InvolveService', () => {
       expect(mockedAxios.post).toHaveBeenCalledWith(
         expect.stringContaining('/offers/all'),
         expect.anything(),
-        expect.objectContaining({ timeout: 10_000 }),
+        expect.objectContaining({ timeout: 20_000 }),
       );
     });
 

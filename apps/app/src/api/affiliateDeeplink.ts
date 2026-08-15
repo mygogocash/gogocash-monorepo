@@ -33,7 +33,7 @@ function credentialFreeHttpUrl(value: unknown): string | null {
 }
 
 // A backend mint (POST /affiliate/tracking-link) can chain auth + a 401 refresh
-// + a retried provider call (PROVIDER_TIMEOUT_MS = 10s each on the API), so it
+// + a retried provider call (PROVIDER_TIMEOUT_MS = 20s each on the API since #1809), so it
 // may run for tens of seconds when the affiliate provider is slow or offline.
 // `openMerchantUrl` awaits this promise before opening the merchant, so with no
 // client cap the redirect hangs ("takes a long time to open Lazada"). Stop
@@ -45,7 +45,7 @@ function credentialFreeHttpUrl(value: unknown): string | null {
 // cache is read before any provider call, and in-flight mints coalesce — so the
 // member's "Try again" is a cache read rather than a second provider unique.
 // Giving up early and offering a cheap retry beats blocking the redirect for
-// the API's full 25s worst case.
+// the API's multi-request worst case (tens of seconds).
 //
 // Tunable trade-off: higher = fewer retry prompts on a slow first mint, lower =
 // snappier redirect. Retune from the `affiliate_mint_fallback:timeout` rate,
@@ -63,7 +63,7 @@ const DEFAULT_MINT_TIMEOUT_MS = 2500;
  * to succeed a second later. `POST /affiliate/tracking-link` now answers
  * `{ pending: true }` (202) instead of making us wait, and the member's real
  * budget is this deadline — generous enough to cover an uncached Involve round
- * trip (auth + /deeplink/generate, ~10s each at worst) rather than a guess about
+ * trip (auth + /deeplink/generate, ~20s each at worst) rather than a guess about
  * it. The overlay stays in its "Securing your cashback tracking link" state
  * throughout, so the wait is disclosed rather than silent.
  *

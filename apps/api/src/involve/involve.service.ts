@@ -110,8 +110,20 @@ const GENERAL_DESTINATION_SENTINEL =
 // One mint can include authentication, a 401 refresh, and one retried provider
 // request. Keep the lease longer than that bounded sequence so a successful
 // owner still has time to durably fence the provider result.
-const MINT_LEASE_MS = 60_000;
-const PROVIDER_TIMEOUT_MS = 10_000;
+//
+// #1809: raised 10s -> 20s on the first day of live latency telemetry
+// (affiliate_deeplink_provider_call): successful provider calls were observed
+// at 8,550ms and 9,700ms, i.e. the provider's NORMAL success tail sat within
+// 15% of the old cutoff, and each such call was one slow response away from a
+// fenced reservation and a manual clear (#1808 took two in two days). This
+// costs no user-visible latency: the app stops awaiting at its own
+// DEFAULT_MINT_TIMEOUT_MS (2.5s) and the server call continues in the
+// background, so a longer budget only converts would-be fences into cached
+// successes. The lease moves with it — the worst bounded sequence at 20s per
+// request approaches the old 60s lease, and a lease that expires mid-sequence
+// reopens the double-mint window it exists to close.
+const MINT_LEASE_MS = 120_000;
+const PROVIDER_TIMEOUT_MS = 20_000;
 
 // #1331 — the Involve Bearer token was cached with NO ttl and no out-of-band
 // refresh under a per-instance in-memory store, so on a cold or evicted cache
