@@ -1,4 +1,4 @@
-import { Link, Redirect } from "expo-router";
+import { Link, Redirect, router } from "expo-router";
 import {
   Check as CheckIcon,
   ChevronLeft as ChevronLeftIcon,
@@ -16,6 +16,7 @@ import {
   View,
 } from "react-native";
 
+import type { GoGoPassSubscriptionStatusResponse } from "@mobile/api/billingTypes";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import {
   GoGoPassPaywall,
@@ -36,6 +37,11 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 
+// #1867: fallback copy only. When billing.status.benefits is present the hero
+// and perk cards render the numbers the API actually grants (see
+// buildBenefitCopy) — these literals cover the DTO omitting `benefits` (status
+// still loading, or an older API). Fallback is the long-standing published
+// copy, never invented numbers.
 const memberBenefits = [
   "Up to ฿20 off two withdrawals each membership month",
   "20% boost for GoGoQuest",
@@ -65,12 +71,77 @@ const faqItems = [
   },
 ] as const;
 
-// Web parity: the pricing trust strip under the CTA (billed in THB / cancel / access).
+// Web parity: the pricing trust strip under the CTA. Byte-exact copies of the
+// membership.trust* values in packages/i18n/messages/en.json (#1867) — the
+// earlier shorthand ("Billed in THB") matched no catalog entry, so tc() fell
+// back to English for Thai members. The Thai for these already ships in
+// th.json; this is a reuse, not new copy.
 const MEMBERSHIP_TRUST = [
-  "Billed in THB",
-  "Cancel anytime",
-  "Access through the period",
+  "All charges are in Thai Baht (THB).",
+  "Cancel anytime from your account — no lock-in.",
+  "If you cancel, you keep full access until the end of your paid period.",
 ] as const;
+
+type GoGoPassBenefits = NonNullable<
+  GoGoPassSubscriptionStatusResponse["benefits"]
+>;
+
+/**
+ * #1867: benefit copy renders the numbers the API actually grants
+ * (billing.status.benefits) instead of literals that drift from config.
+ *
+ * tc() is an exact-string reverse lookup, so a template literal with the number
+ * already baked in can never match a catalog entry. Translate the placeholder
+ * templates first, then interpolate — the compose pattern the profile screen
+ * already uses for "Invited : {count}". Until the template keys land in the
+ * mobile overlay, tc() falls back to the input English, which still
+ * interpolates correctly.
+ */
+function buildBenefitCopy(
+  tc: (english: string) => string,
+  benefits: GoGoPassBenefits | undefined,
+) {
+  if (!benefits) {
+    return {
+      boostPerkBody: "GoGoQuest and My Rating Score earn a 20% lift.",
+      heroBenefits: memberBenefits.map((benefit) => tc(benefit)),
+      withdrawPerkBody: "Up to ฿20 off two withdrawals each membership month.",
+    };
+  }
+  const cap = String(benefits.withdrawFeeWaiverCapThb);
+  const count = String(benefits.withdrawFeeWaiversPerMonth);
+  const quest = String(benefits.questBoostPercent);
+  const rating = String(benefits.ratingBoostPercent);
+  return {
+    // One shared number is only accurate while the boosts actually match;
+    // when config splits them, each product names its own lift.
+    boostPerkBody:
+      benefits.questBoostPercent === benefits.ratingBoostPercent
+        ? tc("GoGoQuest and My Rating Score earn a {percent}% lift.").replace(
+            "{percent}",
+            quest,
+          )
+        : tc(
+            "GoGoQuest earns a {quest}% lift and My Rating Score a {rating}% lift.",
+          )
+            .replace("{quest}", quest)
+            .replace("{rating}", rating),
+    heroBenefits: [
+      tc("Up to ฿{cap} off {count} withdrawals each membership month")
+        .replace("{cap}", cap)
+        .replace("{count}", count),
+      tc("{percent}% boost for GoGoQuest").replace("{percent}", quest),
+      tc("{percent}% boost for My Rating Score").replace("{percent}", rating),
+    ],
+    // Separate template (not the hero line + "."): Thai does not close
+    // sentences with a period, so punctuation belongs inside the catalog value.
+    withdrawPerkBody: tc(
+      "Up to ฿{cap} off {count} withdrawals each membership month.",
+    )
+      .replace("{cap}", cap)
+      .replace("{count}", count),
+  };
+}
 
 export function CustomerMembershipScreen() {
   const styles = useThemedStyles(createMembershipScreenStyles);
@@ -82,6 +153,11 @@ export function CustomerMembershipScreen() {
   const [managementError, setManagementError] = useState(false);
   const [openFaq, setOpenFaq] = useState(0);
   const billing = useGoGoPassPurchase();
+  // #1867: benefit numbers come from the server's GoGoPass config when present.
+  const { boostPerkBody, heroBenefits, withdrawPerkBody } = buildBenefitCopy(
+    tc,
+    billing.status?.benefits,
+  );
   const membershipActive = billing.status?.isActive === true;
   const benefitsReady =
     membershipActive && billing.status?.benefits?.active === true;
@@ -137,7 +213,8 @@ export function CustomerMembershipScreen() {
             {tc("Unlock GoGoPass for ฿49/month or ฿490/year:")}
           </Text>
           <View style={styles.benefitList}>
-            {memberBenefits.map((benefit) => (
+            {/* Already composed (translated + numbers interpolated) — no tc here. */}
+            {heroBenefits.map((benefit) => (
               <View key={benefit} style={styles.benefitRow}>
                 <CheckIcon
                   color={colors.primaryDark}
@@ -145,7 +222,7 @@ export function CustomerMembershipScreen() {
                   strokeWidth={2.2}
                 />
                 <Text numberOfLines={2} style={styles.benefitText}>
-                  {tc(benefit)}
+                  {benefit}
                 </Text>
               </View>
             ))}
@@ -161,6 +238,18 @@ export function CustomerMembershipScreen() {
           </Text>
           {showEmbeddedPaywall ? (
             <GoGoPassPaywall
+              // The close control on the RevenueCat template calls whatever we
+              // pass here. Passing nothing made it a no-op, so a member who
+              // opened the paywall had no in-app way out. Deep links can land
+              // here with no history, hence the /profile fallback — the same
+              // destination as the mobile back link above.
+              onDismiss={() => {
+                if (router.canGoBack()) {
+                  router.back();
+                  return;
+                }
+                router.replace("/profile");
+              }}
               performPurchase={async (period) => {
                 const outcome = await billing.purchaseWithOutcome(period);
                 if (outcome === "active" || outcome === "already_active") {
@@ -221,6 +310,17 @@ export function CustomerMembershipScreen() {
                 {tc("~฿41/mo effective when billed yearly")}
               </Text>
             </Pressable>
+            {/*
+              #1867: annual starts pre-selected (billingAnnual defaults true).
+              A default on a money surface needs a disclosure, not a silent
+              nudge. membership.billingAnnualNudge already ships in both
+              locales — byte-exact reuse.
+            */}
+            <Text style={styles.annualNudgeText}>
+              {tc(
+                "Annual is pre-selected — lowest effective monthly price with the same full membership.",
+              )}
+            </Text>
           </View>
           )}
           {membershipActive ? (
@@ -428,17 +528,23 @@ export function CustomerMembershipScreen() {
         <View
           style={[styles.perksGrid, isDesktop ? styles.perksGridDesktop : null]}
         >
+          {/*
+            #1867: the first two bodies are composed from billing.status.benefits
+            (already translated + interpolated upstream; PerkCard's inner tc is a
+            safe no-op on a composed string — the reverse lookup is keyed on
+            English catalog values).
+          */}
           <PerkCard
             desktop={isDesktop}
             icon="wallet"
             title="Withdrawal fee discounts"
-            body="Up to ฿20 off two withdrawals each membership month."
+            body={withdrawPerkBody}
           />
           <PerkCard
             desktop={isDesktop}
             icon="sparkles"
             title="Reward boosts"
-            body="GoGoQuest and My Rating Score earn a 20% lift."
+            body={boostPerkBody}
           />
           <PerkCard
             desktop={isDesktop}
@@ -700,6 +806,13 @@ function createMembershipScreenStyles(colors: ThemeColors) {
       color: colors.muted,
       fontFamily: typography.family,
       fontSize: typography.caption,
+    },
+    // #1867: annual pre-selection disclosure under the plan cards.
+    annualNudgeText: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      lineHeight: 18,
     },
     disabledNotice: {
       alignItems: "center",

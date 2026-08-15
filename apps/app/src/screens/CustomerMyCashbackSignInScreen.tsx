@@ -24,6 +24,7 @@ import {
 import { isMyCashbackLinkFlowAvailable } from "@mobile/account/myCashbackSurfaces";
 import { ApiError } from "@mobile/api/client";
 import type { PhoneOtpConfirmation } from "@mobile/auth/firebasePhoneAuth";
+import { maskEmailForDisplay } from "@mobile/auth/maskEmail";
 import { toValidPhoneE164 } from "@mobile/auth/phoneE164";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import {
@@ -117,15 +118,6 @@ function formatCountdown(totalSeconds: number): string {
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-}
-
-function maskEmailForDisplay(email: string): string {
-  const trimmed = email.trim();
-  const atIndex = trimmed.indexOf("@");
-  if (atIndex <= 0) {
-    return "****";
-  }
-  return `${trimmed.slice(0, 1)}***${trimmed.slice(atIndex)}`;
 }
 
 function LinkOtpBoxes({

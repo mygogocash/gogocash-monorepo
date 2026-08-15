@@ -26,6 +26,7 @@ import { LineAppIcon } from "@mobile/components/LineAppIcon";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { isGoGoPassSubscriptionStatus } from "@mobile/api/billingTypes";
+import { maskEmailForDisplay } from "@mobile/auth/maskEmail";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import {
   mobileSessionMatchesIdentity,
@@ -490,6 +491,23 @@ function NotificationSection() {
         requestIdentity ?? undefined,
       ).updatePreferences({ email: nextEnabled });
       setPreferences(confirmed);
+      // #1866 — every other save on this screen confirms; this one used to
+      // succeed in silence, leaving a stored preference indistinguishable from
+      // a dropped one. The switch position is not the confirmation: it flips
+      // optimistically above, before the PATCH is even sent.
+      //
+      // Quote the SERVER's stored value, never `nextEnabled`. If the backend
+      // stored something else (verification lapsed between the read and the
+      // write, or a partial payload coerced to false), echoing the tap would
+      // report a choice the member does not have, contradicting the switch
+      // sitting right next to the toast.
+      toast.show(
+        tc(
+          confirmed.email.enabled
+            ? "Email notifications are on."
+            : "Email notifications are off.",
+        ),
+      );
     } catch (error) {
       setPreferences(previous);
       toast.show(
@@ -650,15 +668,6 @@ function CommunityCard({
 
 // Web parity accent for PDPA delete actions (web: text-[#c45c00]).
 const PDPA_DANGER = "#C45C00";
-
-function maskEmailForDisplay(email: string): string {
-  const trimmed = email.trim();
-  const atIndex = trimmed.indexOf("@");
-  if (atIndex <= 0) {
-    return "****";
-  }
-  return `${trimmed.slice(0, 1)}***${trimmed.slice(atIndex)}`;
-}
 
 // PDPA data portability + erasure (web parity: PdpaDataRightsSection).
 // Export posts to Nest POST /pdpa/data-export. Deletion is REAL (Google Play

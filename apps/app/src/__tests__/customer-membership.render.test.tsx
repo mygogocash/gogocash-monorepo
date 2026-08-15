@@ -24,6 +24,22 @@ vi.mock("@mobile/billing/useGoGoPassPurchase", () => ({
   useGoGoPassPurchase: vi.fn(),
 }));
 
+// The web build resolves GoGoPassPaywall.web (isGoGoPassPaywallSupported=false),
+// so the embedded branch — the DEFAULT surface on iOS/Android — is unreachable
+// under happy-dom unless it is forced. Capturing the props the screen mounts it
+// with is the only way to prove `onDismiss` is actually wired.
+const paywallProps = vi.hoisted(() => ({
+  value: undefined as { onDismiss?: () => void } | undefined,
+}));
+
+vi.mock("@mobile/billing/GoGoPassPaywall", () => ({
+  isGoGoPassPaywallSupported: true,
+  GoGoPassPaywall: (props: { onDismiss?: () => void }) => {
+    paywallProps.value = props;
+    return null;
+  },
+}));
+
 import { CustomerMembershipScreen } from "@mobile/screens/CustomerMembershipScreen";
 import { useGoGoPassPurchase } from "@mobile/billing/useGoGoPassPurchase";
 
@@ -102,6 +118,10 @@ describe("CustomerMembershipScreen (render)", () => {
     purchase.mockClear();
     reconcile.mockClear();
     restore.mockClear();
+    // Reset here rather than in a test body: assigning `undefined` inline
+    // narrows the captured type to `undefined` for the rest of that scope, and
+    // TS cannot see that render() repopulates it through the mock.
+    paywallProps.value = undefined;
     vi.mocked(useGoGoPassPurchase).mockReturnValue(purchaseHookState());
   });
 
@@ -137,6 +157,28 @@ describe("CustomerMembershipScreen (render)", () => {
     fireEvent.click(screen.getByText("Restore purchases"));
 
     expect(restore).toHaveBeenCalledOnce();
+  });
+
+  /**
+   * #1867: the embedded RevenueCat paywall is the default surface on iOS and
+   * Android, and its close button calls whatever `onDismiss` the app passes.
+   * The screen passed nothing, so the dashboard-configured close control
+   * invoked `undefined` — a member could open the paywall and not get out of it
+   * except via the OS back gesture. Every other prop was wired; this one was
+   * declared on GoGoPassPaywallProps and never supplied.
+   */
+  it("gives the embedded paywall a working dismiss and keeps restore reachable", () => {
+    vi.mocked(useGoGoPassPurchase).mockReturnValue(
+      purchaseHookState({ paywallReady: true }),
+    );
+
+    render(createElement(CustomerMembershipScreen));
+
+    expect(paywallProps.value).toBeDefined();
+    expect(paywallProps.value?.onDismiss).toBeTypeOf("function");
+    // Restore must survive on the embedded path too — it is deliberately not
+    // gated on the fallback branch, and Apple requires it on the buy surface.
+    expect(screen.getByText("Restore purchases")).toBeTruthy();
   });
 
   it("shows verified active membership instead of another purchase CTA", () => {
@@ -297,15 +339,107 @@ describe("CustomerMembershipScreen (render)", () => {
     expect(purchase).toHaveBeenCalledWith("annual");
   });
 
-  it("states the capped withdrawal benefit and does not promise priority support", () => {
+  // #1867 replaced this test's original contract: the hero used to render the
+  // static literal "Up to ฿20 off two withdrawals each membership month" even
+  // though billing.status.benefits carried the real config. With benefits
+  // present (the default mock), the numbers now come from the DTO — same
+  // values, but spelled from data ("2"), not prose ("two").
+  it("states the capped withdrawal benefit from config and does not promise priority support", () => {
+    render(createElement(CustomerMembershipScreen));
+
+    expect(
+      screen.getByText("Up to ฿20 off 2 withdrawals each membership month"),
+    ).toBeTruthy();
+    expect(screen.getByText("Withdrawal fee discounts")).toBeTruthy();
+    expect(screen.queryByText("Priority customer support")).toBeNull();
+    expect(screen.queryByText("Priority support")).toBeNull();
+  });
+
+  /**
+   * #1867: billing.status.benefits (questBoostPercent, ratingBoostPercent,
+   * withdrawFeeWaiverCapThb, withdrawFeeWaiversPerMonth) arrived unused except
+   * `.active` while the screen promised hardcoded numbers. If ops tunes the
+   * config, the paywall must not keep advertising stale amounts. Every number
+   * below is deliberately NOT the production value, so a pass can only come
+   * from the mocked DTO — never from a leftover literal.
+   */
+  it("renders benefit numbers from billing.status.benefits, not baked-in copy", () => {
+    vi.mocked(useGoGoPassPurchase).mockReturnValue(
+      purchaseHookState({
+        status: {
+          ...purchaseHookState().status!,
+          benefits: {
+            active: false,
+            questBoostPercent: 35,
+            ratingBoostPercent: 15,
+            withdrawFeeWaiverCapThb: 32,
+            withdrawFeeWaiversPerMonth: 3,
+          },
+        },
+      }),
+    );
+
+    render(createElement(CustomerMembershipScreen));
+
+    // Hero benefit list — each line carries its own configured number.
+    expect(
+      screen.getByText("Up to ฿32 off 3 withdrawals each membership month"),
+    ).toBeTruthy();
+    expect(screen.getByText("35% boost for GoGoQuest")).toBeTruthy();
+    expect(screen.getByText("15% boost for My Rating Score")).toBeTruthy();
+    // Perk cards — the boosts differ, so the combined "one percent" phrasing
+    // would be a false claim; each product names its own lift.
+    expect(
+      screen.getByText("Up to ฿32 off 3 withdrawals each membership month."),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "GoGoQuest earns a 35% lift and My Rating Score a 15% lift.",
+      ),
+    ).toBeTruthy();
+    // The old static numbers must be gone everywhere.
+    expect(
+      screen.queryByText("Up to ฿20 off two withdrawals each membership month"),
+    ).toBeNull();
+    expect(screen.queryByText("20% boost for GoGoQuest")).toBeNull();
+    expect(screen.queryByText("20% boost for My Rating Score")).toBeNull();
+    expect(
+      screen.queryByText("GoGoQuest and My Rating Score earn a 20% lift."),
+    ).toBeNull();
+  });
+
+  it("keeps the combined boost phrasing when quest and rating boosts match", () => {
+    // Default mock: quest 20 / rating 20 — one shared number is accurate.
+    render(createElement(CustomerMembershipScreen));
+
+    expect(
+      screen.getByText("GoGoQuest and My Rating Score earn a 20% lift."),
+    ).toBeTruthy();
+  });
+
+  it("falls back to the static copy when the DTO omits benefits — never invented numbers", () => {
+    vi.mocked(useGoGoPassPurchase).mockReturnValue(
+      purchaseHookState({
+        status: {
+          ...purchaseHookState().status!,
+          benefits: undefined,
+        },
+      }),
+    );
+
     render(createElement(CustomerMembershipScreen));
 
     expect(
       screen.getByText("Up to ฿20 off two withdrawals each membership month"),
     ).toBeTruthy();
-    expect(screen.getByText("Withdrawal fee discounts")).toBeTruthy();
-    expect(screen.queryByText("Priority customer support")).toBeNull();
-    expect(screen.queryByText("Priority support")).toBeNull();
+    expect(screen.getByText("20% boost for GoGoQuest")).toBeTruthy();
+    expect(screen.getByText("20% boost for My Rating Score")).toBeTruthy();
+    expect(
+      screen.getByText("Up to ฿20 off two withdrawals each membership month."),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("GoGoQuest and My Rating Score earn a 20% lift."),
+    ).toBeTruthy();
   });
 
   it("fails closed when RevenueCat is unconfigured", () => {
@@ -326,11 +460,39 @@ describe("CustomerMembershipScreen (render)", () => {
     expect(screen.queryByText("Get ฿490/year")).toBeNull();
   });
 
-  it("shows the web trust strip under the CTA", () => {
+  // #1867 replaced this test's original contract: the strip used to render
+  // shorthand ("Billed in THB") that existed nowhere in the synced web catalog,
+  // so Thai members saw untranslated English. These are the byte-exact
+  // membership.trust* values from packages/i18n/messages/en.json, whose Thai
+  // already ships at th.json — a reuse, not new copy.
+  it("shows the web trust strip under the CTA with the catalog sentences", () => {
     render(createElement(CustomerMembershipScreen));
-    expect(screen.getByText("Billed in THB")).toBeTruthy();
-    expect(screen.getByText("Cancel anytime")).toBeTruthy();
-    expect(screen.getByText("Access through the period")).toBeTruthy();
+    expect(
+      screen.getByText("All charges are in Thai Baht (THB)."),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Cancel anytime from your account — no lock-in."),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "If you cancel, you keep full access until the end of your paid period.",
+      ),
+    ).toBeTruthy();
+  });
+
+  /**
+   * #1867: annual is pre-selected (billingAnnual starts true) with no
+   * disclosure — a dark-pattern smell on a money surface. The catalog already
+   * ships membership.billingAnnualNudge in both locales; the screen just never
+   * rendered it.
+   */
+  it("discloses the annual pre-selection beside the billing toggle", () => {
+    render(createElement(CustomerMembershipScreen));
+    expect(
+      screen.getByText(
+        "Annual is pre-selected — lowest effective monthly price with the same full membership.",
+      ),
+    ).toBeTruthy();
   });
 
   it("FAQ accordion (web parity): first answer open; tapping another question reveals its answer", () => {

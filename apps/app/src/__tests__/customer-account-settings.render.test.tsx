@@ -265,6 +265,54 @@ describe("CustomerAccountSettingsScreen (render)", () => {
     });
   });
 
+  // #1866 — the email toggle was the only save on this screen that succeeded in
+  // silence. Every other save here confirms (password -> passwordChanged, PDPA
+  // -> its own toast), and only the FAILURE path toasted, so a member who
+  // toggled and saw nothing could not tell a stored preference from a dropped
+  // one. The switch position alone is not the confirmation: it flips
+  // optimistically before the PATCH resolves.
+  it("email toggle > given the PATCH succeeds > then it confirms the saved choice", async () => {
+    clientPatch.mockResolvedValue({
+      email: { enabled: true, available: true, comingSoon: false },
+      line: { enabled: false, available: false, comingSoon: true },
+    });
+    renderScreen();
+
+    await waitFor(() => {
+      expect(emailSwitch().disabled).toBe(false);
+    });
+    fireEvent.click(emailSwitch());
+
+    await waitFor(() => {
+      expect(screen.getByText("Email notifications are on.")).toBeTruthy();
+    });
+  });
+
+  // The confirmation must quote the SERVER, not the tap. If the backend stored
+  // something other than what was asked for (verification lapsed between the
+  // read and the write, a clamp, a partial payload coerced to false), echoing
+  // the request would tell the member their choice was saved while the switch
+  // next to the toast says the opposite.
+  it("email toggle > given the server stores a different value > then the confirmation reports the server's", async () => {
+    clientPatch.mockResolvedValue({
+      email: { enabled: false, available: true, comingSoon: false },
+      line: { enabled: false, available: false, comingSoon: true },
+    });
+    renderScreen();
+
+    await waitFor(() => {
+      expect(emailSwitch().disabled).toBe(false);
+    });
+    // The member asks for ON.
+    fireEvent.click(emailSwitch());
+
+    await waitFor(() => {
+      expect(screen.getByText("Email notifications are off.")).toBeTruthy();
+    });
+    expect(screen.queryByText("Email notifications are on.")).toBeNull();
+    expect(emailSwitch().checked).toBe(false);
+  });
+
   it("email toggle > given the PATCH fails > then it rolls back and toasts", async () => {
     clientPatch.mockRejectedValue(new Error("backend down"));
     renderScreen();
