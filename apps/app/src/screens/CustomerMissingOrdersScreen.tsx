@@ -269,8 +269,10 @@ export function CustomerMissingOrdersScreen() {
           {/* Sending a member to their claim the moment one is filed is the point of
               splitting the page: the new row IS the confirmation. */}
           <MissingOrdersFormPanel onSubmitted={() => setSection("review")} />
-          <MissingOrdersQuickCards />
+          {/* FAQ first (owner call 2026-08-15): it answers the question a member arrives
+              with. The cards are where they go next, once the FAQ has not settled it. */}
           <MissingOrdersFaqSection />
+          <MissingOrdersQuickCards />
         </>
       ) : (
         <MissingOrdersClaimHistory />

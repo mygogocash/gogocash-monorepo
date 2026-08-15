@@ -146,6 +146,8 @@ const REVIEW_TAB = webMissingOrdersPage.sectionTabs.review;
 const HISTORY_HEADING = "Your missing conversions";
 /** A field that only exists on the claim form. */
 const FORM_FIELD_HINT = "Choose the partner where you completed the order.";
+/** The FAQ block's own heading — read from the design source so a reword cannot rot this. */
+const FAQ_HEADING = webMissingOrdersPage.faqTitle;
 
 describe("Missing Orders — two sub-sections", () => {
   it("tabs > given the page opens > then both sub-sections are offered", async () => {
@@ -653,5 +655,31 @@ describe("Missing Orders — two sub-sections", () => {
       ).toBeNull();
     });
     expect(screen.queryByText("What is GoGoCash?")).toBeNull();
+  });
+
+  /*
+   * Owner call 2026-08-15: the FAQ answers the question a member arrives with — "why is my
+   * order missing?" — so it reads before the shortcut cards, which are where they go NEXT
+   * once the FAQ has not settled it. The order was cards-then-FAQ.
+   *
+   * Asserted on the rendered document rather than on source line numbers: what matters is
+   * what a member scrolls past, and a source-index check would still pass if either section
+   * were wrapped, hoisted, or moved behind a conditional.
+   */
+  it("reading order > given the form is filled in > then the FAQ comes before the shortcut cards", async () => {
+    renderMissingOrders();
+
+    await waitFor(() => {
+      expect(screen.getByText(FAQ_HEADING)).toBeTruthy();
+    });
+
+    const faq = screen.getByText(FAQ_HEADING);
+    const firstCard = screen.getByRole("link", { name: "Contact Support" });
+
+    expect(
+      faq.compareDocumentPosition(firstCard) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      "the FAQ heading is rendered ahead of the first shortcut card",
+    ).toBeTruthy();
   });
 });
