@@ -74,6 +74,17 @@ describe("goLinkFailureRemedy", () => {
   });
 
   /*
+   * #1410 — a click target that expanded to a Shopee product on an offer that
+   * cannot preserve it. Not retryable: the generic "Please try again" toast
+   * would be false, so this owes the member the coverage explanation instead.
+   */
+  it("goLinkFailureRemedy > given a product coverage refusal > then the coverage notice is owed", () => {
+    expect(
+      goLinkFailureRemedy({ attributed: false, reason: "product_not_covered" }),
+    ).toBe("coverage");
+  });
+
+  /*
    * A thrown/aborted click-out resolves to no outcome at all. It must not be
    * read as consent — the member has not been shown a Terms gate, so silently
    * routing it to the wall would name a cause that never happened.

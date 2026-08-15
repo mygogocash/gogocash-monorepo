@@ -33,6 +33,13 @@ export type GoLinkFailureRemedy =
    * cause named, and a control that re-opens the Terms prompt.
    */
   | "consent"
+  /**
+   * #1410 — the click target expanded to a Shopee product on an offer that
+   * cannot preserve it. Not retryable and not member-fixable, so the generic
+   * "Please try again" toast would be false; the member is owed the same
+   * coverage explanation the result dialog shows for `product_not_covered`.
+   */
+  | "coverage"
   /** Anything else that lost attribution — the pre-existing toast. */
   | "notice";
 
@@ -49,6 +56,7 @@ export function goLinkFailureRemedy(
   // identity owes them nothing, whatever diagnostic `reason` rides along.
   if (outcome?.attributed) return "none";
   if (outcome?.reason === "terms_required") return "consent";
+  if (outcome?.reason === "product_not_covered") return "coverage";
   // Includes `outcome == null` — a thrown or aborted click-out. The member was
   // never shown a consent gate, so naming one would invent a cause.
   return "notice";

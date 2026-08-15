@@ -78,8 +78,9 @@ Lost attribution is measurable via the fallback reason — treat `timeout` /
 
 ### Shopee Commission Xtra (Option A)
 
-For Shopee TH product URLs that embed `i.{shopId}.{itemId}` (or
-`/product/{shopId}/{itemId}`), resolution also queries
+For Shopee TH product URLs that embed `i.{shopId}.{itemId}`,
+`/product/{shopId}/{itemId}`, or `/{username}/{shopId}/{itemId}` (the shape
+short links expand to), resolution also queries
 `GET /explore/shops?shopId=<id>&country=Thailand`. A hit prefers that Involve
 Xtra shop: boosted `cashbackRate`, pre-minted `trackingLink`, Shop Now via an
 awaited `registerXtraClick` (no `/deeplink/generate` mint). That authenticated
@@ -87,8 +88,29 @@ endpoint writes the receipt and returns the exact server-decorated member link;
 the client does not construct `aff_sub`. The merchant opens only after the
 receipt write succeeds. Xtra rows without a
 parent offer id are hidden because the API has no server-registerable catalog
-identity for them. Misses fall through to the parent Shopee catalog offer.
-Short links without a shopId cannot hit Xtra until expanded.
+identity for them.
+
+Product URLs whose shop has no Xtra row resolve NO offer and render
+`product_not_covered` (#1828): the parent Shopee campaign deeplink is proven
+(build 0.7.0 (73)) to drop the member on the home feed, so falling back to it
+would advertise a rate that never pays. Shop/home links still mint through the
+parent campaign.
+
+**Short links resolve before matching (#1410).** For redirect-only Shopee hosts
+(`shp.ee`, `*.shp.ee`, `s.shopee.*`) the hook runs the preview redirect walk
+FIRST and judges the expanded destination — Xtra lookup, coverage gate, and the
+mint target all key on it. A walk that cannot resolve the link — including one
+that answers with another redirect-only URL (the server returns the current url
+on any 2xx, so an interstitial echoes the short link back) — fails closed as
+`link_unresolved` (no offer, no rate). Pasted values are normalized to a
+schemed URL first (`normalizeGoLinkUrl`): the paste validator accepts
+scheme-less links, but every gate keys on `safeHttpUrl`. `openGoLinkTracked`
+re-asserts the coverage gate at the click boundary, so a target that expands to
+a Shopee TH product on a non-Xtra offer refuses with reason
+`product_not_covered` instead of minting the parent campaign (accepted
+limitation: the click-time refusal does not do an Xtra lookup, so a covered
+shop reached via a non-short marketing redirect is refused rather than
+upgraded — re-pasting the product URL surfaces the Xtra offer).
 
 ## Surfaces
 

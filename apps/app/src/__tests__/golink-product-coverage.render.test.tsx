@@ -14,18 +14,40 @@ vi.mock("@mobile/i18n/LocaleProvider", () => ({
   useRegion: () => ({ region: "TH" }),
 }));
 
-// The preview call is decoration here; the assertions are all about which offer
-// (if any) resolves.
-vi.mock("@mobile/api/golinkPreview", () => ({
-  fetchGoLinkPreview: async () => ({
-    title: null,
-    image: null,
-    price: null,
-  }),
+/*
+ * For full product urls the preview is decoration. For SHORT links it is
+ * load-bearing (#1410): the hook must run the redirect walk BEFORE matching and
+ * judge the expanded destination, so each test below controls `resolvedUrl`.
+ */
+const { fetchGoLinkPreview } = vi.hoisted(() => ({
+  fetchGoLinkPreview: vi.fn(async () => ({
+    title: null as string | null,
+    imageUrl: null as string | null,
+    description: null as string | null,
+    price: null as string | null,
+    resolvedUrl: null as string | null,
+  })),
 }));
+
+vi.mock("@mobile/api/golinkPreview", () => ({ fetchGoLinkPreview }));
 
 const SHOPEE_PRODUCT = "https://shopee.co.th/great-thing-i.123456.7890123";
 const SHOPEE_SHOP = "https://shopee.co.th/shop/123456";
+// The issue's exact repro: an opaque share token that the preview walk expands
+// to a `/{username}/{shopId}/{itemId}` product path.
+const REPORTED_SHORT_LINK = "https://s.shopee.co.th/3LPkLZg1iP";
+const EXPANDED_PRODUCT = "https://shopee.co.th/opaanlp/33910323/46611519741";
+const EXPANDED_SHOP = "https://shopee.co.th/shop/33910323";
+
+function previewResolvingTo(resolvedUrl: string | null, title: string | null = null) {
+  return {
+    title,
+    imageUrl: null,
+    description: null,
+    price: null,
+    resolvedUrl,
+  };
+}
 
 /** The parent Shopee catalog offer — the one that lands on the home feed. */
 const PARENT_OFFER = {
@@ -139,5 +161,166 @@ describe("useGoLinkResolution — uncovered Shopee product (#1410)", () => {
     await waitFor(() => expect(result.current.match.status).not.toBe("loading"));
     expect(result.current.match.status).toBe("matched");
     expect(result.current.match.offer).not.toBeNull();
+  });
+});
+
+/*
+ * #1410 — the ticket's own repro shape.
+ *
+ * A pasted SHORT link has no shopId in its path, so matching on the pasted form
+ * skipped the Xtra lookup AND was exempt from the coverage gate: it matched the
+ * parent Shopee campaign, advertised a rate, and minted into the homepage
+ * outcome — while the SAME product pasted in full was either upgraded to Xtra
+ * or honestly refused. The hook must therefore expand a redirect-only link via
+ * the preview walk BEFORE matching and judge the expanded destination.
+ */
+describe("useGoLinkResolution — pasted short link (#1410)", () => {
+  /** Xtra row for the shop the reported short link expands to. */
+  const EXPANDED_XTRA_ROW = {
+    shopId: 33910323,
+    shopName: "Covered Expanded Shop",
+    cashbackRate: 0.035,
+    trackingLink: "https://invol.co/covered-expanded",
+  };
+
+  it("given the walk expands it to a covered product > then resolves the Xtra shop offer", async () => {
+    fetchGoLinkPreview.mockResolvedValueOnce(previewResolvingTo(EXPANDED_PRODUCT));
+    const { calls } = stubFetch({ xtraRows: [EXPANDED_XTRA_ROW] });
+
+    const { result } = renderHook(() =>
+      useGoLinkResolution(true, REPORTED_SHORT_LINK),
+    );
+
+    await waitFor(() => expect(result.current.match.status).not.toBe("loading"));
+    expect(result.current.match.status).toBe("matched");
+    expect(result.current.match.offer?.isXtra).toBe(true);
+    // The lookup keyed on the EXPANDED url's shopId — the pasted path has none.
+    expect(
+      calls.some(
+        (c) => c.includes("/explore/shops") && c.includes("shopId=33910323"),
+      ),
+    ).toBe(true);
+  });
+
+  it("given the walk expands it to an uncovered product > then fails closed as product_not_covered", async () => {
+    fetchGoLinkPreview.mockResolvedValueOnce(previewResolvingTo(EXPANDED_PRODUCT));
+    stubFetch({ xtraRows: [] });
+
+    const { result } = renderHook(() =>
+      useGoLinkResolution(true, REPORTED_SHORT_LINK),
+    );
+
+    await waitFor(() => expect(result.current.match.status).not.toBe("loading"));
+    // Before this gate the short link matched PARENT_OFFER and advertised its
+    // rate — the exact mis-sell the production handset run reproduced.
+    expect(result.current.match.offer).toBeNull();
+    expect(result.current.match.status).toBe("product_not_covered");
+  });
+
+  it("given the walk expands it to a shop page > then still matches the parent offer", async () => {
+    fetchGoLinkPreview.mockResolvedValueOnce(previewResolvingTo(EXPANDED_SHOP));
+    stubFetch({ xtraRows: [] });
+
+    const { result } = renderHook(() =>
+      useGoLinkResolution(true, REPORTED_SHORT_LINK),
+    );
+
+    await waitFor(() => expect(result.current.match.status).not.toBe("loading"));
+    expect(result.current.match.status).toBe("matched");
+    expect(result.current.match.offer).not.toBeNull();
+  });
+
+  /*
+   * The server walk follows only HTTP 30x and returns the CURRENT url on any
+   * 2xx, so a bot-challenge/interstitial page answers with the short link
+   * itself. That is not a resolution: the destination is still unknown, and
+   * treating it as resolved would advertise a rate the click boundary is
+   * guaranteed to refuse (it defines this exact value as unresolvable).
+   */
+  it("given the walk answers with the short link itself > then reports link_unresolved", async () => {
+    fetchGoLinkPreview.mockResolvedValueOnce(
+      previewResolvingTo(REPORTED_SHORT_LINK),
+    );
+    stubFetch({ xtraRows: [] });
+
+    const { result } = renderHook(() =>
+      useGoLinkResolution(true, REPORTED_SHORT_LINK),
+    );
+
+    await waitFor(() => expect(result.current.match.status).not.toBe("loading"));
+    expect(result.current.match.offer).toBeNull();
+    expect(result.current.match.status).toBe("link_unresolved");
+  });
+
+  /*
+   * The paste validator accepts scheme-less URLs, and every #1410 gate keys on
+   * safeHttpUrl, which does not. Without normalization a scheme-less short
+   * link would skip the pre-match walk entirely and mint the parent campaign
+   * against an opaque token — the original defect through a side door.
+   */
+  it("given a SCHEME-LESS short link > then it is still expanded and judged before matching", async () => {
+    fetchGoLinkPreview.mockResolvedValueOnce(previewResolvingTo(EXPANDED_PRODUCT));
+    stubFetch({ xtraRows: [] });
+
+    const { result } = renderHook(() =>
+      useGoLinkResolution(true, "s.shopee.co.th/3LPkLZg1iP"),
+    );
+
+    await waitFor(() => expect(result.current.match.status).not.toBe("loading"));
+    expect(result.current.match.status).toBe("product_not_covered");
+    // The walk must have been asked with a schemed URL the API accepts.
+    expect(fetchGoLinkPreview).toHaveBeenCalledWith(
+      expect.objectContaining({ url: "https://s.shopee.co.th/3LPkLZg1iP" }),
+    );
+  });
+
+  /*
+   * A walk that cannot resolve the link fails CLOSED: advertising a rate for an
+   * unknown destination is the mis-sell this ticket is about, and `unmatched`
+   * ("store isn't supported") would be a false explanation for a Shopee link.
+   */
+  it("given the walk cannot resolve it > then reports link_unresolved with no offer", async () => {
+    // Default preview mock resolves nothing (resolvedUrl: null).
+    stubFetch({ xtraRows: [] });
+
+    const { result } = renderHook(() =>
+      useGoLinkResolution(true, REPORTED_SHORT_LINK),
+    );
+
+    await waitFor(() => expect(result.current.match.status).not.toBe("loading"));
+    expect(result.current.match.offer).toBeNull();
+    expect(result.current.match.status).toBe("link_unresolved");
+  });
+
+  it("given a short link > then the pre-match walk's preview is reused, not fetched twice", async () => {
+    fetchGoLinkPreview.mockResolvedValueOnce(
+      previewResolvingTo(EXPANDED_PRODUCT, "Expanded Product"),
+    );
+    stubFetch({ xtraRows: [EXPANDED_XTRA_ROW] });
+
+    const { result } = renderHook(() =>
+      useGoLinkResolution(true, REPORTED_SHORT_LINK),
+    );
+
+    await waitFor(() => expect(result.current.match.status).toBe("matched"));
+    await waitFor(() =>
+      expect(result.current.productPreview.resolvedUrl).toBe(EXPANDED_PRODUCT),
+    );
+    expect(fetchGoLinkPreview).toHaveBeenCalledTimes(1);
+  });
+
+  it("given a full product url > then no pre-match walk runs (preview stays post-match)", async () => {
+    stubFetch({ xtraRows: [XTRA_ROW] });
+
+    const { result } = renderHook(() =>
+      useGoLinkResolution(true, SHOPEE_PRODUCT),
+    );
+
+    await waitFor(() => expect(result.current.match.status).toBe("matched"));
+    // The preview request happens after the match, keyed on the pasted url —
+    // unchanged behaviour for non-redirect hosts.
+    expect(fetchGoLinkPreview).toHaveBeenCalledWith(
+      expect.objectContaining({ url: SHOPEE_PRODUCT }),
+    );
   });
 });

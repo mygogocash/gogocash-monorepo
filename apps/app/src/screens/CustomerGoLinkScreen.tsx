@@ -31,6 +31,7 @@ import {
   GoLinkGuidelineStepIllustration,
 } from "@mobile/components/golink/GoLinkGuidelineIllustrations";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { useRegion } from "@mobile/i18n/LocaleProvider";
 import {
   mobileShellLayout,
   webGoLinkFeature,
@@ -213,6 +214,7 @@ export function CustomerGoLinkScreen({
   // hook is shared with the home hero card so every dialog caller resolves.
   const env = getMobileEnv();
   const { show: showToast } = useToast();
+  const { region } = useRegion();
   const { isAuthed } = useAuthGuardSession();
   const session = useMobileSessionSnapshot();
   const snapshotIdentity = resolveMobileSessionIdentity(session);
@@ -236,6 +238,9 @@ export function CustomerGoLinkScreen({
     }
     const outcome = await openGoLinkTracked(offer, pastedUrl, {
       apiUrl: env.apiUrl,
+      // #1410 — the click-boundary coverage guard is Shopee TH scoped; without
+      // the member's region it would over-block other regions.
+      region,
       requestIdentity,
       // #1410 — the preview's redirect walk already resolved a pasted short link
       // to the real product on this same paste. Hand that to the mint so the
@@ -252,6 +257,14 @@ export function CustomerGoLinkScreen({
     const remedy = goLinkFailureRemedy(outcome);
     if (remedy === "consent") {
       setConsentWallOffer(offer);
+      return;
+    }
+    if (remedy === "coverage") {
+      // #1410 — not retryable: the offer cannot preserve this product, so
+      // "try again" would be false. Same explanation as the result dialog.
+      showToast(tc("Cashback isn't available for this shop's products yet."), {
+        durationMs: 6000,
+      });
       return;
     }
     if (remedy === "notice") {
@@ -740,6 +753,30 @@ export function GoLinkResultDialog({
                 <Text style={styles.resultHost}>
                   {tc(
                     "You can still buy it — you just won't earn cashback on this link.",
+                  )}
+                </Text>
+                {sourceHost ? (
+                  <Text numberOfLines={1} style={styles.resultHost}>
+                    {tc("Link from")} {sourceHost}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+            {/*
+              #1410 — a redirect-only share link whose destination the preview
+              walk could not resolve. It may be a product needing Xtra coverage,
+              so no offer and no rate: advertising one for an unknown
+              destination is the mis-sell the coverage gate exists to stop, and
+              the "store isn't supported" copy would be false for a Shopee link.
+            */}
+            {live && match.status === "link_unresolved" ? (
+              <View style={styles.resultResolvingWrap}>
+                <Text style={styles.resultTitle}>
+                  {tc("We couldn't check where this link leads.")}
+                </Text>
+                <Text style={styles.resultHost}>
+                  {tc(
+                    "Copy the link again and retry. Cashback can't be tracked without the destination.",
                   )}
                 </Text>
                 {sourceHost ? (

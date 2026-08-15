@@ -283,6 +283,9 @@ export function CustomerHomeScreen() {
     }
     void openGoLinkTracked(offer, pastedUrl, {
       apiUrl: getMobileEnv().apiUrl,
+      // #1410 — the click-boundary coverage guard is Shopee TH scoped; without
+      // the member's region it would over-block other regions.
+      region,
       requestIdentity,
       // #1410 — same resolved-product hand-off as the GoGoLink sheet; this hero
       // shares the resolution hook, so it must not regress to the short link.
@@ -298,13 +301,35 @@ export function CustomerHomeScreen() {
         setConsentWallOffer(offer);
         return;
       }
+      if (remedy === "coverage") {
+        // #1410 — not retryable: the offer cannot preserve this product, so
+        // "try again" would be false. Same explanation as the result dialog.
+        showToast(tc("Cashback isn't available for this shop's products yet."), {
+          durationMs: 6000,
+        });
+        return;
+      }
       if (remedy === "notice") {
         showToast("Cashback tracking could not be activated. Please try again.", {
           durationMs: 6000,
         });
       }
     });
-  }, [desktopGoLinkResultHref, goLinkMatch.offer, isAuthed, liveGoLink, router, showToast]);
+    // `region`, `tc`, and the preview are captured above; omitting them keeps a
+    // stale closure alive — a stale region feeds the click-boundary coverage
+    // guard the wrong scope (#1410), and a stale preview drops the resolved
+    // product back to the pasted short link.
+  }, [
+    desktopGoLinkResultHref,
+    goLinkMatch.offer,
+    goLinkProductPreview,
+    isAuthed,
+    liveGoLink,
+    region,
+    router,
+    showToast,
+    tc,
+  ]);
 
   /**
    * #1390 — "Review Terms now" on the consent wall. Same order as Shop Detail's

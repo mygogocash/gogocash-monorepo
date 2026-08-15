@@ -25,6 +25,7 @@ import {
   resolveGoLinkMintTarget,
 } from "@mobile/features/goLinkMintTarget";
 import { getMobileEnv } from "@mobile/config/env";
+import { normalizeGoLinkUrl } from "@mobile/features/golink";
 import {
   buildGoLinkCatalogQuery,
   buildGoLinkTrackingUrl,
@@ -61,8 +62,19 @@ export type GoLinkResolutionState = {
    * false for a Shopee product: Shopee IS supported, and the member can see it
    * promoted elsewhere in the app. Only this shop's products cannot be tracked.
    * Reusing `unmatched` would answer a true problem with a false explanation.
+   *
+   * `link_unresolved` (#1410) is a redirect-only share link whose destination
+   * the preview walk could not resolve. It cannot be judged — it may be a
+   * product needing Xtra coverage — so advertising a rate would be the same
+   * mis-sell the coverage gate exists to stop, and `unmatched`'s copy would be
+   * false for a Shopee link. No offer, no rate, honest copy.
    */
-  status: "loading" | "matched" | "unmatched" | "product_not_covered";
+  status:
+    | "loading"
+    | "matched"
+    | "unmatched"
+    | "product_not_covered"
+    | "link_unresolved";
 };
 
 const EMPTY_PRODUCT_PREVIEW: GoLinkProductPreview = {
@@ -116,9 +128,14 @@ export function useGoLinkResolution(
     setProductPreview(EMPTY_PRODUCT_PREVIEW);
     (async () => {
       try {
+        // #1410 — the paste validator accepts scheme-less values, but every
+        // gate below (`goLinkTargetRequiresResolution`, `safeHttpUrl`, the
+        // server walk) requires an explicit scheme. Normalize once here so a
+        // scheme-less short link cannot walk past the gates.
+        const targetHref = normalizeGoLinkUrl(href) ?? href;
         // Brand token first — without one there is nothing to match, and we
         // must not scrape an unscoped page-1 catalog (Shopee TH is on page 2).
-        const brandToken = goLinkBrandTokenFromUrl(href);
+        const brandToken = goLinkBrandTokenFromUrl(targetHref);
         if (!brandToken) {
           if (active) {
             setMatch({ offer: null, status: "unmatched" });
@@ -137,9 +154,49 @@ export function useGoLinkResolution(
           return payload?.data ?? [];
         });
 
+        /*
+         * #1410 — a redirect-only share link hides the identity everything
+         * below keys on: the Xtra lookup and the coverage gate both read the
+         * product's shopId out of the URL path, and `s.shopee.co.th/3LPkLZg1iP`
+         * has none. Matching on the pasted form let the reported repro skip
+         * both and mint through the parent campaign — the homepage outcome —
+         * while the SAME product pasted in full was upgraded to Xtra or
+         * honestly refused. So for these hosts the preview's redirect walk runs
+         * BEFORE matching and the expanded destination is what gets judged.
+         *
+         * A walk that cannot resolve the link fails closed as
+         * `link_unresolved`: the destination is unknown, so a rate cannot
+         * honestly be advertised for it.
+         */
+        let preResolvedPreview: GoLinkProductPreview | null = null;
+        let matchUrl = targetHref;
+        if (goLinkTargetRequiresResolution(targetHref)) {
+          preResolvedPreview = await fetchGoLinkPreview({
+            apiUrl: env.apiUrl,
+            url: targetHref,
+          });
+          const expanded = safeHttpUrl(preResolvedPreview.resolvedUrl ?? "");
+          // A walk that answered with ANOTHER redirect-only URL (the server
+          // returns the current url on any 2xx, so an interstitial page echoes
+          // the short link back) has not resolved anything: the click boundary
+          // defines that exact value as unresolvable, so matching on it would
+          // advertise a rate for a click that can only fail.
+          if (!expanded || goLinkTargetRequiresResolution(expanded)) {
+            if (active) {
+              setMatch({ offer: null, status: "link_unresolved" });
+            }
+            // The catalog fetch raced ahead of this walk and nothing below
+            // will await it now — detach it so its rejection (offline, API
+            // outage) is consumed instead of surfacing as unhandled.
+            void catalogPromise.catch(() => undefined);
+            return;
+          }
+          matchUrl = expanded;
+        }
+
         let xtraPromise: Promise<GoLinkXtraShopRow | null> =
           Promise.resolve(null);
-        const shopId = parseShopeeShopIdFromUrl(href);
+        const shopId = parseShopeeShopIdFromUrl(matchUrl);
         if (shopId && shouldLookupGoLinkXtraShop({ brandToken, region })) {
           const xtraParams = buildGoLinkXtraShopQuery({ shopId });
           xtraPromise = fetch(
@@ -160,7 +217,7 @@ export function useGoLinkResolution(
           catalogPromise,
           xtraPromise,
         ]);
-        const parentOffer = matchGoLinkOffer(href, offers);
+        const parentOffer = matchGoLinkOffer(targetHref, offers);
         const xtraOffer = xtraRow
           ? mapXtraShopToGoLinkOffer(xtraRow, parentOffer)
           : null;
@@ -181,7 +238,9 @@ export function useGoLinkResolution(
          */
         const requiresCoverage = goLinkProductRequiresXtraCoverage({
           brandToken,
-          pastedUrl: href,
+          // The expanded destination, never the pasted short form — judging
+          // the pasted form is how the reported short link bypassed the gate.
+          url: matchUrl,
           region,
         });
         const offer = xtraOffer ?? (requiresCoverage ? null : parentOffer);
@@ -197,10 +256,13 @@ export function useGoLinkResolution(
           });
         }
         if (offer && active) {
-          const preview = await fetchGoLinkPreview({
-            apiUrl: env.apiUrl,
-            url: href,
-          });
+          // A short link already paid for its walk above — reuse it.
+          const preview =
+            preResolvedPreview ??
+            (await fetchGoLinkPreview({
+              apiUrl: env.apiUrl,
+              url: targetHref,
+            }));
           if (active) {
             setProductPreview(preview);
           }
@@ -279,10 +341,18 @@ export async function openGoLinkTracked(
   pastedUrl: string,
   {
     apiUrl,
+    region,
     requestIdentity,
     resolvedUrl,
   }: {
     apiUrl: string;
+    /**
+     * #1410 — feeds the click-boundary coverage guard. The Xtra requirement is
+     * Shopee Thailand only; omitting it defaults to TH (matching
+     * `shouldLookupGoLinkXtraShop`), so callers outside Thailand must pass
+     * their region or the guard over-blocks them.
+     */
+    region?: string | null;
     requestIdentity: MobileSessionIdentity;
     userId?: string | null;
     /**
@@ -317,9 +387,13 @@ export async function openGoLinkTracked(
     }
   };
 
+  // #1410 — same normalization as the hook: the redirect-only gate inside the
+  // click-target resolution keys on safeHttpUrl, so a scheme-less short link
+  // would otherwise skip the gate and mint against the opaque token.
+  const normalizedPastedUrl = normalizeGoLinkUrl(pastedUrl) ?? pastedUrl;
   const clickTarget = await resolveGoLinkClickTarget({
     apiUrl,
-    pastedUrl,
+    pastedUrl: normalizedPastedUrl,
     resolvedUrl,
   });
   if (!clickTarget) {
@@ -332,6 +406,39 @@ export async function openGoLinkTracked(
       attributed: false,
       reason: "destination_resolution_failed",
     };
+  }
+
+  /*
+   * #1410 — the coverage gate must hold at the click boundary too. Resolution
+   * can only judge what it saw; a pasted link can expand HERE, after a
+   * parent-campaign offer already matched (fast tap on a short link, or a
+   * non-short marketing redirect the walk unwrapped). The parent Shopee
+   * campaign is proven on build 0.7.0 (73) to destroy the product inside the
+   * affiliate hop, so minting it — or a manual link — against a product target
+   * advertises tracking that will not happen. Only an Xtra offer may carry a
+   * Shopee TH product click-out.
+   *
+   * Known limitation, accepted: this refuses even when the expanded product's
+   * shop IS Xtra-covered, because upgrading the offer here would put a network
+   * lookup and an offer swap inside the click path. The refusal is safe (no
+   * mis-mint, no navigation) and re-pasting the product URL surfaces the Xtra
+   * offer through resolution, which now expands short links itself — so this
+   * branch is reachable only by a non-short marketing redirect or a fast tap.
+   */
+  if (
+    !offer.isXtra &&
+    goLinkProductRequiresXtraCoverage({
+      brandToken: goLinkBrandTokenFromUrl(clickTarget),
+      url: clickTarget,
+      region: region ?? null,
+    })
+  ) {
+    trackAffiliateLinkFailed(null, {
+      brandId,
+      failureStage: "mint",
+      failureReason: "product_not_covered",
+    });
+    return { attributed: false, reason: "product_not_covered" };
   }
 
   if (offer.source === "manual") {

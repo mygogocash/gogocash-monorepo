@@ -75,6 +75,8 @@ import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
 const PASTED_URL = "https://shopee.co.th/product/1";
 const REPORTED_SHORT_LINK = "https://s.shopee.co.th/3LPkLZg1iP";
 const RESOLVED_PRODUCT = "https://shopee.co.th/opaanlp/33910323/46611519741";
+const LAZADA_SHORT_LINK = "https://s.lazada.co.th/s.abcde";
+const LAZADA_PRODUCT = "https://www.lazada.co.th/products/pdp-i4970961305.html";
 const CALL_ARGS = {
   apiUrl: "https://api.example",
   requestIdentity: {
@@ -144,42 +146,91 @@ describe("openGoLinkTracked", () => {
   });
 
   /**
-   * #1410 — the reported repro. A pasted short link carries no product identity
-   * in its path, so minting against `s.shopee.co.th/3LPkLZg1iP` hands the
-   * provider a bare host and the member lands on the Shopee homepage. The
-   * redirect walk behind the preview already resolved it to the real product on
-   * this very paste; the mint has to use that, not the short form.
+   * #1572's pin, kept on a brand the coverage gate does not govern: the mint
+   * must target the walk's resolved product URL, never the pasted short form.
+   * (The Shopee TH variant of this now fails closed instead — see the
+   * product-coverage guard tests below — because the parent Shopee campaign is
+   * proven to destroy the product inside the affiliate hop.)
    *
    * This pins the deeplink we SEND. It cannot prove where the provider finally
    * lands the member — that needs the production capture the ticket specifies.
    */
   it("given a resolved short link > then mints against the product URL, not the short one", async () => {
     const offer: GoLinkOfferLike = {
-      tracking_link: "https://invl.me/aff_m?offer_id=7",
-      merchant_id: 103876,
-      offer_id: 5030,
+      tracking_link: "https://invl.me/aff_m?offer_id=9",
+      merchant_id: 104001,
+      offer_id: 6001,
     };
     mintUserTrackingLink.mockResolvedValueOnce(
-      "https://invl.me/aff_m?offer_id=5030&aff_sub=user_id%3A660f0000abc",
+      "https://invl.me/aff_m?offer_id=6001&aff_sub=user_id%3A660f0000abc",
     );
 
-    await openGoLinkTracked(offer, REPORTED_SHORT_LINK, {
+    await openGoLinkTracked(offer, LAZADA_SHORT_LINK, {
       ...CALL_ARGS,
-      resolvedUrl: RESOLVED_PRODUCT,
+      resolvedUrl: LAZADA_PRODUCT,
     });
 
     expect(mintUserTrackingLink).toHaveBeenCalledWith(
       expect.objectContaining({
-        deeplink: RESOLVED_PRODUCT,
+        deeplink: LAZADA_PRODUCT,
       }),
     );
     const opened = String(navigate.mock.calls[0]?.[0]);
-    expect(new URL(opened).searchParams.get("url")).toBe(RESOLVED_PRODUCT);
-    expect(opened).not.toContain(encodeURIComponent(REPORTED_SHORT_LINK));
+    expect(new URL(opened).searchParams.get("url")).toBe(LAZADA_PRODUCT);
+    expect(opened).not.toContain(encodeURIComponent(LAZADA_SHORT_LINK));
     expect(fetchGoLinkPreview).not.toHaveBeenCalled();
   });
 
-  it("given Shop Now is tapped before preview state settles > then resolves at the click boundary before minting", async () => {
+  /*
+   * #1803's click-boundary re-resolution, now pinned on the XTRA path — the one
+   * path that preserves a product. A fast tap can arrive before the preview
+   * state settles; the boundary must expand the short link itself and carry the
+   * product into the member link's destination param.
+   */
+  it("given Shop Now is tapped before preview state settles > then resolves at the click boundary before opening", async () => {
+    const offer: GoLinkOfferLike = {
+      tracking_link: "https://invl.me/aff_m?offer_id=xtra",
+      merchant_id: 103876,
+      offer_id: 5030,
+      isXtra: true,
+      xtraShopId: 33910323,
+    };
+    fetchGoLinkPreview.mockResolvedValueOnce({
+      title: null,
+      imageUrl: null,
+      description: null,
+      price: null,
+      resolvedUrl: RESOLVED_PRODUCT,
+    });
+
+    const result = await openGoLinkTracked(
+      offer,
+      REPORTED_SHORT_LINK,
+      CALL_ARGS,
+    );
+
+    expect(fetchGoLinkPreview).toHaveBeenCalledWith({
+      apiUrl: "https://api.example",
+      url: REPORTED_SHORT_LINK,
+    });
+    expect(registerXtraClick).toHaveBeenCalled();
+    expect(result.attributed).toBe(true);
+    expect(
+      new URL(String(navigate.mock.calls[0]?.[0])).searchParams.get("url"),
+    ).toBe(RESOLVED_PRODUCT);
+  });
+
+  /*
+   * #1410 — the coverage gate must hold at the click boundary too.
+   *
+   * Resolution can only judge what it saw. A pasted link can expand HERE, after
+   * a parent-campaign offer already matched (fast tap, or a non-short marketing
+   * redirect). The parent Shopee campaign is proven on build 0.7.0 (73) to
+   * destroy the product inside the affiliate hop, so minting it against a
+   * product target advertises tracking that will not happen. Only an Xtra offer
+   * may carry a Shopee TH product click-out.
+   */
+  it("#1410 > given a click target expanding to a Shopee product on a NON-Xtra offer > then fails closed before mint", async () => {
     const offer: GoLinkOfferLike = {
       tracking_link: "https://invl.me/aff_m?offer_id=7",
       merchant_id: 103876,
@@ -192,9 +243,6 @@ describe("openGoLinkTracked", () => {
       price: null,
       resolvedUrl: RESOLVED_PRODUCT,
     });
-    mintUserTrackingLink.mockResolvedValueOnce(
-      "https://invl.me/aff_m?offer_id=5030&aff_sub=user_id%3A660f0000abc",
-    );
 
     const result = await openGoLinkTracked(
       offer,
@@ -202,17 +250,84 @@ describe("openGoLinkTracked", () => {
       CALL_ARGS,
     );
 
-    expect(fetchGoLinkPreview).toHaveBeenCalledWith({
-      apiUrl: "https://api.example",
-      url: REPORTED_SHORT_LINK,
+    expect(result).toEqual({
+      attributed: false,
+      reason: "product_not_covered",
     });
-    expect(mintUserTrackingLink).toHaveBeenCalledWith(
-      expect.objectContaining({ deeplink: RESOLVED_PRODUCT }),
+    expect(mintUserTrackingLink).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(openURL).not.toHaveBeenCalled();
+  });
+
+  it("#1410 > given the product target already resolved in state > then still fails closed without minting", async () => {
+    const offer: GoLinkOfferLike = {
+      tracking_link: "https://invl.me/aff_m?offer_id=7",
+      merchant_id: 103876,
+      offer_id: 5030,
+    };
+
+    const result = await openGoLinkTracked(offer, REPORTED_SHORT_LINK, {
+      ...CALL_ARGS,
+      resolvedUrl: RESOLVED_PRODUCT,
+    });
+
+    expect(result).toEqual({
+      attributed: false,
+      reason: "product_not_covered",
+    });
+    expect(mintUserTrackingLink).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  /*
+   * The paste validator accepts scheme-less URLs, and the redirect-only gate
+   * keys on safeHttpUrl, which does not. Without normalization at this boundary
+   * a scheme-less short link skips the gate and mints against the opaque token.
+   */
+  it("#1410 > given a scheme-less Shopee short link > then the redirect-only gate still applies", async () => {
+    const offer: GoLinkOfferLike = {
+      tracking_link: "https://invl.me/aff_m?offer_id=7",
+      merchant_id: 103876,
+      offer_id: 5030,
+    };
+
+    const result = await openGoLinkTracked(
+      offer,
+      "s.shopee.co.th/3LPkLZg1iP",
+      CALL_ARGS,
     );
+
+    // Default preview mock resolves nothing, so this must fail closed exactly
+    // like the schemed variant above — never mint the raw token.
+    expect(result).toEqual({
+      attributed: false,
+      reason: "destination_resolution_failed",
+    });
+    expect(mintUserTrackingLink).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  // The gate is Shopee Thailand only — Xtra inventory does not exist elsewhere,
+  // so firing it for another region would withdraw cashback this defect never
+  // touched.
+  it("#1410 > given a Shopee product click-out in another region > then the guard does not fire", async () => {
+    const offer: GoLinkOfferLike = {
+      tracking_link: "https://invl.me/aff_m?offer_id=11",
+      merchant_id: 103900,
+      offer_id: 5100,
+    };
+    mintUserTrackingLink.mockResolvedValueOnce(
+      "https://invl.me/aff_m?offer_id=5100&aff_sub=user_id%3A660f0000abc",
+    );
+
+    const result = await openGoLinkTracked(
+      offer,
+      "https://shopee.com.my/someseller/123456/7890123",
+      { ...CALL_ARGS, region: "MY" },
+    );
+
+    expect(mintUserTrackingLink).toHaveBeenCalled();
     expect(result.attributed).toBe(true);
-    expect(
-      new URL(String(navigate.mock.calls[0]?.[0])).searchParams.get("url"),
-    ).toBe(RESOLVED_PRODUCT);
   });
 
   it("given a Shopee short link still cannot be resolved > then fails closed before mint or navigation", async () => {

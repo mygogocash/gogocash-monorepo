@@ -180,6 +180,42 @@ describe("parseShopeeShopIdFromUrl", () => {
     expect(parseShopeeShopIdFromUrl("https://lazada.co.th/products/i.1.2")).toBeNull();
     expect(parseShopeeShopIdFromUrl("not-a-url")).toBeNull();
   });
+
+  /*
+   * #1410 — the shape short links actually expand to. The preview walk resolves
+   * `s.shopee.co.th/3LPkLZg1iP` to `/{username}/{shopId}/{itemId}`, which
+   * neither older pattern matched, so the expanded product skipped BOTH the
+   * Xtra lookup and the coverage gate and minted through the parent campaign —
+   * the exact homepage outcome the ticket reports.
+   */
+  it("given /{username}/{shopId}/{itemId} (what short links expand to) > then returns the shop id", () => {
+    expect(
+      parseShopeeShopIdFromUrl("https://shopee.co.th/opaanlp/33910323/46611519741"),
+    ).toBe("33910323");
+    expect(
+      parseShopeeShopIdFromUrl("https://shopee.co.th/opaanlp/33910323/46611519741/"),
+    ).toBe("33910323");
+    expect(
+      parseShopeeShopIdFromUrl(
+        "https://shopee.co.th/some.shop_name/1234/567890?sp_atk=abc",
+      ),
+    ).toBe("1234");
+  });
+
+  it("given username-shaped paths that are not products > then returns null", () => {
+    // Two segments (a shop page) — not a product.
+    expect(parseShopeeShopIdFromUrl("https://shopee.co.th/shop/123456")).toBeNull();
+    // Non-numeric tail segments — an unknown page shape, do not guess.
+    expect(
+      parseShopeeShopIdFromUrl("https://shopee.co.th/opaanlp/collections/featured"),
+    ).toBeNull();
+    // Four segments — also unknown.
+    expect(parseShopeeShopIdFromUrl("https://shopee.co.th/a/123/456/789")).toBeNull();
+    // The same shape on another brand's host stays out.
+    expect(
+      parseShopeeShopIdFromUrl("https://www.lazada.co.th/opaanlp/33910323/46611519741"),
+    ).toBeNull();
+  });
 });
 
 describe("shouldLookupGoLinkXtraShop / buildGoLinkXtraShopQuery", () => {
@@ -389,6 +425,10 @@ describe("GoGoLink live wiring (source signals)", () => {
       // strings need a native-speaker pass before this ships.
       "Cashback isn't available for this shop's products yet.",
       "You can still buy it — you just won't earn cashback on this link.",
+      // #1410 — the fail-closed copy for a share link whose destination the
+      // redirect walk could not resolve. Same native-speaker caveat.
+      "We couldn't check where this link leads.",
+      "Copy the link again and retry. Cashback can't be tracked without the destination.",
     ].filter((s) => translateCopy(s, "th") === s);
     expect(untranslated).toEqual([]);
   });
@@ -413,11 +453,14 @@ describe("goLinkProductRequiresXtraCoverage (#1410)", () => {
   it.each([
     ["dotted i.shopId.itemId path", "/product-name-i.123456.7890123"],
     ["explicit /product/ path", "/product/123456/7890123"],
+    // #1410 — the shape the preview walk expands short links to. This is the
+    // reported repro's product; it used to bypass the gate entirely.
+    ["expanded short-link /{username}/{shopId}/{itemId} path", "/opaanlp/33910323/46611519741"],
   ])("requires coverage for a Shopee product url (%s)", (_label, path) => {
     expect(
       goLinkProductRequiresXtraCoverage({
         brandToken: "shopee",
-        pastedUrl: shopee(path),
+        url: shopee(path),
         region: "TH",
       }),
     ).toBe(true);
@@ -438,7 +481,7 @@ describe("goLinkProductRequiresXtraCoverage (#1410)", () => {
       expect(
         goLinkProductRequiresXtraCoverage({
           brandToken: "shopee",
-          pastedUrl: shopee(path),
+          url: shopee(path),
           region: "TH",
         }),
       ).toBe(false);
@@ -451,7 +494,7 @@ describe("goLinkProductRequiresXtraCoverage (#1410)", () => {
     expect(
       goLinkProductRequiresXtraCoverage({
         brandToken: "lazada",
-        pastedUrl: "https://www.lazada.co.th/products/i123456-s7890.html",
+        url: "https://www.lazada.co.th/products/i123456-s7890.html",
         region: "TH",
       }),
     ).toBe(false);
@@ -461,19 +504,21 @@ describe("goLinkProductRequiresXtraCoverage (#1410)", () => {
     expect(
       goLinkProductRequiresXtraCoverage({
         brandToken: "shopee",
-        pastedUrl: "https://shopee.com.my/product-i.123456.7890123",
+        url: "https://shopee.com.my/product-i.123456.7890123",
         region: "MY",
       }),
     ).toBe(false);
   });
 
-  // A short link has no shopId until it is expanded, so it cannot be judged here.
-  // It must stay out of the gate: the expanded url is what gets evaluated.
+  // A short link has no shopId until it is expanded, so the predicate alone
+  // cannot judge it. The HOOK is responsible for expanding it first (via the
+  // preview walk) and evaluating the expanded url — pinned in
+  // golink-product-coverage.render.test.tsx.
   it("does not require coverage for an unexpanded short link", () => {
     expect(
       goLinkProductRequiresXtraCoverage({
         brandToken: "shopee",
-        pastedUrl: "https://s.shopee.co.th/AbCdEfGh",
+        url: "https://s.shopee.co.th/AbCdEfGh",
         region: "TH",
       }),
     ).toBe(false);

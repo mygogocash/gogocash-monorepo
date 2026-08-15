@@ -256,16 +256,22 @@ export function buildGoLinkTrackingUrl(
 }
 
 /**
- * Shopee product URLs embed `i.{shopId}.{itemId}` (or `/product/{shopId}/{itemId}`).
- * That shopId is the Involve Xtra dedupe key — short links have no id until expand.
+ * Shopee product URLs embed `i.{shopId}.{itemId}`, `/product/{shopId}/{itemId}`,
+ * or `/{username}/{shopId}/{itemId}`. That shopId is the Involve Xtra dedupe
+ * key — short links have no id until expanded.
+ *
+ * #1410 — the third shape is what the preview walk expands short links to
+ * (`s.shopee.co.th/3LPkLZg1iP` → `/opaanlp/33910323/46611519741`). Before it
+ * was recognised here, the expanded product skipped both the Xtra lookup and
+ * the coverage gate and minted through the parent campaign — the homepage.
  */
-export function parseShopeeShopIdFromUrl(pastedUrl: string): string | null {
-  const host = parseHost(pastedUrl);
+export function parseShopeeShopIdFromUrl(url: string): string | null {
+  const host = parseHost(url);
   if (!host || goLinkBrandToken(host) !== "shopee") {
     return null;
   }
   let pathname = "";
-  for (const candidate of [pastedUrl.trim(), `https://${pastedUrl.trim()}`]) {
+  for (const candidate of [url.trim(), `https://${url.trim()}`]) {
     try {
       pathname = new URL(candidate).pathname;
       break;
@@ -283,6 +289,13 @@ export function parseShopeeShopIdFromUrl(pastedUrl: string): string | null {
   const productPath = pathname.match(/\/product\/(\d+)\/(\d+)/i);
   if (productPath?.[1]) {
     return productPath[1];
+  }
+  // Exactly three segments with fully numeric shopId and itemId. Anything
+  // longer or non-numeric is an unknown page shape and must stay out: a false
+  // positive here withdraws cashback from a page the defect never touched.
+  const usernamePath = pathname.match(/^\/[^/]+\/(\d+)\/(\d+)\/?$/);
+  if (usernamePath?.[1]) {
+    return usernamePath[1];
   }
   return null;
 }
@@ -303,8 +316,8 @@ export function shouldLookupGoLinkXtraShop(options: {
 }
 
 /**
- * True when tracking THIS pasted link depends on Xtra shop coverage, so falling
- * back to the parent brand campaign would mis-sell it (#1410).
+ * True when tracking THIS link depends on Xtra shop coverage, so falling back
+ * to the parent brand campaign would mis-sell it (#1410).
  *
  * The parent Shopee campaign deeplink does not preserve a product: the member
  * lands on the Shopee home feed. Confirmed on build 0.7.0 (73), which already
@@ -321,18 +334,22 @@ export function shouldLookupGoLinkXtraShop(options: {
  *
  * Scoped to PRODUCT urls on purpose. A Shopee shop or home link has no product to
  * preserve, so the parent campaign is the right answer there and keeps earning;
- * only a parsed `shopId` (i.e. an `i.{shopId}.{itemId}` product path) makes
- * coverage load-bearing.
+ * only a parsed `shopId` makes coverage load-bearing.
+ *
+ * `url` may be the pasted link OR its expanded destination: a redirect-only
+ * share link has no shopId until the preview walk expands it, so callers must
+ * judge the expanded form — judging the pasted form is how the reported short
+ * link bypassed this gate.
  */
 export function goLinkProductRequiresXtraCoverage(options: {
   readonly brandToken: string | null;
-  readonly pastedUrl: string;
+  readonly url: string;
   readonly region?: string | null;
 }): boolean {
   if (!shouldLookupGoLinkXtraShop(options)) {
     return false;
   }
-  return parseShopeeShopIdFromUrl(options.pastedUrl) !== null;
+  return parseShopeeShopIdFromUrl(options.url) !== null;
 }
 
 /** Exact shopId lookup against GET /explore/shops (Involve country label). */
