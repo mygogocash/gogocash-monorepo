@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
+import sharp from 'sharp';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import {
   BadRequestException,
@@ -3539,6 +3540,293 @@ describe('OfferService', () => {
       expect(userModel.findOne).not.toHaveBeenCalled();
       expect(storedMediaService.upload).not.toHaveBeenCalled();
       expect(save).not.toHaveBeenCalled();
+    });
+
+    /**
+     * #1861 slice 1 — evidence uploads behind MISSING_ORDER_EVIDENCE_ENABLED.
+     *
+     * Founder call 2026-08-15: safety is DECODE + RE-ENCODE, not AV scanning.
+     * With the flag '1', every attached file must pass magic-byte + decode and
+     * is stored as a freshly encoded WebP; any failure rejects the whole claim
+     * (all-or-nothing — per-file partials are slice 3). With the flag anything
+     * else, the 503 fence is byte-for-byte today's behaviour.
+     */
+    describe('#1861 evidence uploads (flag-gated)', () => {
+      afterEach(() => {
+        delete process.env.MISSING_ORDER_EVIDENCE_ENABLED;
+      });
+
+      async function makeEvidenceFiles() {
+        const pngBuffer = await sharp({
+          create: {
+            width: 24,
+            height: 24,
+            channels: 4,
+            background: { r: 12, g: 140, b: 80, alpha: 0.6 },
+          },
+        })
+          .png()
+          .toBuffer();
+        const jpegBuffer = await sharp({
+          create: {
+            width: 24,
+            height: 24,
+            channels: 3,
+            background: { r: 210, g: 30, b: 30 },
+          },
+        })
+          .jpeg()
+          .toBuffer();
+        const png = {
+          originalname: 'receipt-1.png',
+          mimetype: 'image/png',
+          size: pngBuffer.length,
+          buffer: pngBuffer,
+        } as Express.Multer.File;
+        const jpeg = {
+          originalname: 'receipt-2.jpg',
+          mimetype: 'image/jpeg',
+          size: jpegBuffer.length,
+          buffer: jpegBuffer,
+        } as Express.Multer.File;
+        return { png, jpeg };
+      }
+
+      it.each([
+        ['unset', undefined],
+        ["'0'", '0'],
+        ["'true'", 'true'],
+      ])(
+        'flag %s > evidence still hits the 503 fence before any I/O',
+        async (_label, value) => {
+          if (value === undefined) {
+            delete process.env.MISSING_ORDER_EVIDENCE_ENABLED;
+          } else {
+            process.env.MISSING_ORDER_EVIDENCE_ENABLED = value;
+          }
+          const { save } = wireMissionOrderCtor();
+          const { png } = await makeEvidenceFiles();
+
+          await expect(
+            service.saveMissingOrder(userId, payload, [png]),
+          ).rejects.toMatchObject({
+            status: 503,
+            message:
+              'Secure evidence uploads are temporarily unavailable. Submit this claim without attachments.',
+          });
+
+          expect(offerModel.findById).not.toHaveBeenCalled();
+          expect(userModel.findOne).not.toHaveBeenCalled();
+          expect(storedMediaService.upload).not.toHaveBeenCalled();
+          expect(save).not.toHaveBeenCalled();
+        },
+      );
+
+      it('flag ON > two valid images > both are RE-ENCODED (never the member bytes) and their keys land in evidence_refs', async () => {
+        process.env.MISSING_ORDER_EVIDENCE_ENABLED = '1';
+        const { save, getCaptured } = wireMissionOrderCtor();
+        storedMediaService.upload
+          .mockResolvedValueOnce('stored/missing-orders/receipt-1.webp')
+          .mockResolvedValueOnce('stored/missing-orders/receipt-2.webp');
+        const { png, jpeg } = await makeEvidenceFiles();
+
+        const result = await service.saveMissingOrder(userId, payload, [
+          png,
+          jpeg,
+        ]);
+
+        expect(storedMediaService.upload).toHaveBeenCalledTimes(2);
+        const originals = [png, jpeg];
+        for (const [index, original] of originals.entries()) {
+          const [uploadedFile, folder] =
+            storedMediaService.upload.mock.calls[index];
+          expect(folder).toBe('missing-orders');
+          expect(uploadedFile.mimetype).toBe('image/webp');
+          expect(uploadedFile.originalname).toMatch(/\.webp$/);
+          // The decisive assertion: the stored buffer is a fresh encode, not
+          // the bytes the member sent.
+          expect(uploadedFile.buffer.equals(original.buffer)).toBe(false);
+        }
+        expect(getCaptured().evidence_refs).toEqual([
+          'stored/missing-orders/receipt-1.webp',
+          'stored/missing-orders/receipt-2.webp',
+        ]);
+        expect(save).toHaveBeenCalledTimes(1);
+        expect(result).toMatchObject({ id: 'mo-1', status: 'pending' });
+        expect(analytics.capture).toHaveBeenCalledWith(
+          'missing_conversion_reported',
+          expect.any(Object),
+          expect.objectContaining({ has_receipt: true }),
+        );
+      });
+
+      it('flag ON > text bytes labelled image/jpeg > 400 naming the file, nothing stored, no claim written', async () => {
+        process.env.MISSING_ORDER_EVIDENCE_ENABLED = '1';
+        const { save } = wireMissionOrderCtor();
+        const { png } = await makeEvidenceFiles();
+        const forged = {
+          originalname: 'payload.jpg',
+          mimetype: 'image/jpeg',
+          size: 64,
+          buffer: Buffer.from('<script>alert(1)</script> not an image'),
+        } as Express.Multer.File;
+
+        await expect(
+          service.saveMissingOrder(userId, payload, [png, forged]),
+        ).rejects.toMatchObject({
+          status: 400,
+          message: expect.stringContaining('payload.jpg'),
+        });
+
+        expect(storedMediaService.upload).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+      });
+
+      it('flag ON > an undecodable body behind a valid PNG header > 400, nothing stored, no claim written', async () => {
+        process.env.MISSING_ORDER_EVIDENCE_ENABLED = '1';
+        const { save } = wireMissionOrderCtor();
+        const pngMagic = Buffer.from([
+          0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+        ]);
+        const corrupt = {
+          originalname: 'corrupt.png',
+          mimetype: 'image/png',
+          size: 32,
+          buffer: Buffer.concat([pngMagic, Buffer.from('not-a-real-png-body')]),
+        } as Express.Multer.File;
+
+        await expect(
+          service.saveMissingOrder(userId, payload, [corrupt]),
+        ).rejects.toMatchObject({
+          status: 400,
+          message: expect.stringContaining('corrupt.png'),
+        });
+
+        expect(storedMediaService.upload).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+      });
+
+      it('flag ON > forged bytes > the 400 payload is machine-parseable: code, file, reason (#1861 slice 3)', async () => {
+        process.env.MISSING_ORDER_EVIDENCE_ENABLED = '1';
+        const { save } = wireMissionOrderCtor();
+        const forged = {
+          originalname: 'payload.jpg',
+          mimetype: 'image/jpeg',
+          size: 64,
+          buffer: Buffer.from('<script>alert(1)</script> not an image'),
+        } as Express.Multer.File;
+
+        await expect(
+          service.saveMissingOrder(userId, payload, [forged]),
+        ).rejects.toMatchObject({
+          status: 400,
+          // The human message is untouched; the structure rides beside it so
+          // the client maps `reason` kinds to copy instead of parsing prose.
+          response: {
+            message: expect.stringContaining('payload.jpg'),
+            code: 'EVIDENCE_FILE_REJECTED',
+            file: 'payload.jpg',
+            reason: 'mime_mismatch',
+          },
+        });
+
+        expect(storedMediaService.upload).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+      });
+
+      /*
+       * #1861 slice 3 — orphan cleanup. Uploads run as a batch; when one of
+       * them fails after siblings already stored, every stored object must be
+       * best-effort deleted so a mid-batch R2 failure leaves nothing
+       * unreferenced: the claim is never written, so an undeleted object would
+       * be invisible to every admin surface forever.
+       */
+      it('flag ON > upload fails on file 2 of 3 > stored siblings are deleted, the original failure surfaces, no claim written', async () => {
+        process.env.MISSING_ORDER_EVIDENCE_ENABLED = '1';
+        const { save } = wireMissionOrderCtor();
+        const { png, jpeg } = await makeEvidenceFiles();
+        const third = {
+          ...png,
+          originalname: 'receipt-3.png',
+        } as Express.Multer.File;
+        const outage = new Error('r2 mid-batch outage');
+        storedMediaService.upload
+          .mockResolvedValueOnce('stored/missing-orders/receipt-1.webp')
+          .mockRejectedValueOnce(outage)
+          .mockResolvedValueOnce('stored/missing-orders/receipt-3.webp');
+
+        await expect(
+          service.saveMissingOrder(userId, payload, [png, jpeg, third]),
+        ).rejects.toBe(outage);
+
+        expect(storedMediaService.deleteStored).toHaveBeenCalledWith(
+          'stored/missing-orders/receipt-1.webp',
+        );
+        expect(storedMediaService.deleteStored).toHaveBeenCalledWith(
+          'stored/missing-orders/receipt-3.webp',
+        );
+        expect(storedMediaService.deleteStored).toHaveBeenCalledTimes(2);
+        expect(save).not.toHaveBeenCalled();
+      });
+
+      it('flag ON > the cleanup delete itself fails > the ORIGINAL upload failure still surfaces, never the cleanup error', async () => {
+        process.env.MISSING_ORDER_EVIDENCE_ENABLED = '1';
+        const { save } = wireMissionOrderCtor();
+        const { png, jpeg } = await makeEvidenceFiles();
+        const outage = new Error('r2 mid-batch outage');
+        storedMediaService.upload
+          .mockResolvedValueOnce('stored/missing-orders/receipt-1.webp')
+          .mockRejectedValueOnce(outage);
+        storedMediaService.deleteStored.mockRejectedValueOnce(
+          new Error('delete also failed'),
+        );
+
+        await expect(
+          service.saveMissingOrder(userId, payload, [png, jpeg]),
+        ).rejects.toBe(outage);
+
+        expect(storedMediaService.deleteStored).toHaveBeenCalledWith(
+          'stored/missing-orders/receipt-1.webp',
+        );
+        expect(save).not.toHaveBeenCalled();
+      });
+
+      it('flag ON > one file past the count ceiling > 400 from the service-level re-check, before any decode or upload', async () => {
+        process.env.MISSING_ORDER_EVIDENCE_ENABLED = '1';
+        const { save } = wireMissionOrderCtor();
+        const { png } = await makeEvidenceFiles();
+        const six = Array.from({ length: 6 }, (_, i) => ({
+          ...png,
+          originalname: `receipt-${i}.png`,
+        })) as Express.Multer.File[];
+
+        await expect(
+          service.saveMissingOrder(userId, payload, six),
+        ).rejects.toMatchObject({
+          status: 400,
+          message: 'Attach at most 5 images.',
+        });
+
+        expect(storedMediaService.upload).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+      });
+
+      it('flag ON > an oversize file > 413 from the service-level re-check (the shipped constraint contract), before decode or upload', async () => {
+        process.env.MISSING_ORDER_EVIDENCE_ENABLED = '1';
+        const { save } = wireMissionOrderCtor();
+        const { png } = await makeEvidenceFiles();
+        const oversize = {
+          ...png,
+          size: 5 * 1024 * 1024 + 1,
+        } as Express.Multer.File;
+
+        await expect(
+          service.saveMissingOrder(userId, payload, [oversize]),
+        ).rejects.toMatchObject({ status: 413 });
+
+        expect(storedMediaService.upload).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+      });
     });
 
     it('saveMissingOrder > given a forged array-like files object > then rejects before database or storage I/O', async () => {

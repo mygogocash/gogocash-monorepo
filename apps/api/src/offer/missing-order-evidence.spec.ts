@@ -2,9 +2,11 @@ import { BadRequestException, PayloadTooLargeException } from '@nestjs/common';
 
 import {
   MISSING_ORDER_EVIDENCE_ALLOWED_MIME_TYPES,
+  MISSING_ORDER_EVIDENCE_ENABLED_ENV,
   MISSING_ORDER_EVIDENCE_MAX_FILES,
   MISSING_ORDER_EVIDENCE_MAX_FILE_BYTES,
   assertMissingOrderEvidenceAcceptable,
+  isMissingOrderEvidenceEnabled,
   isMissingOrderEvidenceMimeType,
   resolveMissingOrderEvidenceMaxBytes,
 } from './missing-order-evidence.constraints';
@@ -13,11 +15,13 @@ import {
  * #1861 — the constraint gate the missing-order evidence path must run before a
  * byte reaches storage.
  *
- * Evidence upload itself is fenced off (`MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE`,
- * 503) until malware scanning exists, so these rules are armed rather than live.
- * They are unit-tested here directly precisely BECAUSE the fence hides them from
- * an end-to-end path: the day someone lifts the fence, this is the behaviour they
- * inherit, and it must already be correct.
+ * Evidence upload is live behind the `MISSING_ORDER_EVIDENCE_ENABLED` flag
+ * (founder call 2026-08-15: safety comes from decode + re-encode in
+ * `neutralizeEvidenceImage`, not from the once-planned malware scan). With the
+ * flag anything but '1', callers still get the 503
+ * (`MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE`) fence, so these rules stay
+ * unit-tested here directly: whatever the flag's state, this is the behaviour
+ * the upload path inherits, and it must already be correct.
  */
 function evidenceFile(
   overrides: Partial<Express.Multer.File> = {},
@@ -31,6 +35,38 @@ function evidenceFile(
 }
 
 describe('missing order evidence constraints', () => {
+  // #1861 slice 1 — the rollout flag. ONLY the literal string '1' opens the
+  // surface; every other spelling keeps the 503 fence.
+  describe('isMissingOrderEvidenceEnabled', () => {
+    it('pins the env var name the founder will flip', () => {
+      expect(MISSING_ORDER_EVIDENCE_ENABLED_ENV).toBe(
+        'MISSING_ORDER_EVIDENCE_ENABLED',
+      );
+    });
+
+    it("enables ONLY on the literal string '1'", () => {
+      expect(
+        isMissingOrderEvidenceEnabled({
+          MISSING_ORDER_EVIDENCE_ENABLED: '1',
+        } as NodeJS.ProcessEnv),
+      ).toBe(true);
+    });
+
+    it.each([
+      ['unset', undefined],
+      ["'0'", '0'],
+      ["'true'", 'true'],
+      ["' 1 ' (whitespace)", ' 1 '],
+      ["'yes'", 'yes'],
+      ['empty string', ''],
+    ])('stays dark for %s', (_label, value) => {
+      const env = (
+        value === undefined ? {} : { MISSING_ORDER_EVIDENCE_ENABLED: value }
+      ) as NodeJS.ProcessEnv;
+      expect(isMissingOrderEvidenceEnabled(env)).toBe(false);
+    });
+  });
+
   describe('isMissingOrderEvidenceMimeType', () => {
     it.each(MISSING_ORDER_EVIDENCE_ALLOWED_MIME_TYPES.map((type) => [type]))(
       'accepts the declared type %s',
@@ -53,6 +89,25 @@ describe('missing order evidence constraints', () => {
     // deliberately skips private evidence folders.
     it('refuses image/svg+xml even though it is nominally an image', () => {
       expect(isMissingOrderEvidenceMimeType('image/svg+xml')).toBe(false);
+    });
+
+    // #1861 slice 3 (founder-accepted 2026-08-15): HEIC/HEIF are OFF the
+    // allowlist until the native picker (which converts HEIC→JPEG on pick)
+    // ships. The deployed prebuilt sharp/libvips cannot decode HEVC-compressed
+    // HEIC, so accepting the label would 400 at decode and bounce the whole
+    // claim anyway — refusing up front gives the member a per-file reason.
+    it('refuses image/heic and image/heif while the deployed sharp build cannot decode them', () => {
+      expect(isMissingOrderEvidenceMimeType('image/heic')).toBe(false);
+      expect(isMissingOrderEvidenceMimeType('image/heif')).toBe(false);
+    });
+
+    it('pins the allowlist to exactly the formats the deployed sharp build decodes', () => {
+      expect([...MISSING_ORDER_EVIDENCE_ALLOWED_MIME_TYPES]).toEqual([
+        'image/jpeg',
+        'image/jpg',
+        'image/png',
+        'image/webp',
+      ]);
     });
 
     it.each([
@@ -165,6 +220,78 @@ describe('missing order evidence constraints', () => {
           MEDIA_MAX_UPLOAD_BYTES: String(2 * 1024 * 1024),
         } as NodeJS.ProcessEnv),
       ).toThrow(PayloadTooLargeException);
+    });
+
+    /*
+     * #1861 slice 3 — structured per-file rejection. The human message stays
+     * exactly what it was; the payload additionally carries a machine-parseable
+     * { code, file, reason } so the client can map reason kinds to copy
+     * instead of parsing a sentence.
+     */
+    describe('structured rejection payloads (#1861 slice 3)', () => {
+      function catchRejection(files: Express.Multer.File[]): unknown {
+        try {
+          assertMissingOrderEvidenceAcceptable(files);
+        } catch (error) {
+          return error;
+        }
+        throw new Error(
+          'expected assertMissingOrderEvidenceAcceptable to throw',
+        );
+      }
+
+      it('names the offending file and the mime_mismatch kind on a disallowed type', () => {
+        const caught = catchRejection([
+          evidenceFile(),
+          evidenceFile({
+            originalname: 'payload.svg',
+            mimetype: 'image/svg+xml',
+          }),
+        ]);
+
+        expect(caught).toBeInstanceOf(BadRequestException);
+        expect((caught as BadRequestException).getResponse()).toMatchObject({
+          message: expect.stringContaining('payload.svg'),
+          code: 'EVIDENCE_FILE_REJECTED',
+          file: 'payload.svg',
+          reason: 'mime_mismatch',
+        });
+      });
+
+      it('keeps the pinned 413 for oversize and carries the too_large kind in its payload', () => {
+        const caught = catchRejection([
+          evidenceFile({
+            originalname: 'huge.png',
+            size: MISSING_ORDER_EVIDENCE_MAX_FILE_BYTES + 1,
+          }),
+        ]);
+
+        expect(caught).toBeInstanceOf(PayloadTooLargeException);
+        expect(
+          (caught as PayloadTooLargeException).getResponse(),
+        ).toMatchObject({
+          message: expect.stringContaining('huge.png'),
+          code: 'EVIDENCE_FILE_REJECTED',
+          file: 'huge.png',
+          reason: 'too_large',
+        });
+      });
+
+      it('names the first file past the ceiling on a too_many rejection', () => {
+        const caught = catchRejection(
+          Array.from({ length: MISSING_ORDER_EVIDENCE_MAX_FILES + 1 }, (_, i) =>
+            evidenceFile({ originalname: `receipt-${i}.png` }),
+          ),
+        );
+
+        expect(caught).toBeInstanceOf(BadRequestException);
+        expect((caught as BadRequestException).getResponse()).toMatchObject({
+          message: `Attach at most ${MISSING_ORDER_EVIDENCE_MAX_FILES} images.`,
+          code: 'EVIDENCE_FILE_REJECTED',
+          file: `receipt-${MISSING_ORDER_EVIDENCE_MAX_FILES}.png`,
+          reason: 'too_many',
+        });
+      });
     });
 
     it('refuses a non-array, so a forged array-like cannot walk past the loop', () => {

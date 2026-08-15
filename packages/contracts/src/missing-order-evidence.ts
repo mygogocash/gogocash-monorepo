@@ -45,18 +45,80 @@ export const MISSING_ORDER_EVIDENCE_MAX_FILE_BYTES = 5 * 1024 * 1024;
  * ordinary JPEG. It is accepted on purpose: it carries no capability that
  * `image/jpeg` does not, and refusing it would bounce a genuine receipt over a
  * client bug the member cannot do anything about.
+ *
+ * HEIC/HEIF (founder-accepted recommendation 2026-08-15, #1861 slice 3):
+ * DROPPED, reversibly. The deployed prebuilt sharp/libvips cannot decode
+ * HEVC-compressed HEIC (the codec is patent-encumbered and not bundled), so an
+ * accepted `image/heic` iPhone receipt would 400 at the decode step and — the
+ * server path being all-or-nothing per claim — bounce the WHOLE claim.
+ * Refusing the label up front yields a per-file `mime_mismatch` the client can
+ * explain instead of a dead claim. TO RESTORE: re-add "image/heic" and
+ * "image/heif" here, in the API runtime copy
+ * (`apps/api/src/offer/missing-order-evidence.constraints.ts` — the parity
+ * spec fails until both agree), and restore the HEIF `ftyp`-brand branch in
+ * `apps/api/src/media/image-optimizer.service.ts` — when the native picker
+ * (which converts HEIC→JPEG on pick) ships.
  */
 export const MISSING_ORDER_EVIDENCE_ALLOWED_MIME_TYPES = [
   "image/jpeg",
   "image/jpg",
   "image/png",
   "image/webp",
-  "image/heic",
-  "image/heif",
 ] as const;
 
 export type MissingOrderEvidenceMimeType =
   (typeof MISSING_ORDER_EVIDENCE_ALLOWED_MIME_TYPES)[number];
+
+/**
+ * Machine-parseable marker on every per-file evidence rejection (#1861
+ * slice 3). The HTTP payload keeps its human `message` unchanged and carries
+ * this code beside it, so clients branch on structure instead of parsing
+ * prose.
+ */
+export const MISSING_ORDER_EVIDENCE_REJECTED_CODE = "EVIDENCE_FILE_REJECTED";
+
+/**
+ * Stable per-file rejection kinds. The client maps these to copy; the human
+ * `message` string is never the contract.
+ *
+ * - `mime_mismatch` — the declared type is off the allowlist, or the bytes do
+ *   not match the declared type (magic-byte check);
+ * - `unreadable` — the file arrived empty or the decoder could not read it;
+ * - `too_large` — over the per-file byte budget (HTTP 413, unchanged);
+ * - `too_many` — past the per-claim file-count ceiling.
+ */
+export const MISSING_ORDER_EVIDENCE_REJECTION_REASONS = [
+  "mime_mismatch",
+  "unreadable",
+  "too_large",
+  "too_many",
+] as const;
+
+export type MissingOrderEvidenceRejectionReason =
+  (typeof MISSING_ORDER_EVIDENCE_REJECTION_REASONS)[number];
+
+export function isMissingOrderEvidenceRejectionReason(
+  value: unknown,
+): value is MissingOrderEvidenceRejectionReason {
+  return (
+    typeof value === "string" &&
+    (MISSING_ORDER_EVIDENCE_REJECTION_REASONS as readonly string[]).includes(
+      value,
+    )
+  );
+}
+
+/**
+ * Shape of the 400/413 body a per-file evidence rejection carries. `message`
+ * is the unchanged human string (already shown verbatim by older clients);
+ * `file` is the member's original filename; `reason` is the stable kind above.
+ */
+export type MissingOrderEvidenceRejectionPayload = {
+  message: string;
+  code: typeof MISSING_ORDER_EVIDENCE_REJECTED_CODE;
+  file: string;
+  reason: MissingOrderEvidenceRejectionReason;
+};
 
 /**
  * Reduce a raw multipart content type to its bare, comparable form.

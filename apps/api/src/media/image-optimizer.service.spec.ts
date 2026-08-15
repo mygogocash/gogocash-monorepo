@@ -3,7 +3,9 @@ import sharp from 'sharp';
 import { assertBrandMediaShape } from './brand-media-shape';
 import { MEDIA_FOLDER, resolveMediaFolder } from './media-folders.config';
 import {
+  EvidenceImageRejectionError,
   ImageOptimizerService,
+  neutralizeEvidenceImage,
   resolveMaxImageWidth,
   resolveWebpOptions,
   resolveWebpQuality,
@@ -241,6 +243,161 @@ describe('ImageOptimizerService', () => {
     });
     expect(resolveWebpOptions(MEDIA_FOLDER.BANNER_HOME)).toEqual({
       quality: 82,
+    });
+  });
+
+  /**
+   * #1861 (founder call 2026-08-15) — member evidence is decode + re-encode,
+   * the deliberate inverse of optimizeUpload's two safety valves:
+   * evidence is NOT byte-identical (it is re-encoded WebP q100), and a decode
+   * failure REJECTS the file instead of storing the original. The admin must
+   * never receive a byte the member sent.
+   */
+  describe('neutralizeEvidenceImage (#1861)', () => {
+    it('given a valid jpeg > then returns a NEW re-encoded webp file, leaving the input untouched', async () => {
+      const jpeg = await sharp(await makePng(640, 480))
+        .jpeg({ quality: 90 })
+        .toBuffer();
+      const file = asUpload(jpeg, 'receipt.jpg', 'image/jpeg');
+
+      const neutralized = await neutralizeEvidenceImage(file);
+
+      expect(neutralized).not.toBe(file);
+      expect(neutralized.mimetype).toBe('image/webp');
+      expect(neutralized.originalname).toBe('receipt.webp');
+      expect(neutralized.buffer.equals(jpeg)).toBe(false);
+      expect(neutralized.size).toBe(neutralized.buffer.length);
+      // Input object is not mutated — the caller may still hold it.
+      expect(file.mimetype).toBe('image/jpeg');
+      expect(file.buffer).toBe(jpeg);
+      const meta = await sharp(neutralized.buffer).metadata();
+      expect(meta.format).toBe('webp');
+      // Receipts need every pixel readable: no resize, ever.
+      expect(meta.width).toBe(640);
+      expect(meta.height).toBe(480);
+    });
+
+    it('given a wide png with alpha > then keeps full dimensions and transparency (no display-folder width cap)', async () => {
+      const png = await makePng(2200, 40, true);
+      const file = asUpload(png, 'long-receipt.png', 'image/png');
+
+      const neutralized = await neutralizeEvidenceImage(file);
+
+      const meta = await sharp(neutralized.buffer).metadata();
+      expect(meta.format).toBe('webp');
+      expect(meta.width).toBe(2200);
+      expect(meta.hasAlpha).toBe(true);
+    });
+
+    it('given a webp input > then still re-encodes: stored bytes are never the member bytes', async () => {
+      const memberWebp = await sharp(await makePng(320, 240))
+        .webp({ quality: 50 })
+        .toBuffer();
+      const file = asUpload(memberWebp, 'shot.webp', 'image/webp');
+
+      const neutralized = await neutralizeEvidenceImage(file);
+
+      expect(neutralized.mimetype).toBe('image/webp');
+      expect(neutralized.buffer.equals(memberWebp)).toBe(false);
+    });
+
+    it('given text bytes labelled image/jpeg > then rejects on the magic-byte check with the mime_mismatch kind, naming the file', async () => {
+      const file = asUpload(
+        Buffer.from('<script>alert(1)</script>'),
+        'payload.jpg',
+        'image/jpeg',
+      );
+
+      await expect(neutralizeEvidenceImage(file)).rejects.toThrow(
+        EvidenceImageRejectionError,
+      );
+      await expect(neutralizeEvidenceImage(file)).rejects.toThrow(
+        /payload\.jpg/,
+      );
+      // #1861 slice 3 — the stable kind the service forwards to the client.
+      await expect(neutralizeEvidenceImage(file)).rejects.toMatchObject({
+        fileName: 'payload.jpg',
+        kind: 'mime_mismatch',
+      });
+    });
+
+    it('given jpeg bytes labelled image/png > then rejects the cross-format mismatch too', async () => {
+      const jpeg = await sharp(await makePng(32, 32))
+        .jpeg()
+        .toBuffer();
+      const file = asUpload(jpeg, 'mislabeled.png', 'image/png');
+
+      await expect(neutralizeEvidenceImage(file)).rejects.toThrow(
+        EvidenceImageRejectionError,
+      );
+      await expect(neutralizeEvidenceImage(file)).rejects.toMatchObject({
+        kind: 'mime_mismatch',
+      });
+    });
+
+    it('given jpeg bytes labelled image/heic > then rejects: the label is not proof', async () => {
+      const jpeg = await sharp(await makePng(32, 32))
+        .jpeg()
+        .toBuffer();
+      const file = asUpload(jpeg, 'fake.heic', 'image/heic');
+
+      await expect(neutralizeEvidenceImage(file)).rejects.toThrow(
+        EvidenceImageRejectionError,
+      );
+    });
+
+    /*
+     * #1861 slice 3 (founder-accepted 2026-08-15) — HEIC is OFF the allowlist,
+     * and the magic-byte table agrees: even GENUINE HEIC bytes under their
+     * honest label are a mime_mismatch now, because the deployed prebuilt
+     * sharp/libvips cannot decode HEVC-compressed HEIC and an accepted-then-
+     * undecodable iPhone receipt would bounce the whole claim. Restore this as
+     * an accepted format when the native picker (HEIC→JPEG on pick) ships.
+     */
+    it('given real HEIC ftyp bytes labelled image/heic > then rejects as mime_mismatch while HEIC is off the allowlist', async () => {
+      const heic = Buffer.concat([
+        Buffer.from([0x00, 0x00, 0x00, 0x18]),
+        Buffer.from('ftypheic', 'ascii'),
+        Buffer.alloc(16),
+      ]);
+      const file = asUpload(heic, 'iphone-receipt.heic', 'image/heic');
+
+      await expect(neutralizeEvidenceImage(file)).rejects.toMatchObject({
+        fileName: 'iphone-receipt.heic',
+        kind: 'mime_mismatch',
+      });
+    });
+
+    it('given a valid png header on an undecodable body > then rejects with the unreadable kind instead of storing the original', async () => {
+      const pngMagic = Buffer.from([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      ]);
+      const file = asUpload(
+        Buffer.concat([pngMagic, Buffer.from('garbage-after-the-header')]),
+        'corrupt.png',
+        'image/png',
+      );
+
+      await expect(neutralizeEvidenceImage(file)).rejects.toThrow(
+        EvidenceImageRejectionError,
+      );
+      await expect(neutralizeEvidenceImage(file)).rejects.toThrow(
+        /corrupt\.png/,
+      );
+      await expect(neutralizeEvidenceImage(file)).rejects.toMatchObject({
+        kind: 'unreadable',
+      });
+    });
+
+    it('given a file with no readable bytes > then rejects with the unreadable kind instead of passing an empty object to storage', async () => {
+      const file = asUpload(Buffer.alloc(0), 'empty.png', 'image/png');
+
+      await expect(neutralizeEvidenceImage(file)).rejects.toThrow(
+        EvidenceImageRejectionError,
+      );
+      await expect(neutralizeEvidenceImage(file)).rejects.toMatchObject({
+        kind: 'unreadable',
+      });
     });
   });
 

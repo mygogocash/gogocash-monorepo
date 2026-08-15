@@ -33,9 +33,16 @@ export {
   MISSING_ORDER_EVIDENCE_ALLOWED_MIME_TYPES,
   MISSING_ORDER_EVIDENCE_MAX_FILES,
   MISSING_ORDER_EVIDENCE_MAX_FILE_BYTES,
+  MISSING_ORDER_EVIDENCE_REJECTED_CODE,
+  MISSING_ORDER_EVIDENCE_REJECTION_REASONS,
   isMissingOrderEvidenceMimeType,
+  isMissingOrderEvidenceRejectionReason,
 } from "./missing-order-evidence.ts";
-export type { MissingOrderEvidenceMimeType } from "./missing-order-evidence.ts";
+export type {
+  MissingOrderEvidenceMimeType,
+  MissingOrderEvidenceRejectionPayload,
+  MissingOrderEvidenceRejectionReason,
+} from "./missing-order-evidence.ts";
 export {
   CATEGORY_ICON_KEYS,
   CATEGORY_ICON_LABELS,

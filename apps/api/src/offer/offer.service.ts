@@ -107,7 +107,15 @@ import {
   MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE,
   toCustomerMissionOrderClaim,
 } from './mission-order.contract';
-import { assertMissingOrderEvidenceAcceptable } from './missing-order-evidence.constraints';
+import {
+  assertMissingOrderEvidenceAcceptable,
+  buildMissingOrderEvidenceRejection,
+  isMissingOrderEvidenceEnabled,
+} from './missing-order-evidence.constraints';
+import {
+  EvidenceImageRejectionError,
+  neutralizeEvidenceImage,
+} from 'src/media/image-optimizer.service';
 import { AffiliateProviderRegistry } from '../affiliate/affiliate-provider.registry';
 import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
 import {
@@ -2427,25 +2435,67 @@ export class OfferService implements OnApplicationBootstrap {
         `Purchase date must be within the last ${MISSING_ORDER_CLAIM_MAX_AGE_DAYS} days.`,
       );
     }
-    if (files && files.length > 0) {
+    /*
+     * #1861 — the evidence fence, now a rollout flag instead of a hard wall.
+     *
+     * The fence originally stood "until malware scanning exists". The founder
+     * call of 2026-08-15 replaced that plan: evidence is made safe by DECODE +
+     * RE-ENCODE (`neutralizeEvidenceImage` below), not by an AV verdict — the
+     * reviewing admin never receives a byte the member sent. With that
+     * mechanism in the path, the remaining reason to stay closed is rollout,
+     * not safety: the customer app has no upload UI yet (slice 2), so the
+     * surface ships DARK behind `MISSING_ORDER_EVIDENCE_ENABLED` and with the
+     * flag anything but '1' this 503 is byte-for-byte what it always was,
+     * before any DB or storage I/O. Read at request time, never module load.
+     */
+    if (files && files.length > 0 && !isMissingOrderEvidenceEnabled()) {
       throw new ServiceUnavailableException(
         MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE,
       );
     }
     /*
-     * #1861 — armed, not live. The fence above rejects every attachment until
-     * malware scanning exists, so with the fence standing this call always sees
-     * an empty set and does nothing.
-     *
-     * It sits here on purpose: whoever lifts the fence deletes the four lines
-     * above, and the count/type/size gate is already in the path rather than
-     * being something they must remember to add. It is unit-tested directly in
-     * missing-order-evidence.spec.ts precisely because the fence hides it from
-     * any end-to-end route today. It is a shape gate, never a safety verdict —
-     * a declared mime type is a client-supplied label, and the scan is still
-     * the thing that must land before the fence comes down.
+     * Count/type/size gate — re-checked here even though the route's multer
+     * interceptor already caps count and bytes: the interceptor is route
+     * configuration (easy to drop in a refactor), this call is unit-tested
+     * against the service directly (missing-order-evidence.spec.ts). It is a
+     * shape gate, never a safety verdict — the safety verdict is the decode +
+     * re-encode below.
      */
     assertMissingOrderEvidenceAcceptable(files);
+    /*
+     * #1861 slice 1 — neutralize BEFORE any DB or storage I/O, all-or-nothing.
+     *
+     * Every file must (a) carry magic bytes matching its declared type,
+     * (b) decode, and (c) re-encode as WebP q100. Any failure rejects the
+     * WHOLE claim with a 400 naming the file: nothing is stored, no claim is
+     * written. Slice 3 kept that all-or-nothing contract and made the 400
+     * machine-parseable ({ code, file, reason }) instead of introducing
+     * per-file partial acceptance. The optimizer's public-upload fallback
+     * (store the ORIGINAL when decoding fails) is deliberately unreachable on
+     * this path: a member byte must never reach storage on the strength of
+     * its label.
+     */
+    let neutralizedEvidence: Express.Multer.File[] = [];
+    if (files && files.length > 0) {
+      try {
+        neutralizedEvidence = await Promise.all(
+          files.map((file) => neutralizeEvidenceImage(file)),
+        );
+      } catch (error) {
+        if (error instanceof EvidenceImageRejectionError) {
+          // #1861 slice 3 — same human message, plus { code, file, reason }
+          // so the client maps the stable kind to copy instead of parsing it.
+          throw new BadRequestException(
+            buildMissingOrderEvidenceRejection(
+              error.message,
+              error.fileName,
+              error.kind,
+            ),
+          );
+        }
+        throw error;
+      }
+    }
     const [offer, user] = await Promise.all([
       this.offerModel
         .findById(offerObjectId)
@@ -2491,6 +2541,53 @@ export class OfferService implements OnApplicationBootstrap {
       );
     }
 
+    /*
+     * #1861 — store the freshly encoded evidence only after the claim's offer
+     * and user are known to exist, so a claim that would 404 leaves no objects
+     * behind. `evidence_refs` holds exactly what `StoredMediaService.upload`
+     * returns (the withdraw-slip convention); the folder is private, and the
+     * admin streams these back via /admin/stored-media/stream.
+     *
+     * Slice 3 — orphan cleanup. The uploads run as one settled batch: if any
+     * of them fails after siblings stored, every stored object is best-effort
+     * deleted before the failure is rethrown, because the claim below is never
+     * written on failure and an unreferenced private object would be invisible
+     * to every admin surface forever. Deletes are per-object try/catch — a
+     * failed delete is logged and must never mask the original upload error.
+     */
+    const uploadOutcomes = await Promise.allSettled(
+      neutralizedEvidence.map((file) =>
+        this.storedMediaService.upload(file, MEDIA_FOLDER.MISSING_ORDERS),
+      ),
+    );
+    const storedEvidenceRefs = uploadOutcomes
+      .filter(
+        (outcome): outcome is PromiseFulfilledResult<string> =>
+          outcome.status === 'fulfilled',
+      )
+      .map((outcome) => outcome.value);
+    const failedUpload = uploadOutcomes.find(
+      (outcome): outcome is PromiseRejectedResult =>
+        outcome.status === 'rejected',
+    );
+    if (failedUpload) {
+      for (const storedRef of storedEvidenceRefs) {
+        try {
+          await this.storedMediaService.deleteStored(storedRef);
+        } catch (cleanupError) {
+          this.logger.error(
+            `Evidence orphan cleanup failed for ${storedRef}: ${
+              cleanupError instanceof Error
+                ? cleanupError.message
+                : 'unknown error'
+            }`,
+          );
+        }
+      }
+      throw failedUpload.reason;
+    }
+    const evidenceRefs = storedEvidenceRefs;
+
     const missingOrder = new this.missionOrderModel({
       user_id: userObjectId,
       offer_id: offerObjectId,
@@ -2500,7 +2597,7 @@ export class OfferService implements OnApplicationBootstrap {
         provider_offer_id: providerOfferId,
         name: offerName,
       },
-      evidence_refs: [],
+      evidence_refs: evidenceRefs,
       order_id: orderId,
       purchase_date: purchaseDate,
       remarks: payload.note.trim(),
