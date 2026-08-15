@@ -62,6 +62,72 @@ there.
 - Apply commands require the dry-run checksum, credential-free target
   fingerprint, and explicit quest id. Any drift aborts before a write.
 
+## 0. Backfill historical reward tiers (only when `quest.rewards` is empty)
+
+Added 2026-08-15 (#1494). Every 2026 closed quest reached settlement with an
+empty `rewards` array: the legacy payout read prizes from the mutable
+RewardList, which this reconciliation deliberately refuses as historical proof
+(`mutable_reward_fallback`), and the admin reward editor freezes once a window
+closes (`QUEST_ECONOMICS_WINDOW_CLOSED`). Without tiers on the quest document,
+step 1 quarantines the quest and steps 3-4 can never reach `ready` — so tier
+backfill is step 0, and it is skipped entirely for quests that already carry
+tiers.
+
+Prepare an evidence file. The attestation must be the exact sentence exported
+as `LEGACY_TIER_BACKFILL_ATTESTATION`; each quest's `source` names the reviewed
+external evidence for the amounts (announcement copy, campaign images — the
+current RewardList row only if attested unchanged since that month):
+
+```json
+{
+  "attestation": "<LEGACY_TIER_BACKFILL_ATTESTATION, verbatim>",
+  "quests": [
+    {
+      "quest_id": "<24-hex quest id>",
+      "source": "February 2026 quest announcement, prize table screenshot",
+      "tiers": [
+        { "rank": 1, "reward": 5000 },
+        { "rank": 2, "reward": 3000 }
+      ]
+    }
+  ]
+}
+```
+
+Ranks must cover 1..n exactly once; rewards are positive THB amounts (currency
+defaults to explicit `THB` on write). The batch is all-or-nothing: one blocked
+quest (unknown, open, task_v2, already-tiered, already-reconciled, or already
+backfilled) empties the whole plan.
+
+```bash
+node -r ./scripts/register-swc-runtime.cjs scripts/backfill-legacy-quest-reward-tiers.ts \
+  --dry-run \
+  --evidence-file=</absolute/path/to/tier-evidence.json> \
+  --run-id=<change-ticket>-tiers
+```
+
+Review the report: per-quest operations must expect the exact observed absence
+and set only `rewards` plus the four `legacy_reward_tier_backfill_*`
+provenance fields. Then apply with the dry-run's checksum and the target
+fingerprint from the same report:
+
+```bash
+node -r ./scripts/register-swc-runtime.cjs scripts/backfill-legacy-quest-reward-tiers.ts \
+  --apply \
+  --evidence-file=</absolute/path/to/tier-evidence.json> \
+  --run-id=<change-ticket>-tiers \
+  --confirm-checksum=<dry-run-evidence-checksum> \
+  --confirm-target=<target-fingerprint>
+```
+
+Keep the confirmed apply report; it is the rollback artifact
+(`--rollback --report-file=... --confirm-checksum=<rollback_checksum>
+--confirm-target=...`). The same pre-apply requirements as every other apply in
+this runbook hold: database backup, reviewed evidence file, change ticket,
+rollback owner. This step writes no reconciliation fields and no payouts; a
+wrong tier table is still caught downstream by the manifest amount cross-check
+(`amount_currency_rank_mismatch`) before anything pays.
+
 ## 1. Run the base reconciliation dry-run
 
 Run from `apps/api` with `MONGO_URI` injected by the approved secret mechanism.

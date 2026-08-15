@@ -304,7 +304,7 @@ function isMyCashbackConversion(conversion: LegacyConversionEvidence): boolean {
   return match !== null && MYCASHBACK_BUYER_PREFIXES.has(match[1]);
 }
 
-function stableValue(value: unknown): unknown {
+export function stableValue(value: unknown): unknown {
   if (value instanceof Date) return value.toISOString();
   if (Array.isArray(value)) return value.map(stableValue);
   if (value && typeof value === 'object') {
@@ -317,7 +317,7 @@ function stableValue(value: unknown): unknown {
   return value;
 }
 
-function checksum(value: unknown): string {
+export function checksum(value: unknown): string {
   return createHash('sha256')
     .update(JSON.stringify(stableValue(value)))
     .digest('hex');
