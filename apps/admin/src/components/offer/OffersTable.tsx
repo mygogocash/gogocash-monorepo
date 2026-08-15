@@ -18,6 +18,7 @@ import { Offer, OfferRequestForm, OffersQuery } from "@/types/api";
 import { emptyOfferRequestForm, offerToEditForm } from "@/lib/offerEditForm";
 import { pathImage } from "@/utils/helper";
 import {
+  offerNeedsReviewedMerchantDomains,
   offerNeedsSquareLogo,
   resolveAdminOfferLogoPath,
 } from "@/lib/offerDisplay";
@@ -629,6 +630,39 @@ export default function OffersTable({
                                           title="No square Logo uploaded — brand cards fall back to the affiliate network's stock art, which is usually not square."
                                         >
                                           No square logo
+                                        </span>
+                                      )}
+                                      {/*
+                                        #1835 — the offer looks configured but
+                                        the mint has no reviewed host to
+                                        authorize a member's product link
+                                        against. Measured 2026-08-15 this is
+                                        true of every mintable offer, so today
+                                        the pill sits on every row; it earns its
+                                        keep as the backfill drains, when it
+                                        becomes the per-offer confirmation that
+                                        a fix landed. The dashboard alert
+                                        carries the size of the backlog.
+
+                                        The copy splits on source because
+                                        accesstrade's fallback is deliberately
+                                        EMPTY, not preview_url — telling that
+                                        operator to check preview_url would
+                                        point them at the one field the mint
+                                        refuses to consult for their source.
+                                      */}
+                                      {offerNeedsReviewedMerchantDomains(
+                                        offer,
+                                      ) && (
+                                        <span
+                                          className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-500/15 dark:text-amber-400"
+                                          title={
+                                            offer.source === "accesstrade"
+                                              ? "No reviewed merchant domains — this source has no preview_url fallback, so every product link is rejected. Set them in Tracking → Merchant website domains."
+                                              : "No reviewed merchant domains — product links fall back to preview_url as the only allowed host, so links to any other host are rejected. Set them in Tracking → Merchant website domains."
+                                          }
+                                        >
+                                          No merchant domains
                                         </span>
                                       )}
                                       {availability.isGlobal && (

@@ -143,6 +143,33 @@ export function offerNeedsSquareLogo(
   return !hasSquareUpload;
 }
 
+/**
+ * Whether this offer has no reviewed merchant domain, so the mint has no
+ * curated host to authorize a member's product link against (#1835).
+ *
+ * The parameter is `unknown` rather than `string[]`: admin rows arrive from
+ * `.lean()` reads that do no schema casting, so the declared array type is a
+ * promise the database does not keep. A scalar left by a raw-driver write is a
+ * real shape this has to survive, and it counts as unconfigured — the mint's
+ * container check rejects it too.
+ *
+ * This is the MINT's rule (any non-blank string counts), matching
+ * `UNREVIEWED_MERCHANT_DOMAINS_EXPR` in the API's dashboard aggregation so the
+ * per-row pill and the dashboard total can never disagree about which offers
+ * they mean. It deliberately does NOT re-implement the backend's hostname
+ * character-class check: a present-but-malformed entry is a different problem,
+ * already reported by the `discarded` warn on the mint path, and duplicating
+ * that validator here would drift from it the first time either side changed.
+ */
+export function offerNeedsReviewedMerchantDomains(
+  offer: { merchant_domains?: unknown } | null | undefined,
+): boolean {
+  if (!offer) return false;
+  const raw = offer.merchant_domains;
+  if (!Array.isArray(raw)) return true;
+  return !raw.some((entry) => typeof entry === "string" && entry.trim() !== "");
+}
+
 export function resolveAdminOfferLogoPath(
   offer: AdminOfferLogoFields | null | undefined,
 ): string {

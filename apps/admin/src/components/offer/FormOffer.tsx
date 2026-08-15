@@ -41,6 +41,7 @@ import {
 } from "@/types/api";
 import { pathImage } from "@/utils/helper";
 import {
+  offerNeedsReviewedMerchantDomains,
   resolveAdminPartnerFeedLogoPath,
   resolveAdminSquareLogoUploadPath,
 } from "@/lib/offerDisplay";
@@ -4582,6 +4583,35 @@ const FormOffer = ({
                     disabled={isLoading}
                     autoComplete="off"
                   />
+                  {/* #1835 — the consequence, stated where the fix happens.
+                      Measured 2026-08-15, no offer in production has reviewed
+                      domains, so an operator arriving from the dashboard alert
+                      lands here and needs to know what the empty field costs.
+
+                      Two states, because a hint that keeps describing the SAVED
+                      state while someone is mid-edit is just wrong: once the
+                      draft diverges from what the server holds, say so instead
+                      of asserting either condition. The predicate is the shared
+                      one from offerDisplay so this and the row pill can never
+                      disagree, and it is read from the loaded offer — never
+                      re-derived from the draft string, which would need a copy
+                      of the backend's hostname validator to be meaningful. */}
+                  <div aria-live="polite" className="mt-1.5 min-h-[1rem]">
+                    {merchantDomainsOverride !== null &&
+                    merchantDomainsOverride.offerId === offer?._id ? (
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        Unsaved — the reviewed authority updates after you save.
+                      </p>
+                    ) : (
+                      offerNeedsReviewedMerchantDomains(offer) && (
+                        <p className="text-xs text-amber-600 dark:text-amber-400">
+                          {offer?.source === "accesstrade"
+                            ? "No reviewed domains. This source has no preview_url fallback, so every product-level redirect for this offer is rejected."
+                            : "No reviewed domains. Product redirects fall back to preview_url as the only allowed host, so links to any other host are rejected."}
+                        </p>
+                      )
+                    )}
+                  </div>
                 </div>
                 <div>
                   <FieldLabel

@@ -3,6 +3,7 @@ import {
   brandSearchOptionLabel,
   formatOfferCountries,
   getOfferDisplayName,
+  offerNeedsReviewedMerchantDomains,
   offerNeedsSquareLogo,
   resolveAdminOfferLogoPath,
   resolveAdminPartnerFeedLogoPath,
@@ -298,5 +299,57 @@ describe("offerNeedsSquareLogo", () => {
 
   it("treats a missing offer as nothing to flag", () => {
     expect(offerNeedsSquareLogo(null)).toBe(false);
+  });
+
+  /*
+   * #1835. This predicate is one half of a pair — the other half is
+   * UNREVIEWED_MERCHANT_DOMAINS_EXPR in the API's dashboard aggregation. The
+   * per-row pill and the dashboard total must never disagree about which
+   * offers they mean, so the cases below are written as the shared
+   * definition rather than as this function's implementation details.
+   *
+   * The scalar and the whitespace rows are not hypothetical: admin rows come
+   * from `.lean()` reads that do no schema casting, so the declared string[]
+   * is a promise the database does not keep.
+   */
+  describe("offerNeedsReviewedMerchantDomains", () => {
+    it.each([
+      ["the field is absent", {}, true],
+      ["the array is empty", { merchant_domains: [] }, true],
+      ["every entry is blank", { merchant_domains: ["", "   "] }, true],
+      ["a raw write left a scalar", { merchant_domains: "shopee.co.th" }, true],
+      ["a raw write left null", { merchant_domains: null }, true],
+      [
+        "one real host is present",
+        { merchant_domains: ["shopee.co.th"] },
+        false,
+      ],
+      [
+        "a real host sits beside a blank",
+        { merchant_domains: ["", "shopee.co.th"] },
+        false,
+      ],
+    ])("given %s > returns %s", (_label, offer, expected) => {
+      expect(offerNeedsReviewedMerchantDomains(offer)).toBe(expected);
+    });
+
+    /*
+     * A malformed-but-present hostname is NOT this flag's business. The mint
+     * already reports it through the `discarded` warn, with a different fix.
+     * Re-implementing the backend's character-class check here would drift
+     * from it the first time either side changed.
+     */
+    it("does not flag a present but malformed hostname", () => {
+      expect(
+        offerNeedsReviewedMerchantDomains({
+          merchant_domains: ["not a hostname!!"],
+        }),
+      ).toBe(false);
+    });
+
+    it("treats a missing offer as nothing to flag", () => {
+      expect(offerNeedsReviewedMerchantDomains(null)).toBe(false);
+      expect(offerNeedsReviewedMerchantDomains(undefined)).toBe(false);
+    });
   });
 });

@@ -182,6 +182,23 @@ export type MintAttemptOutcome =
 export class AffiliateTrackingService {
   private readonly logger = new Logger(AffiliateTrackingService.name);
 
+  /**
+   * #1835 — offers already warned about having no reviewed merchant domains.
+   *
+   * Warn-once per offer per process, NOT per mint. `resolveMintTarget` is
+   * reached on every click-out and on every mint status poll, so a plain warn
+   * here would bill Railway log volume in proportion to member traffic — the
+   * same argument the partial-drop branch below already makes for staying at
+   * debug. This set makes the emission proportional to the CATALOGUE instead:
+   * bounded above by the active offers times the source enum, and populated
+   * lazily as each offer is first clicked rather than in a burst at boot.
+   *
+   * An instance field rather than a module constant, so Nest's one-singleton-
+   * per-process scope gives the production semantics while each `build()` in
+   * the spec starts empty and tests stay order-independent.
+   */
+  private readonly unreviewedAuthorityWarned = new Set<string>();
+
   constructor(
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
     private readonly providers: AffiliateProviderRegistry,
@@ -413,6 +430,31 @@ export class AffiliateTrackingService {
         // be masking a typo, but nothing is broken yet.
         this.logger.debug(
           `${dropped} — ${authorities.length} entr${authorities.length === 1 ? 'y' : 'ies'} still valid, so the offer keeps minting.`,
+        );
+      }
+    } else if (fellBack) {
+      // #1835 — the state this whole block could not report. Nothing was
+      // DISCARDED because nothing was CONFIGURED, so `discarded` is empty and
+      // every branch above is skipped. Measured 2026-08-15, that is not an edge
+      // case: `merchant_domains` is absent from all 262 offer documents, so
+      // this is the path all 187 mintable offers take, and it has been silent
+      // since the field shipped.
+      //
+      // Counted, not narrated — see `unreviewedAuthorityWarned` for why this
+      // fires once per offer instead of once per mint.
+      const key = `${request.source}:${request.offer_id}`;
+      if (!this.unreviewedAuthorityWarned.has(key)) {
+        this.unreviewedAuthorityWarned.add(key);
+        // `authorities` can hold a single `undefined` when a non-accesstrade
+        // offer has no preview_url either, so length alone would call that a
+        // working fallback. Count the real ones for the MESSAGE only; the array
+        // itself is left exactly as returned, because what the mint does with
+        // it is out of scope for a visibility change.
+        const usable = authorities.filter(Boolean).length;
+        this.logger.warn(
+          usable === 0
+            ? `Offer ${request.offer_id} (${request.source}) has no reviewed merchant_domains and no usable fallback authority, so EVERY product URL will be rejected. Set merchant_domains; preview_url is not consulted for this source. #1835 (once per offer per process)`
+            : `Offer ${request.offer_id} (${request.source}) has no reviewed merchant_domains, so preview_url is its only merchant authority and product URLs on any other host will be rejected. #1835 (once per offer per process)`,
         );
       }
     }
