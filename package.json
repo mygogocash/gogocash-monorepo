@@ -79,6 +79,7 @@
     "knowledge:generate": "node scripts/knowledge/generate.mjs",
     "knowledge:check": "node scripts/knowledge/generate.mjs --check",
     "check:links": "node scripts/check-markdown-links.mjs",
+    "test:check-links": "node --test scripts/check-markdown-links.test.mjs",
     "promote:preview": "bash scripts/promote.sh preview",
     "promote:production": "bash scripts/promote.sh production",
     "promote:check": "bash scripts/promote.sh all --dry-run",
