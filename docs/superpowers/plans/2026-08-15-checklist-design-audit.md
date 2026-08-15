@@ -31,6 +31,34 @@ improvements.
 | Forgot password link | **AUDIT** — email path's reset flow reachability |
 | Error states distinguish wrong-email vs wrong-password | **AUDIT** — #1785 gave failures stable kinds server-side; check the UI copy maps them rather than showing one generic failure |
 
+## Crosscheck results — customer app, guest-reachable surfaces (2026-08-15)
+
+**Login (8 items)**: social sign-in PASS-exceeds (4.8 rail), email PASS,
+passwordless PASS (phone OTP), forgot-password PASS (Firebase reset email),
+error states PASS-with-rationale (wrong-password / user-not-found /
+invalid-credential deliberately merge into one message — anti-enumeration,
+matching Firebase's own consolidation; the checklist's advice loses to the
+security posture), credential autofill **FIXED** (email/password/phone carried
+Android `autoComplete` only; iOS `textContentType` added, pinned in
+`login-autofill-attrs.test.ts`), biometric re-auth **OPEN — Gate 1** (new
+native capability).
+
+**Tab bar (7 items)**: count/icons/labels/active-state PASS (selection is
+already progress-animated), tap targets PASS (Thai label wrap is measured, not
+clipped), haptic feedback **FIXED** (`Haptics.selectionAsync` on tab press,
+native-only, fire-and-forget, pinned in `motion-120hz.test.ts`), fixed
+presence DELIBERATE DEVIATION (nav collapses on scroll by design; toast
+clearance is built around it), badge counts N/A today (nothing produces a
+count; revisit with notifications).
+
+**Search (8 items)**: sticky bar, recents with clear/remove, suggestions,
+trending, live results PASS; keyboard auto-focus and skeleton/no-results
+states left as slice A4 audit items.
+
+**Splash (6 items)**: expo-splash-screen configured (logo, contain) PASS;
+"brand background" is white rather than brand green — design call, queued as
+a one-line question for the founder, not a defect.
+
 ## Tracks (priority order)
 
 ### A. Customer app — mobile checklists

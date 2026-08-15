@@ -28,6 +28,8 @@ import {
 } from "@mobile/theme/icons";
 
 import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
+import * as Haptics from "expo-haptics";
+
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
   NAV_COLLAPSED_MIN_TAP_TARGET,
@@ -270,6 +272,12 @@ export function CustomerMobileBottomNav({
   });
 
   function handleBottomNavPress(href: string) {
+    // checklist.design mobile tab bar: a selection haptic on every tab press.
+    // Fire-and-forget — navigation must never wait on the haptics engine —
+    // and native-only, since expo-haptics has no web implementation.
+    if (Platform.OS !== "web") {
+      void Haptics.selectionAsync();
+    }
     if (href === "/golink") {
       if (onGoLinkPress) {
         onGoLinkPress();

@@ -68,6 +68,9 @@ export default defineConfig({
       // payoutMethodModel mints ids with expo-crypto (Hermes has no `crypto`
       // global); same ExpoGlobal trap.
       { find: "expo-crypto", replacement: stub("expoCryptoStub.ts") },
+      // Bottom nav fires a selection haptic on tab press; expo-haptics also
+      // rides expo-modules-core, so it gets the same treatment.
+      { find: "expo-haptics", replacement: stub("expoHapticsStub.ts") },
       // EAS Observe wraps the root layout and marks TTI on the cold-start entry
       // routes (/login, /register, /wallet) plus the home screen; the real package
       // is a native module — same ExpoGlobal trap. Metrics only flow from device

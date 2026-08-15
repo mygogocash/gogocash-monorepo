@@ -2472,6 +2472,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                           accessibilityLabel={tc(webAuthPage.phonePlaceholder)}
                           accessibilityState={{ disabled: authOperationBusy }}
                           autoComplete="tel"
+                          textContentType="telephoneNumber"
                           editable={!authOperationBusy}
                           keyboardType="phone-pad"
                           onBlur={() => setPhoneFocused(false)}
@@ -2558,6 +2559,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                         autoComplete="email"
                         editable={!authOperationBusy}
                         inputMode="email"
+                        textContentType="emailAddress"
                         keyboardType="email-address"
                         onChangeText={handleEmailChange}
                         placeholder={tc("Email address")}
@@ -2574,6 +2576,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                         autoCapitalize="none"
                         autoComplete={emailMode === "signup" ? "new-password" : "current-password"}
                         editable={!authOperationBusy}
+                        textContentType={emailMode === "signup" ? "newPassword" : "password"}
                         onChangeText={handlePasswordChange}
                         placeholder={tc("Password")}
                         placeholderTextColor={colors.placeholder}
