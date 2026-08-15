@@ -1106,9 +1106,11 @@ describe("Expo home design parity", () => {
     const homeScreenSource = readHomeFile();
     const headerStyle = homeScreenSource.match(/mobileTabletHomeHeader:\s*\{[\s\S]*?\n  \}/)?.[0] ?? "";
 
-    expect(homeScreenSource).toContain("mobileTabletHeaderGradient =");
-    expect(homeScreenSource).toContain("linear-gradient(135deg, #006B52 0%, #009D78 48%, #20C7A1 100%)");
-    expect(homeScreenSource).toContain("mobileTabletHeaderGradient");
+    // Svg-painted now (native parity): same 135deg palette, same stop offsets.
+    expect(homeScreenSource).toContain("mobileTabletHeaderGradientStops =");
+    expect(homeScreenSource).toContain('["0", "#006B52"]');
+    expect(homeScreenSource).toContain('["0.48", "#009D78"]');
+    expect(homeScreenSource).toContain('["1", "#20C7A1"]');
     expect(headerStyle).toContain('backgroundColor: "#009D78"');
   });
 });

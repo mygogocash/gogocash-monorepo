@@ -1,5 +1,9 @@
 import { resolveProfileDisplayName, resolveProfileUserId } from "@mobile/account/profileIdentity";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { useId } from "react";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from "react-native-svg";
+
+import { LinearGradientFill } from "@mobile/components/GradientFill";
 import { Copy as CopyIcon, Link2 as LinkIcon, User as UserIcon } from "@mobile/theme/icons";
 
 import { resolveReferralInviteLink } from "@mobile/auth/referralInviteUrl";
@@ -86,16 +90,28 @@ export function ProfileHeroCard({ session }: { session: MobileSession }) {
   // Row badge glyph: #142C28 on the mint badge is the SVG's own pairing.
   const badgeIconColor = foregrounds.badgeIcon;
   const badgeIconSize = isCompact ? 18 : 22;
-  const rowStyle = [styles.metaRow, isCompact ? null : styles.metaRowWide, colors.isDark ? metaRowGradient : null];
+  const rowStyle = [styles.metaRow, isCompact ? null : styles.metaRowWide];
+  // Dark-only fades, painted per instance (an element is safely rendered twice).
+  const metaRowFill = colors.isDark ? (
+    <LinearGradientFill direction="diagonal135" stops={META_ROW_STOPS} />
+  ) : null;
+  const badgeFill = colors.isDark ? (
+    <LinearGradientFill direction="diagonal135" stops={ROW_ICON_BADGE_STOPS} />
+  ) : null;
 
   return (
     <View
       style={[
         styles.banner,
         isCompact ? styles.bannerCompact : null,
-        colors.isDark ? [styles.bannerDark, bannerDarkGradient] : bannerGradient,
+        colors.isDark ? styles.bannerDark : null,
       ]}
     >
+      {colors.isDark ? (
+        <LinearGradientFill direction="diagonal135" stops={BANNER_DARK_STOPS} />
+      ) : (
+        <ProfileBannerLightArtwork />
+      )}
       <View style={[styles.headerBand, isCompact ? styles.headerBandCompact : null]}>
         <Pressable
           accessibilityHint={isDesktop ? tc("Upload a profile photo") : undefined}
@@ -146,12 +162,14 @@ export function ProfileHeroCard({ session }: { session: MobileSession }) {
 
       <View style={[styles.metaStack, isCompact ? null : styles.metaStackWide]}>
         <View style={rowStyle}>
+          {metaRowFill}
           <View
             // Decorative: the row is named in words directly beside it.
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
-            style={[styles.rowIconBadge, isCompact ? null : styles.rowIconBadgeWide, colors.isDark ? rowIconBadgeGradient : null]}
+            style={[styles.rowIconBadge, isCompact ? null : styles.rowIconBadgeWide]}
           >
+            {badgeFill}
             <UserIcon
               color={badgeIconColor}
               size={badgeIconSize}
@@ -187,11 +205,13 @@ export function ProfileHeroCard({ session }: { session: MobileSession }) {
           onPress={() => void copyValue(invite.inviteUrl, webProfileHeroCard.inviteLinkCopiedToast)}
           style={rowStyle}
         >
+          {metaRowFill}
           <View
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
-            style={[styles.rowIconBadge, isCompact ? null : styles.rowIconBadgeWide, colors.isDark ? rowIconBadgeGradient : null]}
+            style={[styles.rowIconBadge, isCompact ? null : styles.rowIconBadgeWide]}
           >
+            {badgeFill}
             <LinkIcon
               color={badgeIconColor}
               size={badgeIconSize}
@@ -240,37 +260,80 @@ export function ProfileHeroCard({ session }: { session: MobileSession }) {
 // At 336x183 (1.84:1) the same stretch is nearly 1:1, which is what makes this
 // read as smooth.
 //
-// Inlined as a data-URI (encoded at module load) and stretched to fill via
-// backgroundSize. Ignored on native, where the solid backgroundColor on `banner`
-// stands in. Light theme only: dark uses the owner's SVG gradient below.
-const PROFILE_BANNER_SVG =
-  `<svg width="336" height="183" viewBox="4 4 336 183" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"><rect x="4" y="4" width="336" height="183" fill="#00A148"/><rect x="4" y="4" width="336" height="183" fill="url(#paint0_radial_profile_banner)"/><rect x="4" y="4" width="336" height="183" fill="url(#paint1_linear_profile_banner)"/><defs><radialGradient id="paint0_radial_profile_banner" cx="0" cy="0" r="1" gradientTransform="matrix(-358.675 174.318 -357.37 -177.911 335.432 33.2225)" gradientUnits="userSpaceOnUse"><stop stop-color="#83F2D6"/><stop offset="0.470937" stop-color="white"/></radialGradient><linearGradient id="paint1_linear_profile_banner" x1="-8.68882" y1="4" x2="120.143" y2="173.897" gradientUnits="userSpaceOnUse"><stop stop-color="#0064D6"/><stop offset="1" stop-color="#83F2D6" stop-opacity="0"/></linearGradient></defs></svg>`;
-const bannerGradient = {
-  backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(PROFILE_BANNER_SVG)}")`,
-  backgroundSize: "100% 100%",
-} as unknown as ViewStyle;
+// Rendered with react-native-svg (exact port of the owner's 336x183 artwork:
+// base fill, mint radial sheen, blue corner cast) and stretched to fill via
+// preserveAspectRatio="none". Light theme only: dark paints its fade below.
+function ProfileBannerLightArtwork() {
+  // Unique per mount: on web every Svg shares one document, and a constant id
+  // would let one instance's gradients paint another's.
+  const id = useId().replace(/[^a-zA-Z0-9]/g, "");
+  return (
+    <Svg
+      height="100%"
+      preserveAspectRatio="none"
+      style={[StyleSheet.absoluteFill, { pointerEvents: "none" }]}
+      viewBox="4 4 336 183"
+      width="100%"
+    >
+      <Defs>
+        <RadialGradient
+          cx="0"
+          cy="0"
+          gradientTransform="matrix(-358.675 174.318 -357.37 -177.911 335.432 33.2225)"
+          gradientUnits="userSpaceOnUse"
+          id={`bannerRadial${id}`}
+          r="1"
+        >
+          <Stop stopColor="#83F2D6" />
+          <Stop offset="0.470937" stopColor="white" />
+        </RadialGradient>
+        <LinearGradient
+          gradientUnits="userSpaceOnUse"
+          id={`bannerSheen${id}`}
+          x1="-8.68882"
+          x2="120.143"
+          y1="4"
+          y2="173.897"
+        >
+          <Stop stopColor="#0064D6" />
+          <Stop offset="1" stopColor="#83F2D6" stopOpacity="0" />
+        </LinearGradient>
+      </Defs>
+      <Rect fill="#00A148" height="183" width="336" x="4" y="4" />
+      <Rect fill={`url(#bannerRadial${id})`} height="183" width="336" x="4" y="4" />
+      <Rect fill={`url(#bannerSheen${id})`} height="183" width="336" x="4" y="4" />
+    </Svg>
+  );
+}
 
-// The SVG's three gradients, in the repo's web-gradient idiom (see
-// `mobileTabletHeaderGradient` in screens/home/homeAssets.ts). Native ignores
-// the string and falls back to the solid `backgroundColor` beneath it, so each
-// paired style below carries the gradient's midpoint as that fallback.
-const bannerDarkGradient = {
-  backgroundImage: "linear-gradient(135deg, #126958 0%, #07594B 52%, #034A40 100%)",
-} as unknown as ViewStyle;
-const metaRowGradient = {
-  backgroundImage: "linear-gradient(135deg, #2B675E 0%, #1E514A 100%)",
-} as unknown as ViewStyle;
-const rowIconBadgeGradient = {
-  backgroundImage: "linear-gradient(135deg, #F3FFFB 0%, #DDF8F0 100%)",
-} as unknown as ViewStyle;
+// The dark card's three fades, svg-painted so the phone shows them too. These
+// were web-only backgroundImage strings; native silently painted each style's
+// flat fallback colour instead (the exact wallet-hero defect). Colours and
+// stop positions carried byte-for-byte from the web design:
+// banner:   linear-gradient(135deg, #126958 0%, #07594B 52%, #034A40 100%)
+// meta row: linear-gradient(135deg, #2B675E 0%, #1E514A 100%)
+// badge:    linear-gradient(135deg, #F3FFFB 0%, #DDF8F0 100%)
+const BANNER_DARK_STOPS = [
+  ["0", "#126958"],
+  ["0.52", "#07594B"],
+  ["1", "#034A40"],
+] as const;
+const META_ROW_STOPS = [
+  ["0", "#2B675E"],
+  ["1", "#1E514A"],
+] as const;
+const ROW_ICON_BADGE_STOPS = [
+  ["0", "#F3FFFB"],
+  ["1", "#DDF8F0"],
+] as const;
 
 function createProfileHeroCardStyles(colors: ThemeColors) {
   const foregrounds = resolveProfileHeroForegroundColors(colors);
 
   return StyleSheet.create({
     banner: {
-      // Native ignores backgroundImage, so this flat colour is what iOS/Android
-      // paint: the light artwork's own base, and the dark card's mid stop.
+      // Base under the svg paint on BOTH platforms now: the light artwork's own
+      // base, and the dark card's mid stop. Covers any first-frame svg latency.
       backgroundColor: pickThemed(colors, "#00A148", "#07594B"),
       // Light keeps radii.lg — the owner has not asked to change it, and the
       // banner is now full-bleed so any radius clips cleanly. Dark overrides
@@ -357,6 +420,7 @@ function createProfileHeroCardStyles(colors: ThemeColors) {
       borderColor: pickThemed(colors, "rgba(255, 255, 255, 0.65)", "#4A6B64"),
       borderRadius: 11,
       borderWidth: 1,
+      overflow: "hidden",
       boxShadow: pickThemed(
         colors,
         "0 2px 10px rgba(16, 53, 34, 0.08)",
@@ -382,6 +446,7 @@ function createProfileHeroCardStyles(colors: ThemeColors) {
       borderRadius: radii.chip,
       borderWidth: 1,
       flexShrink: 0,
+      overflow: "hidden",
       height: 33,
       justifyContent: "center",
       width: 33,

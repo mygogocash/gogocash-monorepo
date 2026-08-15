@@ -1,4 +1,5 @@
 import { Link } from "expo-router";
+import { useId } from "react";
 import {
   Linking,
   Platform,
@@ -7,8 +8,8 @@ import {
   Text,
   View,
   type TextStyle,
-  type ViewStyle,
 } from "react-native";
+import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from "react-native-svg";
 
 // Re-exported so the shared wallet hero card stays reachable from this module and
 // the profile-menu parity guard keeps locking the popover to the web-parity sources.
@@ -52,11 +53,53 @@ function deriveSummary(session: MobileSession) {
   };
 }
 
-// Web-only radial+linear glass wash (the popper variant paints `back_wallet.svg`
-// behind a frosted panel). On native the solid `glassFallbackColor` stands in.
-const glassGradientStyle = {
-  backgroundImage: webProfileWalletHeroSurface.glassBackgroundImage,
-} as unknown as ViewStyle;
+/*
+ * The popper wallet card's frosted glass wash, svg-painted so the PHONE shows
+ * it too — it was a web-only backgroundImage stack that native silently
+ * dropped for the flat `glassFallbackColor`. Exact layer order and colours
+ * from `webProfileWalletHeroSurface.glassBackgroundImage` (the parity string,
+ * still quoted there as reference data): a #8FC4F2->#BFEAF0->#B6E8D4 horizontal
+ * base, a 14% white veil, then three soft radial washes. CSS farthest-corner
+ * radii are approximated as bounding-box fractions — decorative frosting, not
+ * geometry.
+ */
+function HeroGlassWash() {
+  const id = useId().replace(/[^a-zA-Z0-9]/g, "");
+  return (
+    <Svg
+      height="100%"
+      style={[StyleSheet.absoluteFill, { pointerEvents: "none" }]}
+      width="100%"
+    >
+      <Defs>
+        <LinearGradient id={`glassBase${id}`} x1="0" x2="1" y1="0" y2="0">
+          <Stop offset="0" stopColor="#8FC4F2" />
+          <Stop offset="0.48" stopColor="#BFEAF0" />
+          <Stop offset="1" stopColor="#B6E8D4" />
+        </LinearGradient>
+        <RadialGradient cx="0.94" cy="-0.08" id={`glassTopGlow${id}`} rx="1.4" ry="1.4">
+          <Stop offset="0" stopColor="rgba(84, 203, 137, 0.38)" />
+          <Stop offset="0.56" stopColor="rgba(84, 203, 137, 0)" />
+        </RadialGradient>
+        <RadialGradient cx="0.15" cy="0.92" id={`glassMistWash${id}`} rx="0.85" ry="0.92">
+          <Stop offset="0" stopColor="rgba(230, 247, 237, 0.78)" />
+          <Stop offset="0.34" stopColor="rgba(230, 247, 237, 0.48)" />
+          <Stop offset="0.68" stopColor="rgba(230, 247, 237, 0)" />
+        </RadialGradient>
+        <RadialGradient cx="0.67" cy="0.82" id={`glassMintGlow${id}`} rx="1.06" ry="1.06">
+          <Stop offset="0" stopColor="rgba(138, 219, 174, 0.72)" />
+          <Stop offset="0.28" stopColor="rgba(138, 219, 174, 0.52)" />
+          <Stop offset="0.62" stopColor="rgba(138, 219, 174, 0)" />
+        </RadialGradient>
+      </Defs>
+      <Rect fill={`url(#glassBase${id})`} height="100%" width="100%" />
+      <Rect fill="rgba(255, 255, 255, 0.14)" height="100%" width="100%" />
+      <Rect fill={`url(#glassTopGlow${id})`} height="100%" width="100%" />
+      <Rect fill={`url(#glassMistWash${id})`} height="100%" width="100%" />
+      <Rect fill={`url(#glassMintGlow${id})`} height="100%" width="100%" />
+    </Svg>
+  );
+}
 
 /**
  * Wallet hero card — pixel parity with the web `WalletSummaryHeroCard`
@@ -116,7 +159,8 @@ function PopoverWalletHeroCard({
       </View>
 
       {/* Frosted glass panel: cashback label + amount + last-updated + Withdraw. */}
-      <View style={[styles.heroGlass, glassGradientStyle]}>
+      <View style={styles.heroGlass}>
+        <HeroGlassWash />
         <Text style={styles.heroKicker}>{tc("Accumulated cashback from GoGoCash")}</Text>
         <View style={styles.heroAmountRow}>
           <Text style={styles.heroAmount}>{amount}</Text>

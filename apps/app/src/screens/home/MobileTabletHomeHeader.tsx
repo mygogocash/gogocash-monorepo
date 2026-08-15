@@ -13,7 +13,8 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { motion } from "@mobile/theme/motion";
 import { DetectedRegionBanner } from "./DetectedRegionBanner";
 import { MyCashbackSetupNudgeBanner } from "./MyCashbackSetupNudgeBanner";
-import { homeIconStrokeWidth, mobileTabletHeaderGradient } from "./homeAssets";
+import { homeIconStrokeWidth, mobileTabletHeaderGradientStops } from "./homeAssets";
+import { LinearGradientFill } from "@mobile/components/GradientFill";
 import { resolveMobileTabletHomeHeaderPaddingTop } from "./homeHeaderSafeArea";
 import { useHomeScreenStyles } from "./homeScreenHooks";
 import { MobileTabletGoLinkBannerCollapse } from "./MobileTabletGoLinkBannerCollapse";
@@ -49,7 +50,6 @@ export function MobileTabletHomeHeader({
     <View
       style={[
         styles.mobileTabletHomeHeader,
-        mobileTabletHeaderGradient,
         isTabletFrame ? styles.mobileTabletHomeHeaderTablet : null,
         {
           paddingHorizontal: horizontalPadding,
@@ -57,6 +57,12 @@ export function MobileTabletHomeHeader({
         },
       ]}
     >
+      {/* Painted with svg so the PHONE gets the fade too — backgroundImage was
+          web-only and native fell back to the flat #009D78 beneath it. */}
+      <LinearGradientFill
+        direction="diagonal135"
+        stops={mobileTabletHeaderGradientStops}
+      />
       <View style={styles.mobileTabletHeaderTopRow}>
         <View style={styles.mobileTabletHeaderCopy}>
           <Text style={styles.mobileTabletHeaderGreeting}>

@@ -134,7 +134,9 @@ describe("Customer profile hero parity (web CardProfile)", () => {
     expect(heroFile).not.toContain("<View style={[styles.banner, bannerGradient]}>");
     // Owner redesign 2026-08-12: dark no longer falls back to a bare surface —
     // it gets its own card gradient. Light keeps the web radial-sheen banner.
-    expect(heroFile).toMatch(/colors\.isDark\s*\?\s*\[styles\.bannerDark, bannerDarkGradient\]\s*:\s*bannerGradient/);
+    expect(heroFile).toMatch(
+      /colors\.isDark \? \(\s*<LinearGradientFill direction="diagonal135" stops=\{BANNER_DARK_STOPS\} \/>\s*\) : \(\s*<ProfileBannerLightArtwork \/>/,
+    );
     // Every themed surface still resolves through pickThemed, so a light-mode
     // member never inherits the dark card's near-black text or vice versa.
     expect(heroFile).toContain("pickThemed(colors, colors.ink,");

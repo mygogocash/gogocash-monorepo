@@ -6,8 +6,10 @@ import {
 } from "@mobile/theme/icons";
 import type { ReactNode } from "react";
 import { createContext, useContext } from "react";
-import type { DimensionValue, ViewStyle } from "react-native";
+import type { DimensionValue } from "react-native";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+
+import { LinearGradientFill } from "@mobile/components/GradientFill";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { isCreditScoreEnabled } from "@mobile/config/featureFlags";
@@ -266,7 +268,11 @@ function ProgressTrack({ progress, slim = false }: { progress: DimensionValue; s
   const styles = useThemedStyles(createCreditScoreScreenStyles);
   return (
     <View style={[styles.progressTrack, slim ? styles.progressTrackSlim : null]}>
-      <View style={[styles.progressFill, progressFillGradient, { width: progress }]} />
+      <View style={[styles.progressFill, { width: progress }]}>
+        {/* Svg so the PHONE paints the fade too — backgroundImage was web-only
+            and native fell back to the flat primaryDark beneath it. */}
+        <LinearGradientFill direction="toRight" stops={PROGRESS_FILL_STOPS} />
+      </View>
     </View>
   );
 }
@@ -532,11 +538,12 @@ function CreditScoreBoostCard() {
   );
 }
 
-// Web-only gradient for the progress fills (from #00aa80 to #00cc99, web parity).
-// Ignored on native, where the solid progressFill backgroundColor stands in.
-const progressFillGradient = {
-  backgroundImage: "linear-gradient(to right, #00AA80, #00CC99)",
-} as unknown as ViewStyle;
+// The web's #00AA80 -> #00CC99 progress fade (to right), svg-painted so
+// native shows it too instead of the flat primaryDark fallback.
+const PROGRESS_FILL_STOPS = [
+  ["0", "#00AA80"],
+  ["1", "#00CC99"],
+] as const;
 
 function createCreditScoreScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({

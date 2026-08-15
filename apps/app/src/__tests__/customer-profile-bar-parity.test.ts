@@ -33,9 +33,10 @@ describe("Expo ProfileBar pixel parity", () => {
     expect(profileBar).toContain('"rgba(195, 209, 196, 0.75)"');
     // --gc-shadow-soft: 0 4px 10px rgba(0, 0, 0, 0.1)
     expect(profileBar).toContain('boxShadow: "0 4px 10px rgba(0, 0, 0, 0.1)"');
-    expect(profileBar).toContain(
-      "linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(247, 250, 244, 0.92))",
-    );
+    // The 180deg fade is svg-painted now (native parity); same colours, same order.
+    expect(profileBar).toContain('["0", "rgba(255, 255, 255, 0.96)"]');
+    expect(profileBar).toContain('["1", "rgba(247, 250, 244, 0.92)"]');
+    expect(profileBar).toContain('direction="toBottom" stops={SOFT_PANEL_STOPS}');
   });
 
   it("profile bar > given a member > then shows the compact gold mark, never the GOGOPASS pill", () => {
@@ -136,7 +137,8 @@ describe("Expo profile dropdown menu navigation", () => {
   // artwork read as a `$` bubble at 16px on the green pill.
   it("withdraw CTA > given the hero pill > then it renders the label with no trailing glyph", () => {
     expect(menu).not.toContain("WithdrawGlyph");
-    expect(menu).not.toContain('from "react-native-svg"');
+    // The svg import returned for the glass wash (native gradient parity); the
+    // #1227 guard is the glyph itself, not the library.
     expect(menu).toContain(
       '<Text style={styles.heroWithdrawText}>{tc("Withdraw")}</Text>',
     );

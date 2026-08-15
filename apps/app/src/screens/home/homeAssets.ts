@@ -1,4 +1,4 @@
-import { type ImageSourcePropType, type TextStyle, type ViewStyle } from "react-native";
+import { type ImageSourcePropType, type TextStyle } from "react-native";
 
 import homeBannerImage from "../../../assets/home-banner.png";
 import promoBlackFridayImage from "../../../assets/home-promo-black-friday.png";
@@ -90,15 +90,26 @@ export const webSearchInputFocusReset = {
   outlineWidth: 0,
 } as unknown as TextStyle;
 
-// Web-only frosted-depth gradient for the GoLink banner surface (ignored on native,
-// where desktopGoLinkBackdrop's solid backgroundColor stands in).
-export const goLinkBackdropGradient = {
-  backgroundImage: "linear-gradient(120deg, #E6F7EF 0%, #EEF4FF 58%, #E1EFFF 100%)",
-} as unknown as ViewStyle;
+/*
+ * Gradient stops, painted by LinearGradientFill (react-native-svg) so the
+ * PHONE renders them too. These were `backgroundImage` strings — web-only, so
+ * native silently painted the flat fallback colour instead
+ * (native-gradient-parity.test.ts locks the pattern out). Colours and stop
+ * positions are byte-carried from the web design:
+ * GoLink backdrop: linear-gradient(120deg, #E6F7EF 0%, #EEF4FF 58%, #E1EFFF 100%)
+ * Header:          linear-gradient(135deg, #006B52 0%, #009D78 48%, #20C7A1 100%)
+ */
+export const goLinkBackdropGradientStops = [
+  ["0", "#E6F7EF"],
+  ["0.58", "#EEF4FF"],
+  ["1", "#E1EFFF"],
+] as const;
 
-export const mobileTabletHeaderGradient = {
-  backgroundImage: "linear-gradient(135deg, #006B52 0%, #009D78 48%, #20C7A1 100%)",
-} as unknown as ViewStyle;
+export const mobileTabletHeaderGradientStops = [
+  ["0", "#006B52"],
+  ["0.48", "#009D78"],
+  ["1", "#20C7A1"],
+] as const;
 
 export const homeGoLinkShopNowRoute = "/shop/brand-orbit-airways-1003?golinkContinue=1";
 

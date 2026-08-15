@@ -46,9 +46,11 @@ describe("hero card surface — the SVG's card rect", () => {
   it("uses the three-stop card gradient, verbatim", () => {
     // <linearGradient id="cardBg">: #126958 0 / #07594B .52 / #034A40 1, drawn
     // top-left to bottom-right (x1 0 y1 0 -> x2 1 y2 1) = CSS 135deg.
-    expect(hero).toContain(
-      "linear-gradient(135deg, #126958 0%, #07594B 52%, #034A40 100%)",
-    );
+    // Svg-painted now (native parity): same three stops, same order.
+    expect(hero).toContain('["0", "#126958"]');
+    expect(hero).toContain('["0.52", "#07594B"]');
+    expect(hero).toContain('["1", "#034A40"]');
+    expect(hero).toContain('direction="diagonal135" stops={BANNER_DARK_STOPS}');
   });
 
   it("carries a solid fallback for native, where the gradient string is ignored", () => {
@@ -76,7 +78,8 @@ describe("hero meta rows — the SVG's field rects", () => {
     // The gradient string cannot live inside StyleSheet.create (backgroundImage
     // is not in the RN ViewStyle type), so it sits in a cast const beside it —
     // the same shape as bannerGradient. The fallback colour is in the block.
-    expect(hero).toContain("linear-gradient(135deg, #2B675E 0%, #1E514A 100%)");
+    expect(hero).toContain('["0", "#2B675E"]');
+    expect(hero).toContain('["1", "#1E514A"]');
     expect(styleBlock(hero, "metaRow")).toContain("#255C54"); // midpoint fallback
   });
 
@@ -89,7 +92,8 @@ describe("hero meta rows — the SVG's field rects", () => {
   });
 
   it("draws the mint icon badge with its own gradient and edge", () => {
-    expect(hero).toContain("linear-gradient(135deg, #F3FFFB 0%, #DDF8F0 100%)");
+    expect(hero).toContain('["0", "#F3FFFB"]');
+    expect(hero).toContain('["1", "#DDF8F0"]');
     const badge = styleBlock(hero, "rowIconBadge");
     expect(badge).toContain("#F3FFFB"); // fallback
     expect(badge).toContain("#CFEDE5"); // stroke

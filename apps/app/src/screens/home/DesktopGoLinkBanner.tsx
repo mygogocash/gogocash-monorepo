@@ -12,10 +12,11 @@ import { webGoLinkFeature } from "@mobile/design/webDesignParity";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { isValidGoLinkUrl } from "@mobile/features/golink";
+import { LinearGradientFill } from "@mobile/components/GradientFill";
 import { pickThemed } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
 import {
-  goLinkBackdropGradient,
+  goLinkBackdropGradientStops,
   homeIconStrokeWidth,
   webSearchInputFocusReset,
 } from "./homeAssets";
@@ -80,14 +81,15 @@ export function DesktopGoLinkBanner({
       ]}
       testID={isMobileTabletHeader ? "mobile-tablet-golink-banner" : "desktop-golink-banner"}
     >
-      <View
-        style={[
-          styles.desktopGoLinkBackdrop,
-          // Web-only light frosted gradient; in dark mode the solid dark backdrop stands in.
-          colors.isDark ? null : goLinkBackdropGradient,
-          { pointerEvents: "none" },
-        ]}
-      />
+      <View style={[styles.desktopGoLinkBackdrop, { pointerEvents: "none" }]}>
+        {/* Light frosted fade, svg so native paints it too; dark keeps the solid backdrop. */}
+        {colors.isDark ? null : (
+          <LinearGradientFill
+            direction="diagonal120"
+            stops={goLinkBackdropGradientStops}
+          />
+        )}
+      </View>
       <View
         style={[
           styles.desktopGoLinkAccentGlow,

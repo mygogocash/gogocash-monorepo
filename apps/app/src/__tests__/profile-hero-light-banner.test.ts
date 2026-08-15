@@ -26,12 +26,20 @@ const hero = fs.readFileSync(
   "utf8",
 );
 
+/*
+ * The artwork moved from a CSS backgroundImage data-URI (web-only; native
+ * painted the flat base) to a react-native-svg component — same drawing, both
+ * platforms (native-gradient-parity.test.ts). Attribute spellings follow
+ * react-native-svg (stopColor), values unchanged.
+ */
 const banner = (() => {
-  const match = hero.match(/const PROFILE_BANNER_SVG =\s*`([\s\S]*?)`;/);
+  const match = hero.match(
+    /function ProfileBannerLightArtwork\(\) \{[\s\S]*?\n\}/,
+  );
   if (!match) {
-    throw new Error("PROFILE_BANNER_SVG not found");
+    throw new Error("ProfileBannerLightArtwork not found");
   }
-  return match[1];
+  return match[0];
 })();
 
 describe("light profile hero banner — the gradients from svg.svg", () => {
@@ -39,14 +47,16 @@ describe("light profile hero banner — the gradients from svg.svg", () => {
     expect(banner).toContain(
       'gradientTransform="matrix(-358.675 174.318 -357.37 -177.911 335.432 33.2225)"',
     );
-    expect(banner).toContain('<stop stop-color="#83F2D6"/>');
-    expect(banner).toContain('<stop offset="0.470937" stop-color="white"/>');
+    expect(banner).toContain('<Stop stopColor="#83F2D6" />');
+    expect(banner).toContain('<Stop offset="0.470937" stopColor="white" />');
   });
 
   it("carries the blue wash verbatim, endpoints and fade-out", () => {
-    expect(banner).toContain('x1="-8.68882" y1="4" x2="120.143" y2="173.897"');
-    expect(banner).toContain('<stop stop-color="#0064D6"/>');
-    expect(banner).toContain('<stop offset="1" stop-color="#83F2D6" stop-opacity="0"/>');
+    for (const endpoint of ['x1="-8.68882"', 'y1="4"', 'x2="120.143"', 'y2="173.897"']) {
+      expect(banner).toContain(endpoint);
+    }
+    expect(banner).toContain('<Stop stopColor="#0064D6" />');
+    expect(banner).toContain('<Stop offset="1" stopColor="#83F2D6" stopOpacity="0" />');
   });
 
   it("keeps the file's own green base under the gradients", () => {
@@ -81,22 +91,24 @@ describe("light profile hero banner — what made it look rough is gone", () => 
 });
 
 describe("light profile hero banner — how it is applied", () => {
-  it("still stretches to fill, on web only", () => {
+  it("still stretches to fill, on BOTH platforms now", () => {
     expect(banner).toContain('preserveAspectRatio="none"');
-    expect(hero).toContain('backgroundSize: "100% 100%"');
-    expect(hero).toContain("colors.isDark ? [styles.bannerDark, bannerDarkGradient] : bannerGradient");
+    // Themed split: dark paints its card fade, light mounts this artwork.
+    expect(hero).toContain("<ProfileBannerLightArtwork />");
+    expect(hero).toContain(
+      'direction="diagonal135" stops={BANNER_DARK_STOPS}',
+    );
   });
 
-  it("gives native the artwork's own base as the flat fallback", () => {
-    // Native ignores backgroundImage, so the solid colour beneath it is what
-    // iOS/Android actually paint. #00CC99 was the OLD artwork's base.
+  it("keeps the artwork's own base as the flat colour beneath the paint", () => {
+    // Covers any first-frame svg latency; #00CC99 was the OLD artwork's base.
     expect(hero).toContain('pickThemed(colors, "#00A148", "#07594B")');
   });
 
   it("leaves the dark card untouched", () => {
-    expect(hero).toContain(
-      "linear-gradient(135deg, #126958 0%, #07594B 52%, #034A40 100%)",
-    );
+    expect(hero).toContain('["0", "#126958"]');
+    expect(hero).toContain('["0.52", "#07594B"]');
+    expect(hero).toContain('["1", "#034A40"]');
     expect(hero).toContain('borderColor: "#4A665F"');
   });
 });

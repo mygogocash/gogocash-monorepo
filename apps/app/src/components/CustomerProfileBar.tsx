@@ -1,5 +1,7 @@
-import { StyleSheet, Text, View, type ViewStyle } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
+
+import { LinearGradientFill } from "@mobile/components/GradientFill";
 
 import { resolveProfileDisplayName } from "@mobile/account/profileIdentity";
 import { resolveProfileCurrency } from "@mobile/account/resolveProfileWalletAmount";
@@ -60,7 +62,11 @@ export function CustomerProfileBar({ open, session }: { open?: boolean; session:
   const premium = isGoGoPassEnabled() && isGoGoPassSubscriber(tier);
 
   return (
-    <View style={[styles.panel, colors.isDark ? null : softPanelGradient]}>
+    <View style={styles.panel}>
+      {/* Svg so native paints the soft fade too; dark keeps the solid card. */}
+      {colors.isDark ? null : (
+        <LinearGradientFill direction="toBottom" stops={SOFT_PANEL_STOPS} />
+      )}
       <GoGoPassAvatar ringWidth={2} size={AVATAR_SIZE} tier={tier}>
         <ProfileAvatarImage
           accessibilityLabel="Avatar"
@@ -90,11 +96,12 @@ export function CustomerProfileBar({ open, session }: { open?: boolean; session:
   );
 }
 
-// Web-only gradient (matches gc-soft-panel); ignored on native, where the solid
-// panel backgroundColor below stands in.
-const softPanelGradient = {
-  backgroundImage: "linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(247, 250, 244, 0.92))",
-} as unknown as ViewStyle;
+// The gc-soft-panel fade (180deg), svg-painted so native shows it too. Was a
+// web-only backgroundImage that phones silently dropped for the flat card.
+const SOFT_PANEL_STOPS = [
+  ["0", "rgba(255, 255, 255, 0.96)"],
+  ["1", "rgba(247, 250, 244, 0.92)"],
+] as const;
 
 function createProfileBarStyles(colors: ThemeColors) {
   return StyleSheet.create({
@@ -103,6 +110,7 @@ function createProfileBarStyles(colors: ThemeColors) {
     backgroundColor: colors.card,
     borderColor: pickThemed(colors, "rgba(195, 209, 196, 0.75)", colors.border),
     borderRadius: 999,
+    overflow: "hidden",
     borderWidth: 1,
     boxShadow: "0 4px 10px rgba(0, 0, 0, 0.1)",
     flexDirection: "row",
