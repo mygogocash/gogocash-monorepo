@@ -364,7 +364,25 @@ const mobileExpoConfig = ({ config }) => ({
     // rest of this array reads. It is what writes the Sign in with Apple
     // entitlement from `ios.usesAppleSignIn` above.
     "expo-apple-authentication",
-    "expo-secure-store",
+    // #1870 — the options form ONLY to replace the vendor's default Face ID
+    // string. Listing the plugin bare still writes NSFaceIDUsageDescription
+    // into every IPA (withSecureStore.js hardcodes "Allow $(PRODUCT_NAME) to
+    // access your Face ID biometric data."), so this is not a new permission —
+    // it is a wrong explanation being corrected. Apple asks the string to say
+    // WHY, and the vendor default says only WHAT.
+    //
+    // Info.plist is written at prebuild, so this cannot reach devices over OTA;
+    // it needs a store build, the same constraint as `associatedDomains` above.
+    // Not localised: Info.plist strings go through InfoPlist.strings, which
+    // `translateCopy` does not cover, so a th-TH device shows this English
+    // until that mechanism is added.
+    [
+      "expo-secure-store",
+      {
+        faceIDPermission:
+          "GoGoCash uses Face ID to unlock your saved sign-in so you do not have to sign in again.",
+      },
+    ],
     [
       "expo-font",
       {

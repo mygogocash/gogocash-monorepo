@@ -1,4 +1,13 @@
 {
+  "biometricUnlockPrompt": "ปลดล็อก GoGoCash",
+  "biometricUnlockSectionTitle": "ปลดล็อกด้วยไบโอเมตริก",
+  "biometricUnlockToggleLabel": "ปลดล็อกด้วย Face ID หรือลายนิ้วมือ",
+  "biometricUnlockNote": "ให้คุณอยู่ในระบบบนเครื่องนี้ได้โดยไม่ต้องพิมพ์อะไร ไม่ได้ออกจากระบบบนเครื่องอื่น และคุณยังเข้าสู่ระบบตามปกติได้เสมอ",
+  "biometricUnlockEnabledToast": "เปิดการปลดล็อกด้วยไบโอเมตริกบนเครื่องนี้แล้ว",
+  "biometricUnlockDisabledToast": "ปิดการปลดล็อกด้วยไบโอเมตริกแล้ว ข้อมูลการเข้าสู่ระบบที่บันทึกไว้ถูกลบออกจากคีย์เชนของเครื่องนี้",
+  "biometricUnlockNoSessionToast": "กรุณาเข้าสู่ระบบก่อน จึงจะเปิดการปลดล็อกด้วยไบโอเมตริกได้",
+  "biometricUnlockSignedOutToast": "เรายืนยันตัวตนของคุณไม่ได้ จึงออกจากระบบบนเครื่องนี้ให้แล้ว",
+  "biometricUnlockFailedToast": "เปลี่ยนการตั้งค่าปลดล็อกด้วยไบโอเมตริกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
   "brandDirectoryExploreTitle": "ค้นหาแบรนด์",
   "authLegalConsentJoiner": "และ",
   "authConsentRequiredPrompt": "กรุณายอมรับเงื่อนไขที่จำเป็นเพื่อดำเนินการต่อ",

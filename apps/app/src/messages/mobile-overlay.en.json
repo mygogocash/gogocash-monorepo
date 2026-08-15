@@ -1,4 +1,13 @@
 {
+  "biometricUnlockPrompt": "Unlock GoGoCash",
+  "biometricUnlockSectionTitle": "Biometric unlock",
+  "biometricUnlockToggleLabel": "Unlock with Face ID or fingerprint",
+  "biometricUnlockNote": "Keeps you signed in on this device without typing anything. It does not sign you out anywhere else, and you can always sign in the normal way.",
+  "biometricUnlockEnabledToast": "Biometric unlock is on for this device.",
+  "biometricUnlockDisabledToast": "Biometric unlock is off. Your saved sign-in is deleted from this device's keychain.",
+  "biometricUnlockNoSessionToast": "Sign in first, then you can turn on biometric unlock.",
+  "biometricUnlockSignedOutToast": "We could not confirm it was you, so you have been signed out on this device.",
+  "biometricUnlockFailedToast": "Could not change biometric unlock. Please try again.",
   "brandDirectoryExploreTitle": "Explore Brands",
   "authLegalConsentJoiner": "and",
   "authConsentRequiredPrompt": "Please accept the required terms to continue",
