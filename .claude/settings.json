@@ -1,6 +1,15 @@
 {
   "enabledPlugins": {
     "context7@claude-plugins-official": true,
-    "superpowers@claude-plugins-official": true
+    "superpowers@claude-plugins-official": true,
+    "checklist-design@checklist-design": true
+  },
+  "extraKnownMarketplaces": {
+    "checklist-design": {
+      "source": {
+        "source": "github",
+        "repo": "Checklist-Design/skills"
+      }
+    }
   }
 }
