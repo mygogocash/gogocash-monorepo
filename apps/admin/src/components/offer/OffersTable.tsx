@@ -18,7 +18,6 @@ import { Offer, OfferRequestForm, OffersQuery } from "@/types/api";
 import { emptyOfferRequestForm, offerToEditForm } from "@/lib/offerEditForm";
 import { pathImage } from "@/utils/helper";
 import {
-  offerNeedsReviewedMerchantDomains,
   offerNeedsSquareLogo,
   resolveAdminOfferLogoPath,
 } from "@/lib/offerDisplay";
@@ -633,38 +632,20 @@ export default function OffersTable({
                                         </span>
                                       )}
                                       {/*
-                                        #1835 — the offer looks configured but
-                                        the mint has no reviewed host to
-                                        authorize a member's product link
-                                        against. Measured 2026-08-15 this is
-                                        true of every mintable offer, so today
-                                        the pill sits on every row; it earns its
-                                        keep as the backfill drains, when it
-                                        becomes the per-offer confirmation that
-                                        a fix landed. The dashboard alert
-                                        carries the size of the backlog.
+                                        #1835 — no "no merchant domains" pill
+                                        here on purpose. #1837 landed the same
+                                        signal in the Mintability column below,
+                                        as "Needs merchant domains", derived
+                                        SERVER-side from product_authority. Two
+                                        badges for one condition trained the eye
+                                        to skip both, and a second client-side
+                                        predicate could drift from the mint's
+                                        own rule.
 
-                                        The copy splits on source because
-                                        accesstrade's fallback is deliberately
-                                        EMPTY, not preview_url — telling that
-                                        operator to check preview_url would
-                                        point them at the one field the mint
-                                        refuses to consult for their source.
+                                        The shared predicate still backs the
+                                        inline hint in FormOffer, which is the
+                                        surface where the field is fixed.
                                       */}
-                                      {offerNeedsReviewedMerchantDomains(
-                                        offer,
-                                      ) && (
-                                        <span
-                                          className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-500/15 dark:text-amber-400"
-                                          title={
-                                            offer.source === "accesstrade"
-                                              ? "No reviewed merchant domains — this source has no preview_url fallback, so every product link is rejected. Set them in Tracking → Merchant website domains."
-                                              : "No reviewed merchant domains — product links fall back to preview_url as the only allowed host, so links to any other host are rejected. Set them in Tracking → Merchant website domains."
-                                          }
-                                        >
-                                          No merchant domains
-                                        </span>
-                                      )}
                                       {availability.isGlobal && (
                                         <span
                                           className="bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wide uppercase"
