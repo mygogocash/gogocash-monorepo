@@ -80,10 +80,26 @@ describe("permissionForRoute", () => {
   });
 
   it("gates executive, category, discover and gogopass (were open)", () => {
-    expect(permissionForRoute("/executive")).toBe("dashboard:view");
     expect(permissionForRoute("/category")).toBe("brands:view");
     expect(permissionForRoute("/discover")).toBe("brands:view");
     expect(permissionForRoute("/gogopass")).toBe("users:view");
+  });
+
+  /**
+   * #1869: /executive still renders `mockExecutiveData.ts` — invented KPIs and a
+   * fabricated P0 incident. `adminUsers:manage` is the only permission exclusive
+   * to super_admin, so asserting it here is what keeps a viewer from reaching a
+   * page of numbers nobody measured.
+   */
+  it("keeps the mock-data executive page off every role but super_admin", () => {
+    expect(permissionForRoute("/executive")).toBe("adminUsers:manage");
+    // API `support` and `approver` both collapse into the frontend `viewer`
+    // role (apps/admin/src/lib/rbac/roles.ts), so these four are every non-
+    // superadmin role the admin UI can hold.
+    for (const role of ["viewer", "editor", "admin"] as const) {
+      expect(can(role, "adminUsers:manage")).toBe(false);
+    }
+    expect(can("super_admin", "adminUsers:manage")).toBe(true);
   });
 
   it("gates legal routes and separates drafting from publishing", () => {

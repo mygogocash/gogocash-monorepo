@@ -111,7 +111,16 @@ const ROUTE_VIEW_PERMISSION: { prefix: string; permission: Permission }[] = [
   { prefix: "/category", permission: "brands:view" },
   { prefix: "/discover", permission: "brands:view" },
   { prefix: "/gogopass", permission: "users:view" },
-  { prefix: "/executive", permission: "dashboard:view" },
+  // #1869: narrowed to super_admin when this page was serving invented KPIs.
+  // It now reads real aggregates from GET /admin/dashboard/insights, so the
+  // original hazard is gone and the tightening is no longer load-bearing — it is
+  // kept only because loosening a gate is a decision the founder makes, not a
+  // side effect of wiring up data. `adminUsers:manage` is the sole permission
+  // exclusive to super_admin, which is why it is reused here as in the two
+  // entries above. To reopen the page to every admin, change this line back to
+  // `dashboard:view` and update permissions.test.ts and permissionCatalog.ts
+  // (both name /executive) in the same commit.
+  { prefix: "/executive", permission: "adminUsers:manage" },
   { prefix: "/withdraw", permission: "withdraw:view" },
   { prefix: "/fee", permission: "fee:view" },
   { prefix: "/conversion", permission: "conversion:view" },

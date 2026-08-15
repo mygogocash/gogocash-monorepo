@@ -37,9 +37,7 @@ export const PERMISSION_CATEGORY_LABELS: Record<PermissionCategory, string> = {
 };
 
 export type PermissionEnforcementStatus =
-  | "enforced"
-  | "partial"
-  | "catalog_only";
+  "enforced" | "partial" | "catalog_only";
 
 export type PermissionMeta = {
   id: Permission;
@@ -126,12 +124,14 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
   "dashboard:view": entry({
     id: "dashboard:view",
     label: "View dashboard",
-    description:
-      "Open Platform Dashboard and executive charts. Read-only — cannot change settings.",
+    description: "Open Platform Dashboard. Read-only — cannot change settings.",
     risk: "low",
     category: "platform",
     resource: "dashboard",
-    routes: ["/dashboard", "/executive"],
+    // /executive dropped here in #1869: it renders mock data and is now gated on
+    // `adminUsers:manage` (super_admin only). Listing it under a permission that
+    // no longer opens it would misdescribe the role in the admin UI.
+    routes: ["/dashboard"],
   }),
   "dashboard:manage": entry({
     id: "dashboard:manage",
@@ -142,14 +142,15 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     risk: "medium",
     category: "platform",
     resource: "dashboard",
-    routes: ["/dashboard", "/executive"],
+    routes: ["/dashboard"],
     implies: [viewOf("dashboard")],
     status: "catalog_only",
   }),
   "activity:view": entry({
     id: "activity:view",
     label: "View activity",
-    description: "See the activity / audit feed of recent admin and system events.",
+    description:
+      "See the activity / audit feed of recent admin and system events.",
     risk: "low",
     category: "platform",
     resource: "activity",
@@ -284,7 +285,8 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
   "banner:manage": entry({
     id: "banner:manage",
     label: "Manage banners",
-    description: "Create, schedule, edit, and disable customer-facing banners and popups.",
+    description:
+      "Create, schedule, edit, and disable customer-facing banners and popups.",
     includes: ["Create/edit banners", "Schedule visibility", "Disable banners"],
     risk: "medium",
     category: "brands_content",
@@ -296,7 +298,8 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
   "conversion:view": entry({
     id: "conversion:view",
     label: "View conversions",
-    description: "See conversion lists, created conversions, and related transactions.",
+    description:
+      "See conversion lists, created conversions, and related transactions.",
     risk: "low",
     category: "brands_content",
     resource: "conversion",
@@ -305,7 +308,8 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
   "conversion:manage": entry({
     id: "conversion:manage",
     label: "Manage conversions",
-    description: "Create or edit conversion records used for cashback tracking.",
+    description:
+      "Create or edit conversion records used for cashback tracking.",
     includes: ["Add conversion", "Edit conversion fields"],
     risk: "high",
     category: "brands_content",
@@ -317,7 +321,8 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
   "withdraw:view": entry({
     id: "withdraw:view",
     label: "View withdrawals",
-    description: "Open Withdraw Management and see customer payout requests (read-only).",
+    description:
+      "Open Withdraw Management and see customer payout requests (read-only).",
     risk: "medium",
     category: "money",
     resource: "withdraw",
@@ -328,7 +333,10 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     label: "Manage withdrawals",
     description:
       "Work withdrawal requests (notes, status updates) short of final approve/reject if approve is separate.",
-    includes: ["Update withdrawal records", "Process operational withdraw actions"],
+    includes: [
+      "Update withdrawal records",
+      "Process operational withdraw actions",
+    ],
     risk: "high",
     category: "money",
     resource: "withdraw",
@@ -352,7 +360,8 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
   "fee:view": entry({
     id: "fee:view",
     label: "View fees",
-    description: "See platform fee structure used when calculating commissions.",
+    description:
+      "See platform fee structure used when calculating commissions.",
     risk: "low",
     category: "money",
     resource: "fee",
@@ -361,7 +370,8 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
   "fee:manage": entry({
     id: "fee:manage",
     label: "Manage fees",
-    description: "Change the platform fee percent. Affects commission calculations for brands.",
+    description:
+      "Change the platform fee percent. Affects commission calculations for brands.",
     includes: ["Edit fee structure"],
     risk: "high",
     category: "money",
@@ -383,7 +393,8 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
   "payments:manage": entry({
     id: "payments:manage",
     label: "Manage payments",
-    description: "Change payment records in the commerce module (when enabled).",
+    description:
+      "Change payment records in the commerce module (when enabled).",
     risk: "high",
     category: "money",
     resource: "payments",
@@ -412,17 +423,31 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     risk: "low",
     category: "commerce",
     resource: "catalog",
-    routes: ["/catalog", "/catalog/products", "/catalog/shops", "/catalog/banners"],
+    routes: [
+      "/catalog",
+      "/catalog/products",
+      "/catalog/shops",
+      "/catalog/banners",
+    ],
   }),
   "catalog:manage": entry({
     id: "catalog:manage",
     label: "Manage catalog",
     description: "Create and edit catalog products, shops, and banners.",
-    includes: ["Create/edit products", "Create/edit shops", "Edit catalog banners"],
+    includes: [
+      "Create/edit products",
+      "Create/edit shops",
+      "Edit catalog banners",
+    ],
     risk: "medium",
     category: "commerce",
     resource: "catalog",
-    routes: ["/catalog", "/catalog/products", "/catalog/shops", "/catalog/banners"],
+    routes: [
+      "/catalog",
+      "/catalog/products",
+      "/catalog/shops",
+      "/catalog/banners",
+    ],
     implies: [viewOf("catalog")],
   }),
   "inventory:view": entry({
@@ -627,7 +652,8 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
   {
     id: "content_editor",
     label: "Content editor",
-    description: "Manage brands, banners, coupons, quests, and conversions; read the rest.",
+    description:
+      "Manage brands, banners, coupons, quests, and conversions; read the rest.",
     permissions: [
       ...allView,
       manageOf("brands"),
@@ -640,13 +666,15 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
   {
     id: "support",
     label: "Support",
-    description: "Read everything and manage customer accounts; no withdrawal approve or role admin.",
+    description:
+      "Read everything and manage customer accounts; no withdrawal approve or role admin.",
     permissions: [...allView, manageOf("users")],
   },
   {
     id: "finance_ops",
     label: "Finance ops",
-    description: "Withdrawals (including approve), fees, and payment refunds — money-moving access.",
+    description:
+      "Withdrawals (including approve), fees, and payment refunds — money-moving access.",
     permissions: [
       ...allView,
       manageOf("withdraw"),
@@ -660,7 +688,8 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
   {
     id: "ops_admin",
     label: "Ops admin (no IAM)",
-    description: "Full operational access except inviting admins or editing roles.",
+    description:
+      "Full operational access except inviting admins or editing roles.",
     permissions: ALL_PERMISSIONS.filter((p) => p !== "adminUsers:manage"),
   },
 ];
