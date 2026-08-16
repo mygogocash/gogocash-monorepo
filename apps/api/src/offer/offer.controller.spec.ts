@@ -285,6 +285,46 @@ describe('OfferController', () => {
         'Thailand',
       );
     });
+
+    // Paging bounds. Before this, `?limit=100000` returned the whole catalogue
+    // in one response and `?page=1e9` became an unindexed skip.
+    it('findAll > given a limit above the public cap > then clamps to 100', () => {
+      controller.findAll(makeRequest({ limit: '500' }));
+
+      expect(service.findAll).toHaveBeenCalledWith(1, 100, '', '', '');
+    });
+
+    it('findAll > given the largest real client limit (80) > then forwards it unchanged', () => {
+      // CATEGORY_OFFER_BROWSE_LIMIT in the customer app. If this ever fails the
+      // cap has been lowered under a live caller.
+      controller.findAll(makeRequest({ limit: '80' }));
+
+      expect(service.findAll).toHaveBeenCalledWith(1, 80, '', '', '');
+    });
+
+    it.each([['abc'], ['-1'], ['0'], ['NaN']])(
+      'findAll > given a non-positive/garbage limit %s > then falls back to the default 10',
+      (limit) => {
+        controller.findAll(makeRequest({ limit }));
+
+        expect(service.findAll).toHaveBeenCalledWith(1, 10, '', '', '');
+      },
+    );
+
+    it('findAll > given an absurd page > then clamps the skip depth', () => {
+      controller.findAll(makeRequest({ page: '99999999' }));
+
+      expect(service.findAll).toHaveBeenCalledWith(1000, 10, '', '', '');
+    });
+
+    it.each([['-3'], ['abc']])(
+      'findAll > given a non-positive/garbage page %s > then falls back to page 1 (never a negative skip)',
+      (page) => {
+        controller.findAll(makeRequest({ page }));
+
+        expect(service.findAll).toHaveBeenCalledWith(1, 10, '', '', '');
+      },
+    );
   });
 
   describe('listClaimBrandOptions (#1093)', () => {
@@ -347,6 +387,20 @@ describe('OfferController', () => {
 
       expect(service.findAll).toHaveBeenCalledTimes(1);
       expect(service.findAll).toHaveBeenCalledWith(1, 10, '', '', '', true, {
+        status: undefined,
+        source: undefined,
+      });
+    });
+
+    // The public findAll clamps limit to 100. That clamp MUST NOT be moved into
+    // offerService.findAll, which both endpoints share: the admin console asks
+    // for 300 (QuestTable) and 200 (pending review). If someone "tidies" the
+    // clamp down into the service, this fails instead of the console silently
+    // truncating to 100 rows.
+    it('findAllAdmin > given the admin console limit of 300 > then forwards it UNCAPPED', () => {
+      controller.findAllAdmin(makeRequest({ limit: '300' }));
+
+      expect(service.findAll).toHaveBeenCalledWith(1, 300, '', '', '', true, {
         status: undefined,
         source: undefined,
       });

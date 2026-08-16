@@ -51,6 +51,31 @@ import { resolveDeploymentProof } from './deployment-proof';
 import { resolveIsolationAttestation } from './isolation-attestation';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
+
+/**
+ * Public browse paging bounds.
+ *
+ * `findAll` passed `limit`/`page` straight to `.limit()`/`.skip()`, so
+ * `?limit=100000` returned the whole catalogue in one response and
+ * `?page=1e9` became an unindexed skip. `Number()` also let `limit=abc`
+ * reach Mongo as NaN and `page=-3` as a negative skip.
+ *
+ * Clamped HERE, not in `offerService.findAll`: `findAllAdmin` shares that
+ * service method and the admin console legitimately requests `limit: 300`
+ * (QuestTable) and `200` (pending review). The largest legitimate PUBLIC
+ * request is 80 (CATEGORY_OFFER_BROWSE_LIMIT), so 100 leaves headroom.
+ */
+const OFFER_PUBLIC_MAX_LIMIT = 100;
+const OFFER_PUBLIC_DEFAULT_LIMIT = 10;
+const OFFER_PUBLIC_MAX_PAGE = 1000;
+
+/** Clamp to [1, max], mapping NaN/0/negative to `fallback`. */
+function clampPositiveInt(raw: unknown, fallback: number, max: number): number {
+  const parsed = Math.floor(Number(raw));
+  if (!Number.isFinite(parsed) || parsed < 1) return fallback;
+  return Math.min(parsed, max);
+}
+
 @Controller('offer')
 @TermsAccess('current_required')
 export class OfferController {
@@ -226,8 +251,12 @@ export class OfferController {
     description: 'Country offer',
   })
   findAll(@Req() request: Request) {
-    const page = request.query.page ? Number(request.query.page) : 1;
-    const limit = request.query.limit ? Number(request.query.limit) : 10;
+    const page = clampPositiveInt(request.query.page, 1, OFFER_PUBLIC_MAX_PAGE);
+    const limit = clampPositiveInt(
+      request.query.limit,
+      OFFER_PUBLIC_DEFAULT_LIMIT,
+      OFFER_PUBLIC_MAX_LIMIT,
+    );
     const search = request.query.search ? request.query.search?.toString() : '';
     const country = request.query.country
       ? request.query.country?.toString()
