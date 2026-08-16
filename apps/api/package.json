@@ -109,6 +109,7 @@
     "test:e2e": "NODE_OPTIONS=\"$NODE_OPTIONS --experimental-vm-modules\" jest --config ./test/jest-e2e.json",
     "test:watch": "NODE_OPTIONS=\"$NODE_OPTIONS --experimental-vm-modules\" jest --watch",
     "typecheck": "tsc --noEmit",
+    "audit:payout-identifier-validation": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-payout-identifier-validation.ts",
     "audit:quest-overlay-divergence": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-quest-overlay-divergence.ts",
     "seed:quest-history": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-quest-history.ts",
     "seed:quest-history:clear": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-quest-history.ts --clear",
