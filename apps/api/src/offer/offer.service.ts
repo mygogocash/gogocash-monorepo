@@ -79,8 +79,8 @@ import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import {
   countriesToIso2Tokens,
+  countryEligibilityClause,
   countryFilterRegex,
-  countryIsoInTokens,
 } from 'src/utils/country';
 import { parseMarketListFilter, toMarket } from 'src/utils/market';
 import { requireObjectId, mongoSetUpdate } from 'src/common/mongo-query';
@@ -895,15 +895,20 @@ export class OfferService implements OnApplicationBootstrap {
       }
       filter.$and.push(categoryClause);
     }
-    // #1891 switch — indexed equality on the dual-written `countries_iso`
-    // tokens instead of the unindexable `countries` `$regex`. The app sends
-    // ISO-2 codes while Involve offers store full names; `countryIsoInTokens`
-    // canonicalises both spellings through `toIso2Server` and folds in the
-    // International/Global markers so those offers still match every market
-    // (#728).
-    const countryTokens = countryIsoInTokens(country);
-    if (countryTokens) {
-      filter['countries_iso'] = { $in: countryTokens };
+    // #1891 — the country filter matches the dual-written `countries_iso`
+    // tokens OR the legacy `countries` list. Both arms, never the indexed one
+    // alone: reading the derived field by itself before the backfill lands
+    // empties the catalogue rather than slowing it down. The app sends ISO-2
+    // while Involve offers store full names, and both spellings canonicalise
+    // through `toIso2Server`, folding in the International/Global markers so
+    // those offers still match every market (#728). See
+    // `countryEligibilityClause`.
+    const countryClause = countryEligibilityClause(country);
+    if (countryClause) {
+      if (!Array.isArray(filter.$and)) {
+        filter.$and = [];
+      }
+      filter.$and.push(countryClause);
     }
     if (!admin) {
       filter.disabled = { $ne: true };
@@ -1056,11 +1061,14 @@ export class OfferService implements OnApplicationBootstrap {
    */
   async listClaimBrandOptions(country?: string) {
     const filter: Record<string, unknown> = {};
-    // Same indexed `countries_iso` $in as browse (#1891) — the claim dropdown
-    // is the reachable set, so the two paths cannot drift apart.
-    const countryTokens = countryIsoInTokens(country);
-    if (countryTokens) {
-      filter.countries_iso = { $in: countryTokens };
+    // Same country clause as browse (#1891) — the claim dropdown is the
+    // reachable set, so the two paths cannot drift apart. That includes the
+    // legacy regex arm: on an un-backfilled catalogue this dropdown would
+    // otherwise be empty, and a member with a real missing order would have
+    // nothing to select.
+    const countryClause = countryEligibilityClause(country);
+    if (countryClause) {
+      filter.$and = [countryClause];
     }
 
     const rows = await this.offerModel

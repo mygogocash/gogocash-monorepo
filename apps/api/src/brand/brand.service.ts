@@ -15,6 +15,7 @@ import {
 } from 'src/common/mongo-query';
 import {
   countriesToIso2Tokens,
+  countryEligibilityClause,
   countryIsoInTokens,
   splitCountryList,
 } from 'src/utils/country';
@@ -584,10 +585,16 @@ export class BrandService {
     // International/Global wildcards) replaces the unindexable `countries`
     // regex.
     const variantCountryTokens = countryIsoInTokens(dto.country);
-    if (variantCountryTokens) {
-      const eligibleBrandIds = await this.offerModel.distinct('brand_id', {
-        countries_iso: { $in: variantCountryTokens },
-      });
+    const countryClause = countryEligibilityClause(dto.country);
+    if (countryClause) {
+      // Both arms, never `countries_iso` alone. This `distinct` runs against
+      // the SAME offers collection, so an un-backfilled catalogue yields an
+      // empty id list and the early return below reports `total: 0` for every
+      // brand in the market — see `countryEligibilityClause`.
+      const eligibleBrandIds = await this.offerModel.distinct(
+        'brand_id',
+        countryClause,
+      );
       if (eligibleBrandIds.length === 0) {
         return { data: [], page, limit, total: 0, totalPages: 1 };
       }
@@ -606,8 +613,12 @@ export class BrandService {
 
     const ids = brandsRaw.map((b) => b._id);
     const variantFilter: QueryFilter<Offer> = { brand_id: { $in: ids } };
-    if (variantCountryTokens)
-      variantFilter.countries_iso = { $in: variantCountryTokens };
+    // Same OR as the eligibility pass above: filtering variants on
+    // `countries_iso` alone would drop every variant of an un-backfilled brand,
+    // leaving a brand card with no offers behind it.
+    if (countryClause) {
+      variantFilter.$and = [countryClause];
+    }
     const variants = await this.offerModel
       .find(variantFilter)
       .select(

@@ -440,6 +440,28 @@ describe('BrandService', () => {
   });
 
   describe('list', () => {
+    /**
+     * The country filter, which is an `$or` over BOTH `countries_iso` and the
+     * legacy `countries` regex — never the indexed field alone. Asserting the
+     * indexed field alone is what emptied the production catalogue on
+     * 2026-08-16, when 0 of 262 offers carried the derived field.
+     */
+    function variantCountryClause(callIndex = 0) {
+      const variantFilter = offerModel.find.mock.calls[callIndex][0];
+      return (variantFilter.$and ?? []).find((clause: any) =>
+        JSON.stringify(clause).includes('countries_iso'),
+      );
+    }
+
+    function variantIsoTokens(callIndex = 0): string[] {
+      return variantCountryClause(callIndex).$or[0].countries_iso.$in;
+    }
+
+    function variantLegacyMatches(countries: string, callIndex = 0): boolean {
+      const legacy = variantCountryClause(callIndex).$or[1].countries;
+      return new RegExp(legacy.$regex, legacy.$options).test(countries);
+    }
+
     it('list > given regex metacharacters in search > then brand_name filter escapes literals', async () => {
       const brandQuery = makeLeanQuery([]);
       brandModel.find.mockReturnValue(brandQuery);
@@ -466,12 +488,14 @@ describe('BrandService', () => {
 
       await service.list({ country: 'TH(+', page: 1, limit: 20 } as never);
 
-      const variantFilter = offerModel.find.mock.calls[0][0];
-      // Unknown spellings canonicalise to one literal token — there is no
-      // regex left to escape.
-      expect(variantFilter.countries_iso).toEqual({
-        $in: ['TH(+', 'INTERNATIONAL', 'GLOBAL'],
-      });
+      // Unknown spellings canonicalise to one literal token on the indexed
+      // arm, but the legacy arm builds a regex from the same input, so its
+      // metacharacters must be escaped to literals.
+      expect(variantIsoTokens()).toEqual(['TH(+', 'INTERNATIONAL', 'GLOBAL']);
+      expect(variantCountryClause().$or[1].countries.$regex).toContain(
+        'th\\(\\+',
+      );
+      expect(variantLegacyMatches('TH(+')).toBe(true);
     });
 
     it('list > given the ISO-2 country the app sends > then variant filter matches full country names', async () => {
@@ -487,15 +511,22 @@ describe('BrandService', () => {
 
       await service.list({ country: 'MY', page: 1, limit: 20 } as never);
 
-      // Brand eligibility pre-resolution uses the same indexed $in (#1891).
-      expect(offerModel.distinct).toHaveBeenCalledWith('brand_id', {
-        countries_iso: { $in: ['MY', 'INTERNATIONAL', 'GLOBAL'] },
-      });
-      const variantFilter = offerModel.find.mock.calls[0][0];
-      // Exact-token matching cannot substring-match Myanmar.
-      expect(variantFilter.countries_iso).toEqual({
-        $in: ['MY', 'INTERNATIONAL', 'GLOBAL'],
-      });
+      // Brand eligibility pre-resolution uses the SAME clause as the variant
+      // filter (#1891) — both arms. This `distinct` runs against the offers
+      // collection, so an indexed-only read returns no brand ids at all when
+      // the backfill has not run, and every brand vanishes from the market.
+      const [distinctField, distinctFilter] = offerModel.distinct.mock.calls[0];
+      expect(distinctField).toBe('brand_id');
+      expect(distinctFilter.$or[0].countries_iso.$in).toEqual([
+        'MY',
+        'INTERNATIONAL',
+        'GLOBAL',
+      ]);
+      expect(distinctFilter.$or[1].countries).toBeDefined();
+      // Neither arm may substring-match Myanmar.
+      expect(variantIsoTokens()).toEqual(['MY', 'INTERNATIONAL', 'GLOBAL']);
+      expect(variantLegacyMatches('Australia, Malaysia, Singapore')).toBe(true);
+      expect(variantLegacyMatches('Myanmar, Thailand')).toBe(false);
     });
 
     it.each(['TH', 'PH'])(
@@ -513,12 +544,14 @@ describe('BrandService', () => {
 
         await service.list({ country: market, page: 1, limit: 20 } as never);
 
-        const variantFilter = offerModel.find.mock.calls[0][0];
         // Acceptance (#1891): an International/Global offer must still match
-        // EVERY market, so the wildcards ride along with any market's iso2.
-        expect(variantFilter.countries_iso.$in).toEqual(
+        // EVERY market, so the wildcards ride along on both arms — such an
+        // offer may be un-backfilled too.
+        expect(variantIsoTokens()).toEqual(
           expect.arrayContaining([market, 'INTERNATIONAL', 'GLOBAL']),
         );
+        expect(variantLegacyMatches('International')).toBe(true);
+        expect(variantLegacyMatches('Global')).toBe(true);
       },
     );
 

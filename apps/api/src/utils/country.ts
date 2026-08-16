@@ -253,6 +253,43 @@ export function countryIsoInTokens(
 }
 
 /**
+ * Country eligibility clause for `offers`, spanning BOTH the derived
+ * `countries_iso` tokens and the legacy `countries` list.
+ *
+ * WHY AN OR AND NOT THE INDEXED FIELD ALONE: #1891 sequences the production
+ * backfill BEFORE the read switch, because reading `countries_iso` alone while
+ * rows are un-backfilled does not return a slower answer — it returns an EMPTY
+ * one. That is not hypothetical: production carried 0 of 262 offers with
+ * `countries_iso`, and every country-filtered query returned `total: 0`
+ * (`GET /offer?country=TH` on the live API, 2026-08-16).
+ *
+ * The regex arm is unindexed and slow. That is the deliberate cost of
+ * correctness until the backfill lands. Delete it — and this helper — once the
+ * coverage audit reports zero tagged offers missing `countries_iso`, which is
+ * the contract phase the ticket describes.
+ *
+ * Returns `null` for blank input (no country filter at all), matching the blank
+ * gating of both `countryIsoInTokens` and `countryFilterRegex`.
+ */
+export function countryEligibilityClause(
+  value: string | null | undefined,
+): { $or: Record<string, unknown>[] } | null {
+  const tokens = countryIsoInTokens(value);
+  if (!tokens) {
+    return null;
+  }
+  const legacyRegex = countryFilterRegex(value);
+  return {
+    $or: [
+      { countries_iso: { $in: tokens } },
+      ...(legacyRegex
+        ? [{ countries: { $regex: legacyRegex, $options: 'i' } }]
+        : []),
+    ],
+  };
+}
+
+/**
  * Whole-string `$regex` source matching a single-value country field (e.g.
  * `involve_shops.country`, which stores the provider's full English name) by
  * a user-supplied country in ANY known spelling: `^(vn|vietnam)$`. Returns

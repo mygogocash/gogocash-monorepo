@@ -358,6 +358,35 @@ describe('OfferService', () => {
   });
 
   describe('findAll (public listing)', () => {
+    /**
+     * The customer country filter, pulled out of `$and`.
+     *
+     * It is an `$or` over BOTH `countries_iso` and the legacy `countries`
+     * regex, not the indexed field alone. These assertions previously required
+     * `countries_iso` alone and `filter.countries` to be undefined, and that
+     * contract emptied the production catalogue on 2026-08-16: 0 of 262 offers
+     * carried the derived field, so `GET /offer?country=TH` returned `total: 0`
+     * against a 187-offer live catalogue. The fallback goes away with the
+     * backfill, not before it.
+     */
+    function countryClause(callIndex = 0) {
+      const filter = offerModel.find.mock.calls[callIndex][0];
+      return (filter.$and ?? []).find((clause: any) =>
+        JSON.stringify(clause).includes('countries_iso'),
+      );
+    }
+
+    /** The tokens the indexed arm matches on. */
+    function countryIsoTokens(callIndex = 0): string[] {
+      return countryClause(callIndex).$or[0].countries_iso.$in;
+    }
+
+    /** Does the legacy arm match this raw `countries` string? */
+    function legacyArmMatches(countries: string, callIndex = 0): boolean {
+      const legacy = countryClause(callIndex).$or[1].countries;
+      return new RegExp(legacy.$regex, legacy.$options).test(countries);
+    }
+
     // The customer app must never surface disabled, unavailable, or unreviewed
     // offers. This is the core visibility contract for the storefront.
     it('findAll > given a public call > then disabled, unavailable, and pending/rejected offers are filtered out', async () => {
@@ -478,11 +507,10 @@ describe('OfferService', () => {
     it('listClaimBrandOptions > given the country the app sends > then it filters like browse does', async () => {
       await service.listClaimBrandOptions('TH');
 
-      const filter = offerModel.find.mock.calls[0][0];
-      expect(filter.countries_iso).toEqual({
-        $in: ['TH', 'INTERNATIONAL', 'GLOBAL'],
-      });
-      expect(filter.countries).toBeUndefined();
+      expect(countryIsoTokens()).toEqual(['TH', 'INTERNATIONAL', 'GLOBAL']);
+      // An un-backfilled offer must still reach the dropdown — otherwise a
+      // member with a real missing order has nothing to select.
+      expect(legacyArmMatches('Thailand')).toBe(true);
     });
 
     it('findAll > given a public call > then internal tracking and provider identity are excluded from the projection', async () => {
@@ -507,29 +535,31 @@ describe('OfferService', () => {
         { lookup_value: { $regex: 'shopee', $options: 'i' } },
         { countries: { $regex: 'shopee', $options: 'i' } },
       ]);
-      // #438 — category matches partner feed OR enabled admin brand-category override.
-      expect(filter.$and).toEqual([
-        {
-          $or: [
-            { categories: { $regex: 'fashion', $options: 'i' } },
-            {
-              'offer_display_tags.brand_category_enabled': true,
-              'offer_display_tags.brand_category_label': {
-                $regex: 'fashion',
-                $options: 'i',
+      // #438 — category matches partner feed OR enabled admin brand-category
+      // override. Membership, not the whole array: the country clause shares
+      // `$and` with it.
+      expect(filter.$and).toEqual(
+        expect.arrayContaining([
+          {
+            $or: [
+              { categories: { $regex: 'fashion', $options: 'i' } },
+              {
+                'offer_display_tags.brand_category_enabled': true,
+                'offer_display_tags.brand_category_label': {
+                  $regex: 'fashion',
+                  $options: 'i',
+                },
               },
-            },
-          ],
-        },
-      ]);
-      // #1891 — the country filter is the indexed `countries_iso` $in: the
-      // requested market's canonical ISO-2 (a full English name like
-      // "Thailand" still canonicalises through toIso2Server) plus both
-      // availability wildcards.
-      expect(filter.countries_iso).toEqual({
-        $in: ['TH', 'INTERNATIONAL', 'GLOBAL'],
-      });
-      expect(filter.countries).toBeUndefined();
+            ],
+          },
+        ]),
+      );
+      // #1891 — the indexed arm carries the requested market's canonical ISO-2
+      // (a full English name like "Thailand" still canonicalises through
+      // toIso2Server) plus both availability wildcards, and the legacy arm
+      // still reaches rows the backfill has not stamped.
+      expect(countryIsoTokens()).toEqual(['TH', 'INTERNATIONAL', 'GLOBAL']);
+      expect(legacyArmMatches('Thailand')).toBe(true);
     });
 
     it('findAll > given the ISO-2 country the app sends > then matches offers listing the full country name', async () => {
@@ -538,12 +568,13 @@ describe('OfferService', () => {
       // regex matched nothing for MY/SG/JP/VN/TW/CN (only TH/PH by accident).
       await service.findAll(1, 10, '', '', 'MY');
 
-      const filter = offerModel.find.mock.calls[0][0];
-      // MY canonicalises from either spelling, and the exact-token $in cannot
-      // substring-match Myanmar the way the old regex could.
-      expect(filter.countries_iso).toEqual({
-        $in: ['MY', 'INTERNATIONAL', 'GLOBAL'],
-      });
+      // MY canonicalises from either spelling, and neither arm may
+      // substring-match Myanmar the way the pre-2026-07-10 regex could.
+      expect(countryIsoTokens()).toEqual(['MY', 'INTERNATIONAL', 'GLOBAL']);
+      expect(legacyArmMatches('Australia, Malaysia, Singapore, Thailand')).toBe(
+        true,
+      );
+      expect(legacyArmMatches('Myanmar, Thailand')).toBe(false);
     });
 
     it.each(['TH', 'PH'])(
@@ -551,12 +582,14 @@ describe('OfferService', () => {
       async (market) => {
         await service.findAll(1, 10, '', '', market);
 
-        const filter = offerModel.find.mock.calls[0][0];
         // Acceptance (#1891): an International/Global offer must still match
-        // EVERY market, so the wildcards ride along with any market's iso2.
-        expect(filter.countries_iso.$in).toEqual(
+        // EVERY market, so the wildcards ride along with any market's iso2 —
+        // on both arms, since such an offer may be un-backfilled too.
+        expect(countryIsoTokens()).toEqual(
           expect.arrayContaining([market, 'INTERNATIONAL', 'GLOBAL']),
         );
+        expect(legacyArmMatches('International')).toBe(true);
+        expect(legacyArmMatches('Global')).toBe(true);
       },
     );
 
@@ -578,26 +611,36 @@ describe('OfferService', () => {
         { lookup_value: { $regex: 'a\\.\\*', $options: 'i' } },
         { countries: { $regex: 'a\\.\\*', $options: 'i' } },
       ]);
-      expect(filter.$and).toEqual([
-        {
-          $or: [
-            { categories: { $regex: 'fashion\\+', $options: 'i' } },
-            {
-              'offer_display_tags.brand_category_enabled': true,
-              'offer_display_tags.brand_category_label': {
-                $regex: 'fashion\\+',
-                $options: 'i',
+      // `$and` now carries the country clause alongside the category one, so
+      // this asserts membership rather than the whole array.
+      expect(filter.$and).toEqual(
+        expect.arrayContaining([
+          {
+            $or: [
+              { categories: { $regex: 'fashion\\+', $options: 'i' } },
+              {
+                'offer_display_tags.brand_category_enabled': true,
+                'offer_display_tags.brand_category_label': {
+                  $regex: 'fashion\\+',
+                  $options: 'i',
+                },
               },
-            },
-          ],
-        },
+            ],
+          },
+        ]),
+      );
+      // The indexed arm canonicalises to an exact token, so an unknown
+      // spelling uppercases into one literal with no regex left to escape.
+      expect(countryIsoTokens()).toEqual([
+        'THAILAND?',
+        'INTERNATIONAL',
+        'GLOBAL',
       ]);
-      // The country param is canonicalised and matched by exact token — an
-      // unknown spelling uppercases into one literal token, so there is no
-      // regex left to escape.
-      expect(filter.countries_iso).toEqual({
-        $in: ['THAILAND?', 'INTERNATIONAL', 'GLOBAL'],
-      });
+      // The legacy arm DOES build a regex from that same input, so the `?`
+      // must be escaped to a literal rather than becoming a quantifier.
+      expect(countryClause().$or[1].countries.$regex).toContain('thailand\\?');
+      expect(legacyArmMatches('Thailand?')).toBe(true);
+      expect(legacyArmMatches('Thailan')).toBe(false);
     });
 
     it('findAll > given category only > then matches admin brand-category display override (#438)', async () => {
