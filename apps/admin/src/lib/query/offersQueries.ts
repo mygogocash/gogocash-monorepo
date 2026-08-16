@@ -7,6 +7,7 @@ export const DEFAULT_OFFERS_LIST_QUERY: OffersQuery = {
   limit: 10,
   page: 1,
   country: "",
+  market: "",
 };
 
 /**
@@ -24,12 +25,20 @@ export function offersListQueryKey(q: OffersQuery) {
     q.category ?? "",
     q.status ?? "",
     q.type ?? "",
+    // #1890 — the market MUST be part of the key. It is a server-side filter,
+    // so omitting it would let a market change hit the cached previous page
+    // and never refetch: the operator picks VN and keeps reading the TH list.
+    q.market ?? "",
   ] as const;
 }
 
-export async function fetchOffersList(query: OffersQuery): Promise<OffersResponse> {
+export async function fetchOffersList(
+  query: OffersQuery,
+): Promise<OffersResponse> {
   return apiClient.getOffers(query);
 }
 
 /** Invalidate all commission-management brand pickers after offer/brand mutations. */
-export const COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY = ["commission-management-brands"] as const;
+export const COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY = [
+  "commission-management-brands",
+] as const;

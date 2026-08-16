@@ -131,6 +131,12 @@ export interface RegularUser {
   subscriptionPlan?: string;
   /** Credit score (0–1000); drives the credit tier. Absent for users without a score. */
   creditScore?: number;
+  /**
+   * #1890 — the launch market this account settles in (TH | VN | PH | LA).
+   * Optional here because legacy API builds omit it and pre-market accounts
+   * were never stamped; render those as unknown, not TH.
+   */
+  market?: string;
 }
 export interface UsersQuery {
   limit?: number;
@@ -146,6 +152,12 @@ export interface UsersQuery {
   membership?: string;
   /** Filter: subscription "monthly" | "annual" | "none" (see lib/userFilter). */
   subscription?: string;
+  /**
+   * #1890 — server-side launch-market scope (TH | VN | PH | LA). An
+   * unsupported value is IGNORED by the API (full list returned), never 400'd
+   * and never folded to TH.
+   */
+  market?: string;
 }
 
 export interface UsersResponse {
@@ -907,6 +919,16 @@ export interface OffersQuery {
   status?: string;
   type?: string;
   country?: string;
+  /**
+   * #1890 — the operator's launch-market scope (TH | VN | PH | LA).
+   *
+   * Deliberately distinct from `country` above: `country` is the free-form
+   * catalogue browse the customer app also uses, `market` is the console
+   * scope. An offer carries no `market` of its own — the API resolves it from
+   * `countries_iso` (with the legacy `countries` regex as a fallback) and
+   * keeps International/Global brands visible in every market.
+   */
+  market?: string;
 }
 
 export interface WithdrawQuery {
@@ -931,6 +953,12 @@ export interface ConversionQuery {
   page?: number;
   status?: string;
   key?: string;
+  /**
+   * #1890 — server-side launch-market scope (TH | VN | PH | LA), matched
+   * against the denormalised `conversions.market`. Unsupported values are
+   * ignored by the API rather than rejected.
+   */
+  market?: string;
 }
 
 export interface OffersResponse {
@@ -1125,6 +1153,12 @@ export interface DataConversion {
   createdAt: Date;
   updatedAt: Date;
   remark?: string;
+  /**
+   * #1890 — denormalised launch market, copied from `user.market` at ingest.
+   * Absent on rows written before the field existed and on rows the ingest
+   * could not attribute to a user; render those as unknown, not TH.
+   */
+  market?: string;
 }
 
 /** Max-cap mode for global or per-region fee rules. */

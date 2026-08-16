@@ -197,6 +197,13 @@ export function mapShopeeXtraRow(row: ShopeeXtraRow): MappedShop | null {
  * market's vouchers share one collection, so a row without it cannot be kept
  * out of another market's deal surface; a blank market therefore rejects the
  * row rather than letting it default into Thailand.
+ *
+ * That blank-market branch is a BOUNDARY GUARD on this function's contract, not
+ * a live defence: the sole production caller passes a value from
+ * `resolveXtraMarketCountries`, which only ever emits labels from
+ * `XTRA_MARKET_COUNTRY` and is documented never to return an empty list. It is
+ * kept (and tested) so the guarantee survives a future second caller, but no
+ * production path can reach it today (#1919 review).
  */
 export function mapCampaignRow(
   row: CampaignRow,

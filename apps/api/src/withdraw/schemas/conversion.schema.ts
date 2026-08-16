@@ -329,9 +329,14 @@ ConversionSchema.index({ user_id: 1, conversion_status: 1 });
 /**
  * #1890 — the market-scoped admin ledger. Like every declaration in this file
  * it is INERT (`autoIndex: false`): it documents the index the scoped `$match`
- * wants, but production only gains it through a controlled migration. Until
- * then the scoped list is a collscan — acceptable for a paginated operator
- * screen, and never on a customer path.
+ * wants, but production only gains it through a controlled migration.
+ *
+ * That migration now exists (#1919 review): `migrate:money-collection-indexes`
+ * owns THIS index on `conversions` — and only this one, since the compound
+ * `(user_id, conversion_status)` above has its own audited rollout and the
+ * unique indexes below need duplicate audits of their own. Until it is run the
+ * scoped list is a collscan: acceptable for a paginated operator screen, and
+ * never on a customer path. Its default dry run reports whether it has been.
  */
 ConversionSchema.index({ market: 1, conversion_status: 1 });
 ConversionSchema.index(

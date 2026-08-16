@@ -10,6 +10,118 @@ import { AuthProviderAvailabilityEntry } from './schemas/auth-provider-availabil
 
 const ACTOR = { id: 'admin-1', label: 'ops@gogocash.com', role: 'superadmin' };
 
+type StoredRow = {
+  platform: string;
+  provider: string;
+  market: string | null;
+  enabled: boolean;
+  updated_at?: Date;
+  updated_by?: string;
+};
+
+type BulkOperation = {
+  updateOne: {
+    filter: { platform: string; provider: string; market: string | null };
+    update: { $set: Record<string, unknown> };
+    upsert?: boolean;
+  };
+};
+
+/**
+ * A stand-in for the PRE-MIGRATION `auth_provider_availability` collection
+ * that models the two things the atomicity claim actually depends on, instead
+ * of asserting them:
+ *
+ *  1. the legacy UNIQUE index on `(platform, provider)` — one row per pair
+ *     regardless of market, which is what rejects the first overlay on a pair
+ *     that already carries a base opinion. The rejection is a property of the
+ *     data, never of whether a session was passed;
+ *  2. transaction staging — a write made inside an OPEN transaction lands on a
+ *     working copy and reaches the collection only at commit, while a write
+ *     made outside one lands immediately. `bulkWrite` stays ORDERED, so a
+ *     failure on operation N leaves 1..N-1 applied to whichever of the two the
+ *     write was targeting.
+ *
+ * `snapshot()` is what a reader outside the transaction sees.
+ */
+function preMigrationCollection(seed: StoredRow[]) {
+  let committed: StoredRow[] = seed.map((row) => ({ ...row }));
+  const workingCopies = new Map<object, StoredRow[]>();
+
+  const rowsFor = (session?: object): StoredRow[] =>
+    session && workingCopies.has(session)
+      ? workingCopies.get(session)!
+      : committed;
+
+  const setRows = (session: object | undefined, rows: StoredRow[]): void => {
+    if (session && workingCopies.has(session)) workingCopies.set(session, rows);
+    else committed = rows;
+  };
+
+  const applyOperation = (
+    rows: StoredRow[],
+    operation: BulkOperation,
+  ): StoredRow[] => {
+    const { filter, update, upsert } = operation.updateOne;
+    const index = rows.findIndex(
+      (row) =>
+        row.platform === filter.platform &&
+        row.provider === filter.provider &&
+        (row.market ?? null) === (filter.market ?? null),
+    );
+    const next: StoredRow = {
+      market: null,
+      ...(index >= 0 ? rows[index] : {}),
+      ...(update.$set as Partial<StoredRow>),
+    } as StoredRow;
+
+    const violatesLegacyUniqueIndex = rows.some(
+      (row, position) =>
+        position !== index &&
+        row.platform === next.platform &&
+        row.provider === next.provider,
+    );
+    if (violatesLegacyUniqueIndex) {
+      throw Object.assign(
+        new Error(
+          `E11000 duplicate key error collection: auth_provider_availability index: platform_1_provider_1 dup key: { platform: "${next.platform}", provider: "${next.provider}" }`,
+        ),
+        { code: 11000 },
+      );
+    }
+
+    if (index >= 0) {
+      return rows.map((row, position) => (position === index ? next : row));
+    }
+    return upsert ? [...rows, next] : rows;
+  };
+
+  return {
+    snapshot: (): StoredRow[] => committed.map((row) => ({ ...row })),
+    begin(session: object): void {
+      workingCopies.set(
+        session,
+        committed.map((row) => ({ ...row })),
+      );
+    },
+    commit(session: object): void {
+      const staged = workingCopies.get(session);
+      if (staged) committed = staged;
+      workingCopies.delete(session);
+    },
+    abort(session: object): void {
+      workingCopies.delete(session);
+    },
+    bulkWrite(operations: BulkOperation[], options?: { session?: object }) {
+      const session = options?.session;
+      for (const operation of operations) {
+        setRows(session, applyOperation(rowsFor(session), operation));
+      }
+      return {};
+    },
+  };
+}
+
 describe('AuthProviderAvailabilityService', () => {
   let service: AuthProviderAvailabilityService;
   let entryModel: {
@@ -228,28 +340,40 @@ describe('AuthProviderAvailabilityService', () => {
    * (platform, provider) unique index rejects the first market row on any pair
    * that already carries a base opinion, and the migration
    * `migrate:auth-provider-market-index` has not necessarily run.
+   *
+   * Seeded so the FIRST cell succeeds and the SECOND collides: base carries an
+   * opinion on web/google but none on web/line, so the VN line overlay inserts
+   * cleanly and the VN google overlay trips the legacy unique index. A run
+   * that half-applies is therefore observable — it leaves the VN line row
+   * behind — and the assertion is on the collection, not on the arguments
+   * `bulkWrite` was called with.
    */
-  it('applyPatch > given a multi-cell market patch collides pre-migration > then no cell persists', async () => {
-    storedEntries([
-      { platform: 'web', provider: 'line', enabled: true },
-      { platform: 'web', provider: 'google', enabled: true },
-    ]);
-
-    // Models the pre-migration collection: cells apply in order until the
-    // legacy unique index rejects one, and only a transaction can take the
-    // already-applied cells back.
-    const committed: unknown[] = [];
+  function collidingVnPatch() {
+    const seed = [
+      { platform: 'web', provider: 'google', market: null, enabled: true },
+    ];
+    storedEntries(seed);
+    const store = preMigrationCollection(seed);
     entryModel.bulkWrite.mockImplementation(
-      async (operations: unknown[], options?: { session?: unknown }) => {
-        const staged = operations.slice(0, 1);
-        if (operations.length > 1) {
-          if (!options?.session) committed.push(...staged);
-          throw Object.assign(new Error('E11000 duplicate key error'), {
-            code: 11000,
-          });
+      async (operations: BulkOperation[], options?: { session?: object }) =>
+        store.bulkWrite(operations, options),
+    );
+    return { seed, store };
+  }
+
+  it('applyPatch > given a multi-cell market patch collides pre-migration > then no cell persists', async () => {
+    const { seed, store } = collidingVnPatch();
+    session.withTransaction.mockImplementation(
+      async (work: () => Promise<unknown>) => {
+        store.begin(session);
+        try {
+          const result = await work();
+          store.commit(session);
+          return result;
+        } catch (error) {
+          store.abort(session);
+          throw error;
         }
-        committed.push(...staged);
-        return {};
       },
     );
 
@@ -257,8 +381,40 @@ describe('AuthProviderAvailabilityService', () => {
       service.applyPatch({ web: { line: false, google: false } }, ACTOR, 'VN'),
     ).rejects.toThrow(/E11000/);
 
-    expect(committed).toEqual([]);
+    // Byte-identical to the seed: the VN line row that DID apply inside the
+    // transaction never reached the collection.
+    expect(store.snapshot()).toEqual(seed);
     expect(activity.append).not.toHaveBeenCalled();
+  });
+
+  /**
+   * The control for the test above, and the reason it is not circular: the
+   * only thing that changes is that `withTransaction` stops opening one — the
+   * session object is still created and still handed to `bulkWrite`, exactly
+   * the shape a stub that "passes a session" produces. The half-applied matrix
+   * comes straight back, so a clean collection above is the rollback's doing
+   * and not the model refusing to persist anything.
+   */
+  it('applyPatch > given the same collision with no transaction actually open > then the first cell leaks', async () => {
+    const { seed, store } = collidingVnPatch();
+    session.withTransaction.mockImplementation(
+      async (work: () => Promise<unknown>) => work(),
+    );
+
+    await expect(
+      service.applyPatch({ web: { line: false, google: false } }, ACTOR, 'VN'),
+    ).rejects.toThrow(/E11000/);
+
+    expect(store.snapshot()).toEqual([
+      ...seed,
+      expect.objectContaining({
+        platform: 'web',
+        provider: 'line',
+        market: 'VN',
+        enabled: false,
+        updated_by: ACTOR.id,
+      }),
+    ]);
   });
 
   // --- #1909: the pre-migration failure must be readable before a save. ---

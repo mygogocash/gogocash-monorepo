@@ -3,6 +3,23 @@ import { HydratedDocument, Types } from 'mongoose';
 
 export type WithdrawDocument = HydratedDocument<Withdraw>;
 
+// autoIndex stays ON here, deliberately, and so differs from
+// `conversion.schema.ts`.
+//
+// It is tempting to stage this collection's indexes through
+// `migrate-money-collection-indexes.ts` the way conversions are, so that no
+// deployment starts an unscheduled build over live payout data. The reason not
+// to: six of the indexes below are UNIQUE partial indexes, and they are what
+// makes a duplicate payout impossible. autoIndex is currently their only
+// creation path, so turning it off would mean a freshly provisioned
+// environment silently comes up WITHOUT them — the invariant gone, and nothing
+// saying so. An unscheduled build is a performance event and recoverable; a
+// missing unique index on the money path is neither.
+//
+// Use the migration as the audit and readiness check instead — its default dry
+// run reports ready | missing | conflict per index and exits non-zero on drift:
+//   npm run migrate:money-collection-indexes
+// Revisit only together with a deploy step that runs that migration before boot.
 @Schema({ timestamps: true })
 export class Withdraw {
   @Prop({ required: false, unique: false })

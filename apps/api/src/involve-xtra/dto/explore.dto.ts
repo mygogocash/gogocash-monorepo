@@ -74,6 +74,12 @@ export class ExploreDealsQueryDto {
   // deal surface is market-scoped exactly like /explore/shops. Accepts either
   // spelling (ISO-2 "VN" from the app, or Involve's "Vietnam"); omitted means
   // the default market.
+  //
+  // #1919 review — this param is the ONLY market signal the endpoint has (it is
+  // public and unauthenticated), so a client that omits it gets Thailand no
+  // matter who the member is. A market Involve Xtra does not serve resolves to
+  // an EMPTY page, never the default market's rows: an empty non-TH deal rail
+  // is correct, a Thai voucher on a VN rail is the bug.
   @IsOptional()
   @IsString()
   @MaxLength(60)

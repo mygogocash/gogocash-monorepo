@@ -1,11 +1,26 @@
+import { WITHDRAW_MARKETS } from "@gogocash/contracts";
 import { describe, expect, it } from "vitest";
 
 import {
+  MARKET_FILTERS,
   MARKET_FILTER_OPTIONS,
+  hasInvalidMarketParam,
   marketCellLabel,
   parseMarketFilter,
   pathWithMarket,
 } from "./marketFilter";
+
+describe("MARKET_FILTERS", () => {
+  // #1890 review finding: this list was a FOURTH hand-written copy of the
+  // market vocabulary (apps/api/src/utils/market.ts, the contracts package and
+  // the app mirror being the other three). A copy cannot drift-fail: adding a
+  // fifth launch market in contracts would leave admin silently unable to
+  // filter by it, with nothing red anywhere. It is now the contracts list
+  // itself, so divergence is impossible rather than merely tested for.
+  it("is the shared contracts vocabulary, not a local copy", () => {
+    expect(MARKET_FILTERS).toBe(WITHDRAW_MARKETS);
+  });
+});
 
 describe("parseMarketFilter", () => {
   it("accepts every launched market, case-insensitively and padded", () => {
@@ -51,17 +66,16 @@ describe("pathWithMarket", () => {
   });
 
   it("removes the param entirely when the market is cleared", () => {
-    expect(pathWithMarket("/withdraw", "?status=pending&market=VN", undefined))
-      .toBe("/withdraw?status=pending");
+    expect(
+      pathWithMarket("/withdraw", "?status=pending&market=VN", undefined),
+    ).toBe("/withdraw?status=pending");
   });
 
   // Changing the market must restart paging: page 3 of the TH list is not
   // page 3 of the VN list, and keeping it lands the operator on an empty page
   // that reads as "this market has nothing".
   it("resets pagination when the market changes", () => {
-    expect(pathWithMarket("/users", "?page=3", "PH")).toBe(
-      "/users?market=PH",
-    );
+    expect(pathWithMarket("/users", "?page=3", "PH")).toBe("/users?market=PH");
   });
 
   it("returns a bare path when no params remain", () => {
@@ -89,5 +103,32 @@ describe("marketCellLabel", () => {
   // never launched.
   it("shows an unrecognised stored value verbatim", () => {
     expect(marketCellLabel("SG")).toBe("SG");
+  });
+});
+
+describe("hasInvalidMarketParam", () => {
+  // #1890 review finding: an unparseable `?market=` was parsed away but left
+  // sitting in the address bar, so the table showed an unfiltered list under a
+  // URL that claims a filter — and copying that URL propagates the lie. The
+  // same component already strips an unknown `?status=` for this reason; this
+  // is the market predicate that lets it do the equivalent.
+  it("flags a market the console cannot filter by", () => {
+    for (const value of ["SG", "MY", "SEA", "xx", "TH1"]) {
+      expect(hasInvalidMarketParam(value)).toBe(true);
+    }
+  });
+
+  // An absent param is not "invalid" — nothing to strip, and a redirect here
+  // would fire a router.replace on every unfiltered page load.
+  it("does not flag an absent or blank param", () => {
+    for (const value of ["", "   ", null, undefined]) {
+      expect(hasInvalidMarketParam(value)).toBe(false);
+    }
+  });
+
+  it("does not flag a launched market in any casing or padding", () => {
+    for (const value of ["TH", "vn", " ph ", "La"]) {
+      expect(hasInvalidMarketParam(value)).toBe(false);
+    }
   });
 });

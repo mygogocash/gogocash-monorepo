@@ -18,6 +18,29 @@ describe("customer account resource > region-aware endpoints", () => {
     );
   });
 
+  // #1912 item 2: Xtra campaigns gained a market dimension server-side, but the
+  // client kept requesting deals with no country, so a non-TH session was still
+  // served the Thai voucher surface.
+  it("brandPlatformDeals > given a non-TH region > then scopes deals to that market", () => {
+    expect(
+      resolveCustomerAccountResourceEndpoint({
+        resourceId: "brandPlatformDeals",
+        regionCode: "VN",
+        merchantId: "1234",
+      }),
+    ).toBe("/explore/deals?platformOfferId=1234&limit=40&page=1&country=VN");
+  });
+
+  it("brandPlatformDeals > given Southeast Asia > then stays unscoped, as the other rails do", () => {
+    expect(
+      resolveCustomerAccountResourceEndpoint({
+        resourceId: "brandPlatformDeals",
+        regionCode: "SEA",
+        merchantId: "1234",
+      }),
+    ).toBe("/explore/deals?platformOfferId=1234&limit=40&page=1");
+  });
+
   it("brandCatalog > given Southeast Asia region > then omits country for client-side filtering", () => {
     expect(resolveCustomerAccountResourceEndpoint({ resourceId: "brandCatalog", regionCode: "SEA" })).toBe(
       "/offer?limit=20&page=1",

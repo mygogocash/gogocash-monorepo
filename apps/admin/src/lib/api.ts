@@ -1264,6 +1264,8 @@ class ApiClient {
     if (query.tier) params.append("tier", query.tier);
     if (query.membership) params.append("membership", query.membership);
     if (query.subscription) params.append("subscription", query.subscription);
+    // #1890 — launch-market scope; the API ignores an unsupported value.
+    if (query.market) params.append("market", query.market);
 
     const queryString = params.toString();
     const endpoint = queryString ? `/user?${queryString}` : "/user";
@@ -1400,6 +1402,10 @@ class ApiClient {
     if (query.status) params.append("status", query.status);
     if (query.type) params.append("type", query.type);
     if (query.country) params.append("country", query.country);
+    // #1890 — launch-market scope. Composes with `country` as an AND; the API
+    // resolves market membership from `countries_iso` and keeps
+    // International/Global brands visible in every market.
+    if (query.market) params.append("market", query.market);
 
     const queryString = params.toString();
     const endpoint = queryString
@@ -1631,6 +1637,8 @@ class ApiClient {
     if (query.page) params.append("page", query.page.toString());
     if (query.status) params.append("status", query.status);
     if (query.key) params.append("key", query.key);
+    // #1890 — launch-market scope; the API ignores an unsupported value.
+    if (query.market) params.append("market", query.market);
 
     const queryString = params.toString();
     const endpoint = queryString

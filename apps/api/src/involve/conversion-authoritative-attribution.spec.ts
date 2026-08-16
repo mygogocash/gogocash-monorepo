@@ -31,6 +31,14 @@ describe('ConversionIngestService authoritative pull attribution', () => {
     const activationEventModel = {
       findOne: jest.fn(() => ({ lean: () => Promise.resolve(activation) })),
     };
+    // #1890 — the market lookup. This suite is about attribution receipts, not
+    // market filing, so the owner is deliberately unresolvable: no `market` is
+    // stamped and every persisted-row expectation below stays as it was.
+    const userModel = {
+      findById: jest.fn(() => ({
+        lean: () => ({ exec: () => Promise.resolve(null) }),
+      })),
+    };
     return {
       deeplinkModel,
       persisted,
@@ -38,6 +46,7 @@ describe('ConversionIngestService authoritative pull attribution', () => {
         conversionModel as never,
         offerModel as never,
         deeplinkModel as never,
+        userModel as never,
         undefined,
         undefined,
         undefined,

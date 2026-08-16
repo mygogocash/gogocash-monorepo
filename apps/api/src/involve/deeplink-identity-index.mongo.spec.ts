@@ -109,6 +109,8 @@ describeLocalMongo('deeplink owner/offer/merchant index (local Mongo)', () => {
       {} as never,
       {} as never,
       deeplinkModel,
+      // #1890 market lookup — `hasIssuedMint` never reads users.
+      {} as never,
     );
     const involve = involveService();
 

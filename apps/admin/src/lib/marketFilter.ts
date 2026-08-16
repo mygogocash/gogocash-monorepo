@@ -12,7 +12,25 @@
  *    still say "unknown" — the table should not assert a market the record
  *    never carried.
  */
-export const MARKET_FILTERS = ["TH", "VN", "PH", "LA"] as const;
+import { WITHDRAW_MARKETS } from "@gogocash/contracts";
+
+/**
+ * The launch-market vocabulary, taken from `@gogocash/contracts` rather than
+ * written out here.
+ *
+ * It WAS a literal `["TH", "VN", "PH", "LA"]` — a fourth hand-maintained copy
+ * alongside `apps/api/src/utils/market.ts`, the contracts package and the
+ * customer-app mirror. A copy cannot fail loudly: adding a fifth launch market
+ * upstream would leave the admin console silently unable to filter by it with
+ * every test in the repo still green. Deriving removes the drift instead of
+ * fencing it — the same move `withdrawStatusFilter.ts` made when it stopped
+ * declaring its own settled-status list.
+ *
+ * apps/admin can import the package directly: it is a declared dependency and
+ * `next.config.ts` lists it in `transpilePackages` (source-consumed / JIT), so
+ * a parity spec is not needed as a stand-in.
+ */
+export const MARKET_FILTERS = WITHDRAW_MARKETS;
 
 export type MarketFilter = (typeof MARKET_FILTERS)[number];
 
@@ -80,4 +98,24 @@ export function marketCellLabel(value: string | null | undefined): string {
   const trimmed = value?.trim();
   if (!trimmed) return "—";
   return parseMarketFilter(trimmed) ?? trimmed;
+}
+
+/**
+ * True when the URL carries a `market` value this console cannot filter by.
+ *
+ * The mirror of `hasInvalidWithdrawStatusParam`. `parseMarketFilter` already
+ * drops an unparseable value from the QUERY, but the token stayed in the
+ * address bar: the operator saw a full, unfiltered table under a URL that
+ * claims `?market=SG`, and sharing that link propagates the claim. Every table
+ * that reads the param strips it for this reason.
+ *
+ * An absent or blank param is not invalid — there is nothing to strip, and
+ * returning true would fire a `router.replace` on every unfiltered page load.
+ */
+export function hasInvalidMarketParam(
+  value: string | null | undefined,
+): boolean {
+  const raw = value?.trim();
+  if (!raw) return false;
+  return parseMarketFilter(raw) === undefined;
 }

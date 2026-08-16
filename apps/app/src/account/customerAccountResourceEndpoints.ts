@@ -128,9 +128,17 @@ export function resolveCustomerAccountResourceEndpoint({
 
   if (resourceId === "brandPlatformDeals") {
     // #503 — a platform brand's own voucher deals for the "Explore more Deals"
-    // rail. /explore/deals takes no country param (campaigns are not region-
-    // scoped); merchantId carries the parent platform offer id.
-    return `/explore/deals?platformOfferId=${encodeURIComponent(merchantId)}&limit=40&page=1`;
+    // rail; merchantId carries the parent platform offer id.
+    //
+    // #1912 item 2: campaigns ARE region-scoped now. They previously carried no
+    // market dimension at all, so VN/PH vouchers mixed into the Thai deal
+    // surface. The server gained a `country` filter — sending it is what makes
+    // a non-TH session see its own market's deals rather than Thailand's. A TH
+    // or region-less session produces the identical URL it always did.
+    return appendCountryQueryParam(
+      `/explore/deals?platformOfferId=${encodeURIComponent(merchantId)}&limit=40&page=1`,
+      regionCode,
+    );
   }
 
   if (resourceId === "landingRails") {

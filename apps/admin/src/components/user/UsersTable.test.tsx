@@ -14,8 +14,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *   NEXT_PUBLIC_ENABLE_CREDIT_SCORE -> "Tier" column + "Credit Tier" filter
  *   NEXT_PUBLIC_ENABLE_GOGOPASS     -> "Membership" + "Subscription" columns/filters
  *
- * The base (never-gated) columns are User, Email, Role, Actions = 4 cells; the
- * per-row cell count is used as a th/td structural-parity assertion.
+ * The base (never-gated) columns are User, Email, Role, Market, Actions = 5
+ * cells; the per-row cell count is used as a th/td structural-parity
+ * assertion.
+ *
+ * Market joined that base set in #1890 — it is a launch-market scope, not a
+ * GoGoPass/credit-score surface, so it is deliberately outside both flags.
+ * Every count below is therefore one higher than before that change; the
+ * gating assertions themselves are unchanged.
  */
 
 // getUsers is referenced inside the vi.mock factory, so it must be hoisted.
@@ -98,12 +104,12 @@ function dataRowCells() {
 
 describe("UsersTable feature-flag gating", () => {
   describe("given both flags unset (default-on)", () => {
-    it("then renders Tier, Membership and Subscription columns (7 cells/row)", async () => {
+    it("then renders Tier, Membership and Subscription columns (8 cells/row)", async () => {
       await renderTable();
       expect(header("Tier")).toBeInTheDocument();
       expect(header("Membership")).toBeInTheDocument();
       expect(header("Subscription")).toBeInTheDocument();
-      expect(dataRowCells()).toHaveLength(7);
+      expect(dataRowCells()).toHaveLength(8);
     });
 
     it("then offers all three filter dimensions with tier selected", async () => {
@@ -124,12 +130,12 @@ describe("UsersTable feature-flag gating", () => {
   describe('given NEXT_PUBLIC_ENABLE_CREDIT_SCORE="0"', () => {
     beforeEach(() => vi.stubEnv("NEXT_PUBLIC_ENABLE_CREDIT_SCORE", "0"));
 
-    it("then hides the Tier column but keeps Membership/Subscription (6 cells/row)", async () => {
+    it("then hides the Tier column but keeps Membership/Subscription (7 cells/row)", async () => {
       await renderTable();
       expect(header("Tier")).not.toBeInTheDocument();
       expect(header("Membership")).toBeInTheDocument();
       expect(header("Subscription")).toBeInTheDocument();
-      expect(dataRowCells()).toHaveLength(6);
+      expect(dataRowCells()).toHaveLength(7);
     });
 
     it("then hides the Credit Tier filter dimension", async () => {
@@ -154,12 +160,12 @@ describe("UsersTable feature-flag gating", () => {
   describe('given NEXT_PUBLIC_ENABLE_GOGOPASS="0"', () => {
     beforeEach(() => vi.stubEnv("NEXT_PUBLIC_ENABLE_GOGOPASS", "0"));
 
-    it("then hides Membership and Subscription columns but keeps Tier (5 cells/row)", async () => {
+    it("then hides Membership and Subscription columns but keeps Tier (6 cells/row)", async () => {
       await renderTable();
       expect(header("Membership")).not.toBeInTheDocument();
       expect(header("Subscription")).not.toBeInTheDocument();
       expect(header("Tier")).toBeInTheDocument();
-      expect(dataRowCells()).toHaveLength(5);
+      expect(dataRowCells()).toHaveLength(6);
     });
 
     it("then hides the Membership and Subscription filter dimensions and keeps Credit Tier selected", async () => {
@@ -183,12 +189,14 @@ describe("UsersTable feature-flag gating", () => {
       vi.stubEnv("NEXT_PUBLIC_ENABLE_GOGOPASS", "0");
     });
 
-    it("then hides all three gated columns (4 base cells/row)", async () => {
+    it("then hides all three gated columns (5 base cells/row)", async () => {
       await renderTable();
       expect(header("Tier")).not.toBeInTheDocument();
       expect(header("Membership")).not.toBeInTheDocument();
       expect(header("Subscription")).not.toBeInTheDocument();
-      expect(dataRowCells()).toHaveLength(4);
+      // Market survives both flags being off — it is not a gated surface.
+      expect(header("Market")).toBeInTheDocument();
+      expect(dataRowCells()).toHaveLength(5);
     });
 
     it("then hides the filter dropdowns entirely (nothing left to filter)", async () => {

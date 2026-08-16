@@ -22,6 +22,29 @@ describe('Withdraw schema money-evidence invariants', () => {
     expect(withdraw.tx_hash).toBe(`0x${'ab'.repeat(32)}`);
   });
 
+  /**
+   * #1919 review — `withdraws` declares SIX unique partial indexes, and they
+   * are what makes a duplicate payout impossible.
+   *
+   * Turning `autoIndex` off here (as `conversion.schema.ts` does) would stop
+   * unscheduled index builds over live payout data — but autoIndex is
+   * currently their ONLY creation path, so a freshly provisioned environment
+   * would come up without them and nothing would say so. A missing unique
+   * index on the money path is not recoverable the way a slow build is, so it
+   * stays on until a deploy step runs the migration before boot.
+   *
+   * This pins the reasoning: flipping it is a money-path decision, not tidy-up.
+   */
+  it('keeps unique payout indexes self-creating until a deploy step owns them', () => {
+    expect(WithdrawSchema.get('autoIndex')).not.toBe(false);
+
+    const uniqueIndexes = WithdrawSchema.indexes().filter(
+      ([, options]) => (options as { unique?: boolean } | undefined)?.unique,
+    );
+    // If this count changes, re-read the comment above before touching autoIndex.
+    expect(uniqueIndexes).toHaveLength(6);
+  });
+
   // #1890 — denormalised launch market, stamped at creation so the admin
   // payout list can scope to one market with a single indexed field test
   // instead of a $lookup into users on every page.

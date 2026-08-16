@@ -21,6 +21,14 @@ describe('ConversionIngestService task-v2 adapter', () => {
   const deeplinkModel = {
     exists: jest.fn().mockResolvedValue({ _id: 'dl-stub' }),
   };
+  // #1890 — the market lookup. These payloads carry no `aff_sub1`, so no owner
+  // is ever resolved and this stub is never reached; it exists to satisfy the
+  // constructor.
+  const userModel = {
+    findById: jest.fn(() => ({
+      lean: () => ({ exec: () => Promise.resolve(null) }),
+    })),
+  };
 
   beforeEach(() => jest.clearAllMocks());
 
@@ -29,6 +37,7 @@ describe('ConversionIngestService task-v2 adapter', () => {
       conversionModel as never,
       offerModel as never,
       deeplinkModel as never,
+      userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
     );
     const payload = {
@@ -51,6 +60,7 @@ describe('ConversionIngestService task-v2 adapter', () => {
       conversionModel as never,
       offerModel as never,
       deeplinkModel as never,
+      userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
     );
 
@@ -80,6 +90,7 @@ describe('ConversionIngestService task-v2 adapter', () => {
       conversionModel as never,
       offerModel as never,
       deeplinkModel as never,
+      userModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
       undefined,
       undefined,

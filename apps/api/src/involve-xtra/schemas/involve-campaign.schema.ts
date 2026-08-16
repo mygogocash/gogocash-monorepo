@@ -96,4 +96,13 @@ InvolveCampaignSchema.index({ categoryKey: 1, active: 1 });
 // `{marketplace:1, country:1, active:1}`. Campaigns have no marketplace, so
 // `source` takes that slot and keeps the query source-scoped like every other
 // read here.
+//
+// PRECONDITION (#1919 review): `ExploreService.listDeals` must match `country`
+// by EQUALITY. Mongo derives no index bounds from a case-insensitive regex, and
+// `source` holds one constant value across the whole collection, so a
+// `/^(vn|vietnam)$/i` predicate degrades this to a full index scan with `active`
+// unusable as a bound. Equality on all three keys is what makes it an index.
+// Safe to require here precisely because `country` is written only by
+// `mapCampaignRow` from the closed XTRA_MARKET_COUNTRY set — unlike
+// `involve_shops.country`, which is provider text and needs the regex.
 InvolveCampaignSchema.index({ source: 1, country: 1, active: 1 });

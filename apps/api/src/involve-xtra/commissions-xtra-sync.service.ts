@@ -20,6 +20,7 @@ import {
   mapShopeeXtraRow,
   type ShopeeXtraRow,
 } from './involve-xtra.mappers';
+import { XTRA_MARKET_COUNTRY } from './involve-xtra.markets';
 
 const INVOLVE_ENDPOINT = 'https://api.involve.asia/api';
 // REQ-CFG-2 — explicit per-request timeout (the existing sync calls have none).
@@ -37,14 +38,6 @@ export interface XtraSyncSummary {
   skipped: number;
   softDeleted: number;
 }
-
-/** ISO-2 → Involve Xtra `country` filter value. Launch markets only. */
-const XTRA_MARKET_COUNTRY: Readonly<Record<string, string>> = {
-  TH: 'Thailand',
-  VN: 'Vietnam',
-  PH: 'Philippines',
-  LA: 'Laos',
-};
 
 /**
  * Markets the Xtra syncs pull (M2, SEA expansion): comma-separated ISO-2 in

@@ -8,6 +8,8 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { User } from 'src/user/schemas/user.schema';
+import { conversionRowMarket } from './conversion-row-market';
 import { convertToUSD } from 'src/utils/helper';
 import {
   isLedgerCurrency,
@@ -131,6 +133,14 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   'catalog_currency',
   'catalog_policy_version',
   'user_id',
+  // `market` is deliberately NOT stripped here. It cannot be injected: both
+  // postback lanes build their payload through `mapPostbackQueryToConversion`,
+  // an explicit field whitelist, and the admin lane builds its payload
+  // server-side. Stripping it would instead break the admin re-approval sweep
+  // (tasks.service.ts), which REPLAYS a row we already wrote — it would
+  // re-derive the market on every pass and re-file an old conversion if the
+  // account has since moved market, violating the per-row immutability the
+  // stamp promises.
 ] as const;
 
 type ManualCatalogPolicy = {
@@ -188,6 +198,12 @@ export class ConversionIngestService {
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
     @InjectModel(Deeplink.name)
     private readonly deeplinkModel: Model<Deeplink>,
+    // #1890 — read-only, and only ever `{ market: 1 }` by `_id`. REQUIRED, not
+    // @Optional(): an optional model that is not wired resolves to `undefined`
+    // and the market stamp silently stops, which is the exact failure mode
+    // (an empty non-TH ledger that reads as "no earnings yet") this closes.
+    @InjectModel(User.name)
+    private readonly userModel: Model<User>,
     @Optional()
     private readonly lifecycleService?: QuestConversionLifecycleService,
     @Optional()
@@ -849,7 +865,9 @@ export class ConversionIngestService {
     };
 
     const linked = await this.applyActivationLinkage(payload);
-    const enriched = enrichConversionWithUserId(linked);
+    const enriched = await this.stampRowMarket(
+      enrichConversionWithUserId(linked),
+    );
 
     // M0.2 (SEA expansion): the ledger prices THB/USD only. Local-currency
     // rows are converted to USD here — after activation linkage (which
@@ -944,6 +962,52 @@ export class ConversionIngestService {
           : undefined,
     });
     return priced;
+  }
+
+  /**
+   * #1890 — denormalise the owner's launch market onto the row, so the admin
+   * ledger can `$match` on it instead of `$lookup`-ing into `users` before it
+   * can even filter. Runs on the single funnel, after `user_id` is resolved
+   * and before anything is persisted, so all four writers are covered.
+   *
+   * Three deliberate refusals to guess:
+   *
+   * - No `user_id` (unattributed or guest row) — nothing to copy from, so no
+   *   `market` key is written at all.
+   * - The owner cannot be loaded, or is a legacy account with no `market` —
+   *   the row is left UNMARKED rather than stamped TH. An unmarked row is
+   *   "unknown, read as home market" (`marketListFilterMatch` folds missing
+   *   into TH); a stamped TH is an assertion. Same reason the schema field
+   *   carries no Mongoose `default`.
+   * - The row already carries a market — keep it, and skip the read. The
+   *   market is immutable per row (the admin re-approval sweep re-ingests the
+   *   stored document, and the withdraw lane hands children their parent's
+   *   market for the same reason), so an account that later moves market must
+   *   not retro-file its old conversions.
+   *
+   * No provider can inject this field: the two postback lanes build their
+   * payload from a whitelisting mapper, the admin lane builds it server-side,
+   * and the re-ingest lane replays a row we wrote ourselves.
+   */
+  private async stampRowMarket<
+    T extends Record<string, unknown> & { user_id?: Types.ObjectId },
+  >(conversion: T): Promise<T> {
+    const existing = conversion.market;
+    if (typeof existing === 'string' && existing.trim()) return conversion;
+    const userId = conversion.user_id;
+    if (!userId) return conversion;
+    // Indexed read by `_id`, projected to the one field — cheap enough to do
+    // per conversion, unlike a join on the admin read path.
+    const owner = await this.userModel
+      .findById(userId, { market: 1 })
+      .lean()
+      .exec();
+    // Same decision function the backfill uses, so a row filed today and the
+    // same account's history filed by the script cannot disagree.
+    const market = conversionRowMarket(
+      (owner as { market?: unknown } | null)?.market,
+    );
+    return market ? { ...conversion, market } : conversion;
   }
 
   /**

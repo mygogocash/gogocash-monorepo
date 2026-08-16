@@ -16,6 +16,13 @@ import { Modal } from "@/components/ui/modal";
 import NoData from "@/components/common/NoData";
 import { devError } from "@/lib/devConsole";
 import { canonicalConversionStatus } from "@/lib/conversionStatus";
+import {
+  MARKET_FILTER_OPTIONS,
+  hasInvalidMarketParam,
+  marketCellLabel,
+  parseMarketFilter,
+  pathWithMarket,
+} from "@/lib/marketFilter";
 
 export default function ConversionTable() {
   const router = useRouter();
@@ -66,12 +73,18 @@ export default function ConversionTable() {
     totalPages: 1,
   });
 
+  // #1890 — the market scope lives in the URL so a filtered ledger view is
+  // linkable and survives a refresh, matching the withdrawals list.
+  const rawMarketParam = searchParams.get("market");
+  const marketFromUrl = parseMarketFilter(rawMarketParam);
+
   const [query, setQuery] = useState<ConversionQuery>(() => ({
     search: searchParams.get("search") ?? "",
     limit: 10,
     page: 1,
     status: "",
     key: "aff_sub1",
+    market: marketFromUrl,
   }));
 
   // Guards: ignore out-of-order responses; debounce free-text search.
@@ -104,6 +117,36 @@ export default function ConversionTable() {
       void fetchOffers(query);
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Strip an unlaunched ?market= so the address bar matches what is shown —
+  // an unfiltered ledger under a URL claiming `?market=SG` is a lie that
+  // survives being copied to the next operator.
+  useEffect(() => {
+    if (!hasInvalidMarketParam(rawMarketParam)) return;
+    router.replace(pathWithMarket("/conversion", searchParams, undefined), {
+      scroll: false,
+    });
+  }, [rawMarketParam, router, searchParams]);
+
+  // Keep query.market aligned with the URL during render (React's "adjust
+  // state when a prop changes" — avoids a setState-in-effect lint failure).
+  const [prevMarketFromUrl, setPrevMarketFromUrl] = useState(marketFromUrl);
+  if (marketFromUrl !== prevMarketFromUrl) {
+    setPrevMarketFromUrl(marketFromUrl);
+    setQuery((prev) => ({ ...prev, page: 1, market: marketFromUrl }));
+  }
+
+  // The URL owns the market, so the fetch lives here and NOT in the change
+  // handler — doing both double-fetches and flickers the table.
+  const skipMarketFetchOnMount = useRef(true);
+  useEffect(() => {
+    if (skipMarketFetchOnMount.current) {
+      skipMarketFetchOnMount.current = false;
+      return;
+    }
+    void fetchOffers({ ...query, page: 1, market: marketFromUrl });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- URL filter only
+  }, [marketFromUrl]);
 
   useEffect(() => {
     if (!openActionsId) return;
@@ -142,6 +185,14 @@ export default function ConversionTable() {
     const newQuery = { ...query, key, page: 1 };
     setQuery(newQuery);
     fetchOffers(newQuery);
+  };
+
+  const handleMarketFilter = (value: string) => {
+    // URL-only — the marketFromUrl effect syncs the query and fetches once.
+    router.replace(
+      pathWithMarket("/conversion", searchParams, parseMarketFilter(value)),
+      { scroll: false },
+    );
   };
 
   // Handle pagination
@@ -451,7 +502,7 @@ export default function ConversionTable() {
                   <option value="adv_sub4">Order Id 4</option>
                 </select>
               </div>
-              <div className="sm:col-span-1 lg:col-span-6">
+              <div className="sm:col-span-1 lg:col-span-5">
                 <label
                   htmlFor="conversion-search-value"
                   className="mb-1.5 block text-xs font-medium text-gray-600 dark:text-gray-300"
@@ -469,7 +520,12 @@ export default function ConversionTable() {
                   className="shadow-theme-xs focus:ring-brand-500/20 dark:focus:ring-brand-400/30 h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-base text-gray-800 placeholder:text-gray-400 focus:ring-3 focus:outline-hidden sm:text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:placeholder:text-gray-500"
                 />
               </div>
-              <div className="sm:col-span-2 lg:col-span-3">
+              {/*
+                Four controls now. `lg` spans stay exact (3+5+2+2 = 12) and
+                each takes one `sm` column so the 2-column tablet track fills
+                as [Column | Contains] then [Status | Market] with no hole.
+              */}
+              <div className="sm:col-span-1 lg:col-span-2">
                 <label
                   htmlFor="conversion-status-filter"
                   className="mb-1.5 block text-xs font-medium text-gray-600 dark:text-gray-300"
@@ -489,6 +545,26 @@ export default function ConversionTable() {
                   <option value="paid">Paid</option>
                   <option value="yet to consume">Yet to consumed</option>
                   <option value="invalid">Invalid</option>
+                </select>
+              </div>
+              <div className="sm:col-span-1 lg:col-span-2">
+                <label
+                  htmlFor="conversion-filter-market"
+                  className="mb-1.5 block text-xs font-medium text-gray-600 dark:text-gray-300"
+                >
+                  Market
+                </label>
+                <select
+                  id="conversion-filter-market"
+                  value={query.market ?? ""}
+                  onChange={(e) => handleMarketFilter(e.target.value)}
+                  className="shadow-theme-xs h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
+                >
+                  {MARKET_FILTER_OPTIONS.map((opt) => (
+                    <option key={opt.label} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -584,6 +660,9 @@ export default function ConversionTable() {
                       Detail
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                      Market
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
                       Status
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
@@ -651,6 +730,9 @@ export default function ConversionTable() {
                         <div className="text-xs text-gray-500 dark:text-gray-400">
                           {list.adv_sub4} <br /> {list.adv_sub5}
                         </div>
+                      </td>
+                      <td className="px-6 py-4 text-sm whitespace-nowrap text-gray-900 dark:text-gray-100">
+                        {marketCellLabel(list.market)}
                       </td>
                       {/*
                         This was a status <select>. It did not set the status.

@@ -194,7 +194,16 @@ describe('ExploreService.listDeals', () => {
 
   // #1912 item 2 — vouchers from every configured market share one collection,
   // so the deal surface MUST scope by market or a VN voucher renders in TH.
-  it('scopes to Thailand by default and never matches another market', async () => {
+  //
+  // #1919 review follow-up: the predicate is an EXACT value, not a
+  // case-insensitive regex. `involve_campaigns.country` is written only by
+  // `mapCampaignRow(row, market)` from the fixed Xtra market table, so the
+  // stored set is closed and equality is the correct match — and equality is
+  // the only form the `{source:1, country:1, active:1}` index can actually
+  // serve (Mongo derives no index bounds from an `/…/i` regex). `listShops`
+  // deliberately stays a regex: `involve_shops.country` is copied from the
+  // PROVIDER row, so its stored spelling is not ours to canonicalise.
+  it('scopes to Thailand by default with an index-usable exact match', async () => {
     const campaignModel = chainModel([], 0);
     const service = new ExploreService(
       chainModel([], 0) as never,
@@ -204,26 +213,76 @@ describe('ExploreService.listDeals', () => {
     await service.listDeals({}, NOW);
 
     const filter = campaignModel.find.mock.calls[0][0];
-    const country = filter.country as RegExp;
-    expect(country).toBeInstanceOf(RegExp);
-    expect(country.test('Thailand')).toBe(true);
-    expect(country.test('TH')).toBe(true);
-    expect(country.test('Vietnam')).toBe(false);
-    expect(country.test('Philippines')).toBe(false);
+    expect(filter.country).toBe('Thailand');
+    expect(filter.country).not.toBeInstanceOf(RegExp);
+    // The other three index fields stay equality predicates too, so all of
+    // `{source, country, active}` can be used as bounds.
+    expect(filter.source).toBe('involve_campaigns');
+    expect(filter.active).toBe(true);
   });
 
-  it('honours an explicit market and accepts the ISO-2 spelling the app sends', async () => {
+  it('resolves every spelling of a supported market to its stored label', async () => {
+    for (const spelling of ['VN', 'vn', 'Vietnam', 'vietnam', ' VN ']) {
+      const campaignModel = chainModel([], 0);
+      const service = new ExploreService(
+        chainModel([], 0) as never,
+        campaignModel as never,
+      );
+
+      await service.listDeals({ country: spelling }, NOW);
+
+      expect(campaignModel.find.mock.calls[0][0].country).toBe('Vietnam');
+    }
+  });
+
+  // #1919 review follow-up — `/explore/deals` is public and unauthenticated, so
+  // the query param is the ONLY market signal. A market Involve Xtra does not
+  // serve must degrade to an empty surface; falling back to the default market
+  // would leak Thai vouchers into a non-TH session, which is the mirror image
+  // of the bug #1912 item 2 set out to fix.
+  it('returns an empty envelope for a market Xtra does not serve, never Thai deals', async () => {
+    const campaignModel = chainModel([{ campaignBannerId: 5 }], 1);
+    const service = new ExploreService(
+      chainModel([], 0) as never,
+      campaignModel as never,
+    );
+
+    const res = await service.listDeals(
+      { country: 'SG', page: 3, limit: 5 },
+      NOW,
+    );
+
+    // No fallback query at all — not a Thailand-scoped one, not any one.
+    expect(campaignModel.find).not.toHaveBeenCalled();
+    expect(campaignModel.countDocuments).not.toHaveBeenCalled();
+    expect(res).toEqual({
+      page: 3,
+      limit: 5,
+      total: 0,
+      totalPages: 0,
+      data: [],
+    });
+  });
+
+  // A supported market that simply has no campaigns yet must look the same to
+  // the client: 200 with an empty page, not an error and not another market's
+  // rows.
+  it('returns an empty envelope for a supported market with no rows yet', async () => {
     const campaignModel = chainModel([], 0);
     const service = new ExploreService(
       chainModel([], 0) as never,
       campaignModel as never,
     );
 
-    await service.listDeals({ country: 'VN' }, NOW);
+    const res = await service.listDeals({ country: 'PH' }, NOW);
 
-    const country = campaignModel.find.mock.calls[0][0].country as RegExp;
-    expect(country.test('Vietnam')).toBe(true);
-    expect(country.test('VN')).toBe(true);
-    expect(country.test('Thailand')).toBe(false);
+    expect(campaignModel.find.mock.calls[0][0].country).toBe('Philippines');
+    expect(res).toEqual({
+      page: 1,
+      limit: 20,
+      total: 0,
+      totalPages: 0,
+      data: [],
+    });
   });
 });

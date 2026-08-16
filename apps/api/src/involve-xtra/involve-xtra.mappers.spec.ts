@@ -133,7 +133,12 @@ describe('mapCampaignRow (REQ-DM-7)', () => {
     expect(mapCampaignRow(row, 'Thailand')!.country).toBe('Thailand');
   });
 
-  it('rejects a campaign with no resolvable market rather than defaulting one', () => {
+  // BOUNDARY GUARD, not a production path (#1919 review). The only caller,
+  // `CommissionsXtraSyncService.syncCampaigns`, passes a value from
+  // `resolveXtraMarketCountries`, which emits only XTRA_MARKET_COUNTRY labels
+  // and never an empty list — so a blank market cannot reach here today. The
+  // assertion pins the function's own contract for whoever calls it next.
+  it('contract guard: rejects a blank market rather than defaulting one', () => {
     expect(
       mapCampaignRow(
         { campaign_banner_id: 1, tracking_link: 'https://invl.me/x' },

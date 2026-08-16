@@ -17,6 +17,13 @@ import SearchBar from "@/components/ui/button/SearchBar";
 import { planCycle, CYCLE_LABEL, CYCLE_BADGE } from "@/lib/subscriptionCycle";
 import { tierFromScore, CREDIT_TIER_BADGE } from "@/lib/creditTier";
 import { isCreditScoreEnabled, isGoGoPassEnabled } from "@/config/featureFlags";
+import {
+  MARKET_FILTER_OPTIONS,
+  hasInvalidMarketParam,
+  marketCellLabel,
+  parseMarketFilter,
+  pathWithMarket,
+} from "@/lib/marketFilter";
 
 /** Users-table filter dimension; each maps to a second-dropdown value set. */
 type FilterDim = "tier" | "membership" | "subscription";
@@ -88,11 +95,16 @@ export default function UsersTable() {
     total: 0,
     totalPages: 1,
   });
+  // #1890 — the market scope lives in the URL so a filtered view is linkable
+  // and survives a refresh, exactly as it does on the withdrawals list.
+  const rawMarketParam = searchParams.get("market");
+  const marketFromUrl = parseMarketFilter(rawMarketParam);
   const [query, setQuery] = useState<UsersQuery>(() => ({
     limit: 12,
     page: 1,
     search: searchParams.get("search") ?? "",
     sort: "newest",
+    market: marketFromUrl,
   }));
   // Default to the first visible dimension so the dropdown never starts on a
   // flag-hidden one ("tier" is the fallback only when nothing is available,
@@ -130,6 +142,37 @@ export default function UsersTable() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Strip an unlaunched ?market= so the address bar matches what is shown.
+  // Without this the operator reads a full, unfiltered list under a URL that
+  // claims `?market=SG`, and sharing the link passes the claim along.
+  useEffect(() => {
+    if (!hasInvalidMarketParam(rawMarketParam)) return;
+    router.replace(pathWithMarket("/users", searchParams, undefined), {
+      scroll: false,
+    });
+  }, [rawMarketParam, router, searchParams]);
+
+  // Keep query.market aligned with the URL during render (React's "adjust
+  // state when a prop changes" — avoids a setState-in-effect lint failure).
+  const [prevMarketFromUrl, setPrevMarketFromUrl] = useState(marketFromUrl);
+  if (marketFromUrl !== prevMarketFromUrl) {
+    setPrevMarketFromUrl(marketFromUrl);
+    setQuery((prev) => ({ ...prev, page: 1, market: marketFromUrl }));
+  }
+
+  // The URL is the single source of truth for the market, so the fetch lives
+  // here and NOT in the change handler — doing both double-fetches and makes
+  // the table flicker between two loading states.
+  const skipMarketFetchOnMount = useRef(true);
+  useEffect(() => {
+    if (skipMarketFetchOnMount.current) {
+      skipMarketFetchOnMount.current = false;
+      return;
+    }
+    void fetchUsersWithQuery({ ...query, page: 1, market: marketFromUrl });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- URL filter only
+  }, [marketFromUrl]);
 
   // Close actions dropdown when clicking outside
   useEffect(() => {
@@ -177,6 +220,15 @@ export default function UsersTable() {
   const handleDimChange = (dim: FilterDim) => {
     setFilterDim(dim);
     applyFilter(dim, ""); // reset to "All" when the dimension changes
+  };
+
+  const handleMarketFilter = (value: string) => {
+    // URL-only, like the withdrawals list — the marketFromUrl effect syncs the
+    // query and fetches exactly once.
+    router.replace(
+      pathWithMarket("/users", searchParams, parseMarketFilter(value)),
+      { scroll: false },
+    );
   };
 
   // Handle pagination
@@ -254,6 +306,23 @@ export default function UsersTable() {
               </SortByDropdown>
             </>
           )}
+          {/*
+            Not inside the availableDims gate above: the market scope is not a
+            GoGoPass/credit-score surface and must stay usable when both of
+            those flags are off.
+          */}
+          <SortByDropdown
+            id="users-filter-market"
+            aria-label="Market"
+            value={query.market ?? ""}
+            onChange={(e) => handleMarketFilter(e.target.value)}
+          >
+            {MARKET_FILTER_OPTIONS.map((opt) => (
+              <option key={opt.label} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </SortByDropdown>
           <SearchBar
             placeholder="Search by email, user ID, or phone"
             value={query.search}
@@ -298,6 +367,9 @@ export default function UsersTable() {
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
                       Role
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                      Market
                     </th>
                     {creditScoreEnabled && (
                       <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
@@ -373,6 +445,9 @@ export default function UsersTable() {
                           <span className="inline-flex rounded-full bg-green-100 px-2 py-1 text-xs font-semibold text-green-800 dark:bg-green-900 dark:text-green-200">
                             {"User"}
                           </span>
+                        </td>
+                        <td className="px-6 py-4 text-sm whitespace-nowrap text-gray-900 dark:text-gray-100">
+                          {marketCellLabel(user.market)}
                         </td>
                         {creditScoreEnabled && (
                           <td className="px-6 py-4 whitespace-nowrap">

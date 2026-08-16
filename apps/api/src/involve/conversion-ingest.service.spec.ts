@@ -19,6 +19,8 @@ import { AnalyticsService } from 'src/analytics/analytics.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { Types } from 'mongoose';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
+import { User } from 'src/user/schemas/user.schema';
+import { DEFAULT_MARKET, marketListFilterMatch } from 'src/utils/market';
 
 describe('ConversionIngestService', () => {
   let service: ConversionIngestService;
@@ -32,10 +34,18 @@ describe('ConversionIngestService', () => {
   let deeplinkModel: {
     exists: jest.Mock;
   };
+  let userModel: { findById: jest.Mock };
   let analytics: { capture: jest.Mock };
   let notifications: { dispatch: jest.Mock };
 
   const HEX24 = '68bf99fed9667685c1637607';
+  /**
+   * Deterministic stand-in for the live FX quote. Any finite rate works; what
+   * matters is that the default is a QUOTE rather than `undefined`, so the
+   * non-THB paths in this file run the real normaliser instead of a
+   * crash-shaped stub. The `#1912` describe overrides it per test.
+   */
+  const STUB_USD_RATE = 0.03;
   const MANUAL_CATALOG_POLICY = {
     catalog_offer_id: 116955730846111,
     catalog_offer_source: 'manual',
@@ -53,6 +63,18 @@ describe('ConversionIngestService', () => {
       }),
     };
     mockedConvertToUSD.mockReset();
+    // `mockReset()` alone leaves the mock returning `undefined`, which is not a
+    // quote at all — every non-THB test in this file would then be asserting
+    // against a stub that can only ever produce a pricing refusal, instead of
+    // exercising the real normaliser. Restore a deterministic successful quote
+    // as the default; the `#1912` describe sets its own where the quote IS the
+    // thing under test.
+    mockedConvertToUSD.mockImplementation((_currency: string, amount: number) =>
+      Promise.resolve({
+        usdAmount: amount * STUB_USD_RATE,
+        exchangeRate: STUB_USD_RATE,
+      }),
+    );
     offerModel = {
       findOne: jest.fn((filter: Record<string, unknown>) => ({
         select: jest.fn().mockReturnValue({
@@ -71,6 +93,16 @@ describe('ConversionIngestService', () => {
     deeplinkModel = {
       exists: jest.fn().mockResolvedValue({ _id: 'dl-stub' }),
     };
+    // #1890 — the market lookup. The fixtures in this file use a synthetic
+    // HEX24 that has no `users` row, so the honest default is "owner not
+    // found": no market is stamped and every pre-existing expectation in this
+    // file stays byte-identical. The `#1890` describe below supplies real
+    // owners.
+    userModel = {
+      findById: jest.fn(() => ({
+        lean: () => ({ exec: () => Promise.resolve(null) }),
+      })),
+    };
     analytics = { capture: jest.fn().mockResolvedValue(undefined) };
     notifications = {
       dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
@@ -82,6 +114,7 @@ describe('ConversionIngestService', () => {
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
         { provide: getModelToken(Offer.name), useValue: offerModel },
         { provide: getModelToken(Deeplink.name), useValue: deeplinkModel },
+        { provide: getModelToken(User.name), useValue: userModel },
         { provide: AnalyticsService, useValue: analytics },
         { provide: NotificationService, useValue: notifications },
       ],
@@ -155,6 +188,7 @@ describe('ConversionIngestService', () => {
         conversionModel as never,
         offerModel as never,
         deeplinkModel as never,
+        userModel as never,
         lifecycle as never,
         analytics as never,
         notifications as never,
@@ -191,6 +225,7 @@ describe('ConversionIngestService', () => {
         conversionModel as never,
         offerModel as never,
         deeplinkModel as never,
+        userModel as never,
         lifecycle as never,
         analytics as never,
         notifications as never,
@@ -474,6 +509,7 @@ describe('ConversionIngestService', () => {
         conversionModel as never,
         offerModel as never,
         deeplinkModel as never,
+        userModel as never,
         undefined,
         undefined,
         undefined,
@@ -792,6 +828,7 @@ describe('ConversionIngestService', () => {
         conversionModel as never,
         offerModel as never,
         deeplinkModel as never,
+        userModel as never,
         undefined,
         undefined,
       );
@@ -847,6 +884,7 @@ describe('ConversionIngestService', () => {
         conversionModel as never,
         offerModel as never,
         deeplinkModel as never,
+        userModel as never,
         undefined,
         undefined,
         undefined,
@@ -877,6 +915,7 @@ describe('ConversionIngestService', () => {
         conversionModel as never,
         offerModel as never,
         deeplinkModel as never,
+        userModel as never,
         lifecycleStub as never,
         undefined,
       );
@@ -916,6 +955,7 @@ describe('ConversionIngestService', () => {
           }),
         } as never,
         { exists: jest.fn().mockResolvedValue({ _id: 'issued' }) } as never,
+        userModel as never,
         lifecycleStub as never,
         undefined,
         localNotifications as never,
@@ -1064,6 +1104,7 @@ describe('ConversionIngestService', () => {
         conversionModel as never,
         offerModel as never,
         deeplinkModel as never,
+        userModel as never,
         undefined,
         undefined,
         undefined,
@@ -1584,6 +1625,7 @@ describe('ConversionIngestService', () => {
         localConversionModel as never,
         localOfferModel as never,
         localDeeplinkModel as never,
+        userModel as never,
         undefined,
         localAnalytics as never,
         localNotifications as never,
@@ -1748,6 +1790,221 @@ describe('ConversionIngestService', () => {
         ),
       ).resolves.toBeNull();
       expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+  });
+
+  /**
+   * #1890 — the denormalised launch market on a conversion row.
+   *
+   * The schema field, the `{ market, conversion_status }` index and the admin
+   * `?market=` read filter all shipped; nothing ever WROTE the field. The
+   * consequence is silent rather than loud: `GET /admin/conversion-all?
+   * market=VN` returns an empty ledger, which reads as "Vietnam has not earned
+   * anything yet" rather than as a broken filter, while `?market=TH` still
+   * returns every row because `marketListFilterMatch('TH')` folds unmarked
+   * rows into the home market.
+   *
+   * `upsertConversion` is the single funnel — all four production writers
+   * (both postback adapters, the authoritative pull, and the admin manual
+   * conversion) route through it — so stamping here covers every lane.
+   */
+  describe('#1890 denormalised launch market', () => {
+    /**
+     * `owner: null` models an account that cannot be resolved (deleted, or an
+     * `aff_sub1` pointing at an id that never existed). `{}` models a legacy
+     * account predating the `market` field.
+     */
+    function build(owner: Record<string, unknown> | null) {
+      const persisted: Record<string, unknown>[] = [];
+      const conversions = {
+        findOneAndUpdate: jest.fn(
+          (_filter: unknown, doc: Record<string, unknown>) => {
+            persisted.push(doc);
+            return { exec: () => Promise.resolve(doc) };
+          },
+        ),
+        findOne: jest.fn().mockReturnValue({
+          lean: () => ({ exec: () => Promise.resolve(null) }),
+        }),
+      };
+      const offers = {
+        findOne: jest.fn(() => ({
+          select: () => ({ lean: () => Promise.resolve({ merchant_id: 77 }) }),
+        })),
+      };
+      const deeplinks = {
+        exists: jest.fn().mockResolvedValue({ _id: 'dl-stub' }),
+      };
+      const users = {
+        findById: jest.fn(() => ({
+          lean: () => ({ exec: () => Promise.resolve(owner) }),
+        })),
+      };
+      const ingest = new ConversionIngestService(
+        conversions as never,
+        offers as never,
+        deeplinks as never,
+        users as never,
+      );
+      return { ingest, persisted, users };
+    }
+
+    const pullRow = (overrides: Record<string, unknown> = {}) => ({
+      conversion_id: 9200,
+      conversion_status: 'pending',
+      offer_id: 100,
+      offer_name: 'Tracked Shop',
+      merchant_id: 77,
+      payout: 42,
+      currency: 'THB',
+      aff_sub1: `user_id:${HEX24}`,
+      ...overrides,
+    });
+
+    it('given a VN member > stores the conversion under market VN', async () => {
+      const { ingest, persisted, users } = build({ market: 'VN' });
+
+      await ingest.upsertConversion(pullRow());
+
+      // By indexed `_id`, projected to the single field — never a scan, and
+      // never enough of the user document to leak anything else into a
+      // conversion row.
+      expect(users.findById).toHaveBeenCalledWith(new Types.ObjectId(HEX24), {
+        market: 1,
+      });
+      expect(persisted[0].market).toBe('VN');
+    });
+
+    it('given a TH member > stores TH and leaves the rest of the row untouched', async () => {
+      const { ingest, persisted } = build({ market: 'TH' });
+
+      await ingest.upsertConversion(pullRow());
+
+      expect(persisted[0]).toEqual(
+        expect.objectContaining({
+          conversion_id: 9200,
+          conversion_status: 'pending',
+          payout: 42,
+          currency: 'THB',
+          user_id: new Types.ObjectId(HEX24),
+          market: 'TH',
+        }),
+      );
+    });
+
+    it('given a legacy lowercase market on the account > canonicalises it before storing', async () => {
+      // `toMarket` is the write-side canonicaliser: storage contract is
+      // uppercase ISO-2, and the admin filter compares exactly.
+      const { ingest, persisted } = build({ market: 'vn' });
+
+      await ingest.upsertConversion(pullRow());
+
+      expect(persisted[0].market).toBe('VN');
+    });
+
+    it('given the owner cannot be resolved > writes NO market, so the row stays visible under All and TH', async () => {
+      const { ingest, persisted } = build(null);
+
+      await ingest.upsertConversion(pullRow());
+
+      // Deliberately absent rather than defaulted to TH: this row's market is
+      // unknown, and asserting the home market would turn a gap into a claim.
+      expect(persisted[0]).not.toHaveProperty('market');
+      // An unfiltered admin list sends no `market` clause at all, so the row is
+      // listed; the TH view sends `$in: ['TH', null]`, which in Mongo also
+      // matches a MISSING field — so it is listed there too.
+      expect(marketListFilterMatch(DEFAULT_MARKET)).toEqual({
+        $in: [DEFAULT_MARKET, null],
+      });
+    });
+
+    it('given a legacy account carrying no market > writes no market either', async () => {
+      const { ingest, persisted } = build({});
+
+      await ingest.upsertConversion(pullRow());
+
+      expect(persisted[0]).not.toHaveProperty('market');
+    });
+
+    it('given an unattributable row > never reads users at all', async () => {
+      const { ingest, persisted, users } = build({ market: 'VN' });
+
+      await ingest.upsertConversion(
+        pullRow({ aff_sub1: 'guest', conversion_id: 9201 }),
+      );
+
+      expect(users.findById).not.toHaveBeenCalled();
+      expect(persisted[0]).not.toHaveProperty('market');
+    });
+
+    it('given a re-ingest of a row that already carries a market > keeps it and skips the lookup', async () => {
+      // The admin re-approval sweep (tasks.service) re-ingests the STORED
+      // document. The market is immutable per row — same reason the withdraw
+      // lane passes the parent's market to its children — so an account that
+      // later moves market must not retro-file its old conversions.
+      const { ingest, persisted, users } = build({ market: 'VN' });
+
+      await ingest.upsertConversion(pullRow({ market: 'PH' }));
+
+      expect(users.findById).not.toHaveBeenCalled();
+      expect(persisted[0].market).toBe('PH');
+    });
+
+    it('given the lifecycle writer (the production path) > the market reaches it', async () => {
+      // InvolveModule imports QuestTaskEngineModule, so in production the
+      // @Optional() lifecycleService IS injected and `findOneAndUpdate` is
+      // never reached. The lifecycle projection spreads the whole payload, but
+      // that is one refactor away from becoming a field whitelist — at which
+      // point the stamp would be a silent no-op in prod while every test above
+      // still passed.
+      const ingested: Record<string, unknown>[] = [];
+      const lifecycle = {
+        ingest: jest.fn((doc: Record<string, unknown>) => {
+          ingested.push(doc);
+          return Promise.resolve({ outcome: 'applied' });
+        }),
+      };
+      const users = {
+        findById: jest.fn(() => ({
+          lean: () => ({ exec: () => Promise.resolve({ market: 'VN' }) }),
+        })),
+      };
+      const ingest = new ConversionIngestService(
+        { findOneAndUpdate: jest.fn() } as never,
+        {
+          findOne: () => ({
+            select: () => ({
+              lean: () => Promise.resolve({ merchant_id: 77 }),
+            }),
+          }),
+        } as never,
+        { exists: jest.fn().mockResolvedValue({ _id: 'dl-stub' }) } as never,
+        users as never,
+        lifecycle as never,
+      );
+
+      await ingest.upsertConversion(pullRow({ conversion_id: 9203 }));
+
+      expect(lifecycle.ingest).toHaveBeenCalled();
+      expect(ingested[0].market).toBe('VN');
+    });
+
+    it('given the postback lane > stamps the market there too', async () => {
+      const { ingest, persisted } = build({ market: 'VN' });
+
+      await ingest.upsertFromPostback({
+        conversion_id: '9202',
+        offer_id: '100',
+        offer_name: 'Tracked Shop',
+        datetime_conversion: '2026-06-01 10:00:00',
+        payout_local: '3',
+        sale_amount_local: '50',
+        conversion_currency: 'THB',
+        aff_sub: `user_id:${HEX24}`,
+        status: 'pending',
+      });
+
+      expect(persisted[0].market).toBe('VN');
     });
   });
 });

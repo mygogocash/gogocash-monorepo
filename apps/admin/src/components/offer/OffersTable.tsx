@@ -26,7 +26,7 @@ import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import FormOffer from "./FormOffer";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import toast from "react-hot-toast";
 import SearchBar from "@/components/ui/button/SearchBar";
 import { TablePagination } from "@/components/common/TablePagination";
@@ -34,6 +34,12 @@ import SortByDropdown from "@/components/ui/button/SortByDropdown";
 import MintabilityBadge from "./MintabilityBadge";
 import { OFFER_THUMB_SIZES } from "./offerMedia";
 import { OFFERS_COUNTRY_FILTER_OPTIONS } from "@/lib/offerCountries";
+import {
+  MARKET_FILTER_OPTIONS,
+  hasInvalidMarketParam,
+  parseMarketFilter,
+  pathWithMarket,
+} from "@/lib/marketFilter";
 
 export function offerVisibilityStatusLabel(
   disabled: boolean,
@@ -91,12 +97,45 @@ export default function OffersTable({
   const router = useRouter();
   const [form, setForm] = useState<OfferRequestForm>(emptyOfferRequestForm());
   const queryClient = useQueryClient();
+  const searchParams = useSearchParams();
+  // #1890 — launch-market scope in the URL so a filtered catalogue view is
+  // linkable. Unlike users/withdrawals/conversions this is a REQUEST param
+  // only: an offer document has no `market`, so there is nothing to render
+  // per row (see `OffersTable.marketFilter.test.tsx`).
+  const rawMarketParam = searchParams.get("market");
+  const marketFromUrl = parseMarketFilter(rawMarketParam);
   const [query, setQuery] = useState<OffersQuery>({
     search: "",
     limit: 10,
     page: 1,
     country: "",
+    market: marketFromUrl,
   });
+
+  // Strip an unlaunched ?market= so the address bar matches what is shown.
+  useEffect(() => {
+    if (!hasInvalidMarketParam(rawMarketParam)) return;
+    router.replace(pathWithMarket("/brands", searchParams, undefined), {
+      scroll: false,
+    });
+  }, [rawMarketParam, router, searchParams]);
+
+  // Keep query.market aligned with the URL during render. No manual refetch
+  // is needed here: `market` is part of the TanStack query key, so changing it
+  // is itself the cache miss that triggers the request.
+  const [prevMarketFromUrl, setPrevMarketFromUrl] = useState(marketFromUrl);
+  if (marketFromUrl !== prevMarketFromUrl) {
+    setPrevMarketFromUrl(marketFromUrl);
+    setQuery((prev) => ({ ...prev, page: 1, market: marketFromUrl }));
+  }
+
+  const handleMarketFilter = (value: string) => {
+    // URL-only; the render-time sync above moves it into `query`.
+    router.replace(
+      pathWithMarket("/brands", searchParams, parseMarketFilter(value)),
+      { scroll: false },
+    );
+  };
 
   const listQueryKey = useMemo(() => offersListQueryKey(query), [query]);
 
@@ -366,6 +405,23 @@ export default function OffersTable({
               <option value="">All countries</option>
               {OFFERS_COUNTRY_FILTER_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </SortByDropdown>
+            {/*
+              Sits beside the country browse rather than replacing it: country
+              is the catalogue dimension the customer app also uses, market is
+              the operator console scope, and the API ANDs the two.
+            */}
+            <SortByDropdown
+              id="brands-toolbar-market"
+              aria-label="Market"
+              value={query.market ?? ""}
+              onChange={(e) => handleMarketFilter(e.target.value)}
+            >
+              {MARKET_FILTER_OPTIONS.map((opt) => (
+                <option key={opt.label} value={opt.value}>
                   {opt.label}
                 </option>
               ))}

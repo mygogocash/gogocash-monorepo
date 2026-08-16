@@ -24,6 +24,7 @@ import {
 import { withdrawWalletLabel } from "@/lib/withdrawRowDisplay";
 import {
   MARKET_FILTER_OPTIONS,
+  hasInvalidMarketParam,
   marketCellLabel,
   parseMarketFilter,
   pathWithMarket,
@@ -43,7 +44,8 @@ export default function WithdrawTable() {
   const statusFromUrl = parseWithdrawStatusFilter(rawStatusParam);
   // #1890 — the market scope lives in the URL for the same reason status does:
   // a filtered view has to be linkable and survive a refresh.
-  const marketFromUrl = parseMarketFilter(searchParams.get("market"));
+  const rawMarketParam = searchParams.get("market");
+  const marketFromUrl = parseMarketFilter(rawMarketParam);
   const [form, setForm] = useState<WithdrawRequestForm>({
     file: null,
     id: "",
@@ -102,6 +104,17 @@ export default function WithdrawTable() {
       scroll: false,
     });
   }, [rawStatusParam, router, searchParams]);
+
+  // Same rule for ?market=. `parseMarketFilter` already drops an unlaunched
+  // value from the query, but leaving the token in the address bar shows an
+  // UNFILTERED table under a URL that claims `?market=SG` — and copying that
+  // link hands the claim to the next operator.
+  useEffect(() => {
+    if (!hasInvalidMarketParam(rawMarketParam)) return;
+    router.replace(pathWithMarket("/withdraw", searchParams, undefined), {
+      scroll: false,
+    });
+  }, [rawMarketParam, router, searchParams]);
 
   // Keep query.status aligned with the URL during render (React-recommended
   // "adjusting state when a prop changes" — avoids setState-in-effect lint).
@@ -271,6 +284,14 @@ export default function WithdrawTable() {
             </span>
           </div>
 
+          {/*
+            Four controls over two breakpoints. The `lg` spans are exact
+            (3+3+2+4 = 12); the `sm` spans must also land on a multiple of the
+            2-column track or the last item wraps and leaves a hole. Search was
+            `sm:col-span-2` against a 1-column remainder, so at tablet width the
+            Market select sat alone beside an empty cell. Each control now takes
+            one `sm` column: [Status | Method] then [Market | Search].
+          */}
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12 lg:items-end">
             <div className="sm:col-span-1 lg:col-span-3">
               <label
@@ -332,7 +353,7 @@ export default function WithdrawTable() {
                 ))}
               </select>
             </div>
-            <div className="sm:col-span-2 lg:col-span-4">
+            <div className="sm:col-span-1 lg:col-span-4">
               <label
                 htmlFor="withdraw-search"
                 className="mb-1.5 block text-xs font-medium text-gray-600 dark:text-gray-300"

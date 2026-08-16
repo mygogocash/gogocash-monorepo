@@ -35,7 +35,11 @@ vi.mock("@/lib/appLinks", () => ({
 }));
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: mocks.push }),
+  // `replace` + `useSearchParams` are required since #1890 put the market
+  // scope in the URL; unrelated to row actions, but the component reads them
+  // on every render.
+  useRouter: () => ({ push: mocks.push, replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 vi.mock("react-hot-toast", () => ({

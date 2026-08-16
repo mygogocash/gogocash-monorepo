@@ -16,6 +16,7 @@ import {
   INVOLVE_SHOP_SOURCE,
   InvolveShop,
 } from './schemas/involve-shop.schema';
+import { resolveXtraMarketCountry } from './involve-xtra.markets';
 import type {
   ExploreDealsQueryDto,
   ExploreShopsQueryDto,
@@ -56,6 +57,32 @@ function activeWindowClause(endField: string, now: Date): QueryFilter {
       { [endField]: { $exists: false } },
       { [endField]: { $gte: now } },
     ],
+  };
+}
+
+// Paging defaults live in one place so a short-circuited empty page and a
+// queried page can never disagree on what `page`/`limit` the client asked for.
+function resolvePaging(
+  pageInput?: number,
+  limitInput?: number,
+): { page: number; limit: number } {
+  return {
+    page: pageInput && pageInput > 0 ? pageInput : 1,
+    limit: limitInput && limitInput > 0 ? limitInput : DEFAULT_LIMIT,
+  };
+}
+
+// REQ-API-4 — no results is a 200 with `data: []`, never an error. Used when
+// the answer is knowable without a query at all.
+function emptyEnvelope(
+  pageInput?: number,
+  limitInput?: number,
+): Envelope<Record<string, unknown>> {
+  return {
+    ...resolvePaging(pageInput, limitInput),
+    total: 0,
+    totalPages: 0,
+    data: [],
   };
 }
 
@@ -121,22 +148,44 @@ export class ExploreService {
     now: Date = new Date(),
   ): Promise<Envelope<Record<string, unknown>>> {
     // #1912 — campaigns are pulled per market into ONE collection, so the deal
-    // surface must scope by market exactly as listShops does; otherwise a VN or
-    // PH voucher renders on the TH surface. Same ISO-2/full-name tolerance:
-    // the app sends "VN", Involve rows store "Vietnam".
+    // surface must scope by market; otherwise a VN or PH voucher renders on the
+    // TH surface. Every spelling resolves to one stored label: the app sends
+    // "VN", Involve rows store "Vietnam".
+    //
+    // Unlike listShops this is an EXACT match, not a regex. A shop's country is
+    // copied from the provider row, so its spelling is not ours to
+    // canonicalise; `involve_campaigns.country` is written only by
+    // `mapCampaignRow(row, market)` from XTRA_MARKET_COUNTRY, so the stored set
+    // is closed and equality is both correct and the only predicate the
+    // `{source:1, country:1, active:1}` index can serve — Mongo derives no
+    // index bounds from a case-insensitive regex, which would have left that
+    // index unable to do the job it was added for (#1919 review).
+    //
+    // A market outside that table (say SG) has no Xtra catalog at all, so it
+    // gets an empty page rather than the default market's rows. `/explore/deals`
+    // is public and unauthenticated — the query param is the ONLY market signal
+    // — so a silent fallback here would leak Thai vouchers into a non-TH
+    // session, the mirror image of the bug this scoping exists to fix.
     //
     // Rows written before the market dimension existed carry no `country` and
     // therefore match NO market. That is deliberate: their market is genuinely
     // unknown (the sync has pulled multiple markets since M2), and serving an
-    // unknown-market voucher is the very bug being fixed. The nightly 4am
-    // campaigns sync re-stamps every live row; `POST
-    // /admin/involve-xtra/sync-campaigns` (superadmin) does it immediately.
-    const country = query.country?.trim() || DEFAULT_COUNTRY;
-    const countryRegexSource =
-      countryExactMatchRegex(country) ?? `^${escapeRegex(DEFAULT_COUNTRY)}$`;
+    // unknown-market voucher is the very bug being fixed. They are re-stamped
+    // by the next campaigns sync that still finds them in the feed — the 4am
+    // cron, but only on the stack where CRON_ENABLED is not 'false'; rows the
+    // feed no longer returns are deactivated by the soft-delete sweep instead
+    // (and that sweep is skipped entirely on a zero-row feed, so they may stay
+    // unstamped indefinitely — still unservable either way). `POST
+    // /admin/involve-xtra/sync-campaigns` (superadmin) forces a pass now.
+    const market = resolveXtraMarketCountry(
+      query.country?.trim() || DEFAULT_COUNTRY,
+    );
+    if (!market) {
+      return emptyEnvelope(query.page, query.limit);
+    }
     const filter: QueryFilter = {
       source: INVOLVE_CAMPAIGN_SOURCE,
-      country: new RegExp(countryRegexSource, 'i'),
+      country: market,
       ...activeWindowClause('dateEnd', now),
     };
     if (query.category?.trim()) filter.categoryKey = query.category.trim();
@@ -163,8 +212,7 @@ export class ExploreService {
     pageInput?: number,
     limitInput?: number,
   ): Promise<Envelope<Record<string, unknown>>> {
-    const page = pageInput && pageInput > 0 ? pageInput : 1;
-    const limit = limitInput && limitInput > 0 ? limitInput : DEFAULT_LIMIT;
+    const { page, limit } = resolvePaging(pageInput, limitInput);
     const [total, data] = await Promise.all([
       model.countDocuments(filter as never),
       model
