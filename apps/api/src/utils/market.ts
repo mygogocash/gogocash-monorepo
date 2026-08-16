@@ -45,3 +45,41 @@ export function toMarket(value: unknown): Market {
   const iso2 = toIso2Server(value);
   return isSupportedMarket(iso2) ? iso2 : DEFAULT_MARKET;
 }
+
+/**
+ * Parse an admin list `?market=` filter (#1890). READ side — the mirror image
+ * of `toMarket`, and deliberately not a call to it.
+ *
+ * `toMarket` is the WRITE canonicaliser: it must never throw, so it folds
+ * anything unrecognised to TH. Reusing it here would turn `?market=SG` into
+ * the Thai list and present it to the operator as Singapore's — a filter that
+ * lies is worse than one that is ignored. An unparseable value therefore
+ * yields `undefined`, and the caller drops the clause so the operator sees the
+ * full (visibly unfiltered) list instead of a plausible wrong one or an empty
+ * one.
+ *
+ * Strict ISO-2 only: the admin `<select>` emits nothing else, so full country
+ * names stay a write-side affordance.
+ */
+export function parseMarketListFilter(value: unknown): Market | undefined {
+  if (typeof value !== 'string') return undefined;
+  const code = value.trim().toUpperCase();
+  return isSupportedMarket(code) ? code : undefined;
+}
+
+/**
+ * Mongo match for a denormalised `market` field, for use as
+ * `{ market: marketListFilterMatch(m) }`.
+ *
+ * DEFAULT_MARKET also matches null and MISSING. Rows written before the field
+ * existed carry no `market`, and by the storage contract
+ * (`toMarket(undefined) === DEFAULT_MARKET`) those rows ARE TH rows — so the
+ * TH view must include them. Without this, picking the home market would make
+ * the entire pre-#1890 history of users, withdrawals and conversions vanish,
+ * which is exactly the kind of silent under-count an operator would act on.
+ */
+export function marketListFilterMatch(
+  market: Market,
+): Market | { $in: (Market | null)[] } {
+  return market === DEFAULT_MARKET ? { $in: [DEFAULT_MARKET, null] } : market;
+}

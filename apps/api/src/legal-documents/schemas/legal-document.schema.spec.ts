@@ -18,6 +18,24 @@ describe('legal publishing schema invariants', () => {
     expect(LegalDocumentSchema.path('revision')).toBeDefined();
   });
 
+  it('lets one market variant per type coexist with the base singleton (#1907)', () => {
+    expect(LegalDocumentSchema.path('market')).toBeDefined();
+    expect(LegalDocumentSchema.indexes()).toEqual(
+      expect.arrayContaining([
+        expect.arrayContaining([
+          { singleton_key: 1, market: 1 },
+          expect.objectContaining({
+            unique: true,
+            // A partial filter, not `sparse`: a compound sparse index still
+            // indexes a `general` document that happens to carry a market,
+            // which would cap general documents at one per market.
+            partialFilterExpression: { singleton_key: { $exists: true } },
+          }),
+        ]),
+      ]),
+    );
+  });
+
   it('prevents duplicate public versions and publish idempotency keys', () => {
     const indexes = LegalDocumentRevisionSchema.indexes();
     expect(indexes).toEqual(

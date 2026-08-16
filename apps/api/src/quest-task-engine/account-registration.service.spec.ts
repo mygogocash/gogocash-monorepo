@@ -308,6 +308,150 @@ describe('AccountRegistrationService', () => {
   );
 
   it.each([
+    ['enabled task-v2 registration', 'true', true],
+    ['legacy-compatible registration', 'false', false],
+  ])(
+    'derives the market from the dial-code country, not the browsed region, for %s',
+    async (_label, enabled, expectsTransaction) => {
+      // #1908: `market` arrives from the customer app's display-region picker —
+      // a browse filter the member flips freely and that geo-detection also
+      // sets. A Vietnamese member browsing the Thai catalog at signup used to
+      // be minted into TH and settle in THB forever. `country` is the phone
+      // dial-code country captured on the same screen, so it wins — but only
+      // when a phone actually came with it (the picker defaults to Thailand,
+      // and the email/social paths post that untouched default).
+      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: enabled };
+      const mocks = makeService();
+
+      await expect(
+        mocks.service.registerVerified({
+          ...input(),
+          user: {
+            ...input().user,
+            country: 'VN',
+            market: 'TH',
+            mobile: '+84901234567',
+          },
+        }),
+      ).resolves.toMatchObject({ created: true });
+
+      if (expectsTransaction) {
+        expect(mocks.userModel.create).toHaveBeenCalledWith(
+          [expect.objectContaining({ country: 'VN', market: 'VN' })],
+          expect.anything(),
+        );
+      } else {
+        expect(mocks.userModel.findOneAndUpdate).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ country: 'VN', market: 'VN' }),
+          expect.anything(),
+        );
+      }
+    },
+  );
+
+  it('keeps a Thai signup on TH even while browsing another market', async () => {
+    // The inverse of the case above, and the one that must not regress: a Thai
+    // phone browsing the VN catalog stays a THB account.
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+    const mocks = makeService();
+
+    await expect(
+      mocks.service.registerVerified({
+        ...input(),
+        user: {
+          ...input().user,
+          country: 'TH',
+          market: 'VN',
+          mobile: '+66811111111',
+        },
+      }),
+    ).resolves.toMatchObject({ created: true });
+
+    expect(mocks.userModel.create).toHaveBeenCalledWith(
+      [expect.objectContaining({ country: 'TH', market: 'TH' })],
+      expect.anything(),
+    );
+  });
+
+  it('ignores a country with no phone attached, because the picker defaults to Thailand', async () => {
+    // The email/social register paths post the country picker's UNTOUCHED
+    // first entry (TH) with no phone. Treating that as a dial-code signal would
+    // mint every such member into TH regardless of who they are — the same
+    // class of defect as #1908, just with a different wrong source. With no
+    // phone the browsed region is the only signal available, so it is used.
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+    const mocks = makeService();
+
+    await expect(
+      mocks.service.registerVerified({
+        ...input(),
+        user: { ...input().user, country: 'TH', market: 'VN' },
+      }),
+    ).resolves.toMatchObject({ created: true });
+
+    expect(mocks.userModel.create).toHaveBeenCalledWith(
+      [expect.objectContaining({ country: 'TH', market: 'VN' })],
+      expect.anything(),
+    );
+  });
+
+  it('ignores the browsed region when the dial code is an unlaunched country', async () => {
+    // A Singapore dial code is a real phone signal, so it decides the market
+    // even though SG has not launched — `toMarket` lands it on TH. Falling back
+    // to the browsed region here would reopen #1908 for every unlaunched dial
+    // code.
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+    const mocks = makeService();
+
+    await expect(
+      mocks.service.registerVerified({
+        ...input(),
+        user: {
+          ...input().user,
+          country: 'SG',
+          market: 'VN',
+          mobile: '+6591234567',
+        },
+      }),
+    ).resolves.toMatchObject({ created: true });
+
+    expect(mocks.userModel.create).toHaveBeenCalledWith(
+      [expect.objectContaining({ country: 'SG', market: 'TH' })],
+      expect.anything(),
+    );
+  });
+
+  it.each([
+    ['no country field at all', undefined],
+    ['an empty country', ''],
+  ])(
+    'falls back to the client region when the provider supplies %s',
+    async (_label, country) => {
+      // Telegram/MiniPay/email-OTP carry no dial code. The region picker is the
+      // only signal left, so it is the documented fallback — never the primary.
+      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+      const mocks = makeService();
+
+      await expect(
+        mocks.service.registerVerified({
+          ...input(),
+          user: {
+            ...input().user,
+            ...(country === undefined ? {} : { country }),
+            market: 'VN',
+          },
+        }),
+      ).resolves.toMatchObject({ created: true });
+
+      expect(mocks.userModel.create).toHaveBeenCalledWith(
+        [expect.objectContaining({ market: 'VN' })],
+        expect.anything(),
+      );
+    },
+  );
+
+  it.each([
     ['absent market', undefined],
     ['unlaunched region', 'SG'],
     ['pseudo-region', 'SEA'],

@@ -1,3 +1,4 @@
+import { Types } from 'mongoose';
 import {
   assertLegalMarkdown,
   canonicalizeLegalMarkdown,
@@ -13,6 +14,7 @@ import {
   PRIVACY_3_1_CONTENT_SHA256,
   TERMS_2_2_CONTENT_SHA256,
 } from './legal-baseline-hashes';
+import { legalMarketForSlug } from './legal-locales';
 
 describe('getCurrentForMarket (M2, SEA expansion)', () => {
   const { NotFoundException } = jest.requireActual('@nestjs/common');
@@ -73,6 +75,206 @@ describe('getCurrentForMarket (M2, SEA expansion)', () => {
     const boom = new Error('database down');
     const getCurrent = jest.fn().mockRejectedValue(boom);
     await expect(callWith(getCurrent, 'VN')).rejects.toBe(boom);
+  });
+});
+
+describe('market-variant legal authoring (#1907)', () => {
+  const VN_PRIVACY =
+    '# Privacy Notice\n\n**Version:** 1.0\n\n# Thông báo quyền riêng tư\n\n**Phiên bản:** 1.0';
+  const TH_PRIVACY =
+    '# Privacy Notice\n\n**Version:** 3.1\n\n# ประกาศความเป็นส่วนตัว\n\n**เวอร์ชัน:** 3.1';
+  const navigation = {
+    profile: true,
+    footer: true,
+    labelEn: 'Privacy Notice',
+    labelTh: 'ประกาศความเป็นส่วนตัว',
+    order: 20,
+  };
+  const actor = { id: 'admin-1', label: 'Editor' };
+
+  it('resolves the launch market from the slug suffix, launched markets only', () => {
+    expect(legalMarketForSlug('privacy-policy-vn')).toBe('VN');
+    // `about-us` is a base document, not a US variant — an unlaunched suffix
+    // must never quietly claim its own singleton slot.
+    expect(legalMarketForSlug('about-us')).toBeUndefined();
+    expect(legalMarketForSlug('privacy-notice')).toBeUndefined();
+  });
+
+  it('accepts an English + Vietnamese document authored under a -vn slug', () => {
+    expect(() =>
+      assertLegalMarkdown(VN_PRIVACY, {
+        slug: 'privacy-policy-vn',
+        type: 'privacy_notice',
+        version: '1.0',
+      }),
+    ).not.toThrow();
+  });
+
+  it('still demands a second locale: English alone fails under a -vn slug', () => {
+    expect(() =>
+      assertLegalMarkdown(
+        '# Privacy Notice\n\n**Version:** 1.0\n\n**Phien ban:** 1.0',
+        { slug: 'privacy-policy-vn', type: 'privacy_notice', version: '1.0' },
+      ),
+    ).toThrow(/English and Vietnamese/);
+  });
+
+  it('keeps the Thai pairing literal for base slugs', () => {
+    expect(() =>
+      assertLegalMarkdown(VN_PRIVACY, {
+        slug: 'privacy-notice',
+        type: 'privacy_notice',
+        version: '1.0',
+      }),
+    ).toThrow(/English and Thai/);
+  });
+
+  it('holds the localized version anchor to the revision under review', () => {
+    expect(() =>
+      assertLegalMarkdown(
+        VN_PRIVACY.replace('**Phiên bản:** 1.0', '**Phiên bản:** 0.9'),
+        { slug: 'privacy-policy-vn', type: 'privacy_notice', version: '1.0' },
+      ),
+    ).toThrow(/version metadata/i);
+  });
+
+  it('rejects a -vn document missing its localized heading', () => {
+    expect(() =>
+      assertLegalMarkdown(
+        VN_PRIVACY.replace('# Thông báo quyền riêng tư', 'Thông báo'),
+        { slug: 'privacy-policy-vn', type: 'privacy_notice', version: '1.0' },
+      ),
+    ).toThrow(/headings are missing/i);
+  });
+
+  it('stamps the market on a variant definition and leaves the base unmarked', async () => {
+    const session = {
+      withTransaction: jest.fn(async (operation: () => Promise<void>) =>
+        operation(),
+      ),
+      endSession: jest.fn().mockResolvedValue(undefined),
+    };
+    const documentModel = {
+      create: jest.fn().mockResolvedValue([{ _id: new Types.ObjectId() }]),
+    };
+    const revisionModel = {
+      create: jest.fn().mockResolvedValue([{ toObject: () => ({}) }]),
+    };
+    const service = new LegalDocumentService(
+      documentModel as never,
+      revisionModel as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { startSession: jest.fn().mockResolvedValue(session) } as never,
+      { appendRequired: jest.fn().mockResolvedValue(undefined) } as never,
+    );
+
+    await service.createDocument(
+      {
+        slug: 'privacy-notice',
+        type: 'privacy_notice',
+        title: 'Privacy Notice',
+        version: '3.1',
+        effectiveAt: '2026-08-01T17:00:00.000Z',
+        markdown: TH_PRIVACY,
+        navigation,
+      },
+      actor,
+    );
+    await service.createDocument(
+      {
+        slug: 'privacy-policy-vn',
+        type: 'privacy_notice',
+        title: 'Privacy Notice (VN)',
+        version: '1.0',
+        effectiveAt: '2026-09-01T00:00:00.000Z',
+        markdown: VN_PRIVACY,
+        navigation,
+      },
+      actor,
+    );
+
+    const [base] = documentModel.create.mock.calls[0][0];
+    const [variant] = documentModel.create.mock.calls[1][0];
+    expect(base).toEqual(
+      expect.objectContaining({
+        slug: 'privacy-notice',
+        singleton_key: 'privacy_notice',
+      }),
+    );
+    expect(base.market).toBeUndefined();
+    expect(variant).toEqual(
+      expect.objectContaining({
+        slug: 'privacy-policy-vn',
+        singleton_key: 'privacy_notice',
+        market: 'VN',
+      }),
+    );
+  });
+
+  it('refuses a variant for the default market: TH is the base document', async () => {
+    const documentModel = { create: jest.fn() };
+    const startSession = jest.fn();
+    const service = new LegalDocumentService(
+      documentModel as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { startSession } as never,
+      {} as never,
+    );
+
+    // Before #1907 the legacy unique+sparse {singleton_key} index made a
+    // second document of the same type impossible, which incidentally barred
+    // `-th`. Widening that index removed the accident: a `-th` Privacy or
+    // Terms document would now insert cleanly and shadow the base document
+    // the acceptance flow validates against — a Thai member could accept one
+    // document while the system checks another.
+    await expect(
+      service.createDocument(
+        {
+          slug: 'privacy-notice-th',
+          type: 'privacy_notice',
+          title: 'Privacy Notice (TH)',
+          version: '3.1',
+          effectiveAt: '2026-09-01T00:00:00.000Z',
+          markdown: TH_PRIVACY,
+          navigation,
+        },
+        actor,
+      ),
+    ).rejects.toThrow(/base document/i);
+    expect(documentModel.create).not.toHaveBeenCalled();
+    expect(startSession).not.toHaveBeenCalled();
+  });
+
+  it('resolves the Terms acceptance target from the base document only', async () => {
+    const findOne = jest.fn().mockReturnValue({
+      sort: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue({
+          version: '2.2',
+          content_sha256: 'a'.repeat(64),
+          effective_at: new Date('2026-08-02T00:00:00.000Z'),
+        }),
+      }),
+    });
+    const service = new LegalDocumentService(
+      {} as never,
+      { findOne } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await service.currentTermsTarget(new Date('2026-09-02T00:00:00.000Z'));
+
+    const { slug } = findOne.mock.calls[0][0];
+    expect(slug.$not.test('terms-of-service-vn')).toBe(true);
+    expect(slug.$not.test('terms-of-service')).toBe(false);
   });
 });
 
@@ -269,6 +471,11 @@ describe('legal document content boundary', () => {
       { type: { $in: ['terms_of_service', 'privacy_notice'] } },
       {
         _id: 0,
+        // `slug` is what separates a base document from a market variant
+        // (#1907). Drop it from the projection and every row reads as a base
+        // document again — readiness fails OPEN, which is the one direction
+        // this gate must never fail.
+        slug: 1,
         type: 1,
         version: 1,
         publication_status: 1,
@@ -276,6 +483,54 @@ describe('legal document content boundary', () => {
         content_sha256: 1,
       },
     );
+  });
+
+  it('keeps readiness on the base documents when a market variant is published', async () => {
+    const lean = jest.fn().mockResolvedValue([
+      {
+        slug: 'terms-of-service',
+        type: 'terms_of_service',
+        version: '2.2',
+        publication_status: 'draft',
+        effective_at: new Date('2026-08-01T17:00:00.000Z'),
+        content_sha256: TERMS_2_2_CONTENT_SHA256,
+      },
+      {
+        slug: 'terms-of-service-vn',
+        type: 'terms_of_service',
+        version: '1.0',
+        publication_status: 'published',
+        effective_at: new Date('2026-08-01T17:00:00.000Z'),
+        content_sha256: 'f'.repeat(64),
+      },
+      {
+        slug: 'privacy-notice',
+        type: 'privacy_notice',
+        version: '3.1',
+        publication_status: 'published',
+        effective_at: new Date('2026-08-01T17:00:00.000Z'),
+        content_sha256: PRIVACY_3_1_CONTENT_SHA256,
+      },
+    ]);
+    const service = new LegalDocumentService(
+      {} as never,
+      { find: jest.fn().mockReturnValue({ lean }) } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    // currentTermsTarget() resolves against base slugs only and would 503
+    // here, so a green gate would promote a deploy with no acceptable Terms.
+    await expect(
+      service.availabilityReadiness(new Date('2026-08-02T00:00:00.000Z')),
+    ).resolves.toMatchObject({
+      ready: false,
+      terms_effective: false,
+      blockers: [LEGAL_TERMS_NOT_PUBLISHED],
+    });
   });
 
   it('emits null hash and acceptedAt for a hashless grandfathered 2.2 record', async () => {

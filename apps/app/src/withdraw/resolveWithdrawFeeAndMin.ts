@@ -1,3 +1,8 @@
+import {
+  isStablecoinOnlyMarket,
+  resolveWithdrawFeeRule,
+} from "@gogocash/contracts";
+
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
 import { isCheckWithdrawResponse } from "@mobile/api/walletTypes";
 
@@ -18,27 +23,43 @@ const FIXTURE_WITHDRAW_FEE = 20;
 const FIXTURE_MIN_WITHDRAW = 50;
 
 /**
- * Parity with API `resolveBaseWithdrawFee` for THB bank-transfer UI:
- * prefer global_withdraw_* when currency is THB, else lane fee_withdraw_thb.
+ * Fee and minimum for the withdraw screen.
+ *
+ * Precedence is NOT reimplemented here. It comes from the shared
+ * `resolveWithdrawFeeRule` contract that the API's `resolveBaseWithdrawFee`
+ * also delegates to, so the "you will receive" row and the amount gate can no
+ * longer quote a number the server will not charge (#1905). What stays local is
+ * only what is genuinely client-side: the fixture defaults and the
+ * `feeAmountTHB` fallback for wallets that omit the fee document.
+ *
+ * `market` is the member's launch market from the session snapshot. Omitting it
+ * resolves the default market, which is correct for accounts predating the
+ * field.
  */
 export function resolveWithdrawFeeAndMin(
   accountDataSource: AccountDataSource,
   walletData: unknown,
+  market?: string,
 ): { fee: number; min: number } {
   if (accountDataSource === "backend" && isCheckWithdrawResponse(walletData)) {
     const feeDoc = walletData.fee;
-    const globalCurrency = (feeDoc?.global_withdraw_currency || "THB").toUpperCase();
-    const useGlobal =
-      typeof feeDoc?.global_withdraw_fee === "number" && globalCurrency === "THB";
+    const resolved = resolveWithdrawFeeRule(
+      feeDoc ?? {},
+      // The screen quotes the THB bank lane; a stablecoin-only market's ledger
+      // is USD, so it resolves the USD lane through the same contract call.
+      isStablecoinOnlyMarket(market) ? "USD" : "THB",
+      market,
+    );
 
-    const fee = useGlobal
-      ? feeDoc.global_withdraw_fee
-      : (walletData.feeAmountTHB ??
-        feeDoc?.fee_withdraw_thb ??
-        FIXTURE_WITHDRAW_FEE);
-    const min = useGlobal
-      ? (feeDoc.global_minimum_withdraw ?? FIXTURE_MIN_WITHDRAW)
-      : (feeDoc?.minimum_withdraw_thb ?? FIXTURE_MIN_WITHDRAW);
+    // A wallet that omits the fee document still reports a flat THB fee. Use it
+    // only when nothing was authored, never over a resolved rule.
+    const authoredFee = resolved.baseFee > 0 || resolved.source !== "scalar";
+    const authoredMin = resolved.minWithdraw > 0 || resolved.source !== "scalar";
+
+    const fee = authoredFee
+      ? resolved.baseFee
+      : (walletData.feeAmountTHB ?? FIXTURE_WITHDRAW_FEE);
+    const min = authoredMin ? resolved.minWithdraw : FIXTURE_MIN_WITHDRAW;
 
     return {
       fee: Number.isFinite(Number(fee)) ? Number(fee) : FIXTURE_WITHDRAW_FEE,

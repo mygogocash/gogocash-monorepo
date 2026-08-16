@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Logger } from '@nestjs/common';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 
@@ -12,7 +12,13 @@ const ACTOR = { id: 'admin-1', label: 'ops@gogocash.com', role: 'superadmin' };
 
 describe('AuthProviderAvailabilityService', () => {
   let service: AuthProviderAvailabilityService;
-  let entryModel: { find: jest.Mock; bulkWrite: jest.Mock };
+  let entryModel: {
+    find: jest.Mock;
+    bulkWrite: jest.Mock;
+    db: { startSession: jest.Mock };
+    collection: { indexes: jest.Mock };
+  };
+  let session: { withTransaction: jest.Mock; endSession: jest.Mock };
   let activity: { append: jest.Mock };
 
   const storedEntries = (rows: unknown[]) => {
@@ -24,9 +30,19 @@ describe('AuthProviderAvailabilityService', () => {
   };
 
   beforeEach(async () => {
+    session = {
+      withTransaction: jest.fn(async (work: () => Promise<void>) => work()),
+      endSession: jest.fn().mockResolvedValue(undefined),
+    };
     entryModel = {
       find: jest.fn(),
       bulkWrite: jest.fn().mockResolvedValue({}),
+      db: { startSession: jest.fn().mockResolvedValue(session) },
+      collection: {
+        indexes: jest
+          .fn()
+          .mockResolvedValue([{ name: '_id_', key: { _id: 1 } }]),
+      },
     };
     storedEntries([]);
     activity = { append: jest.fn().mockResolvedValue(undefined) };
@@ -109,22 +125,196 @@ describe('AuthProviderAvailabilityService', () => {
   it('applyPatch > given a market edit > then upserts rows keyed to that market', async () => {
     storedEntries([]);
     await service.applyPatch({ web: { line: false } }, ACTOR, 'vn');
-    expect(entryModel.bulkWrite).toHaveBeenCalledWith([
-      {
-        updateOne: {
-          filter: { platform: 'web', provider: 'line', market: 'VN' },
-          update: {
-            $set: expect.objectContaining({
-              platform: 'web',
-              provider: 'line',
-              market: 'VN',
-              enabled: false,
-            }),
+    // Session-bound since #1909: the cells commit together or not at all.
+    expect(entryModel.bulkWrite).toHaveBeenCalledWith(
+      [
+        {
+          updateOne: {
+            filter: { platform: 'web', provider: 'line', market: 'VN' },
+            update: {
+              $set: expect.objectContaining({
+                platform: 'web',
+                provider: 'line',
+                market: 'VN',
+                enabled: false,
+              }),
+            },
+            upsert: true,
           },
-          upsert: true,
         },
+      ],
+      { session },
+    );
+  });
+
+  // --- #1909: a scoped-looking write must never widen to every market. ---
+
+  /**
+   * `normalizeMarketCode` spells "not a market code" and "no market at all" the
+   * same way — undefined — so the write used to fall through to the BASE branch
+   * on a typo and edit the matrix for EVERY market while the operator believed
+   * they had scoped it to one. The blast radius is every launch market's
+   * sign-in screen, from a URL a human typed.
+   */
+  it.each(['VNM', 'vietnam', 'V', '  ', ''])(
+    'applyPatch > given market=%p is not a two-letter ISO code > then refuses and writes nothing',
+    async (market) => {
+      await expect(
+        service.applyPatch({ web: { line: false } }, ACTOR, market),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(entryModel.bulkWrite).not.toHaveBeenCalled();
+      expect(activity.append).not.toHaveBeenCalled();
+    },
+  );
+
+  /** A refusal the operator cannot act on just becomes a retry of the typo. */
+  it('applyPatch > given a malformed market > then names the expected form', async () => {
+    await expect(
+      service.applyPatch({ web: { line: false } }, ACTOR, 'VNM'),
+    ).rejects.toThrow(/two-letter ISO/i);
+  });
+
+  /** Would fail if the guard were tightened into "market writes are refused". */
+  it('applyPatch > given market=VN > then still writes the VN overlay', async () => {
+    await service.applyPatch({ web: { line: false } }, ACTOR, 'VN');
+
+    expect(entryModel.bulkWrite).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          updateOne: expect.objectContaining({
+            filter: { platform: 'web', provider: 'line', market: 'VN' },
+          }),
+        }),
+      ],
+      { session },
+    );
+  });
+
+  /** An ABSENT param is not a malformed one: it means "edit the base matrix". */
+  it('applyPatch > given no market param at all > then edits the base matrix', async () => {
+    await service.applyPatch({ web: { line: false } }, ACTOR);
+
+    expect(entryModel.bulkWrite).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          updateOne: expect.objectContaining({
+            filter: { platform: 'web', provider: 'line', market: null },
+          }),
+        }),
+      ],
+      { session },
+    );
+  });
+
+  /**
+   * Reads keep the lenient default deliberately. The GET is UNAUTHENTICATED and
+   * answers the sign-in screen before any session exists; erroring on an
+   * unrecognised market would break login for a client that guessed wrong,
+   * where falling back to the base matrix simply shows the global buttons.
+   */
+  it('getMatrix > given a malformed market > then still answers with the base matrix', async () => {
+    storedEntries([{ platform: 'web', provider: 'line', enabled: true }]);
+
+    await expect(service.getMatrix('VNM')).resolves.toEqual({
+      web: { line: true },
+    });
+  });
+
+  /**
+   * `bulkWrite` is ORDERED, so a collision on the second cell used to leave the
+   * first one committed: the operator saw an error AND a half-applied matrix.
+   * The pre-migration index makes that collision routine — the legacy
+   * (platform, provider) unique index rejects the first market row on any pair
+   * that already carries a base opinion, and the migration
+   * `migrate:auth-provider-market-index` has not necessarily run.
+   */
+  it('applyPatch > given a multi-cell market patch collides pre-migration > then no cell persists', async () => {
+    storedEntries([
+      { platform: 'web', provider: 'line', enabled: true },
+      { platform: 'web', provider: 'google', enabled: true },
+    ]);
+
+    // Models the pre-migration collection: cells apply in order until the
+    // legacy unique index rejects one, and only a transaction can take the
+    // already-applied cells back.
+    const committed: unknown[] = [];
+    entryModel.bulkWrite.mockImplementation(
+      async (operations: unknown[], options?: { session?: unknown }) => {
+        const staged = operations.slice(0, 1);
+        if (operations.length > 1) {
+          if (!options?.session) committed.push(...staged);
+          throw Object.assign(new Error('E11000 duplicate key error'), {
+            code: 11000,
+          });
+        }
+        committed.push(...staged);
+        return {};
+      },
+    );
+
+    await expect(
+      service.applyPatch({ web: { line: false, google: false } }, ACTOR, 'VN'),
+    ).rejects.toThrow(/E11000/);
+
+    expect(committed).toEqual([]);
+    expect(activity.append).not.toHaveBeenCalled();
+  });
+
+  // --- #1909: the pre-migration failure must be readable before a save. ---
+
+  /**
+   * Until `migrate:auth-provider-market-index` runs, the first market overlay
+   * on an existing pair dies with an opaque E11000 on a save the operator had
+   * no reason to expect would fail. Boot says so instead.
+   */
+  it('reportMarketIndexReadiness > given the legacy unique index survives > then warns and names the migration', async () => {
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    entryModel.collection.indexes.mockResolvedValue([
+      { name: '_id_', key: { _id: 1 } },
+      { name: 'platform_1_provider_1', key: { platform: 1, provider: 1 } },
+    ]);
+
+    await service.reportMarketIndexReadiness();
+
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('migrate:auth-provider-market-index'),
+    );
+    warn.mockRestore();
+  });
+
+  it('reportMarketIndexReadiness > given the migration has run > then warns about nothing', async () => {
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    entryModel.collection.indexes.mockResolvedValue([
+      { name: '_id_', key: { _id: 1 } },
+      {
+        name: 'uniq_platform_provider_market',
+        key: { platform: 1, provider: 1, market: 1 },
       },
     ]);
+
+    await service.reportMarketIndexReadiness();
+
+    expect(warn).not.toHaveBeenCalled();
+    jest.restoreAllMocks();
+  });
+
+  /**
+   * This collection also backs the UNAUTHENTICATED sign-in read, so a boot
+   * check that can throw would take the login screen down over a defect that
+   * only affects market overlay writes.
+   */
+  it('reportMarketIndexReadiness > given indexes() rejects > then it never throws', async () => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    entryModel.collection.indexes.mockRejectedValue(new Error('no perms'));
+
+    await expect(service.reportMarketIndexReadiness()).resolves.toBeUndefined();
+    jest.restoreAllMocks();
   });
 
   it('applyPatch > given iOS would offer Google with Apple off > then refuses with 409', async () => {
@@ -165,21 +355,24 @@ describe('AuthProviderAvailabilityService', () => {
 
     await service.applyPatch({ ios: { google: true } }, ACTOR);
 
-    expect(entryModel.bulkWrite).toHaveBeenCalledWith([
-      {
-        updateOne: {
-          // market: null matches base rows whose field predates markets (M2).
-          filter: { platform: 'ios', provider: 'google', market: null },
-          update: {
-            $set: expect.objectContaining({
-              enabled: true,
-              updated_by: ACTOR.id,
-            }),
+    expect(entryModel.bulkWrite).toHaveBeenCalledWith(
+      [
+        {
+          updateOne: {
+            // market: null matches base rows whose field predates markets (M2).
+            filter: { platform: 'ios', provider: 'google', market: null },
+            update: {
+              $set: expect.objectContaining({
+                enabled: true,
+                updated_by: ACTOR.id,
+              }),
+            },
+            upsert: true,
           },
-          upsert: true,
         },
-      },
-    ]);
+      ],
+      { session },
+    );
   });
 
   /**

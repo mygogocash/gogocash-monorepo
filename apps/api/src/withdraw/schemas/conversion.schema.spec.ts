@@ -83,6 +83,34 @@ describe('Conversion schema source default', () => {
     ]);
   });
 
+  // #1890 — denormalised launch market so the admin conversion ledger can be
+  // scoped without a $lookup into users on every aggregation page.
+  describe('market denormalisation', () => {
+    it('Conversion > given an explicit market > then it is persisted', () => {
+      expect(makeDoc({ market: 'VN' }).market).toBe('VN');
+    });
+
+    it('Conversion > given a padded lowercase market > then it canonicalises on write', () => {
+      expect(makeDoc({ market: ' la ' }).market).toBe('LA');
+    });
+
+    // No schema default: a legacy conversion must stay unmarked rather than be
+    // retro-labelled TH by any incidental save. The read filter folds missing
+    // into TH instead (`marketListFilterMatch`).
+    it('Conversion > given no market > then it stays undefined', () => {
+      expect(makeDoc().market).toBeUndefined();
+    });
+
+    it('Conversion > declares the market index the admin ledger filter needs', () => {
+      const indexes = ConversionSchema.indexes();
+      const market = indexes.find(
+        ([key]) => (key as Record<string, unknown>).market === 1,
+      );
+
+      expect(market).toBeDefined();
+    });
+  });
+
   it('preserves the write-once manual conversion effect hash', () => {
     const effectHash = 'a'.repeat(64);
     expect(

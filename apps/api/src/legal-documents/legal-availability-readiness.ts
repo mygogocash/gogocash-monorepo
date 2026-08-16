@@ -2,6 +2,7 @@ import {
   PRIVACY_3_1_CONTENT_SHA256,
   TERMS_2_2_CONTENT_SHA256,
 } from './legal-baseline-hashes';
+import { LEGAL_MARKET_VARIANT_SLUG_PATTERN } from './legal-locales';
 
 export const LEGAL_TERMS_REVISION_MISSING = 'LEGAL_TERMS_REVISION_MISSING';
 export const LEGAL_TERMS_NOT_YET_EFFECTIVE = 'LEGAL_TERMS_NOT_YET_EFFECTIVE';
@@ -12,6 +13,7 @@ export const LEGAL_PRIVACY_CONTENT_HASH_DRIFT =
   'LEGAL_PRIVACY_CONTENT_HASH_DRIFT';
 
 export interface LegalAvailabilityRecord {
+  slug?: string;
   type?: string;
   version?: string;
   publication_status?: string;
@@ -42,12 +44,38 @@ function isPublic(revision: LegalAvailabilityRecord): boolean {
   return PUBLIC_STATUSES.some((allowed) => allowed === status);
 }
 
+/**
+ * Readiness is a statement about the BASE documents only.
+ *
+ * `type` alone stopped identifying a document in #1907: a `<slug>-<market>`
+ * variant carries the same `type` as the base it supplements. Filtering on
+ * `type` alone therefore let a variant answer for the base in both
+ * directions — a published `terms-of-service-vn` would report the gate green
+ * while `currentTermsTarget()` (base slugs only) still 503s, and a Vietnamese
+ * revision numbered 2.2 would trip the Thai baseline hash check and 503 a
+ * deploy that is in fact healthy.
+ *
+ * Chosen semantics: the base Terms and Privacy documents must be present,
+ * public, effective and hash-clean; market variants are OPTIONAL and are
+ * ignored outright, so they can neither satisfy a requirement nor raise a
+ * blocker. The alternative — requiring a variant per launched market — would
+ * 503 today's Thailand-only deployment on VN, PH and LA the moment it shipped.
+ *
+ * A row with no slug is a base document: pre-#1907 rows carry no market and
+ * the projection is the only thing that supplies the field, so the
+ * conservative reading keeps today's verdict byte-identical.
+ */
+function isBaseDocument(revision: LegalAvailabilityRecord): boolean {
+  return !LEGAL_MARKET_VARIANT_SLUG_PATTERN.test(String(revision.slug ?? ''));
+}
+
 export function legalAvailabilityReadiness(
-  revisions: LegalAvailabilityRecord[],
+  allRevisions: LegalAvailabilityRecord[],
   now: Date = new Date(),
 ): LegalAvailabilityReadiness {
   const nowMs = now.getTime();
   const blockers: string[] = [];
+  const revisions = allRevisions.filter(isBaseDocument);
 
   const terms = revisions.filter(
     (revision) => revision.type === 'terms_of_service',

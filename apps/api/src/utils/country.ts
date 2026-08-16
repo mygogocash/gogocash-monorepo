@@ -33,6 +33,83 @@ const LABEL_TO_ISO2: Readonly<Record<string, string>> = {
 };
 
 /**
+ * Every label the table knows. Exported so a property test can assert the
+ * write-side tokeniser and the read-side regex agree on all of them.
+ */
+export const KNOWN_COUNTRY_LABELS: readonly string[] =
+  Object.keys(LABEL_TO_ISO2);
+
+/**
+ * Labels containing the very character a country LIST uses as its separator
+ * (today only `korea, republic of`). Derived from the table rather than
+ * hardcoded, so adding another comma-bearing label cannot silently
+ * reintroduce #1910. Longest first: a longer label must win before a shorter
+ * one can consume its prefix.
+ */
+const COMMA_BEARING_LABELS: readonly string[] = KNOWN_COUNTRY_LABELS.filter(
+  (label) => label.includes(','),
+).sort((a, b) => b.length - a.length);
+
+/**
+ * Comma-free stand-in used while splitting. Contains no comma, so it survives
+ * the split intact, and no real country label can collide with it.
+ */
+const COMMA_LABEL_PLACEHOLDER_PREFIX = '__gogocash_country_label__';
+
+/**
+ * Split a comma-separated country list into entries WITHOUT shredding a label
+ * that itself contains a comma.
+ *
+ * `'Thailand, Korea, Republic of'` → `['Thailand', 'Korea, Republic of']`, not
+ * `['Thailand', 'Korea', 'Republic of']`. A naive `split(',')` produced the
+ * latter, so `countries_iso` was written as `['TH','KOREA','REPUBLIC OF']` and
+ * disagreed with `countryFilterRegex` on the same document (#1910).
+ *
+ * Single splitter for country lists — `legacyRouteCountries` in
+ * `brand.service.ts` delegates here instead of keeping its own Korea regex.
+ */
+export function splitCountryList(value: string | null | undefined): string[] {
+  const raw = String(value ?? '');
+  if (!raw.trim()) return [];
+
+  // Swap each known comma-bearing label for a comma-free placeholder, split on
+  // the separator, then restore. The ORIGINAL matched text is restored, not the
+  // table key, so this stays a pure splitter: callers that persist the label
+  // (brand_routes.country) keep their casing, and callers that canonicalise
+  // (countriesToIso2Tokens) map it afterwards as they always did.
+  // Case-insensitive and tolerant of feed spacing ('Korea,Republic of').
+  const originals: string[] = [];
+  let masked = raw;
+  for (const label of COMMA_BEARING_LABELS) {
+    const pattern = new RegExp(
+      label
+        .split(',')
+        .map((segment) => escapeRegexToken(segment.trim()))
+        .join('\\s*,\\s*'),
+      'gi',
+    );
+    masked = masked.replace(pattern, (match) => {
+      const index = originals.push(match) - 1;
+      return `${COMMA_LABEL_PLACEHOLDER_PREFIX}${index}`;
+    });
+  }
+
+  return masked
+    .split(',')
+    .map((part) => {
+      const trimmed = part.trim();
+      if (!trimmed.startsWith(COMMA_LABEL_PLACEHOLDER_PREFIX)) return trimmed;
+      const index = Number(
+        trimmed.slice(COMMA_LABEL_PLACEHOLDER_PREFIX.length),
+      );
+      return Number.isInteger(index) && originals[index] !== undefined
+        ? originals[index]
+        : trimmed;
+    })
+    .filter((part) => Boolean(part));
+}
+
+/**
  * Convert any country string (ISO-2, full English name, mixed case, padded
  * whitespace) to canonical ISO-2 uppercase.
  *
@@ -133,9 +210,7 @@ export function countriesToIso2Tokens(
   countries: string | null | undefined,
 ): string[] {
   const tokens: string[] = [];
-  for (const part of String(countries ?? '').split(',')) {
-    const trimmed = part.trim();
-    if (!trimmed) continue;
+  for (const trimmed of splitCountryList(countries)) {
     const lowered = trimmed.toLowerCase();
     const token =
       lowered === 'international' || lowered === 'global'

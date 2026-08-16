@@ -917,6 +917,12 @@ export interface WithdrawQuery {
   status?: string;
   /** Server-side filter: e.g. bank_transfer, web3, crypto */
   method?: string;
+  /**
+   * #1890 — server-side launch-market scope (TH | VN | PH | LA). An
+   * unsupported value is IGNORED by the API (full list returned), never 400'd
+   * and never folded to TH.
+   */
+  market?: string;
 }
 
 export interface ConversionQuery {
@@ -1029,6 +1035,11 @@ export interface UserID {
 export interface DataWithdrawsList {
   user_id: UserID;
   _id: string;
+  /**
+   * #1890 — denormalised launch market, stamped at creation. Absent on every
+   * row written before the field existed; render those as unknown, not TH.
+   */
+  market?: string;
   address: string;
   account_number: string;
   account_name: string;

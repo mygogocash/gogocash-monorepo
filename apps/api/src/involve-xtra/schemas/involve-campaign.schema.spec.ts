@@ -41,4 +41,19 @@ describe('InvolveCampaignSchema', () => {
       expect.anything(),
     ]);
   });
+
+  // #1912 item 2 — campaigns are pulled per market (`filters[country]`), so a
+  // VN/PH voucher lands in the same collection as the TH ones. Without a market
+  // dimension the deal surface cannot tell them apart and mixes them.
+  it('carries the market dimension so multi-market vouchers cannot mix', () => {
+    expect(InvolveCampaignSchema.path('country')).toBeDefined();
+    expect(InvolveCampaignSchema.path('country').options.required).toBe(true);
+  });
+
+  it('declares the market-scoped serving index (mirrors involve_shops)', () => {
+    expect(InvolveCampaignSchema.indexes()).toContainEqual([
+      { source: 1, country: 1, active: 1 },
+      expect.anything(),
+    ]);
+  });
 });

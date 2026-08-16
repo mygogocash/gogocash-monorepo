@@ -431,6 +431,70 @@ describe('UserService', () => {
         ],
       });
     });
+
+    // #1890 — an operator scoping the console to one launch market.
+    describe('market filter', () => {
+      it('findAll > given a non-default market > then it filters on exactly that market', async () => {
+        await service.findAll(1, 10, undefined, 'VN');
+
+        expect(find).toHaveBeenCalledWith({ market: 'VN' });
+        expect(countDocuments).toHaveBeenCalledWith({ market: 'VN' });
+      });
+
+      it('findAll > given a lowercase market > then it canonicalises before matching', async () => {
+        await service.findAll(1, 10, undefined, '  ph  ');
+
+        expect(find).toHaveBeenCalledWith({ market: 'PH' });
+      });
+
+      // Users registered before the `market` prop existed carry no field at
+      // all. They are TH by the storage contract, so the home-market view must
+      // keep showing them.
+      it('findAll > given the default market > then rows with no market still match', async () => {
+        await service.findAll(1, 10, undefined, 'TH');
+
+        expect(find).toHaveBeenCalledWith({
+          market: { $in: ['TH', null] },
+        });
+      });
+
+      it('findAll > given a market plus a search term > then both narrow the query', async () => {
+        await service.findAll(1, 10, 'alice', 'VN');
+
+        expect(find).toHaveBeenCalledWith({
+          market: 'VN',
+          $or: [
+            { username: { $regex: 'alice', $options: 'i' } },
+            { email: { $regex: 'alice', $options: 'i' } },
+            { address: { $regex: 'alice', $options: 'i' } },
+            { mobile: { $regex: 'alice', $options: 'i' } },
+          ],
+        });
+      });
+
+      // The regression that matters most: adding the parameter must not change
+      // a single unfiltered call.
+      it.each([undefined, '', '   '])(
+        'findAll > given no market %p > then the query is byte-identical to the legacy unfiltered query',
+        async (market) => {
+          await service.findAll(1, 10, undefined, market);
+
+          expect(find).toHaveBeenCalledWith({});
+          expect(countDocuments).toHaveBeenCalledWith({});
+        },
+      );
+
+      // A market we have not launched must not silently answer with the Thai
+      // list, and must not answer with nothing either.
+      it.each(['SG', 'MY', 'SEA', 'not-a-place'])(
+        'findAll > given unsupported market %p > then the filter is ignored, not folded to TH',
+        async (market) => {
+          await service.findAll(1, 10, undefined, market);
+
+          expect(find).toHaveBeenCalledWith({});
+        },
+      );
+    });
   });
 
   describe('getBalanceMyCashback', () => {

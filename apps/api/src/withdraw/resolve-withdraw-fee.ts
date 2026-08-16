@@ -1,27 +1,23 @@
+import {
+  type WithdrawFeeRateLike,
+  resolveWithdrawFeeRule,
+} from '@gogocash/contracts';
+
 export type WithdrawFeeDiscountMode = 'fixed' | 'percent' | 'waive';
 
 /**
- * Admin-authored per-market fee rule (FeeRate.withdraw_regions). Written by
- * the Fee admin since the schema shipped, but never read until M0.3 wired it
- * into `resolveBaseWithdrawFee` for the SEA expansion.
+ * Admin-authored per-market fee rule (FeeRate.withdraw_regions) and the
+ * FeeRate shape it hangs off.
+ *
+ * Both shapes AND the precedence between them now live in
+ * `@gogocash/contracts` (`market-withdraw.ts`), so the customer app's mirror
+ * resolves identically instead of keeping a second, older copy of the rule
+ * that could quote a fee this server would not charge (#1905).
  */
-export type WithdrawFeeRegionRuleLike = {
-  countryCode?: string;
-  currency?: string;
-  feeWithdraw?: number;
-  minimumWithdraw?: number;
-};
-
-export type WithdrawFeeRateLike = {
-  fee_withdraw_thb?: number;
-  fee_withdraw_usd?: number;
-  minimum_withdraw_thb?: number;
-  minimum_withdraw_usd?: number;
-  global_withdraw_fee?: number;
-  global_minimum_withdraw?: number;
-  global_withdraw_currency?: string;
-  withdraw_regions?: WithdrawFeeRegionRuleLike[];
-};
+export type {
+  WithdrawFeeRateLike,
+  WithdrawFeeRegionRuleLike,
+} from '@gogocash/contracts';
 
 export type WithdrawFeeCouponLike = {
   _id: string;
@@ -94,77 +90,27 @@ export function normalizeWithdrawFeeCouponCode(code: string): string {
   return code.trim().toUpperCase();
 }
 
+/**
+ * Base fee and minimum for a withdrawal.
+ *
+ * Precedence lives in `@gogocash/contracts` so this server and the customer
+ * app's `resolveWithdrawFeeAndMin` mirror cannot disagree about what a member
+ * will be charged. Summary (founder decision 2026-08-16, #1905):
+ * non-default-market region rule > global override > per-currency scalar.
+ * Thailand never reads a region rule, which keeps live Thai fees fixed even if
+ * a TH row was authored into `withdraw_regions` while it was still unread.
+ */
 export function resolveBaseWithdrawFee(
   feeRate: WithdrawFeeRateLike,
   currency: string,
   market?: string,
 ): { baseFee: number; minWithdraw: number; currency: string } {
-  const normalized = currency.toUpperCase();
-  const usesThbLane = normalized === 'THB';
-  const feeCurrency = usesThbLane ? 'THB' : 'USD';
-
-  // A per-market region rule wins over every scalar lane below. Matched on
-  // (countryCode = user market, currency = fee lane); absent market or no
-  // matching rule falls through to the historical THB/USD behavior, so TH
-  // is byte-identical until an admin authors a TH rule.
-  const marketCode = market?.trim().toUpperCase();
-  if (marketCode) {
-    const rule = (feeRate.withdraw_regions ?? []).find(
-      (candidate) =>
-        String(candidate.countryCode ?? '').toUpperCase() === marketCode &&
-        String(candidate.currency ?? '').toUpperCase() === feeCurrency,
-    );
-    if (
-      rule &&
-      typeof rule.feeWithdraw === 'number' &&
-      typeof rule.minimumWithdraw === 'number'
-    ) {
-      return {
-        baseFee: asNonNegativeNumber(rule.feeWithdraw),
-        minWithdraw: asNonNegativeNumber(rule.minimumWithdraw),
-        currency: feeCurrency,
-      };
-    }
-  }
-
-  const globalCurrency = (
-    feeRate.global_withdraw_currency || 'THB'
-  ).toUpperCase();
-  const useGlobal =
-    typeof feeRate.global_withdraw_fee === 'number' &&
-    globalCurrency === feeCurrency;
-
-  if (usesThbLane) {
-    return {
-      baseFee: useGlobal
-        ? asNonNegativeNumber(feeRate.global_withdraw_fee)
-        : asNonNegativeNumber(feeRate.fee_withdraw_thb),
-      minWithdraw: useGlobal
-        ? asNonNegativeNumber(
-            feeRate.global_minimum_withdraw,
-            asNonNegativeNumber(feeRate.minimum_withdraw_thb),
-          )
-        : asNonNegativeNumber(feeRate.minimum_withdraw_thb),
-      currency: 'THB',
-    };
-  }
-
+  const resolved = resolveWithdrawFeeRule(feeRate, currency, market);
   return {
-    baseFee: useGlobal
-      ? asNonNegativeNumber(feeRate.global_withdraw_fee)
-      : asNonNegativeNumber(feeRate.fee_withdraw_usd),
-    minWithdraw: useGlobal
-      ? asNonNegativeNumber(
-          feeRate.global_minimum_withdraw,
-          asNonNegativeNumber(feeRate.minimum_withdraw_usd),
-        )
-      : asNonNegativeNumber(feeRate.minimum_withdraw_usd),
-    currency: 'USD',
+    baseFee: resolved.baseFee,
+    minWithdraw: resolved.minWithdraw,
+    currency: resolved.currency,
   };
-}
-
-function roundMoney(value: number): number {
-  return Math.round(value * 100) / 100;
 }
 
 function withdrawCurrencyScale(currency: string): number {
@@ -272,8 +218,17 @@ export function applyWithdrawFeeCouponDiscount(input: {
     }
   }
 
-  discount = roundMoney(Math.min(discount, input.baseFee));
-  const finalFee = roundMoney(Math.max(0, input.baseFee - discount));
+  // Money is normalised at the CURRENCY's own scale, never a flat 2dp (#1888).
+  // USD here is the stablecoin lane: six decimals, so a 33%-of-0.5 discount is
+  // 0.165 and not 0.17.
+  discount = normalizeWithdrawAmount(
+    Math.min(discount, input.baseFee),
+    input.currency,
+  );
+  const finalFee = normalizeWithdrawAmount(
+    Math.max(0, input.baseFee - discount),
+    input.currency,
+  );
 
   return {
     ok: true,
@@ -357,7 +312,14 @@ export function resolveWithdrawFeePreview(input: {
     };
   }
 
-  const youWillReceive = roundMoney(canonicalAmount - finalFee);
+  // One formula for this field on every path (#1888). It was previously
+  // rounded to 2dp here and normalised at the currency scale on the GoGoPass
+  // override path, so the same quote had two values depending on whether a
+  // benefit applied.
+  const youWillReceive = normalizeWithdrawAmount(
+    canonicalAmount - finalFee,
+    base.currency,
+  );
   if (youWillReceive < 0) {
     return { ok: false, reason: 'negative_receive' };
   }
@@ -370,7 +332,10 @@ export function resolveWithdrawFeePreview(input: {
     discount,
     final_fee: finalFee,
     you_will_receive: youWillReceive,
-    remaining_cashback: roundMoney(canonicalAvailableBalance - canonicalAmount),
+    remaining_cashback: normalizeWithdrawAmount(
+      canonicalAvailableBalance - canonicalAmount,
+      base.currency,
+    ),
     currency: base.currency,
     ...(couponMeta ? { coupon: couponMeta } : {}),
   };

@@ -78,7 +78,7 @@ import type { MissingOrderBrandOption } from '@gogocash/contracts';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { countriesToIso2Tokens, countryFilterRegex } from 'src/utils/country';
-import { toMarket } from 'src/utils/market';
+import { parseMarketListFilter, toMarket } from 'src/utils/market';
 import { requireObjectId, mongoSetUpdate } from 'src/common/mongo-query';
 import {
   coerceOptionalDayCount,
@@ -841,7 +841,7 @@ export class OfferService implements OnApplicationBootstrap {
     country?: string,
     admin = false,
     /** Admin-only curation filters. Ignored on public (`admin=false`) calls. */
-    adminFilters: { status?: string; source?: string } = {},
+    adminFilters: { status?: string; source?: string; market?: string } = {},
   ) {
     const filter: any = {};
     if (search) {
@@ -912,6 +912,34 @@ export class OfferService implements OnApplicationBootstrap {
       }
       if (adminFilters.source) {
         filter.source = adminFilters.source;
+      }
+      // #1890 — the shared admin market scope. An offer has no `market` of its
+      // own; it belongs to a market by the countries it lists. Prefer the
+      // indexed `countries_iso` multikey and keep the legacy `countries` regex
+      // as an OR fallback: the M2 backfill has not reached every row, and
+      // reading `countries_iso` alone would silently empty the catalogue view
+      // for un-backfilled offers.
+      const marketFilter = parseMarketListFilter(adminFilters.market);
+      if (marketFilter) {
+        const legacyRegex = countryFilterRegex(marketFilter);
+        if (!Array.isArray(filter.$and)) {
+          filter.$and = [];
+        }
+        filter.$and.push({
+          $or: [
+            {
+              // `International`/`Global` offers are sold in every market and
+              // must not vanish when one is selected (#728) — same tokens the
+              // legacy regex already folds in.
+              countries_iso: {
+                $in: [marketFilter, 'INTERNATIONAL', 'GLOBAL'],
+              },
+            },
+            ...(legacyRegex
+              ? [{ countries: { $regex: legacyRegex, $options: 'i' } }]
+              : []),
+          ],
+        });
       }
     }
     let listQuery = this.offerModel.find(filter);

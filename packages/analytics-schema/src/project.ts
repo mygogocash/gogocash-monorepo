@@ -71,6 +71,13 @@ export const ALLOWED_SUPER_PROP_KEYS: ReadonlySet<string> = new Set([
   "locale",
   "region",
   "login_state",
+  // The member's launch market (TH/VN/PH/LA). Distinct from `region`, which is
+  // the freely-flippable browse filter: `market` is server-authoritative and
+  // decides the ledger currency and payout rail, so it is the dimension a
+  // per-market funnel must be cut on. Without this entry the tracker's
+  // `setAnalyticsMarket` call is silently dropped before it reaches PostHog
+  // (#1912 item 7).
+  "market",
   "session_id",
   "analytics_session_id",
   "is_telegram_miniapp",

@@ -364,6 +364,24 @@ describe('AdminController', () => {
         'nike',
         'mykey',
         'approved',
+        undefined,
+      );
+    });
+
+    // #1890 — `market` is the LAST service argument, after status. Its slot is
+    // pinned here because the query-param order and the service order already
+    // disagree once (search/status/key), so an appended argument is exactly the
+    // kind of thing a later edit slides into the wrong position.
+    it('getConversionAll > given a market param > then it is forwarded last, after status', () => {
+      controller.getConversionAll('1', '10', undefined, 'approved', undefined, 'VN');
+
+      expect(adminService.getConversionAll).toHaveBeenCalledWith(
+        1,
+        10,
+        undefined,
+        undefined,
+        'approved',
+        'VN',
       );
     });
 
@@ -377,6 +395,7 @@ describe('AdminController', () => {
       expect(adminService.getConversionAll).toHaveBeenCalledWith(
         1,
         10,
+        undefined,
         undefined,
         undefined,
         undefined,
@@ -395,6 +414,7 @@ describe('AdminController', () => {
         2,
         20,
         'term',
+        undefined,
         undefined,
         undefined,
       );
@@ -418,6 +438,28 @@ describe('AdminController', () => {
         'term',
         'approved',
         'bank_transfer',
+        undefined,
+      );
+    });
+
+    // #1890 — the market <select> must reach the service, in the last slot.
+    it('withdrawAll > given a market param > then getWithdrawAll receives it after method', () => {
+      controller.withdrawAll(
+        20 as never,
+        2 as never,
+        'term',
+        'approved' as never,
+        'bank_transfer' as never,
+        'VN' as never,
+      );
+
+      expect(adminService.getWithdrawAll).toHaveBeenCalledWith(
+        2,
+        20,
+        'term',
+        'approved',
+        'bank_transfer',
+        'VN',
       );
     });
   });

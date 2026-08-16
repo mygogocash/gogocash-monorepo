@@ -31,7 +31,7 @@ const PUBLIC_SHOP_FIELDS =
   'trackingLink categoryKey country periodEnd offerId parentOfferName';
 const PUBLIC_CAMPAIGN_FIELDS =
   'campaignBannerId offerName campaignName description voucherCode ' +
-  'bannerImageUrl trackingLink categoryKey withBanner dateEnd offerId';
+  'bannerImageUrl trackingLink categoryKey withBanner dateEnd offerId country';
 
 export interface Envelope<T> {
   page: number;
@@ -120,8 +120,23 @@ export class ExploreService {
     query: ExploreDealsQueryDto,
     now: Date = new Date(),
   ): Promise<Envelope<Record<string, unknown>>> {
+    // #1912 — campaigns are pulled per market into ONE collection, so the deal
+    // surface must scope by market exactly as listShops does; otherwise a VN or
+    // PH voucher renders on the TH surface. Same ISO-2/full-name tolerance:
+    // the app sends "VN", Involve rows store "Vietnam".
+    //
+    // Rows written before the market dimension existed carry no `country` and
+    // therefore match NO market. That is deliberate: their market is genuinely
+    // unknown (the sync has pulled multiple markets since M2), and serving an
+    // unknown-market voucher is the very bug being fixed. The nightly 4am
+    // campaigns sync re-stamps every live row; `POST
+    // /admin/involve-xtra/sync-campaigns` (superadmin) does it immediately.
+    const country = query.country?.trim() || DEFAULT_COUNTRY;
+    const countryRegexSource =
+      countryExactMatchRegex(country) ?? `^${escapeRegex(DEFAULT_COUNTRY)}$`;
     const filter: QueryFilter = {
       source: INVOLVE_CAMPAIGN_SOURCE,
+      country: new RegExp(countryRegexSource, 'i'),
       ...activeWindowClause('dateEnd', now),
     };
     if (query.category?.trim()) filter.categoryKey = query.category.trim();

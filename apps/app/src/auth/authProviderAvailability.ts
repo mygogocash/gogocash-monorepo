@@ -24,15 +24,38 @@ import {
 const AVAILABILITY_TIMEOUT_MS = 2_500;
 
 /**
- * Last good response, kept for the process lifetime.
+ * Last good response per market, kept for the process lifetime.
  *
  * A flaky network must not flap the sign-in screen: without this, one failed
  * refresh would drop the app back to compiled defaults and visibly add buttons
  * an admin had turned off. Deliberately in memory only — persisting it would
  * make a stale disable outlive an admin re-enabling the provider, and the
  * compiled default is a safer floor than a stale disk value.
+ *
+ * Keyed by market because that same "safer floor" argument applies to a stale
+ * OTHER-market answer (#1912 item 6). The blast radius of sharing was bounded —
+ * the matrix can only narrow the compiled set, so a foreign matrix could never
+ * surface a provider this binary would not have shown anyway — but it could
+ * hide one the member's own market enables, and compiled defaults are the
+ * better answer than another market's opinion. Keying costs nothing for the
+ * case the cache exists for: a member who stays in one market hits the same
+ * entry on every refresh, so same-market flap protection is unchanged.
+ *
+ * Bounded by the region picker's closed `RegionCode` list, so this cannot grow
+ * without an operator shipping a new region.
  */
-let lastGoodMatrix: AuthProviderAvailability | undefined;
+const lastGoodByMarket = new Map<string, AuthProviderAvailability>();
+
+/**
+ * Cache key for a market, derived exactly like the `?market=` query value.
+ *
+ * Sharing one normaliser is the point: the key and the URL cannot drift, so a
+ * blank/whitespace market — which sends no query at all — reads and writes the
+ * unscoped bucket rather than inventing a `"  "` entry that nothing else hits.
+ */
+function availabilityCacheKey(market?: string): string {
+  return market?.trim() ?? "";
+}
 
 /**
  * Keep only keys the contract recognises, and only real booleans.
@@ -81,37 +104,40 @@ export async function fetchAuthProviderAvailability(
   fetchImpl: typeof fetch = fetch,
   market?: string,
 ): Promise<AuthProviderAvailability | undefined> {
+  const cacheKey = availabilityCacheKey(market);
+
   if (!apiUrl) {
-    return lastGoodMatrix;
+    return lastGoodByMarket.get(cacheKey);
   }
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), AVAILABILITY_TIMEOUT_MS);
   try {
     // ?market resolves that market's overlay server-side (M2). Sign-in runs
-    // pre-session, so the region picker value is the market signal here; the
-    // last-good cache is deliberately market-agnostic — a stale other-market
-    // matrix still passes the client's own 4.8 coercion and beats "no data".
-    const marketParam = market?.trim()
-      ? `?market=${encodeURIComponent(market.trim())}`
+    // pre-session, so the region picker value is the market signal here, and
+    // the last-good cache is keyed by the same value so a failed refresh falls
+    // back to THIS market's last answer or to compiled defaults — never to
+    // another market's matrix.
+    const marketParam = cacheKey
+      ? `?market=${encodeURIComponent(cacheKey)}`
       : "";
     const response = await fetchImpl(
       `${apiUrl.replace(/\/+$/, "")}/auth/provider-availability${marketParam}`,
       { headers: { Accept: "application/json" }, signal: controller.signal },
     );
     if (!response.ok) {
-      return lastGoodMatrix;
+      return lastGoodByMarket.get(cacheKey);
     }
     const parsed = parseAuthProviderAvailability(await response.json());
     if (!parsed) {
-      return lastGoodMatrix;
+      return lastGoodByMarket.get(cacheKey);
     }
-    lastGoodMatrix = parsed;
+    lastGoodByMarket.set(cacheKey, parsed);
     return parsed;
   } catch {
     // Timeout, abort, offline, or malformed JSON. All of them mean "no opinion
     // available", never "disable everything".
-    return lastGoodMatrix;
+    return lastGoodByMarket.get(cacheKey);
   } finally {
     clearTimeout(timeout);
   }
@@ -137,5 +163,5 @@ export function resolveAvailabilityPlatform(
 
 /** Reset the process cache. Tests only — never call this from app code. */
 export function resetAuthProviderAvailabilityCacheForTests(): void {
-  lastGoodMatrix = undefined;
+  lastGoodByMarket.clear();
 }

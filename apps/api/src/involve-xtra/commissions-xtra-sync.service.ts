@@ -176,7 +176,11 @@ export class CommissionsXtraSyncService {
       pages += page.pages;
       fetched += page.rows.length;
       for (const raw of page.rows) {
-        const mapped = mapCampaignRow(raw);
+        // #1912 — stamp the market this page was pulled for. The provider row
+        // carries no country, so this request filter is the only place the
+        // market is known; without it every market's vouchers become one
+        // undifferentiated pool and VN/PH rows serve on the TH deal surface.
+        const mapped = mapCampaignRow(raw, country);
         if (!mapped) {
           skipped += 1;
           continue;

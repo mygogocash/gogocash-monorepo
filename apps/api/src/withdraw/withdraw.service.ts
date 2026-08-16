@@ -51,6 +51,7 @@ import {
 } from 'src/customer-billing/revenuecat.types';
 import {
   assertWithdrawalRequestsEnabled,
+  assertPayoutRailAllowedForMarket,
   assertWithdrawalRequestsEnabledForMarket,
   assertWithdrawalSettlementsEnabled,
 } from './withdraw-gate';
@@ -93,6 +94,7 @@ import { FeeRate } from './schemas/feeRate.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { WithdrawMethod } from './schemas/withdrawMethod.schema';
 import { rateCurrencyUSD, thaiBanks } from 'src/utils/helper';
+import { toMarket } from 'src/utils/market';
 import {
   buildAutoMyCashbackWithdrawFields,
   shouldAutoIncludeMyCashback,
@@ -770,6 +772,27 @@ export class WithdrawService {
    * FeeRate.withdraw_regions rule (M0.3). Absent for pre-market accounts,
    * which keeps them on the historical THB/USD scalar lanes.
    */
+  /**
+   * #1890 / #1912 item 5 — the launch market to DENORMALISE onto a withdraw row
+   * at creation, taken from the already-loaded requester document.
+   *
+   * Every intake lane loads the full user doc before it writes, so this costs
+   * no extra read. It returns `undefined` (rather than `toMarket`'s TH
+   * fallback) for a legacy account that carries no market: the row is left
+   * unmarked instead of being stamped with a market the account never had.
+   * The admin read filter folds unmarked rows into the TH view, so nothing
+   * disappears — but nothing is asserted either.
+   *
+   * Miss a lane and the failure is silent: the row lists under TH and a VN
+   * payout shows up in the Thai queue.
+   */
+  private denormalisedRowMarket(owner: unknown): string | undefined {
+    const market = (owner as { market?: unknown } | null | undefined)?.market;
+    return typeof market === 'string' && market.trim()
+      ? toMarket(market)
+      : undefined;
+  }
+
   private async resolveUserMarket(userId: string): Promise<string | undefined> {
     const requester = await this.userModel
       .findById(userId, { market: 1 })
@@ -1145,6 +1168,9 @@ export class WithdrawService {
           [
             {
               user_id: new Types.ObjectId(authenticatedUserId),
+              // #1890 — signature-reservation lane. Easy to miss because it
+              // shares no field list with the other intakes.
+              market: this.denormalisedRowMarket(user),
               status: 'pending',
               address: normalizedAddress,
               tx_hash: '',
@@ -2536,6 +2562,13 @@ export class WithdrawService {
     options: {
       ggcWithdrawFeeThb: number;
       availableGgcThb?: number;
+      /**
+       * #1890 — the parent withdrawal's denormalised market. Passed in rather
+       * than re-read: the companion is part of the SAME payout and must never
+       * end up in a different market bucket than its parent, which a second
+       * lookup could allow if the account moved market mid-transaction.
+       */
+      market?: string;
     },
   ): Promise<Types.ObjectId | undefined> {
     const myCashback = await this.checkWithdrawMyCashback(userId);
@@ -2564,9 +2597,11 @@ export class WithdrawService {
     if (!built.fields) {
       return undefined;
     }
-    const [created] = await this.withdrawModel.create([built.fields], {
-      session,
-    });
+    const [created] = await this.withdrawModel.create(
+      // #1890 — inherit the parent's market so one payout is one bucket.
+      [{ ...built.fields, market: options.market }],
+      { session },
+    );
     return created?._id;
   }
 
@@ -3064,6 +3099,13 @@ export class WithdrawService {
     if (!user) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
+    // #1912 item 4 — this legacy on-chain lane checked only the global valves,
+    // so the per-market launch switch failed OPEN here while both sibling
+    // intake paths honoured it. The rail is effectively dead (settlement always
+    // 503s), but the gap should not outlive it.
+    assertWithdrawalRequestsEnabledForMarket(
+      (user as { market?: string }).market,
+    );
     const amountNet = Number(createWithdrawDto.amount_net ?? 0);
     const transactionHash = createWithdrawDto.tx_hash
       ? requireCanonicalEvmTransactionHash(createWithdrawDto.tx_hash)
@@ -3295,6 +3337,7 @@ export class WithdrawService {
               session,
               {
                 ggcWithdrawFeeThb: Number(feeRate?.fee_withdraw_thb ?? 0),
+                market: this.denormalisedRowMarket(user),
               },
             );
           }
@@ -3355,6 +3398,8 @@ export class WithdrawService {
           [
             {
               user_id: new Types.ObjectId(user._id),
+              // #1890 — legacy on-chain lane.
+              market: this.denormalisedRowMarket(user),
               // V-2b: always 'pending'. The server no longer self-approves from a
               // client-supplied tx_hash — an admin confirms on-chain settlement via
               // approveWithdrawRequest. Balance is already reserved either way:
@@ -3401,6 +3446,7 @@ export class WithdrawService {
             session,
             {
               ggcWithdrawFeeThb: Number(feeRate?.fee_withdraw_thb ?? 0),
+              market: this.denormalisedRowMarket(user),
             },
           );
         }
@@ -3973,6 +4019,8 @@ export class WithdrawService {
             [
               {
                 user_id: user._id,
+                // #1890 — MiniPay manual lane.
+                market: this.denormalisedRowMarket(user),
                 status: 'pending',
                 address: canonicalAddress,
                 account_name: user.username || '',
@@ -4584,6 +4632,15 @@ export class WithdrawService {
     assertWithdrawalRequestsEnabledForMarket(
       (user as { market?: string }).market,
     );
+    // #1906 — the market must actually have a fiat rail. Checked here, before
+    // the idempotency key is minted and well before runSerializedWithdraw opens
+    // its transaction, so a rejected request leaves no reservation or coupon
+    // state behind. The client tab gating is presentation only; installed older
+    // binaries still reach this endpoint.
+    assertPayoutRailAllowedForMarket(
+      (user as { market?: string }).market,
+      'bank',
+    );
     // New clients persist a command key. Older installed clients are reconciled
     // by effect inside the same per-user serialized transaction for a bounded
     // retry window, so a lost response does not create a second payout.
@@ -4821,6 +4878,8 @@ export class WithdrawService {
           [
             {
               user_id: new Types.ObjectId(user._id),
+              // #1890 — bank-transfer lane.
+              market: this.denormalisedRowMarket(user),
               status: 'pending',
               address: '',
               account_name: accountName,
@@ -4912,6 +4971,7 @@ export class WithdrawService {
             {
               ggcWithdrawFeeThb: Number(preview.final_fee ?? 0),
               availableGgcThb: availableBalance,
+              market: this.denormalisedRowMarket(user),
             },
           );
         }
@@ -5106,6 +5166,13 @@ export class WithdrawService {
     if (!user) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
+    // #1906 — refuse to persist a Thai fiat payout method for a market with no
+    // fiat rail. Blocking only the withdrawal would still let a VN member save
+    // a Thai bank account and believe it is a usable payout destination.
+    assertPayoutRailAllowedForMarket(
+      (user as { market?: string }).market,
+      'bank',
+    );
     const ownerId = new Types.ObjectId(user._id);
     const checkDup = await this.withdrawMethodModel.findOne({
       account_no: mongoEq(accountNo),

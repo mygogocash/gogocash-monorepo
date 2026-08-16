@@ -35,6 +35,13 @@ import {
   PUBLIC_STATUSES,
   type LegalAvailabilityRecord,
 } from './legal-availability-readiness';
+import { DEFAULT_MARKET, type Market } from 'src/utils/market';
+import {
+  legalLocaleForSlug,
+  legalMarketForSlug,
+  LEGAL_MARKET_VARIANT_SLUG_PATTERN,
+  type LegalLocale,
+} from './legal-locales';
 import { LegalDocument } from './schemas/legal-document.schema';
 import { LegalDocumentRevision } from './schemas/legal-document-revision.schema';
 import { TermsAcceptance } from './schemas/terms-acceptance.schema';
@@ -88,9 +95,14 @@ export function isSafeLegalVersion(value: string): boolean {
   );
 }
 
+/**
+ * `slug` selects the locale the second rendition must be written in (#1907):
+ * a `<slug>-<market>` variant is validated against that market's language, a
+ * base document (or an absent slug) against Thai exactly as before.
+ */
 export function assertLegalMarkdown(
   value: string,
-  context?: { type: LegalDocumentType; version: string },
+  context?: { slug?: string; type?: LegalDocumentType; version?: string },
 ): string {
   const markdown = canonicalizeLegalMarkdown(value);
   if (!markdown.trim()) throw new BadRequestException('markdown is required');
@@ -102,9 +114,13 @@ export function assertLegalMarkdown(
       'markdown contains unsupported control characters',
     );
   }
-  if (!/[A-Za-z]/u.test(markdown) || !/[\u0E00-\u0E7F]/u.test(markdown)) {
+  const locale = legalLocaleForSlug(context?.slug);
+  if (
+    !/[A-Za-z]/u.test(markdown) ||
+    (locale.script !== null && !locale.script.test(markdown))
+  ) {
     throw new BadRequestException(
-      'markdown must contain both English and Thai content',
+      `markdown must contain both English and ${locale.language} content`,
     );
   }
   if (
@@ -141,19 +157,24 @@ export function assertLegalMarkdown(
   if (/\]\(/u.test(scrubbed)) {
     throw new BadRequestException('invalid or oversized Markdown link');
   }
-  if (context) {
-    assertLegalMarkdownParity(markdown, context);
+  if (context?.type && context?.version) {
+    assertLegalMarkdownParity(markdown, {
+      type: context.type,
+      version: context.version,
+      locale,
+    });
   }
   return markdown;
 }
 
 function assertLegalMarkdownParity(
   markdown: string,
-  context: { type: LegalDocumentType; version: string },
+  context: { type: LegalDocumentType; version: string; locale: LegalLocale },
 ): void {
+  const { locale } = context;
   if (
     !markdown.includes(`**Version:** ${context.version}`) ||
-    !markdown.includes(`**เวอร์ชัน:** ${context.version}`)
+    !markdown.includes(`**${locale.versionLabel}:** ${context.version}`)
   ) {
     throw new BadRequestException(
       'Legal document version metadata does not match its revision',
@@ -162,14 +183,14 @@ function assertLegalMarkdownParity(
   if (
     context.type === 'terms_of_service' &&
     (!markdown.includes('# Terms of Service') ||
-      !markdown.includes('# เงื่อนไขการใช้งาน'))
+      !markdown.includes(locale.headings.terms_of_service))
   ) {
     throw new BadRequestException('Terms of Service headings are missing');
   }
   if (
     context.type === 'privacy_notice' &&
     (!markdown.includes('# Privacy Notice') ||
-      !markdown.includes('# ประกาศความเป็นส่วนตัว'))
+      !markdown.includes(locale.headings.privacy_notice))
   ) {
     throw new BadRequestException('Privacy Notice headings are missing');
   }
@@ -363,7 +384,9 @@ export class LegalDocumentService {
 
   async createDocument(dto: CreateLegalDocumentDto, actor: AdminActor) {
     this.assertSlug(dto.slug);
+    const market = this.assertAuthorableMarket(dto.slug);
     const markdown = assertLegalMarkdown(dto.markdown, {
+      slug: dto.slug,
       type: dto.type,
       version: dto.version,
     });
@@ -377,6 +400,10 @@ export class LegalDocumentService {
               slug: dto.slug,
               type: dto.type,
               ...(dto.type === 'general' ? {} : { singleton_key: dto.type }),
+              // The singleton slot is (singleton_key, market) since #1907, so
+              // a market variant occupies its own slot instead of colliding
+              // with the base document. Base documents stay unmarked.
+              ...(market ? { market } : {}),
               revision: 0,
               archived_at: null,
             },
@@ -499,7 +526,7 @@ export class LegalDocumentService {
     if (dto.navigation !== undefined)
       patch.navigation = this.navigation(dto.navigation);
     if (dto.markdown !== undefined) {
-      const markdown = assertLegalMarkdown(dto.markdown);
+      const markdown = assertLegalMarkdown(dto.markdown, { slug });
       patch.markdown = markdown;
       patch.content_sha256 = legalContentSha256(markdown);
     }
@@ -523,6 +550,7 @@ export class LegalDocumentService {
           throw new ConflictException('Draft changed or is no longer editable');
         }
         assertLegalMarkdown(updated.markdown, {
+          slug,
           type: updated.type,
           version: updated.version,
         });
@@ -741,15 +769,24 @@ export class LegalDocumentService {
     }
   }
 
+  /**
+   * Deploy gate for the legal surface (503 `LEGAL_UNAVAILABLE` when not
+   * ready). It asserts the BASE Terms and Privacy documents are deployable —
+   * the same pair `currentTermsTarget` resolves against — so `slug` has to be
+   * projected: since #1907 a market variant shares the base document's `type`
+   * and would otherwise both satisfy and block this gate. Variants are
+   * optional and `legalAvailabilityReadiness` skips them.
+   */
   async availabilityReadiness(now = new Date()) {
     const revisions = await this.revisionModel
       .find(
         { type: { $in: ['terms_of_service', 'privacy_notice'] } },
-        // Readiness only needs these five fields. Without the projection every
+        // Readiness only needs these six fields. Without the projection every
         // revision's full `markdown` body is pulled over the wire on an
         // unauthenticated route.
         {
           _id: 0,
+          slug: 1,
           type: 1,
           version: 1,
           publication_status: 1,
@@ -764,10 +801,18 @@ export class LegalDocumentService {
     );
   }
 
+  /**
+   * The acceptance target is the BASE Terms document, never a market variant
+   * — see the note on `getCurrentForMarket`. Variants became authorable in
+   * #1907 and carry the same `type`, so without the slug exclusion a
+   * later-effective `terms-of-service-vn` would silently become the version
+   * and hash every market's users are held to.
+   */
   async currentTermsTarget(now = new Date()) {
     const current = await this.revisionModel
       .findOne({
         type: 'terms_of_service',
+        slug: { $not: LEGAL_MARKET_VARIANT_SLUG_PATTERN },
         publication_status: { $in: PUBLIC_STATUSES },
         effective_at: { $lte: now },
       })
@@ -956,6 +1001,29 @@ export class LegalDocumentService {
       throw new BadRequestException('Invalid legal document slug');
   }
 
+  /**
+   * Launch market a new document serves, or undefined for a base document.
+   *
+   * The default market has no variant: Thailand IS the base document, and
+   * every other market falls back to it. A `-th` variant is therefore always
+   * a mistake, and a dangerous one — it carries the same `type` as the base,
+   * so it would compete with the document `currentTermsTarget` resolves and a
+   * Thai member could be shown one Terms revision while acceptance is checked
+   * against another. Until #1907 the legacy unique+sparse `{singleton_key}`
+   * index blocked it as a side effect of allowing only one document per type;
+   * widening that index to `(singleton_key, market)` removed the accident, so
+   * the rule is now stated explicitly here.
+   */
+  private assertAuthorableMarket(slug: string): Market | undefined {
+    const market = legalMarketForSlug(slug);
+    if (market === DEFAULT_MARKET) {
+      throw new BadRequestException(
+        `The ${DEFAULT_MARKET} market is served by the base document; author it under the base slug instead of a -${DEFAULT_MARKET.toLowerCase()} variant`,
+      );
+    }
+    return market;
+  }
+
   private assertVersion(version: string) {
     if (!isSafeLegalVersion(version)) {
       throw new BadRequestException('Invalid legal document version');
@@ -984,6 +1052,7 @@ export class LegalDocumentService {
       throw new BadRequestException('Invalid legal document effective date');
     }
     const markdown = assertLegalMarkdown(String(draft.markdown ?? ''), {
+      slug: String(draft.slug ?? ''),
       type: draft.type,
       version: String(draft.version ?? ''),
     });

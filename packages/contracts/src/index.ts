@@ -18,6 +18,22 @@ export type {
   PlatformProviderAvailability,
 } from "./auth-provider-availability.ts";
 export {
+  DEFAULT_WITHDRAW_MARKET,
+  WITHDRAW_MARKETS,
+  allowedPayoutRailsForMarket,
+  isPayoutRailAllowedForMarket,
+  isStablecoinOnlyMarket,
+  resolveWithdrawFeeRule,
+  toWithdrawMarket,
+} from "./market-withdraw.ts";
+export type {
+  PayoutRail,
+  ResolvedWithdrawFee,
+  WithdrawFeeRateLike,
+  WithdrawFeeRegionRuleLike,
+  WithdrawMarket,
+} from "./market-withdraw.ts";
+export {
   DEFAULT_OFFER_DISPLAY_TAGS,
   normalizeOfferDisplayTags,
 } from "./offer-display-tags.ts";

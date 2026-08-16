@@ -191,4 +191,39 @@ describe('ExploreService.listDeals', () => {
 
     expect(campaignModel.find.mock.calls[0][0].offerId).toBeUndefined();
   });
+
+  // #1912 item 2 — vouchers from every configured market share one collection,
+  // so the deal surface MUST scope by market or a VN voucher renders in TH.
+  it('scopes to Thailand by default and never matches another market', async () => {
+    const campaignModel = chainModel([], 0);
+    const service = new ExploreService(
+      chainModel([], 0) as never,
+      campaignModel as never,
+    );
+
+    await service.listDeals({}, NOW);
+
+    const filter = campaignModel.find.mock.calls[0][0];
+    const country = filter.country as RegExp;
+    expect(country).toBeInstanceOf(RegExp);
+    expect(country.test('Thailand')).toBe(true);
+    expect(country.test('TH')).toBe(true);
+    expect(country.test('Vietnam')).toBe(false);
+    expect(country.test('Philippines')).toBe(false);
+  });
+
+  it('honours an explicit market and accepts the ISO-2 spelling the app sends', async () => {
+    const campaignModel = chainModel([], 0);
+    const service = new ExploreService(
+      chainModel([], 0) as never,
+      campaignModel as never,
+    );
+
+    await service.listDeals({ country: 'VN' }, NOW);
+
+    const country = campaignModel.find.mock.calls[0][0].country as RegExp;
+    expect(country.test('Vietnam')).toBe(true);
+    expect(country.test('VN')).toBe(true);
+    expect(country.test('Thailand')).toBe(false);
+  });
 });

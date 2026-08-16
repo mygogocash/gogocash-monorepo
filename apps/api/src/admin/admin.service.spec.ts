@@ -582,6 +582,102 @@ describe('AdminService', () => {
       });
     });
 
+    // #1890 — scope the payout queue to one launch market. `market` is
+    // DENORMALISED onto the withdraw row at creation (the value is immutable
+    // per row and this list is hot), so the filter is a plain field match, not
+    // a $lookup into users.
+    describe('market filter', () => {
+      function arrangeEmptyList() {
+        withdrawModel.find.mockReturnValue(makeQuery([]));
+        withdrawModel.countDocuments.mockReturnValue(makeQuery(0));
+      }
+
+      it('getWithdrawAll > given a non-default market > then only that market is queried', async () => {
+        arrangeEmptyList();
+
+        await service.getWithdrawAll(1, 10, undefined, undefined, undefined, 'VN');
+
+        expect(withdrawModel.find).toHaveBeenCalledWith({
+          market: 'VN',
+          parent_withdraw_id: null,
+        });
+        expect(withdrawModel.countDocuments).toHaveBeenCalledWith({
+          market: 'VN',
+          parent_withdraw_id: null,
+        });
+      });
+
+      it('getWithdrawAll > given a lowercase market > then it canonicalises before matching', async () => {
+        arrangeEmptyList();
+
+        await service.getWithdrawAll(1, 10, undefined, undefined, undefined, ' ph ');
+
+        expect(withdrawModel.find).toHaveBeenCalledWith({
+          market: 'PH',
+          parent_withdraw_id: null,
+        });
+      });
+
+      // Every withdrawal written before this field existed carries no market.
+      // They are TH rows by the storage contract, so the home-market view must
+      // not lose the entire payout history.
+      it('getWithdrawAll > given the default market > then legacy rows with no market still match', async () => {
+        arrangeEmptyList();
+
+        await service.getWithdrawAll(1, 10, undefined, undefined, undefined, 'TH');
+
+        expect(withdrawModel.find).toHaveBeenCalledWith({
+          market: { $in: ['TH', null] },
+          parent_withdraw_id: null,
+        });
+      });
+
+      it('getWithdrawAll > given a market plus status and search > then all three narrow the query', async () => {
+        arrangeEmptyList();
+
+        await service.getWithdrawAll(1, 10, 'abc', 'pending', undefined, 'VN');
+
+        expect(withdrawModel.find).toHaveBeenCalledWith({
+          status: 'pending',
+          market: 'VN',
+          parent_withdraw_id: null,
+          $or: [
+            { method: { $regex: 'abc', $options: 'i' } },
+            { status: { $regex: 'abc', $options: 'i' } },
+            { address: { $regex: 'abc', $options: 'i' } },
+          ],
+        });
+      });
+
+      it.each([undefined, '', '   '])(
+        'getWithdrawAll > given no market %p > then the query is byte-identical to the legacy unfiltered query',
+        async (market) => {
+          arrangeEmptyList();
+
+          await service.getWithdrawAll(1, 10, undefined, undefined, undefined, market);
+
+          expect(withdrawModel.find).toHaveBeenCalledWith({
+            parent_withdraw_id: null,
+          });
+        },
+      );
+
+      // An unlaunched market must not silently return the Thai payout queue,
+      // and must not return an empty queue that reads as "nothing to pay".
+      it.each(['SG', 'MY', 'SEA', 'not-a-place'])(
+        'getWithdrawAll > given unsupported market %p > then the filter is ignored, not folded to TH',
+        async (market) => {
+          arrangeEmptyList();
+
+          await service.getWithdrawAll(1, 10, undefined, undefined, undefined, market);
+
+          expect(withdrawModel.find).toHaveBeenCalledWith({
+            parent_withdraw_id: null,
+          });
+        },
+      );
+    });
+
     // A MyCashback companion is a SEPARATE withdraw row. Listing it top-level
     // showed the operator two requests for one payout, and pagination could put
     // the pair on different pages. It is folded into its parent instead, so one
@@ -1580,6 +1676,80 @@ describe('AdminService', () => {
       expect(limit).toBe(10);
       expect(Number.isFinite(skip)).toBe(true);
       expect(Number.isFinite(limit)).toBe(true);
+    });
+
+    // #1890 — scope the conversion ledger to one launch market. Same
+    // denormalisation as withdrawals: `market` is stamped on the row at ingest
+    // so the $match stays a single indexed field test.
+    describe('market filter', () => {
+      function arrangeEmptyLedger() {
+        feeRateModel.findOne.mockReturnValue(
+          makeQuery({ system: 10, max_cap: 100 }),
+        );
+        conversionModel.aggregate.mockReturnValue(makeQuery([]));
+        conversionModel.countDocuments.mockReturnValue(makeQuery(0));
+      }
+
+      function firstMatchStage() {
+        const pipeline = conversionModel.aggregate.mock.calls[0][0];
+        return pipeline.find((stage: any) => stage.$match).$match;
+      }
+
+      it('getConversionAll > given a non-default market > then only that market is matched', async () => {
+        arrangeEmptyLedger();
+
+        await service.getConversionAll(1, 10, undefined, undefined, undefined, 'VN');
+
+        expect(firstMatchStage()).toEqual({ market: 'VN' });
+      });
+
+      it('getConversionAll > given a lowercase market > then it canonicalises before matching', async () => {
+        arrangeEmptyLedger();
+
+        await service.getConversionAll(1, 10, undefined, undefined, undefined, ' la ');
+
+        expect(firstMatchStage()).toEqual({ market: 'LA' });
+      });
+
+      it('getConversionAll > given the default market > then legacy rows with no market still match', async () => {
+        arrangeEmptyLedger();
+
+        await service.getConversionAll(1, 10, undefined, undefined, undefined, 'TH');
+
+        expect(firstMatchStage()).toEqual({ market: { $in: ['TH', null] } });
+      });
+
+      it('getConversionAll > given a market plus a search key > then both narrow the match', async () => {
+        arrangeEmptyLedger();
+
+        await service.getConversionAll(1, 10, 'CV123', 'conversion_id', undefined, 'VN');
+
+        const match = firstMatchStage();
+        expect(match.conversion_id).toEqual({ $eq: 'CV123' });
+        expect(match.market).toBe('VN');
+      });
+
+      it.each([undefined, '', '   '])(
+        'getConversionAll > given no market %p > then the $match is byte-identical to the legacy unfiltered match',
+        async (market) => {
+          arrangeEmptyLedger();
+
+          await service.getConversionAll(1, 10, undefined, undefined, undefined, market);
+
+          expect(firstMatchStage()).toEqual({});
+        },
+      );
+
+      it.each(['SG', 'MY', 'SEA', 'not-a-place'])(
+        'getConversionAll > given unsupported market %p > then the filter is ignored, not folded to TH',
+        async (market) => {
+          arrangeEmptyLedger();
+
+          await service.getConversionAll(1, 10, undefined, undefined, undefined, market);
+
+          expect(firstMatchStage()).toEqual({});
+        },
+      );
     });
 
     it('getConversionAll > given a conversion_id search key > then it filters by exact conversion_id', async () => {

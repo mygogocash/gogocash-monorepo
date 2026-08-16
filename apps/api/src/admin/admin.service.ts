@@ -106,6 +106,10 @@ import { JobService } from 'src/withdraw/cronjob/job.service';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { anomalousApprovedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import {
+  marketListFilterMatch,
+  parseMarketListFilter,
+} from 'src/utils/market';
 import { normalizeConversionStatus } from 'src/involve/involve-postback.mapper';
 import {
   mongoCaseInsensitiveRegex,
@@ -1012,6 +1016,12 @@ export class AdminService {
     search?: string,
     status?: string,
     method?: string,
+    /**
+     * #1890 — optional launch-market scope. Matches the DENORMALISED
+     * `withdraws.market` stamped at row creation, not a $lookup into users:
+     * the value is immutable per row and this is the hot operator list.
+     */
+    market?: string,
   ) {
     const skip = (page - 1) * limit;
     // Status/method are exact-match filters (from the admin table dropdowns);
@@ -1022,6 +1032,11 @@ export class AdminService {
     // `{ $ne: null }`) can never inject Mongo query operators (CodeQL js/sql-injection).
     if (status) query.status = String(status);
     if (method) query.method = String(method);
+    // Parsed, never interpolated — `parseMarketListFilter` only ever returns a
+    // member of SUPPORTED_MARKETS or undefined, so this clause cannot carry a
+    // caller-controlled operator either.
+    const marketFilter = parseMarketListFilter(market);
+    if (marketFilter) query.market = marketListFilterMatch(marketFilter);
     if (search) {
       const safeSearch = escapeRegexLiteral(String(search));
       query.$or = [
@@ -1133,12 +1148,14 @@ export class AdminService {
     search?: string,
     key?: string,
     status?: string,
+    /** #1890 — optional launch-market scope; see `getWithdrawAll`. */
+    market?: string,
   ) {
     const fee = await this.feeRateModel.findOne().exec();
     if (!fee) {
       throw new HttpException({ message: 'Fee rate not found' }, 400);
     }
-    const filter = this.buildConversionListFilter(search, key, status);
+    const filter = this.buildConversionListFilter(search, key, status, market);
 
     const skip = (page - 1) * limit;
 
@@ -3073,8 +3090,14 @@ export class AdminService {
     search?: string,
     key?: string,
     status?: string,
+    market?: string,
   ): Record<string, unknown> {
     const filter: Record<string, unknown> = {};
+    // #1890 — launch-market scope on the denormalised `conversions.market`.
+    const marketFilter = parseMarketListFilter(market);
+    if (marketFilter) {
+      filter.market = marketListFilterMatch(marketFilter);
+    }
     if (search && key) {
       const searchKey = requireOneOf(
         key,

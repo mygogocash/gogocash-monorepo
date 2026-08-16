@@ -9,9 +9,21 @@
  *
  * A chain is usable only when BOTH hold:
  *  1. it appears in MANUAL_STABLECOIN_CHAINS below (code-reviewed allowlist), and
- *  2. its `CHAIN_ID_WITHDRAW_<CHAIN>` env is configured — receipt verification
- *     needs the chain id, so a missing env fails closed.
+ *  2. `resolveWithdrawChainConfig` — the SAME resolver the settlement path runs
+ *     through `assertManualPayoutEvidence` — accepts it.
+ *
+ * Condition 2 used to read "its `CHAIN_ID_WITHDRAW_<CHAIN>` env is configured",
+ * with a comment claiming that fails closed. It did not. Settlement also
+ * requires a non-empty `RPC_URL_<CHAIN>` and a valid
+ * `CONTRACT_WITHDRAW_ADDRESS_<CHAIN>`, and the chain ids are set in production
+ * for every chain, so intake accepted chains settlement would 503 on — leaving
+ * the reservation pending and the member's funds locked with no self-healing
+ * path (#1911). Asking the settlement resolver directly is what stops the two
+ * gates drifting again: the registry's question is "can settlement verify
+ * this?", not "is a chain id present?".
  */
+
+import { resolveWithdrawChainConfig } from './withdraw-chain';
 
 export type ManualStablecoinChain = {
   /** Uppercase chain key as stored on the withdraw record (`chain`). */
@@ -67,8 +79,9 @@ export function findManualStablecoinChain(
 
 /**
  * Resolve a withdraw record's chain to a verified payout configuration.
- * Returns null — caller refuses settlement — when the chain is not in the
- * allowlist or its chain id env is absent/invalid.
+ * Returns null — caller refuses the request — when the chain is not in the
+ * allowlist, its chain id env is absent/invalid, or the settlement path could
+ * not verify a receipt on it.
  */
 export function resolveManualPayoutChain(
   chain: unknown,
@@ -83,6 +96,17 @@ export function resolveManualPayoutChain(
   if (!entry) return null;
   const chainId = Number(env[entry.chainIdEnvKey]);
   if (!Number.isFinite(chainId) || chainId <= 0) return null;
+
+  // Ask the settlement gate itself rather than re-deriving what it needs. It
+  // throws BadRequest for an unknown chain id and ServiceUnavailable when RPC
+  // or the payout contract is missing; either way this chain cannot be settled,
+  // so intake must refuse it (#1911).
+  try {
+    resolveWithdrawChainConfig(chainId, env);
+  } catch {
+    return null;
+  }
+
   return { chain: entry.chain, chainId, currencies: entry.currencies };
 }
 

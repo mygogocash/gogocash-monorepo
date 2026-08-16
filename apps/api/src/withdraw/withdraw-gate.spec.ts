@@ -1,5 +1,9 @@
-import { ServiceUnavailableException } from '@nestjs/common';
 import {
+  BadRequestException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import {
+  assertPayoutRailAllowedForMarket,
   assertProductionClosedWithdrawalContainment,
   assertWithdrawalRequestsEnabled,
   assertWithdrawalRequestsEnabledForMarket,
@@ -66,6 +70,61 @@ describe('split withdrawal controls', () => {
   it('given split flags are unset > then existing default-enabled behavior is preserved', () => {
     expect(isWithdrawalRequestsEnabled(undefined, undefined)).toBe(true);
     expect(isWithdrawalSettlementsEnabled(undefined, undefined)).toBe(true);
+  });
+});
+
+// #1906: the stablecoin-only rule was previously enforced nowhere on the
+// server — `resolvePayoutMethodTabs` computed an allowed-rail list on the
+// client and only a single boolean was read from it, so a VN member could file
+// a THB bank withdrawal no operator could settle.
+describe('per-market payout rail policy (#1906)', () => {
+  it('refuses the Thai fiat rails for a stablecoin-only market', () => {
+    for (const market of ['VN', 'PH', 'LA']) {
+      expect(() => assertPayoutRailAllowedForMarket(market, 'bank')).toThrow(
+        BadRequestException,
+      );
+      expect(() =>
+        assertPayoutRailAllowedForMarket(market, 'promptpay'),
+      ).toThrow(BadRequestException);
+      expect(() =>
+        assertPayoutRailAllowedForMarket(market, 'crypto'),
+      ).not.toThrow();
+    }
+  });
+
+  it('leaves every Thai rail open, including for legacy accounts with no market', () => {
+    for (const market of ['TH', 'th', ' th ', undefined, null, '']) {
+      expect(() =>
+        assertPayoutRailAllowedForMarket(market, 'bank'),
+      ).not.toThrow();
+      expect(() =>
+        assertPayoutRailAllowedForMarket(market, 'promptpay'),
+      ).not.toThrow();
+      expect(() =>
+        assertPayoutRailAllowedForMarket(market, 'crypto'),
+      ).not.toThrow();
+    }
+  });
+
+  it('rejects as a permanent policy block, not a temporary pause', () => {
+    // The kill-switch valves throw ServiceUnavailable with "temporarily
+    // paused" copy. A rail a market does not have will never open by retrying,
+    // so reusing that shape would promise a recovery that never comes.
+    try {
+      assertPayoutRailAllowedForMarket('VN', 'bank');
+      throw new Error('expected a rejection');
+    } catch (error) {
+      expect(error).toBeInstanceOf(BadRequestException);
+      expect(error).not.toBeInstanceOf(ServiceUnavailableException);
+      expect((error as BadRequestException).message).toContain('VN');
+      expect((error as BadRequestException).message).not.toContain(
+        'temporarily',
+      );
+    }
+  });
+
+  it('an unrecognised market resolves to the default market rather than locking the member out', () => {
+    expect(() => assertPayoutRailAllowedForMarket('ZZ', 'bank')).not.toThrow();
   });
 });
 

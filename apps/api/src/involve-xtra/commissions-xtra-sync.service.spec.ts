@@ -144,3 +144,53 @@ describe('CommissionsXtraSyncService.syncShopeeXtra', () => {
     expect(summary.upserted).toBe(2);
   });
 });
+
+// #1912 item 2 — the campaign feed is pulled once per configured market and all
+// markets land in ONE collection. Without the requested market stamped on each
+// row, a VN voucher is indistinguishable from a TH one downstream.
+describe('CommissionsXtraSyncService.syncCampaigns market dimension', () => {
+  const ORIGINAL_MARKETS = process.env.INVOLVE_XTRA_MARKETS;
+
+  beforeEach(() => mockedPost.mockReset());
+  afterEach(() => {
+    if (ORIGINAL_MARKETS === undefined) delete process.env.INVOLVE_XTRA_MARKETS;
+    else process.env.INVOLVE_XTRA_MARKETS = ORIGINAL_MARKETS;
+  });
+
+  it('stamps each upserted campaign with the market it was pulled for', async () => {
+    process.env.INVOLVE_XTRA_MARKETS = 'TH,VN';
+    // The provider row carries no country — only the request filter does.
+    mockedPost.mockImplementation(
+      (_url: string, body: { filters?: { country?: string } }) => {
+        const country = body?.filters?.country;
+        return Promise.resolve({
+          data: {
+            status: 'success',
+            data: {
+              count: 1,
+              nextPage: null,
+              data: [
+                {
+                  campaign_banner_id: country === 'Vietnam' ? 77 : 55,
+                  offer_name: `Shopee ${country}`,
+                  voucher_code: 'SAVE20',
+                  tracking_link: 'https://invl.me/deal',
+                },
+              ],
+            },
+          },
+        });
+      },
+    );
+    const { service, campaignModel } = makeService();
+
+    const summary = await service.syncCampaigns();
+
+    expect(summary.upserted).toBe(2);
+    const written = campaignModel.updateOne.mock.calls.map(
+      (call: unknown[]) =>
+        (call[1] as { $set: Record<string, unknown> }).$set.country,
+    );
+    expect(written).toEqual(['Thailand', 'Vietnam']);
+  });
+});

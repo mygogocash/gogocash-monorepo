@@ -49,10 +49,28 @@ export function buildConversionPolicyResolvedExpression() {
           { $isNumber: '$catalog_max_cap' },
           { $gte: ['$catalog_max_cap', 0] },
           { $gt: ['$catalog_policy_version', 0] },
+          // Compare against the currency the row was CLAIMED in, not the one it
+          // is stored in. FX ingest rewrites `currency` to USD and preserves
+          // the pre-conversion value in `original_currency`, while
+          // `catalog_currency` is a write-once snapshot taken at click time.
+          // Comparing the snapshot to the rewritten `currency` makes the gate
+          // fail for every FX-normalised manual row, and because this
+          // expression feeds `checkWithdraw`, an unresolved policy 503s the
+          // member's ENTIRE balance — permanently, with no self-healing path.
+          // Unreachable while the manual catalog is THB-only, but it arms the
+          // moment a non-THB manual offer exists, which the Laos plan requires
+          // (#1912 item 1).
           {
             $eq: [
               '$catalog_currency',
-              { $toUpper: { $ifNull: ['$currency', 'THB'] } },
+              {
+                $toUpper: {
+                  $ifNull: [
+                    '$original_currency',
+                    { $ifNull: ['$currency', 'THB'] },
+                  ],
+                },
+              },
             ],
           },
         ],

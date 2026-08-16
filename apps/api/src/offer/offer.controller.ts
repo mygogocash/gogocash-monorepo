@@ -323,6 +323,13 @@ export class OfferController {
     enum: ['involve', 'optimise', 'manual', 'accesstrade'],
     description: 'Admin-only affiliate network filter.',
   })
+  @ApiQuery({
+    name: 'market',
+    required: false,
+    enum: ['TH', 'VN', 'PH', 'LA'],
+    description:
+      'Admin-only launch-market scope. An unsupported value is ignored (the full list is returned) rather than rejected.',
+  })
   findAllAdmin(@Req() request: Request) {
     const page = request.query.page ? Number(request.query.page) : 1;
     const limit = request.query.limit ? Number(request.query.limit) : 10;
@@ -339,6 +346,12 @@ export class OfferController {
     const source = request.query.source
       ? request.query.source?.toString()
       : undefined;
+    // #1890 — shared admin launch-market scope. Distinct from `country` above:
+    // `country` is the free-form catalogue country browse the customer app also
+    // uses, `market` is the operator's TH/VN/PH/LA console scope.
+    const market = request.query.market
+      ? request.query.market?.toString()
+      : undefined;
 
     return this.offerService.findAll(
       page,
@@ -347,7 +360,7 @@ export class OfferController {
       category,
       country,
       true,
-      { status, source },
+      { status, source, market },
     );
   }
 

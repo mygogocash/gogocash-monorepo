@@ -94,6 +94,12 @@ async function main() {
       const definitions = await db
         .collection('legal_documents')
         .find({
+          // Market variants (`<slug>-<market>`, authorable since #1907) share
+          // `type` and `singleton_key` with the base document. This invariant
+          // is about the BASE definition, so scope the probe to unmarked rows
+          // — otherwise an authored VN variant reads as a duplicate and the
+          // seed refuses to run.
+          market: { $exists: false },
           $or: [
             { slug: baseline.slug },
             { type: baseline.type },

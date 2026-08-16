@@ -79,18 +79,13 @@ function payloadHash(value: unknown): string {
 function canonicalizeRegistrationUser<T extends Record<string, unknown>>(
   user: T,
 ): T {
-  // Every account belongs to exactly one launch market; unknown or absent
-  // input deliberately lands on the default (TH) so registration never fails
-  // on an unlaunched region. This is the single write point for market — no
-  // provider path sets it independently.
-  const canonical: Record<string, unknown> = {
-    ...user,
-    market: toMarket(user.market),
-  };
+  const canonical: Record<string, unknown> = { ...user };
+  let dialCodeCountry = '';
   if (typeof user.country === 'string') {
     const iso2 = toIso2Server(user.country);
     if (iso2) {
       canonical.country = iso2;
+      dialCodeCountry = iso2;
     } else {
       // Providers with no country signal send ''. Omit the field so the
       // schema default ('TH') applies — '' is a real value to legacy paths
@@ -99,6 +94,37 @@ function canonicalizeRegistrationUser<T extends Record<string, unknown>>(
       delete canonical.country;
     }
   }
+  // Every account belongs to exactly one launch market, and this is the single
+  // write point for it — no provider path sets it independently. Unknown or
+  // absent input deliberately lands on the default (TH) so registration never
+  // fails on an unlaunched region.
+  //
+  // #1908: the value is DERIVED here, never taken on trust from the client.
+  // `user.market` is whatever the app's display-region picker held — a browse
+  // filter the member flips freely and that geo-detection also sets — so a
+  // Vietnamese member browsing the Thai catalog at signup was minted into TH
+  // and settled in THB for the life of the account. `country` is the phone
+  // dial-code country selected on the registration screen itself, which is a
+  // property of the member rather than of what they were looking at, so it
+  // decides the market whenever it is present. An unlaunched dial code still
+  // counts as a phone signal: `toMarket` lands it on TH rather than handing
+  // the decision back to the browsed region.
+  //
+  // The region is the fallback for the providers that carry no dial code at
+  // all (Telegram, MiniPay SIWE, email OTP), which is the only case where it
+  // is the best signal available.
+  //
+  // `country` only counts as a DIAL-CODE signal when a phone actually
+  // accompanies it. The app's country picker defaults to its first entry
+  // (Thailand) and the email/social paths post that untouched default, so
+  // trusting `country` unconditionally would silently mint those members into
+  // TH — trading a browsed-region bug for a picker-default bug, on the field
+  // that selects the ledger currency lane.
+  const mobile = (user as { mobile?: unknown }).mobile;
+  const hasPhoneSignal = typeof mobile === 'string' && mobile.trim() !== '';
+  canonical.market = toMarket(
+    (hasPhoneSignal ? dialCodeCountry : '') || user.market,
+  );
   return canonical as T;
 }
 

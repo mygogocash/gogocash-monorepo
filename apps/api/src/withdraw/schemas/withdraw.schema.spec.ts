@@ -22,6 +22,50 @@ describe('Withdraw schema money-evidence invariants', () => {
     expect(withdraw.tx_hash).toBe(`0x${'ab'.repeat(32)}`);
   });
 
+  // #1890 — denormalised launch market, stamped at creation so the admin
+  // payout list can scope to one market with a single indexed field test
+  // instead of a $lookup into users on every page.
+  describe('market denormalisation', () => {
+    function makeWithdraw(over: Record<string, unknown> = {}) {
+      return new WithdrawModel({
+        amount_net: 10,
+        amount_total: 10,
+        conversion_id: [],
+        currency: 'USD',
+        method: 'bank_transfer',
+        percent_fee: 0,
+        status: 'pending',
+        user_id: new Types.ObjectId(),
+        ...over,
+      });
+    }
+
+    it('persists an explicit market', () => {
+      expect(makeWithdraw({ market: 'VN' }).market).toBe('VN');
+    });
+
+    it('canonicalises case and padding on write', () => {
+      expect(makeWithdraw({ market: ' vn ' }).market).toBe('VN');
+    });
+
+    // Deliberately NO schema default. A default would retro-label every legacy
+    // row 'TH' the moment anything touched it — silently converting "unknown,
+    // treat as home market on read" into an asserted fact on the money path.
+    // The read filter already folds missing into TH (`marketListFilterMatch`).
+    it('leaves market undefined when the writer does not supply one', () => {
+      expect(makeWithdraw().market).toBeUndefined();
+    });
+
+    it('declares the market index the admin list filter needs', () => {
+      const indexes = WithdrawSchema.indexes();
+      const market = indexes.find(
+        ([key]) => (key as Record<string, unknown>).market === 1,
+      );
+
+      expect(market).toBeDefined();
+    });
+  });
+
   it('declares case-insensitive unique payout evidence and partial command indexes', () => {
     const indexes = WithdrawSchema.indexes();
     const transactionHash = indexes.find(

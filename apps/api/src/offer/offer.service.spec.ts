@@ -711,6 +711,88 @@ describe('OfferService', () => {
       expect(filter.status).toBe('pending_review');
       expect(filter.source).toBe('optimise');
     });
+
+    // #1890 — the shared admin market scope. Offers have no `market` field of
+    // their own: an offer belongs to a market by the countries it lists, so the
+    // scope resolves against `countries_iso` (the indexed multikey) with the
+    // legacy `countries` string kept as a fallback for rows the M2 backfill has
+    // not reached yet. Dropping that fallback would empty the catalogue view.
+    describe('market filter', () => {
+      function marketClause() {
+        const filter = offerModel.find.mock.calls[0][0];
+        return (filter.$and ?? []).find((clause: any) =>
+          JSON.stringify(clause).includes('countries_iso'),
+        );
+      }
+
+      it('findAll > given an admin market > then it matches countries_iso with the legacy countries fallback', async () => {
+        await service.findAll(1, 10, '', '', undefined, true, {
+          market: 'VN',
+        });
+
+        const clause = marketClause();
+        expect(clause).toBeDefined();
+        const [isoBranch, legacyBranch] = clause.$or;
+        // Availability markers ride along: an `International` offer is sold in
+        // every market and must not disappear when one is selected (#728).
+        expect(isoBranch.countries_iso.$in).toEqual(
+          expect.arrayContaining(['VN', 'INTERNATIONAL', 'GLOBAL']),
+        );
+        const legacyRegex = new RegExp(
+          legacyBranch.countries.$regex,
+          legacyBranch.countries.$options,
+        );
+        expect(legacyRegex.test('Vietnam, Thailand')).toBe(true);
+        expect(legacyRegex.test('Thailand')).toBe(false);
+      });
+
+      it('findAll > given a lowercase admin market > then it canonicalises before matching', async () => {
+        await service.findAll(1, 10, '', '', undefined, true, {
+          market: ' ph ',
+        });
+
+        expect(marketClause().$or[0].countries_iso.$in).toContain('PH');
+      });
+
+      it('findAll > given an admin market alongside status > then both narrow the query', async () => {
+        await service.findAll(1, 10, '', '', undefined, true, {
+          status: 'pending_review',
+          market: 'VN',
+        });
+
+        expect(offerModel.find.mock.calls[0][0].status).toBe('pending_review');
+        expect(marketClause()).toBeDefined();
+      });
+
+      it.each([undefined, '', '   '])(
+        'findAll > given no admin market %p > then the filter is byte-identical to the legacy admin query',
+        async (market) => {
+          await service.findAll(1, 10, '', '', undefined, true, { market });
+
+          expect(offerModel.find.mock.calls[0][0]).toEqual({});
+        },
+      );
+
+      it.each(['SG', 'MY', 'SEA', 'not-a-place'])(
+        'findAll > given unsupported admin market %p > then the filter is ignored, not folded to TH',
+        async (market) => {
+          await service.findAll(1, 10, '', '', undefined, true, { market });
+
+          expect(offerModel.find.mock.calls[0][0]).toEqual({});
+        },
+      );
+
+      // The scope is an OPERATOR tool. Leaking it onto the customer browse path
+      // would silently re-filter a catalogue the app already scopes with its own
+      // `country` param.
+      it('findAll > given a market on a public call > then it is ignored', async () => {
+        await service.findAll(1, 10, '', '', undefined, false, {
+          market: 'VN',
+        });
+
+        expect(marketClause()).toBeUndefined();
+      });
+    });
   });
 
   describe('getCategoryList', () => {

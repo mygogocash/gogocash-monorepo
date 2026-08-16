@@ -33,6 +33,90 @@ describe('isWithdrawAmountAboveAvailableBalance', () => {
   });
 });
 
+// #1888: `you_will_receive` was computed by `roundMoney` (always 2dp) on the
+// no-benefit path and by `normalizeWithdrawAmount` (6dp for USD) on the
+// GoGoPass path. One field, two formulas, at two precisions — the shape that
+// turns a sub-cent discrepancy into a large one after the next edit.
+describe('USD quote precision (#1888)', () => {
+  const usdFeeRate: WithdrawFeeRateLike = {
+    fee_withdraw_usd: 0.5,
+    minimum_withdraw_usd: 1,
+  };
+
+  it('preserves micro-USD precision on you_will_receive', () => {
+    const result = resolveWithdrawFeePreview({
+      feeRate: usdFeeRate,
+      amount: 10.123456,
+      availableBalance: 100,
+      currency: 'USDC',
+      method: 'minipay_manual',
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // 2dp rounding would report 9.62 and quietly keep 0.003456 USD.
+    expect(result.you_will_receive).toBeCloseTo(9.623456, 9);
+  });
+
+  it('preserves micro-USD precision on remaining_cashback', () => {
+    const result = resolveWithdrawFeePreview({
+      feeRate: usdFeeRate,
+      amount: 10.123456,
+      availableBalance: 25.7654321,
+      currency: 'USDC',
+      method: 'minipay_manual',
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.remaining_cashback).toBeCloseTo(15.641976, 9);
+  });
+
+  it('keeps THB quotes at satang precision', () => {
+    const result = resolveWithdrawFeePreview({
+      feeRate: { fee_withdraw_thb: 20, minimum_withdraw_thb: 50 },
+      amount: 100.55,
+      availableBalance: 500.25,
+      currency: 'THB',
+      method: 'bank_transfer',
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.you_will_receive).toBeCloseTo(80.55, 9);
+    expect(result.remaining_cashback).toBeCloseTo(399.7, 9);
+  });
+
+  it('preserves micro-USD precision through a percent coupon discount', () => {
+    const result = resolveWithdrawFeePreview({
+      feeRate: usdFeeRate,
+      amount: 10,
+      availableBalance: 100,
+      currency: 'USDC',
+      method: 'minipay_manual',
+      coupon: {
+        _id: 'c1',
+        code: 'HALF',
+        name: 'Half off',
+        discount_mode: 'percent',
+        // 33% of a 0.5 USD fee = 0.165 USD — a value 2dp cannot hold.
+        discount_value: 33,
+        currency: 'USD',
+        disabled: false,
+        start_at: new Date('2020-01-01'),
+        end_at: new Date('2100-01-01'),
+        unlimited_quantity: true,
+        quantity_used: 0,
+        usage_per_user: 5,
+        applies_to: ['minipay_manual'],
+      },
+      userRedemptionCount: 0,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.discount).toBeCloseTo(0.165, 9);
+    expect(result.final_fee).toBeCloseTo(0.335, 9);
+    expect(result.you_will_receive).toBeCloseTo(9.665, 9);
+  });
+});
+
 describe('resolveBaseWithdrawFee', () => {
   const feeRate: WithdrawFeeRateLike = {
     fee_withdraw_thb: 20,
@@ -118,6 +202,91 @@ describe('resolveBaseWithdrawFee', () => {
       ],
     };
     expect(resolveBaseWithdrawFee(withRegions, 'THB')).toEqual({
+      baseFee: 20,
+      minWithdraw: 300,
+      currency: 'THB',
+    });
+  });
+
+  // #1905: `withdraw_regions` has been admin-editable since the schema shipped
+  // but was never read, so production may already hold a TH row authored with
+  // no effect. Letting it outrank the global override would change live Thai
+  // fees on deploy. Founder decision 2026-08-16: global wins for TH, region
+  // rules apply only to non-default markets.
+  it('resolveBaseWithdrawFee > given an authored TH region rule and a global override > then the global override still wins', () => {
+    const withThRegion: WithdrawFeeRateLike = {
+      ...feeRate,
+      withdraw_regions: [
+        {
+          countryCode: 'TH',
+          currency: 'THB',
+          feeWithdraw: 99,
+          minimumWithdraw: 999,
+        },
+      ],
+    };
+    expect(resolveBaseWithdrawFee(withThRegion, 'THB', 'TH')).toEqual({
+      baseFee: 20,
+      minWithdraw: 300,
+      currency: 'THB',
+    });
+  });
+
+  it('resolveBaseWithdrawFee > given an authored TH region rule and no global override > then the THB scalar lane still wins', () => {
+    const withThRegion: WithdrawFeeRateLike = {
+      fee_withdraw_thb: 20,
+      minimum_withdraw_thb: 300,
+      withdraw_regions: [
+        {
+          countryCode: 'TH',
+          currency: 'THB',
+          feeWithdraw: 99,
+          minimumWithdraw: 999,
+        },
+      ],
+    };
+    expect(resolveBaseWithdrawFee(withThRegion, 'THB', 'TH')).toEqual({
+      baseFee: 20,
+      minWithdraw: 300,
+      currency: 'THB',
+    });
+  });
+
+  it('resolveBaseWithdrawFee > given a non-default market region rule > then it still outranks the global override', () => {
+    const withVnRegion: WithdrawFeeRateLike = {
+      ...feeRate,
+      global_withdraw_fee: 2,
+      global_withdraw_currency: 'USD',
+      global_minimum_withdraw: 20,
+      withdraw_regions: [
+        {
+          countryCode: 'VN',
+          currency: 'USD',
+          feeWithdraw: 0.5,
+          minimumWithdraw: 5,
+        },
+      ],
+    };
+    expect(resolveBaseWithdrawFee(withVnRegion, 'USDT', 'VN')).toEqual({
+      baseFee: 0.5,
+      minWithdraw: 5,
+      currency: 'USD',
+    });
+  });
+
+  it('resolveBaseWithdrawFee > given lowercase or padded market input > then TH is still recognised as the default market', () => {
+    const withThRegion: WithdrawFeeRateLike = {
+      ...feeRate,
+      withdraw_regions: [
+        {
+          countryCode: 'TH',
+          currency: 'THB',
+          feeWithdraw: 99,
+          minimumWithdraw: 999,
+        },
+      ],
+    };
+    expect(resolveBaseWithdrawFee(withThRegion, 'THB', ' th ')).toEqual({
       baseFee: 20,
       minWithdraw: 300,
       currency: 'THB',

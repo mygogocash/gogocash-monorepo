@@ -58,6 +58,58 @@ import { NetworkSource } from 'src/affiliate/affiliate-provider.interface';
  */
 const OBJECT_ID_HEX_24 = /^[0-9a-fA-F]{24}$/;
 
+/**
+ * #1912 — why an ingest-time pricing refusal happened. The two cases need
+ * OPPOSITE answers on a postback:
+ *
+ * - `retryable` — no USD rate was available (FX outage or a cold cache on a
+ *   currency the provider does serve). The identical payload prices fine once
+ *   the rate returns, so the provider must re-send it. ACKing 200 here is how
+ *   a real, earned conversion disappears for good.
+ * - `permanent` — a monetary field is not a number. No amount of retrying
+ *   fixes a malformed payload, so keep the 200 and let the provider stop
+ *   hammering a row that can never succeed.
+ */
+export type IngestPricingRefusal = 'retryable' | 'permanent';
+
+/**
+ * Mirrors `CONVERTIBLE_AMOUNT_FIELDS` in `conversion-currency-normalization.ts`
+ * (private there). These are the fields the normalizer refuses on when they
+ * are present but non-numeric.
+ */
+const CONVERTIBLE_AMOUNT_FIELDS = [
+  'payout',
+  'sale_amount',
+  'base_payout',
+  'bonus_payout',
+] as const;
+
+/**
+ * A non-numeric monetary field can never be priced, whatever the FX cache
+ * later does — so it classifies `permanent` even when the rate lookup is what
+ * happened to fail first. Permanent beats retryable, never the reverse: the
+ * cost of being wrong that way is one delayed row, not an infinite retry loop
+ * over a payload that will always be garbage.
+ */
+function classifyPricingRefusal(
+  conversion: Record<string, unknown>,
+): IngestPricingRefusal {
+  for (const field of CONVERTIBLE_AMOUNT_FIELDS) {
+    const raw = conversion[field];
+    if (raw === undefined || raw === null) continue;
+    if (!Number.isFinite(Number(raw))) return 'permanent';
+  }
+  return 'retryable';
+}
+
+/**
+ * Result of `priceConversionForLedger`: a priced row, or a typed refusal.
+ * String discriminant to mirror `ConversionCurrencyNormalization`'s `outcome`.
+ */
+type LedgerPricing<T> =
+  | { outcome: 'priced'; priced: T }
+  | { outcome: 'refused'; refusal: IngestPricingRefusal };
+
 /** aff_sub1 resolved a user, aff_sub2 resolved an activation, and they
  * belong to DIFFERENT users. That is a replay (someone else's activation id
  * on your click) — never credit. Kept apart from UNMATCHED_ATTRIBUTION_REASON
@@ -529,11 +581,18 @@ export class ConversionIngestService {
     // a matched mint through with flagged:true, which balance queries ignore.
     const guarded = applyPostbackIntegrityQuarantine(attributed);
 
-    const finalized =
-      (await this.upsertConversion(guarded, {
-        adapter: 'postback',
-        authoritative: false,
-      })) ?? guarded;
+    // A retryable refusal (FX outage) throws out of here as a 503 so Involve
+    // re-sends. A null is the PERMANENT refusal: nothing was written, so the
+    // old `?? guarded` fallback was telling the member "we tracked your
+    // purchase" and emitting conversion_recorded about a row that does not
+    // exist. ACK it (retrying a malformed payload is pointless) and stay quiet.
+    const finalized = await this.upsertConversion(guarded, {
+      adapter: 'postback',
+      authoritative: false,
+    });
+    if (finalized === null) {
+      return 'skipped';
+    }
 
     this.captureConversionRecorded(sanitized, finalized);
     // Use the post-linkage payload. Manual activation identity checks run
@@ -798,10 +857,38 @@ export class ConversionIngestService {
     // before any persist or lifecycle write. Unpriceable rows are refused
     // whole and retried by the next pull/postback: delayed money over wrong
     // money, and never the silent zero-valuation this replaces.
-    const priced = await this.priceConversionForLedger(enriched, conversionId);
-    if (priced === null) {
+    const pricing = await this.priceConversionForLedger(enriched, conversionId);
+    if (pricing.outcome === 'refused') {
+      // #1912 — refusing is only ever a DELAY on the pull/admin adapters: they
+      // re-read the same conversion next cycle, so returning null there is
+      // right. On a postback it is a LOSS, because the handler ACKs 200 and
+      // the provider never sends the row again. A retryable refusal therefore
+      // has to leave as a non-2xx, which also stops the "we tracked your
+      // purchase" side effects downstream from firing for a row we did not
+      // store.
+      if (
+        pricing.refusal === 'retryable' &&
+        lifecycleOptions.adapter === 'postback'
+      ) {
+        // A non-2xx here would make the provider re-send — but the same 5xx
+        // also reaches the Accesstrade and Optimise postback handlers, and this
+        // codebase deliberately ACKs 200 on those URLs precisely so a provider
+        // does not DISABLE them (see involve.controller.ts). An FX outage is
+        // exactly the unbounded, minutes-to-hours 5xx run that triggers that,
+        // and a disabled postback URL loses every conversion until a human gets
+        // the provider to re-enable it — strictly worse than the rows a retry
+        // would have saved, and not recoverable by us alone.
+        //
+        // So: still ACK, but make the loss visible and repayable instead of
+        // silent. `conversion_pricing_deferred` is the line to alert on and the
+        // handle a re-pricing sweep works from.
+        this.logger.error(
+          `conversion_pricing_deferred conversion_id=${conversionId} adapter=postback reason=retryable`,
+        );
+      }
       return null;
     }
+    const priced = pricing.priced;
 
     const isAuthoritativePull =
       lifecycleOptions.adapter === 'authoritative_pull';
@@ -861,14 +948,15 @@ export class ConversionIngestService {
 
   /**
    * Convert a non-ledger-currency conversion to USD before it can touch the
-   * lifecycle machine or the collection. Returns null (row refused) when no
-   * rate is available; the caller's contract is that null means "not
-   * ingested", which every pull loop and postback handler already tolerates.
+   * lifecycle machine or the collection. Refuses the row whole when it cannot
+   * be priced, and says WHY: `retryable` (no rate yet) versus `permanent`
+   * (malformed money). The caller turns that into either a provider re-send or
+   * a final ACK — see `IngestPricingRefusal`.
    */
   private async priceConversionForLedger<T extends Record<string, unknown>>(
     conversion: T,
     conversionId: unknown,
-  ): Promise<T | null> {
+  ): Promise<LedgerPricing<T>> {
     const currency = String(conversion.currency ?? 'THB')
       .trim()
       .toUpperCase();
@@ -889,12 +977,15 @@ export class ConversionIngestService {
       existing,
     );
     if (normalization.outcome === 'unpriceable') {
+      const refusal = classifyPricingRefusal(conversion);
       this.logger.error(
-        `Refusing conversion ${String(conversionId)} at ingest: no USD rate for ${normalization.currency}. Row left for retry.`,
+        refusal === 'retryable'
+          ? `Refusing conversion ${String(conversionId)} at ingest: no USD rate for ${normalization.currency}. Row left for retry.`
+          : `Refusing conversion ${String(conversionId)} at ingest: non-numeric money field in ${normalization.currency} payload. Retrying cannot help.`,
       );
-      return null;
+      return { outcome: 'refused', refusal };
     }
-    return normalization.conversion as T;
+    return { outcome: 'priced', priced: normalization.conversion as T };
   }
 
   private async enqueueProvisionalScore(

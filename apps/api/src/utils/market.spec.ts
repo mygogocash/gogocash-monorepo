@@ -1,6 +1,8 @@
 import {
   DEFAULT_MARKET,
   isSupportedMarket,
+  marketListFilterMatch,
+  parseMarketListFilter,
   SUPPORTED_MARKETS,
   toMarket,
 } from './market';
@@ -55,5 +57,67 @@ describe('isSupportedMarket', () => {
     expect(isSupportedMarket('VN')).toBe(true);
     expect(isSupportedMarket('vn')).toBe(false);
     expect(isSupportedMarket(undefined)).toBe(false);
+  });
+});
+
+// #1890 — the admin list `?market=` filter. This is deliberately NOT `toMarket`:
+// `toMarket` is the WRITE canonicaliser and folds anything unrecognised to TH so
+// registration cannot fail. Doing that on a READ filter would silently answer
+// "?market=SG" with the Thai list, which reads to the operator as "Singapore has
+// these users". A filter that cannot be honoured is dropped instead.
+describe('parseMarketListFilter', () => {
+  it('accepts every supported market, case-insensitively and padded', () => {
+    for (const market of SUPPORTED_MARKETS) {
+      expect(parseMarketListFilter(market)).toBe(market);
+      expect(parseMarketListFilter(market.toLowerCase())).toBe(market);
+      expect(parseMarketListFilter(`  ${market}  `)).toBe(market);
+    }
+  });
+
+  it('ignores an unlaunched or unknown market instead of folding it to TH', () => {
+    for (const region of ['SG', 'MY', 'ID', 'SEA', 'not-a-place', 'XX']) {
+      expect(parseMarketListFilter(region)).toBeUndefined();
+    }
+  });
+
+  it('ignores absent and malformed input so the unfiltered list is unchanged', () => {
+    for (const input of [undefined, null, '', '   ', 42, {}, []]) {
+      expect(parseMarketListFilter(input)).toBeUndefined();
+    }
+  });
+
+  it('never returns a value outside SUPPORTED_MARKETS', () => {
+    for (const input of ['th', 'VN', 'SG', '', null, 0, 'Thailand']) {
+      const parsed = parseMarketListFilter(input);
+      expect(parsed === undefined || isSupportedMarket(parsed)).toBe(true);
+    }
+  });
+
+  // Full English names are a WRITE-side affordance (`toMarket('vietnam')`).
+  // The admin `<select>` only ever emits ISO-2, so the read filter stays a
+  // strict code match — no accidental fuzzy bucket for an operator.
+  it('does not accept full country names', () => {
+    expect(parseMarketListFilter('Thailand')).toBeUndefined();
+    expect(parseMarketListFilter('vietnam')).toBeUndefined();
+  });
+});
+
+describe('marketListFilterMatch', () => {
+  // A row written before the `market` field existed has no market. By the
+  // storage contract (`toMarket(undefined) === 'TH'`) it IS a TH row, so the
+  // TH view must still show it — otherwise every legacy withdrawal, conversion
+  // and user disappears the moment an operator picks the home market.
+  it('matches missing and null alongside TH for the default market', () => {
+    expect(marketListFilterMatch(DEFAULT_MARKET)).toEqual({
+      $in: [DEFAULT_MARKET, null],
+    });
+  });
+
+  it('is an exact match for every non-default market', () => {
+    for (const market of SUPPORTED_MARKETS.filter(
+      (candidate) => candidate !== DEFAULT_MARKET,
+    )) {
+      expect(marketListFilterMatch(market)).toBe(market);
+    }
   });
 });

@@ -86,17 +86,20 @@ describe('mapShopeeXtraRow (REQ-DM-1)', () => {
 
 describe('mapCampaignRow (REQ-DM-7)', () => {
   it('maps a voucher campaign and flags withBanner', () => {
-    const mapped = mapCampaignRow({
-      campaign_banner_id: 55,
-      offer_id: 900,
-      offer_name: 'Shopee Thailand',
-      campaign_name: 'Mid-month',
-      voucher_code: 'SAVE20',
-      categories: 'Fashion',
-      banner_image_url: 'https://cf/banner',
-      date_campaign_end: '2026-08-01 00:00:00',
-      tracking_link: 'https://invl.me/deal',
-    });
+    const mapped = mapCampaignRow(
+      {
+        campaign_banner_id: 55,
+        offer_id: 900,
+        offer_name: 'Shopee Thailand',
+        campaign_name: 'Mid-month',
+        voucher_code: 'SAVE20',
+        categories: 'Fashion',
+        banner_image_url: 'https://cf/banner',
+        date_campaign_end: '2026-08-01 00:00:00',
+        tracking_link: 'https://invl.me/deal',
+      },
+      'Thailand',
+    );
     expect(mapped).not.toBeNull();
     expect(mapped!.campaignBannerId).toBe(55);
     expect(mapped!.voucherCode).toBe('SAVE20');
@@ -105,10 +108,37 @@ describe('mapCampaignRow (REQ-DM-7)', () => {
   });
   it('rejects a campaign with no banner id or tracking link', () => {
     expect(
-      mapCampaignRow({ campaign_banner_id: undefined, tracking_link: 'x' }),
+      mapCampaignRow(
+        { campaign_banner_id: undefined, tracking_link: 'x' },
+        'Thailand',
+      ),
     ).toBeNull();
     expect(
-      mapCampaignRow({ campaign_banner_id: 1, tracking_link: '' }),
+      mapCampaignRow({ campaign_banner_id: 1, tracking_link: '' }, 'Thailand'),
+    ).toBeNull();
+  });
+
+  // #1912 item 2 — `/campaigns/all` rows carry NO country of their own; the
+  // market is the one the sync asked for in `filters[country]`. Stamping it is
+  // a derivation, not a guess, and it is the only thing that keeps a VN voucher
+  // out of the TH deal surface.
+  it('stamps the requested market on the row (the payload carries none)', () => {
+    const row = {
+      campaign_banner_id: 77,
+      offer_name: 'Shopee Vietnam',
+      voucher_code: 'VN20',
+      tracking_link: 'https://invl.me/vn-deal',
+    };
+    expect(mapCampaignRow(row, 'Vietnam')!.country).toBe('Vietnam');
+    expect(mapCampaignRow(row, 'Thailand')!.country).toBe('Thailand');
+  });
+
+  it('rejects a campaign with no resolvable market rather than defaulting one', () => {
+    expect(
+      mapCampaignRow(
+        { campaign_banner_id: 1, tracking_link: 'https://invl.me/x' },
+        '  ',
+      ),
     ).toBeNull();
   });
 });

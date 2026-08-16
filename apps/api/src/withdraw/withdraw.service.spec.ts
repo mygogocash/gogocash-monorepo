@@ -1758,6 +1758,134 @@ describe('WithdrawService', () => {
     );
   });
 
+  // #1890 / #1912 item 5 — every intake lane must stamp the requester's launch
+  // market onto the row it writes. A lane that forgets does not fail loudly: it
+  // writes an unmarked row that the admin market filter then buckets as TH, so
+  // a VN payout silently shows up in the Thai queue.
+  describe('market denormalisation on withdrawal creation', () => {
+    function feeRate() {
+      mocks.feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          minimum_withdraw_thb: 100,
+          minimum_withdraw_usd: 5,
+          fee_withdraw_thb: 20,
+          fee_withdraw_usd: 1,
+        }),
+      });
+    }
+
+    // TH rather than VN on purpose: the per-market payout-rail gate
+    // (`withdraw-gate.ts`) refuses bank transfer outside TH, so VN can never
+    // reach a create on this lane. TH still proves the stamp — an unstamped row
+    // reads back `undefined`, not 'TH'.
+    it('createBankTransfer > stamps the requester market on the persisted row', async () => {
+      const userId = new Types.ObjectId(VALID_USER_ID);
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: userId,
+        username: 'alice',
+        market: 'TH',
+      });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+      feeRate();
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 1_000, netAmountTHB: 35_000 } as never);
+      jest
+        .spyOn(mocks.service, 'checkWithdrawMyCashback')
+        .mockResolvedValue({ availableTHB: 0, availableUSD: 0 } as never);
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.withdrawModel.create.mockResolvedValue([
+        { _id: new Types.ObjectId(), amount_net: 500, withdraw_fee_final: 1 },
+      ]);
+
+      await mocks.service.createBankTransfer(
+        {
+          account_name: 'Alice',
+          account_number: '0012345678',
+          amount_net: 500,
+          amount_total: 0,
+          bank_name: 'KBANK',
+          currency: 'USD',
+        } as never,
+        VALID_USER_ID,
+        'idem-market-vn',
+      );
+
+      expect(mocks.withdrawModel.create.mock.calls[0][0][0].market).toBe('TH');
+    });
+
+    // A legacy account with no market must NOT be stamped 'TH' at write time —
+    // that would assert a fact the account never carried. It stays unmarked and
+    // the read filter folds it into the TH view.
+    it('createBankTransfer > given a requester with no market > then the row is left unmarked', async () => {
+      const userId = new Types.ObjectId(VALID_USER_ID);
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: userId,
+        username: 'alice',
+      });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+      feeRate();
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 1_000, netAmountTHB: 35_000 } as never);
+      jest
+        .spyOn(mocks.service, 'checkWithdrawMyCashback')
+        .mockResolvedValue({ availableTHB: 0, availableUSD: 0 } as never);
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.withdrawModel.create.mockResolvedValue([
+        { _id: new Types.ObjectId(), amount_net: 500, withdraw_fee_final: 1 },
+      ]);
+
+      await mocks.service.createBankTransfer(
+        {
+          account_name: 'Alice',
+          account_number: '0012345678',
+          amount_net: 500,
+          amount_total: 0,
+          bank_name: 'KBANK',
+          currency: 'USD',
+        } as never,
+        VALID_USER_ID,
+        'idem-market-none',
+      );
+
+      expect(
+        mocks.withdrawModel.create.mock.calls[0][0][0].market,
+      ).toBeUndefined();
+    });
+
+    it('createManualWithdrawRequest > stamps the requester market on the persisted row', async () => {
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+        email: 'member@gogocash.co',
+        username: 'alice',
+        market: 'PH',
+      });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 100 } as never);
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.withdrawModel.create.mockResolvedValue([
+        { _id: 'w1', amount_net: 50 },
+      ]);
+
+      await mocks.service.createManualWithdrawRequest(
+        {
+          address: VALID_ADDRESS,
+          amount: 50,
+          currency: 'USDT',
+        } as never,
+        VALID_USER_ID,
+        'manual-idem-market',
+      );
+
+      expect(mocks.withdrawModel.create.mock.calls[0][0][0].market).toBe('PH');
+    });
+  });
+
   describe('create / createBankTransfer balance gate (V-2)', () => {
     it('create > given requested amount exceeds available USD balance > then rejects with HTTP 400, no on-chain call, no record', async () => {
       mocks.userModel.findOne.mockResolvedValue({

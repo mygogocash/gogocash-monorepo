@@ -11,12 +11,26 @@ export type CheckWithdrawResponse = {
   totalPayoutUSD: number;
   /** Flat THB withdraw fee from FeeRate (when present). */
   feeAmountTHB?: number;
+  /**
+   * FeeRate fields the withdraw screen resolves a quote from. The USD lane and
+   * `withdraw_regions` are kept because the shared precedence contract needs
+   * them to reach the same answer as the server for a non-TH member — dropping
+   * them is what let the app quote a THB fee to a USD-ledger user (#1905).
+   */
   fee?: {
     minimum_withdraw_thb?: number;
     fee_withdraw_thb?: number;
+    minimum_withdraw_usd?: number;
+    fee_withdraw_usd?: number;
     global_withdraw_fee?: number;
     global_minimum_withdraw?: number;
     global_withdraw_currency?: string;
+    withdraw_regions?: {
+      countryCode?: string;
+      currency?: string;
+      feeWithdraw?: number;
+      minimumWithdraw?: number;
+    }[];
   };
 };
 
@@ -36,6 +50,27 @@ function readWalletAmount(value: unknown): number | null {
   }
 
   return null;
+}
+
+/** Keep only the region rules that carry a usable country code. */
+function readWithdrawRegions(
+  value: unknown,
+): NonNullable<CheckWithdrawResponse["fee"]>["withdraw_regions"] {
+  if (!Array.isArray(value)) return undefined;
+  const rules = value.flatMap((entry) => {
+    if (typeof entry !== "object" || entry === null) return [];
+    const rule = entry as Record<string, unknown>;
+    if (typeof rule.countryCode !== "string") return [];
+    return [
+      {
+        countryCode: rule.countryCode,
+        currency: typeof rule.currency === "string" ? rule.currency : undefined,
+        feeWithdraw: readWalletAmount(rule.feeWithdraw) ?? undefined,
+        minimumWithdraw: readWalletAmount(rule.minimumWithdraw) ?? undefined,
+      },
+    ];
+  });
+  return rules.length > 0 ? rules : undefined;
 }
 
 /** Normalize POST /withdraw/check payloads before resource + UI guards run. */
@@ -75,10 +110,15 @@ export function normalizeCheckWithdrawResponse(payload: unknown): CheckWithdrawR
               readWalletAmount(feeRaw.global_withdraw_fee) ?? undefined,
             global_minimum_withdraw:
               readWalletAmount(feeRaw.global_minimum_withdraw) ?? undefined,
+            minimum_withdraw_usd:
+              readWalletAmount(feeRaw.minimum_withdraw_usd) ?? undefined,
+            fee_withdraw_usd:
+              readWalletAmount(feeRaw.fee_withdraw_usd) ?? undefined,
             global_withdraw_currency:
               typeof feeRaw.global_withdraw_currency === "string"
                 ? feeRaw.global_withdraw_currency
                 : undefined,
+            withdraw_regions: readWithdrawRegions(feeRaw.withdraw_regions),
           },
         }
       : {}),

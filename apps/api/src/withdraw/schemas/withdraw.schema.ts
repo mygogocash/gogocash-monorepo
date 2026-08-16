@@ -68,6 +68,23 @@ export class Withdraw {
   @Prop({ required: false })
   slip_file: string;
 
+  /**
+   * #1890 — denormalised launch market (`TH | VN | PH | LA`), copied from
+   * `user.market` at creation.
+   *
+   * Denormalised on purpose: the value is immutable per row (a payout settles
+   * in the market it was requested in, even if the account later moves), and
+   * the admin payout list is a hot paginated read that would otherwise need a
+   * `$lookup` into `users` on every page just to offer a dropdown.
+   *
+   * Deliberately OPTIONAL with NO schema default. A default would stamp 'TH'
+   * onto every legacy row the first time anything saved it, turning "unknown,
+   * read as home market" into an asserted fact on the money path. Absent means
+   * absent; the read side folds it into TH (`marketListFilterMatch`).
+   */
+  @Prop({ required: false, type: String, uppercase: true, trim: true })
+  market?: string;
+
   @Prop({ required: false, ref: 'UserMyCashback', type: [Types.ObjectId] })
   mycashback_id: Types.ObjectId[];
 
@@ -287,6 +304,13 @@ WithdrawSchema.index({ withdraw_mode: 1, status: 1 });
  */
 WithdrawSchema.index({ status: 1, createdAt: -1 });
 WithdrawSchema.index({ parent_withdraw_id: 1, status: 1 });
+/**
+ * #1890 — the market-scoped admin payout list. Leads on `market` because that
+ * is the equality term, then `status` (the other dropdown) and `createdAt` for
+ * the newest-first sort, so a scoped page is an index scan rather than a
+ * collscan over the whole money collection.
+ */
+WithdrawSchema.index({ market: 1, status: 1, createdAt: -1 });
 WithdrawSchema.index({ chain_record_state: 1, chain_record_lease_until: 1 });
 WithdrawSchema.index({
   user_id: 1,

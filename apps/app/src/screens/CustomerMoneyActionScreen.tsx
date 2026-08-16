@@ -501,7 +501,14 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       }),
     [env.accountDataSource, minipayRuntime, sessionMarket],
   );
+  // #1906: every pill must be driven by this list. Reading only the crypto
+  // boolean made the stablecoin-only rule additive — it revealed the crypto tab
+  // for VN/PH/LA but never hid the Thai fiat tabs, so a non-TH member could
+  // still file a THB bank withdrawal no operator can settle.
+  const showBankPayoutTab = payoutMethodTabs.includes("bank");
+  const showPromptPayPayoutTab = payoutMethodTabs.includes("promptpay");
   const showCryptoPayoutTab = payoutMethodTabs.includes("crypto");
+  const defaultPayoutTab: PayoutMethodTab = payoutMethodTabs[0] ?? "bank";
   const { methods, saveMethod, findMethodById } = usePayoutMethods();
   const { id: editMethodId } = useLocalSearchParams<{ id?: string }>();
   const editMethod = editMethodId ? findMethodById(editMethodId) : undefined;
@@ -513,7 +520,12 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     setWithdrawMethodValidationAttempted,
   ] = useState(false);
   const [withdrawAmount, setWithdrawAmount] = useState("");
-  const [withdrawMethod, setWithdrawMethod] = useState("bank_transfer");
+  // Same class of bug as the createTab default: a stablecoin-only market has no
+  // bank rail, so seeding "bank_transfer" points the submit path at a rail the
+  // server now rejects (#1906).
+  const [withdrawMethod, setWithdrawMethod] = useState(
+    defaultPayoutTab === "crypto" ? "minipay_manual" : "bank_transfer",
+  );
   const [helpOpen, setHelpOpen] = useState(false);
   const [fixturesWithdrawn, setFixturesWithdrawn] = useState(0);
   const [withdrawing, setWithdrawing] = useState(false);
@@ -568,12 +580,20 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const isMiniPayWithdraw = withdrawMethod === "minipay_manual";
 
   const { fee: withdrawFee, min: minWithdraw } = useMemo(
-    () => resolveWithdrawFeeAndMin(env.accountDataSource, walletResource.data),
-    [env.accountDataSource, walletResource.data],
+    () =>
+      resolveWithdrawFeeAndMin(
+        env.accountDataSource,
+        walletResource.data,
+        // Without the market the mirror resolves the default (TH) lane and can
+        // quote a fee the server will not charge for a non-TH member (#1905).
+        sessionMarket,
+      ),
+    [env.accountDataSource, walletResource.data, sessionMarket],
   );
 
   // Form states (methodCreate)
-  const [createTab, setCreateTab] = useState<PayoutMethodTab>("bank");
+  const [createTab, setCreateTab] =
+    useState<PayoutMethodTab>(defaultPayoutTab);
   const [ppIdType, setPpIdType] = useState<"phone" | "citizen">("phone");
   const [ppCode, setPpCode] = useState("");
   const [ppThaiName, setPpThaiName] = useState("");
@@ -666,11 +686,14 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     };
   }, [minipayRuntime]);
 
+  // Coerce in BOTH directions: the old effect only handled crypto→bank, so a
+  // non-TH session left on the hardcoded "bank" default kept a disallowed tab
+  // selected even once the pills were gated (#1906).
   useEffect(() => {
-    if (!showCryptoPayoutTab && createTab === "crypto") {
-      setCreateTab("bank");
+    if (!payoutMethodTabs.includes(createTab)) {
+      setCreateTab(defaultPayoutTab);
     }
-  }, [createTab, showCryptoPayoutTab]);
+  }, [createTab, defaultPayoutTab, payoutMethodTabs]);
 
   // Notifications
   const [errors, setErrors] = useState<string[]>([]);
@@ -2192,68 +2215,76 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
 
           {/* Form tabs */}
           <View style={styles.tabStrip}>
-            <Pressable
-              // The payout TYPE is fixed at creation — the save path has never supported
-              // turning a bank method into a PromptPay one. Shown but inert while editing,
-              // so the member can still read which type this method is.
-              disabled={isEditingMethod}
-              onPress={() => {
-                setCreateTab("bank");
-                setFocusedField(null);
-              }}
-              style={[
-                styles.tabPill,
-                createTab === "bank" && styles.tabPillActive,
-                isEditingMethod && createTab !== "bank"
-                  ? styles.tabPillLocked
-                  : null,
-              ]}
-            >
-              <BankIcon
-                color={createTab === "bank" ? colors.primaryDark : colors.muted}
-                size={16}
-              />
-              <Text
+            {showBankPayoutTab ? (
+              <Pressable
+                // The payout TYPE is fixed at creation — the save path has never supported
+                // turning a bank method into a PromptPay one. Shown but inert while editing,
+                // so the member can still read which type this method is.
+                disabled={isEditingMethod}
+                onPress={() => {
+                  setCreateTab("bank");
+                  setFocusedField(null);
+                }}
                 style={[
-                  styles.tabText,
-                  createTab === "bank" && styles.tabTextActive,
+                  styles.tabPill,
+                  createTab === "bank" && styles.tabPillActive,
+                  isEditingMethod && createTab !== "bank"
+                    ? styles.tabPillLocked
+                    : null,
                 ]}
               >
-                {tc("Bank")}
-              </Text>
-            </Pressable>
-            <Pressable
-              // The payout TYPE is fixed at creation — the save path has never supported
-              // turning a bank method into a PromptPay one. Shown but inert while editing,
-              // so the member can still read which type this method is.
-              disabled={isEditingMethod}
-              onPress={() => {
-                setCreateTab("promptpay");
-                setFocusedField(null);
-              }}
-              style={[
-                styles.tabPill,
-                createTab === "promptpay" && styles.tabPillActive,
-                isEditingMethod && createTab !== "promptpay"
-                  ? styles.tabPillLocked
-                  : null,
-              ]}
-            >
-              <PhoneIcon
-                color={
-                  createTab === "promptpay" ? colors.primaryDark : colors.muted
-                }
-                size={16}
-              />
-              <Text
+                <BankIcon
+                  color={
+                    createTab === "bank" ? colors.primaryDark : colors.muted
+                  }
+                  size={16}
+                />
+                <Text
+                  style={[
+                    styles.tabText,
+                    createTab === "bank" && styles.tabTextActive,
+                  ]}
+                >
+                  {tc("Bank")}
+                </Text>
+              </Pressable>
+            ) : null}
+            {showPromptPayPayoutTab ? (
+              <Pressable
+                // The payout TYPE is fixed at creation — the save path has never supported
+                // turning a bank method into a PromptPay one. Shown but inert while editing,
+                // so the member can still read which type this method is.
+                disabled={isEditingMethod}
+                onPress={() => {
+                  setCreateTab("promptpay");
+                  setFocusedField(null);
+                }}
                 style={[
-                  styles.tabText,
-                  createTab === "promptpay" && styles.tabTextActive,
+                  styles.tabPill,
+                  createTab === "promptpay" && styles.tabPillActive,
+                  isEditingMethod && createTab !== "promptpay"
+                    ? styles.tabPillLocked
+                    : null,
                 ]}
               >
-                PromptPay
-              </Text>
-            </Pressable>
+                <PhoneIcon
+                  color={
+                    createTab === "promptpay"
+                      ? colors.primaryDark
+                      : colors.muted
+                  }
+                  size={16}
+                />
+                <Text
+                  style={[
+                    styles.tabText,
+                    createTab === "promptpay" && styles.tabTextActive,
+                  ]}
+                >
+                  PromptPay
+                </Text>
+              </Pressable>
+            ) : null}
             {showCryptoPayoutTab ? (
               <Pressable
                 disabled={isEditingMethod}

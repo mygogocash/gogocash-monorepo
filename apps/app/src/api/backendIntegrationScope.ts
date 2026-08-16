@@ -1,4 +1,5 @@
 import {
+  isStablecoinOnlyMarket,
   violatesIosEquivalentLoginRule,
   type AuthProviderId,
   type PlatformProviderAvailability,
@@ -212,13 +213,15 @@ export function resolvePayoutMethodTabs(
   // every platform. Showing PromptPay/Thai-bank tabs to a VN/PH/LA user
   // would let them file a THB withdrawal to a Thai bank nobody can settle.
   // Local fiat rails arrive post-launch with the WithdrawMethod rail work.
-  // The server enforces its own market/kill-switch gates regardless of what
-  // this client-side resolver shows.
-  const stablecoinOnlyMarket =
-    String(options?.market ?? "TH")
-      .trim()
-      .toUpperCase() !== "TH";
-  if (stablecoinOnlyMarket) {
+  //
+  // The market rule comes from `@gogocash/contracts`, which the server's intake
+  // guard also calls, so the two cannot drift. An earlier version of this
+  // comment claimed the server enforced its own market gate; it did not —
+  // `withdraw-gate.ts` held only env kill switches, and that false assurance is
+  // what let the client-side gap stand (#1906). The server check exists now and
+  // is the real guarantee: installed old binaries still send bank withdrawals,
+  // so this resolver is presentation, not enforcement.
+  if (isStablecoinOnlyMarket(options?.market)) {
     return PAYOUT_METHOD_TABS.filter((tab) => tab === "crypto");
   }
   if (isWeb3ExcludedFromMobileBackend(source) && !options?.minipayRuntime) {

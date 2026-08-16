@@ -1,4 +1,13 @@
-import { ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+
+import {
+  type PayoutRail,
+  isPayoutRailAllowedForMarket,
+  toWithdrawMarket,
+} from '@gogocash/contracts';
 
 const PRODUCTION_CLOSED_MODE = 'true';
 const PRODUCTION_CLOSED_MODE_DISABLED = 'false';
@@ -84,6 +93,39 @@ export function assertWithdrawalRequestsEnabledForMarket(
       'Withdrawal requests are temporarily paused. Please try again shortly.',
     );
   }
+}
+
+/**
+ * Reject a payout rail the requesting member's market cannot settle (#1906).
+ *
+ * This is a POLICY block, not a maintenance pause: a Thai bank transfer or
+ * PromptPay payout settles from a Thai operator account and can never pay a
+ * VN/PH/LA member, so the answer does not change by retrying. It therefore
+ * throws `BadRequestException`, not the `ServiceUnavailableException` the
+ * kill-switch valves above use — reusing the "temporarily paused" copy would
+ * promise a recovery that will not come.
+ *
+ * The rail table lives in `@gogocash/contracts` and is the same one the
+ * customer app's `resolvePayoutMethodTabs` reads, so the tab the client offers
+ * and the rail this server accepts cannot drift. The client gate is
+ * presentation only — installed older binaries still POST bank transfers, and
+ * this is what actually stops them.
+ *
+ * An absent or unrecognised market resolves to the default market, which keeps
+ * every pre-market Thai account on the rails it has always used.
+ */
+export function assertPayoutRailAllowedForMarket(
+  market: string | undefined | null,
+  rail: PayoutRail,
+): void {
+  if (isPayoutRailAllowedForMarket(market ?? undefined, rail)) {
+    return;
+  }
+  throw new BadRequestException(
+    `This payout method is not available in your market (${toWithdrawMarket(
+      market ?? undefined,
+    )}). Withdraw to a stablecoin wallet address instead.`,
+  );
 }
 
 export function isWithdrawalSettlementsEnabled(

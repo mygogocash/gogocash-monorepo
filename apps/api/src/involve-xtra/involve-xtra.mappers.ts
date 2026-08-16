@@ -68,6 +68,8 @@ export type MappedShop = Omit<
 export interface MappedCampaign {
   source: string;
   campaignBannerId: number;
+  /** #1912 — market this voucher belongs to; see `mapCampaignRow`. */
+  country: string;
   offerIdNumeric?: number;
   merchantId?: number;
   offerName?: string;
@@ -184,14 +186,30 @@ export function mapShopeeXtraRow(row: ShopeeXtraRow): MappedShop | null {
   return mapped;
 }
 
-/** Map a `/campaigns/all` row to an `involve_campaigns` document (null if unusable). */
-export function mapCampaignRow(row: CampaignRow): MappedCampaign | null {
+/**
+ * Map a `/campaigns/all` row to an `involve_campaigns` document (null if
+ * unusable).
+ *
+ * #1912 — `marketCountry` is the market the caller pulled this page for
+ * (`filters[country]`). The provider ROW carries no country field of its own
+ * (see the field list in the design spec), so the request filter is the only
+ * authoritative source of the market — a derivation, not a guess. Every
+ * market's vouchers share one collection, so a row without it cannot be kept
+ * out of another market's deal surface; a blank market therefore rejects the
+ * row rather than letting it default into Thailand.
+ */
+export function mapCampaignRow(
+  row: CampaignRow,
+  marketCountry: string,
+): MappedCampaign | null {
   const campaignBannerId = toNumber(row.campaign_banner_id);
   const trackingLink = row.tracking_link?.trim();
-  if (campaignBannerId == null || !trackingLink) return null;
+  const country = marketCountry?.trim();
+  if (campaignBannerId == null || !trackingLink || !country) return null;
   const mapped: MappedCampaign = {
     source: INVOLVE_CAMPAIGN_SOURCE,
     campaignBannerId,
+    country,
     offerIdNumeric: toNumber(row.offer_id),
     merchantId: toNumber(row.merchant_id),
     offerName: row.offer_name?.trim() || undefined,

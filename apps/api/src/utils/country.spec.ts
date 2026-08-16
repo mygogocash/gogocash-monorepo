@@ -1,7 +1,9 @@
 import {
+  KNOWN_COUNTRY_LABELS,
   countriesToIso2Tokens,
   countryExactMatchRegex,
   countryFilterRegex,
+  toIso2Server,
 } from './country';
 
 describe('countriesToIso2Tokens — countries_iso dual-write (M2)', () => {
@@ -22,6 +24,43 @@ describe('countriesToIso2Tokens — countries_iso dual-write (M2)', () => {
     expect(countriesToIso2Tokens('')).toEqual([]);
     expect(countriesToIso2Tokens(undefined)).toEqual([]);
     expect(countriesToIso2Tokens(' , ')).toEqual([]);
+  });
+
+  // #1910: the label 'Korea, Republic of' contains the same comma the list uses
+  // as its separator. Splitting first shreds it into two non-ISO tokens, so
+  // `countries_iso` silently stops agreeing with `countryFilterRegex` on the
+  // very same document — the drift the schema comment promises cannot happen.
+  it('keeps a comma-containing country label intact', () => {
+    expect(countriesToIso2Tokens('Korea, Republic of')).toEqual(['KR']);
+  });
+
+  it('keeps a comma-containing label intact inside a longer list', () => {
+    expect(countriesToIso2Tokens('Thailand, Korea, Republic of, VN')).toEqual([
+      'TH',
+      'KR',
+      'VN',
+    ]);
+    expect(countriesToIso2Tokens('korea, republic of, International')).toEqual([
+      'KR',
+      'INTERNATIONAL',
+    ]);
+  });
+
+  it('agrees with countryFilterRegex for every label in the table', () => {
+    // Property-style guard: for each known label the derived token must be one
+    // the read-side regex also matches on a document holding that exact label.
+    // Any future comma-containing label fails here before it can ship.
+    for (const label of KNOWN_COUNTRY_LABELS) {
+      const tokens = countriesToIso2Tokens(label);
+      expect({ label, tokens }).toEqual({
+        label,
+        tokens: [toIso2Server(label)],
+      });
+
+      const source = countryFilterRegex(tokens[0]);
+      expect(source).not.toBeNull();
+      expect(new RegExp(source as string, 'i').test(label)).toBe(true);
+    }
   });
 });
 

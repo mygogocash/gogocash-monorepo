@@ -1459,6 +1459,7 @@ class ApiClient {
     if (query.page) params.append("page", query.page.toString());
     if (query.status) params.append("status", query.status);
     if (query.method) params.append("method", query.method);
+    if (query.market) params.append("market", query.market);
 
     const queryString = params.toString();
     const endpoint = queryString

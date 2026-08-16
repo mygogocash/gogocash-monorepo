@@ -17,6 +17,7 @@ const NOW = new Date('2026-08-02T00:00:00.000Z');
 const EFFECTIVE_AT = new Date('2026-08-01T17:00:00.000Z');
 
 const seededTerms: LegalAvailabilityRecord = {
+  slug: 'terms-of-service',
   type: 'terms_of_service',
   version: '2.2',
   publication_status: 'published',
@@ -25,6 +26,7 @@ const seededTerms: LegalAvailabilityRecord = {
 };
 
 const seededPrivacy: LegalAvailabilityRecord = {
+  slug: 'privacy-notice',
   type: 'privacy_notice',
   version: '3.1',
   publication_status: 'published',
@@ -129,6 +131,66 @@ describe('legal availability readiness', () => {
     );
     expect(result.ready).toBe(false);
     expect(result.blockers).toEqual([LEGAL_PRIVACY_CONTENT_HASH_DRIFT]);
+  });
+
+  // #1907 made `<slug>-<market>` variants authorable, so rows of the same
+  // `type` now arrive that are NOT the document this gate is about. Readiness
+  // asserts the BASE documents are deployable — the exact pair
+  // `currentTermsTarget` resolves against — so a variant must neither satisfy
+  // a requirement nor raise a blocker.
+  describe('market variants (#1907)', () => {
+    const variantTerms: LegalAvailabilityRecord = {
+      ...seededTerms,
+      slug: 'terms-of-service-vn',
+    };
+
+    it('ignores a published variant while the base Terms are still a draft', () => {
+      const result = legalAvailabilityReadiness(
+        [
+          { ...seededTerms, publication_status: 'draft' },
+          variantTerms,
+          seededPrivacy,
+        ],
+        NOW,
+      );
+      expect(result.ready).toBe(false);
+      expect(result.terms_effective).toBe(false);
+      expect(result.blockers).toEqual([LEGAL_TERMS_NOT_PUBLISHED]);
+    });
+
+    it('does not raise baseline drift for a variant reusing the baseline version number', () => {
+      const result = legalAvailabilityReadiness(
+        [
+          seededTerms,
+          seededPrivacy,
+          // A Vietnamese 2.2 is different content by definition; hashing it
+          // against the Thai baseline would 503 every deploy once counsel
+          // delivers it.
+          { ...variantTerms, content_sha256: 'f'.repeat(64) },
+        ],
+        NOW,
+      );
+      expect(result.blockers).toEqual([]);
+      expect(result.ready).toBe(true);
+    });
+
+    it('does not let a published Privacy variant stand in for the base notice', () => {
+      const result = legalAvailabilityReadiness(
+        [seededTerms, { ...seededPrivacy, slug: 'privacy-policy-vn' }],
+        NOW,
+      );
+      expect(result.privacy_present).toBe(false);
+      expect(result.blockers).toEqual([LEGAL_PRIVACY_REVISION_MISSING]);
+    });
+
+    it('treats a slugless record as the base document', () => {
+      const { slug: _terms, ...termsWithoutSlug } = seededTerms;
+      const { slug: _privacy, ...privacyWithoutSlug } = seededPrivacy;
+      expect(
+        legalAvailabilityReadiness([termsWithoutSlug, privacyWithoutSlug], NOW)
+          .ready,
+      ).toBe(true);
+    });
   });
 
   it('deduplicates a blocker raised by more than one drifted row', () => {

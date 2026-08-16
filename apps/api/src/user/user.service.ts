@@ -24,6 +24,10 @@ import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { resolveLinkedMyCashbackIds } from './mycashback-link';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { toIso2Server } from 'src/utils/country';
+import {
+  marketListFilterMatch,
+  parseMarketListFilter,
+} from 'src/utils/market';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
@@ -189,12 +193,21 @@ export class UserService {
     return user;
   }
 
-  async findAll(page: number = 1, limit: number = 10, search?: string) {
+  async findAll(
+    page: number = 1,
+    limit: number = 10,
+    search?: string,
+    /**
+     * #1890 — optional launch-market scope. An unsupported or absent value
+     * drops the clause entirely, so the unfiltered query is unchanged.
+     */
+    market?: string,
+  ) {
     const skip = (page - 1) * limit;
     const trimmedSearch = search?.trim() ?? '';
     const escapedSearch = escapeRegexLiteral(trimmedSearch);
 
-    const query = trimmedSearch
+    const query: Record<string, unknown> = trimmedSearch
       ? {
           $or: [
             { username: { $regex: escapedSearch, $options: 'i' } },
@@ -207,6 +220,13 @@ export class UserService {
           ],
         }
       : {};
+
+    // Composes as an implicit AND with the free-text search above: market pins
+    // the bucket, search narrows within it.
+    const marketFilter = parseMarketListFilter(market);
+    if (marketFilter) {
+      query.market = marketListFilterMatch(marketFilter);
+    }
 
     const [data, total] = await Promise.all([
       this.userModel.find(query).skip(skip).limit(limit).exec(),

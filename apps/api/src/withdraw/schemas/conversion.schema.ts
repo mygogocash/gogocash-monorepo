@@ -52,6 +52,22 @@ export class Conversion {
   @Prop({ required: true })
   offer_name: string;
 
+  /**
+   * #1890 — denormalised launch market (`TH | VN | PH | LA`), copied from
+   * `user.market` at ingest.
+   *
+   * Denormalised for the same reason as `withdraws.market`: the value is
+   * immutable per row and the admin ledger is an aggregation that would
+   * otherwise need a `$lookup` into `users` before it could even `$match`.
+   *
+   * Optional with NO default on purpose — an unattributed conversion (no
+   * `user_id` yet) genuinely has no market, and a default would assert TH for
+   * rows that are simply unlinked. The read side folds missing into TH
+   * (`marketListFilterMatch`).
+   */
+  @Prop({ required: false, type: String, uppercase: true, trim: true })
+  market?: string;
+
   @Prop({ required: true, index: true })
   merchant_id: number;
 
@@ -310,6 +326,14 @@ export function isRewardConversionIdempotencyIndexReady(
  * (additive-only; it never drops the single-field indexes).
  */
 ConversionSchema.index({ user_id: 1, conversion_status: 1 });
+/**
+ * #1890 — the market-scoped admin ledger. Like every declaration in this file
+ * it is INERT (`autoIndex: false`): it documents the index the scoped `$match`
+ * wants, but production only gains it through a controlled migration. Until
+ * then the scoped list is a collscan — acceptable for a paginated operator
+ * screen, and never on a customer path.
+ */
+ConversionSchema.index({ market: 1, conversion_status: 1 });
 ConversionSchema.index(
   { source: 1, provider_account: 1, provider_conversion_id: 1 },
   {

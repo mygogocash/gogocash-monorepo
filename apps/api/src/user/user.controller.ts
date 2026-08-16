@@ -170,8 +170,14 @@ export class UserController {
     @Query('limit') limit?: number,
     @Query('page') page?: number,
     @Query('search') search?: string,
+    // #1890 — optional launch-market scope (TH/VN/PH/LA). Unsupported values
+    // are ignored by the service rather than 400'd: this is a per-param
+    // handler, so the global ValidationPipe never sees a DTO metatype here and
+    // cannot reject it anyway. Ignoring beats a hard failure on a bookmarked
+    // admin URL from before a market was retired.
+    @Query('market') market?: string,
   ) {
-    return this.userService.findAll(page, limit, search);
+    return this.userService.findAll(page, limit, search, market);
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)

@@ -70,6 +70,15 @@ export class ExploreShopsQueryDto {
 
 // #586 REQ-API-2 — GET /explore/deals query.
 export class ExploreDealsQueryDto {
+  // #1912 — vouchers from every configured market share one collection, so the
+  // deal surface is market-scoped exactly like /explore/shops. Accepts either
+  // spelling (ISO-2 "VN" from the app, or Involve's "Vietnam"); omitted means
+  // the default market.
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  country?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(60)

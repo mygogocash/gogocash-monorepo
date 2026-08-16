@@ -59,6 +59,19 @@ export class InvolveCampaign {
   @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Offer', default: null })
   offerId?: Types.ObjectId | null;
 
+  /**
+   * #1912 — the market this voucher belongs to, as Involve spells it
+   * ("Thailand", "Vietnam", ...). Mirrors `InvolveShop.country`.
+   *
+   * A `/campaigns/all` ROW carries no country of its own; the market is the one
+   * the sync asked for in `filters[country]`, so this is derived from the
+   * request, not guessed from the payload. Every market's vouchers land in this
+   * one collection, so without this dimension a VN/PH voucher is
+   * indistinguishable from a TH one and renders on the TH deal surface.
+   */
+  @Prop({ required: true, trim: true })
+  country!: string;
+
   @Prop({ trim: true })
   sourceHash?: string;
 
@@ -79,3 +92,8 @@ InvolveCampaignSchema.index(
 );
 InvolveCampaignSchema.index({ active: 1, dateEnd: 1 });
 InvolveCampaignSchema.index({ categoryKey: 1, active: 1 });
+// #1912 — market-scoped serving, mirroring `involve_shops`'s
+// `{marketplace:1, country:1, active:1}`. Campaigns have no marketplace, so
+// `source` takes that slot and keeps the query source-scoped like every other
+// read here.
+InvolveCampaignSchema.index({ source: 1, country: 1, active: 1 });

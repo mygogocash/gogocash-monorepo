@@ -22,6 +22,12 @@ import {
   withdrawPathWithStatus,
 } from "@/lib/withdrawStatusFilter";
 import { withdrawWalletLabel } from "@/lib/withdrawRowDisplay";
+import {
+  MARKET_FILTER_OPTIONS,
+  marketCellLabel,
+  parseMarketFilter,
+  pathWithMarket,
+} from "@/lib/marketFilter";
 import type { WithdrawRequestForm } from "./types";
 
 export default function WithdrawTable() {
@@ -35,6 +41,9 @@ export default function WithdrawTable() {
   const searchParams = useSearchParams();
   const rawStatusParam = searchParams.get("status");
   const statusFromUrl = parseWithdrawStatusFilter(rawStatusParam);
+  // #1890 — the market scope lives in the URL for the same reason status does:
+  // a filtered view has to be linkable and survive a refresh.
+  const marketFromUrl = parseMarketFilter(searchParams.get("market"));
   const [form, setForm] = useState<WithdrawRequestForm>({
     file: null,
     id: "",
@@ -54,6 +63,7 @@ export default function WithdrawTable() {
     page: 1,
     status: statusFromUrl,
     method: undefined,
+    market: marketFromUrl,
   }));
 
   const METHOD_FILTER_OPTIONS = [
@@ -100,6 +110,11 @@ export default function WithdrawTable() {
     setPrevStatusFromUrl(statusFromUrl);
     setQuery((prev) => ({ ...prev, page: 1, status: statusFromUrl }));
   }
+  const [prevMarketFromUrl, setPrevMarketFromUrl] = useState(marketFromUrl);
+  if (marketFromUrl !== prevMarketFromUrl) {
+    setPrevMarketFromUrl(marketFromUrl);
+    setQuery((prev) => ({ ...prev, page: 1, market: marketFromUrl }));
+  }
 
   // Initial load (status already taken from the URL in useState).
   useEffect(() => {
@@ -118,10 +133,15 @@ export default function WithdrawTable() {
       return;
     }
     startTransition(() => {
-      void fetchOffers({ ...query, page: 1, status: statusFromUrl });
+      void fetchOffers({
+        ...query,
+        page: 1,
+        status: statusFromUrl,
+        market: marketFromUrl,
+      });
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- statusFromUrl only
-  }, [statusFromUrl]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- URL filters only
+  }, [statusFromUrl, marketFromUrl]);
 
   useEffect(() => {
     if (!openActionsId) return;
@@ -154,6 +174,15 @@ export default function WithdrawTable() {
     // URL-only — the statusFromUrl effect syncs query + fetches exactly once.
     router.replace(
       withdrawPathWithStatus(searchParams, parseWithdrawStatusFilter(value)),
+      { scroll: false },
+    );
+  };
+
+  const handleMarketFilter = (value: string) => {
+    // URL-only, exactly like status — the marketFromUrl effect syncs query and
+    // fetches once. Fetching here too would double-fetch and flicker.
+    router.replace(
+      pathWithMarket("/withdraw", searchParams, parseMarketFilter(value)),
       { scroll: false },
     );
   };
@@ -283,7 +312,27 @@ export default function WithdrawTable() {
                 ))}
               </select>
             </div>
-            <div className="sm:col-span-2 lg:col-span-6">
+            <div className="sm:col-span-1 lg:col-span-2">
+              <label
+                htmlFor="withdraw-filter-market"
+                className="mb-1.5 block text-xs font-medium text-gray-600 dark:text-gray-300"
+              >
+                Market
+              </label>
+              <select
+                id="withdraw-filter-market"
+                value={query.market ?? ""}
+                onChange={(e) => handleMarketFilter(e.target.value)}
+                className="shadow-theme-xs h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
+              >
+                {MARKET_FILTER_OPTIONS.map((opt) => (
+                  <option key={opt.label} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-2 lg:col-span-4">
               <label
                 htmlFor="withdraw-search"
                 className="mb-1.5 block text-xs font-medium text-gray-600 dark:text-gray-300"
@@ -346,6 +395,9 @@ export default function WithdrawTable() {
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
                       User
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                      Market
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
                       Status
@@ -446,6 +498,9 @@ export default function WithdrawTable() {
                         <div className="text-sm text-gray-500 dark:text-gray-400">
                           ID: {list.user_id?._id || "N/A"}
                         </div>
+                      </td>
+                      <td className="px-6 py-4 text-sm whitespace-nowrap text-gray-900 dark:text-gray-100">
+                        {marketCellLabel(list.market)}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <span

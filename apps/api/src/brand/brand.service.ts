@@ -13,7 +13,11 @@ import {
   mongoSetUpdate,
   mongoCaseInsensitiveRegex,
 } from 'src/common/mongo-query';
-import { countriesToIso2Tokens, countryFilterRegex } from 'src/utils/country';
+import {
+  countriesToIso2Tokens,
+  countryFilterRegex,
+  splitCountryList,
+} from 'src/utils/country';
 import { Brand, BrandDocument } from './schemas/brand.schema';
 import { Offer, OfferDocument } from '../offer/schemas/offer.schema';
 import { BrandRoute, BrandRouteDocument } from './schemas/brand-route.schema';
@@ -141,27 +145,13 @@ function normalizedCountries(value: string[] | undefined): string[] {
   return countries;
 }
 
-/** Legacy Offer rows store a comma-separated country list. Protect the one
- * known comma-containing country label while converting that list to routes. */
+/** Legacy Offer rows store a comma-separated country list. `splitCountryList`
+ * protects every comma-containing country label while converting that list to
+ * routes — it is the single splitter shared with the `countries_iso` write
+ * path, so the two representations can no longer disagree (#1910). */
 function legacyRouteCountries(value: unknown): string[] {
   if (typeof value !== 'string') return [];
-  const protectedKorea = value.replace(
-    /korea\s*,\s*republic\s+of/gi,
-    'Korea Republic of',
-  );
-  return [
-    ...new Set(
-      protectedKorea
-        .split(',')
-        .map((country) => country.trim())
-        .filter(Boolean)
-        .map((country) =>
-          country.toLowerCase() === 'korea republic of'
-            ? 'Korea, Republic of'
-            : country,
-        ),
-    ),
-  ];
+  return [...new Set(splitCountryList(value))];
 }
 
 const LEGACY_ROUTE_PRIORITY = 1000;

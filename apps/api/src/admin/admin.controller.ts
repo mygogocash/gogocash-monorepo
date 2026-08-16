@@ -557,6 +557,11 @@ export class AdminController {
     @Query('search') search?: string,
     @Query('status') status?: string,
     @Query('method') method?: string,
+    // #1890 — optional launch-market scope (TH/VN/PH/LA). Unsupported values
+    // are ignored downstream rather than 400'd: per-param handlers have no DTO
+    // metatype, so the global ValidationPipe's forbidNonWhitelisted cannot see
+    // this param at all.
+    @Query('market') market?: string,
   ) {
     // return this.adminService.findAll(page, limit, search);
     return this.adminService.getWithdrawAll(
@@ -565,6 +570,7 @@ export class AdminController {
       search,
       status,
       method,
+      market,
     );
   }
 
@@ -579,6 +585,8 @@ export class AdminController {
     @Query('search') search?: string,
     @Query('status') status?: string,
     @Query('key') key?: string,
+    /** #1890 — optional launch-market scope; see `withdrawAll`. */
+    @Query('market') market?: string,
   ) {
     return this.adminService.getConversionAll(
       // NaN-guard: Number(undefined) is NaN, which defeats the service's
@@ -589,6 +597,7 @@ export class AdminController {
       search,
       key,
       status,
+      market,
     );
   }
 

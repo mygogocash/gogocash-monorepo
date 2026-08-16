@@ -77,10 +77,25 @@ export class User {
   /**
    * Launch market this account settles in — selects catalog default, fee
    * region rule, and ledger currency lane (TH = THB, others = USD). One of
-   * `SUPPORTED_MARKETS` (`utils/market.ts`), uppercase, set at registration
-   * from the client's chosen region and server-authoritative thereafter.
-   * Distinct from `country` (dial-code residence signal above) and from the
-   * client display region (a free browse filter that is never persisted).
+   * `SUPPORTED_MARKETS` (`utils/market.ts`), uppercase.
+   *
+   * DERIVED SERVER-SIDE AT REGISTRATION, in exactly one place:
+   * `canonicalizeRegistrationUser` in
+   * `quest-task-engine/account-registration.service.ts`. The source is the
+   * phone dial-code country (`country` above) whenever the provider supplies
+   * one; the client's display region is the fallback only for providers that
+   * carry no dial code (Telegram, MiniPay SIWE, email OTP). The client's
+   * `market` field is a hint for that fallback, never a value we trust: it
+   * holds the browse-region picker, which the member flips freely and which
+   * geo-detection also sets, so trusting it minted travellers into the market
+   * they happened to be browsing (#1908).
+   *
+   * Changing this field after registration is a SUPPORT ACTION, not a profile
+   * toggle. It moves the account between currency lanes (THB vs USD), so an
+   * account with ledger history cannot be re-marketed without deciding what
+   * happens to existing balances, pending withdrawals, and settled
+   * conversions. Do not expose it as a user-editable setting, and do not let
+   * any sign-in path rewrite it for an existing account.
    */
   @Prop({ default: 'TH' })
   market: string;
