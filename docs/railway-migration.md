@@ -73,6 +73,13 @@ Create the services from the GitHub repo. For each set **Root Directory = `/`** 
 > after the in-memory rate limiter moves to a shared store (`auth/rate-limit.guard.ts`)
 > — per-IP/per-principal budgets multiply by replica count until then.
 
+> **Drain window.** Railway's `drainingSeconds` (SIGTERM → SIGKILL buffer) **defaults to 0**,
+> which would kill a container before its shutdown hooks run — dropping the PostHog flush, the
+> GA4 buffer, the OTLP drain telemetry, and any in-flight worker cron. Both `apps/api/railway.json`
+> and `apps/api/railway.worker.json` set `"drainingSeconds": 30` (a number — the Railway docs
+> example showing a quoted string is a docs typo and fails schema validation). Pinned by
+> `apps/api/src/analytics/railway-start-command.spec.ts`.
+
 The Dockerfile path is read from each `railway.json` (`build.dockerfilePath`). If you prefer
 the variable form, set `RAILWAY_DOCKERFILE_PATH` per service instead
 (`apps/api/Dockerfile`, `apps/admin/Dockerfile`, `apps/app/Dockerfile.web.railway`).
