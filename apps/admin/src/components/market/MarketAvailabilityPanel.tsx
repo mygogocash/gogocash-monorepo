@@ -75,9 +75,32 @@ export default function MarketAvailabilityPanel() {
     }
   }, []);
 
+  // Inlined rather than calling `load()`: that helper sets state synchronously
+  // before its first await, which `react-hooks/set-state-in-effect` refuses.
+  // Same async-IIFE-with-cancel-flag shape as FeeForm. `loading` already starts
+  // true, so there is no state to set before the request.
   useEffect(() => {
-    void load();
-  }, [load]);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const next = await apiClient.getMarketAvailability();
+        if (cancelled) return;
+        setView(next);
+        setFailed(false);
+      } catch (error) {
+        if (cancelled) return;
+        devError("market availability load failed", error);
+        setFailed(true);
+        setView(null);
+        toast.error(getApiErrorMessage(error));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const save = useCallback(
     async (
