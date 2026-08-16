@@ -23,6 +23,7 @@ import { setConsentAnalyticsSink } from "@mobile/pdpa/consentAnalytics";
 import {
   getAnalyticsLocale,
   getAnalyticsLoginState,
+  getAnalyticsMarket,
   type AnalyticsLocale,
   type AnalyticsLoginState,
   _resetAnalyticsAmbientForTesting,
@@ -231,12 +232,16 @@ export function getGlobalSuperProperties(
   // see GlobalSuperProperties in packages/analytics-schema/src/index.ts.
   const sessionId = getOrCreateSessionId();
 
+  const market = getAnalyticsMarket();
   return {
     platform,
     app_version: appVersion,
     app_build: appBuild,
     env: resolveAnalyticsEnv(),
     locale: getAnalyticsLocale(),
+    // Launch market (M2, SEA expansion). Omitted for signed-out users and
+    // pre-market accounts, so dashboards can split TH/VN/PH/LA cleanly.
+    ...(market ? { market } : {}),
     login_state: loginState,
     session_id: sessionId,
     analytics_session_id: sessionId,

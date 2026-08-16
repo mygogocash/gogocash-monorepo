@@ -46,6 +46,8 @@ export interface GlobalSuperProperties {
   app_build?: string;
   env: "production" | "staging" | "development";
   locale: "en" | "th" | "vi";
+  /** Launch market (ISO-2, M2 SEA expansion); absent pre-market / signed out. */
+  market?: string;
   region?: string;
   login_state: "authenticated" | "guest";
   session_id: string;

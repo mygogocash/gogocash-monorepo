@@ -1,7 +1,11 @@
 import { usePathname } from "expo-router";
 import { useEffect, useRef } from "react";
 
-import { setAnalyticsLoginState } from "@mobile/analytics/analyticsAmbient";
+import {
+  setAnalyticsLoginState,
+  setAnalyticsMarket,
+} from "@mobile/analytics/analyticsAmbient";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { trackPageView } from "@mobile/analytics/events";
 import {
   buildPageViewArgs,
@@ -18,6 +22,7 @@ import { useConsentStore } from "@mobile/pdpa/consentStore";
 export function RouteAnalyticsTracker() {
   const pathname = usePathname();
   const { isAuthed, ready } = useAuthGuardSession();
+  const sessionSnapshot = useMobileSessionSnapshot();
   const { consent } = useConsentStore();
   const lastTrackedRef = useRef("");
   const lastPageTypeRef = useRef<string | undefined>(undefined);
@@ -48,6 +53,11 @@ export function RouteAnalyticsTracker() {
 
     const loginState = isAuthed ? "authenticated" : "guest";
     setAnalyticsLoginState(loginState);
+    setAnalyticsMarket(
+      typeof sessionSnapshot?.market === "string"
+        ? sessionSnapshot.market
+        : undefined,
+    );
 
     const referrerPageType = lastPageTypeRef.current;
     lastTrackedRef.current = pathname;
