@@ -12,10 +12,19 @@ import {
   type MarketAvailability,
   type MarketAvailabilityRowLike,
   resolveMarketAvailability,
+  WITHDRAW_MARKETS,
 } from '@gogocash/contracts';
 
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import {
+  LegalDocument,
+  type LegalDocumentDocument,
+} from '../legal-documents/schemas/legal-document.schema';
+import {
+  FeeRate,
+  type FeeRateDocument,
+} from '../withdraw/schemas/feeRate.schema';
 import { UpdateMarketAvailabilityDto } from './dto/update-market-availability.dto';
 import {
   MarketAvailabilityEntry,
@@ -31,11 +40,39 @@ export type MarketAvailabilityRecord = {
   updated_by?: string;
 };
 
+/**
+ * Whether a market has the supporting configuration a launch needs.
+ *
+ * Advisory, never enforced: this reports, it does not block. The point is that
+ * an operator releasing a brake can see whether the market can actually be paid
+ * out before they do it — PH was opened with no fee rule at all, and nothing in
+ * the product said so.
+ */
+export type MarketReadiness = {
+  market: string;
+  /**
+   * `not-required` for the home market: `resolveWithdrawFeeRule` deliberately
+   * never reads a region rule for it, so its fee comes from the global/scalar
+   * lane and a region row would be dead config.
+   */
+  feeRule: 'ready' | 'missing' | 'not-required';
+  /** Currency of the matched region rule, so the panel can show the lane. */
+  feeRuleCurrency?: string;
+  /**
+   * Legal documents carrying a variant for THIS market. Informational, not a
+   * blocker: a market with no variant falls back to the base document, which
+   * every market shares. Zero means "using the base documents", not "missing".
+   */
+  legalVariants: number;
+};
+
 export type MarketAvailabilityView = {
   /** Resolved state of every known market — what the gate will enforce. */
   availability: MarketAvailability;
   /** The rows actually recorded, so the panel can show what is explicit. */
   recorded: MarketAvailabilityRecord[];
+  /** Supporting-configuration coverage, per market. */
+  readiness: MarketReadiness[];
 };
 
 type StoredRow = MarketAvailabilityRowLike & {
@@ -48,6 +85,10 @@ export class MarketAvailabilityService {
   constructor(
     @InjectModel(MarketAvailabilityEntry.name)
     private readonly entryModel: Model<MarketAvailabilityEntryDocument>,
+    @InjectModel(FeeRate.name)
+    private readonly feeRateModel: Model<FeeRateDocument>,
+    @InjectModel(LegalDocument.name)
+    private readonly legalDocumentModel: Model<LegalDocumentDocument>,
     private readonly activity: AdminActivityService,
   ) {}
 
@@ -64,9 +105,12 @@ export class MarketAvailabilityService {
     return resolveMarketAvailability(await this.readRows());
   }
 
-  /** Resolved state plus the recorded rows, for the admin panel. */
+  /** Resolved state, the recorded rows, and readiness — the admin panel's view. */
   async getView(): Promise<MarketAvailabilityView> {
-    const rows = await this.readRows();
+    const [rows, readiness] = await Promise.all([
+      this.readRows(),
+      this.readReadiness(),
+    ]);
     return {
       availability: resolveMarketAvailability(rows),
       recorded: rows.map((row) => ({
@@ -80,6 +124,7 @@ export class MarketAvailabilityService {
         updated_by:
           typeof row.updated_by === 'string' ? row.updated_by : undefined,
       })),
+      readiness,
     };
   }
 
@@ -185,6 +230,54 @@ export class MarketAvailabilityService {
     } finally {
       await session.endSession();
     }
+  }
+
+  /**
+   * Fee-rule and legal coverage per market.
+   *
+   * A market counts as fee-ready only when its region rule carries BOTH
+   * numbers, because `resolveWithdrawFeeRule` ignores a half-filled rule and
+   * silently falls through to the global lane — a rule that exists but does not
+   * apply is the same as no rule, and reporting it as ready would be a lie.
+   */
+  private async readReadiness(): Promise<MarketReadiness[]> {
+    const [feeRate, marketDocs] = await Promise.all([
+      this.feeRateModel.findOne().lean().exec(),
+      this.legalDocumentModel
+        .find({ market: { $ne: null } }, { market: 1 })
+        .lean()
+        .exec(),
+    ]);
+
+    const regions = Array.isArray(feeRate?.withdraw_regions)
+      ? feeRate.withdraw_regions
+      : [];
+
+    return WITHDRAW_MARKETS.map((market) => {
+      const legalVariants = marketDocs.filter(
+        (doc) => String(doc.market ?? '').toUpperCase() === market,
+      ).length;
+
+      if (market === HOME_MARKET) {
+        return { market, feeRule: 'not-required' as const, legalVariants };
+      }
+
+      const rule = regions.find(
+        (candidate) =>
+          String(candidate?.countryCode ?? '').toUpperCase() === market &&
+          typeof candidate?.feeWithdraw === 'number' &&
+          typeof candidate?.minimumWithdraw === 'number',
+      );
+
+      return {
+        market,
+        feeRule: (rule ? 'ready' : 'missing') as 'ready' | 'missing',
+        feeRuleCurrency: rule
+          ? String(rule.currency ?? '').toUpperCase() || undefined
+          : undefined,
+        legalVariants,
+      };
+    });
   }
 
   private async readRows(): Promise<StoredRow[]> {

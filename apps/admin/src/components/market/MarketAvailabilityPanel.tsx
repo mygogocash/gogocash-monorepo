@@ -8,6 +8,7 @@ import Switch from "@/components/form/switch/Switch";
 import apiClient, {
   type MarketAvailabilityRecord,
   type MarketAvailabilityView,
+  type MarketReadiness,
 } from "@/lib/api";
 import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -34,6 +35,13 @@ function recordFor(
   market: string,
 ): MarketAvailabilityRecord | undefined {
   return view.recorded.find((row) => row.market === market);
+}
+
+function readinessFor(
+  view: MarketAvailabilityView,
+  market: string,
+): MarketReadiness | undefined {
+  return view.readiness?.find((row) => row.market === market);
 }
 
 function provenance(record: MarketAvailabilityRecord | undefined): string {
@@ -184,12 +192,19 @@ export default function MarketAvailabilityPanel() {
               <th className="px-6 py-4 font-medium text-gray-500 dark:text-gray-400">
                 Withdrawals
               </th>
+              <th className="px-6 py-4 font-medium text-gray-500 dark:text-gray-400">
+                Fee rule
+              </th>
+              <th className="px-6 py-4 font-medium text-gray-500 dark:text-gray-400">
+                Legal
+              </th>
             </tr>
           </thead>
           <tbody>
             {markets.map((market) => {
               const state = view.availability[market];
               const record = recordFor(view, market);
+              const readiness = readinessFor(view, market);
               const isHome = market === HOME_MARKET;
               const busy = savingMarket === market;
               return (
@@ -212,19 +227,32 @@ export default function MarketAvailabilityPanel() {
                     </div>
                   </td>
                   <td className="px-6 py-5">
-                    <Switch
-                      label={state.launched ? "Open" : "Closed"}
-                      ariaLabel={`${market} open to new accounts`}
-                      checked={state.launched}
-                      disabled={busy || isHome}
-                      onChange={(next) => onLaunchToggle(market, next)}
-                    />
                     {isHome ? (
-                      <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                        The home market cannot be closed — unplaceable accounts
-                        fall back to it.
-                      </div>
-                    ) : null}
+                      // A DISABLED switch is the wrong control here: the greyed
+                      // track hides the checked colour, so a permanently-open
+                      // market reads as closed at a glance — on a screen that
+                      // governs payouts. A static badge cannot be misread.
+                      <>
+                        <span
+                          className="inline-flex items-center gap-2 rounded-full bg-green-50 px-3 py-1 text-sm font-medium text-green-700 dark:bg-green-500/15 dark:text-green-400"
+                          aria-label={`${market} is permanently open to new accounts`}
+                        >
+                          Open · locked
+                        </span>
+                        <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                          The home market cannot be closed — unplaceable
+                          accounts fall back to it.
+                        </div>
+                      </>
+                    ) : (
+                      <Switch
+                        label={state.launched ? "Open" : "Closed"}
+                        ariaLabel={`${market} open to new accounts`}
+                        checked={state.launched}
+                        disabled={busy}
+                        onChange={(next) => onLaunchToggle(market, next)}
+                      />
+                    )}
                   </td>
                   <td className="px-6 py-5">
                     <Switch
@@ -244,6 +272,43 @@ export default function MarketAvailabilityPanel() {
                         refuses payouts regardless.
                       </div>
                     ) : null}
+                  </td>
+                  <td className="px-6 py-5">
+                    {readiness?.feeRule === "ready" ? (
+                      <span className="text-green-600 dark:text-green-400">
+                        Ready
+                        {readiness.feeRuleCurrency
+                          ? ` (${readiness.feeRuleCurrency})`
+                          : ""}
+                      </span>
+                    ) : readiness?.feeRule === "not-required" ? (
+                      <span className="text-gray-500 dark:text-gray-400">
+                        Global lane
+                      </span>
+                    ) : readiness?.feeRule === "missing" ? (
+                      <span className="font-medium text-red-600 dark:text-red-400">
+                        Missing
+                      </span>
+                    ) : (
+                      <span className="text-gray-400">—</span>
+                    )}
+                    {readiness?.feeRule === "missing" && state.launched ? (
+                      <div className="mt-1 text-xs text-red-600 dark:text-red-400">
+                        Open with no withdrawal fee rule. Author one in Fee
+                        Structure before releasing this market&apos;s brake.
+                      </div>
+                    ) : null}
+                  </td>
+                  <td className="px-6 py-5">
+                    {readiness ? (
+                      <span className="text-gray-600 dark:text-gray-300">
+                        {readiness.legalVariants > 0
+                          ? `${readiness.legalVariants} variant${readiness.legalVariants === 1 ? "" : "s"}`
+                          : "Base documents"}
+                      </span>
+                    ) : (
+                      <span className="text-gray-400">—</span>
+                    )}
                   </td>
                 </tr>
               );

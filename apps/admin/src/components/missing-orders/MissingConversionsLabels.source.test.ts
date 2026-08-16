@@ -21,8 +21,12 @@ const e2eSource = readSource(
 describe("issue #311 missing conversions display labels", () => {
   it("uses the business term in every confirmed user-facing location", () => {
     expect(offersTabsSource).toContain("Missing conversions");
-    expect(sidebarSource).toContain(
-      '{ name: "Missing conversions", path: "/missing-orders"',
+    // Whitespace-insensitive on purpose: the guard is that the business term is
+    // the label FOR THIS ROUTE, not that the nav entry fits on one line. The
+    // literal single-line form broke the moment the formatter split nav items
+    // across lines, which said nothing about the label being wrong.
+    expect(sidebarSource).toMatch(
+      /name:\s*"Missing conversions",\s*path:\s*"\/missing-orders"/,
     );
     expect(pageSource).toContain(
       'title: "Missing Conversions | GoGoCash Admin"',

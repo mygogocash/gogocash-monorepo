@@ -5,6 +5,11 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
+import {
+  LegalDocument,
+  LegalDocumentSchema,
+} from '../legal-documents/schemas/legal-document.schema';
+import { FeeRate, FeeRateSchema } from '../withdraw/schemas/feeRate.schema';
 import { AdminMarketAvailabilityController } from './admin-market-availability.controller';
 import { MarketAvailabilityService } from './market-availability.service';
 import {
@@ -25,6 +30,11 @@ import {
         name: MarketAvailabilityEntry.name,
         schema: MarketAvailabilityEntrySchema,
       },
+      // Read-only, for the readiness report: does each market actually have a
+      // withdrawal fee rule, and does it carry its own legal variants? This
+      // module never writes either collection.
+      { name: FeeRate.name, schema: FeeRateSchema },
+      { name: LegalDocument.name, schema: LegalDocumentSchema },
     ]),
     AdminActivityModule,
   ],

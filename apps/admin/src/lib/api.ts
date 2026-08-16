@@ -79,12 +79,26 @@ export type MarketAvailabilityRecord = {
  * operator explicitly set, so the panel can distinguish a deliberate decision
  * from an unrecorded default.
  */
+/**
+ * Whether a market has the supporting config a launch needs. Advisory — the API
+ * reports it and never blocks on it.
+ */
+export type MarketReadiness = {
+  market: string;
+  /** `not-required` for the home market, whose fee comes from the global lane. */
+  feeRule: "ready" | "missing" | "not-required";
+  feeRuleCurrency?: string;
+  /** Zero means "using the shared base documents", not "missing". */
+  legalVariants: number;
+};
+
 export type MarketAvailabilityView = {
   availability: Record<
     string,
     { launched: boolean; withdrawalsEnabled: boolean }
   >;
   recorded: MarketAvailabilityRecord[];
+  readiness: MarketReadiness[];
 };
 
 export type CanonicalBrand = {

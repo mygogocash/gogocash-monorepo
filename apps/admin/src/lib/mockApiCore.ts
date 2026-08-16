@@ -2026,6 +2026,10 @@ function handleMockGET(
     return ok({ data });
   }
 
+  if (path[0] === "admin" && path[1] === "market-availability") {
+    return ok(mockMarketAvailabilityView());
+  }
+
   return jsonErr(404, { message: `Mock endpoint not found: GET /${joined}` });
 }
 
@@ -3547,12 +3551,141 @@ async function handleMockPUT(
   return jsonErr(404, { message: `Mock endpoint not found: PUT /${joined}` });
 }
 
+const MOCK_MARKETS = ["TH", "VN", "PH", "LA"] as const;
+
+/**
+ * Market availability rows (#1898), seeded to the state production actually had
+ * when this mock was written: TH/VN/PH open, VN and PH braked, LA never opened.
+ * Mutable so the panel's toggles behave like the real PATCH.
+ */
+const mockMarketAvailabilityRows: {
+  market: string;
+  launched?: boolean;
+  withdrawals_enabled?: boolean;
+  updated_at?: string;
+  updated_by?: string;
+}[] = [
+  {
+    market: "TH",
+    launched: true,
+    updated_at: "2026-08-16T15:03:00.000Z",
+    updated_by: "backfill:market-availability",
+  },
+  {
+    market: "VN",
+    launched: true,
+    withdrawals_enabled: false,
+    updated_at: "2026-08-16T15:03:00.000Z",
+    updated_by: "backfill:market-availability",
+  },
+  {
+    market: "PH",
+    launched: true,
+    withdrawals_enabled: false,
+    updated_at: "2026-08-16T15:03:00.000Z",
+    updated_by: "backfill:market-availability",
+  },
+];
+
+/**
+ * Mirrors `resolveMarketAvailability`: absent row means closed (except the home
+ * market) with withdrawals running, and no row can unlaunch TH.
+ */
+function mockMarketAvailabilityView() {
+  const availability: Record<
+    string,
+    { launched: boolean; withdrawalsEnabled: boolean }
+  > = {};
+  for (const market of MOCK_MARKETS) {
+    availability[market] = {
+      launched: market === "TH",
+      withdrawalsEnabled: true,
+    };
+  }
+  for (const row of mockMarketAvailabilityRows) {
+    const current = availability[row.market];
+    if (!current) continue;
+    availability[row.market] = {
+      launched:
+        typeof row.launched === "boolean" ? row.launched : current.launched,
+      withdrawalsEnabled:
+        typeof row.withdrawals_enabled === "boolean"
+          ? row.withdrawals_enabled
+          : current.withdrawalsEnabled,
+    };
+  }
+  availability.TH = { ...availability.TH, launched: true };
+
+  // PH deliberately reports a MISSING fee rule: that is the real outstanding
+  // #1898 item, and it is what makes the readiness warning visible locally.
+  const readiness = [
+    { market: "TH", feeRule: "not-required" as const, legalVariants: 0 },
+    {
+      market: "VN",
+      feeRule: "ready" as const,
+      feeRuleCurrency: "USD",
+      legalVariants: 1,
+    },
+    { market: "PH", feeRule: "missing" as const, legalVariants: 0 },
+    { market: "LA", feeRule: "missing" as const, legalVariants: 0 },
+  ];
+
+  return {
+    availability,
+    recorded: mockMarketAvailabilityRows.map((row) => ({ ...row })),
+    readiness,
+  };
+}
+
 async function handleMockPATCH(
   path: string[],
   joined: string,
   body: unknown,
 ): Promise<MockApiResult> {
   const b = (body || {}) as Record<string, unknown>;
+
+  if (path[0] === "admin" && path[1] === "market-availability") {
+    const market = String(b.market ?? "").toUpperCase();
+    if (!(MOCK_MARKETS as readonly string[]).includes(market)) {
+      return jsonErr(400, {
+        message: "market must be one of TH, VN, PH, LA",
+      });
+    }
+    const launched = typeof b.launched === "boolean" ? b.launched : undefined;
+    const withdrawalsEnabled =
+      typeof b.withdrawalsEnabled === "boolean"
+        ? b.withdrawalsEnabled
+        : undefined;
+    if (launched === undefined && withdrawalsEnabled === undefined) {
+      return jsonErr(400, {
+        message: "Name at least one of launched or withdrawalsEnabled.",
+      });
+    }
+    // Mirrors the API's 409: the home market cannot be closed.
+    if (market === "TH" && launched === false) {
+      return jsonErr(409, {
+        message:
+          "TH is the home market and cannot be closed: every account that cannot be placed in its declared market falls back to it.",
+      });
+    }
+    const index = mockMarketAvailabilityRows.findIndex(
+      (row) => row.market === market,
+    );
+    const existing = index >= 0 ? mockMarketAvailabilityRows[index] : undefined;
+    const next = {
+      market,
+      launched: launched ?? existing?.launched,
+      withdrawals_enabled: withdrawalsEnabled ?? existing?.withdrawals_enabled,
+      updated_at: new Date().toISOString(),
+      updated_by: "mock-operator",
+    };
+    if (index >= 0) {
+      mockMarketAvailabilityRows[index] = next;
+    } else {
+      mockMarketAvailabilityRows.push(next);
+    }
+    return ok(mockMarketAvailabilityView());
+  }
 
   if (path[0] === "admin" && path[1] === "update-conversion" && path[2]) {
     const conversionId = parseInt(path[2], 10);
