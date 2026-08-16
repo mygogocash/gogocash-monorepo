@@ -37,13 +37,21 @@ const source = rawSource
  * so it has to be sanitised before use.
  */
 describe("ShortcutCard svg ids", () => {
-  const SHARED_IDS = [
-    "scWash",
-    "scAccent",
-    "scCardShadow",
-    "scObjShadow",
-    "scSoftShadow",
-  ] as const;
+  const SHARED_IDS = ["scWash", "scAccent", "scCardShadow"] as const;
+
+  /*
+   * scObjShadow and scSoftShadow were on this list until 2026-08-16, made per-instance
+   * alongside the other three. They were declared and applied nowhere — leftovers from the
+   * reference svg, which drew its artwork inline; this card takes a PNG through its `art`
+   * slot, so neither filter ever touched a pixel. Deleting them beats making them unique:
+   * an id that does not exist cannot collide.
+   */
+  it.each(["scObjShadow", "scSoftShadow"])(
+    "%s > given it filtered nothing > then it is gone, not merely unique",
+    (id) => {
+      expect(source).not.toContain(id);
+    },
+  );
 
   it.each(SHARED_IDS)(
     "%s > given several cards render together > then the id is not a fixed string",
@@ -68,8 +76,6 @@ describe("ShortcutCard svg ids", () => {
       ["washId", "scWash"],
       ["accentId", "scAccent"],
       ["cardShadowId", "scCardShadow"],
-      ["objShadowId", "scObjShadow"],
-      ["softShadowId", "scSoftShadow"],
     ] as const;
 
     for (const [variable, id] of VARIABLES) {
@@ -82,8 +88,7 @@ describe("ShortcutCard svg ids", () => {
   });
 
   it("references > given a painted element > then it points at the per-instance id", () => {
-    // The three that are actually referenced. objShadow/softShadow are defined by the
-    // original reference svg but never applied — unique ids keep them harmless.
+    // All three that remain are referenced; the two that were not are deleted above.
     for (const variable of ["washId", "accentId", "cardShadowId"]) {
       expect(source, `url(#…) uses ${variable}`).toContain(`url(#\${${variable}})`);
     }

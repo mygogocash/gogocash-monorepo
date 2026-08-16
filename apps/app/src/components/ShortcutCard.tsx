@@ -121,8 +121,6 @@ export function ShortcutCard({
   const washId = `scWash-${instanceId}`;
   const accentId = `scAccent-${instanceId}`;
   const cardShadowId = `scCardShadow-${instanceId}`;
-  const objShadowId = `scObjShadow-${instanceId}`;
-  const softShadowId = `scSoftShadow-${instanceId}`;
   // The icon is a component, not svg geometry, so it needs a real size — measured rather
   // than fixed, or it would stay phone-sized on a wide card while the rest scaled.
   const [cardWidth, setCardWidth] = useState(0);
@@ -175,24 +173,12 @@ export function ShortcutCard({
               stdDeviation="14"
             />
           </Filter>
-          <Filter height="160%" id={objShadowId} width="160%" x="-30%" y="-30%">
-            <FeDropShadow
-              dx="0"
-              dy="10"
-              floodColor="#0B8F68"
-              floodOpacity="0.20"
-              stdDeviation="10"
-            />
-          </Filter>
-          <Filter height="160%" id={softShadowId} width="160%" x="-30%" y="-30%">
-            <FeDropShadow
-              dx="0"
-              dy="6"
-              floodColor="#0B8F68"
-              floodOpacity="0.14"
-              stdDeviation="8"
-            />
-          </Filter>
+          {/*
+           * scObjShadow and scSoftShadow used to be declared here and applied nowhere —
+           * carried over from the reference svg, which drew its artwork inline and needed
+           * them. This card renders its artwork as a PNG through the `art` slot, so
+           * nothing was ever filtered by either. Removed 2026-08-16.
+           */}
         </Defs>
 
         {/* Card */}
