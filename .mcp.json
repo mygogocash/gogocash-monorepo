@@ -17,19 +17,6 @@
       "env": {
         "MDB_MCP_CONNECTION_STRING": "mongodb://localhost:27017/gogocash"
       }
-    },
-    "posthog": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "mcp-remote@0.1.38",
-        "https://mcp.posthog.com/mcp",
-        "--header",
-        "Authorization:${POSTHOG_AUTH_HEADER}"
-      ],
-      "env": {
-        "POSTHOG_AUTH_HEADER": "Bearer ${POSTHOG_PERSONAL_API_KEY}"
-      }
     }
   }
 }

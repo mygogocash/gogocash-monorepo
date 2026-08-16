@@ -94,14 +94,11 @@ in `.mcp.json`, which holds `${VAR}` references only.
 |---|---|---|
 | `gototrack` | GoGoTrack tooling (built from `packages/gototrack-mcp`) | `POSTHOG_PROJECT_TOKEN` (optional — analytics only) |
 | `mongodb-local` | **Read-only** queries against your local dev Mongo (`mongodb://localhost:27017/gogocash`). Never points at production | none |
-| `posthog` | PostHog analytics over the hosted MCP endpoint | `POSTHOG_PERSONAL_API_KEY` |
 
-`POSTHOG_PERSONAL_API_KEY` is a **personal** API key (`phx_…`), created per
-developer under PostHog → Settings → Personal API keys. Scope it to the smallest
-set of permissions you need — a read-only key is enough for querying, and a
-write-capable key can modify feature flags and dashboards on whichever project it
-is scoped to. Export it from your shell profile (e.g. a `600`-mode file you
-source); never commit it, and never paste it into a command argument.
+PostHog is deliberately not listed here: analytics access comes from a
+PostHog connector configured per developer in their own client, not from this
+file. Adding a second, repo-level PostHog server would only duplicate it — and
+would fail to start for anyone who has not exported a personal API key.
 
 Servers whose env var is absent simply fail to start — the rest keep working.
 
