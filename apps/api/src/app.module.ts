@@ -30,6 +30,7 @@ import { NotificationModule } from './notification/notification.module';
 import { AppOpenPopupModule } from './app-open-popup/app-open-popup.module';
 import { PartnerModule } from './partner/partner.module';
 import { LegalDocumentModule } from './legal-documents/legal-document.module';
+import { MarketAvailabilityModule } from './market-availability/market-availability.module';
 import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
 
 @Module({
@@ -58,6 +59,7 @@ import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
     }),
     AuthModule,
     AuthProviderAvailabilityModule,
+    MarketAvailabilityModule,
     AdminModule,
     UserModule,
     OfferModule,

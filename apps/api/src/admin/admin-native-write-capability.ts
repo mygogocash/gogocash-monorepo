@@ -45,6 +45,13 @@ export const ADMIN_NATIVE_WRITE_CAPABILITIES = {
    * app rather than reject an update.
    */
   AUTH_PROVIDER_AVAILABILITY_WRITE: 'auth.provider_availability',
+  /**
+   * PATCH /admin/market-availability — opens or closes a market to account
+   * placement and pulls each market's withdrawal-intake brake. Money path
+   * twice over: closing the wrong market strands registration for it, and
+   * releasing the wrong brake opens payouts in a market with no fee rule.
+   */
+  MARKET_AVAILABILITY_WRITE: 'market.availability',
 } as const;
 
 export type AdminNativeWriteCapabilityName =

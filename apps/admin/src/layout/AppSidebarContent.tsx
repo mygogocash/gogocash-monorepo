@@ -1,6 +1,13 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState, startTransition } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  startTransition,
+} from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -71,45 +78,142 @@ export const navItems: NavItem[] = [
     icon: <GroupIcon />,
     name: "Users Management",
     subItems: [
-      { name: "GoGoCash Users", path: "/users", pro: false, permission: "users:view" },
-      { name: "MyCashBack Users", path: "/users/mycashback", pro: false, permission: "users:view" },
-      { name: "Membership", path: "/membership", pro: false, permission: "users:view" },
-      { name: "Subscription", path: "/subscription", pro: false, permission: "users:view" },
-      { name: "Credit score", path: "/credit-score", pro: false, permission: "users:view" },
-      { name: "Referral", path: "/referral", pro: false, permission: "users:view" },
+      {
+        name: "GoGoCash Users",
+        path: "/users",
+        pro: false,
+        permission: "users:view",
+      },
+      {
+        name: "MyCashBack Users",
+        path: "/users/mycashback",
+        pro: false,
+        permission: "users:view",
+      },
+      {
+        name: "Membership",
+        path: "/membership",
+        pro: false,
+        permission: "users:view",
+      },
+      {
+        name: "Subscription",
+        path: "/subscription",
+        pro: false,
+        permission: "users:view",
+      },
+      {
+        name: "Credit score",
+        path: "/credit-score",
+        pro: false,
+        permission: "users:view",
+      },
+      {
+        name: "Referral",
+        path: "/referral",
+        pro: false,
+        permission: "users:view",
+      },
     ],
   },
   {
     icon: <LockIcon />,
     name: "Admin Management",
     subItems: [
-      { name: "Users Admin", path: "/admin-users", pro: false, permission: "adminUsers:view" },
-      { name: "Roles", path: "/roles", pro: false, permission: "adminUsers:manage" },
+      {
+        name: "Users Admin",
+        path: "/admin-users",
+        pro: false,
+        permission: "adminUsers:view",
+      },
+      {
+        name: "Roles",
+        path: "/roles",
+        pro: false,
+        permission: "adminUsers:manage",
+      },
       // Superadmin-only on the API (`@Roles('superadmin')`); `adminUsers:manage`
       // is the only permission that gate matches exactly — see the report for
       // why no dedicated "superadmin ops" permission exists yet.
-      { name: "Stuck Reservations", path: "/stuck-reservations", pro: false, permission: "adminUsers:manage" },
+      {
+        name: "Stuck Reservations",
+        path: "/stuck-reservations",
+        pro: false,
+        permission: "adminUsers:manage",
+      },
     ],
   },
   {
     icon: <ShootingStarIcon />,
     name: "Brands Management",
     subItems: [
-      { name: "Create brand", path: "/brands/create-brand", pro: false, permission: "brands:manage" },
-      { name: "Brands", path: "/brands", pro: false, permission: "brands:view" },
-      { name: "Commission Management", path: "/brands?tab=commission", pro: false, permission: "brands:view" },
-      { name: "Policy Management", path: "/brands?tab=policy", pro: false, permission: "brands:view" },
-      { name: "User tracking link", path: "/brands?tab=deeplink", pro: false, permission: "brands:view" },
-      { name: "Top brands", path: "/brands?tab=top-brands", pro: false, permission: "brands:view" },
-      { name: "Landing rails", path: "/brands?tab=landing-rails", pro: false, permission: "brands:view" },
-      { name: "Missing conversions", path: "/missing-orders", pro: false, permission: "brands:view" },
-      { name: "Search Management", path: "/search-config", pro: false, permission: "brands:view" },
+      {
+        name: "Create brand",
+        path: "/brands/create-brand",
+        pro: false,
+        permission: "brands:manage",
+      },
+      {
+        name: "Brands",
+        path: "/brands",
+        pro: false,
+        permission: "brands:view",
+      },
+      {
+        name: "Commission Management",
+        path: "/brands?tab=commission",
+        pro: false,
+        permission: "brands:view",
+      },
+      {
+        name: "Policy Management",
+        path: "/brands?tab=policy",
+        pro: false,
+        permission: "brands:view",
+      },
+      {
+        name: "User tracking link",
+        path: "/brands?tab=deeplink",
+        pro: false,
+        permission: "brands:view",
+      },
+      {
+        name: "Top brands",
+        path: "/brands?tab=top-brands",
+        pro: false,
+        permission: "brands:view",
+      },
+      {
+        name: "Landing rails",
+        path: "/brands?tab=landing-rails",
+        pro: false,
+        permission: "brands:view",
+      },
+      {
+        name: "Missing conversions",
+        path: "/missing-orders",
+        pro: false,
+        permission: "brands:view",
+      },
+      {
+        name: "Search Management",
+        path: "/search-config",
+        pro: false,
+        permission: "brands:view",
+      },
     ],
   },
   {
     icon: <DollarLineIcon />,
     name: "Withdraw Management",
-    subItems: [{ name: "Withdraw", path: "/withdraw", pro: false, permission: "withdraw:view" }],
+    subItems: [
+      {
+        name: "Withdraw",
+        path: "/withdraw",
+        pro: false,
+        permission: "withdraw:view",
+      },
+    ],
   },
   {
     icon: <LockIcon />,
@@ -117,32 +221,99 @@ export const navItems: NavItem[] = [
     subItems: [
       // superadmin-only, matching the API's @Roles('superadmin'); see the
       // /auth-providers entry in lib/rbac/permissions.ts for why this permission.
-      { name: "Availability", path: "/auth-providers", pro: false, permission: "adminUsers:manage" },
+      {
+        name: "Availability",
+        path: "/auth-providers",
+        pro: false,
+        permission: "adminUsers:manage",
+      },
     ],
   },
   {
     icon: <PieChartIcon />,
     name: "Fee",
-    subItems: [{ name: "Fee Structure", path: "/fee", pro: false, permission: "fee:view" }],
+    subItems: [
+      {
+        name: "Fee Structure",
+        path: "/fee",
+        pro: false,
+        permission: "fee:view",
+      },
+    ],
+  },
+  {
+    icon: <PieChartIcon />,
+    name: "Markets",
+    subItems: [
+      // superadmin-only, matching the API's @Roles('superadmin') on the PATCH —
+      // same reasoning as the /auth-providers entry above. Closing a market
+      // stops account placement and releasing a brake opens payout intake.
+      {
+        name: "Availability",
+        path: "/market-availability",
+        pro: false,
+        permission: "adminUsers:manage",
+      },
+    ],
   },
   {
     icon: <ArrowUpIcon />,
     name: "Conversion Management",
     subItems: [
-      { name: "Conversion Lists", path: "/conversion", pro: false, permission: "conversion:view" },
-      { name: "Created Conversion", path: "/conversion?tab=created", pro: false, permission: "conversion:view" },
-      { name: "Add conversion", path: "/conversion/add", pro: false, permission: "conversion:view" },
-      { name: "Transactions", path: "/transactions", pro: false, permission: "conversion:view" },
+      {
+        name: "Conversion Lists",
+        path: "/conversion",
+        pro: false,
+        permission: "conversion:view",
+      },
+      {
+        name: "Created Conversion",
+        path: "/conversion?tab=created",
+        pro: false,
+        permission: "conversion:view",
+      },
+      {
+        name: "Add conversion",
+        path: "/conversion/add",
+        pro: false,
+        permission: "conversion:view",
+      },
+      {
+        name: "Transactions",
+        path: "/transactions",
+        pro: false,
+        permission: "conversion:view",
+      },
     ],
   },
   {
     icon: <VideoIcon />,
     name: "Banner Management",
     subItems: [
-      { name: "Home Page Banner", path: "/banner", pro: false, permission: "banner:view" },
-      { name: "Page Banners", path: "/banner/all-brand-page", pro: false, permission: "banner:view" },
-      { name: "Modal popups", path: "/banner/modal-popups", pro: false, permission: "banner:view" },
-      { name: "Popup status", path: "/banner/popup-history", pro: false, permission: "banner:view" },
+      {
+        name: "Home Page Banner",
+        path: "/banner",
+        pro: false,
+        permission: "banner:view",
+      },
+      {
+        name: "Page Banners",
+        path: "/banner/all-brand-page",
+        pro: false,
+        permission: "banner:view",
+      },
+      {
+        name: "Modal popups",
+        path: "/banner/modal-popups",
+        pro: false,
+        permission: "banner:view",
+      },
+      {
+        name: "Popup status",
+        path: "/banner/popup-history",
+        pro: false,
+        permission: "banner:view",
+      },
     ],
   },
   {
@@ -150,12 +321,42 @@ export const navItems: NavItem[] = [
     name: "Catalog",
     permission: "catalog:view",
     subItems: [
-      { name: "Overview", path: "/catalog", pro: false, permission: "catalog:view" },
-      { name: "Banners", path: "/catalog/banners", pro: false, permission: "catalog:view" },
-      { name: "Shops", path: "/catalog/shops", pro: false, permission: "catalog:view" },
-      { name: "Products", path: "/catalog/products", pro: false, permission: "catalog:view" },
-      { name: "Inventory", path: "/catalog/inventory", pro: false, permission: "inventory:view" },
-      { name: "Orders", path: "/catalog/orders", pro: false, permission: "orders:view" },
+      {
+        name: "Overview",
+        path: "/catalog",
+        pro: false,
+        permission: "catalog:view",
+      },
+      {
+        name: "Banners",
+        path: "/catalog/banners",
+        pro: false,
+        permission: "catalog:view",
+      },
+      {
+        name: "Shops",
+        path: "/catalog/shops",
+        pro: false,
+        permission: "catalog:view",
+      },
+      {
+        name: "Products",
+        path: "/catalog/products",
+        pro: false,
+        permission: "catalog:view",
+      },
+      {
+        name: "Inventory",
+        path: "/catalog/inventory",
+        pro: false,
+        permission: "inventory:view",
+      },
+      {
+        name: "Orders",
+        path: "/catalog/orders",
+        pro: false,
+        permission: "orders:view",
+      },
     ],
   },
   {
@@ -181,8 +382,18 @@ export const navItems: NavItem[] = [
     name: "Quest Management",
     subItems: [
       { name: "Quest", path: "/quest", pro: false, permission: "quest:view" },
-      { name: "Create Reward", path: "/reward", pro: false, permission: "quest:view" },
-      { name: "Create Points", path: "/points", pro: false, permission: "quest:view" },
+      {
+        name: "Create Reward",
+        path: "/reward",
+        pro: false,
+        permission: "quest:view",
+      },
+      {
+        name: "Create Points",
+        path: "/points",
+        pro: false,
+        permission: "quest:view",
+      },
     ],
   },
 ];
@@ -241,7 +452,9 @@ function SidebarSubmenuLink({
   const badges = (
     <span className="ml-auto flex items-center gap-1">
       {subItem.pro && (
-        <span className={`ml-auto ${active ? "menu-dropdown-badge-active" : "menu-dropdown-badge-inactive"} menu-dropdown-badge`}>
+        <span
+          className={`ml-auto ${active ? "menu-dropdown-badge-active" : "menu-dropdown-badge-inactive"} menu-dropdown-badge`}
+        >
           pro
         </span>
       )}
@@ -266,7 +479,13 @@ type Props = {
 };
 
 export default function AppSidebarContent({ isSubItemActive }: Props) {
-  const { isExpanded, isMobileOpen, isHovered, setIsHovered, toggleMobileSidebar } = useSidebar();
+  const {
+    isExpanded,
+    isMobileOpen,
+    isHovered,
+    setIsHovered,
+    toggleMobileSidebar,
+  } = useSidebar();
   const pathname = usePathname();
   const { can } = usePermissions();
   const visibleNavItems = useMemo(() => filterNav(navItems, can), [can]);
@@ -275,7 +494,9 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
     type: "main" | "others";
     index: number;
   } | null>(null);
-  const [subMenuHeight, setSubMenuHeight] = useState<Record<string, number>>({});
+  const [subMenuHeight, setSubMenuHeight] = useState<Record<string, number>>(
+    {},
+  );
   const subMenuRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const closeMobileSidebar = useCallback(() => {
@@ -284,18 +505,21 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
 
   const isActive = useCallback((path: string) => path === pathname, [pathname]);
 
-  const handleSubmenuToggle = useCallback((index: number, menuType: "main" | "others") => {
-    setOpenSubmenu((prevOpenSubmenu) => {
-      if (
-        prevOpenSubmenu &&
-        prevOpenSubmenu.type === menuType &&
-        prevOpenSubmenu.index === index
-      ) {
-        return null;
-      }
-      return { type: menuType, index };
-    });
-  }, []);
+  const handleSubmenuToggle = useCallback(
+    (index: number, menuType: "main" | "others") => {
+      setOpenSubmenu((prevOpenSubmenu) => {
+        if (
+          prevOpenSubmenu &&
+          prevOpenSubmenu.type === menuType &&
+          prevOpenSubmenu.index === index
+        ) {
+          return null;
+        }
+        return { type: menuType, index };
+      });
+    },
+    [],
+  );
 
   useEffect(() => {
     startTransition(() => {
@@ -348,7 +572,9 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
                   ? "menu-item-active"
                   : "menu-item-inactive"
               } cursor-pointer ${
-                !isExpanded && !isHovered ? "lg:justify-center" : "lg:justify-start"
+                !isExpanded && !isHovered
+                  ? "lg:justify-center"
+                  : "lg:justify-start"
               }`}
             >
               <span
@@ -366,7 +592,8 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
               {(isExpanded || isHovered || isMobileOpen) && (
                 <ChevronDownIcon
                   className={`ml-auto h-5 w-5 transition-transform duration-200 ${
-                    openSubmenu?.type === menuType && openSubmenu?.index === index
+                    openSubmenu?.type === menuType &&
+                    openSubmenu?.index === index
                       ? "text-brand-500 rotate-180"
                       : ""
                   }`}
@@ -384,7 +611,9 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
               >
                 <span
                   className={`${
-                    isActive(nav.path) ? "menu-item-icon-active" : "menu-item-icon-inactive"
+                    isActive(nav.path)
+                      ? "menu-item-icon-active"
+                      : "menu-item-icon-inactive"
                   }`}
                 >
                   {nav.icon}
@@ -465,10 +694,16 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
             <div>
               <h2
                 className={`mb-4 flex text-xs leading-[20px] text-gray-400 uppercase ${
-                  !isExpanded && !isHovered ? "lg:justify-center" : "justify-start"
+                  !isExpanded && !isHovered
+                    ? "lg:justify-center"
+                    : "justify-start"
                 }`}
               >
-                {isExpanded || isHovered || isMobileOpen ? "Menu" : <HorizontaLDots />}
+                {isExpanded || isHovered || isMobileOpen ? (
+                  "Menu"
+                ) : (
+                  <HorizontaLDots />
+                )}
               </h2>
               {renderMenuItems(visibleNavItems, "main")}
             </div>
@@ -477,10 +712,16 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
               <div className="">
                 <h2
                   className={`mb-4 flex text-xs leading-[20px] text-gray-400 uppercase ${
-                    !isExpanded && !isHovered ? "lg:justify-center" : "justify-start"
+                    !isExpanded && !isHovered
+                      ? "lg:justify-center"
+                      : "justify-start"
                   }`}
                 >
-                  {isExpanded || isHovered || isMobileOpen ? "Others" : <HorizontaLDots />}
+                  {isExpanded || isHovered || isMobileOpen ? (
+                    "Others"
+                  ) : (
+                    <HorizontaLDots />
+                  )}
                 </h2>
                 {renderMenuItems(othersItems, "others")}
               </div>
@@ -495,14 +736,23 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
                 className="group flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
                 title="Open Customer App in new tab"
               >
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="h-5 w-5 shrink-0">
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 20 20"
+                  fill="currentColor"
+                  className="h-5 w-5 shrink-0"
+                >
                   <path d="M4.25 5A2.25 2.25 0 0 0 2 7.25v2a.75.75 0 0 0 1.5 0v-2a.75.75 0 0 1 .75-.75h2a.75.75 0 0 0 0-1.5h-2ZM13.75 5a.75.75 0 0 0 0 1.5h2a.75.75 0 0 1 .75.75v2a.75.75 0 0 0 1.5 0v-2A2.25 2.25 0 0 0 15.75 5h-2ZM3.5 13.75a.75.75 0 0 0-1.5 0v-.5a2.25 2.25 0 0 0 2.25 2.25h2a.75.75 0 0 0 0-1.5h-2a.75.75 0 0 1-.75-.75v.5ZM17.25 12.75a.75.75 0 0 0-1.5 0v1a.75.75 0 0 1-.75.75h-2a.75.75 0 0 0 0 1.5h2a2.25 2.25 0 0 0 2.25-2.25v-1ZM7 8.75A1.75 1.75 0 0 1 8.75 7h2.5A1.75 1.75 0 0 1 13 8.75v2.5A1.75 1.75 0 0 1 11.25 13h-2.5A1.75 1.75 0 0 1 7 11.25v-2.5Z" />
                 </svg>
                 {(isExpanded || isHovered || isMobileOpen) && (
-                  <span className="flex-1 whitespace-nowrap">Open Customer App</span>
+                  <span className="flex-1 whitespace-nowrap">
+                    Open Customer App
+                  </span>
                 )}
                 {(isExpanded || isHovered || isMobileOpen) && (
-                  <span className="text-xs text-gray-400 group-hover:text-gray-500">↗</span>
+                  <span className="text-xs text-gray-400 group-hover:text-gray-500">
+                    ↗
+                  </span>
                 )}
               </a>
             </div>

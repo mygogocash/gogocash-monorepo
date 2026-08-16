@@ -207,13 +207,25 @@ describe('API route inventory', () => {
     // listing, where Apple can pull the app rather than reject an update. The
     // PATCH also declares auth.provider_availability, which names it a candidate
     // for the native admin app and opens nothing while approvals stay empty.
+    // +2 role-gated paths 2026-08-16: GET /admin/market-availability at
+    // @Roles('viewer') — the launch/brake matrix reveals no secret — and PATCH
+    // at @Roles('superadmin'). The write is a money-path control twice over:
+    // closing a market stops accounts being placed in it, and releasing a brake
+    // opens withdrawal intake for that market, so it sits at the value-minting
+    // tier rather than an edit tier. These two switches were environment
+    // variables until now (LAUNCHED_MARKETS, WITHDRAWAL_REQUESTS_ENABLED_<M>),
+    // which is why the API had no route for them. The service refuses to close
+    // the home market with 409 regardless of role, since every unplaceable
+    // account falls back there. The PATCH also declares market.availability,
+    // which names it a candidate for the native admin app and opens nothing
+    // while approvals stay empty.
     expect(inventory.counts).toEqual({
-      total: 418,
-      controllers: 58,
-      paths: 363,
+      total: 420,
+      controllers: 59,
+      paths: 364,
       public: 67,
       authenticated: 96,
-      role_gated: 248,
+      role_gated: 250,
       partner_scoped: 1,
       internal: 6,
     });

@@ -18,6 +18,19 @@ export type {
   PlatformProviderAvailability,
 } from "./auth-provider-availability.ts";
 export {
+  HOME_MARKET,
+  HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE,
+  isMarketLaunched,
+  isMarketWithdrawalEnabled,
+  launchedMarketsFrom,
+  resolveMarketAvailability,
+} from "./market-availability.ts";
+export type {
+  MarketAvailability,
+  MarketAvailabilityRowLike,
+  MarketAvailabilityState,
+} from "./market-availability.ts";
+export {
   DEFAULT_WITHDRAW_MARKET,
   WITHDRAW_MARKETS,
   allowedPayoutRailsForMarket,

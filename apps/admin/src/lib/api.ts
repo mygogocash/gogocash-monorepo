@@ -63,6 +63,30 @@ import { isStaticHostingClient } from "@/lib/isStaticHostingClient";
 import { AxiosRequestConfig } from "axios";
 import { isValidRewardIdempotencyKey } from "@/lib/rewardGrantCommand";
 
+/** One market's recorded row, with the provenance the panel displays. */
+export type MarketAvailabilityRecord = {
+  market: string;
+  launched?: boolean;
+  withdrawals_enabled?: boolean;
+  updated_at?: string;
+  updated_by?: string;
+};
+
+/**
+ * Resolved state of every known market plus the rows actually recorded.
+ *
+ * `availability` is what the gate will enforce; `recorded` is only what an
+ * operator explicitly set, so the panel can distinguish a deliberate decision
+ * from an unrecorded default.
+ */
+export type MarketAvailabilityView = {
+  availability: Record<
+    string,
+    { launched: boolean; withdrawalsEnabled: boolean }
+  >;
+  recorded: MarketAvailabilityRecord[];
+};
+
 export type CanonicalBrand = {
   _id: string;
   brand_name: string;
@@ -1240,6 +1264,39 @@ class ApiClient {
     return this.request<{ message: string }>(`/admin/roles/${id}`, {
       method: "DELETE",
       headers,
+    });
+  }
+
+  // Market availability (#1898): which markets are open, and whether each one's
+  // payouts are running. These were environment variables until the source of
+  // truth moved into Mongo, which is why there is no older client method here.
+  async getMarketAvailability(token?: string): Promise<MarketAvailabilityView> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request<MarketAvailabilityView>("/admin/market-availability", {
+      method: "GET",
+      headers,
+    });
+  }
+
+  /**
+   * Change one market. Both flags are optional so the brake can be pulled
+   * without restating the launch state; the API refuses a body naming neither.
+   */
+  async updateMarketAvailability(
+    input: {
+      market: string;
+      launched?: boolean;
+      withdrawalsEnabled?: boolean;
+    },
+    token?: string,
+  ): Promise<MarketAvailabilityView> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request<MarketAvailabilityView>("/admin/market-availability", {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify(input),
     });
   }
 
