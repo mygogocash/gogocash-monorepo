@@ -206,6 +206,9 @@
       "tsx"
     ],
     "rootDir": "src",
+    "setupFiles": [
+      "<rootDir>/test-support/neutralize-dotenv.ts"
+    ],
     "testRegex": ".*\\.spec\\.ts$",
     "transform": {
       "^.+\\.tsx$": [
