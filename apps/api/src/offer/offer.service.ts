@@ -77,7 +77,11 @@ import { SearchBlacklist } from 'src/admin/search/schemas/blacklist.schema';
 import type { MissingOrderBrandOption } from '@gogocash/contracts';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
-import { countriesToIso2Tokens, countryFilterRegex } from 'src/utils/country';
+import {
+  countriesToIso2Tokens,
+  countryFilterRegex,
+  countryIsoInTokens,
+} from 'src/utils/country';
 import { parseMarketListFilter, toMarket } from 'src/utils/market';
 import { requireObjectId, mongoSetUpdate } from 'src/common/mongo-query';
 import {
@@ -891,14 +895,15 @@ export class OfferService implements OnApplicationBootstrap {
       }
       filter.$and.push(categoryClause);
     }
-    const countryRegex = countryFilterRegex(country);
-    if (countryRegex) {
-      // Token-anchored ISO-2/full-name match — the app sends ISO-2 codes while
-      // Involve offers store full names (see countryFilterRegex).
-      filter['countries'] = {
-        $regex: countryRegex,
-        $options: 'i',
-      };
+    // #1891 switch — indexed equality on the dual-written `countries_iso`
+    // tokens instead of the unindexable `countries` `$regex`. The app sends
+    // ISO-2 codes while Involve offers store full names; `countryIsoInTokens`
+    // canonicalises both spellings through `toIso2Server` and folds in the
+    // International/Global markers so those offers still match every market
+    // (#728).
+    const countryTokens = countryIsoInTokens(country);
+    if (countryTokens) {
+      filter['countries_iso'] = { $in: countryTokens };
     }
     if (!admin) {
       filter.disabled = { $ne: true };
@@ -1051,9 +1056,11 @@ export class OfferService implements OnApplicationBootstrap {
    */
   async listClaimBrandOptions(country?: string) {
     const filter: Record<string, unknown> = {};
-    const countryRegex = countryFilterRegex(country);
-    if (countryRegex) {
-      filter.countries = { $regex: countryRegex, $options: 'i' };
+    // Same indexed `countries_iso` $in as browse (#1891) — the claim dropdown
+    // is the reachable set, so the two paths cannot drift apart.
+    const countryTokens = countryIsoInTokens(country);
+    if (countryTokens) {
+      filter.countries_iso = { $in: countryTokens };
     }
 
     const rows = await this.offerModel

@@ -15,7 +15,7 @@ import {
 } from 'src/common/mongo-query';
 import {
   countriesToIso2Tokens,
-  countryFilterRegex,
+  countryIsoInTokens,
   splitCountryList,
 } from 'src/utils/country';
 import { Brand, BrandDocument } from './schemas/brand.schema';
@@ -152,6 +152,25 @@ function normalizedCountries(value: string[] | undefined): string[] {
 function legacyRouteCountries(value: unknown): string[] {
   if (typeof value !== 'string') return [];
   return [...new Set(splitCountryList(value))];
+}
+
+/**
+ * #1891 switch — shared post-flip matcher for in-memory document sets: does
+ * the document's canonical country token set (its dual-written
+ * `countries_iso`, or a tokenised route country) intersect the requested
+ * market's `$in` tokens? Variant resolution and the list filter stay on one
+ * matcher so the two paths cannot disagree.
+ */
+function countryTokensMatch(
+  documentTokens: readonly string[] | null | undefined,
+  requestedTokens: readonly string[] | null,
+): boolean {
+  if (!requestedTokens) {
+    return false;
+  }
+  return (documentTokens ?? []).some((token) =>
+    requestedTokens.includes(token),
+  );
 }
 
 const LEGACY_ROUTE_PRIORITY = 1000;
@@ -561,10 +580,13 @@ export class BrandService {
 
     // Resolve country eligibility before pagination. Filtering only the rows on
     // a fetched Brand page makes total/page counts lie when matches land later.
-    const variantCountryRegex = countryFilterRegex(dto.country);
-    if (variantCountryRegex) {
+    // #1891 switch — the indexed `countries_iso` $in (canonical iso2 plus the
+    // International/Global wildcards) replaces the unindexable `countries`
+    // regex.
+    const variantCountryTokens = countryIsoInTokens(dto.country);
+    if (variantCountryTokens) {
       const eligibleBrandIds = await this.offerModel.distinct('brand_id', {
-        countries: { $regex: variantCountryRegex, $options: 'i' },
+        countries_iso: { $in: variantCountryTokens },
       });
       if (eligibleBrandIds.length === 0) {
         return { data: [], page, limit, total: 0, totalPages: 1 };
@@ -584,8 +606,8 @@ export class BrandService {
 
     const ids = brandsRaw.map((b) => b._id);
     const variantFilter: QueryFilter<Offer> = { brand_id: { $in: ids } };
-    if (variantCountryRegex)
-      variantFilter.countries = { $regex: variantCountryRegex, $options: 'i' };
+    if (variantCountryTokens)
+      variantFilter.countries_iso = { $in: variantCountryTokens };
     const variants = await this.offerModel
       .find(variantFilter)
       .select(
@@ -612,7 +634,7 @@ export class BrandService {
           ),
         ) as VariantLean[],
       }))
-      .filter((b) => (variantCountryRegex ? b.variants.length > 0 : true));
+      .filter((b) => (variantCountryTokens ? b.variants.length > 0 : true));
 
     // Country mode is defined by the APPLIED filter (null for blank/whitespace
     // input), so the zero-variant drop and totals can't diverge from it.
@@ -683,17 +705,19 @@ export class BrandService {
       throw new NotFoundException('Brand has no active variants.');
     }
     // Reproduces lib/offer/offerVisibility.ts pickBrandVariant priority on the
-    // server. Variant matching reuses the SAME regex as the list filter so the
-    // two paths cannot disagree (review find: a token-split matcher could
-    // never match the comma-containing "Korea, Republic of" spelling that the
-    // regex path matches).
-    const matches = (v: Offer, regexSource: string) =>
-      new RegExp(regexSource, 'i').test(v.countries ?? '');
+    // server. Variant matching reuses the SAME token set as the list filter so
+    // the two paths cannot disagree (#1891): the dual-written `countries_iso`
+    // derives comma-containing spellings ("Korea, Republic of") through the
+    // shared splitter — the exact drift class the old review find pinned.
+    const matches = (v: Offer, tokens: readonly string[]) =>
+      countryTokensMatch(v.countries_iso, tokens);
 
     const brandLean = brand as BrandLean;
-    const requestedRegex = countryFilterRegex(userCountry);
-    if (requestedRegex) {
-      const variant = variants.find((v) => matches(v as Offer, requestedRegex));
+    const requestedTokens = countryIsoInTokens(userCountry);
+    if (requestedTokens) {
+      const variant = variants.find((v) =>
+        matches(v as Offer, requestedTokens),
+      );
       if (variant) {
         return {
           brand: projectBrandPresentation(brandLean),
@@ -704,9 +728,9 @@ export class BrandService {
         };
       }
     }
-    const defaultRegex = countryFilterRegex(brand.default_country);
-    if (defaultRegex) {
-      const variant = variants.find((v) => matches(v as Offer, defaultRegex));
+    const defaultTokens = countryIsoInTokens(brand.default_country);
+    if (defaultTokens) {
+      const variant = variants.find((v) => matches(v as Offer, defaultTokens));
       if (variant) {
         return {
           brand: projectBrandPresentation(brandLean),
@@ -729,19 +753,24 @@ export class BrandService {
       .find({ brand_id: brand._id, enabled: true })
       .sort({ priority: 1, createdAt: 1 })
       .lean()) as BrandRouteLean[];
-    const requestedRegex = countryFilterRegex(userCountry);
-    const defaultRegex = countryFilterRegex(brand.default_country);
-    const matchingRoutes = (regexSource: string | null) =>
-      regexSource
+    // brand_routes rows carry one admin-authored country label each — that
+    // collection has no derived array — so canonicalise the route country
+    // through the same tokenizer the offer writers use (#1891) and intersect
+    // it with the requested market's tokens. International/Global routes
+    // still match every market, exactly as the old regex fold-in did (#728).
+    const requestedTokens = countryIsoInTokens(userCountry);
+    const defaultTokens = countryIsoInTokens(brand.default_country);
+    const matchingRoutes = (tokens: readonly string[] | null) =>
+      tokens
         ? routes.filter((route) =>
-            new RegExp(regexSource, 'i').test(route.country ?? ''),
+            countryTokensMatch(countriesToIso2Tokens(route.country), tokens),
           )
         : [];
     const candidates = [
-      ...matchingRoutes(requestedRegex),
-      ...matchingRoutes(defaultRegex).filter(
+      ...matchingRoutes(requestedTokens),
+      ...matchingRoutes(defaultTokens).filter(
         (route) =>
-          !matchingRoutes(requestedRegex).some(
+          !matchingRoutes(requestedTokens).some(
             (requested) => String(requested._id) === String(route._id),
           ),
       ),

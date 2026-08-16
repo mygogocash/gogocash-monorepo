@@ -479,10 +479,10 @@ describe('OfferService', () => {
       await service.listClaimBrandOptions('TH');
 
       const filter = offerModel.find.mock.calls[0][0];
-      expect(filter.countries).toEqual({
-        $regex: expect.stringContaining('thailand'),
-        $options: 'i',
+      expect(filter.countries_iso).toEqual({
+        $in: ['TH', 'INTERNATIONAL', 'GLOBAL'],
       });
+      expect(filter.countries).toBeUndefined();
     });
 
     it('findAll > given a public call > then internal tracking and provider identity are excluded from the projection', async () => {
@@ -522,15 +522,14 @@ describe('OfferService', () => {
           ],
         },
       ]);
-      // Country becomes a token-anchored alternation (ISO-2 + full names) —
-      // assert behaviorally rather than pinning the source string.
-      const countryRegex = new RegExp(
-        filter.countries.$regex,
-        filter.countries.$options,
-      );
-      expect(countryRegex.test('Thailand')).toBe(true);
-      expect(countryRegex.test('Singapore, TH, Vietnam')).toBe(true);
-      expect(countryRegex.test('Singapore')).toBe(false);
+      // #1891 — the country filter is the indexed `countries_iso` $in: the
+      // requested market's canonical ISO-2 (a full English name like
+      // "Thailand" still canonicalises through toIso2Server) plus both
+      // availability wildcards.
+      expect(filter.countries_iso).toEqual({
+        $in: ['TH', 'INTERNATIONAL', 'GLOBAL'],
+      });
+      expect(filter.countries).toBeUndefined();
     });
 
     it('findAll > given the ISO-2 country the app sends > then matches offers listing the full country name', async () => {
@@ -540,18 +539,26 @@ describe('OfferService', () => {
       await service.findAll(1, 10, '', '', 'MY');
 
       const filter = offerModel.find.mock.calls[0][0];
-      const regex = new RegExp(
-        filter.countries.$regex,
-        filter.countries.$options,
-      );
-      expect(
-        regex.test(
-          'Australia, Malaysia, Singapore, Thailand, United States of America',
-        ),
-      ).toBe(true);
-      expect(regex.test('Thailand')).toBe(false);
-      expect(regex.test('Myanmar')).toBe(false);
+      // MY canonicalises from either spelling, and the exact-token $in cannot
+      // substring-match Myanmar the way the old regex could.
+      expect(filter.countries_iso).toEqual({
+        $in: ['MY', 'INTERNATIONAL', 'GLOBAL'],
+      });
     });
+
+    it.each(['TH', 'PH'])(
+      'findAll > given market iso2 %s > then the countries_iso $in covers the market plus both wildcards',
+      async (market) => {
+        await service.findAll(1, 10, '', '', market);
+
+        const filter = offerModel.find.mock.calls[0][0];
+        // Acceptance (#1891): an International/Global offer must still match
+        // EVERY market, so the wildcards ride along with any market's iso2.
+        expect(filter.countries_iso.$in).toEqual(
+          expect.arrayContaining([market, 'INTERNATIONAL', 'GLOBAL']),
+        );
+      },
+    );
 
     it('findAll > given a numeric offer id search > then matches offer_id', async () => {
       await service.findAll(1, 10, '803', '', '', true);
@@ -585,12 +592,12 @@ describe('OfferService', () => {
           ],
         },
       ]);
-      const countryRegex = new RegExp(
-        filter.countries.$regex,
-        filter.countries.$options,
-      );
-      expect(countryRegex.test('Thailand?')).toBe(true);
-      expect(countryRegex.test('Thailand')).toBe(false);
+      // The country param is canonicalised and matched by exact token — an
+      // unknown spelling uppercases into one literal token, so there is no
+      // regex left to escape.
+      expect(filter.countries_iso).toEqual({
+        $in: ['THAILAND?', 'INTERNATIONAL', 'GLOBAL'],
+      });
     });
 
     it('findAll > given category only > then matches admin brand-category display override (#438)', async () => {

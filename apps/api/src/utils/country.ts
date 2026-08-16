@@ -178,6 +178,12 @@ function countryMatchTokens(
  * only TH/PH by accident and could false-match IN inside "INdonesia". This
  * expands the input to every known spelling and anchors each to a whole list
  * token: `(^|,)\s*(MY|malaysia)\s*(,|$)`.
+ *
+ * ROLLBACK FALLBACK (#1891 switch phase): the offer/brand read paths now
+ * filter through the indexed `countries_iso` `$in` (see `countryIsoInTokens`)
+ * instead of this regex. Retained for one release so a rollback can restore
+ * the regex shape by reverting the service diffs alone; the contract-phase PR
+ * deletes it.
  */
 export function countryFilterRegex(
   value: string | null | undefined,
@@ -219,6 +225,31 @@ export function countriesToIso2Tokens(
     if (token && !tokens.includes(token)) tokens.push(token);
   }
   return tokens;
+}
+
+/**
+ * Read-side `$in` tokens for the indexed `offer.countries_iso` field (#1891
+ * switch phase) — the indexed replacement for the `countryFilterRegex` query
+ * shape, which `brand_country_lookup`/`countries_iso_multikey` equality could
+ * never serve.
+ *
+ * Canonicalises the user-supplied country (ISO-2, full English name, mixed
+ * case, padded whitespace) through `toIso2Server` — the same normaliser every
+ * `countries` writer applies when dual-writing `countries_iso` — and folds in
+ * the `INTERNATIONAL`/`GLOBAL` availability markers so those offers still
+ * match every market (#728). Returns `null` for blank input (no filter),
+ * mirroring `countryFilterRegex`'s blank gating.
+ */
+export function countryIsoInTokens(
+  value: string | null | undefined,
+): string[] | null {
+  const iso2 = toIso2Server(value);
+  if (!iso2) {
+    return null;
+  }
+  // #728: a legacy `International` / `Global` offer is available in every
+  // market, so it must match any country browse. Always include those tokens.
+  return [...new Set([iso2, 'INTERNATIONAL', 'GLOBAL'])];
 }
 
 /**

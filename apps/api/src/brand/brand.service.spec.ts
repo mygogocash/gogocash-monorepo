@@ -467,12 +467,11 @@ describe('BrandService', () => {
       await service.list({ country: 'TH(+', page: 1, limit: 20 } as never);
 
       const variantFilter = offerModel.find.mock.calls[0][0];
-      const regex = new RegExp(
-        variantFilter.countries.$regex,
-        variantFilter.countries.$options,
-      );
-      expect(regex.test('TH(+')).toBe(true);
-      expect(regex.test('Thailand')).toBe(false);
+      // Unknown spellings canonicalise to one literal token — there is no
+      // regex left to escape.
+      expect(variantFilter.countries_iso).toEqual({
+        $in: ['TH(+', 'INTERNATIONAL', 'GLOBAL'],
+      });
     });
 
     it('list > given the ISO-2 country the app sends > then variant filter matches full country names', async () => {
@@ -488,15 +487,40 @@ describe('BrandService', () => {
 
       await service.list({ country: 'MY', page: 1, limit: 20 } as never);
 
+      // Brand eligibility pre-resolution uses the same indexed $in (#1891).
+      expect(offerModel.distinct).toHaveBeenCalledWith('brand_id', {
+        countries_iso: { $in: ['MY', 'INTERNATIONAL', 'GLOBAL'] },
+      });
       const variantFilter = offerModel.find.mock.calls[0][0];
-      const regex = new RegExp(
-        variantFilter.countries.$regex,
-        variantFilter.countries.$options,
-      );
-      expect(regex.test('Australia, Malaysia, Singapore, Thailand')).toBe(true);
-      expect(regex.test('Thailand')).toBe(false);
-      expect(regex.test('Myanmar')).toBe(false);
+      // Exact-token matching cannot substring-match Myanmar.
+      expect(variantFilter.countries_iso).toEqual({
+        $in: ['MY', 'INTERNATIONAL', 'GLOBAL'],
+      });
     });
+
+    it.each(['TH', 'PH'])(
+      'list > given market iso2 %s > then the variant countries_iso $in covers the market plus both wildcards',
+      async (market) => {
+        const brandId = new Types.ObjectId();
+        brandModel.find.mockReturnValue(
+          makeLeanQuery([
+            { _id: brandId, brand_name: 'Klook', disabled: false },
+          ]),
+        );
+        brandModel.countDocuments.mockResolvedValue(1);
+        offerModel.distinct.mockResolvedValue([brandId]);
+        offerModel.find.mockReturnValue(makeLeanQuery([]));
+
+        await service.list({ country: market, page: 1, limit: 20 } as never);
+
+        const variantFilter = offerModel.find.mock.calls[0][0];
+        // Acceptance (#1891): an International/Global offer must still match
+        // EVERY market, so the wildcards ride along with any market's iso2.
+        expect(variantFilter.countries_iso.$in).toEqual(
+          expect.arrayContaining([market, 'INTERNATIONAL', 'GLOBAL']),
+        );
+      },
+    );
 
     it('list > given a whitespace-only country > then no country mode applies (no filter, real totals)', async () => {
       // Review find 2026-07-10: the variant filter is gated on
@@ -517,7 +541,7 @@ describe('BrandService', () => {
       } as never);
 
       const variantFilter = offerModel.find.mock.calls[0][0];
-      expect(variantFilter.countries).toBeUndefined();
+      expect(variantFilter.countries_iso).toBeUndefined();
       expect(result.data).toHaveLength(1);
       expect(result.total).toBe(5);
     });
@@ -542,6 +566,7 @@ describe('BrandService', () => {
         _id: new Types.ObjectId(),
         brand_id: brandId,
         countries: 'Singapore',
+        countries_iso: ['SG'],
         disabled: false,
         status: 'approved',
       };
@@ -549,6 +574,7 @@ describe('BrandService', () => {
         _id: new Types.ObjectId(),
         brand_id: brandId,
         countries: 'Korea, Republic of',
+        countries_iso: ['KR'],
         disabled: false,
         status: 'approved',
       };
@@ -576,6 +602,7 @@ describe('BrandService', () => {
         _id: new Types.ObjectId(),
         brand_id: brandId,
         countries: 'Singapore',
+        countries_iso: ['SG'],
         disabled: false,
         status: 'approved',
       };
@@ -583,6 +610,7 @@ describe('BrandService', () => {
         _id: new Types.ObjectId(),
         brand_id: brandId,
         countries: 'Australia, Malaysia, Thailand',
+        countries_iso: ['AU', 'MY', 'TH'],
         disabled: false,
         status: 'approved',
       };
@@ -608,6 +636,7 @@ describe('BrandService', () => {
         _id: new Types.ObjectId(),
         brand_id: brandId,
         countries: 'Singapore',
+        countries_iso: ['SG'],
         disabled: false,
         status: 'approved',
       };
@@ -615,6 +644,7 @@ describe('BrandService', () => {
         _id: new Types.ObjectId(),
         brand_id: brandId,
         countries: 'Thailand',
+        countries_iso: ['TH'],
         disabled: false,
         status: 'approved',
       };
@@ -641,6 +671,7 @@ describe('BrandService', () => {
             _id: new Types.ObjectId(),
             brand_id: brandId,
             countries: 'Thailand',
+            countries_iso: ['TH'],
             disabled: false,
             status: 'approved',
           },
