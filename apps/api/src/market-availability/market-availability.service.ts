@@ -12,7 +12,9 @@ import {
   type MarketAvailability,
   type MarketAvailabilityRowLike,
   resolveMarketAvailability,
+  resolveWithdrawFeeRule,
   WITHDRAW_MARKETS,
+  type WithdrawFeeRateLike,
 } from '@gogocash/contracts';
 
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
@@ -79,6 +81,16 @@ type StoredRow = MarketAvailabilityRowLike & {
   updated_at?: unknown;
   updated_by?: unknown;
 };
+
+/**
+ * The ledger currency every non-home market settles in.
+ *
+ * Every market except the home one is stablecoin-only (`MARKET_PAYOUT_RAILS` in
+ * the withdraw contract), so USD is the fee lane their withdrawals resolve
+ * against. Readiness has to ask about the same lane the resolver will use, or it
+ * would report a rule that cannot apply.
+ */
+const NON_HOME_FEE_LANE_CURRENCY = 'USD';
 
 @Injectable()
 export class MarketAvailabilityService {
@@ -158,36 +170,38 @@ export class MarketAvailabilityService {
 
     // After the write, so an audit row never claims a change that failed to
     // persist. A dropped row is a gap in history; a fabricated one is worse.
+    const events: {
+      action: string;
+      summary: string;
+      from: boolean | null;
+      to: boolean;
+    }[] = [];
     if (wantsLaunchChange) {
-      await this.activity.append({
-        actor_type: 'admin',
-        actor_id: actor.id,
-        actor_label: actor.label,
+      events.push({
         action: 'market_availability.launch_changed',
-        entity_type: 'market_availability',
-        entity_id: dto.market,
         summary: `${dto.market} is now ${dto.launched ? 'open' : 'closed'} to account placement`,
-        metadata: {
-          market: dto.market,
-          from: previous[dto.market]?.launched ?? null,
-          to: dto.launched,
-        },
+        from: previous[dto.market]?.launched ?? null,
+        to: dto.launched as boolean,
       });
     }
     if (wantsBrakeChange) {
+      events.push({
+        action: 'market_availability.withdrawals_changed',
+        summary: `${dto.market} withdrawal intake is now ${dto.withdrawalsEnabled ? 'running' : 'paused'}`,
+        from: previous[dto.market]?.withdrawalsEnabled ?? null,
+        to: dto.withdrawalsEnabled as boolean,
+      });
+    }
+    for (const event of events) {
       await this.activity.append({
         actor_type: 'admin',
         actor_id: actor.id,
         actor_label: actor.label,
-        action: 'market_availability.withdrawals_changed',
+        action: event.action,
         entity_type: 'market_availability',
         entity_id: dto.market,
-        summary: `${dto.market} withdrawal intake is now ${dto.withdrawalsEnabled ? 'running' : 'paused'}`,
-        metadata: {
-          market: dto.market,
-          from: previous[dto.market]?.withdrawalsEnabled ?? null,
-          to: dto.withdrawalsEnabled,
-        },
+        summary: event.summary,
+        metadata: { market: dto.market, from: event.from, to: event.to },
       });
     }
 
@@ -195,12 +209,17 @@ export class MarketAvailabilityService {
   }
 
   /**
-   * Upsert the one market named, inside a transaction.
+   * Upsert the one market named.
    *
    * `$set` only the flags the body actually named: a partial edit must not
-   * silently reset the flag it did not mention. The transaction matches the
-   * other privileged writes in this deployment (admin point grants, admin
-   * invites) and means a failed upsert cannot leave the row half-written.
+   * silently reset the flag it did not mention.
+   *
+   * No transaction: this is a single-document upsert, which Mongo already
+   * applies atomically, so a session would only add a commit round trip. The
+   * sibling `auth_provider_availability` write does use one, but it is a
+   * MULTI-document `bulkWrite` where a transaction genuinely earns its keep —
+   * and note a transaction here would not buy write+audit atomicity either,
+   * since the audit rows are appended after this returns.
    */
   private async writeRow(
     dto: UpdateMarketAvailabilityDto,
@@ -218,27 +237,23 @@ export class MarketAvailabilityService {
       update.withdrawals_enabled = dto.withdrawalsEnabled;
     }
 
-    const session = await this.entryModel.db.startSession();
-    try {
-      await session.withTransaction(async () => {
-        await this.entryModel.updateOne(
-          { market: dto.market },
-          { $set: update },
-          { upsert: true, session },
-        );
-      });
-    } finally {
-      await session.endSession();
-    }
+    await this.entryModel.updateOne(
+      { market: dto.market },
+      { $set: update },
+      { upsert: true },
+    );
   }
 
   /**
    * Fee-rule and legal coverage per market.
    *
-   * A market counts as fee-ready only when its region rule carries BOTH
-   * numbers, because `resolveWithdrawFeeRule` ignores a half-filled rule and
-   * silently falls through to the global lane — a rule that exists but does not
-   * apply is the same as no rule, and reporting it as ready would be a lie.
+   * Asks `resolveWithdrawFeeRule` rather than re-deriving its match. The
+   * resolver requires the region rule's currency to equal the market's fee lane,
+   * and the Fee admin form defaults a new region row to THB — so a hand-rolled
+   * check on `countryCode` alone would report a THB rule as Ready for a USD
+   * market while the resolver silently ignored it and fell through to the global
+   * lane. `source === 'region'` is the resolver's own statement that the rule
+   * actually applied, which is the only thing worth reporting.
    */
   private async readReadiness(): Promise<MarketReadiness[]> {
     const [feeRate, marketDocs] = await Promise.all([
@@ -249,9 +264,7 @@ export class MarketAvailabilityService {
         .exec(),
     ]);
 
-    const regions = Array.isArray(feeRate?.withdraw_regions)
-      ? feeRate.withdraw_regions
-      : [];
+    const feeRateLike = (feeRate ?? {}) as WithdrawFeeRateLike;
 
     return WITHDRAW_MARKETS.map((market) => {
       const legalVariants = marketDocs.filter(
@@ -262,19 +275,17 @@ export class MarketAvailabilityService {
         return { market, feeRule: 'not-required' as const, legalVariants };
       }
 
-      const rule = regions.find(
-        (candidate) =>
-          String(candidate?.countryCode ?? '').toUpperCase() === market &&
-          typeof candidate?.feeWithdraw === 'number' &&
-          typeof candidate?.minimumWithdraw === 'number',
+      const resolved = resolveWithdrawFeeRule(
+        feeRateLike,
+        NON_HOME_FEE_LANE_CURRENCY,
+        market,
       );
+      const applied = resolved.source === 'region';
 
       return {
         market,
-        feeRule: (rule ? 'ready' : 'missing') as 'ready' | 'missing',
-        feeRuleCurrency: rule
-          ? String(rule.currency ?? '').toUpperCase() || undefined
-          : undefined,
+        feeRule: applied ? ('ready' as const) : ('missing' as const),
+        feeRuleCurrency: applied ? resolved.currency : undefined,
         legalVariants,
       };
     });

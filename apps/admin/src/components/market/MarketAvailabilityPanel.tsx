@@ -3,32 +3,52 @@
 import React, { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
 
+import {
+  HOME_MARKET,
+  WITHDRAW_MARKETS,
+  type WithdrawMarket,
+} from "@gogocash/contracts";
+
 import NoData from "@/components/common/NoData";
 import Switch from "@/components/form/switch/Switch";
+import { countryCodeToFlagEmoji } from "@/data/feeCountrySelectOptions";
 import apiClient, {
   type MarketAvailabilityRecord,
   type MarketAvailabilityView,
   type MarketReadiness,
 } from "@/lib/api";
+import { formatDateTime } from "@/lib/dateFormat";
 import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
-const MARKET_LABEL: Readonly<Record<string, string>> = {
+/**
+ * Keyed by market rather than `Record<string, string>` on purpose: adding a
+ * market to WITHDRAW_MARKETS without a label here FAILS THE BUILD. A `?? market`
+ * fallback would instead ship a bare country code onto the screen that governs
+ * payouts, and no test would notice.
+ */
+const MARKET_LABEL: Record<WithdrawMarket, string> = {
   TH: "Thailand",
   VN: "Vietnam",
   PH: "Philippines",
   LA: "Laos",
 };
 
-const MARKET_FLAG: Readonly<Record<string, string>> = {
-  TH: "🇹🇭",
-  VN: "🇻🇳",
-  PH: "🇵🇭",
-  LA: "🇱🇦",
+/** One row per readiness state, so a new state is a type error, not a fallthrough. */
+const FEE_RULE_CELL: Record<
+  MarketReadiness["feeRule"],
+  { className: string; label: string }
+> = {
+  ready: { className: "text-green-600 dark:text-green-400", label: "Ready" },
+  "not-required": {
+    className: "text-gray-500 dark:text-gray-400",
+    label: "Global lane",
+  },
+  missing: {
+    className: "font-medium text-red-600 dark:text-red-400",
+    label: "Missing",
+  },
 };
-
-/** The home market cannot be closed — registration falls back to it. */
-const HOME_MARKET = "TH";
 
 function recordFor(
   view: MarketAvailabilityView,
@@ -46,34 +66,36 @@ function readinessFor(
 
 function provenance(record: MarketAvailabilityRecord | undefined): string {
   if (!record) return "default — no row recorded";
-  const when = record.updated_at
-    ? new Date(record.updated_at).toLocaleString()
-    : "unknown time";
-  return `set by ${record.updated_by ?? "unknown"} · ${when}`;
+  return `set by ${record.updated_by ?? "unknown"} · ${formatDateTime(
+    record.updated_at,
+  )}`;
 }
 
 export default function MarketAvailabilityPanel() {
+  // `view === null` IS the failure state — a second `failed` boolean would be
+  // two variables that must be updated together on every path.
   const [view, setView] = useState<MarketAvailabilityView | null>(null);
   const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
   const [savingMarket, setSavingMarket] = useState<string | null>(null);
+
+  // Both load paths share these, so the "read failed → state is UNKNOWN" branch
+  // exists once. It is the branch the whole screen's safety story rests on.
+  const applyFailure = useCallback((error: unknown) => {
+    devError("market availability load failed", error);
+    setView(null);
+    toast.error(getApiErrorMessage(error));
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       setView(await apiClient.getMarketAvailability());
-      setFailed(false);
     } catch (error) {
-      // A failed read means the state is UNKNOWN. Showing an empty table would
-      // read as "every market closed", which is a different and alarming claim.
-      devError("market availability load failed", error);
-      setFailed(true);
-      setView(null);
-      toast.error(getApiErrorMessage(error));
+      applyFailure(error);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [applyFailure]);
 
   // Inlined rather than calling `load()`: that helper sets state synchronously
   // before its first await, which `react-hooks/set-state-in-effect` refuses.
@@ -84,15 +106,9 @@ export default function MarketAvailabilityPanel() {
     void (async () => {
       try {
         const next = await apiClient.getMarketAvailability();
-        if (cancelled) return;
-        setView(next);
-        setFailed(false);
+        if (!cancelled) setView(next);
       } catch (error) {
-        if (cancelled) return;
-        devError("market availability load failed", error);
-        setFailed(true);
-        setView(null);
-        toast.error(getApiErrorMessage(error));
+        if (!cancelled) applyFailure(error);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -100,7 +116,7 @@ export default function MarketAvailabilityPanel() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [applyFailure]);
 
   const save = useCallback(
     async (
@@ -126,10 +142,10 @@ export default function MarketAvailabilityPanel() {
   );
 
   const onLaunchToggle = useCallback(
-    (market: string, next: boolean) => {
+    (market: WithdrawMarket, next: boolean) => {
       if (!next) {
         const ok = window.confirm(
-          `Close ${MARKET_LABEL[market] ?? market} to new accounts?\n\n` +
+          `Close ${MARKET_LABEL[market]} to new accounts?\n\n` +
             `Accounts declaring this market will be placed in ${HOME_MARKET} instead. ` +
             `Existing accounts keep their placement — closing a market does not move anyone.`,
         );
@@ -141,11 +157,11 @@ export default function MarketAvailabilityPanel() {
   );
 
   const onWithdrawalToggle = useCallback(
-    (market: string, next: boolean) => {
+    (market: WithdrawMarket, next: boolean) => {
       if (next) {
         // Releasing a brake is the dangerous direction: it opens payout intake.
         const ok = window.confirm(
-          `Resume withdrawals for ${MARKET_LABEL[market] ?? market}?\n\n` +
+          `Resume withdrawals for ${MARKET_LABEL[market]}?\n\n` +
             `This opens payout intake for that market. Confirm the market has a fee rule ` +
             `and that its end-to-end withdrawal has been proven first.`,
         );
@@ -166,7 +182,7 @@ export default function MarketAvailabilityPanel() {
     );
   }
 
-  if (failed || !view) {
+  if (!view) {
     return (
       <div className="rounded-2xl border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-white/[0.03]">
         <NoData title="Could not read market availability">
@@ -183,8 +199,6 @@ export default function MarketAvailabilityPanel() {
       </div>
     );
   }
-
-  const markets = Object.keys(view.availability);
 
   return (
     <div className="space-y-6">
@@ -224,10 +238,16 @@ export default function MarketAvailabilityPanel() {
             </tr>
           </thead>
           <tbody>
-            {markets.map((market) => {
+            {/* Iterating the contract, not the response keys: row order is then
+                ours rather than whatever order Mongo happened to return. */}
+            {WITHDRAW_MARKETS.map((market) => {
               const state = view.availability[market];
               const record = recordFor(view, market);
               const readiness = readinessFor(view, market);
+              const feeCell = readiness
+                ? FEE_RULE_CELL[readiness.feeRule]
+                : undefined;
+              const feeMissing = readiness?.feeRule === "missing";
               const isHome = market === HOME_MARKET;
               const busy = savingMarket === market;
               return (
@@ -237,8 +257,8 @@ export default function MarketAvailabilityPanel() {
                 >
                   <td className="px-6 py-5">
                     <div className="font-medium text-gray-800 dark:text-white/90">
-                      {MARKET_FLAG[market] ?? "🏳️"}{" "}
-                      {MARKET_LABEL[market] ?? market} ({market})
+                      {countryCodeToFlagEmoji(market)} {MARKET_LABEL[market]} (
+                      {market})
                       {isHome ? (
                         <span className="ml-2 rounded bg-gray-100 px-2 py-0.5 text-xs font-normal text-gray-600 dark:bg-white/10 dark:text-gray-300">
                           home
@@ -297,25 +317,17 @@ export default function MarketAvailabilityPanel() {
                     ) : null}
                   </td>
                   <td className="px-6 py-5">
-                    {readiness?.feeRule === "ready" ? (
-                      <span className="text-green-600 dark:text-green-400">
-                        Ready
-                        {readiness.feeRuleCurrency
+                    {feeCell ? (
+                      <span className={feeCell.className}>
+                        {feeCell.label}
+                        {readiness?.feeRuleCurrency
                           ? ` (${readiness.feeRuleCurrency})`
                           : ""}
-                      </span>
-                    ) : readiness?.feeRule === "not-required" ? (
-                      <span className="text-gray-500 dark:text-gray-400">
-                        Global lane
-                      </span>
-                    ) : readiness?.feeRule === "missing" ? (
-                      <span className="font-medium text-red-600 dark:text-red-400">
-                        Missing
                       </span>
                     ) : (
                       <span className="text-gray-400">—</span>
                     )}
-                    {readiness?.feeRule === "missing" && state.launched ? (
+                    {feeMissing && state.launched ? (
                       <div className="mt-1 text-xs text-red-600 dark:text-red-400">
                         Open with no withdrawal fee rule. Author one in Fee
                         Structure before releasing this market&apos;s brake.

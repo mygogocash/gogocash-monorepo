@@ -71,7 +71,11 @@ import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
+  HOME_MARKET,
+  HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE,
   MAX_APP_OPEN_POPUPS,
+  resolveMarketAvailability,
+  WITHDRAW_MARKETS,
   type AppOpenPopup,
   type AppOpenPopupDuration,
   type AppOpenPopupInput,
@@ -3551,7 +3555,7 @@ async function handleMockPUT(
   return jsonErr(404, { message: `Mock endpoint not found: PUT /${joined}` });
 }
 
-const MOCK_MARKETS = ["TH", "VN", "PH", "LA"] as const;
+const MOCK_MARKETS = WITHDRAW_MARKETS;
 
 /**
  * Market availability rows (#1898), seeded to the state production actually had
@@ -3588,33 +3592,16 @@ const mockMarketAvailabilityRows: {
 ];
 
 /**
- * Mirrors `resolveMarketAvailability`: absent row means closed (except the home
- * market) with withdrawals running, and no row can unlaunch TH.
+ * Calls the real resolver rather than mirroring it.
+ *
+ * An earlier version re-derived the defaults here with a comment saying it
+ * mirrored `resolveMarketAvailability`. That comment was the only thing keeping
+ * the two in sync — and this mock is the ONLY surface the panel can be reviewed
+ * on locally, so a resolver change would have left the preview demonstrating a
+ * launch/brake state the API would never produce, with every test green.
  */
 function mockMarketAvailabilityView() {
-  const availability: Record<
-    string,
-    { launched: boolean; withdrawalsEnabled: boolean }
-  > = {};
-  for (const market of MOCK_MARKETS) {
-    availability[market] = {
-      launched: market === "TH",
-      withdrawalsEnabled: true,
-    };
-  }
-  for (const row of mockMarketAvailabilityRows) {
-    const current = availability[row.market];
-    if (!current) continue;
-    availability[row.market] = {
-      launched:
-        typeof row.launched === "boolean" ? row.launched : current.launched,
-      withdrawalsEnabled:
-        typeof row.withdrawals_enabled === "boolean"
-          ? row.withdrawals_enabled
-          : current.withdrawalsEnabled,
-    };
-  }
-  availability.TH = { ...availability.TH, launched: true };
+  const availability = resolveMarketAvailability(mockMarketAvailabilityRows);
 
   // PH deliberately reports a MISSING fee rule: that is the real outstanding
   // #1898 item, and it is what makes the readiness warning visible locally.
@@ -3661,12 +3648,11 @@ async function handleMockPATCH(
         message: "Name at least one of launched or withdrawalsEnabled.",
       });
     }
-    // Mirrors the API's 409: the home market cannot be closed.
-    if (market === "TH" && launched === false) {
-      return jsonErr(409, {
-        message:
-          "TH is the home market and cannot be closed: every account that cannot be placed in its declared market falls back to it.",
-      });
+    // The API's 409, using the contract's own message rather than a paraphrase —
+    // the earlier hand-written copy had already dropped its final sentence, so
+    // the preview showed different operator guidance than production.
+    if (market === HOME_MARKET && launched === false) {
+      return jsonErr(409, { message: HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE });
     }
     const index = mockMarketAvailabilityRows.findIndex(
       (row) => row.market === market,

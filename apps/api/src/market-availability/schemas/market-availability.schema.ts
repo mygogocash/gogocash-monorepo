@@ -20,8 +20,16 @@ export type MarketAvailabilityEntryDocument =
  */
 @Schema({ timestamps: false, collection: 'market_availability' })
 export class MarketAvailabilityEntry {
-  /** Uppercase ISO-2, one of the contract's WITHDRAW_MARKETS. */
-  @Prop({ type: String, required: true, index: true })
+  /**
+   * Uppercase ISO-2, one of the contract's WITHDRAW_MARKETS.
+   *
+   * No `index: true` here on purpose: the unique index below has the SAME key
+   * pattern, so declaring both builds two indexes for one field. Mongoose does
+   * not warn about it either, because its duplicate check only fires when both
+   * declarations are unnamed. (The sibling `auth_provider_availability` schema
+   * can carry both because its unique index is compound.)
+   */
+  @Prop({ type: String, required: true })
   market: string;
 
   /** May accounts be placed in this market? */

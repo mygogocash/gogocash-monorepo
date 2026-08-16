@@ -43,7 +43,11 @@
 import 'dotenv/config';
 import mongoose from 'mongoose';
 
-import { WITHDRAW_MARKETS } from '@gogocash/contracts';
+import {
+  type MarketAvailabilityRowLike,
+  resolveMarketAvailability,
+  WITHDRAW_MARKETS,
+} from '@gogocash/contracts';
 
 import {
   MarketAvailabilityEntry,
@@ -96,26 +100,25 @@ export type BackfillPlan = {
   }[];
 };
 
-type RecordedRow = {
-  market?: unknown;
-  launched?: unknown;
-  withdrawals_enabled?: unknown;
-};
-
 /**
  * Compare env against what is recorded, without writing anything.
  *
- * An absent flag on a recorded row is compared against the resolver's default
- * for that flag — absent `withdrawals_enabled` means running, and absent
- * `launched` means closed unless it is the home market — so a partially
- * recorded row is judged on the state it actually produces, not on its shape.
+ * The recorded side is resolved through `resolveMarketAvailability` rather than
+ * by re-deriving its defaults here. That matters because this comparison IS the
+ * pre-cutover gate: if it applied its own copy of "absent means closed unless
+ * home" and the resolver's copy later changed, the gate would compare against
+ * the wrong rule and report a clean run on rows the API resolves differently —
+ * a false all-clear on the one check standing between a deploy and a silently
+ * reversed market launch.
  */
 export function planMarketAvailabilityBackfill(
   envStates: readonly EnvMarketState[],
-  recorded: readonly RecordedRow[],
-  homeMarket = 'TH',
+  recorded: readonly MarketAvailabilityRowLike[],
 ): BackfillPlan {
   const plan: BackfillPlan = { insert: [], skipped: [], drift: [] };
+  // What the API would enforce for these rows, defaults and the home-market
+  // override included.
+  const resolved = resolveMarketAvailability(recorded);
 
   for (const state of envStates) {
     const row = recorded.find(
@@ -128,15 +131,10 @@ export function planMarketAvailabilityBackfill(
     }
     plan.skipped.push(state.market);
 
+    const resolvedState = resolved[state.market as keyof typeof resolved];
     const recordedState = {
-      launched:
-        typeof row.launched === 'boolean'
-          ? row.launched
-          : state.market === homeMarket,
-      withdrawals_enabled:
-        typeof row.withdrawals_enabled === 'boolean'
-          ? row.withdrawals_enabled
-          : true,
+      launched: resolvedState.launched,
+      withdrawals_enabled: resolvedState.withdrawalsEnabled,
     };
     if (
       recordedState.launched !== state.launched ||
@@ -174,7 +172,10 @@ async function main(): Promise<void> {
 
   try {
     const envStates = marketAvailabilityFromEnv();
-    const recorded = (await model.find().lean().exec()) as RecordedRow[];
+    const recorded = (await model
+      .find()
+      .lean()
+      .exec()) as MarketAvailabilityRowLike[];
     const plan = planMarketAvailabilityBackfill(envStates, recorded);
 
     console.log(`mode=${apply ? 'APPLY' : 'DRY RUN'}`);

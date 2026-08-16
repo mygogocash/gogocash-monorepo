@@ -2,6 +2,7 @@ import type {
   AdminNotificationInboxResponse,
   AdminNotificationReadResponse,
   AdminNotificationUnreadCountResponse,
+  MarketAvailability,
 } from "@gogocash/contracts";
 import {
   LoginRequest,
@@ -80,8 +81,9 @@ export type MarketAvailabilityRecord = {
  * from an unrecorded default.
  */
 /**
- * Whether a market has the supporting config a launch needs. Advisory — the API
- * reports it and never blocks on it.
+ * Whether a market has the supporting config a launch needs.
+ *
+ * Advisory — the API reports it and never blocks on it.
  */
 export type MarketReadiness = {
   market: string;
@@ -93,10 +95,13 @@ export type MarketReadiness = {
 };
 
 export type MarketAvailabilityView = {
-  availability: Record<
-    string,
-    { launched: boolean; withdrawalsEnabled: boolean }
-  >;
+  /**
+   * The contract's own type, not a widened `Record<string, …>`. Keying by
+   * `WithdrawMarket` is what lets the panel drop its `?? market` fallbacks —
+   * those could never fire against a correct server, so they were untestable
+   * branches the type deletes.
+   */
+  availability: MarketAvailability;
   recorded: MarketAvailabilityRecord[];
   readiness: MarketReadiness[];
 };
