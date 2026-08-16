@@ -610,7 +610,7 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
   cookieAcceptButton: {
     alignItems: "center",
     backgroundColor: colors.primary,
-    borderRadius: 14,
+    borderRadius: radii.chip,
     justifyContent: "center",
     minHeight: 48,
     minWidth: 168,

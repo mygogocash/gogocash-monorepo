@@ -371,7 +371,7 @@ function createShopRedirectOverlayStyles(colors: ThemeColors) {
     },
     failureButton: {
       alignItems: "center",
-      borderRadius: radii.md,
+      borderRadius: radii.chip,
       justifyContent: "center",
       minHeight: 48,
       paddingHorizontal: 18,

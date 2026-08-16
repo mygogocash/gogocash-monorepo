@@ -963,7 +963,15 @@ describe("Expo home design parity", () => {
     expect(homeScreenSource).toContain("<ChevronUpIcon");
     expect(homeScreenSource).not.toContain("<ChevronDownIcon");
     expect(homeScreenSource).toContain("!isTabletFrame ? styles.mobileHeaderIconButtonSmall : null");
-    expect(homeScreenSource).toMatch(/mobileHeaderIconButtonSmall:\s*\{[\s\S]*?height:\s*40,[\s\S]*?width:\s*40,/);
+    // Header icon buttons are perfect circles: radius = size / 2. The [^}]
+    // guard keeps each match inside its own style block so a stale value can
+    // no longer be satisfied by a lookalike property further down the file.
+    expect(homeScreenSource).toMatch(
+      /mobileHeaderIconButtonSmall:\s*\{[^}]*?borderRadius:\s*22,[^}]*?height:\s*44,[^}]*?width:\s*44,/,
+    );
+    expect(homeScreenSource).toMatch(
+      /mobileTabletHeaderIconButton:\s*\{[^}]*?borderRadius:\s*27,[^}]*?height:\s*54,[^}]*?width:\s*54,/,
+    );
     expect(homeScreenSource).toContain('accessibilityLabel={tc("Search")}');
     expect(homeScreenSource).toContain('pathname: "/search"');
     expect(homeScreenSource).toContain("params: { q: normalizedQuery }");

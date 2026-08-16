@@ -2072,7 +2072,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
     questRetryButton: {
       alignItems: "center",
       backgroundColor: colors.primary,
-      borderRadius: radii.md,
+      borderRadius: radii.chip,
       justifyContent: "center",
       minHeight: 44,
       paddingHorizontal: spacing.md,
@@ -2134,7 +2134,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
     },
     taskRetryButton: {
       backgroundColor: colors.primary,
-      borderRadius: radii.md,
+      borderRadius: radii.chip,
       minHeight: 44,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,

@@ -19,8 +19,11 @@ import {
 } from "react-native";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
+import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
 import { isGoGoPassEnabled } from "@mobile/config/featureFlags";
 import { AppearanceSection } from "@mobile/components/AppearanceSection";
+import { BiometricUnlockSection } from "@mobile/components/BiometricUnlockSection";
+import { SignOutEverywhereSection } from "@mobile/components/SignOutEverywhereSection";
 import { LanguageRegionSection } from "@mobile/components/LanguageRegionSection";
 import { LineAppIcon } from "@mobile/components/LineAppIcon";
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -130,9 +133,27 @@ export function CustomerAccountSettingsScreen() {
       {/* GoGoPass rollout flag: the Stripe subscription card is a GoGoPass
           surface — hidden builds drop it, neighbouring sections stay. */}
       {isGoGoPassEnabled() ? <SubscriptionSection /> : null}
+      {/*
+       * #1870. Renders nothing unless the rollout flag is on, the platform is
+       * native, and the device has a sufficiently secure biometric enrolled —
+       * so this is invisible everywhere today. Placed after Change Password
+       * because both are sign-in controls, and before Notifications because it
+       * is about access rather than messaging.
+       */}
+      <BiometricUnlockSection />
+      {/*
+       * #1880 client half. Unlike the biometric toggle above there is no
+       * capability gate — the endpoint exists for every member on every
+       * platform, so the control is always offered.
+       */}
+      <SignOutEverywhereSection />
       <NotificationSection />
       <CommunitySection />
       <PdpaDataRightsSection />
+      {/* Owner placement 2026-08-15. Last on purpose: the terms are what the settings
+          above are governed by, so the card closes the page rather than interrupting a
+          run of controls. */}
+      <ShortcutCardGroup cards={["terms"]} />
     </ProfileSubPageFrame>
   );
 }
@@ -1147,7 +1168,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     subscriptionButton: {
       alignItems: "center",
       backgroundColor: colors.primary,
-      borderRadius: 12,
+      borderRadius: radii.chip,
       justifyContent: "center",
       minHeight: 44,
       opacity: 0.58,
@@ -1177,7 +1198,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     passwordButton: {
       alignItems: "center",
       backgroundColor: colors.primary,
-      borderRadius: 12,
+      borderRadius: radii.chip,
       justifyContent: "center",
       minHeight: 44,
       paddingHorizontal: spacing.md,

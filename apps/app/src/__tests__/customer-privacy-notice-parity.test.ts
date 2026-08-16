@@ -44,4 +44,56 @@ describe("Privacy Notice page parity (/privacy-notice)", () => {
       'intentIntro: \'This Privacy Notice ("Notice") explains how\'',
     );
   });
+
+  /*
+   * Owner call 2026-08-15: this page is the Terms page's structural twin, so it takes
+   * the same locked layout — the back row inside the scroller, then a full-width sheet
+   * rounded only at the TOP that grows to the bottom of the screen. Fixing one and
+   * leaving the other is what made the pair look unfinished.
+   *
+   * It keeps its own public chrome (header, bottom nav) rather than moving onto
+   * ProfileSubPageFrame, for the same reasons as Terms: the route is public and the
+   * frame's back row links to the protected /profile.
+   */
+  it("back control > given a member opened the page > then it returns there, and never dead-ends", () => {
+    expect(screenSource).toContain("ProfileSubPageTopBar");
+    expect(screenSource).toContain("router.canGoBack()");
+    // Public route: a signed-out reader must not be dropped on the guarded /profile.
+    expect(screenSource).toMatch(/router\.replace\(session \? "\/profile" : "\/"\)/);
+    expect(screenSource).not.toMatch(/<ProfileSubPageFrame[\s>]/);
+  });
+
+  it("content surface > given the phone > then it is the same sheet as Terms", () => {
+    expect(screenSource).toMatch(/articleSheet:\s*\{[^}]*backgroundColor:\s*colors\.card/);
+    expect(screenSource).toMatch(/articleSheet:\s*\{[^}]*borderTopLeftRadius:\s*34/);
+    expect(screenSource).toMatch(/articleSheet:\s*\{[^}]*borderTopRightRadius:\s*34/);
+    expect(screenSource).toMatch(/articleSheet:\s*\{[^}]*flexGrow:\s*1/);
+    // Edge to edge: no page gutter on the phone scroller.
+    expect(screenSource).not.toContain("publicLegalPageMobile");
+  });
+
+  /*
+   * The Privacy Notice carries BOTH languages end to end, like the Terms — English,
+   * then the whole notice again in Thai from character 26,500. Without the picker a
+   * Thai member scrolls past the entire English notice to reach their own.
+   */
+  it("language switch > given the document metadata > then the picker sits below the version line", () => {
+    // Owner call 2026-08-15: title and version identify the document, so they read
+    // ABOVE the picker; the sections it actually switches read below it.
+    expect(screenSource).toContain("splitLegalPreambleBlocks");
+    const preambleAt = screenSource.indexOf("{preamble.map(");
+    const pickerAt = screenSource.indexOf("bilingual.th === null ? null : (");
+    const sectionsAt = screenSource.indexOf("{sectionBlocks.map(");
+    expect(preambleAt).toBeGreaterThan(-1);
+    expect(pickerAt).toBeGreaterThan(preambleAt);
+    expect(sectionsAt).toBeGreaterThan(pickerAt);
+  });
+
+  it("language switch > given the notice carries both languages > then a member reads one at a time", () => {
+    expect(screenSource).toContain("splitBilingualLegalDocument");
+    expect(screenSource).toContain("CustomerSectionTabs");
+    expect(screenSource).toContain("webLocaleRegionPanel");
+    // Document-only: it must never reset the whole app's language.
+    expect(screenSource).not.toContain("setLocale");
+  });
 });

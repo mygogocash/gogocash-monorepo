@@ -38,6 +38,22 @@ describe("Privacy Center — on the locked sub-page layout", () => {
     expect(code).not.toContain('href="/profile"');
   });
 
+  /*
+   * Owner-reported 2026-08-15: "it skips a step". The frame's DEFAULT back row is a
+   * fixed Link to /profile, which is right only for a page reached from the Profile
+   * menu. This page is also reached from the legal menu's "Consent Preferences" row
+   * and from the cookie banner's "Cookie settings" (CustomerCookieConsentBanner.tsx),
+   * so the fixed link jumped members over wherever they actually came from.
+   *
+   * The route is PUBLIC and the cookie banner shows to signed-out visitors, so the
+   * no-history fallback has to be session-aware — /profile is behind the auth guard.
+   */
+  it("frame > given the page was reached from anywhere > then back returns there", () => {
+    expect(code).toContain("onBackPress");
+    expect(code).toContain("router.canGoBack()");
+    expect(code).toMatch(/router\.replace\(session \? "\/profile" : "\/"\)/);
+  });
+
   it("frame > drops the surface card it used to draw around itself", () => {
     expect(code).not.toContain("styles.surface");
   });

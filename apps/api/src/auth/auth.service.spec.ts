@@ -121,6 +121,9 @@ function makeService(
     // Duplicate-binding preflight (#620B). 0 and 1 both mean "not ambiguous";
     // the tests that need the ambiguous state override this with 2.
     countBy: jest.fn().mockResolvedValue(0),
+    // #1880 — default to "account exists, now at version 1" so only the
+    // revocation tests need to care.
+    incrementSessionVersion: jest.fn().mockResolvedValue(1),
     ...overrides.userService,
   };
 
@@ -3093,12 +3096,122 @@ describe('AuthService', () => {
         refresh_token: 'signed.refresh.token',
       });
       expect(jwtService.sign).toHaveBeenCalledWith(
-        { userId: USER_ID, firebaseId: 'fb-uid-1', typ: 'refresh' },
+        {
+          userId: USER_ID,
+          firebaseId: 'fb-uid-1',
+          session_version: 0,
+          typ: 'refresh',
+        },
         expect.objectContaining({
           secret: 'test-jwt-secret',
           expiresIn: '30d',
         }),
       );
+    });
+  });
+
+  /*
+   * #1880 — customer session revocation. Before this, `refreshSession` accepted
+   * any correctly-signed `typ: 'refresh'` token for a non-disabled user: no
+   * `jti`, no denylist, no version, no device binding. A stolen 30-day refresh
+   * token could not be revoked by any means short of disabling the account.
+   */
+  describe('session_version revocation', () => {
+    it('given a login > then both tokens carry the account session version', async () => {
+      const { service, jwtService } = makeService();
+
+      await service.issueSessionTokens({
+        firebaseId: 'fb-uid-1',
+        session_version: 7,
+        userId: USER_ID,
+      });
+
+      for (const call of jwtService.sign.mock.calls) {
+        expect(call[0]).toMatchObject({ session_version: 7 });
+      }
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
+    });
+
+    it('given no version supplied > then it is read from the account rather than assumed', async () => {
+      const { service, jwtService } = makeService({
+        userService: {
+          findOne: jest
+            .fn()
+            .mockResolvedValue({ ...makeUser(), session_version: 4 }),
+        },
+      });
+
+      await service.issueSessionTokens({
+        firebaseId: 'fb-uid-1',
+        userId: USER_ID,
+      });
+
+      for (const call of jwtService.sign.mock.calls) {
+        expect(call[0]).toMatchObject({ session_version: 4 });
+      }
+    });
+
+    it('given a refresh token from before a revocation > then it is refused', async () => {
+      const { service, jwtService } = makeService({
+        userService: {
+          findOne: jest
+            .fn()
+            .mockResolvedValue({ ...makeUser(), session_version: 5 }),
+        },
+      });
+      jwtService.verify.mockReturnValue({
+        firebaseId: 'fb-uid-1',
+        session_version: 4,
+        typ: 'refresh',
+        userId: USER_ID,
+      });
+
+      await expect(service.refreshSession('stale.refresh')).rejects.toThrow(
+        'Invalid or expired refresh token',
+      );
+    });
+
+    it('given a legacy refresh token and an unrevoked account > then it still works', async () => {
+      // Expand/migrate/contract: tokens already in the wild carry no version,
+      // and rows predating the field have none. Both read 0, so deploying this
+      // signs nobody out.
+      const { service, jwtService } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(makeUser()) },
+      });
+      jwtService.verify.mockReturnValue({
+        firebaseId: 'fb-uid-1',
+        typ: 'refresh',
+        userId: USER_ID,
+      });
+
+      await expect(
+        service.refreshSession('legacy.refresh'),
+      ).resolves.toMatchObject({ userId: USER_ID });
+    });
+
+    it('given sign out everywhere > then the account version is incremented atomically', async () => {
+      const incrementSessionVersion = jest.fn().mockResolvedValue(3);
+      const { service } = makeService({
+        userService: { incrementSessionVersion },
+      });
+
+      await expect(service.revokeAllSessions(USER_ID)).resolves.toEqual({
+        session_version: 3,
+      });
+
+      // $inc, never read-then-write: two concurrent revocations that both read
+      // the same version would leave one caller believing it had revoked.
+      expect(incrementSessionVersion).toHaveBeenCalledTimes(1);
+    });
+
+    it('given sign out everywhere for an unknown account > then it refuses rather than creating state', async () => {
+      const { service } = makeService({
+        userService: {
+          incrementSessionVersion: jest.fn().mockResolvedValue(null),
+        },
+      });
+
+      await expect(service.revokeAllSessions(USER_ID)).rejects.toBeTruthy();
     });
   });
 

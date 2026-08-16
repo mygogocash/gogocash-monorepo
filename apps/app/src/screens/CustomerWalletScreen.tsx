@@ -75,6 +75,7 @@ import {
   AccountWalletHeroCard,
 } from "@mobile/components/AccountPageShell";
 import { ContactSupportSection } from "@mobile/components/ContactSupportSection";
+import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
 import { CustomerSectionTabs } from "@mobile/components/CustomerSectionTabs";
 import {
   ListFilterBar,
@@ -295,6 +296,10 @@ export function CustomerWalletScreen() {
         showWithdrawAction={isDesktop}
       />
       <WalletTransactions pageScrollRef={pageScrollRef} rows={txRows} />
+      {/* Owner placement 2026-08-15. Directly under the transaction list on purpose:
+          a member who came looking for cashback that is not there has just finished
+          scanning that list, and this is the page where they notice it is missing. */}
+      <ShortcutCardGroup cards={["missingOrders"]} />
       {/* #1343 — support follows the self-service content instead of heading the
           page. It used to be the first thing above the cashback overview. */}
       <ContactSupportSection />

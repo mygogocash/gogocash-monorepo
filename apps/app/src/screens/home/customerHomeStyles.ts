@@ -110,7 +110,8 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     boxShadow: "0 8px 18px rgba(48, 56, 70, 0.14)",
   },
   mobileHeaderIconButtonSmall: {
-    borderRadius: 20,
+    // Radius stays at half the 44pt tap target so the button remains a circle.
+    borderRadius: 22,
     height: 44,
     width: 44,
   },

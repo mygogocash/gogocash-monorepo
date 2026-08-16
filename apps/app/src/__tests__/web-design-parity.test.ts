@@ -975,11 +975,10 @@ describe("GoGoCash web design parity", () => {
         href: "/privacy-center",
         activePrefix: "/privacy-center",
       },
-      {
-        label: "Legal documents",
-        href: "/legal",
-        activePrefix: "/legal",
-      },
+      // "Legal documents" (/legal) was removed from this menu on 2026-08-15: it led to
+      // an index of the two documents listed immediately beneath it. Newly published
+      // documents are unaffected — mergeLegalProfileMenuItems gives each one its own
+      // row from the API index, so the group still grows on its own.
       {
         label: "Privacy Notice",
         href: "/privacy-notice",

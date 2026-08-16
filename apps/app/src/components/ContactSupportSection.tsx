@@ -1,20 +1,13 @@
-import { Image, Linking, StyleSheet } from "react-native";
+import { Image, StyleSheet } from "react-native";
 
 import contactSupportArt from "../../assets/shortcut-card-contact-support.png";
+import { openExternalUrl } from "@mobile/components/openExternalUrl";
 import { ShortcutCard } from "@mobile/components/ShortcutCard";
 import {
   webContactSupport,
   webLineOfficialFab,
 } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
-
-function openExternalUrl(url: string) {
-  if (typeof window !== "undefined" && typeof window.open === "function") {
-    window.open(url, "_blank", "noopener,noreferrer");
-    return;
-  }
-  void Linking.openURL(url);
-}
 
 /**
  * #1343 — the one Contact Support section.

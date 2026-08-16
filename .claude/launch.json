@@ -41,6 +41,16 @@
       "port": 8083
     },
     {
+      "comment": "Customer app on 19006 — a CORS-allowed port that never collides with the iOS simulator bundler on 8081.",
+      "name": "expo-web-19006",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "npm run web -w @gogocash/mobile -- --port 19006"
+      ],
+      "port": 19006
+    },
+    {
       "name": "expo-web-fixtures",
       "runtimeExecutable": "sh",
       "runtimeArgs": [

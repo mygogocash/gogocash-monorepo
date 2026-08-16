@@ -41,12 +41,26 @@ describe("customer referral dark mode surfaces", () => {
     expect(source).toMatch(/inviteRow:[\s\S]*borderTopColor: colors\.border/);
   });
 
-  it("referral code label > given dark theme > then uses colors.muted instead of light-only gray", () => {
+  it("referral code label > given dark theme > then it is readable on its own surface", () => {
     const source = readMobileFile(referralFile);
 
-    // `codeLabel` became the shared `copyFieldLabel` when both copy controls took the app's
-    // default box (founder call 2026-08-14). Same rule, one label style instead of two.
-    expect(source).toMatch(/copyFieldLabel:[\s\S]*color: colors\.muted/);
+    /*
+     * `codeLabel` became the shared `copyFieldLabel` when both copy controls took the app's
+     * default box (founder call 2026-08-14). Same rule, one label style instead of two.
+     *
+     * It stopped being `colors.muted` on 2026-08-15, when the owner picked the two-tone card
+     * and both labels moved onto the painted mint sweep. That sweep is identical in light and
+     * dark — artwork, not a theme surface — so a theme-swapping grey has nothing to swap
+     * against, and muted measures 2.16:1 there against a 4.5:1 bar. The RULE this test
+     * protects is unchanged: the label must be readable in dark theme, and must not be a
+     * light-only grey. `referral-earn-card-two-tone` measures the contrast itself.
+     *
+     * Scoped to the style's own body: an unbounded `[\s\S]*` reaches any later colour in the
+     * file, so it would pass on a label that sets no colour at all.
+     */
+    const labelStyle = source.match(/\n(\s*)copyFieldLabel: \{[\s\S]*?\n\1\},/);
+    expect(labelStyle, "copyFieldLabel is declared").not.toBeNull();
+    expect(labelStyle![0]).toContain('color: "#0B4A38"');
     expect(source).not.toContain('"#6F7E91"');
   });
 

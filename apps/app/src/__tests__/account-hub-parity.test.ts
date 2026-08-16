@@ -767,8 +767,19 @@ describe("Account hub route parity", () => {
     expect(referralFile).not.toContain('"#DCEEFF"');
     expect(referralFile).not.toContain("referralSurfaceSpacing");
     expect(referralFile).not.toContain("referralContentDesktop");
-    // Still the page's own — the earn card keeps a desktop variant inside the frame.
-    expect(referralFile).toContain("earnCardDesktop");
+    /*
+     * Still the page's own — the earn card keeps a desktop variant inside the frame.
+     *
+     * It was one `earnCardDesktop` until 2026-08-15. The two-tone card (owner call) moved the
+     * padding off the card and onto the green band and the white body below it, so the wider
+     * desktop inset moved with it. Asserted as APPLIED, not merely declared: the single style
+     * this replaced would have gone on satisfying a name check after it stopped being used.
+     */
+    expect(referralFile).not.toContain("earnCardDesktop");
+    for (const variant of ["earnBandDesktop", "earnBodyDesktop"]) {
+      expect(referralFile, `${variant} is declared`).toContain(`${variant}: {`);
+      expect(referralFile, `${variant} is applied`).toContain(`styles.${variant}`);
+    }
     /*
      * 32/40 was this card's own scale — the largest heading in the app. The card adopted the
      * locked section header on 2026-08-14 (option A in preview), so the size lives in

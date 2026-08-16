@@ -884,7 +884,7 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
   boostButton: {
     alignItems: "center",
     backgroundColor: colors.primaryDark,
-    borderRadius: 12,
+    borderRadius: radii.chip,
     justifyContent: "center",
     marginTop: spacing.md,
     minHeight: 48,
@@ -924,7 +924,7 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
   stateButton: {
     alignItems: "center",
     backgroundColor: colors.primaryDark,
-    borderRadius: 12,
+    borderRadius: radii.chip,
     justifyContent: "center",
     marginTop: spacing.md,
     minHeight: 48,

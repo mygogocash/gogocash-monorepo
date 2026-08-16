@@ -427,6 +427,41 @@ export function createSecureSessionStore(
   };
 }
 
+/**
+ * Wrap the keychain in the #1870 biometric gate, but only when the member has
+ * actually asked for it.
+ *
+ * Imported dynamically for two reasons. It breaks the import cycle —
+ * `biometricSessionStore` needs `mobileSessionStorageKey` from this file — and
+ * it keeps the gate off the module graph entirely for anyone who never enables
+ * it. Any failure resolving the gate returns null so the session store falls
+ * back to today's exact ungated behaviour: a broken gate must never be able to
+ * break session storage itself.
+ */
+async function resolveBiometricGate(
+  secureStore: SecureStoreLike,
+): Promise<SecureStoreLike | null> {
+  try {
+    const [gatedStore, unlock] = await Promise.all([
+      import("./biometricSessionStore"),
+      import("./biometricUnlock"),
+    ]);
+
+    if (!unlock.isBiometricUnlockAvailable(secureStore)) {
+      return null;
+    }
+    if (!(await unlock.readBiometricUnlockPreference(secureStore))) {
+      return null;
+    }
+
+    return gatedStore.createBiometricGatedSecureStore(secureStore, {
+      prompt: unlock.resolveBiometricUnlockPrompt(),
+    });
+  } catch {
+    return null;
+  }
+}
+
 export async function createExpoSecureSessionStore(): Promise<MobileSessionStore> {
   const secureStore = await import("expo-secure-store");
 
@@ -446,7 +481,8 @@ export async function createExpoSecureSessionStore(): Promise<MobileSessionStore
     }
   }
 
-  return createSecureSessionStore(secureStore);
+  const gated = await resolveBiometricGate(secureStore);
+  return createSecureSessionStore(gated ?? secureStore);
 }
 
 export function createWebSessionStore(

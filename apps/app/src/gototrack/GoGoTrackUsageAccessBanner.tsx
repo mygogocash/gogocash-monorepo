@@ -109,7 +109,7 @@ function createUsageAccessBannerStyles(colors: ThemeColors) {
     button: {
       alignItems: "center",
       backgroundColor: colors.primary,
-      borderRadius: radii.md,
+      borderRadius: radii.chip,
       justifyContent: "center",
       minHeight: 46,
       paddingHorizontal: spacing.md,
