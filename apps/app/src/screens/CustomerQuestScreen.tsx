@@ -94,6 +94,11 @@ import {
   useQuestTaskImpressions,
   type QuestTaskClickSurface,
 } from "@mobile/quest/questTaskTelemetry";
+import {
+  QUEST_DAILY_RESET_TEMPLATE,
+  deviceUtcOffsetMinutes,
+  formatQuestDailyResetTime,
+} from "@mobile/quest/questDailyReset";
 import { HOME_TOP_BRANDS_HREF } from "@mobile/screens/home/homeSectionFocus";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -430,9 +435,22 @@ function QuestTaskPanel() {
   const requestIdentity = useQuestTaskImpressions(rows, catalogReady);
   useQuestStartedOnce(catalog.questId, "quest_tasks");
 
+  // Quest days are enum-locked to Asia/Bangkok, so off UTC+7 the rollover is not
+  // local midnight — PH (UTC+8) resets at 01:00. #1898 states the real local time
+  // rather than refactoring the enum; null means the offset was unreadable, and we
+  // render nothing instead of inventing a reset time.
+  const dailyResetTime = formatQuestDailyResetTime(deviceUtcOffsetMinutes());
+
   return (
     <View style={styles.taskPanel}>
       <Text style={styles.taskTitle}>{tc("Let’s Get the Tasks Done!")}</Text>
+      {dailyResetTime ? (
+        <Text style={styles.taskResetNote}>
+          {fillTemplate(tc(QUEST_DAILY_RESET_TEMPLATE), {
+            time: dailyResetTime,
+          })}
+        </Text>
+      ) : null}
 
       <QuestTaskResourceState
         kind="catalog"
@@ -2109,6 +2127,15 @@ function createQuestScreenStyles(colors: ThemeColors) {
       fontSize: 22,
       fontWeight: "600",
       lineHeight: 28,
+      marginBottom: spacing.sm,
+    },
+    // Sits under the task header at label size so the #1336 ladder
+    // (header > task title > points pill) is untouched.
+    taskResetNote: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.label,
+      lineHeight: typography.labelLineHeight,
       marginBottom: spacing.sm,
     },
     taskSectionLabel: {

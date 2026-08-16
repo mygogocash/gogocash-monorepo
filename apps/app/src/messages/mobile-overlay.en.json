@@ -765,5 +765,6 @@
   "referralInvitePages": "Invite pages",
   "referralInvitePageSummary": "Page {page} of {pageCount} · {total} invites",
   "mobileW2_298": "Enter a valid Thai mobile number.",
-  "mobileW2_299": "Account number must be 4-20 digits."
+  "mobileW2_299": "Account number must be 4-20 digits.",
+  "mobileQuestTasksDailyReset": "Tasks reset daily at {time}"
 }

@@ -343,6 +343,37 @@ describe("CustomerQuestScreen (render)", () => {
     expect(screen.getByText("No active quest tasks right now.")).toBeTruthy();
   });
 
+  // #1898 (PH launch): quest days are enum-locked to Asia/Bangkok, so the rollover
+  // is 17:00 UTC — local midnight only on UTC+7. PH is UTC+8 and resets at 01:00.
+  // The copy must state the device's real local time, never a hardcoded midnight.
+  it("states the real local reset time on a PH device (UTC+8)", () => {
+    const offset = vi
+      .spyOn(Date.prototype, "getTimezoneOffset")
+      .mockReturnValue(-480);
+    try {
+      renderQuest();
+      fireEvent.click(screen.getByText("Task"));
+
+      expect(screen.getByText("Tasks reset daily at 1:00 AM")).toBeTruthy();
+    } finally {
+      offset.mockRestore();
+    }
+  });
+
+  it("states midnight on a TH device (UTC+7), where the enum lines up", () => {
+    const offset = vi
+      .spyOn(Date.prototype, "getTimezoneOffset")
+      .mockReturnValue(-420);
+    try {
+      renderQuest();
+      fireEvent.click(screen.getByText("Task"));
+
+      expect(screen.getByText("Tasks reset daily at 12:00 AM")).toBeTruthy();
+    } finally {
+      offset.mockRestore();
+    }
+  });
+
   it("mounts the quest history view without throwing", () => {
     expect(() => renderQuest({ history: true })).not.toThrow();
   });
