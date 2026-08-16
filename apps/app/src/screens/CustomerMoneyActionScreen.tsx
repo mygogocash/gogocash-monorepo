@@ -508,7 +508,13 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const showBankPayoutTab = payoutMethodTabs.includes("bank");
   const showPromptPayPayoutTab = payoutMethodTabs.includes("promptpay");
   const showCryptoPayoutTab = payoutMethodTabs.includes("crypto");
-  const defaultPayoutTab: PayoutMethodTab = payoutMethodTabs[0] ?? "bank";
+  // Bank stays the default wherever it is offered. `PAYOUT_METHOD_TABS` is
+  // ordered ["promptpay", "bank", "crypto"], so seeding from [0] would have
+  // silently moved every Thai member's Add Payout Method screen onto PromptPay.
+  // Only a market with no bank rail falls through to its first allowed tab.
+  const defaultPayoutTab: PayoutMethodTab = showBankPayoutTab
+    ? "bank"
+    : (payoutMethodTabs[0] ?? "bank");
   const { methods, saveMethod, findMethodById } = usePayoutMethods();
   const { id: editMethodId } = useLocalSearchParams<{ id?: string }>();
   const editMethod = editMethodId ? findMethodById(editMethodId) : undefined;
