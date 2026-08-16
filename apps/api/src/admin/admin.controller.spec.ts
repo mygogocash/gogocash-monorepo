@@ -373,7 +373,14 @@ describe('AdminController', () => {
     // disagree once (search/status/key), so an appended argument is exactly the
     // kind of thing a later edit slides into the wrong position.
     it('getConversionAll > given a market param > then it is forwarded last, after status', () => {
-      controller.getConversionAll('1', '10', undefined, 'approved', undefined, 'VN');
+      controller.getConversionAll(
+        '1',
+        '10',
+        undefined,
+        'approved',
+        undefined,
+        'VN',
+      );
 
       expect(adminService.getConversionAll).toHaveBeenCalledWith(
         1,

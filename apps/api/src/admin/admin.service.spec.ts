@@ -595,7 +595,14 @@ describe('AdminService', () => {
       it('getWithdrawAll > given a non-default market > then only that market is queried', async () => {
         arrangeEmptyList();
 
-        await service.getWithdrawAll(1, 10, undefined, undefined, undefined, 'VN');
+        await service.getWithdrawAll(
+          1,
+          10,
+          undefined,
+          undefined,
+          undefined,
+          'VN',
+        );
 
         expect(withdrawModel.find).toHaveBeenCalledWith({
           market: 'VN',
@@ -610,7 +617,14 @@ describe('AdminService', () => {
       it('getWithdrawAll > given a lowercase market > then it canonicalises before matching', async () => {
         arrangeEmptyList();
 
-        await service.getWithdrawAll(1, 10, undefined, undefined, undefined, ' ph ');
+        await service.getWithdrawAll(
+          1,
+          10,
+          undefined,
+          undefined,
+          undefined,
+          ' ph ',
+        );
 
         expect(withdrawModel.find).toHaveBeenCalledWith({
           market: 'PH',
@@ -624,7 +638,14 @@ describe('AdminService', () => {
       it('getWithdrawAll > given the default market > then legacy rows with no market still match', async () => {
         arrangeEmptyList();
 
-        await service.getWithdrawAll(1, 10, undefined, undefined, undefined, 'TH');
+        await service.getWithdrawAll(
+          1,
+          10,
+          undefined,
+          undefined,
+          undefined,
+          'TH',
+        );
 
         expect(withdrawModel.find).toHaveBeenCalledWith({
           market: { $in: ['TH', null] },
@@ -654,7 +675,14 @@ describe('AdminService', () => {
         async (market) => {
           arrangeEmptyList();
 
-          await service.getWithdrawAll(1, 10, undefined, undefined, undefined, market);
+          await service.getWithdrawAll(
+            1,
+            10,
+            undefined,
+            undefined,
+            undefined,
+            market,
+          );
 
           expect(withdrawModel.find).toHaveBeenCalledWith({
             parent_withdraw_id: null,
@@ -669,7 +697,14 @@ describe('AdminService', () => {
         async (market) => {
           arrangeEmptyList();
 
-          await service.getWithdrawAll(1, 10, undefined, undefined, undefined, market);
+          await service.getWithdrawAll(
+            1,
+            10,
+            undefined,
+            undefined,
+            undefined,
+            market,
+          );
 
           expect(withdrawModel.find).toHaveBeenCalledWith({
             parent_withdraw_id: null,
@@ -1698,7 +1733,14 @@ describe('AdminService', () => {
       it('getConversionAll > given a non-default market > then only that market is matched', async () => {
         arrangeEmptyLedger();
 
-        await service.getConversionAll(1, 10, undefined, undefined, undefined, 'VN');
+        await service.getConversionAll(
+          1,
+          10,
+          undefined,
+          undefined,
+          undefined,
+          'VN',
+        );
 
         expect(firstMatchStage()).toEqual({ market: 'VN' });
       });
@@ -1706,7 +1748,14 @@ describe('AdminService', () => {
       it('getConversionAll > given a lowercase market > then it canonicalises before matching', async () => {
         arrangeEmptyLedger();
 
-        await service.getConversionAll(1, 10, undefined, undefined, undefined, ' la ');
+        await service.getConversionAll(
+          1,
+          10,
+          undefined,
+          undefined,
+          undefined,
+          ' la ',
+        );
 
         expect(firstMatchStage()).toEqual({ market: 'LA' });
       });
@@ -1714,7 +1763,14 @@ describe('AdminService', () => {
       it('getConversionAll > given the default market > then legacy rows with no market still match', async () => {
         arrangeEmptyLedger();
 
-        await service.getConversionAll(1, 10, undefined, undefined, undefined, 'TH');
+        await service.getConversionAll(
+          1,
+          10,
+          undefined,
+          undefined,
+          undefined,
+          'TH',
+        );
 
         expect(firstMatchStage()).toEqual({ market: { $in: ['TH', null] } });
       });
@@ -1722,7 +1778,14 @@ describe('AdminService', () => {
       it('getConversionAll > given a market plus a search key > then both narrow the match', async () => {
         arrangeEmptyLedger();
 
-        await service.getConversionAll(1, 10, 'CV123', 'conversion_id', undefined, 'VN');
+        await service.getConversionAll(
+          1,
+          10,
+          'CV123',
+          'conversion_id',
+          undefined,
+          'VN',
+        );
 
         const match = firstMatchStage();
         expect(match.conversion_id).toEqual({ $eq: 'CV123' });
@@ -1734,7 +1797,14 @@ describe('AdminService', () => {
         async (market) => {
           arrangeEmptyLedger();
 
-          await service.getConversionAll(1, 10, undefined, undefined, undefined, market);
+          await service.getConversionAll(
+            1,
+            10,
+            undefined,
+            undefined,
+            undefined,
+            market,
+          );
 
           expect(firstMatchStage()).toEqual({});
         },
@@ -1745,7 +1815,14 @@ describe('AdminService', () => {
         async (market) => {
           arrangeEmptyLedger();
 
-          await service.getConversionAll(1, 10, undefined, undefined, undefined, market);
+          await service.getConversionAll(
+            1,
+            10,
+            undefined,
+            undefined,
+            undefined,
+            market,
+          );
 
           expect(firstMatchStage()).toEqual({});
         },

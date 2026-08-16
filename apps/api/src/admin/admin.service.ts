@@ -106,10 +106,7 @@ import { JobService } from 'src/withdraw/cronjob/job.service';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { anomalousApprovedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
-import {
-  marketListFilterMatch,
-  parseMarketListFilter,
-} from 'src/utils/market';
+import { marketListFilterMatch, parseMarketListFilter } from 'src/utils/market';
 import { normalizeConversionStatus } from 'src/involve/involve-postback.mapper';
 import {
   mongoCaseInsensitiveRegex,

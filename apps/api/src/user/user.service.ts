@@ -24,10 +24,7 @@ import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { resolveLinkedMyCashbackIds } from './mycashback-link';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { toIso2Server } from 'src/utils/country';
-import {
-  marketListFilterMatch,
-  parseMarketListFilter,
-} from 'src/utils/market';
+import { marketListFilterMatch, parseMarketListFilter } from 'src/utils/market';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
