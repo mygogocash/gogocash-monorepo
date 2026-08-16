@@ -394,7 +394,10 @@ describe("GoGoCash web design parity", () => {
       dismissedEventName: "gc:consent-banner-dismissed",
       dismissedStorageKey: "pdpa_consent_banner_dismissed_v1",
       openEventName: "gc:open-consent-banner",
-      privacyNoticeLabel: "Privacy Notice",
+      // #1877: the web banner's inline link lands on the Cookies Notice, so
+      // the label names that document. Native keeps "Privacy Notice" — see
+      // nativeConsentBanner in pdpa/consentBannerCopy.ts.
+      privacyNoticeLabel: "Cookies Notice",
       title: "We use cookies in the delivery of our services.",
     });
     expect(getDesktopShellHorizontalPadding(1024)).toBe(56);

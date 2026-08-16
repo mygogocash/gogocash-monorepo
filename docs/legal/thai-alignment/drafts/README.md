@@ -23,3 +23,16 @@ effective date, refund wording, and Thai/English equivalence. After that review,
 create complete EN and TH drafts in Legal Management, verify their SHA-256
 receipts, publish them, and capture any required reacceptance receipt before
 turning on GoGoPass.
+
+## Cookies Notice publication candidate (#1877)
+
+- `cookie-notice.bilingual.md` is a standalone, publish-ready bilingual Cookies
+  Notice (EN + TH in one markdown, `general` document type). The metadata block
+  at the top of the file carries the exact Legal Management form values
+  (slug `cookie-notice`, order 30, profile + footer navigation).
+- Publish it **before** the #1877 banner-link change deploys, so the web
+  consent banner's "Cookies Notice" link never lands on "Document unavailable".
+- The category taxonomy mirrors the consent surfaces the product actually has
+  (banner grants + Privacy Center purposes), and the native-app statement must
+  stay in sync with the App Review 5.1.2(i) stance in
+  `apps/app/src/pdpa/consentBannerCopy.ts`.

@@ -120,8 +120,10 @@ describe("Expo home design parity", () => {
     // Copy is platform-resolved since App Review 5.1.2(i) (2026-08-13) — native
     // must not say "cookies" — but the storage key and the DOM event name are
     // NOT copy and still come straight off the shared web object, which is what
-    // the two assertions above pin. The Privacy Notice link label is copy, so it
-    // now arrives through the resolver; web still resolves to the same string.
+    // the two assertions above pin. The inline policy link label is copy, so it
+    // arrives through the resolver; since #1877 the web banner resolves to
+    // "Cookies Notice" (linking /legal/cookie-notice) while native keeps
+    // "Privacy Notice" — native sets no cookies and its copy stays cookie-free.
     expect(cookieBannerFile).toContain("resolveConsentBannerCopy(Platform.OS)");
     expect(cookieBannerFile).toContain("tc(copy.privacyNoticeLabel)");
   });

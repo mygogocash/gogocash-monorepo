@@ -1521,7 +1521,10 @@ export const webCookieConsentBanner = {
   title: "We use cookies in the delivery of our services.",
   bodyPart1:
     "To learn about the cookies we use and your preferences, read our ",
-  privacyNoticeLabel: "Privacy Notice",
+  // #1877: the sentence promises "the cookies we use", so the link lands on the
+  // in-app Cookies Notice (/legal/cookie-notice), not the Privacy Notice. The
+  // auth page's identically-named field is a different link and stays as-is.
+  privacyNoticeLabel: "Cookies Notice",
   bodyPart2:
     ". By using GoGoCash you agree to our use of cookies for cashback and analytics.",
   decline: "Cookie settings",

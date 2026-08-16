@@ -49,14 +49,16 @@ export const webConsentBannerCopy: ConsentBannerCopy = webCookieConsentBanner;
 /**
  * Native wording. The first sentence of `bodyPart1` is deliberately the literal
  * denial Apple's remediation asks for, so a reviewer sees it without opening a
- * link. `privacyNoticeLabel` reuses the web string on purpose — it is already a
- * translated catalog value and carries no cookie meaning.
+ * link. `privacyNoticeLabel` stays "Privacy Notice" on native (#1877): the iOS
+ * build sets no cookies and its copy deliberately carries no cookie language
+ * (App Review 5.1.2(i)), so the native link targets the Privacy Notice while
+ * the web banner — which does set cookies — links to the Cookies Notice.
  */
 export const nativeConsentBanner: ConsentBannerCopy = {
   title: "We use in-app analytics to improve GoGoCash.",
   bodyPart1:
     "GoGoCash does not track you across other companies' apps or websites, and we never share your data with data brokers or advertisers. To see what we collect and change your choices, read our ",
-  privacyNoticeLabel: webCookieConsentBanner.privacyNoticeLabel,
+  privacyNoticeLabel: "Privacy Notice",
   bodyPart2: ".",
   decline: "Privacy settings",
   rejectNonEssential: "Essential only",
@@ -65,6 +67,17 @@ export const nativeConsentBanner: ConsentBannerCopy = {
 
 export function resolveConsentBannerCopy(platformOS: string): ConsentBannerCopy {
   return platformOS === "web" ? webConsentBannerCopy : nativeConsentBanner;
+}
+
+/**
+ * Where the banner's inline policy link navigates (#1877). Web sets cookies, so
+ * it owes members the Cookies Notice once that document is published; native
+ * sets none (App Review 5.1.2(i)) and keeps the Privacy Notice. The document
+ * itself is data-driven — the /legal/[slug] route serves whatever legal has
+ * published, so no release is needed for the content, only for this link.
+ */
+export function resolveConsentPolicyHref(platformOS: string): string {
+  return platformOS === "web" ? "/legal/cookie-notice" : "/privacy-notice";
 }
 
 export type ConsentBannerAcceptGrants = {

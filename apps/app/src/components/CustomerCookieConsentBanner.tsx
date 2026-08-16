@@ -19,6 +19,7 @@ import { webCookieConsentBanner } from "@mobile/design/webDesignParity";
 import {
   resolveBannerAcceptGrants,
   resolveConsentBannerCopy,
+  resolveConsentPolicyHref,
 } from "@mobile/pdpa/consentBannerCopy";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -257,8 +258,11 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
     })();
   }, [dismissCookieBanner]);
 
-  const openPrivacyNotice = useCallback(() => {
-    router.push("/privacy-notice");
+  const openConsentPolicyDoc = useCallback(() => {
+    // #1877: web lands on the Cookies Notice (the sentence promises "the
+    // cookies we use"); native keeps the Privacy Notice — it sets no cookies
+    // and its copy deliberately carries no cookie language (App Review 5.1.2(i)).
+    router.push(resolveConsentPolicyHref(Platform.OS));
   }, [router]);
 
   if (!hydrated || !visible) {
@@ -283,7 +287,7 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
         </Text>
         <Text style={[styles.cookieBody, isDesktop ? null : styles.cookieBodyMobile]}>
           {tc(copy.bodyPart1)}
-          <Text onPress={openPrivacyNotice} style={styles.cookiePrivacyLink}>
+          <Text onPress={openConsentPolicyDoc} style={styles.cookiePrivacyLink}>
             {tc(copy.privacyNoticeLabel)}
           </Text>
           {tc(copy.bodyPart2)}
