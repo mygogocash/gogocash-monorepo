@@ -37,6 +37,44 @@ export function isPayoutValidationEnforced(
   return raw?.trim().toLowerCase() === 'enforce';
 }
 
+/** Modes this gate recognizes; anything else falls back to shadow. */
+const KNOWN_PAYOUT_VALIDATION_MODES = ['enforce', 'shadow'];
+
+/**
+ * Boot-time audit line for the payout validation gate.
+ *
+ * WHY: every other boot-time ownership decision announces itself
+ * (`describeSchedulerOwnership`), but this one did not — so the only way to
+ * learn whether a money-path gate was armed was to read the Railway variable,
+ * and a rollback left no trace in the logs at all.
+ *
+ * `config` classifies the raw value rather than echoing it, because an
+ * unrecognized setting is the failure worth seeing: `enfroce` silently
+ * evaluates to shadow, so an operator who believes they enforced has no signal
+ * that they did not. `unset` and `empty` are kept distinct — a Railway
+ * reference variable that fails to resolve yields an empty string, not an
+ * absent key, which is a different mistake with the same symptom.
+ */
+export function describePayoutValidationMode(
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const raw = env.WITHDRAW_PAYOUT_VALIDATION;
+  // `raw ?? ''`, never bare `raw`: passing undefined would trigger the default
+  // parameter and read ambient process.env, so an injected env would stop being
+  // authoritative and this line could report a mode the caller never set.
+  const mode = isPayoutValidationEnforced(raw ?? '') ? 'enforce' : 'shadow';
+  const normalized = raw?.trim().toLowerCase();
+  const config =
+    normalized === undefined
+      ? 'unset'
+      : normalized === ''
+        ? 'empty'
+        : KNOWN_PAYOUT_VALIDATION_MODES.includes(normalized)
+          ? 'known'
+          : 'unrecognized';
+  return `payout-validation mode=${mode} config=${config}`;
+}
+
 /**
  * Record a would-be rejection.
  *

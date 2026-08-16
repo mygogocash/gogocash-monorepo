@@ -3,7 +3,10 @@ import { validate } from 'class-validator';
 
 import { CreateWithdrawDto } from './create-withdraw.dto';
 import { CreateWithdrawMethod } from './update-withdraw.dto';
-import { isPayoutValidationEnforced } from './payout.validators';
+import {
+  describePayoutValidationMode,
+  isPayoutValidationEnforced,
+} from './payout.validators';
 
 async function errorsFor(
   cls: new () => object,
@@ -54,6 +57,53 @@ describe('payout identifier validation gate', () => {
       expect(isPayoutValidationEnforced(raw as string | undefined)).toBe(
         expected,
       );
+    });
+  });
+
+  describe('describePayoutValidationMode', () => {
+    it.each([
+      [{}, 'payout-validation mode=shadow config=unset'],
+      [
+        { WITHDRAW_PAYOUT_VALIDATION: 'enforce' },
+        'payout-validation mode=enforce config=known',
+      ],
+      [
+        { WITHDRAW_PAYOUT_VALIDATION: ' ENFORCE ' },
+        'payout-validation mode=enforce config=known',
+      ],
+      [
+        { WITHDRAW_PAYOUT_VALIDATION: 'shadow' },
+        'payout-validation mode=shadow config=known',
+      ],
+      // A reference variable that fails to resolve yields empty, not absent.
+      [
+        { WITHDRAW_PAYOUT_VALIDATION: '' },
+        'payout-validation mode=shadow config=empty',
+      ],
+      // The case this line exists for: a typo reads as shadow, and without
+      // config=unrecognized nothing tells the operator they did not enforce.
+      [
+        { WITHDRAW_PAYOUT_VALIDATION: 'enfroce' },
+        'payout-validation mode=shadow config=unrecognized',
+      ],
+      [
+        { WITHDRAW_PAYOUT_VALIDATION: 'true' },
+        'payout-validation mode=shadow config=unrecognized',
+      ],
+    ])('given %j > then logs %s', (env, expected) => {
+      expect(describePayoutValidationMode(env as NodeJS.ProcessEnv)).toBe(
+        expected,
+      );
+    });
+
+    // Default parameters fire on undefined, so a bare `raw` pass-through would
+    // re-read ambient process.env and report a mode the caller never set.
+    it('given an injected env without the key > then ambient process.env does not leak in', async () => {
+      await withMode('enforce', async () => {
+        expect(describePayoutValidationMode({})).toBe(
+          'payout-validation mode=shadow config=unset',
+        );
+      });
     });
   });
 

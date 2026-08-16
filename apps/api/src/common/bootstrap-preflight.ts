@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { describeSchedulerOwnership } from './scheduler-ownership';
 import { assertProductionClosedWithdrawalContainment } from '../withdraw/withdraw-gate';
+import { describePayoutValidationMode } from '../withdraw/dto/payout.validators';
 import { resolveNestLoggerForPostHog } from '../analytics/logging.nest-logger';
 
 /**
@@ -19,6 +20,10 @@ export function runBootstrapPreflight(): {
   // Single-owner audit line: which of the shared-DB singleton resources this
   // instance holds (see scheduler-ownership.ts). Must stay one greppable line.
   Logger.log(describeSchedulerOwnership(), 'Bootstrap');
+  // Money-path gate audit line. Belongs beside the ownership line and in the
+  // SHARED preflight: the worker runs the withdrawal crons, so both entry
+  // points must state which mode they booted in.
+  Logger.log(describePayoutValidationMode(), 'Bootstrap');
   const posthogLogger = resolveNestLoggerForPostHog();
   return posthogLogger ? { logger: posthogLogger } : {};
 }
