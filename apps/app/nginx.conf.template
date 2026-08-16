@@ -166,6 +166,11 @@ server {
         return 301 /terms-of-service;
     }
 
+    # Short, guessable /terms URL → canonical Terms of Service page (#1879).
+    location = /terms {
+        return 301 /terms-of-service;
+    }
+
     # Source maps must never be public. Without this, bare paths like
     # /index.js.map hit location / try_files and return the SPA shell as 200.
     # Regex beats the prefix /_expo/ and /assets/ locations, so missing maps
