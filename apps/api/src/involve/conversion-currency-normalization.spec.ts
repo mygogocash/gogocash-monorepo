@@ -73,6 +73,35 @@ describe('normalizeConversionCurrency', () => {
     });
   });
 
+  it('converts a PHP conversion to USD and persists the audit trail', async () => {
+    const result = await normalizeConversionCurrency(
+      {
+        conversion_id: 10,
+        currency: 'PHP',
+        payout: 1_250.5, // PHP is 2-decimal: centavo amounts
+        sale_amount: 12_500.75,
+      },
+      fxReturning(0.0175),
+      null,
+      NOW,
+    );
+    expect(result.outcome).toBe('converted');
+    if (result.outcome !== 'converted') return;
+    expect(result.conversion).toMatchObject({
+      currency: 'USD',
+      // Micro-USD rounding (Math.round(amount * rate * 1e6) / 1e6): the raw
+      // product is 21.883750000000003 and must land on exact 21.88375, not a
+      // float artifact and not a 2-decimal truncation.
+      payout: 21.88375,
+      sale_amount: 218.763125,
+      original_currency: 'PHP',
+      original_payout: 1_250.5,
+      original_sale_amount: 12_500.75,
+      ingest_fx_rate: 0.0175,
+      ingest_fx_at: NOW,
+    });
+  });
+
   it('never values a row it cannot price: FX outage is unpriceable, not zero', async () => {
     const result = await normalizeConversionCurrency(
       { conversion_id: 9, currency: 'PHP', payout: 500 },
