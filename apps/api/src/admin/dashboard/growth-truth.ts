@@ -42,9 +42,9 @@ export const GROWTH_TRUTH_CACHE_KEY = 'admin:dashboard:growth-truth:v1';
 export const GROWTH_TRUTH_CACHE_TTL_MS = 10 * 60 * 1000;
 
 /** Below this cohort size a retention percentage is noise, not signal. */
-export const D30_MIN_COHORT_SIZE = 50;
+const D30_MIN_COHORT_SIZE = 50;
 
-export const GROWTH_ACTIVITY_COLLECTIONS = [
+const GROWTH_ACTIVITY_COLLECTIONS = [
   'deeplinks',
   'conversions',
   'points',

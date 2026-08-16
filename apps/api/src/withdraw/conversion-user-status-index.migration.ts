@@ -18,7 +18,7 @@
  * ever auto-built the index reads `ready` here instead of failing with a
  * same-key/different-name IndexOptionsConflict.
  */
-export const CONVERSION_USER_STATUS_INDEX = {
+const CONVERSION_USER_STATUS_INDEX = {
   collection: 'conversions',
   name: 'user_id_1_conversion_status_1',
   key: { user_id: 1, conversion_status: 1 },
