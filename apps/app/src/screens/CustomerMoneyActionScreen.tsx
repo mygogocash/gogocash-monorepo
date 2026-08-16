@@ -26,6 +26,7 @@ import {
 
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
+import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
   resolvePayoutMethodTabs,
@@ -2087,6 +2088,11 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             </Pressable>
           </View>
         </View>
+        {/* Owner placement 2026-08-15, and BELOW the withdraw card rather than inside it:
+            a member who finds less here than they expected is the one who needs the
+            missing-order route, but nothing may sit between the amount and its own
+            submit button. */}
+        <ShortcutCardGroup cards={["missingOrders"]} />
       </View>
     );
 

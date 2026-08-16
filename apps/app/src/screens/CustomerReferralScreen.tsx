@@ -26,6 +26,7 @@ import { copyToClipboard } from "@mobile/lib/clipboard";
 import { haptics } from "@mobile/lib/haptics";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { LinearGradientFill } from "@mobile/components/GradientFill";
+import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
 import {
   FacebookBrandIcon,
   InstagramBrandIcon,
@@ -116,6 +117,9 @@ export function CustomerReferralScreen() {
       />
       <ReferralInvitationPanel liveRows={liveInviteRows} />
       {rewardEnabled ? <ReferralStepsSection /> : null}
+      {/* Owner placement 2026-08-15: referral points are earned here and spent there, so
+          the withdraw card sits after the invite activity rather than above it. */}
+      <ShortcutCardGroup cards={["withdraw"]} />
       <ReferralFaqsSection rewardEnabled={rewardEnabled} />
     </ProfileSubPageFrame>
   );

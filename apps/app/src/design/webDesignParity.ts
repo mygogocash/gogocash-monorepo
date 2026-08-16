@@ -1561,6 +1561,22 @@ export const learnCenterUrls = {
 export const shortcutCardCatalog = {
   /** Opens the in-app /terms-of-service document, not the /legal-terms menu. */
   terms: { title: "Read our", accent: "Terms of Service", icon: "terms" },
+  /*
+   * Cards two and three of the owner's 2026-08-15 set ("bring user to withdraw page",
+   * "bring user to missing order submission").
+   *
+   * Both accents are worded to MATCH THE PAGE THEY OPEN — "Withdraw" and "Missing
+   * Orders" are the two destinations' own titles. That is the rule the terms card was
+   * corrected to on the same day, after a card headed "Terms & Conditions" opened a page
+   * headed "Terms of Service"; it also means both accents already carry Thai, since the
+   * destination titles are translated.
+   */
+  withdraw: { title: "Ready to", accent: "Withdraw", icon: "withdraw" },
+  missingOrders: {
+    title: "Report your",
+    accent: "Missing Orders",
+    icon: "missingOrders",
+  },
 } as const;
 
 /**

@@ -1,7 +1,9 @@
 import { useRouter } from "expo-router";
 import { Image, StyleSheet, View } from "react-native";
 
+import missingOrdersShortcutArt from "../../assets/shortcut-card-track-order.png";
 import termsShortcutArt from "../../assets/shortcut-card-terms.png";
+import withdrawShortcutArt from "../../assets/shortcut-card-withdraw.png";
 import { ShortcutCard } from "@mobile/components/ShortcutCard";
 import { shortcutCardCatalog } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -25,10 +27,15 @@ import { useCopy } from "@mobile/i18n/useCopy";
  */
 const SHORTCUT_CARD_ROUTES = {
   terms: "/terms-of-service",
+  withdraw: "/withdraw",
+  missingOrders: "/missing-orders",
 } as const;
 
 const SHORTCUT_CARD_ART = {
   terms: termsShortcutArt,
+  withdraw: withdrawShortcutArt,
+  /* The asset is named for the picture (a tracked parcel), the card for the job. */
+  missingOrders: missingOrdersShortcutArt,
 } as const;
 
 export type ShortcutCardId = keyof typeof SHORTCUT_CARD_ROUTES;

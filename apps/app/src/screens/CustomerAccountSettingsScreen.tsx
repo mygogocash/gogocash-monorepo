@@ -19,6 +19,7 @@ import {
 } from "react-native";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
+import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
 import { isGoGoPassEnabled } from "@mobile/config/featureFlags";
 import { AppearanceSection } from "@mobile/components/AppearanceSection";
 import { BiometricUnlockSection } from "@mobile/components/BiometricUnlockSection";
@@ -142,6 +143,10 @@ export function CustomerAccountSettingsScreen() {
       <NotificationSection />
       <CommunitySection />
       <PdpaDataRightsSection />
+      {/* Owner placement 2026-08-15. Last on purpose: the terms are what the settings
+          above are governed by, so the card closes the page rather than interrupting a
+          run of controls. */}
+      <ShortcutCardGroup cards={["terms"]} />
     </ProfileSubPageFrame>
   );
 }
