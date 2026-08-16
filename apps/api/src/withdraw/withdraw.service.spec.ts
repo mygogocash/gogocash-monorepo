@@ -320,6 +320,11 @@ describe('WithdrawService', () => {
     CONTRACT_WITHDRAW_ADDRESS_CELO: `0x${'4'.repeat(40)}`,
     RPC_URL_CELO: 'https://celo.invalid',
     MINIPAY_ENABLED: 'true',
+    // #1923: the per-market gate refuses intake for a market that has not
+    // launched, so the non-TH scenarios here (e.g. stamping a PH requester's
+    // market on the row) need PH open to be reachable at all. Launch gating
+    // itself is asserted in withdraw-gate.spec.ts.
+    LAUNCHED_MARKETS: 'PH,VN',
   };
   const originalChainEnv = Object.fromEntries(
     Object.keys(chainEnv).map((key) => [key, process.env[key]]),

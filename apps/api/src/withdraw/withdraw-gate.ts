@@ -9,6 +9,8 @@ import {
   toWithdrawMarket,
 } from '@gogocash/contracts';
 
+import { isLaunchedMarket } from 'src/utils/market';
+
 const PRODUCTION_CLOSED_MODE = 'true';
 const PRODUCTION_CLOSED_MODE_DISABLED = 'false';
 
@@ -80,6 +82,16 @@ export function isWithdrawalRequestsEnabledForMarket(
   const marketCode = market?.trim().toUpperCase();
   if (!marketCode || !/^[A-Z]{2}$/.test(marketCode)) {
     return true;
+  }
+  // #1923: launch is the one dimension that is opt-IN. The literal-'false'
+  // idiom below is right for a live market — a dropped or typo'd variable must
+  // never silently pause real payouts — but that reasoning inverts for a market
+  // nobody has opened, where the worse failure is an unproven USD/stablecoin
+  // lane being reachable. Markets absent from LAUNCHED_MARKETS refuse intake;
+  // the home market is always launched, so this can never pause TH. Accounts
+  // with no market at all took the branch above and are unaffected.
+  if (!isLaunchedMarket(marketCode, env)) {
+    return false;
   }
   return env[`WITHDRAWAL_REQUESTS_ENABLED_${marketCode}`] !== 'false';
 }

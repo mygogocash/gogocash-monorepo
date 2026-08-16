@@ -130,7 +130,10 @@ describe('per-market payout rail policy (#1906)', () => {
 
 describe('per-market request switch (M1)', () => {
   it('pauses exactly one market while others flow', () => {
+    // VN and PH launched so this isolates the valve; launch gating itself is
+    // covered separately below (#1923).
     const env = {
+      LAUNCHED_MARKETS: 'VN,PH',
       WITHDRAWAL_REQUESTS_ENABLED_VN: 'false',
     } as NodeJS.ProcessEnv;
     expect(isWithdrawalRequestsEnabledForMarket('VN', env)).toBe(false);
@@ -157,14 +160,73 @@ describe('per-market request switch (M1)', () => {
       isWithdrawalRequestsEnabledForMarket('', {} as NodeJS.ProcessEnv),
     ).toBe(true);
     expect(
-      isWithdrawalRequestsEnabledForMarket('VN', {} as NodeJS.ProcessEnv),
+      isWithdrawalRequestsEnabledForMarket('VN', {
+        LAUNCHED_MARKETS: 'VN',
+      } as NodeJS.ProcessEnv),
     ).toBe(true);
     // Only the literal 'false' pauses — a typo never silently stops payouts.
+    // (Launch is the exception, and is asserted separately: an unlaunched
+    // market refuses intake regardless of this variable.)
     expect(
       isWithdrawalRequestsEnabledForMarket('VN', {
+        LAUNCHED_MARKETS: 'VN',
         WITHDRAWAL_REQUESTS_ENABLED_VN: 'flase',
       } as NodeJS.ProcessEnv),
     ).toBe(true);
+  });
+});
+
+/**
+ * #1923. The literal-'false' idiom above is deliberate and stays: for a live
+ * market, a dropped or typo'd variable must never silently pause real payouts.
+ * That reasoning inverts for a market nobody has opened — there the worse
+ * failure is an unproven USD/stablecoin lane being reachable — so launch is the
+ * one dimension that is opt-IN.
+ */
+describe('per-market launch gating (#1923)', () => {
+  it('given an unlaunched market > then intake is refused however open everything else is', () => {
+    const env = {
+      WITHDRAWALS_ENABLED: 'true',
+      WITHDRAWAL_REQUESTS_ENABLED: 'true',
+      WITHDRAWAL_REQUESTS_ENABLED_VN: 'true',
+    } as NodeJS.ProcessEnv;
+    expect(isWithdrawalRequestsEnabledForMarket('VN', env)).toBe(false);
+    expect(() => assertWithdrawalRequestsEnabledForMarket('VN', env)).toThrow(
+      ServiceUnavailableException,
+    );
+  });
+
+  it('given a launched market and no per-market variable > then it flows', () => {
+    // Launching is what opens the market; the valve stays an override for
+    // pausing it again, not a second thing to remember on launch day.
+    const env = { LAUNCHED_MARKETS: 'VN' } as NodeJS.ProcessEnv;
+    expect(isWithdrawalRequestsEnabledForMarket('VN', env)).toBe(true);
+  });
+
+  it('given a launched market explicitly paused > then the valve still wins', () => {
+    const env = {
+      LAUNCHED_MARKETS: 'VN',
+      WITHDRAWAL_REQUESTS_ENABLED_VN: 'false',
+    } as NodeJS.ProcessEnv;
+    expect(isWithdrawalRequestsEnabledForMarket('VN', env)).toBe(false);
+  });
+
+  it('given the home market > then launch gating never blocks it', () => {
+    // TH is always launched; gating it would pause the live business the
+    // moment this shipped.
+    expect(
+      isWithdrawalRequestsEnabledForMarket('TH', {} as NodeJS.ProcessEnv),
+    ).toBe(true);
+  });
+
+  it('given an absent or malformed market > then the global posture still decides', () => {
+    // Every pre-market account carries no market at all — they must keep
+    // flowing exactly as before.
+    for (const market of [undefined, '', '   ', 'SEA']) {
+      expect(
+        isWithdrawalRequestsEnabledForMarket(market, {} as NodeJS.ProcessEnv),
+      ).toBe(true);
+    }
   });
 });
 
