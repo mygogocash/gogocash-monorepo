@@ -184,6 +184,52 @@ describe("pendingReferral", () => {
     );
     await expect(peekPendingReferralId()).resolves.toBeNull();
   });
+
+  /**
+   * Short codes are the second accepted form. The API mints six-character
+   * Crockford Base32 codes and `resolveEligibleReferral` takes either a raw
+   * ObjectId or a code on the same `referral_id` field, so the app has to be
+   * willing to carry both — a `?ref=` link that captured nothing would credit
+   * nobody, which is exactly the bug this module was built to end.
+   */
+  it("captureReferralId > given a six-character short code > then accepted", async () => {
+    expect(captureReferralId("K7M2QX")).toBe(true);
+    await expect(peekPendingReferralId()).resolves.toBe("K7M2QX");
+  });
+
+  it("captureReferralId > given a lowercase code with look-alikes > then folded to canonical form", async () => {
+    // Crockford's own decoding rule, matching the API's normalizeReferralCode:
+    // O reads as 0, I and L read as 1. Someone typing a code off a screenshot
+    // must land on the same code the API stored.
+    expect(captureReferralId("k7m2qo")).toBe(true);
+    await expect(peekPendingReferralId()).resolves.toBe("K7M2Q0");
+  });
+
+  it("captureReferralId > given a wrong-length or non-alphabet code > then rejected", async () => {
+    for (const bad of ["K7M2Q", "K7M2QXX", "K7M2QU", "K7M2Q!"]) {
+      expect(captureReferralId(bad)).toBe(false);
+    }
+    await expect(peekPendingReferralId()).resolves.toBeNull();
+  });
+
+  it("captureReferralFromUrl > given a ?ref= invite link > then captures the code", async () => {
+    expect(captureReferralFromUrl("https://gogocash.com/?ref=K7M2QX")).toBe(true);
+    await expect(peekPendingReferralId()).resolves.toBe("K7M2QX");
+  });
+
+  it("captureReferralFromUrl > given a native deep link carrying ?ref= > then captures the code", async () => {
+    expect(
+      captureReferralFromUrl("gogocash://home?utm_source=line&ref=K7M2QX#frag"),
+    ).toBe(true);
+    await expect(peekPendingReferralId()).resolves.toBe("K7M2QX");
+  });
+
+  it("captureReferralFromUrl > given both referral_id and ref > then referral_id wins", async () => {
+    expect(
+      captureReferralFromUrl(`https://gogocash.com/?referral_id=${ANN}&ref=K7M2QX`),
+    ).toBe(true);
+    await expect(peekPendingReferralId()).resolves.toBe(ANN);
+  });
 });
 
 /**

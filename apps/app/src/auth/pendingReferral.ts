@@ -32,7 +32,40 @@ const ATTRIBUTION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
  */
 const REFERRAL_ID_PATTERN = /^[0-9a-f]{24}$/i;
 
+/**
+ * The second accepted form: a six-character Crockford Base32 code minted by the
+ * API (`common/referral-code.ts`). `resolveEligibleReferral` takes either an
+ * ObjectId or a code on the same `referral_id` field — six characters can never
+ * collide with the 24-hex id form — so the app carries whichever the link had.
+ */
+const REFERRAL_CODE_PATTERN = /^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{6}$/;
+
+/** Crockford's documented decoding rule, mirroring the API's normalizeReferralCode. */
+const LOOKALIKE_REPLACEMENTS: ReadonlyArray<[RegExp, string]> = [
+  [/O/g, "0"],
+  [/[IL]/g, "1"],
+];
+
+/**
+ * Fold a typed or link-carried code into the canonical stored form: uppercase,
+ * separators dropped, look-alikes mapped. Someone reading a code off a
+ * screenshot must land on the same string the API stored.
+ */
+function normalizeReferralCode(value: string): string {
+  const compact = value.toUpperCase().replace(/[^0-9A-Z]/g, "");
+  return LOOKALIKE_REPLACEMENTS.reduce(
+    (result, [pattern, replacement]) => result.replace(pattern, replacement),
+    compact,
+  );
+}
+
 const REFERRAL_PARAM_PATTERN = /[?&]referral_id=([^&#]+)/i;
+
+/**
+ * The short-link form, `?ref=K7M2QX`. Distinct from the pattern above because
+ * `[?&]ref=` requires the literal `=`, so it cannot also swallow `referral_id=`.
+ */
+const REFERRAL_CODE_PARAM_PATTERN = /[?&]ref=([^&#]+)/i;
 
 type PendingReferral = { capturedAt: number; id: string };
 
@@ -121,8 +154,25 @@ async function clearStored(): Promise<void> {
  * synchronously so a signup in this same session never races the write.
  */
 export function captureReferralId(rawId: string | null | undefined): boolean {
-  const id = rawId?.trim();
-  if (!id || !REFERRAL_ID_PATTERN.test(id)) {
+  const trimmed = rawId?.trim();
+  if (!trimmed) {
+    return false;
+  }
+
+  // ObjectIds are stored exactly as they arrived — folding look-alikes over hex
+  // would be a no-op, but leaving this path untouched keeps the original
+  // behaviour byte-identical. Anything else gets one chance as a short code.
+  let id = "";
+  if (REFERRAL_ID_PATTERN.test(trimmed)) {
+    id = trimmed;
+  } else {
+    const code = normalizeReferralCode(trimmed);
+    if (REFERRAL_CODE_PATTERN.test(code)) {
+      id = code;
+    }
+  }
+
+  if (!id) {
     return false;
   }
 
@@ -142,25 +192,31 @@ export function captureReferralId(rawId: string | null | undefined): boolean {
 }
 
 /**
- * Pull `referral_id` out of an invite URL. Handles both the web link and the
- * `gogocash://` deep link via regex rather than `new URL()`, whose React Native
- * polyfill does not parse custom schemes reliably.
+ * Pull the referral out of an invite URL — `referral_id=<ObjectId>` from the
+ * original link, or `ref=<CODE>` from the short one. Handles both the web link
+ * and the `gogocash://` deep link via regex rather than `new URL()`, whose React
+ * Native polyfill does not parse custom schemes reliably.
+ *
+ * `referral_id` is tried first so a link carrying both is unambiguous: the raw
+ * id needs no resolution step, so it is the stronger of the two.
  */
 export function captureReferralFromUrl(url: string | null | undefined): boolean {
   if (!url) {
     return false;
   }
 
-  const match = REFERRAL_PARAM_PATTERN.exec(url);
-  if (!match?.[1]) {
+  const raw =
+    REFERRAL_PARAM_PATTERN.exec(url)?.[1] ??
+    REFERRAL_CODE_PARAM_PATTERN.exec(url)?.[1];
+  if (!raw) {
     return false;
   }
 
   try {
-    return captureReferralId(decodeURIComponent(match[1]));
+    return captureReferralId(decodeURIComponent(raw));
   } catch {
     // Malformed percent-encoding — fall back to the raw value.
-    return captureReferralId(match[1]);
+    return captureReferralId(raw);
   }
 }
 
