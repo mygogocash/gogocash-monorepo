@@ -17,6 +17,12 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+
+import {
+  IsPayoutAccountName,
+  IsPayoutAccountNumber,
+  IsPayoutBankName,
+} from './payout.validators';
 import type { ManualWithdrawCurrency } from '@gogocash/contracts';
 
 /**
@@ -47,19 +53,26 @@ export class CreateWithdrawDto {
   })
   address?: string;
 
+  // Bank-transfer payout fields. These stay @IsOptional() because this DTO is
+  // shared by rails that populate different subsets (crypto/on-chain sends
+  // none of them); the payout validators only run on values that ARE supplied.
+  // Shadow-logged until WITHDRAW_PAYOUT_VALIDATION=enforce.
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @IsPayoutAccountName()
   account_name?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @IsPayoutBankName()
   bank_name?: string;
 
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()
+  @IsPayoutAccountNumber('bank_name')
   account_number?: string;
 
   @ApiProperty({ required: false, type: [Number] })

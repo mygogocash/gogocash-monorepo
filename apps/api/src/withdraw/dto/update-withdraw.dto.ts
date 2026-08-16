@@ -3,6 +3,13 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsString, Matches } from 'class-validator';
 
+import {
+  IsPayoutAccountName,
+  IsPayoutAccountNumber,
+  IsPayoutBankCode,
+  IsPayoutBankName,
+} from './payout.validators';
+
 const compatibilityLogger = new Logger('WithdrawMethodCompatibility');
 
 function normalizeAccountNumber(value: unknown): unknown {
@@ -19,21 +26,31 @@ function normalizeAccountNumber(value: unknown): unknown {
 }
 
 export class CreateWithdrawMethod {
+  // `@Matches(/^[0-9]+$/)` bounded the charset but NOT the length, and the
+  // service writes these straight to Mongo with no requireTrimmedString — so
+  // an unbounded account_no/bank_name was persistable on the record an admin
+  // reads when sending real money. The payout validators add shape + length,
+  // branching on bank_name for PromptPay. Shadow-logged until
+  // WITHDRAW_PAYOUT_VALIDATION=enforce.
   @Transform(({ value }) => normalizeAccountNumber(value))
   @IsString()
   @Matches(/^[0-9]+$/)
+  @IsPayoutAccountNumber('bank_name')
   @ApiProperty({ type: String, example: '0012345678' })
   account_no: string;
 
   @IsString()
+  @IsPayoutAccountName()
   @ApiProperty()
   account_name: string;
 
   @IsString()
+  @IsPayoutBankName()
   @ApiProperty()
   bank_name: string;
 
   @IsString()
+  @IsPayoutBankCode()
   @ApiProperty()
   bank_code: string;
 
