@@ -84,6 +84,27 @@ Three apps, six shared packages. That's the whole surface area.
 | `@gogocash/gototrack-mcp` | MCP server for GoGoTrack tooling |
 | `@gogocash/tsconfig` | Shared base configs |
 
+### Agent tooling (`.mcp.json`)
+
+MCP servers available to Claude Code and other MCP clients in this repo. Each
+reads its credential from your **shell environment** — no secret is ever stored
+in `.mcp.json`, which holds `${VAR}` references only.
+
+| Server | What it does | Env var needed |
+|---|---|---|
+| `gototrack` | GoGoTrack tooling (built from `packages/gototrack-mcp`) | `POSTHOG_PROJECT_TOKEN` (optional — analytics only) |
+| `mongodb-local` | **Read-only** queries against your local dev Mongo (`mongodb://localhost:27017/gogocash`). Never points at production | none |
+| `posthog` | PostHog analytics over the hosted MCP endpoint | `POSTHOG_PERSONAL_API_KEY` |
+
+`POSTHOG_PERSONAL_API_KEY` is a **personal** API key (`phx_…`), created per
+developer under PostHog → Settings → Personal API keys. Scope it to the smallest
+set of permissions you need — a read-only key is enough for querying, and a
+write-capable key can modify feature flags and dashboards on whichever project it
+is scoped to. Export it from your shell profile (e.g. a `600`-mode file you
+source); never commit it, and never paste it into a command argument.
+
+Servers whose env var is absent simply fail to start — the rest keep working.
+
 > **Contract-first, always.** DTOs and schemas get defined before handlers.
 > Shared types live in `packages/contracts` — if the API and the app disagree
 > about a shape, that's a bug, not a preference.
