@@ -10,6 +10,13 @@
         "GOGOCASH_MCP_ANALYTICS_ENABLED": "1",
         "POSTHOG_PROJECT_TOKEN": "${POSTHOG_PROJECT_TOKEN}"
       }
+    },
+    "mongodb-local": {
+      "command": "npx",
+      "args": ["-y", "mongodb-mcp-server@2.0.0", "--readOnly"],
+      "env": {
+        "MDB_MCP_CONNECTION_STRING": "mongodb://localhost:27017/gogocash"
+      }
     }
   }
 }
