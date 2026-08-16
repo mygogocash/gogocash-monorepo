@@ -1,33 +1,61 @@
 'use client'
 
-import { QueryClient } from '@tanstack/react-query'
-// import { persistQueryClient } from '@tanstack/react-query-persist-client'
-// import { createSyncStoragePersister } from '@tanstack/query-sync-storage-persister'
+import { QueryClient, environmentManager } from '@tanstack/react-query'
 
-let client: QueryClient | null = null
+/**
+ * Query client factory + server/browser split.
+ *
+ * WHY THE SPLIT: `'use client'` does NOT mean "browser only" — client
+ * components are still rendered on the server during SSR, so this module is
+ * evaluated in the Node server bundle too. A module-level singleton therefore
+ * lives for the whole SERVER PROCESS and is shared by every operator's render,
+ * not per request.
+ *
+ * That is currently harmless only because nothing populates the cache
+ * server-side. The moment any server-side prefetch or `HydrationBoundary`
+ * lands, operator A's dashboard and withdrawal data would be written into that
+ * process-wide cache and read back into operator B's initial HTML — and the
+ * defaults below make it worse, because `refetchOnMount: false` plus a two
+ * minute `staleTime` means the stale data is served rather than refetched.
+ *
+ * So: a fresh client per render on the server, a singleton in the browser.
+ */
+function makeQueryClient() {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        refetchOnWindowFocus: false,
+        refetchOnMount: false,
+        refetchOnReconnect: false,
+        // List/read queries: avoid refetch churn; override per-query for live data.
+        staleTime: 1000 * 60 * 2,
+        gcTime: 1000 * 60 * 30,
+      },
+    },
+  })
+}
+
+let browserQueryClient: QueryClient | undefined = undefined
 
 export function getQueryClient() {
-  if (!client) {
-    client = new QueryClient({
-      defaultOptions: {
-        queries: {
-          refetchOnWindowFocus: false,
-          refetchOnMount: false,
-          refetchOnReconnect: false,
-          // List/read queries: avoid refetch churn; override per-query for live data.
-          staleTime: 1000 * 60 * 2,
-          gcTime: 1000 * 60 * 30,
-        },
-      },
-    })
-
-    // Optional: persist selected query keys to localStorage for faster repeat visits.
-    // Only enable after auditing keys for non-sensitive data; use `dehydrateOptions.shouldDehydrateQuery`.
-    // if (typeof window !== 'undefined') {
-    //   const persister = createSyncStoragePersister({ storage: window.localStorage })
-    //   persistQueryClient({ queryClient: client, persister })
-    // }
+  // `environmentManager.isServer()` rather than the exported `isServer`
+  // constant: the constant is a boolean fixed when the module is first
+  // evaluated, the manager resolves at call time.
+  if (environmentManager.isServer()) {
+    // Server: never shared. One client per render, discarded with the request.
+    return makeQueryClient()
   }
 
-  return client
+  // Browser: reuse one client. This matters if React suspends during the
+  // initial render — remaking the client there would throw away the cache.
+  if (!browserQueryClient) {
+    browserQueryClient = makeQueryClient()
+
+    // Optional: persist selected query keys to localStorage for faster repeat
+    // visits. Only enable after auditing keys for non-sensitive data; use
+    // `dehydrateOptions.shouldDehydrateQuery`. This belongs here, in the
+    // browser branch, where `window` is guaranteed to exist.
+  }
+
+  return browserQueryClient
 }

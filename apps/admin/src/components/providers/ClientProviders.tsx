@@ -8,14 +8,20 @@ import DateInputCalendarAutoOpen from "@/components/datepicker/DateInputCalendar
 import { SessionProvider } from "next-auth/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { getQueryClient } from "@/lib/query/queryClient";
-// Create a client
 import { Toaster } from "react-hot-toast";
-const queryClient = getQueryClient();
+
 export default function ClientProviders({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  // Inside the component, NOT at module scope: at module scope this resolves
+  // once per server PROCESS and is shared across operators. Deliberately not
+  // `useState` either — with no suspense boundary between here and the code
+  // that may suspend, React would discard the client on a suspended first
+  // render. `getQueryClient` already owns the singleton decision.
+  const queryClient = getQueryClient();
+
   return (
     <QueryClientProvider client={queryClient}>
       <SessionProvider refetchOnWindowFocus={false} refetchInterval={0}>
