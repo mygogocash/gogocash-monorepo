@@ -88,6 +88,34 @@ export class User {
   @Prop()
   privilege: string; // e.g. standard, premium
 
+  /**
+   * PHANTOM PROD INDEXES — the 2026-08-16 production listIndexes attestation
+   * (docs/mongo-index-baseline.md) found FOUR unique sparse indexes on `users`
+   * that this schema never declares:
+   *
+   *   mobile_1         { mobile: 1 }         UNIQUE sparse
+   *   phone_1          { phone: 1 }          UNIQUE sparse (no `phone` prop
+   *                                          exists in this schema at all)
+   *   wallet_address_1 { wallet_address: 1 } UNIQUE sparse (no prop either)
+   *   email_1          { email: 1 }          UNIQUE sparse
+   *
+   * Email uniqueness IS enforced in production despite having no declaration
+   * here — do not "add" email uniqueness in code as if it were missing, and do
+   * not assume a write with a duplicate email can succeed.
+   *
+   * The ''-collision trap applies to ALL FOUR: sparse skips only documents
+   * where the field is MISSING; `''` is a real indexed value, so the first
+   * document writing `''` claims it and every later `''` write throws
+   * E11000. Registration dodges `mobile_1` by OMITTING the field instead of
+   * writing `''` (see auth.service.ts, registration payload) — any new writer
+   * of mobile/phone/wallet_address/email must do the same.
+   *
+   * Do NOT declare these indexes on this schema: it is legacy auto-indexed
+   * (see the `revenuecat_app_user_id` note below), so a declaration with even
+   * slightly different options would attempt a conflicting build at bootstrap.
+   * Comments are not attestation — docs/mongo-index-baseline.md and a live
+   * listIndexes are.
+   */
   @Prop()
   mobile: string;
 

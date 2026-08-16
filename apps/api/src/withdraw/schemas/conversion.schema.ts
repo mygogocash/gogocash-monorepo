@@ -284,7 +284,10 @@ export const REWARD_CONVERSION_IDEMPOTENCY_INDEX = {
 /**
  * Operator attestation that the exact unique index above was audited, applied,
  * and verified in this database. The schema declaration is not proof because
- * production disables automatic index creation.
+ * this schema sets `autoIndex: false`, so a declaration here never creates
+ * anything on its own — the 2026-08-16 production listIndexes attestation
+ * proved exactly that for the compound index declared below. Comments are not
+ * attestation either; docs/mongo-index-baseline.md and a live listIndexes are.
  */
 export const REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY_FLAG =
   'REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY';
@@ -295,7 +298,17 @@ export function isRewardConversionIdempotencyIndexReady(
   return env[REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY_FLAG] === 'true';
 }
 
-/** Hot path: checkWithdraw approved conversions by indexed user_id. */
+/**
+ * Hot path: checkWithdraw reads approved conversions by (user_id,
+ * conversion_status).
+ *
+ * Declared here, but ABSENT in production as of the 2026-08-16 listIndexes
+ * attestation (docs/mongo-index-baseline.md): `autoIndex: false` makes this
+ * declaration inert, and prod carries only the single-field `user_id_1` and
+ * `conversion_status_1` indexes. The compound is created only by the
+ * controlled migration `npm run migrate:conversion-user-status-index`
+ * (additive-only; it never drops the single-field indexes).
+ */
 ConversionSchema.index({ user_id: 1, conversion_status: 1 });
 ConversionSchema.index(
   { source: 1, provider_account: 1, provider_conversion_id: 1 },

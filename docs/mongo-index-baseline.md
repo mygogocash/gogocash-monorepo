@@ -1,0 +1,118 @@
+# MongoDB Production Index Baseline (attested 2026-08-16)
+
+This document records the production `listIndexes` inventory attested on
+2026-08-16 for the four collections that matter to the growth plan M0 work,
+plus the schema-vs-production drift that attestation exposed.
+
+**The rule: comments are not attestation — this document and a live
+`listIndexes` are.** A schema declaration in this repo proves nothing about a
+deployed collection: several schemas set `autoIndex: false` (declarations are
+inert by design), and the `users` collection carries unique indexes that no
+schema has ever declared. Before reasoning about any duplicate-key error,
+query plan, or "missing" index, read the live indexes.
+
+## Attested inventory
+
+### `users` (~800 docs)
+
+| Index | Key | Options |
+| --- | --- | --- |
+| `_id_` | `{ _id: 1 }` | — |
+| `mobile_1` | `{ mobile: 1 }` | UNIQUE, sparse |
+| `uniq_user_verified_phone_e164` | `{ verified_phone_e164: 1 }` | UNIQUE, sparse |
+| `phone_1` | `{ phone: 1 }` | UNIQUE, sparse |
+| `wallet_address_1` | `{ wallet_address: 1 }` | UNIQUE, sparse |
+| `email_1` | `{ email: 1 }` | UNIQUE, sparse |
+| `uniq_user_mycashback_linked_id` | `{ mycashback_linked_ids: 1 }` | UNIQUE, partial (`mycashback_linked_ids.0` exists) |
+| `uniq_user_id_telegram` | `{ id_telegram: 1 }` | UNIQUE, partial (string `> ''`) |
+| `uniq_user_id_line` | `{ id_line: 1 }` | UNIQUE, partial (string `> ''`) |
+| `uniq_user_id_google` | `{ id_google: 1 }` | UNIQUE, partial (string `> ''`) |
+| `uniq_user_id_facebook` | `{ id_facebook: 1 }` | UNIQUE, partial (string `> ''`) |
+
+### `conversions` (~48.9k docs)
+
+| Index | Key | Options |
+| --- | --- | --- |
+| `_id_` | `{ _id: 1 }` | — |
+| `merchant_id_1` | `{ merchant_id: 1 }` | — |
+| `user_id_1` | `{ user_id: 1 }` | — |
+| `conversion_status_1` | `{ conversion_status: 1 }` | — |
+| `datetime_conversion_1` | `{ datetime_conversion: 1 }` | — |
+| `conversion_id_1` | `{ conversion_id: 1 }` | UNIQUE |
+| `offer_id_1` | `{ offer_id: 1 }` | — |
+
+**NO compound `(user_id, conversion_status)` index exists in production**,
+despite the declaration in
+`apps/api/src/withdraw/schemas/conversion.schema.ts`.
+
+### `user_identities` (0 docs)
+
+| Index | Key | Options |
+| --- | --- | --- |
+| `_id_` | `{ _id: 1 }` | — |
+| `uniq_user_identity` | `{ provider: 1, external_user_id: 1 }` | UNIQUE, partial (`released: false`) |
+| `user_identity_user_id` | `{ user_id: 1 }` | — |
+
+### `deeplinks` (~1.3k docs)
+
+| Index | Key | Options |
+| --- | --- | --- |
+| `_id_` | `{ _id: 1 }` | — |
+| `affiliate_destination_identity_unique_v1` | `{ source: 1, user_id: 1, offer_id: 1, merchant_id: 1, destination_hash: 1 }` | UNIQUE, partial (`destination_hash` string, `source` string) |
+| `deeplink_owner_offer_merchant_v1` | `{ user_id: 1, offer_id: 1, merchant_id: 1 }` | — |
+
+## Schema vs production drift
+
+| Drift | Collection | Detail | Resolution |
+| --- | --- | --- | --- |
+| **Declared but ABSENT** | `conversions` | `ConversionSchema.index({ user_id: 1, conversion_status: 1 })` is declared in `conversion.schema.ts` but does not exist in production — `autoIndex: false` makes the declaration inert. The checkWithdraw hot path runs on the single-field `user_id_1` today. | Created only by the controlled migration `npm run migrate:conversion-user-status-index` (`apps/api/scripts/migrate-conversion-user-status-index.ts`; dry-run default, additive-only — it never drops `user_id_1` or `conversion_status_1`, which serve other queries). Not run as of this attestation. |
+| **Present but UNDECLARED** | `users` | Four phantom prod-only UNIQUE sparse indexes: `mobile_1`, `phone_1`, `wallet_address_1`, `email_1`. `phone` and `wallet_address` are not even props on the schema. Email uniqueness IS enforced in prod despite no declaration. | Documented in `apps/api/src/user/schemas/user.schema.ts` next to the `mobile` prop. Do not declare them on the (auto-indexed) schema; do not write `''` to any of the four fields — sparse skips only MISSING fields, so `''` is a real value that the first writer claims and every later writer collides on (E11000). Registration already dodges `mobile_1` by omitting the field (`auth.service.ts`). |
+
+Everything else attested above matches its schema declaration or its
+migration-owned contract (`user_identities` indexes were built by migration;
+`deeplinks` indexes match `deeplink.schema.ts` and the #1466
+`deeplink-identity-index` migration — see
+`deeplink-owner-offer-merchant-index-runbook.md`).
+
+## `hasIssuedMint` index check (report only — no code change)
+
+`ConversionIngestService.hasIssuedMint`
+(`apps/api/src/involve/conversion-ingest.service.ts`) runs on every postback
+ingest with this query shape against `deeplinks`:
+
+```js
+{
+  // source predicate: for involve it is
+  //   { $or: [{ source: 'involve' }, { source: { $exists: false } }, { source: XTRA_CLICK_SOURCE }] }
+  // for optimise/accesstrade it is a plain { source } equality
+  user_id: ObjectId(userId),   // equality
+  offer_id: offerId,           // equality
+  merchant_id: merchantId,     // equality
+}
+```
+
+**Verdict: `deeplink_owner_offer_merchant_v1` serves this query; no new index
+is needed for festival-scale postbacks.** The three equality predicates
+(`user_id`, `offer_id`, `merchant_id`) are exactly the full key of that plain,
+non-partial index, so the planner can satisfy the lookup with an index seek
+and apply the `source` predicate as a residual filter on the handful of rows a
+single `(user, offer, merchant)` tuple can hold (the deeplink writer upserts
+one row per tuple per source rather than one per click). The partial unique
+index `affiliate_destination_identity_unique_v1` remains ineligible for the
+involve branch — its `partialFilterExpression` requires `source` to be a
+string, which the `source: { $exists: false }` legacy branch violates — but
+that no longer matters now that the owner index exists.
+
+Note: the doc comment above `hasIssuedMint` in `conversion-ingest.service.ts`
+still calls the lookup "**unindexed**" and asks for a follow-up
+`(user_id, offer_id)` index. That comment predates the #1466 migration; the
+attestation above proves `deeplink_owner_offer_merchant_v1` is live in
+production, so the comment is stale (out of scope for this change — flagged
+here for a follow-up correction in that file).
+
+## How to re-attest
+
+Run `listIndexes` (or `db.<collection>.getIndexes()`) against the production
+database for `users`, `conversions`, `user_identities`, and `deeplinks`, and
+update this document with the date and any drift. Do not trust schema
+declarations or code comments as a substitute.
