@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
 import { MongoClient } from 'mongodb';
+import { currentCookieNoticeMarkdown } from '../../app/src/legal/currentCookieNoticeMarkdown';
 import { currentPrivacyNoticeMarkdown } from '../../app/src/legal/currentPrivacyNoticeMarkdown';
 import { currentTermsOfServiceMarkdown } from '../../app/src/legal/currentTermsOfServiceMarkdown';
 import {
+  COOKIE_1_0_CONTENT_SHA256,
   PRIVACY_3_1_CONTENT_SHA256,
   TERMS_2_2_CONTENT_SHA256,
 } from '../src/legal-documents/legal-baseline-hashes';
@@ -57,6 +59,25 @@ const BASELINES = [
       order: 20,
     },
   },
+  {
+    // #1877: the web consent banner's inline link targets /legal/cookie-notice,
+    // so every environment needs this document seeded to be publishable. The
+    // text is a DRAFT pending founder/counsel review — see the header comment
+    // on currentCookieNoticeMarkdown before running --apply against production.
+    slug: 'cookie-notice',
+    type: 'general',
+    title: 'Cookies Notice / ประกาศการใช้คุกกี้',
+    version: '1.0',
+    expectedSha256: COOKIE_1_0_CONTENT_SHA256,
+    markdown: canonical(currentCookieNoticeMarkdown),
+    navigation: {
+      profile: true,
+      footer: true,
+      label_en: 'Cookies Notice',
+      label_th: 'ประกาศการใช้คุกกี้',
+      order: 30,
+    },
+  },
 ] as const;
 
 async function main() {
@@ -91,6 +112,12 @@ async function main() {
     }
     for (const baseline of BASELINES) {
       const contentSha256 = sha256(baseline.markdown);
+      // `general` documents carry no singleton_key — the admin create path
+      // (LegalDocumentService.createDocument) omits it for them, and their
+      // unique slot is the slug itself. Terms and Privacy are the two
+      // singletons whose type/singleton_key must be probed for duplicates.
+      const singletonKey: string | null =
+        baseline.type === 'general' ? null : baseline.type;
       const definitions = await db
         .collection('legal_documents')
         .find({
@@ -102,8 +129,12 @@ async function main() {
           market: { $exists: false },
           $or: [
             { slug: baseline.slug },
-            { type: baseline.type },
-            { singleton_key: baseline.type },
+            // A `general` type is not unique by design, so probing by type
+            // would read every other authored general document as a duplicate
+            // of this one — slug is the only invariant a general baseline owns.
+            ...(singletonKey
+              ? [{ type: baseline.type }, { singleton_key: singletonKey }]
+              : []),
           ],
         })
         .toArray();
@@ -112,7 +143,9 @@ async function main() {
         (definitions.length === 1 &&
           (definitions[0].slug !== baseline.slug ||
             definitions[0].type !== baseline.type ||
-            definitions[0].singleton_key !== baseline.type ||
+            (singletonKey
+              ? definitions[0].singleton_key !== singletonKey
+              : definitions[0].singleton_key != null) ||
             definitions[0].archived_at !== null))
       ) {
         throw new Error(
@@ -162,7 +195,7 @@ async function main() {
               $setOnInsert: {
                 slug: baseline.slug,
                 type: baseline.type,
-                singleton_key: baseline.type,
+                ...(singletonKey ? { singleton_key: singletonKey } : {}),
                 revision: 0,
                 archived_at: null,
                 createdAt: new Date(),

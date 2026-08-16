@@ -281,6 +281,29 @@ describe("CustomerCookieConsentBanner", () => {
     push.mockRestore();
   });
 
+  // #1877 — the inline link's sentence promises "the cookies we use", so on web
+  // it must land on the in-app Cookies Notice, not the Privacy Notice. This is
+  // the render-level receipt for resolveConsentPolicyHref("web") and pairs with
+  // the resolver unit test in consent-banner-copy.test.ts.
+  it("web policy link > given the inline Cookies Notice link > then it navigates to /legal/cookie-notice without recording consent", () => {
+    const push = vi.spyOn(router, "push");
+    renderCookieBanner();
+
+    fireEvent.click(screen.getByText("Cookies Notice"));
+
+    expect(push).toHaveBeenCalledWith("/legal/cookie-notice");
+    // Reading the notice is not a consent decision — nothing is recorded and
+    // the banner stays up awaiting an actual choice.
+    expect(consentFetchCalls()).toHaveLength(0);
+    expect(
+      window.localStorage.getItem(webCookieConsentBanner.dismissedStorageKey),
+    ).toBeNull();
+    expect(
+      screen.getByText("We use cookies in the delivery of our services."),
+    ).toBeTruthy();
+    push.mockRestore();
+  });
+
   it("web reject non-essential > given the consent write succeeds > then POSTs deny and dismisses without requiring navigation", async () => {
     const push = vi.spyOn(router, "push");
     renderCookieBanner();

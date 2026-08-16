@@ -4,6 +4,7 @@ import {
   nativeConsentBanner,
   resolveBannerAcceptGrants,
   resolveConsentBannerCopy,
+  resolveConsentPolicyHref,
   resolvePrivacyCenterAcceptAllGrants,
   resolvePrivacyCenterHeroHint,
   resolvePrivacyCenterPurposes,
@@ -67,6 +68,17 @@ describe("consent banner copy", () => {
       product_analytics: true,
       marketing_analytics: true,
     });
+  });
+
+  it("#1877 > the banner's inline policy link targets the in-app Cookies Notice on web only", () => {
+    // The web sentence promises "the cookies we use", so the link owes the
+    // member the Cookies Notice document at /legal/cookie-notice — this is the
+    // assertion that it can never quietly revert to the Privacy Notice. Native
+    // sets no cookies (App Review 5.1.2(i)) and deliberately keeps the Privacy
+    // Notice target, matching its cookie-free copy.
+    expect(resolveConsentPolicyHref("web")).toBe("/legal/cookie-notice");
+    expect(resolveConsentPolicyHref("ios")).toBe("/privacy-notice");
+    expect(resolveConsentPolicyHref("android")).toBe("/privacy-notice");
   });
 
   it("web privacy center keeps every optional purpose row", () => {
