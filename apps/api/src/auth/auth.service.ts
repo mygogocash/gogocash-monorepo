@@ -265,7 +265,28 @@ export class AuthService {
               )) || userExist
             : userExist;
 
+        // email_verified write-back: the token claim proves ownership of the
+        // TOKEN's email, so persist it — the doc otherwise stays stale forever
+        // for Firebase accounts. Three deliberate limits:
+        //   - only when the doc will carry that SAME address after this update
+        //     (`email` below is `doc.email || data.email`; an account resolved
+        //     by phone/linked-social may hold a different email the claim says
+        //     nothing about);
+        //   - NEVER downgrade true -> false from a claim: the member may have
+        //     verified their address via the OTP flow, which Firebase knows
+        //     nothing about — a false/absent claim is "no information", not a
+        //     revocation;
+        //   - only include the field when it actually changes, so a routine
+        //     sign-in does not rewrite the doc.
+        const persistedEmail = verifiedPhoneUser?.email || data.email;
+        const shouldMarkEmailVerified =
+          data.email_verified === true &&
+          Boolean(data.email) &&
+          persistedEmail === data.email &&
+          verifiedPhoneUser?.email_verified !== true;
+
         const user = await this.userService.update(verifiedPhoneUser._id, {
+          ...(shouldMarkEmailVerified ? { email_verified: true } : {}),
           email: verifiedPhoneUser?.email || data.email,
           username: verifiedPhoneUser?.username
             ? verifiedPhoneUser?.username
@@ -2247,13 +2268,29 @@ export class AuthService {
         id_line: payload.id_line,
       });
 
-      // If not found by LINE ID, try to find by email (for account linking)
-      // This allows users to link their LINE account to an existing email account
-      // SECURITY: Token verification above ensures the LINE user is legitimate
+      // If not found by LINE ID, try to find by email (for account linking).
+      //
+      // Cross-provider collision guard (same posture as the Telegram guard in
+      // finalizeTelegramLogin): the OTP above proves the LINE user controls
+      // the INBOX today, but only `email_verified === true` proves the
+      // account's owner ever demonstrated that the address is theirs. Emails
+      // can be pre-filled at registration without proof, so attaching to an
+      // UNVERIFIED-email account would hand that account — and its balance —
+      // to whoever controls the inbox: account takeover. Refuse to merge and
+      // refuse to fall through to registration (prod carries a unique sparse
+      // `email_1` index, so a duplicate insert would E11000 anyway). Require
+      // the member to sign in through their original provider first.
       if (!userExist && payload.email) {
-        userExist = await this.userService.findOne({
+        const emailMatch = await this.userService.findOne({
           email: payload.email,
         });
+        if (emailMatch && emailMatch.email_verified !== true) {
+          throw new UnauthorizedException(
+            'An account already exists for this email under a different sign-in method. ' +
+              'Please sign in with your original method, then link LINE from your profile.',
+          );
+        }
+        userExist = emailMatch;
       }
 
       if (userExist) {

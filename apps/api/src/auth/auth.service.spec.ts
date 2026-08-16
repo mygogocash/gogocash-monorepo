@@ -79,6 +79,7 @@ type MockUser = {
   id_line?: string;
   disabled?: boolean;
   email?: string;
+  email_verified?: boolean;
   mobile?: string;
   username?: string;
   provider?: string;
@@ -773,6 +774,129 @@ describe('AuthService', () => {
       expect(userService.createFromFirebase).not.toHaveBeenCalled();
     });
 
+    // --- email_verified write-back on login ---------------------------------
+    // Firebase proves email ownership in the token claim, but the User doc was
+    // never updated, so `email_verified` stayed permanently stale for Firebase
+    // accounts. These four pin the write-back contract: upgrade when the claim
+    // proves it, never downgrade, never rewrite redundantly, and never mark an
+    // email the claim wasn't about.
+    it('signInFirebase > given a verified claim and a stale doc > then it persists email_verified true', async () => {
+      const existing = makeUser({
+        id_firebase: 'fb-old',
+        email: 'member@gogocash.co',
+        email_verified: false,
+      });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'fb-old',
+        email: 'member@gogocash.co',
+        email_verified: true,
+        firebase: { sign_in_provider: 'google.com' },
+      });
+
+      const result = await service.signInFirebase('id-token', {
+        country: 'TH',
+      } as any);
+
+      expect(result.auth_flow).toBe('login');
+      expect(userService.update).toHaveBeenCalledWith(
+        existing._id,
+        expect.objectContaining({ email_verified: true }),
+      );
+    });
+
+    it('signInFirebase > given a false claim and an OTP-verified doc > then it never downgrades email_verified', async () => {
+      // The member may have proven this address through the OTP flow, which
+      // Firebase knows nothing about. A false/absent claim is "no information
+      // here", not a revocation — the update must not carry the field at all.
+      const existing = makeUser({
+        id_firebase: 'fb-old',
+        email: 'member@gogocash.co',
+        email_verified: true,
+      });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'fb-old',
+        email: 'member@gogocash.co',
+        email_verified: false,
+        firebase: { sign_in_provider: 'password' },
+      });
+
+      await service.signInFirebase('id-token', { country: 'TH' } as any);
+
+      expect(userService.update).toHaveBeenCalledWith(
+        existing._id,
+        expect.not.objectContaining({ email_verified: expect.anything() }),
+      );
+    });
+
+    it('signInFirebase > given claim and doc both verified > then it does not rewrite the unchanged flag', async () => {
+      const existing = makeUser({
+        id_firebase: 'fb-old',
+        email: 'member@gogocash.co',
+        email_verified: true,
+      });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'fb-old',
+        email: 'member@gogocash.co',
+        email_verified: true,
+        firebase: { sign_in_provider: 'google.com' },
+      });
+
+      await service.signInFirebase('id-token', { country: 'TH' } as any);
+
+      expect(userService.update).toHaveBeenCalledWith(
+        existing._id,
+        expect.not.objectContaining({ email_verified: expect.anything() }),
+      );
+    });
+
+    it('signInFirebase > given a verified claim for a DIFFERENT email than the doc holds > then it does not mark the doc email verified', async () => {
+      // The claim proves ownership of the TOKEN's email. When the doc carries
+      // another address (member changed email at the provider), marking the
+      // doc's address verified would certify an email nobody ever proved.
+      const existing = makeUser({
+        id_firebase: 'fb-old',
+        email: 'original@gogocash.co',
+        email_verified: false,
+      });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'fb-old',
+        email: 'changed-at-provider@gogocash.co',
+        email_verified: true,
+        firebase: { sign_in_provider: 'google.com' },
+      });
+
+      await service.signInFirebase('id-token', { country: 'TH' } as any);
+
+      expect(userService.update).toHaveBeenCalledWith(
+        existing._id,
+        expect.not.objectContaining({ email_verified: expect.anything() }),
+      );
+    });
+
     // A disabled account must never receive a session token, even with a valid
     // Firebase ID token — this is the account-suspension kill switch.
     it('signInFirebase > given a disabled existing account > then it throws ForbiddenException and issues no token', async () => {
@@ -1274,6 +1398,139 @@ describe('AuthService', () => {
         expect.objectContaining({ firebaseId: `line_${payload.id_line}` }),
         expect.any(Object),
       );
+    });
+
+    // --- verified-email gate on the LINE email match -------------------------
+    // The bare-email match let a LINE sign-in attach to ANY account whose email
+    // string matched — including accounts whose email was pre-filled and never
+    // proven. OTP proves the LINE user controls the inbox TODAY; only
+    // `email_verified === true` proves the account owner ever demonstrated the
+    // address is theirs. These three pin the new matching rule.
+    it('signInLine > given a matching account whose email was never verified > then it refuses to attach and creates nothing', async () => {
+      const victim = makeUser({
+        id_firebase: 'victim-password-id',
+        email: 'member@gogocash.co',
+        email_verified: false,
+        provider: 'password',
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest
+            .fn()
+            .mockResolvedValueOnce(null) // by id_line
+            .mockResolvedValueOnce(victim), // by email
+        },
+      });
+      jwtService.verify.mockReturnValue({
+        type: 'otp_verified',
+        email: 'member@gogocash.co',
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await expect(
+        service.signInLine(
+          { ...payload, email: 'member@gogocash.co', age_attested: true },
+          'token',
+          'temp-token',
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      // No attach, no silent duplicate (prod's unique sparse email_1 would
+      // E11000 on a duplicate insert anyway), no session.
+      expect(userService.update).not.toHaveBeenCalled();
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('signInLine > given a matching account with a verified email > then it attaches the LINE identity and logs in', async () => {
+      const existing = makeUser({
+        id_firebase: 'fb-original',
+        email: 'member@gogocash.co',
+        email_verified: true,
+        provider: 'google.com',
+      });
+      const updated = makeUser({
+        id_firebase: 'fb-original',
+        email: 'member@gogocash.co',
+        email_verified: true,
+        id_line: payload.id_line,
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest
+            .fn()
+            .mockResolvedValueOnce(null) // by id_line
+            .mockResolvedValueOnce(existing), // by email
+          update: jest.fn().mockResolvedValue(updated),
+        },
+      });
+      jwtService.verify.mockReturnValue({
+        type: 'otp_verified',
+        email: 'member@gogocash.co',
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await expect(
+        service.signInLine(
+          { ...payload, email: 'member@gogocash.co' },
+          'token',
+          'temp-token',
+        ),
+      ).resolves.toMatchObject({
+        is_new_user: false,
+        auth_flow: 'login',
+      });
+      expect(userService.update).toHaveBeenCalledWith(
+        existing._id,
+        expect.objectContaining({ id_line: payload.id_line }),
+      );
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    it('signInLine > given an existing id_line link > then it signs in regardless of the doc email state', async () => {
+      const existing = makeUser({
+        id_line: payload.id_line,
+        email: 'member@gogocash.co',
+        email_verified: false,
+        provider: 'line',
+      });
+      const updated = makeUser({
+        id_line: payload.id_line,
+        email: 'member@gogocash.co',
+        email_verified: true,
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(updated),
+        },
+      });
+      jwtService.verify.mockReturnValue({
+        type: 'otp_verified',
+        email: 'member@gogocash.co',
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await expect(
+        service.signInLine(
+          { ...payload, email: 'member@gogocash.co' },
+          'token',
+          'temp-token',
+        ),
+      ).resolves.toMatchObject({ is_new_user: false, auth_flow: 'login' });
+
+      // Resolved by the (provider, external) link alone — the email matcher
+      // and its verified gate were never consulted.
+      expect(userService.findOne).toHaveBeenCalledTimes(1);
+      expect(userService.findOne).toHaveBeenCalledWith({
+        id_line: payload.id_line,
+      });
     });
   });
 
