@@ -1,9 +1,12 @@
 import {
   DEFAULT_MARKET,
+  isLaunchedMarket,
   isSupportedMarket,
+  launchedMarkets,
   marketListFilterMatch,
   parseMarketListFilter,
   SUPPORTED_MARKETS,
+  toLaunchedMarket,
   toMarket,
 } from './market';
 
@@ -118,6 +121,100 @@ describe('marketListFilterMatch', () => {
       (candidate) => candidate !== DEFAULT_MARKET,
     )) {
       expect(marketListFilterMatch(market)).toBe(market);
+    }
+  });
+});
+
+/**
+ * Launch gating (#1922, #1923). `market` arrives as a plain client field on the
+ * registration payload — and so does `country`, so the two cannot vouch for
+ * each other. This server-controlled allowlist is what decides which markets an
+ * account may actually be placed in.
+ */
+describe('launchedMarkets', () => {
+  it('given no env > then only the default market is launched', () => {
+    expect(launchedMarkets({})).toEqual([DEFAULT_MARKET]);
+  });
+
+  it('given a declared list > then those markets launch alongside the default', () => {
+    expect(launchedMarkets({ LAUNCHED_MARKETS: 'VN,PH' })).toEqual([
+      DEFAULT_MARKET,
+      'VN',
+      'PH',
+    ]);
+  });
+
+  it('given padding and mixed case > then the list still parses', () => {
+    expect(launchedMarkets({ LAUNCHED_MARKETS: ' vn , Ph ' })).toEqual([
+      DEFAULT_MARKET,
+      'VN',
+      'PH',
+    ]);
+  });
+
+  it('given an unsupported region > then it is ignored, never folded to TH', () => {
+    // Strict parsing on purpose: silently reading 'SG' as TH would make the
+    // allowlist claim to have launched a market that does not exist.
+    expect(launchedMarkets({ LAUNCHED_MARKETS: 'SG,ZZ' })).toEqual([
+      DEFAULT_MARKET,
+    ]);
+  });
+
+  it('given a list omitting TH > then the home market is still launched', () => {
+    // The default market is where every unplaceable account lands, so it
+    // cannot be switched off by configuration without stranding registration.
+    expect(launchedMarkets({ LAUNCHED_MARKETS: 'VN' })).toEqual([
+      DEFAULT_MARKET,
+      'VN',
+    ]);
+  });
+
+  it('given duplicates > then each market appears once', () => {
+    expect(launchedMarkets({ LAUNCHED_MARKETS: 'VN,VN,TH' })).toEqual([
+      DEFAULT_MARKET,
+      'VN',
+    ]);
+  });
+});
+
+describe('isLaunchedMarket', () => {
+  it('given an unlaunched supported market > then false', () => {
+    expect(isLaunchedMarket('VN', {})).toBe(false);
+  });
+
+  it('given a launched market > then true', () => {
+    expect(isLaunchedMarket('VN', { LAUNCHED_MARKETS: 'VN' })).toBe(true);
+  });
+
+  it('given the default market > then true regardless of env', () => {
+    expect(isLaunchedMarket(DEFAULT_MARKET, {})).toBe(true);
+  });
+});
+
+describe('toLaunchedMarket', () => {
+  it('given a client declaring an unlaunched market > then the default market', () => {
+    // The fee region and the USD ledger lane both hang off this value, so an
+    // unlaunched claim must not place the account.
+    expect(toLaunchedMarket('VN', {})).toBe(DEFAULT_MARKET);
+  });
+
+  it('given a client declaring a launched market > then that market', () => {
+    expect(toLaunchedMarket('vietnam', { LAUNCHED_MARKETS: 'VN' })).toBe('VN');
+  });
+
+  it('given absent or malformed input > then the default market', () => {
+    for (const value of [undefined, null, '', '  ', 42, {}]) {
+      expect(toLaunchedMarket(value, { LAUNCHED_MARKETS: 'VN' })).toBe(
+        DEFAULT_MARKET,
+      );
+    }
+  });
+
+  it('never returns a market outside the launched set', () => {
+    for (const value of ['SG', 'SEA', 'VN', 'PH', 'LA', 'TH']) {
+      expect(launchedMarkets({ LAUNCHED_MARKETS: 'VN' })).toContain(
+        toLaunchedMarket(value, { LAUNCHED_MARKETS: 'VN' }),
+      );
     }
   });
 });

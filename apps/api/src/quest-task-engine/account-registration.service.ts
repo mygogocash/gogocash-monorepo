@@ -22,7 +22,7 @@ import {
   resolveReferralCodeToUserId,
 } from 'src/user/referral-code.util';
 import { toIso2Server } from 'src/utils/country';
-import { toMarket } from 'src/utils/market';
+import { toLaunchedMarket } from 'src/utils/market';
 import { TermsAcceptance } from 'src/legal-documents/schemas/terms-acceptance.schema';
 import { TermsDecision } from 'src/legal-documents/schemas/terms-decision.schema';
 
@@ -124,9 +124,18 @@ function canonicalizeRegistrationUser<T extends Record<string, unknown>>(
   // trusting `country` unconditionally would silently mint those members into
   // TH — trading a browsed-region bug for a picker-default bug, on the field
   // that selects the ledger currency lane.
+  //
+  // #1922: whichever signal wins, the result is held to the markets operators
+  // have actually opened (`LAUNCHED_MARKETS`). Both inputs above are client-
+  // supplied — `country` is a plain field on the registration payload, and on
+  // the no-dial-code providers the browsed region decides outright — so a
+  // caller could otherwise place its own account in a market that has not
+  // launched, and with it choose the withdraw fee-region rule and the USD
+  // ledger lane. An unlaunched claim lands on the default market instead;
+  // registration still never fails on this field.
   const mobile = (user as { mobile?: unknown }).mobile;
   const hasPhoneSignal = typeof mobile === 'string' && mobile.trim() !== '';
-  canonical.market = toMarket(
+  canonical.market = toLaunchedMarket(
     (hasPhoneSignal ? dialCodeCountry : '') || user.market,
   );
   return canonical as T;

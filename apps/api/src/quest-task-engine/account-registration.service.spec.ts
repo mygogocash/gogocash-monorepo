@@ -286,7 +286,13 @@ describe('AccountRegistrationService', () => {
   ])(
     'canonicalizes the launch market for %s',
     async (_label, enabled, expectsTransaction) => {
-      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: enabled };
+      // VN is launched here so this stays a test of canonicalisation; the
+      // launch gate itself is exercised separately below.
+      process.env = {
+        ...originalEnv,
+        LAUNCHED_MARKETS: 'VN',
+        QUEST_TASK_V2_ENABLED: enabled,
+      };
       const mocks = makeService();
 
       await expect(
@@ -317,6 +323,7 @@ describe('AccountRegistrationService', () => {
   ])(
     'derives the market from the dial-code country, not the browsed region, for %s',
     async (_label, enabled, expectsTransaction) => {
+      // VN launched: this asserts WHICH signal wins, not whether VN is open.
       // #1908: `market` arrives from the customer app's display-region picker —
       // a browse filter the member flips freely and that geo-detection also
       // sets. A Vietnamese member browsing the Thai catalog at signup used to
@@ -324,7 +331,11 @@ describe('AccountRegistrationService', () => {
       // dial-code country captured on the same screen, so it wins — but only
       // when a phone actually came with it (the picker defaults to Thailand,
       // and the email/social paths post that untouched default).
-      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: enabled };
+      process.env = {
+        ...originalEnv,
+        LAUNCHED_MARKETS: 'VN',
+        QUEST_TASK_V2_ENABLED: enabled,
+      };
       const mocks = makeService();
 
       await expect(
@@ -384,7 +395,11 @@ describe('AccountRegistrationService', () => {
     // mint every such member into TH regardless of who they are — the same
     // class of defect as #1908, just with a different wrong source. With no
     // phone the browsed region is the only signal available, so it is used.
-    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+    process.env = {
+      ...originalEnv,
+      LAUNCHED_MARKETS: 'VN',
+      QUEST_TASK_V2_ENABLED: 'true',
+    };
     const mocks = makeService();
 
     await expect(
@@ -396,6 +411,62 @@ describe('AccountRegistrationService', () => {
 
     expect(mocks.userModel.create).toHaveBeenCalledWith(
       [expect.objectContaining({ country: 'TH', market: 'VN' })],
+      expect.anything(),
+    );
+  });
+
+  it.each([
+    ['a dial-code signal', { country: 'VN', mobile: '+84901234567' }],
+    ['the browsed region on a no-phone provider', { market: 'VN' }],
+  ])(
+    'places an account on the default market when VN is not launched, given %s',
+    async (_label, claim) => {
+      // #1922: both inputs the derivation can read are client-supplied —
+      // `country` is a plain field on the payload, and with no dial code the
+      // browsed region decides outright. Whichever wins, the market selects
+      // the withdraw fee-region rule and the USD ledger lane, so a caller must
+      // not be able to place itself in a market operators have not opened.
+      // LAUNCHED_MARKETS is unset here: only the home market is open.
+      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+      const mocks = makeService();
+
+      await expect(
+        mocks.service.registerVerified({
+          ...input(),
+          user: { ...input().user, ...claim },
+        }),
+      ).resolves.toMatchObject({ created: true });
+
+      expect(mocks.userModel.create).toHaveBeenCalledWith(
+        [expect.objectContaining({ market: 'TH' })],
+        expect.anything(),
+      );
+    },
+  );
+
+  it('places the account on VN once VN is launched, via the dial code', async () => {
+    // The other half of the gate: launching a market is what makes the same
+    // registration land there, so the clamp above is a gate and not a ceiling.
+    process.env = {
+      ...originalEnv,
+      LAUNCHED_MARKETS: 'VN',
+      QUEST_TASK_V2_ENABLED: 'true',
+    };
+    const mocks = makeService();
+
+    await expect(
+      mocks.service.registerVerified({
+        ...input(),
+        user: {
+          ...input().user,
+          country: 'VN',
+          mobile: '+84901234567',
+        },
+      }),
+    ).resolves.toMatchObject({ created: true });
+
+    expect(mocks.userModel.create).toHaveBeenCalledWith(
+      [expect.objectContaining({ country: 'VN', market: 'VN' })],
       expect.anything(),
     );
   });
@@ -434,7 +505,11 @@ describe('AccountRegistrationService', () => {
     async (_label, country) => {
       // Telegram/MiniPay/email-OTP carry no dial code. The region picker is the
       // only signal left, so it is the documented fallback — never the primary.
-      process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+      process.env = {
+        ...originalEnv,
+        LAUNCHED_MARKETS: 'VN',
+        QUEST_TASK_V2_ENABLED: 'true',
+      };
       const mocks = makeService();
 
       await expect(

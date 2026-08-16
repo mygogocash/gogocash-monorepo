@@ -46,6 +46,73 @@ export function toMarket(value: unknown): Market {
   return isSupportedMarket(iso2) ? iso2 : DEFAULT_MARKET;
 }
 
+/** Comma-separated list of markets open for business, e.g. `TH,VN`. */
+const LAUNCHED_MARKETS_ENV_KEY = 'LAUNCHED_MARKETS';
+
+/**
+ * The markets an account may actually be placed in (#1922).
+ *
+ * `market` reaches the server as a plain optional field on the registration
+ * payload, and so does `country` — one client-supplied value cannot vouch for
+ * another, so residence is not a usable check here. This allowlist is the
+ * server-controlled half: whatever a client declares, an account only lands in
+ * a market operators have opened.
+ *
+ * DEFAULT_MARKET is always included. It is where every unplaceable account
+ * goes, so allowing configuration to switch it off would strand registration
+ * itself. Unset env therefore means "only the home market is open", which is
+ * the correct posture for a market that has not launched — see also the
+ * withdraw gate, which refuses payout intake for an unlaunched market.
+ */
+export function launchedMarkets(
+  env: NodeJS.ProcessEnv = process.env,
+): readonly Market[] {
+  const raw = env[LAUNCHED_MARKETS_ENV_KEY];
+  const declared =
+    typeof raw === 'string'
+      ? raw
+          .split(',')
+          // Strict parse, not `toMarket`: folding an unrecognised region to TH
+          // would make the allowlist claim a market that does not exist.
+          .map((entry) => parseMarketListFilter(entry))
+          .filter((market): market is Market => market !== undefined)
+      : [];
+
+  return [
+    DEFAULT_MARKET,
+    ...new Set(declared.filter((market) => market !== DEFAULT_MARKET)),
+  ];
+}
+
+/** Whether a canonical market is open for business in this environment. */
+export function isLaunchedMarket(
+  value: unknown,
+  env: NodeJS.ProcessEnv = process.env,
+): value is Market {
+  return (
+    isSupportedMarket(value) &&
+    (launchedMarkets(env) as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * Canonicalise a client-declared market and hold it to the launched set — the
+ * write-side entry point registration uses.
+ *
+ * A declared market that is merely *supported* is not enough: it selects the
+ * withdraw fee-region rule and the USD ledger lane, so accepting an unlaunched
+ * claim would let a caller choose its own fee treatment. Unlaunched, unknown
+ * and absent values all land on DEFAULT_MARKET, so registration still never
+ * fails on this field.
+ */
+export function toLaunchedMarket(
+  value: unknown,
+  env: NodeJS.ProcessEnv = process.env,
+): Market {
+  const canonical = toMarket(value);
+  return isLaunchedMarket(canonical, env) ? canonical : DEFAULT_MARKET;
+}
+
 /**
  * Parse an admin list `?market=` filter (#1890). READ side — the mirror image
  * of `toMarket`, and deliberately not a call to it.
