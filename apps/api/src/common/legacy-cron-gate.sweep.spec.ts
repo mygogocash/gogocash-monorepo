@@ -25,6 +25,23 @@ const PROVISIONAL_SCORE_OWNED_SCHEDULE_FILES = new Set([
   'quest-provisional-score/quest-provisional-score.worker.ts',
   'withdraw/quest-provisional-score-reconciliation.service.ts',
 ]);
+// Per-replica cache refreshers: schedules that maintain THIS process's
+// in-memory state and therefore must run on EVERY instance — single-owner
+// gating would leave the ungated instances (e.g. the CRON_ENABLED=false web
+// service under the web/worker split) with cold caches on their hot paths.
+// Handlers here must be idempotent and side-effect-free beyond their own
+// process's cache plus the upstream read that fills it.
+const PER_REPLICA_CACHE_SCHEDULE_FILES = new Set([
+  'involve/involve-token-prewarm.cron.ts',
+]);
+// Liveness watchdogs: schedules whose PURPOSE is to run on the services that
+// do NOT own the crons (the CRON_ENABLED=false web service must notice a dead
+// worker — the dead worker cannot report itself). The heartbeat WRITER in
+// scheduler-heartbeat.writer.ts stays normally gated; only the watchdog file
+// is exempt. Alert dedup is the ops-alert delivery ledger.
+const LIVENESS_WATCHDOG_SCHEDULE_FILES = new Set([
+  'ops-alert/scheduler-heartbeat-watchdog.cron.ts',
+]);
 const ACTIVE_SCHEDULE_DECORATOR = /^\s*@(Cron|Interval|Timeout)\(/;
 
 function walk(dir: string): string[] {
@@ -117,12 +134,34 @@ describe('legacy-cron gate sweep (dual-stack scheduled-job ownership)', () => {
     expect(scheduledFiles.length).toBeGreaterThanOrEqual(11);
   });
 
+  it('every exempted file exists, is scheduled, and stays a dedicated single-site file', () => {
+    // Guard the exemptions themselves: a renamed/deleted path must fail here
+    // (not silently stop exempting), and an exempted file must never grow a
+    // second scheduled site — the whole point of dedicating a file per
+    // exemption is that an ungated money cron cannot hide behind it.
+    for (const rel of [
+      ...PER_REPLICA_CACHE_SCHEDULE_FILES,
+      ...LIVENESS_WATCHDOG_SCHEDULE_FILES,
+    ]) {
+      const match = scheduledFiles.find((f) => f.rel === rel);
+      expect(match).toBeDefined();
+      expect(activeScheduleSites(match!.src)).toBe(1);
+      // Exempt files own their gating story; importing the legacy gate there
+      // would mean the exemption is hiding a gate that the sweep should see.
+      // Match the import line only — their comments may (and do) NAME the gate
+      // to explain why they are exempt.
+      expect(match!.src).not.toMatch(/from '.*legacy-cron-gate'/);
+    }
+  });
+
   it('every legacy scheduled handler opens with the isLegacyCronEnabled() gate', () => {
     const offenders = scheduledFiles
       .filter(
         ({ rel }) =>
           !rel.startsWith(V2_EXEMPT_PREFIX) &&
-          !PROVISIONAL_SCORE_OWNED_SCHEDULE_FILES.has(rel),
+          !PROVISIONAL_SCORE_OWNED_SCHEDULE_FILES.has(rel) &&
+          !PER_REPLICA_CACHE_SCHEDULE_FILES.has(rel) &&
+          !LIVENESS_WATCHDOG_SCHEDULE_FILES.has(rel),
       )
       .flatMap(({ rel, src }) =>
         findUngatedScheduleSites(src).map((site) => `${rel}#${site}`),

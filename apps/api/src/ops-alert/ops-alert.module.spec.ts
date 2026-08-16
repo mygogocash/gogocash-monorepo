@@ -14,6 +14,12 @@ import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { OpsAlertModule } from './ops-alert.module';
 import { OpsAlertService } from './ops-alert.service';
 import { OpsAlertDelivery } from './schemas/ops-alert-delivery.schema';
+import { SchedulerHeartbeat } from './schemas/scheduler-heartbeat.schema';
+
+const schedulerHeartbeatModelStub = () => ({
+  find: jest.fn(),
+  updateOne: jest.fn(),
+});
 
 const importsOf = (mod: unknown): unknown[] =>
   (Reflect.getMetadata(MODULE_METADATA.IMPORTS, mod) as unknown[]) ?? [];
@@ -32,6 +38,8 @@ describe('OpsAlertModule wiring', () => {
       .useValue({ find: jest.fn(), updateMany: jest.fn() })
       .overrideProvider(getModelToken(Deeplink.name))
       .useValue({ db: { collection: jest.fn() } })
+      .overrideProvider(getModelToken(SchedulerHeartbeat.name))
+      .useValue(schedulerHeartbeatModelStub())
       .overrideProvider(EmailService)
       .useValue({ sendEmail: jest.fn() })
       .compile();
@@ -60,6 +68,8 @@ describe('OpsAlertModule wiring', () => {
         .useValue({ find: jest.fn(), updateMany: jest.fn() })
         .overrideProvider(getModelToken(Deeplink.name))
         .useValue({ db: { collection: jest.fn() } })
+        .overrideProvider(getModelToken(SchedulerHeartbeat.name))
+        .useValue(schedulerHeartbeatModelStub())
         .overrideProvider(EmailService)
         .useValue({ sendEmail: jest.fn() })
         .compile();

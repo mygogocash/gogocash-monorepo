@@ -30,7 +30,7 @@ the `https://app.gogocash.co` **"Path A" entry** and the Mini App CSP.
 
 | Requirement | Value |
 | --- | --- |
-| Telegram initData HMAC | production `gogocash-api` needs `TELEGRAM_BOT_TOKEN` |
+| Telegram initData HMAC | production `gogocash-api` needs `TELEGRAM_BOT_TOKEN` (verification only — the getUpdates poller is owned by whichever service has `TELEGRAM_POLLER_ENABLED` not `false`; api sets `false`, worker `true`) |
 | Distinct from | `TELEGRAM_LOGIN_BOT_TOKEN` — different token, different purpose |
 | LINE production channel / LIFF | `2008237918` |
 | LINE staging | `2008237916` — do not ship this to production |

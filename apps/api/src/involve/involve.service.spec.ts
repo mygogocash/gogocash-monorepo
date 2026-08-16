@@ -369,7 +369,11 @@ describe('InvolveService', () => {
       ).resolves.toBeUndefined();
     });
 
-    it('given the CRON stack is disabled > then the scheduled refresh does not authenticate', async () => {
+    it('given the CRON stack is disabled > then the scheduled refresh STILL authenticates (per-replica cache, deliberately ungated)', async () => {
+      // Under the web/worker split the CRON_ENABLED=false web service is the
+      // only click-serving instance; its in-process token cache must keep
+      // refreshing or the first member click of every TTL window pays the
+      // vendor /authenticate inline. Exempted in legacy-cron-gate.sweep.
       const prev = process.env.CRON_ENABLED;
       process.env.CRON_ENABLED = 'false';
       try {
@@ -379,7 +383,7 @@ describe('InvolveService', () => {
         else process.env.CRON_ENABLED = prev;
       }
 
-      expect(mockedAxios.post).not.toHaveBeenCalled();
+      expect(mockedAxios.post).toHaveBeenCalledTimes(1);
     });
 
     it('onModuleInit > when configured > then it boot-warms the token (ungated) without blocking boot', () => {

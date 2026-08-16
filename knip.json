@@ -150,6 +150,7 @@
     "apps/api": {
       "entry": [
         "src/main.ts",
+        "src/worker.ts",
         "scripts/*.ts",
         "test/**/*.ts"
       ],

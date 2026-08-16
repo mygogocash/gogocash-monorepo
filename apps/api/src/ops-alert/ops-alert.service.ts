@@ -36,7 +36,7 @@ export interface OpsAlertInput {
 /** Cheap structural check. Real deliverability is Resend's job, not ours. */
 const LOOKS_LIKE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function isDuplicateKeyError(err: unknown): boolean {
+export function isDuplicateKeyError(err: unknown): boolean {
   return (
     !!err &&
     typeof err === 'object' &&

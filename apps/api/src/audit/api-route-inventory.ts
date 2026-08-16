@@ -647,6 +647,7 @@ export async function createApiRouteInventory(
     NODE_ENV: process.env.NODE_ENV,
     APP_ENV: process.env.APP_ENV,
     TELEGRAM_BOT_TOKEN: process.env.TELEGRAM_BOT_TOKEN,
+    TELEGRAM_POLLER_ENABLED: process.env.TELEGRAM_POLLER_ENABLED,
     TELEGRAM_INSECURE_LOGIN_PAGES: process.env.TELEGRAM_INSECURE_LOGIN_PAGES,
   };
   let app: INestApplication;
@@ -654,6 +655,7 @@ export async function createApiRouteInventory(
     process.env.NODE_ENV = 'production';
     process.env.APP_ENV = 'preview';
     delete process.env.TELEGRAM_BOT_TOKEN;
+    delete process.env.TELEGRAM_POLLER_ENABLED;
     process.env.TELEGRAM_INSECURE_LOGIN_PAGES = 'false';
     const { AppModule } = require('../app.module') as {
       AppModule: Type<unknown>;

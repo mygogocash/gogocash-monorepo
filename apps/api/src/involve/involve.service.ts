@@ -10,7 +10,6 @@ import {
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { Interval } from '@nestjs/schedule';
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
@@ -28,7 +27,6 @@ import { isValidObjectId, Model, Types } from 'mongoose';
 import type { Collection } from 'mongoose';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import { requireObjectId } from 'src/common/mongo-query';
-import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { User } from 'src/user/schemas/user.schema';
 import { ResponseGenerateDeeplink } from './dto/deeplink.dto';
 import { convertToTHB, convertToUSD } from 'src/utils/helper';
@@ -138,7 +136,6 @@ const PROVIDER_TIMEOUT_MS = 20_000;
 // existing 401-refresh in the mint path stays as the correctness backstop if a
 // token is rejected early. ttl is milliseconds (cache-manager v7).
 const INVOLVE_TOKEN_CACHE_TTL_MS = 30 * 60 * 1000;
-const INVOLVE_TOKEN_PREWARM_INTERVAL_MS = 25 * 60 * 1000;
 const RESERVATION_POLL_MS = 25;
 const RESERVATION_WAIT_MS = PROVIDER_TIMEOUT_MS + 5_000;
 const PROVIDER_RESULT_PERSIST_ATTEMPTS = 3;
@@ -803,17 +800,14 @@ export class InvolveService implements OnModuleInit {
   }
 
   /**
-   * #1331 — refresh the cached token out-of-band on an interval below its cache
-   * ttl, so a member's click never triggers /authenticate on a warm instance.
+   * #1331 — refresh the cached token out-of-band, so a member's click never
+   * triggers /authenticate on a warm instance. The @Interval schedule lives in
+   * involve-token-prewarm.cron.ts (a dedicated file, so the legacy-cron-gate
+   * sweep exemption covers exactly one scheduled site, not this whole
+   * service); this method is the public seam it calls. Idempotent and
+   * failure-swallowing; running on every service is safe.
    */
-  @Interval('involve-token-prewarm', INVOLVE_TOKEN_PREWARM_INTERVAL_MS)
   async prewarmInvolveAccessToken(): Promise<void> {
-    // Legacy-cron single-owner gate (legacy-cron-gate.sweep). A per-replica
-    // cache would tolerate running everywhere, but the sweep requires every
-    // scheduled handler to name an owner; the CRON stack owns the recurring
-    // refresh, and every stack still boot-warms in onModuleInit and re-auths
-    // lazily on a 401, so no click is left cold by gating here.
-    if (!isLegacyCronEnabled()) return;
     await this.warmInvolveAccessToken();
   }
 

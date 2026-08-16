@@ -30,6 +30,7 @@ import { NotificationModule } from './notification/notification.module';
 import { AppOpenPopupModule } from './app-open-popup/app-open-popup.module';
 import { PartnerModule } from './partner/partner.module';
 import { LegalDocumentModule } from './legal-documents/legal-document.module';
+import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
 
 @Module({
   imports: [
@@ -64,10 +65,11 @@ import { LegalDocumentModule } from './legal-documents/legal-document.module';
     WithdrawModule,
     GoogleDriveModule,
     PointModule,
-    ...(process.env.TELEGRAM_BOT_TOKEN &&
-    process.env.TELEGRAM_BOT_TOKEN !== 'PLACEHOLDER'
-      ? [TelegramBotModule]
-      : []),
+    // Poller ownership is separate from token presence: the web service keeps
+    // TELEGRAM_BOT_TOKEN for Mini App initData verification but sets
+    // TELEGRAM_POLLER_ENABLED=false; only the worker runs the getUpdates
+    // poller. See common/telegram-poller-gate.
+    ...(isTelegramPollerEnabled() ? [TelegramBotModule] : []),
     InvolveModule,
     InvolveXtraModule,
     TasksModule,

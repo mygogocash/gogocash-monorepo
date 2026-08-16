@@ -5,8 +5,8 @@
  *
  * Also starts PostHog Logs (OTLP) when POSTHOG_LOGS_ENABLED=true.
  */
-import { shutdownPostHogLogging, startPostHogLogging } from './logging';
-import { shutdownPostHogTracing, startPostHogTracing } from './tracing';
+import { startPostHogLogging } from './logging';
+import { startPostHogTracing } from './tracing';
 
 const tracingEnabled = startPostHogTracing();
 if (tracingEnabled) {
@@ -26,22 +26,11 @@ if (logsEnabled) {
   );
 }
 
-const onShutdown = () => {
-  void shutdownPostHogTracing().catch((error: unknown) => {
-    console.warn(
-      `[PostHogTracing] shutdown failed: ${
-        error instanceof Error ? error.message : 'unknown'
-      }`,
-    );
-  });
-  void shutdownPostHogLogging().catch((error: unknown) => {
-    console.warn(
-      `[PostHogLogs] shutdown failed: ${
-        error instanceof Error ? error.message : 'unknown'
-      }`,
-    );
-  });
-};
-
-process.once('SIGTERM', onShutdown);
-process.once('SIGINT', onShutdown);
+// Deliberately NO signal handlers here. The preload used to register
+// process.once(SIGTERM/SIGINT) handlers that shut the exporters down at the
+// instant of the signal, racing Nest's enableShutdownHooks drain and dropping
+// every span/log emitted while the app closed. Exporter shutdown now runs
+// AFTER app.close() via TelemetryShutdownService.onApplicationShutdown
+// (analytics/telemetry-shutdown.service.ts) — the last lifecycle hook on both
+// entry points. A SIGTERM before Nest wires its hooks terminates the process
+// with nothing valuable buffered, which is acceptable.

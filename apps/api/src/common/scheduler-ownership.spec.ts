@@ -70,6 +70,22 @@ describe('describeSchedulerOwnership', () => {
     ).toContain('telegram=on');
   });
 
+  it('given a real token but TELEGRAM_POLLER_ENABLED=false > then telegram reports off (web keeps the token for initData verification only)', () => {
+    expect(
+      describeSchedulerOwnership({
+        TELEGRAM_BOT_TOKEN: '12345:real-token',
+        TELEGRAM_POLLER_ENABLED: 'false',
+      }),
+    ).toContain('telegram=off');
+    // Only the literal string 'false' disables — same idiom as CRON_ENABLED.
+    expect(
+      describeSchedulerOwnership({
+        TELEGRAM_BOT_TOKEN: '12345:real-token',
+        TELEGRAM_POLLER_ENABLED: 'FALSE',
+      }),
+    ).toContain('telegram=on');
+  });
+
   it('given only a login-verification token > then Telegram poller ownership stays off', () => {
     expect(
       describeSchedulerOwnership({

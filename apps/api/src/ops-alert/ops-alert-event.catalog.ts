@@ -26,6 +26,8 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.withdrawal.requested',
   'ops.offers.pending_review_batch',
   'ops.affiliate.stuck_mint_reservations',
+  'ops.scheduler.heartbeat_stale',
+  'ops.scheduler.heartbeat_conflict',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -138,6 +140,38 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       // operator to "Admin → Stuck reservations" sent them to a screen that
       // does not exist. Name the actual superadmin API instead.
       'Inspect with GET /admin/affiliate/stuck-reservations, clear with POST /admin/affiliate/stuck-reservations/clear.',
+    ],
+  },
+  'ops.scheduler.heartbeat_stale': {
+    key: 'ops.scheduler.heartbeat_stale',
+    label: 'Scheduled-job owner heartbeat stale (ops)',
+    tag: 'Scheduler',
+    subject: () => 'Scheduled-job owner is down — money crons are not running',
+    lines: (vars) => [
+      'The legacy-cron owner has stopped writing its liveness heartbeat (the last writer is named below — normally gogocash-worker).',
+      'Monthly rank payout, daily point awards, conversion sync, and media recovery are NOT running while it is down.',
+      ...optionalLine('Last beat at', vars.occurredAt),
+      ...optionalLine('Last writer', vars.items),
+      ...optionalLine('Owner token', vars.reference),
+      'Check the gogocash-worker service in Railway (deployment status, crash loop past its restart budget, App Sleeping).',
+      'Verify recovery with: railway logs --service gogocash-worker | grep scheduler-ownership',
+    ],
+  },
+  'ops.scheduler.heartbeat_conflict': {
+    key: 'ops.scheduler.heartbeat_conflict',
+    label: 'Multiple scheduled-job owners detected (ops)',
+    tag: 'Scheduler',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      return `${count || 'Multiple'} scheduled-job owners detected — legacy crons multi-firing`;
+    },
+    lines: (vars) => [
+      `${vars.count?.trim() || 'Multiple'} services wrote a FRESH legacy-cron heartbeat: CRON_ENABLED is on for more than one service.`,
+      'Every legacy cron is multi-firing (duplicate provider calls and scans). Money writes are DB-fenced, but this violates the audited single-owner invariant.',
+      ...optionalLine('Services', vars.items),
+      ...optionalLine('Owner tokens', vars.reference),
+      ...optionalLine('Detected at', vars.occurredAt),
+      'Set CRON_ENABLED=false on every service except gogocash-worker — see docs/railway-env-matrix.md, Legacy cron gate.',
     ],
   },
 };

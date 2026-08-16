@@ -163,7 +163,7 @@ Core imports:
 - `MongooseModule.forRoot(process.env.MONGO_URI)`
 - Platform modules: `AnalyticsModule`, `PolicyModule`, `GototrackModule`, `CustomerBillingModule`
 - Domain modules: `AuthModule`, `AdminModule`, `UserModule`, `OfferModule`, `BrandModule`, `WithdrawModule`, `GoogleDriveModule`, `PointModule`, `InvolveModule`, `TasksModule`
-- `TelegramBotModule` is registered conditionally — only when `TELEGRAM_BOT_TOKEN` is set and not `'PLACEHOLDER'`.
+- `TelegramBotModule` is registered conditionally — only when `TELEGRAM_BOT_TOKEN` is a real token (trimmed, not `'PLACEHOLDER'`) AND `TELEGRAM_POLLER_ENABLED` is not the literal `'false'` (`src/common/telegram-poller-gate.ts`). The web service keeps the token for Mini App initData verification with the poller gate off; the worker service runs the poller.
 
 ### 4.3 Request Flow Pattern
 

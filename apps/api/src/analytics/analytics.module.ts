@@ -14,6 +14,7 @@ import {
 } from './schemas/posthog-person-deletion.schema';
 import { AnalyticsOutboxService } from './analytics-outbox.service';
 import { AnalyticsOutboxConsumerService } from './analytics-outbox-consumer.service';
+import { TelemetryShutdownService } from './telemetry-shutdown.service';
 import {
   AnalyticsOutbox,
   AnalyticsOutboxSchema,
@@ -35,6 +36,9 @@ import {
     PosthogPersonDeletionService,
     AnalyticsOutboxService,
     AnalyticsOutboxConsumerService,
+    // Runs onApplicationShutdown (the LAST hook in app.close()) so the OTLP
+    // exporters outlive every onModuleDestroy flush — see the service comment.
+    TelemetryShutdownService,
   ],
   exports: [
     AnalyticsService,

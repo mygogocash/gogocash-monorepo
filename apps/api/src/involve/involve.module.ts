@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { InvolveService } from './involve.service';
 import { InvolveController } from './involve.controller';
+import { InvolveTokenPrewarmCron } from './involve-token-prewarm.cron';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { CacheModule } from '@nestjs/cache-manager';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -70,6 +71,7 @@ import {
   // admin/gototrack/offer/point/withdraw inject InvolveService.
   providers: [
     InvolveService,
+    InvolveTokenPrewarmCron,
     ConversionIngestService,
     JwtService,
     RateLimitGuard,

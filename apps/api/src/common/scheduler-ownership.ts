@@ -1,12 +1,14 @@
 /**
  * One-line summary of which single-owner resources THIS instance holds.
  *
- * During the beta/cutover two API stacks share one database, and exactly one
- * may own the legacy crons, quest-v2 jobs, and the Telegram poller at a time
- * (withdrawals is the global kill-switch state). Logged once at bootstrap so
- * the single-owner audit is a log grep on each stack instead of guesswork.
+ * Multiple API-image services share one database (beta/cutover stacks, and the
+ * gogocash-worker service), and exactly one may own the legacy crons, quest-v2
+ * jobs, and the Telegram poller at a time (withdrawals is the global
+ * kill-switch state). Logged once at bootstrap (both dist/main and dist/worker)
+ * so the single-owner audit is a log grep on each service instead of guesswork.
  */
 import { isLegacyCronEnabled } from './legacy-cron-gate';
+import { isTelegramPollerEnabled } from './telegram-poller-gate';
 import {
   isWithdrawalRequestsEnabled,
   isWithdrawalSettlementsEnabled,
@@ -28,11 +30,11 @@ export function describeSchedulerOwnership(
   const questProvisionalConsumer =
     env.QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED?.trim().toLowerCase() ===
     'true';
-  // Same gating as app.module.ts: the Telegram module only loads for a real
-  // token (set and not the PLACEHOLDER sentinel).
-  const telegram = Boolean(
-    env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_BOT_TOKEN !== 'PLACEHOLDER',
-  );
+  // Same gating as app.module.ts: real token (trimmed, not the PLACEHOLDER
+  // sentinel) AND the poller not disabled via TELEGRAM_POLLER_ENABLED=false.
+  // Pass the whole env object so an injected env stays authoritative — the
+  // gate must not fall back to ambient process.env for omitted keys.
+  const telegram = isTelegramPollerEnabled(env);
   const withdrawals = isWithdrawalsEnabled(env.WITHDRAWALS_ENABLED);
   const withdrawalRequests = isWithdrawalRequestsEnabled(
     env.WITHDRAWAL_REQUESTS_ENABLED,

@@ -1,11 +1,11 @@
 # Railway env-var / secret matrix (GoGoCash)
 
-Authoritative list of every environment variable the three deployable services need on Railway,
+Authoritative list of every environment variable the deployable services need on Railway,
 classified by when it matters. Non-secret values are the staging defaults from
 `.github/workflows/deploy-*-staging.yml` and the per-app `.env.example`. Swap staging hostnames
 (`*-staging.gogocash.co`, `gogocash-catalog-staging`) for production equivalents in a prod environment.
 
-Railway project **GoGoCash** · services `gogocash-api`, `gogocash-admin`, `app-web` (`@gogocash/mobile`), `MongoDB`.
+Railway project **GoGoCash** · services `gogocash-api`, `gogocash-admin`, `app-web` (`@gogocash/mobile`), `gogocash-worker` (same env contract as `gogocash-api` with the single-owner split applied — see Legacy cron gate), `MongoDB`.
 
 ## Classification
 
@@ -14,7 +14,8 @@ Railway project **GoGoCash** · services `gogocash-api`, `gogocash-admin`, `app-
 - **BUILD-TIME** — inlined into the image at build (must be set _before_ the build; Railway forwards a
   service variable as a Docker build arg only when the Dockerfile declares a matching `ARG`).
 
-> `PORT` is injected by Railway for all three services — never set it manually.
+> `PORT` is injected by Railway for every service — never set it manually. The worker
+> binds no port (application context, no HTTP) and simply ignores it.
 
 ## The one boot-critical var (API)
 
@@ -78,7 +79,9 @@ railway variables --set 'INVOLVE_AI_API_KEY=<SET_ME: FAILS CLOSED on /involve/cr
 # Telegram commands are intentionally commented: replace the placeholder and
 # uncomment only after the corresponding rollout is approved.
 # railway variables --set 'TELEGRAM_LOGIN_BOT_TOKEN=<SET_ME: Login Widget BotFather token>' --service gogocash-api
-# railway variables --set 'TELEGRAM_BOT_TOKEN=<SET_ME: poller/Mini App BotFather token; single owner only>' --service gogocash-api
+# railway variables --set 'TELEGRAM_BOT_TOKEN=<SET_ME: poller/Mini App BotFather token>' --set 'TELEGRAM_POLLER_ENABLED=false' --service gogocash-api
+# railway variables --set 'TELEGRAM_BOT_TOKEN=<SET_ME: same token>' --set 'TELEGRAM_POLLER_ENABLED=true' --service gogocash-worker
+# (token on every HTTP instance for Mini App initData; poller single-owner via the flag — see Special notes)
 railway variables --set 'RESEND_API_KEY=<SET_ME: email OTP/invites>' --service gogocash-api
 railway variables --set 'POSTHOG_KEY=<SET_ME: empty disables analytics>' --service gogocash-api
 # Production MUST be enforce (API rejects boot on missing/shadow/unknown).
@@ -138,10 +141,45 @@ railway variables --set 'CRON_ENABLED=false' --service gogocash-api
 Gates every LEGACY in-process scheduled job (conversion sync, point awards, monthly
 payout, account-deletion purge, media recovery). Only the literal string `false`
 disables — any other value (or unset) leaves the jobs running. Use it to single-own
-scheduled jobs when two API stacks share one database: exactly one stack keeps the
-default (enabled), the other sets `CRON_ENABLED=false`. Quest task-v2 jobs are
-governed solely by `QUEST_TASK_V2_ENABLED` (above) and ignore this gate; the
-`legacy-cron-gate.sweep` spec enforces both sides of that split.
+scheduled jobs when multiple API-image services share one database: exactly one
+keeps the default (enabled), every other sets `CRON_ENABLED=false`. Quest task-v2
+jobs are governed solely by `QUEST_TASK_V2_ENABLED` (above) and ignore this gate;
+the `legacy-cron-gate.sweep` spec enforces both sides of that split.
+
+With the `gogocash-worker` service live (config-as-code `/apps/api/railway.worker.json`,
+start command `dist/worker`), the intended split is EXPLICIT on both sides — never rely
+on "unset" for the worker, because Railway's variable-copy workflow would carry the api's
+`false` values across:
+
+```bash
+railway variables --set 'CRON_ENABLED=false' --set 'TELEGRAM_POLLER_ENABLED=false' --service gogocash-api
+railway variables --set 'CRON_ENABLED=true'  --set 'TELEGRAM_POLLER_ENABLED=true'  --service gogocash-worker
+```
+
+`QUEST_TASK_V2_ENABLED` / `QUEST_PROVISIONAL_SCORE_*` are also single-owner resources but are
+NOT covered by this pair: their jobs use Mongo leases/atomic claims, so running them on both
+services is safe (duplicate scans, no double-writes) during transition — still, prefer assigning
+them to the worker once it is stable. Provisioning checklist for `gogocash-worker` (the audit
+tooling is contract-listed and will not see the service until these land):
+`scripts/railway-config-drift.mjs` `SERVICE_CONTRACTS.production` row (`kind: "always-on"`,
+configPath `apps/api/railway.worker.json`), `scripts/railway-lane-check.mjs`
+`expectedProductionLane.services` entry, and a `build_plan` target in
+`scripts/railway-apply-secrets.sh` so secret rotation reaches the worker.
+
+Verify on both services after deploy: `railway logs --service <svc> | grep scheduler-ownership`
+— exactly one service may report `legacy_crons=on`, exactly one `telegram=on`, and check the
+`quest_v2=` / `quest_provisional=` fields match the intended owner too.
+
+Runtime liveness is continuous, not deploy-time-only: the cron owner writes a Mongo
+heartbeat every 30s (`scheduler-heartbeat.writer.ts`), and a watchdog on every service
+emails `OPS_ALERT_EMAIL` if it goes stale for 10 minutes (dead worker — money crons
+silently stopped) or if two live owners are detected (`CRON_ENABLED` on twice). One
+alert per UTC day per episode; dedup is the ops-alert delivery ledger. ONE case is
+deliberately never alerted: an owner that has NEVER beaten (empty heartbeat
+collection — indistinguishable from a pre-split environment), so the log-grep
+verification above is mandatory at provisioning time, not optional. Kill switch:
+`SCHEDULER_WATCHDOG_ENABLED=false` (literal string; per-service) silences the
+watchdog during planned long worker downtime — see knowledge/delivery/kill-switches.md.
 
 ### Quest auto-close gate (RUNTIME-LAZY)
 
@@ -308,9 +346,12 @@ Web `posthog-js` sets `api_host: "/ingest"`. **Do not** add an equivalent proxy 
 - **Telegram login and polling have separate runtime gates.**
   `TELEGRAM_LOGIN_BOT_TOKEN` verifies Login Widget callbacks without starting a
   poller or enabling Mini App login. `TELEGRAM_BOT_TOKEN` verifies Mini App
-  initData and changes the dependency graph (`app.module.ts:57-60`) by loading
-  `TelegramBotModule`; exactly one deployed API instance may own it. Leave both
-  unset to keep both Telegram authentication paths fail-closed.
+  initData on every HTTP-serving instance, and — unless
+  `TELEGRAM_POLLER_ENABLED=false` (literal string, `common/telegram-poller-gate.ts`)
+  — also loads `TelegramBotModule` and starts the getUpdates poller. Exactly one
+  deployed service may run the poller (`gogocash-worker` once the split is live);
+  HTTP instances keep the token with the poller gate set to `false`. Leave both
+  tokens unset to keep both Telegram authentication paths fail-closed.
 - **Fail-closed secrets**: `INVOLVE_POSTBACK_SECRET`, `OPTIMISE_POSTBACK_SECRET`, `ACCESSTRADE_POSTBACK_SECRET`, and `INVOLVE_AI_API_KEY` reject every request when empty. Optimise/Accesstrade pull cron does not use the postback secrets.
 - **Partner Program**: after setting `OPTIMISE_POSTBACK_SECRET` / `ACCESSTRADE_POSTBACK_SECRET`, append `?token=<secret>` (or `&token=`) on the vendor postback URL in each network's portal. `PARTNER_SIGNING_KEK` is required only for HMAC signing-secret envelope encrypt/decrypt; leave unset to keep that path unavailable. Per-partner kill switch is exact-string `PARTNER_<KEY>_ENABLED=false` (e.g. `PARTNER_MINIPAY_ENABLED=false`).
 - **Admin "boots ≠ works"**: without `NEXTAUTH_SECRET` the Next.js server binds the port (looks deployed) but

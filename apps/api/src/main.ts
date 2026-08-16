@@ -1,4 +1,4 @@
-import { Logger, ValidationPipe } from '@nestjs/common';
+import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { type NextFunction, type Request, type Response } from 'express';
@@ -17,27 +17,22 @@ import {
 } from './common/cors-origins';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from './common/validation-pipe.options';
 import { shouldExposeApiDocs } from './common/api-docs-exposure';
-import { describeSchedulerOwnership } from './common/scheduler-ownership';
-import { assertProductionClosedWithdrawalContainment } from './withdraw/withdraw-gate';
+import { runBootstrapPreflight } from './common/bootstrap-preflight';
 import {
   DEPLOYMENT_REVISION_HEADER,
   getDeploymentProofIfAvailable,
 } from './offer/deployment-proof';
-import { resolveNestLoggerForPostHog } from './analytics/logging.nest-logger';
 import { registerApiBodyParsers } from './common/register-api-body-parsers';
 
 async function bootstrap() {
-  assertProductionClosedWithdrawalContainment();
-  // Single-owner audit line: which of the shared-DB singleton resources this
-  // instance holds (see scheduler-ownership.ts). Must stay one greppable line.
-  Logger.log(describeSchedulerOwnership(), 'Bootstrap');
+  // Safety prologue shared with src/worker.ts (withdrawal containment assert,
+  // scheduler-ownership audit line, PostHog dual-write logger resolution).
+  const bootstrapOptions = runBootstrapPreflight();
   // rawBody preserves the unparsed buffer on request.rawBody for routes that
   // verify HMAC signatures (e.g. catalog webhooks).
-  // PostHog Logs: when POSTHOG_LOGS_ENABLED, dual-write Nest Logger to OTLP.
-  const posthogLogger = resolveNestLoggerForPostHog();
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     rawBody: true,
-    ...(posthogLogger ? { logger: posthogLogger } : {}),
+    ...bootstrapOptions,
   });
   const deploymentProof = getDeploymentProofIfAvailable();
   if (deploymentProof) {

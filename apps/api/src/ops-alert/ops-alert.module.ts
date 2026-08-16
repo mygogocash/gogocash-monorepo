@@ -11,6 +11,13 @@ import {
   OpsAlertDelivery,
   OpsAlertDeliverySchema,
 } from './schemas/ops-alert-delivery.schema';
+import {
+  SchedulerHeartbeat,
+  SchedulerHeartbeatSchema,
+} from './schemas/scheduler-heartbeat.schema';
+import { SchedulerHeartbeatWatchdogCron } from './scheduler-heartbeat-watchdog.cron';
+import { SchedulerHeartbeatWatchdogService } from './scheduler-heartbeat-watchdog.service';
+import { SchedulerHeartbeatWriter } from './scheduler-heartbeat.writer';
 import { StuckMintReservationAlertService } from './stuck-mint-reservation-alert.service';
 import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
 
@@ -37,6 +44,8 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
     ConfigModule,
     MongooseModule.forFeature([
       { name: OpsAlertDelivery.name, schema: OpsAlertDeliverySchema },
+      // Legacy-cron owner liveness: the worker beats, every service watches.
+      { name: SchedulerHeartbeat.name, schema: SchedulerHeartbeatSchema },
       // Read-mostly: the sweep reads pending_review offers and stamps
       // ops_alerted_at. Re-registering a model name in a feature module is the
       // established pattern here (Withdraw is registered in both WithdrawModule
@@ -53,6 +62,9 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
     OfferPendingReviewAlertService,
     StuckMintReservationAlertService,
     StuckMintReservationCron,
+    SchedulerHeartbeatWriter,
+    SchedulerHeartbeatWatchdogService,
+    SchedulerHeartbeatWatchdogCron,
   ],
   exports: [
     OpsAlertService,

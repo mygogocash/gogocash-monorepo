@@ -53,17 +53,25 @@ recover forward as a replica set; do not roll the service back to standalone.
 
 ## 2. Provision services (staging)
 
-Create three services from the GitHub repo. For each set **Root Directory = `/`** and the
+Create the services from the GitHub repo. For each set **Root Directory = `/`** and the
 **Config-as-code path** to that service's `railway.json`:
 
 | Service | Root Dir | Config path | Replicas |
 |---|---|---|---|
 | `api` | `/` | `/apps/api/railway.json` | **1 (pin in Settings → Deploy)** |
+| `worker` | `/` | `/apps/api/railway.worker.json` | **1 (single-owner crons + Telegram poller)** |
 | `admin` | `/` | `/apps/admin/railway.json` | 1–2 |
 | `app-web` | `/` | `/apps/app/railway.json` | 1–2 |
 
-> **`api` replicas MUST stay at 1.** In-process `@nestjs/schedule` cron jobs have no
-> distributed lock; >1 replica double-fires money jobs (reward distribution, point award).
+> **`api` replicas MUST stay at 1 until the worker split is live.** In-process
+> `@nestjs/schedule` cron jobs have no distributed lock; >1 replica double-fires money
+> jobs (reward distribution, point award). The `worker` service (same image, start
+> command `dist/worker`, no HTTP) exists to take sole ownership of those jobs and the
+> Telegram poller: set `CRON_ENABLED=false` + `TELEGRAM_POLLER_ENABLED=false` on `api`
+> and EXPLICITLY `true`/`true` on the worker (never rely on unset — a Railway
+> variable-copy carries the api's `false` values across). Even after the split, bump `api` replicas only
+> after the in-memory rate limiter moves to a shared store (`auth/rate-limit.guard.ts`)
+> — per-IP/per-principal budgets multiply by replica count until then.
 
 The Dockerfile path is read from each `railway.json` (`build.dockerfilePath`). If you prefer
 the variable form, set `RAILWAY_DOCKERFILE_PATH` per service instead
