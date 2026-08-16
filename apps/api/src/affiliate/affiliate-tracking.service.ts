@@ -3,6 +3,7 @@ import {
   Injectable,
   Logger,
   ServiceUnavailableException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -14,6 +15,10 @@ import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 import { AffiliateNetworkProvider } from './affiliate-provider.interface';
 import { AffiliateProviderRegistry } from './affiliate-provider.registry';
 import { CreateTrackingLinkDto } from './dto/create-tracking-link.dto';
+import {
+  AFFILIATE_DESTINATION_UNVERIFIED_CODE,
+  isUnverifiedProductDeeplinkRequest,
+} from './product-deeplink-policy';
 import { reviewedMerchantAuthorities } from './merchant-authorities';
 
 // Re-exported: this module was its home before #1835 moved it somewhere loadable without the
@@ -395,6 +400,21 @@ export class AffiliateTrackingService {
       throw new BadRequestException(
         'deeplink host does not match the selected merchant',
       );
+    }
+
+    if (
+      isUnverifiedProductDeeplinkRequest({
+        source: request.source,
+        offerId: Number(offer.offer_id),
+        merchantId: Number(offer.merchant_id),
+        targetUrl: providerTargetUrl,
+      })
+    ) {
+      throw new UnprocessableEntityException({
+        message:
+          'Cashback tracking cannot preserve this product destination yet.',
+        code: AFFILIATE_DESTINATION_UNVERIFIED_CODE,
+      });
     }
 
     const provider = this.providers.providerFor(request.source);

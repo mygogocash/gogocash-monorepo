@@ -104,6 +104,7 @@ export type MintFallbackReason =
   | "unauthorized"
   | "terms_required"
   | "rate_limited"
+  | "destination_mismatch"
   | "server_error"
   /**
    * The program itself cannot be activated — the provider returned 422, which the
@@ -197,6 +198,22 @@ function fallbackReasonForStatus(status: number): MintFallbackReason {
   if (status === 422) return "offer_unavailable";
   if (status >= 500) return "server_error";
   return "http_error";
+}
+
+/**
+ * Product-targeted mints have one terminal provider contract failure that a
+ * bare 422 cannot identify. Preserve the API code so GoGoLink can keep the
+ * member in-app with an actionable, non-retryable reason instead of reporting
+ * a generic HTTP failure.
+ */
+export function mintFallbackReasonForHttpError(
+  status: number,
+  code?: string,
+): MintFallbackReason {
+  if (status === 422 && code === "AFFILIATE_DESTINATION_UNVERIFIED") {
+    return "destination_mismatch";
+  }
+  return fallbackReasonForStatus(status);
 }
 
 function readHttpStatus(error: unknown): number | null {
@@ -599,7 +616,7 @@ export async function activateManualTrackingLink({
       // indistinguishable from an Involve provider cap in error tracking.
       const code = readApiErrorCode(error);
       const { bucket, retryAfterSeconds } = readMintRateLimitMeta(error);
-      onFallback?.(fallbackReasonForStatus(status), {
+      onFallback?.(mintFallbackReasonForHttpError(status, code), {
         status,
         ...(code ? { code } : {}),
         ...(bucket ? { bucket } : {}),

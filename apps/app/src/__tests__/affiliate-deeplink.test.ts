@@ -14,6 +14,7 @@ import {
   type MintFallbackDetail,
   mintFallbackFingerprint,
   mintFallbackOrigin,
+  mintFallbackReasonForHttpError,
   mintUserTrackingLink,
   registerXtraClick,
 } from "@mobile/api/affiliateDeeplink";
@@ -48,6 +49,25 @@ describe("mintFallbackOrigin (#1236 follow-up)", () => {
     expect(mintFallbackOrigin("")).toBeNull();
     expect(mintFallbackOrigin("MISSING_AUTH")).toBeNull();
     expect(mintFallbackOrigin("PROVIDER_REJECTED")).toBeNull();
+  });
+});
+
+describe("mintFallbackReasonForHttpError (#1410 device follow-up)", () => {
+  it("classifies the verified provider product mismatch as terminal", () => {
+    expect(
+      mintFallbackReasonForHttpError(
+        422,
+        "AFFILIATE_DESTINATION_UNVERIFIED",
+      ),
+    ).toBe("destination_mismatch");
+  });
+
+  it("does not relabel unrelated 422 responses", () => {
+    // #1818 — a bare 422 is the named offer_unavailable failure; only the
+    // AFFILIATE_DESTINATION_UNVERIFIED code turns it into destination_mismatch.
+    expect(mintFallbackReasonForHttpError(422, "OTHER_ERROR")).toBe(
+      "offer_unavailable",
+    );
   });
 });
 
