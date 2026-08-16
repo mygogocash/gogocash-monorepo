@@ -19,7 +19,9 @@ describe('parseMarketAvailabilityBackfillOptions', () => {
   });
 
   it('applies only when asked', () => {
-    expect(parseMarketAvailabilityBackfillOptions(['--apply']).apply).toBe(true);
+    expect(parseMarketAvailabilityBackfillOptions(['--apply']).apply).toBe(
+      true,
+    );
   });
 
   it('lets --dry-run beat --apply, because ambiguity must not write', () => {
