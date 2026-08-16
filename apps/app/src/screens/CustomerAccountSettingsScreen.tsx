@@ -21,6 +21,7 @@ import {
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { isGoGoPassEnabled } from "@mobile/config/featureFlags";
 import { AppearanceSection } from "@mobile/components/AppearanceSection";
+import { BiometricUnlockSection } from "@mobile/components/BiometricUnlockSection";
 import { LanguageRegionSection } from "@mobile/components/LanguageRegionSection";
 import { LineAppIcon } from "@mobile/components/LineAppIcon";
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -130,6 +131,14 @@ export function CustomerAccountSettingsScreen() {
       {/* GoGoPass rollout flag: the Stripe subscription card is a GoGoPass
           surface — hidden builds drop it, neighbouring sections stay. */}
       {isGoGoPassEnabled() ? <SubscriptionSection /> : null}
+      {/*
+       * #1870. Renders nothing unless the rollout flag is on, the platform is
+       * native, and the device has a sufficiently secure biometric enrolled —
+       * so this is invisible everywhere today. Placed after Change Password
+       * because both are sign-in controls, and before Notifications because it
+       * is about access rather than messaging.
+       */}
+      <BiometricUnlockSection />
       <NotificationSection />
       <CommunitySection />
       <PdpaDataRightsSection />

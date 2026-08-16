@@ -370,6 +370,36 @@ describe("GoGoCash mobile launch contract", () => {
     expect(config.ios?.associatedDomains).toContain("applinks:app.gogocash.co");
   });
 
+  // #1870. The plugin writes NSFaceIDUsageDescription into every IPA whether or
+  // not we pass options, so the only question is WHICH string ships. Dropping
+  // back to the bare "expo-secure-store" entry silently restores the vendor
+  // default — a permission prompt that explains nothing — and nothing else in
+  // CI would notice, because the key is still present and the build still
+  // succeeds.
+  it("production launch contract > given the secure store plugin > then Face ID is explained in our own words", () => {
+    const config = mobileExpoConfig({ config: {} } as Parameters<
+      typeof mobileExpoConfig
+    >[0]);
+
+    const entry = (config.plugins ?? []).find(
+      (plugin: unknown) =>
+        Array.isArray(plugin) && plugin[0] === "expo-secure-store",
+    );
+
+    expect(
+      entry,
+      "expo-secure-store must be listed with options, not bare",
+    ).toBeDefined();
+    const faceIDPermission = (entry as [string, { faceIDPermission?: string }])
+      ?.[1]?.faceIDPermission;
+    expect(faceIDPermission).toBeTruthy();
+    expect(faceIDPermission).not.toBe(
+      "Allow $(PRODUCT_NAME) to access your Face ID biometric data.",
+    );
+    // Apple wants the reason, not the mechanism.
+    expect(faceIDPermission).toContain("sign in");
+  });
+
   it("mobile session contract > given web session fields > then preserves the same native keys", () => {
     expect(mobileSessionFields).toEqual([
       "_id",

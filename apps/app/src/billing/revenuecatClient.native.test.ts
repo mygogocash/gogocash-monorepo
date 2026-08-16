@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createRevenueCatPlatformClient } from "./revenuecatClient.native";
 
-function setup() {
+function setup({
+  preferredUILocale,
+}: { preferredUILocale?: string | null } = {}) {
   const monthly = {
     identifier: "$rc_monthly",
     product: {
@@ -30,13 +32,75 @@ function setup() {
   };
   return {
     annual,
-    client: createRevenueCatPlatformClient(async () => sdk),
+    client: createRevenueCatPlatformClient(
+      async () => sdk,
+      preferredUILocale === undefined ? undefined : () => preferredUILocale,
+    ),
     monthly,
     sdk,
   };
 }
 
 describe("native RevenueCat client", () => {
+  /*
+   * #1867 — the hosted paywall is rendered by RevenueCat, not by us, so it does
+   * NOT read the in-app language picker. A member who set the app to Thai on an
+   * English-locale phone saw an English paywall: the one screen in the app that
+   * asks for money was the one screen that ignored their language choice.
+   *
+   * `preferredUILocaleOverride` is a CONFIGURE-TIME option (it maps to the
+   * native `preferredLocale` argument) and the SDK's runtime-configuration
+   * surface covers login/logout, subscriber attributes and logging only — there
+   * is no runtime locale setter to fall back on. So it has to be right on the
+   * first configure call, which is what these three tests hold.
+   */
+  it("passes the in-app locale to the SDK so the hosted paywall matches the language picker", async () => {
+    const { client, sdk } = setup({ preferredUILocale: "th" });
+
+    await client.configure({ apiKey: "appl_public", appUserId: "account-a" });
+
+    expect(sdk.configure).toHaveBeenCalledWith({
+      apiKey: "appl_public",
+      appUserID: "account-a",
+      preferredUILocaleOverride: "th",
+    });
+  });
+
+  it("omits the override when no in-app locale is stored so the device locale still wins", async () => {
+    const { client, sdk } = setup({ preferredUILocale: null });
+
+    await client.configure({ apiKey: "appl_public", appUserId: "account-a" });
+
+    expect(sdk.configure).toHaveBeenCalledWith({
+      apiKey: "appl_public",
+      appUserID: "account-a",
+    });
+  });
+
+  it("still configures when the locale lookup throws", async () => {
+    const sdk = {
+      configure: vi.fn(),
+      getOfferings: vi.fn(async () => ({ current: null })),
+      logIn: vi.fn(async () => ({})),
+      purchasePackage: vi.fn(async () => ({})),
+      restorePurchases: vi.fn(async () => ({})),
+    };
+    const client = createRevenueCatPlatformClient(
+      async () => sdk,
+      () => {
+        throw new Error("locale store unavailable");
+      },
+    );
+
+    await client.configure({ apiKey: "appl_public", appUserId: "account-a" });
+
+    // A broken locale read must never block a purchase.
+    expect(sdk.configure).toHaveBeenCalledWith({
+      apiKey: "appl_public",
+      appUserID: "account-a",
+    });
+  });
+
   it("configures once and switches RevenueCat users with logIn", async () => {
     const { client, sdk } = setup();
 

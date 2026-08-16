@@ -108,6 +108,32 @@ function phoneLoginLookupCandidates(phoneE164: string): string[] {
   return thaiLegacyPhone ? [phoneE164, thaiLegacyPhone] : [phoneE164];
 }
 
+/**
+ * Normalize a stored or presented session version (#1880).
+ *
+ * A token minted before this field existed carries no `session_version`, and a
+ * user row predating it has none either. Both read as 0, so deploying this
+ * signs nobody out — only an actual revocation moves the number.
+ */
+function readSessionVersionValue(value: unknown): number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : 0;
+}
+
+/**
+ * The version to stamp into tokens for an already-loaded account.
+ *
+ * Every login path holds its `user` by the time it mints, so reading the value
+ * here costs nothing — whereas letting `issueSessionTokens` fall back to its own
+ * lookup would add a second database round trip to every sign-in.
+ */
+function readUserSessionVersion(user: unknown): number {
+  return readSessionVersionValue(
+    (user as { session_version?: unknown } | null)?.session_version,
+  );
+}
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -269,6 +295,7 @@ export class AuthService {
         }
         const tokens = await this.issueSessionTokens({
           userId: user._id.toString(),
+          session_version: readUserSessionVersion(user),
           firebaseId: user.id_firebase,
         });
         return {
@@ -344,6 +371,7 @@ export class AuthService {
       }
       const tokens = await this.issueSessionTokens({
         userId: user._id.toString(),
+        session_version: readUserSessionVersion(user),
         firebaseId: user.id_firebase,
       });
       return {
@@ -686,6 +714,7 @@ export class AuthService {
       }
       const tokens = await this.issueSessionTokens({
         userId: user._id.toString(),
+        session_version: readUserSessionVersion(user),
         firebaseId: user.id_firebase,
       });
       return {
@@ -723,6 +752,7 @@ export class AuthService {
     }
     const tokens = await this.issueSessionTokens({
       userId: user._id.toString(),
+      session_version: readUserSessionVersion(user),
       firebaseId: user.id_firebase,
     });
     return {
@@ -1512,7 +1542,11 @@ export class AuthService {
     };
   }
 
-  async generateToken(payload: { userId: string; firebaseId: string }) {
+  async generateToken(payload: {
+    userId: string;
+    firebaseId: string;
+    session_version?: number;
+  }) {
     const jwtSecret = process.env.JWT_SECRET;
     const token = this.jwtService.sign(payload, {
       secret: jwtSecret,
@@ -1530,6 +1564,7 @@ export class AuthService {
   async generateRefreshToken(payload: {
     userId: string;
     firebaseId: string;
+    session_version?: number;
   }): Promise<string> {
     const jwtSecret = process.env.JWT_SECRET;
     return this.jwtService.sign(
@@ -1541,16 +1576,78 @@ export class AuthService {
     );
   }
 
-  /** Access (1d) + refresh (30d) pair issued on every successful login. */
+  /**
+   * Access (1d) + refresh (30d) pair issued on every successful login.
+   *
+   * #1880: the session version is stamped into BOTH tokens here rather than at
+   * the thirteen call sites, so a fourteenth login path cannot mint an
+   * unrevokable credential by forgetting it. Callers that already hold the user
+   * pass `session_version` to skip the extra read; anyone who does not gets a
+   * lookup rather than an assumed 0, because assuming 0 for a revoked account
+   * would hand back a token the guard then rejects on every request.
+   */
   async issueSessionTokens(payload: {
     userId: string;
     firebaseId: string;
+    session_version?: number;
   }): Promise<{ token: string; refresh_token: string }> {
+    const session_version =
+      payload.session_version === undefined
+        ? await this.resolveSessionVersion(payload.userId)
+        : readSessionVersionValue(payload.session_version);
+    const claims = {
+      firebaseId: payload.firebaseId,
+      session_version,
+      userId: payload.userId,
+    };
     const [token, refresh_token] = await Promise.all([
-      this.generateToken(payload),
-      this.generateRefreshToken(payload),
+      this.generateToken(claims),
+      this.generateRefreshToken(claims),
     ]);
     return { token, refresh_token };
+  }
+
+  private async resolveSessionVersion(userId: string): Promise<number> {
+    try {
+      const user = await this.userService.findOne({
+        _id: new Types.ObjectId(userId),
+      });
+      return readSessionVersionValue(
+        (user as { session_version?: unknown } | null)?.session_version,
+      );
+    } catch {
+      // A lookup failure must not block a login the caller already authorized.
+      // Minting at 0 is safe: it is the pre-revocation value, so the guard
+      // accepts it only while the account has never been revoked.
+      return 0;
+    }
+  }
+
+  /**
+   * Sign out every session for one account (#1880).
+   *
+   * Incrementing the version invalidates every previously minted access and
+   * refresh token: the guard compares on every request behind a 60s cache, so
+   * revocation takes effect within a minute.
+   */
+  async revokeAllSessions(
+    userId: string,
+  ): Promise<{ session_version: number }> {
+    let objectId: Types.ObjectId;
+    try {
+      objectId = new Types.ObjectId(userId);
+    } catch {
+      throw new UnauthorizedException('Invalid session');
+    }
+
+    // Atomic $inc, not read-then-write: two concurrent revocations must not
+    // both land on the same version. A null return means no such account —
+    // never create state for one.
+    const next = await this.userService.incrementSessionVersion(objectId);
+    if (next === null) {
+      throw new UnauthorizedException('Invalid session');
+    }
+    return { session_version: next };
   }
 
   /**
@@ -1570,6 +1667,7 @@ export class AuthService {
       userId?: string;
       firebaseId?: string;
       typ?: string;
+      session_version?: unknown;
     };
     try {
       decoded = this.jwtService.verify(raw, {
@@ -1595,8 +1693,21 @@ export class AuthService {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
 
+    // #1880. Until this check existed, any correctly-signed refresh token was
+    // good for its full 30 days and nothing could take it back. A stale version
+    // means the account signed out everywhere after this token was minted.
+    const currentSessionVersion = readSessionVersionValue(
+      (user as { session_version?: unknown }).session_version,
+    );
+    if (
+      readSessionVersionValue(decoded.session_version) !== currentSessionVersion
+    ) {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+
     const tokens = await this.issueSessionTokens({
       userId: user._id.toString(),
+      session_version: readUserSessionVersion(user),
       firebaseId: String(user.id_firebase ?? decoded.firebaseId ?? ''),
     });
     // #1496 — the controller links X-PDPA-Consent-ID to this owner and then
@@ -1776,6 +1887,7 @@ export class AuthService {
     }
     const tokens = await this.issueSessionTokens({
       userId: user._id.toString(),
+      session_version: readUserSessionVersion(user),
       firebaseId: String(user.id_firebase ?? ''),
     });
 
@@ -1985,6 +2097,7 @@ export class AuthService {
 
     const tokens = await this.issueSessionTokens({
       userId: user._id.toString(),
+      session_version: readUserSessionVersion(user),
       firebaseId: syntheticFirebaseId,
     });
 
@@ -2160,6 +2273,7 @@ export class AuthService {
 
         const tokens = await this.issueSessionTokens({
           userId: user._id.toString(),
+          session_version: readUserSessionVersion(user),
           firebaseId: user.id_firebase || `line_${payload.id_line}`,
         });
 
@@ -2211,6 +2325,7 @@ export class AuthService {
 
       const tokens = await this.issueSessionTokens({
         userId: user._id.toString(),
+        session_version: readUserSessionVersion(user),
         firebaseId: user.id_firebase || `line_${payload.id_line}`,
       });
 
@@ -2318,6 +2433,7 @@ export class AuthService {
 
         const tokens = await this.issueSessionTokens({
           userId: user._id.toString(),
+          session_version: readUserSessionVersion(user),
           firebaseId: user.id_firebase || `email_${email}`,
         });
 
@@ -2359,6 +2475,7 @@ export class AuthService {
 
       const tokens = await this.issueSessionTokens({
         userId: user._id.toString(),
+        session_version: readUserSessionVersion(user),
         firebaseId: user.id_firebase || `email_${email}`,
       });
 

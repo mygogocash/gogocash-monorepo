@@ -181,6 +181,25 @@ export function isGoLinkEnabled(): boolean {
   return resolveGoLinkMode() === "enabled";
 }
 
+// ── Biometric unlock (#1870) ────────────────────────────────────────────────
+// Inverts the file's default-ON contract: ONLY the literal "1" enables it.
+//
+// The default-ON rule exists so an omitted `ARG` in Dockerfile.web.railway
+// cannot hide a surface that already shipped — the GoGoPass beta leak. Here the
+// failure mode runs the other way. An omitted var would put a biometric gate
+// over a money-path credential on every customer's device, and the behaviours
+// that decide whether that is safe (a prompt actually appearing on read, key
+// invalidation after re-enrolment, delete-requires-auth) are only observable on
+// physical hardware, which CI cannot exercise. A keychain ACL that can strand a
+// refresh token permanently has to fail closed.
+//
+// Enabling also needs a store build, never an OTA update: the Info.plist
+// NSFaceIDUsageDescription and the Android backup rules are both written at
+// prebuild by the expo-secure-store config plugin.
+export function isBiometricUnlockEnabled(): boolean {
+  return process.env.EXPO_PUBLIC_ENABLE_BIOMETRIC_UNLOCK === "1";
+}
+
 // Which profile menu hrefs are hidden by which flag. Shared by ALL
 // profileHubMenuItems consumers (profile hub, desktop rail, account popover) so
 // no menu surface can be missed when a flag flips.
