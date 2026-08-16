@@ -1,4 +1,5 @@
 import { webWithdrawMethodPage } from "@mobile/design/webDesignParity";
+import { normalizePayoutDigits } from "@gogocash/contracts";
 import { randomUUID as createNativeUuid } from "expo-crypto";
 
 import type { WithdrawMethodRecord } from "./api";
@@ -69,9 +70,13 @@ export function resolveBankCode(bankName: string): string {
  * Normalize formatting that banks and password managers commonly paste while
  * preserving every other character for explicit validation. Silently deleting
  * letters would turn a typo into a different payout destination.
+ *
+ * Delegates to `@gogocash/contracts` so the client and the API agree on one
+ * definition — the API now enforces the same rules on POST /withdraw,
+ * /withdraw/bank-transfer, and POST/PATCH /withdraw/methods.
  */
 export function normalizeDigitPayoutAccountInput(value: string): string {
-  return value.replace(/[\s-]/g, "");
+  return normalizePayoutDigits(value);
 }
 
 export function isDigitPayoutAccountInput(value: string): boolean {

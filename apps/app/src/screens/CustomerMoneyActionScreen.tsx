@@ -95,6 +95,11 @@ import {
   PayoutAccountValidationError,
 } from "@mobile/withdraw/payoutMethodModel";
 import {
+  PAYOUT_ACCOUNT_NUMBER_MAX_DIGITS,
+  PAYOUT_ACCOUNT_NUMBER_MIN_DIGITS,
+  canonicalThaiMobile,
+} from "@gogocash/contracts";
+import {
   resolveWithdrawAvailableBalance,
   resolveWithdrawAvailableBalanceUsd,
   shouldBlockWithdrawForm,
@@ -858,13 +863,16 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       if (!ppEnglishName.trim())
         errs.push(tc("English owner name is required."));
 
-      if (
-        !accountErrorType &&
-        ppIdType === "phone" &&
-        normalizedCode.length < 9
-      ) {
-        errs.push(tc("PromptPay phone must be at least 9 digits."));
-        accountErrorType = "invalid_length";
+      // Shape rules come from @gogocash/contracts so the client cannot accept
+      // what the API rejects. The previous `length < 9` phone rule accepted a
+      // 25-digit "phone", and disagreed with the account-setup flow's own
+      // isThaiMobileValid on the same number.
+      if (!accountErrorType && ppIdType === "phone") {
+        const canonical = canonicalThaiMobile(normalizedCode);
+        if (canonical.length !== 10 || !canonical.startsWith("0")) {
+          errs.push(tc("Enter a valid Thai mobile number."));
+          accountErrorType = "invalid_length";
+        }
       }
       if (
         !accountErrorType &&
@@ -894,6 +902,16 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       } else if (!isDigitPayoutAccountInput(normalizedAccountNo)) {
         errs.push(tc("Account number must contain digits only."));
         accountErrorType = "invalid_format";
+      } else if (
+        normalizedAccountNo.length < PAYOUT_ACCOUNT_NUMBER_MIN_DIGITS ||
+        normalizedAccountNo.length > PAYOUT_ACCOUNT_NUMBER_MAX_DIGITS
+      ) {
+        // Bounds shared with the API, so the client cannot submit something
+        // the server will reject once enforcement is on. The message is a
+        // STATIC literal: tc() resolves Thai by looking up the English text
+        // itself, so an interpolated string could never match a catalog key.
+        errs.push(tc("Account number must be 4-20 digits."));
+        accountErrorType = "invalid_length";
       }
       if (!bankAccountName.trim()) errs.push(tc("Account name is required."));
 

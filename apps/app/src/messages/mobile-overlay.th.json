@@ -762,5 +762,7 @@
   "privacyCenterTurnAllOff": "ปิดทั้งหมด",
   "privacyCenterHeroState": "เปิดใช้งาน {on} จาก {total} รายการ",
   "referralInvitePages": "หน้ารายการเชิญเพื่อน",
-  "referralInvitePageSummary": "หน้า {page} จาก {pageCount} · {total} รายการ"
+  "referralInvitePageSummary": "หน้า {page} จาก {pageCount} · {total} รายการ",
+  "mobileW2_298": "กรุณากรอกเบอร์โทรศัพท์มือถือไทยให้ถูกต้อง",
+  "mobileW2_299": "เลขที่บัญชีต้องมี 4-20 หลัก"
 }
