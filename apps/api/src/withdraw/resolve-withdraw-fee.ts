@@ -14,10 +14,7 @@ export type WithdrawFeeDiscountMode = 'fixed' | 'percent' | 'waive';
  * resolves identically instead of keeping a second, older copy of the rule
  * that could quote a fee this server would not charge (#1905).
  */
-export type {
-  WithdrawFeeRateLike,
-  WithdrawFeeRegionRuleLike,
-} from '@gogocash/contracts';
+export type { WithdrawFeeRateLike } from '@gogocash/contracts';
 
 export type WithdrawFeeCouponLike = {
   _id: string;

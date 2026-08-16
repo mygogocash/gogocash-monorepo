@@ -76,7 +76,7 @@ const LEGAL_LOCALES: Record<Market, LegalLocale> = {
 };
 
 /** The base document is the Thai one; a market with no variant falls back to it. */
-export const BASE_LEGAL_LOCALE = THAI;
+const BASE_LEGAL_LOCALE = THAI;
 
 /**
  * Matches the `-<market>` suffix of a variant slug. Only launched markets are
