@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import type { Cache } from 'cache-manager';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { User } from 'src/user/schemas/user.schema';
@@ -11,6 +13,14 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import { resolvePublicOfferLogo } from 'src/offer/offer-logo.util';
 import { FavoriteOffer } from 'src/offer/schemas/favorite-offer.schema';
 import { Point } from 'src/point/schemas/point.schema';
+import {
+  GROWTH_TRUTH_CACHE_KEY,
+  GROWTH_TRUTH_CACHE_TTL_MS,
+  GrowthTruthBlock,
+  buildGrowthTruthBlock,
+  distinctIdSet,
+  growthTruthWindows,
+} from './growth-truth';
 
 type DashboardBucket = {
   count: number;
@@ -792,7 +802,13 @@ export class DashboardService {
     private readonly favoriteOfferModel: Model<FavoriteOffer>,
     @InjectModel(Point.name)
     private readonly pointModel: Model<Point>,
+    // AdminModule already registers CacheModule (in-process store), so this
+    // resolves without module changes. Used to hold the growth_truth block for
+    // 10 minutes so the dashboard poll cannot stampede the distinct queries.
+    @Inject(CACHE_MANAGER) private readonly cacheManager: Cache,
   ) {}
+
+  private readonly logger = new Logger(DashboardService.name);
 
   async getStats() {
     const [gogocashUsers, mycashbackUsers] = await Promise.all([
@@ -825,6 +841,12 @@ export class DashboardService {
 
   async getInsights(rawRange = '30d') {
     const now = new Date();
+    // Kicked off first so the growth queries overlap the main aggregation
+    // fan-out below. Always trailing-30d from now — deliberately independent
+    // of the selected range, because MAU / retention definitions are fixed
+    // windows the founder signs, not chart filters. Never rejects: a growth
+    // failure downgrades to an absent block, not a dead dashboard.
+    const growthTruthPromise = this.resolveGrowthTruth(now);
     const window = dashboardRange(rawRange, now);
     const earliestConversionBoundary =
       window.prior?.from ?? window.current.from;
@@ -1993,7 +2015,143 @@ export class DashboardService {
         ...emptyQuestMetrics(),
         ...questCountsFromFacet(questFacet as never),
       },
+      // ADDITIVE optional block — the admin decoder tolerates additive blocks
+      // and absence. `undefined` disappears at JSON serialization, so a
+      // failed computation omits the key from the wire response entirely.
+      // Definitions are proposed, founder sign-off pending (see
+      // ./growth-truth.ts for the full definition text and caveats).
+      growth_truth: await growthTruthPromise,
     };
+  }
+
+  /**
+   * Returns the growth_truth block, cached in-process for 10 minutes so the
+   * dashboard poll cannot stampede the distinct queries. Cache faults are
+   * treated as misses; computation faults omit the block (never fabricate,
+   * never fail the dashboard for an additive metric).
+   */
+  private async resolveGrowthTruth(
+    now: Date,
+  ): Promise<GrowthTruthBlock | undefined> {
+    try {
+      const cached = await this.cacheManager.get<GrowthTruthBlock>(
+        GROWTH_TRUTH_CACHE_KEY,
+      );
+      if (cached) return cached;
+    } catch (error) {
+      this.logger.warn(
+        `growth_truth cache read failed; recomputing: ${String(error)}`,
+      );
+    }
+    try {
+      const block = await this.computeGrowthTruth(now);
+      try {
+        await this.cacheManager.set(
+          GROWTH_TRUTH_CACHE_KEY,
+          block,
+          GROWTH_TRUTH_CACHE_TTL_MS,
+        );
+      } catch (error) {
+        this.logger.warn(
+          `growth_truth cache write failed; block still served: ${String(error)}`,
+        );
+      }
+      return block;
+    } catch (error) {
+      this.logger.warn(
+        `growth_truth computation failed; omitting block: ${String(error)}`,
+      );
+      return undefined;
+    }
+  }
+
+  private async computeGrowthTruth(now: Date): Promise<GrowthTruthBlock> {
+    const windows = growthTruthWindows(now);
+    const [
+      registeredUsers,
+      cohortUserIds,
+      activeGroups30d,
+      shopperGroups30d,
+      activeGroups7d,
+    ] = await Promise.all([
+      // registered_users: the schema's only disable/delete flag is `disabled`.
+      this.userModel.countDocuments({ disabled: { $ne: true } }),
+      // D30 cohort: users created 30-37 days ago (7-day cohort), by _id.
+      this.userModel.distinct('_id', {
+        createdAt: { $gte: windows.d30Cohort.from, $lt: windows.d30Cohort.to },
+      }),
+      this.distinctActiveUserIdGroups(windows.trailing30d),
+      this.distinctMonthlyShopperIdGroups(windows.trailing30d),
+      this.distinctActiveUserIdGroups(windows.last7d),
+    ]);
+    return buildGrowthTruthBlock({
+      now,
+      windows,
+      registeredUsers,
+      cohortUserIds: cohortUserIds.map(String),
+      activeUserIds30d: distinctIdSet(activeGroups30d),
+      monthlyShopperIds30d: distinctIdSet(shopperGroups30d),
+      activeUserIds7d: distinctIdSet(activeGroups7d),
+    });
+  }
+
+  /**
+   * MAU / retention activity basis: one distinct-user list per consulted
+   * collection (deeplinks, conversions, points, withdraws — exactly the
+   * `activity_basis.collections` the block reports). Conversions filter on
+   * the indexed `datetime_conversion_1`; the other collections are small and
+   * already scanned wholesale by the existing insights aggregations.
+   */
+  private distinctActiveUserIdGroups(window: {
+    from: Date;
+    to: Date;
+  }): Promise<unknown[][]> {
+    const createdInWindow = {
+      createdAt: { $gte: window.from, $lte: window.to },
+    };
+    return Promise.all([
+      // Proposed text said `createdAt` only; a click on a previously minted
+      // link also counts so MAU is a structural superset of monthly_shoppers.
+      // Flagged for founder sign-off in ./growth-truth.ts.
+      this.deeplinkModel.distinct('user_id', {
+        $or: [
+          createdInWindow,
+          {
+            click_date: { $elemMatch: { $gte: window.from, $lte: window.to } },
+          },
+        ],
+      }),
+      // Any attributed conversion is activity — quest payouts included.
+      this.conversionModel.distinct('user_id', {
+        datetime_conversion: { $gte: window.from, $lte: window.to },
+        user_id: { $type: 'objectId' },
+      }),
+      this.pointModel.distinct('user_id', createdInWindow),
+      this.withdrawModel.distinct('user_id', createdInWindow),
+    ]);
+  }
+
+  /**
+   * monthly_shoppers basis: a deeplink click OR an attributed conversion in
+   * the window (the growth plan's own definition). Conversions use the
+   * dashboard's commercial scope — a quest synthetic reward is activity for
+   * MAU but is not shopping.
+   */
+  private distinctMonthlyShopperIdGroups(window: {
+    from: Date;
+    to: Date;
+  }): Promise<unknown[][]> {
+    return Promise.all([
+      this.deeplinkModel.distinct('user_id', {
+        click_date: { $elemMatch: { $gte: window.from, $lte: window.to } },
+      }),
+      this.conversionModel.distinct('user_id', {
+        datetime_conversion: { $gte: window.from, $lte: window.to },
+        user_id: { $type: 'objectId' },
+        quest_synthetic_reward: { $ne: true },
+        offer_name: { $ne: 'reward_conversion_quest' },
+      }),
+    ]);
   }
 
   private aggregateWithdraws(now = new Date()) {

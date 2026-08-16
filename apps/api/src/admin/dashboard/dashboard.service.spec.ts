@@ -8,22 +8,26 @@ describe('DashboardService response contract', () => {
   const userModel = {
     countDocuments: jest.fn(),
     aggregate: jest.fn(),
+    distinct: jest.fn(),
   };
   const myCashbackModel = {
     countDocuments: jest.fn(),
   };
   const conversionModel = {
     aggregate: jest.fn(),
+    distinct: jest.fn(),
   };
   const withdrawModel = {
     aggregate: jest.fn(),
     countDocuments: jest.fn(),
+    distinct: jest.fn(),
   };
   const questModel = {
     aggregate: jest.fn(),
   };
   const deeplinkModel = {
     aggregate: jest.fn(),
+    distinct: jest.fn(),
   };
   const offerModel = {
     aggregate: jest.fn(),
@@ -33,6 +37,11 @@ describe('DashboardService response contract', () => {
   };
   const pointModel = {
     aggregate: jest.fn(),
+    distinct: jest.fn(),
+  };
+  const cacheManager = {
+    get: jest.fn(),
+    set: jest.fn(),
   };
 
   let service: DashboardService;
@@ -48,6 +57,16 @@ describe('DashboardService response contract', () => {
     offerModel.aggregate.mockResolvedValue([{}]);
     favoriteOfferModel.aggregate.mockResolvedValue([]);
     pointModel.aggregate.mockResolvedValue([{}]);
+    // Default: no distinct activity anywhere and a cold growth_truth cache.
+    // Growth-metric tests override the legs they exercise.
+    userModel.countDocuments.mockResolvedValue(0);
+    userModel.distinct.mockResolvedValue([]);
+    conversionModel.distinct.mockResolvedValue([]);
+    withdrawModel.distinct.mockResolvedValue([]);
+    deeplinkModel.distinct.mockResolvedValue([]);
+    pointModel.distinct.mockResolvedValue([]);
+    cacheManager.get.mockResolvedValue(undefined);
+    cacheManager.set.mockResolvedValue(undefined);
     service = new DashboardService(
       userModel as never,
       myCashbackModel as never,
@@ -58,6 +77,7 @@ describe('DashboardService response contract', () => {
       offerModel as never,
       favoriteOfferModel as never,
       pointModel as never,
+      cacheManager as never,
     );
   });
 
@@ -493,6 +513,10 @@ describe('DashboardService response contract', () => {
         'dataQuality',
         'catalogHealth',
         'growth',
+        // Additive server-side growth metrics (proposed definitions, founder
+        // sign-off pending). Key is always present on the object; undefined
+        // (computation failure) disappears at JSON serialization.
+        'growth_truth',
         'insightSummary',
         'intent',
         'kpis',
@@ -1066,7 +1090,9 @@ describe('DashboardService response contract', () => {
     const result = await service.getInsights('all');
 
     expect(result.kpis.prior).toBeNull();
-    expect(userModel.countDocuments).toHaveBeenCalledTimes(4);
+    // 4 insights counts ('all' range skips the prior-window count) plus the
+    // growth_truth registered_users count.
+    expect(userModel.countDocuments).toHaveBeenCalledTimes(5);
     expect(myCashbackModel.countDocuments).toHaveBeenCalledTimes(2);
   });
 
@@ -1098,6 +1124,169 @@ describe('DashboardService response contract', () => {
     expect(result.alerts).toEqual([]);
     expect(result.statistics.month.categories).toEqual([]);
     expect(result.quests.rows).toEqual([]);
+  });
+
+  describe('growth_truth block (proposed definitions, founder sign-off pending)', () => {
+    // Minimal successful insights response so growth assertions are the only
+    // thing each test exercises. Fake timers pin now = 2026-07-18T12:00:00Z:
+    // trailing 30d starts 2026-06-18T12:00:00Z, last 7d starts
+    // 2026-07-11T12:00:00Z, D30 cohort window is [2026-06-11, 2026-06-18).
+    const mockInsightsBaseline = () => {
+      userModel.countDocuments.mockImplementation(
+        (filter?: Record<string, unknown>) =>
+          Promise.resolve(filter && 'disabled' in filter ? 800 : 0),
+      );
+      myCashbackModel.countDocuments.mockResolvedValue(0);
+      conversionModel.aggregate.mockResolvedValue([]);
+      withdrawModel.aggregate.mockResolvedValue([]);
+    };
+
+    it('computes registered_users, mau and monthly_shoppers from distinct activity queries', async () => {
+      mockInsightsBaseline();
+      // MAU deeplink leg (mint OR click in window) sees u1+u2; the shopper
+      // click leg (click_date only) sees just u1.
+      deeplinkModel.distinct.mockImplementation((_field, filter) =>
+        Promise.resolve('$or' in (filter as object) ? ['u1', 'u2'] : ['u1']),
+      );
+      // MAU counts any attributed conversion (u2, u3); monthly shoppers use
+      // the commercial scope, which drops the quest-synthetic row for u2.
+      conversionModel.distinct.mockImplementation((_field, filter) =>
+        Promise.resolve(
+          'quest_synthetic_reward' in (filter as object)
+            ? ['u3']
+            : ['u2', 'u3'],
+        ),
+      );
+      pointModel.distinct.mockResolvedValue(['u4']);
+      withdrawModel.distinct.mockResolvedValue(['u2']);
+
+      const result = await service.getInsights('30d');
+
+      expect(result.growth_truth).toMatchObject({
+        registered_users: 800,
+        mau: 4, // u1, u2, u3, u4
+        monthly_shoppers: 2, // u1 clicked, u3 has a commercial conversion
+      });
+      expect(result.growth_truth?.activity_basis.collections).toEqual([
+        'deeplinks',
+        'conversions',
+        'points',
+        'withdraws',
+      ]);
+      // The block must state its own undercount: browse-only members leave no
+      // write in any consulted collection.
+      expect(result.growth_truth?.activity_basis.note).toMatch(/browse-only/);
+      expect(userModel.countDocuments).toHaveBeenCalledWith({
+        disabled: { $ne: true },
+      });
+      // Conversion legs stay on the indexed datetime_conversion field and
+      // require a parsed user reference.
+      expect(conversionModel.distinct).toHaveBeenCalledWith(
+        'user_id',
+        expect.objectContaining({
+          datetime_conversion: {
+            $gte: new Date('2026-06-18T12:00:00.000Z'),
+            $lte: new Date('2026-07-18T12:00:00.000Z'),
+          },
+          user_id: { $type: 'objectId' },
+        }),
+      );
+    });
+
+    it('returns a null d30 retention with reason when the cohort is under 50 users', async () => {
+      mockInsightsBaseline();
+      const cohort = Array.from({ length: 49 }, (_, i) => `cohort-${i}`);
+      userModel.distinct.mockResolvedValue(cohort);
+      // Plenty of recent activity — the guard must still refuse to compute a
+      // percentage at n=49.
+      deeplinkModel.distinct.mockResolvedValue(cohort);
+
+      const result = await service.getInsights('30d');
+
+      expect(result.growth_truth?.d30_retention).toMatchObject({
+        cohort_size: 49,
+        retained: null,
+        rate_pct: null,
+        reason: 'cohort_too_small',
+      });
+    });
+
+    it('computes the d30 retention share once the cohort reaches 50 users', async () => {
+      mockInsightsBaseline();
+      const cohort = Array.from({ length: 50 }, (_, i) => `cohort-${i}`);
+      const retainedIds = cohort.slice(0, 10);
+      userModel.distinct.mockResolvedValue(cohort);
+      const last7FromMs = new Date('2026-07-11T12:00:00.000Z').getTime();
+      deeplinkModel.distinct.mockImplementation((_field, rawFilter) => {
+        const filter = rawFilter as {
+          $or?: { createdAt?: { $gte?: Date } }[];
+        };
+        const from = filter.$or?.[0]?.createdAt?.$gte;
+        return Promise.resolve(
+          from && from.getTime() === last7FromMs ? retainedIds : [],
+        );
+      });
+
+      const result = await service.getInsights('30d');
+
+      expect(result.growth_truth?.d30_retention).toMatchObject({
+        cohort_size: 50,
+        retained: 10,
+        rate_pct: 20,
+        reason: null,
+      });
+      // Cohort = registered 30-37 days before now: [now-37d, now-30d).
+      expect(userModel.distinct).toHaveBeenCalledWith('_id', {
+        createdAt: {
+          $gte: new Date('2026-06-11T12:00:00.000Z'),
+          $lt: new Date('2026-06-18T12:00:00.000Z'),
+        },
+      });
+    });
+
+    it('serves growth_truth from the in-process cache without re-running aggregations', async () => {
+      mockInsightsBaseline();
+      const cachedBlock = { registered_users: 123, mau: 45 };
+      cacheManager.get.mockResolvedValue(cachedBlock);
+
+      const result = await service.getInsights('30d');
+
+      expect(result.growth_truth).toBe(cachedBlock);
+      expect(userModel.distinct).not.toHaveBeenCalled();
+      expect(deeplinkModel.distinct).not.toHaveBeenCalled();
+      expect(conversionModel.distinct).not.toHaveBeenCalled();
+      expect(cacheManager.set).not.toHaveBeenCalled();
+    });
+
+    it('stores the computed block in the cache for 10 minutes', async () => {
+      mockInsightsBaseline();
+
+      const result = await service.getInsights('30d');
+
+      expect(result.growth_truth).toBeDefined();
+      expect(cacheManager.set).toHaveBeenCalledWith(
+        'admin:dashboard:growth-truth:v1',
+        result.growth_truth,
+        600_000,
+      );
+    });
+
+    it('omits growth_truth and keeps the dashboard alive when an activity query fails', async () => {
+      mockInsightsBaseline();
+      deeplinkModel.distinct.mockRejectedValue(
+        new Error('deeplinks unavailable'),
+      );
+
+      const result = await service.getInsights('30d');
+
+      expect(cacheManager.get).toHaveBeenCalledWith(
+        'admin:dashboard:growth-truth:v1',
+      );
+      expect(result.growth_truth).toBeUndefined();
+      expect(result.range).toBe('30d');
+      expect(result.kpis.current.gogocashUsers).toBe(0);
+      expect(cacheManager.set).not.toHaveBeenCalled();
+    });
   });
 });
 
