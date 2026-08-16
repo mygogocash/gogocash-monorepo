@@ -1,4 +1,6 @@
+import type { AccountDataSource } from "@mobile/auth/routeGuard";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
+import { getMobileEnv } from "@mobile/config/env";
 import {
   clearMobileAppSession,
   summarizeTeardownCauses,
@@ -22,9 +24,35 @@ type SharedClient = ReturnType<typeof createMobileApiClient>;
 
 let cached: { baseUrl: string; client: SharedClient } | null = null;
 
+/**
+ * Whether a 401 should destroy the locally stored session.
+ *
+ * Only in `backend` mode. A fixtures (or disabled) build signs in with a demo
+ * token no backend will ever accept, so any session-bound request that still
+ * reaches a real API returns 401 — and acting on it deleted the reviewer's
+ * session moments after every page load, bouncing them to /login and making
+ * every authenticated screen impossible to review in a browser.
+ *
+ * The distinction is about MEANING, not convenience. A backend-mode 401 says
+ * "this credential is no longer valid", which is exactly what the teardown
+ * exists to act on. A fixtures-mode 401 says "the real backend does not know
+ * this fixture identity" — which was never in question and implies nothing
+ * about the local session.
+ *
+ * Exported so a test can pin the backend path as unchanged.
+ */
+export function shouldInvalidateSessionOnUnauthorized(
+  accountDataSource: AccountDataSource = getMobileEnv().accountDataSource,
+): boolean {
+  return accountDataSource === "backend";
+}
+
 async function invalidateSharedMobileSession(
   failedToken: string,
 ): Promise<void> {
+  if (!shouldInvalidateSessionOnUnauthorized()) {
+    return;
+  }
   try {
     await clearMobileAppSession({ expectedAccessToken: failedToken });
   } catch (error) {
