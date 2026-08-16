@@ -5,13 +5,17 @@ import {
   type ValidationOptions,
 } from 'class-validator';
 
+// Package specifier, NOT a relative path: a deep relative import compiles into
+// dist/ as a path that does not exist in the runtime image, and this module is
+// on the app.module -> withdraw.module import chain, so it crashes the process
+// at boot. Matches resolve-withdraw-fee.ts and withdraw-gate.ts.
 import {
   evaluatePayoutAccountName,
   evaluatePayoutAccountNumber,
   evaluatePayoutBankCode,
   evaluatePayoutBankName,
   type PayoutIdentifierResult,
-} from '../../../../../packages/contracts/src/index';
+} from '@gogocash/contracts';
 
 const payoutValidationLogger = new Logger('WithdrawPayoutValidation');
 
