@@ -6,6 +6,7 @@ import {
   brandColors,
   brandFooterDefinition,
   brandHeaderNavItems,
+  brandLocaleRegion,
   brandSocialLinks,
   createBrandShell,
   getCustomerDestinationPath,
@@ -137,6 +138,31 @@ describe("@gogocash/brand-shell", () => {
         currentOrigin: "https://app.gogocash.co",
       }),
     ).toBe("/search?q=cashback");
+  });
+
+  it("brandLocaleRegion > given the shared chooser > then includes Vietnamese and Laos in mobile order", () => {
+    expect(brandLocaleRegion.languages.map((language) => language.code)).toEqual(
+      ["en", "th", "vi"],
+    );
+    expect(brandLocaleRegion.languages.map((language) => language.label)).toEqual(
+      ["English", "ไทย", "Tiếng Việt"],
+    );
+    expect(brandLocaleRegion.regions.map((region) => region.code)).toEqual([
+      "TH",
+      "TW",
+      "CN",
+      "JP",
+      "SG",
+      "MY",
+      "ID",
+      "PH",
+      "VN",
+      "LA",
+      "SEA",
+    ]);
+    expect(createBrandShell({ environment: "preview" }).localeRegion).toBe(
+      brandLocaleRegion,
+    );
   });
 
   it("brandAssets > given quest and cloudflare chrome > then declare web sourceHints", () => {

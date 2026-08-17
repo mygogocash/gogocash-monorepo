@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { readHomeRouter, readHomeSources } from "../test-support/homeSource";
 
+import { brandLocaleRegion } from "@gogocash/brand-shell";
 import {
   getResponsiveHomeLayoutMetrics,
   getTopBrandHref,
@@ -183,11 +184,10 @@ describe("Expo home design parity", () => {
         region: "REGION",
       },
     });
+    expect(webLocaleRegionPanel).toBe(brandLocaleRegion);
     expect(webLocaleRegionPanel.languages).toEqual([
       { code: "en", flag: "🇬🇧", label: "English" },
       { code: "th", flag: "🇹🇭", label: "ไทย" },
-      // M2 (SEA expansion): vi leads the web chooser intentionally — the
-      // Next.js panel must add it before/at VN launch to restore strict parity.
       { code: "vi", flag: "🇻🇳", label: "Tiếng Việt" },
     ]);
     expect(webLocaleRegionPanel.regions.map((region) => region.label)).toEqual([
@@ -200,8 +200,6 @@ describe("Expo home design parity", () => {
       "Indonesia",
       "Philippines",
       "Vietnam",
-      // M2 (SEA expansion): Laos leads the web chooser intentionally — the
-      // Next.js panel must add it before/at LA launch to restore strict parity.
       "Laos",
       "Southeast Asia",
     ]);
@@ -216,6 +214,12 @@ describe("Expo home design parity", () => {
     expect(localeControlFile).toContain("setLocalePanelMounted(false)");
     expect(localeControlFile).toContain("webLocaleRegionPanel");
     expect(localeControlFile).toContain("accessibilityLabel={webLocaleRegionPanel.ariaLabel}");
+    expect(
+      fs.readFileSync(
+        path.join(mobileRoot, "scripts/sync-i18n-catalogs.mjs"),
+        "utf8",
+      ),
+    ).toMatch(/const LOCALES = \["en", "th", "vi"\]/);
     expect(localeControlFile).toContain("resolveLocaleGlobeColor");
     expect(fs.readFileSync(path.join(mobileRoot, "src/theme/localeGlobeColor.ts"), "utf8")).toContain(
       "pickThemed(colors, colors.accent, colors.white)",

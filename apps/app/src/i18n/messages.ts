@@ -38,9 +38,9 @@ export const MESSAGES: Record<Locale, FlatMessages> = {
     ...flattenMessages(thCatalog as Record<string, unknown>),
     ...flattenMessages(overlayTh as Record<string, unknown>),
   },
-  // vi lives ONLY in this repo for now: sync:i18n copies en/th from the web
-  // app source of truth and does not touch vi.json — add vi there when the
-  // web app gains the locale (tracked in M2).
+  // vi is in the shared chooser (#1896). Until apps/landing is imported,
+  // packages/i18n/messages/vi.json is the catalog this repo owns; sync:i18n
+  // will copy landing's vi.json over it the moment that source exists.
   vi: {
     ...flattenMessages(viCatalog as Record<string, unknown>),
     ...flattenMessages(overlayVi as Record<string, unknown>),

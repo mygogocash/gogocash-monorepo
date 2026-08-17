@@ -73,6 +73,7 @@ export const brandLocaleRegion = {
   languages: [
     { code: "en", flag: "🇬🇧", label: "English" },
     { code: "th", flag: "🇹🇭", label: "ไทย" },
+    { code: "vi", flag: "🇻🇳", label: "Tiếng Việt" },
   ],
   regions: [
     { code: "TH", flag: "🇹🇭", label: "Thailand" },
@@ -84,6 +85,7 @@ export const brandLocaleRegion = {
     { code: "ID", flag: "🇮🇩", label: "Indonesia" },
     { code: "PH", flag: "🇵🇭", label: "Philippines" },
     { code: "VN", flag: "🇻🇳", label: "Vietnam" },
+    { code: "LA", flag: "🇱🇦", label: "Laos" },
     { code: "SEA", flag: "🌏", label: "Southeast Asia" },
   ],
 } as const;

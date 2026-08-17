@@ -1,8 +1,8 @@
 // Sync the web app's next-intl ICU message catalogs into the shared
 // @gogocash/i18n package so react-intl can reuse them (single source of truth
-// lives in the web app; see issue #19 P4-2). Mobile ships en + th only (jp is
-// web-only). The hand-edited mobile-overlay.* catalogs in apps/app/src/messages
-// are deliberately NOT touched by this sync. Run: `npm run sync:i18n`.
+// lives in the web app; see issue #19 P4-2). Locales: en, th, vi. The
+// hand-edited mobile-overlay.* catalogs in apps/app/src/messages are
+// deliberately NOT touched by this sync. Run: `npm run sync:i18n`.
 //
 // NOTE: srcDir points at the future apps/landing web source (not yet imported
 // into the monorepo — see MONOREPO_MIGRATION_PLAN); until then this script has
@@ -16,7 +16,7 @@ const repoRoot = resolve(here, "../../.."); // apps/app/scripts -> repo root
 const srcDir = resolve(repoRoot, "apps/landing/src/messages");
 const destDir = resolve(repoRoot, "packages/i18n/messages");
 
-const LOCALES = ["en", "th"];
+const LOCALES = ["en", "th", "vi"];
 
 if (!existsSync(srcDir)) {
   console.error(

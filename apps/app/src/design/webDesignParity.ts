@@ -13,6 +13,7 @@ export {
 } from "@mobile/components/brandCardMetrics";
 import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import {
+  brandLocaleRegion,
   createBrandShell,
   LEARN_CENTER_PUBLIC_HREF,
   resolveBrandShellOrigins,
@@ -1487,35 +1488,10 @@ export const webBrowseShortcuts = webDesktopHeaderNavItems
     icon: item.icon,
   }));
 
-export const webLocaleRegionPanel = {
-  ariaLabel: "Choose language and region",
-  defaultLanguage: "en",
-  defaultRegion: "TH",
-  sections: {
-    language: "LANGUAGE",
-    region: "REGION",
-  },
-  languages: [
-    { code: "en", flag: "🇬🇧", label: "English" },
-    { code: "th", flag: "🇹🇭", label: "ไทย" },
-    // M2 (SEA expansion): vi leads the web chooser — the Next.js panel must
-    // add it before/at VN launch to restore strict parity.
-    { code: "vi", flag: "🇻🇳", label: "Tiếng Việt" },
-  ],
-  regions: [
-    { code: "TH", flag: "🇹🇭", label: "Thailand" },
-    { code: "TW", flag: "🇹🇼", label: "Taiwan" },
-    { code: "CN", flag: "🇨🇳", label: "China" },
-    { code: "JP", flag: "🇯🇵", label: "Japan" },
-    { code: "SG", flag: "🇸🇬", label: "Singapore" },
-    { code: "MY", flag: "🇲🇾", label: "Malaysia" },
-    { code: "ID", flag: "🇮🇩", label: "Indonesia" },
-    { code: "PH", flag: "🇵🇭", label: "Philippines" },
-    { code: "VN", flag: "🇻🇳", label: "Vietnam" },
-    { code: "LA", flag: "🇱🇦", label: "Laos" },
-    { code: "SEA", flag: "🌏", label: "Southeast Asia" },
-  ],
-} as const;
+// One chooser contract: brand-shell is the Next/web source of truth, and the
+// Expo header/sheet re-export it so the two surfaces cannot list different
+// languages or regions (#1896).
+export const webLocaleRegionPanel = brandLocaleRegion;
 
 export const webCookieConsentBanner = {
   title: "We use cookies in the delivery of our services.",
