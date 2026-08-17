@@ -1682,6 +1682,12 @@ export class OfferService implements OnApplicationBootstrap {
             description: document.description,
             currency: document.currency,
             countries: document.countries,
+            // Dual-write, same as the other two payload branches in this method
+            // (#1891). This branch copied `countries` from the source document
+            // and left `countries_iso` absent, so every offer it created was
+            // invisible to the indexed country filter and reachable only through
+            // the legacy regex fallback — which the contract phase deletes.
+            countries_iso: countriesToIso2Tokens(document.countries),
             lookup_value: String(body.lookup_value ?? '').trim() || null,
             logo: document.logo,
             logo_desktop: document.logo_desktop,
