@@ -188,6 +188,40 @@ function resolveManualCatalogPolicy(
   };
 }
 
+/**
+ * Statuses a quarantined row may be restored TO. An allowlist, deliberately:
+ * the lifecycle counts `rejected`, `reversed`, `cancelled` and `declined` as
+ * rejected states, and 4 rows in the #1874 backlog were network-rejected
+ * BEFORE the attribution guard quarantined them. A denylist would let any
+ * status nobody thought to enumerate through into a payable state.
+ */
+const RELEASABLE_ORIGINAL_STATUSES = new Set(['approved', 'pending']);
+
+export type QuarantineReleaseRefusal =
+  | 'reviewer_required'
+  | 'lifecycle_unavailable'
+  | 'not_found'
+  | 'already_released'
+  | 'not_quarantined'
+  | 'wrong_flag_reason'
+  | 'original_status_missing'
+  | 'original_status_not_releasable'
+  | 'lifecycle_quarantined'
+  | 'lifecycle_rejected';
+
+export type QuarantineReleaseResult =
+  | {
+      released: true;
+      conversion_id: string;
+      restored_status: string;
+      lifecycle_outcome: string;
+    }
+  | {
+      released: false;
+      reason: QuarantineReleaseRefusal;
+      restored_status?: string;
+    };
+
 @Injectable()
 export class ConversionIngestService {
   private readonly logger = new Logger(ConversionIngestService.name);
@@ -1309,6 +1343,151 @@ export class ConversionIngestService {
       ...policy,
       attribution_source: MANUAL_OFFER_ACTIVATION_SOURCE,
       activation_event_id: new Types.ObjectId(storedActivationId),
+    };
+  }
+
+  /**
+   * Reviewed release of an `unmatched_attribution` quarantine (#1874).
+   *
+   * WHY THIS IS NOT A REPLAY: re-running the postback cannot work.
+   * `applyAttributionQuarantine` quarantines whenever `matched` is false, and
+   * the mint still does not exist for these rows — a replay re-quarantines
+   * them deterministically. Release is an explicit operator decision that the
+   * conversion is legitimate despite the missing mint, so it carries a
+   * reviewer rather than re-deriving a verdict.
+   *
+   * WHY IT ROUTES THROUGH THE LIFECYCLE: `conversion_status` is not a
+   * free-standing field. It feeds `QuestConversionLifecycleService`, which
+   * keeps quest scoring state and `quest_conversion_quarantine` in step with
+   * the conversion. A direct status write leaves quest state describing a
+   * conversion that no longer holds that status. `conversion_status` is absent
+   * from both IMMUTABLE_ATTRIBUTION_FIELDS and
+   * IMMUTABLE_FINANCIAL_IDENTITY_FIELDS, so a payload that changes only the
+   * status passes the immutability fences — that is what makes this possible
+   * at all.
+   *
+   * THE RESTORED STATUS IS NOT A CHOICE. `quarantineConversion` preserves the
+   * pre-quarantine value at `raw.original_conversion_status`; release restores
+   * exactly that. Measured across the 60-row backlog: 44 `pending`,
+   * 12 `approved`, and 4 `rejected`.
+   *
+   * Those 4 are why this uses an ALLOWLIST and not a `!== 'rejected'` check.
+   * They were rejected BY THE NETWORK before the attribution guard quarantined
+   * them; releasing them resurrects a rejected conversion into a payable
+   * state. The lifecycle also treats `reversed`, `cancelled` and `declined` as
+   * rejected, so anything outside the allowlist refuses — a denylist would let
+   * a status nobody enumerated through.
+   *
+   * Forensics are preserved: `flag_reason` and `raw.original_conversion_status`
+   * are left in place, and the release is recorded additively. The quarantine
+   * history must survive the release that acted on it.
+   */
+  async releaseQuarantinedAttribution(
+    conversionId: string,
+    release: {
+      reviewedBy: string;
+      note?: string;
+      afterApplyInTransaction?: ConversionLifecycleOptions['afterApplyInTransaction'];
+      now?: Date;
+    },
+  ): Promise<QuarantineReleaseResult> {
+    const reviewedBy = release.reviewedBy?.trim();
+    if (!reviewedBy) {
+      return { released: false, reason: 'reviewer_required' };
+    }
+    if (!this.lifecycleService) {
+      // Without the lifecycle there is no way to keep quest state consistent,
+      // and a bare status write is exactly what this method exists to avoid.
+      return { released: false, reason: 'lifecycle_unavailable' };
+    }
+
+    const existing = await this.conversionModel
+      .findOne({ conversion_id: conversionId } as never)
+      .lean();
+    if (!existing) {
+      return { released: false, reason: 'not_found' };
+    }
+
+    const stored = existing as unknown as Record<string, unknown>;
+    const raw =
+      stored.raw && typeof stored.raw === 'object' && !Array.isArray(stored.raw)
+        ? (stored.raw as Record<string, unknown>)
+        : {};
+
+    // Idempotency: a second call is a no-op, not a second transition. Keyed on
+    // the release stamp rather than the status, so a row later moved on by
+    // normal validation still reports as released rather than as a fresh
+    // candidate.
+    if (raw.released_at !== undefined) {
+      return {
+        released: false,
+        reason: 'already_released',
+        restored_status:
+          typeof stored.conversion_status === 'string'
+            ? stored.conversion_status
+            : undefined,
+      };
+    }
+    if (stored.conversion_status !== QUARANTINE_STATUS) {
+      return { released: false, reason: 'not_quarantined' };
+    }
+    // Scope fence. `amount_out_of_range` and the forgeable-`offer_name` guard
+    // quarantine for different threats and must not be released by this path.
+    if (stored.flag_reason !== UNMATCHED_ATTRIBUTION_REASON) {
+      return { released: false, reason: 'wrong_flag_reason' };
+    }
+
+    const originalStatus = raw.original_conversion_status;
+    if (typeof originalStatus !== 'string' || originalStatus.trim() === '') {
+      return { released: false, reason: 'original_status_missing' };
+    }
+    if (!RELEASABLE_ORIGINAL_STATUSES.has(originalStatus)) {
+      return {
+        released: false,
+        reason: 'original_status_not_releasable',
+        restored_status: originalStatus,
+      };
+    }
+
+    const now = release.now ?? new Date();
+    const releasedPayload: Record<string, unknown> = {
+      ...stored,
+      conversion_status: originalStatus,
+      // `flagged` returns to false because the machine verdict has been
+      // reviewed and overturned; `flag_reason` stays for the forensic record.
+      flagged: false,
+      raw: {
+        ...raw,
+        released_at: now.toISOString(),
+        released_by: reviewedBy,
+        released_from_status: QUARANTINE_STATUS,
+        ...(release.note ? { release_note: release.note } : {}),
+      },
+    };
+
+    const outcome = await this.lifecycleService.ingest(releasedPayload, {
+      adapter: 'admin',
+      authoritative: true,
+      afterApplyInTransaction: release.afterApplyInTransaction,
+    });
+
+    if (outcome.outcome === 'quarantined') {
+      return { released: false, reason: 'lifecycle_quarantined' };
+    }
+    if (outcome.outcome === 'duplicate' || outcome.outcome === 'stale') {
+      return { released: false, reason: 'lifecycle_rejected' };
+    }
+
+    await this.enqueueProvisionalScore(releasedPayload, {
+      authoritative: true,
+      transitionVersion: outcome.transition_version,
+    });
+
+    return {
+      released: true,
+      conversion_id: conversionId,
+      restored_status: originalStatus,
+      lifecycle_outcome: outcome.outcome,
     };
   }
 }

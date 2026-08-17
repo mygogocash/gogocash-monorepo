@@ -1,0 +1,256 @@
+import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
+
+import { ConversionIngestService } from './conversion-ingest.service';
+
+/**
+ * Reviewed release of an `unmatched_attribution` quarantine (#1874).
+ *
+ * The happy path is one line; the refusals are the design. Every case below is
+ * a way a bulk release would have moved money it should not have:
+ *
+ *  - 4 of the 60 backlog rows were rejected BY THE NETWORK before the
+ *    attribution guard quarantined them. Releasing them resurrects a rejected
+ *    conversion into a payable state.
+ *  - Other quarantine reasons (`amount_out_of_range`, forgeable `offer_name`)
+ *    guard different threats and must not be released by this path.
+ *  - Without the lifecycle service there is no way to keep quest scoring
+ *    consistent, and a bare status write is exactly what this avoids.
+ */
+describe('releaseQuarantinedAttribution', () => {
+  const QUARANTINED_ROW = {
+    conversion_id: 4242,
+    conversion_status: 'quarantined',
+    flag_reason: 'unmatched_attribution',
+    flagged: true,
+    offer_id: 5043,
+    raw: { original_conversion_status: 'pending' },
+  };
+
+  function build(
+    row: Record<string, unknown> | null,
+    lifecycleOutcome: Record<string, unknown> = { outcome: 'applied' },
+    withLifecycle = true,
+  ) {
+    const conversionModel = {
+      findOne: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue(row),
+      }),
+      findOneAndUpdate: jest.fn(),
+    };
+    const lifecycle = {
+      ingest: jest.fn().mockResolvedValue(lifecycleOutcome),
+    };
+    const service = new ConversionIngestService(
+      conversionModel as never,
+      { findOne: jest.fn() } as never,
+      { exists: jest.fn() } as never,
+      { findById: jest.fn() } as never,
+      withLifecycle
+        ? (lifecycle as unknown as QuestConversionLifecycleService)
+        : undefined,
+    );
+    return { service, conversionModel, lifecycle };
+  }
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('restores the recorded pre-quarantine status through the lifecycle', async () => {
+    const { service, lifecycle } = build(QUARANTINED_ROW);
+
+    const result = await service.releaseQuarantinedAttribution('4242', {
+      reviewedBy: 'ops@gogocash.co',
+      note: 'pre-#711 Xtra purchase',
+    });
+
+    expect(result).toEqual(
+      expect.objectContaining({ released: true, restored_status: 'pending' }),
+    );
+    // Routed, never written directly — quest state has to follow the status.
+    expect(lifecycle.ingest).toHaveBeenCalledWith(
+      expect.objectContaining({ conversion_status: 'pending', flagged: false }),
+      expect.objectContaining({ adapter: 'admin', authoritative: true }),
+    );
+  });
+
+  it('restores approved when that is what the network originally said', async () => {
+    const { service } = build({
+      ...QUARANTINED_ROW,
+      raw: { original_conversion_status: 'approved' },
+    });
+
+    await expect(
+      service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+    ).resolves.toEqual(
+      expect.objectContaining({ released: true, restored_status: 'approved' }),
+    );
+  });
+
+  it('preserves the forensic record rather than erasing the quarantine', async () => {
+    const { service, lifecycle } = build(QUARANTINED_ROW);
+
+    await service.releaseQuarantinedAttribution('4242', {
+      reviewedBy: 'ops',
+      note: 'reviewed',
+      now: new Date('2026-08-17T00:00:00.000Z'),
+    });
+
+    const [payload] = lifecycle.ingest.mock.calls[0];
+    // The quarantine history must survive the release that acted on it.
+    expect(payload.flag_reason).toBe('unmatched_attribution');
+    expect(payload.raw.original_conversion_status).toBe('pending');
+    expect(payload.raw).toEqual(
+      expect.objectContaining({
+        released_by: 'ops',
+        released_from_status: 'quarantined',
+        released_at: '2026-08-17T00:00:00.000Z',
+        release_note: 'reviewed',
+      }),
+    );
+  });
+
+  // THE case this method exists to get right.
+  it.each(['rejected', 'reversed', 'cancelled', 'declined'])(
+    'refuses to release a row the network had already %s',
+    async (status) => {
+      const { service, lifecycle } = build({
+        ...QUARANTINED_ROW,
+        raw: { original_conversion_status: status },
+      });
+
+      const result = await service.releaseQuarantinedAttribution('4242', {
+        reviewedBy: 'ops',
+      });
+
+      expect(result).toEqual({
+        released: false,
+        reason: 'original_status_not_releasable',
+        restored_status: status,
+      });
+      expect(lifecycle.ingest).not.toHaveBeenCalled();
+    },
+  );
+
+  it('refuses an unrecognised original status rather than passing it through', async () => {
+    // Allowlist, not denylist: a status nobody enumerated must not reach a
+    // payable state just because it is not spelled "rejected".
+    const { service, lifecycle } = build({
+      ...QUARANTINED_ROW,
+      raw: { original_conversion_status: 'some_future_status' },
+    });
+
+    await expect(
+      service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+    ).resolves.toEqual(
+      expect.objectContaining({ reason: 'original_status_not_releasable' }),
+    );
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+  });
+
+  it('refuses when no pre-quarantine status was recorded', async () => {
+    const { service } = build({ ...QUARANTINED_ROW, raw: {} });
+
+    await expect(
+      service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+    ).resolves.toEqual({
+      released: false,
+      reason: 'original_status_missing',
+    });
+  });
+
+  it('refuses a quarantine raised for a different reason', async () => {
+    const { service, lifecycle } = build({
+      ...QUARANTINED_ROW,
+      flag_reason: 'amount_out_of_range',
+    });
+
+    await expect(
+      service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+    ).resolves.toEqual({ released: false, reason: 'wrong_flag_reason' });
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+  });
+
+  it('refuses a row that is not quarantined', async () => {
+    const { service } = build({
+      ...QUARANTINED_ROW,
+      conversion_status: 'approved',
+      raw: { original_conversion_status: 'pending' },
+    });
+
+    await expect(
+      service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+    ).resolves.toEqual({ released: false, reason: 'not_quarantined' });
+  });
+
+  it('is idempotent — a second release is a no-op, not a second transition', async () => {
+    const { service, lifecycle } = build({
+      ...QUARANTINED_ROW,
+      conversion_status: 'pending',
+      raw: {
+        original_conversion_status: 'pending',
+        released_at: '2026-08-17T00:00:00.000Z',
+      },
+    });
+
+    await expect(
+      service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+    ).resolves.toEqual(
+      expect.objectContaining({ released: false, reason: 'already_released' }),
+    );
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+  });
+
+  it('refuses without a reviewer — money moving on judgement needs a name', async () => {
+    const { service, lifecycle } = build(QUARANTINED_ROW);
+
+    await expect(
+      service.releaseQuarantinedAttribution('4242', { reviewedBy: '   ' }),
+    ).resolves.toEqual({ released: false, reason: 'reviewer_required' });
+    expect(lifecycle.ingest).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the lifecycle service is unavailable', async () => {
+    // Falling back to a direct status write is the one thing this must never
+    // do: it desyncs quest scoring from the conversion.
+    const { service, conversionModel } = build(
+      QUARANTINED_ROW,
+      { outcome: 'applied' },
+      false,
+    );
+
+    await expect(
+      service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+    ).resolves.toEqual({ released: false, reason: 'lifecycle_unavailable' });
+    expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('refuses a missing conversion', async () => {
+    const { service } = build(null);
+
+    await expect(
+      service.releaseQuarantinedAttribution('nope', { reviewedBy: 'ops' }),
+    ).resolves.toEqual({ released: false, reason: 'not_found' });
+  });
+
+  it('reports a lifecycle quarantine instead of claiming success', async () => {
+    const { service } = build(QUARANTINED_ROW, { outcome: 'quarantined' });
+
+    await expect(
+      service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+    ).resolves.toEqual({ released: false, reason: 'lifecycle_quarantined' });
+  });
+
+  it('passes the caller audit hook into the same transaction', async () => {
+    const { service, lifecycle } = build(QUARANTINED_ROW);
+    const afterApplyInTransaction = jest.fn();
+
+    await service.releaseQuarantinedAttribution('4242', {
+      reviewedBy: 'ops',
+      afterApplyInTransaction,
+    });
+
+    expect(lifecycle.ingest).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ afterApplyInTransaction }),
+    );
+  });
+});
