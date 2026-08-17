@@ -49,6 +49,8 @@ import {
   type RevenueCatOptions,
 } from 'src/customer-billing/revenuecat.types';
 import { GoGoPassIndexReadinessService } from 'src/customer-billing/gogopass-index-readiness.service';
+import { resolveMarketAvailability } from '@gogocash/contracts';
+import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
 
 const revenueCatOptions = {
   acceptedEnvironment: 'production',
@@ -122,6 +124,7 @@ interface Mocks {
   opsAlerts: { dispatch: jest.Mock };
   analytics: { capture: jest.Mock };
   gogopassIndexReadiness: { assertReady: jest.Mock };
+  marketAvailability: { getAvailability: jest.Mock };
   legacyManifestCollection: { findOne: jest.Mock; updateOne: jest.Mock };
 }
 
@@ -191,6 +194,19 @@ async function buildService(): Promise<Mocks> {
   const gogopassIndexReadiness = {
     assertReady: jest.fn().mockResolvedValue(undefined),
   };
+  // #1953: the per-market launch/brake state moved out of the environment into
+  // `market_availability`. PH and VN are open here for the same reason the old
+  // `LAUNCHED_MARKETS: 'PH,VN'` fixture existed — the non-TH scenarios below
+  // (e.g. stamping a PH requester's market on the row) need those markets
+  // reachable at all. Launch gating itself is asserted in withdraw-gate.spec.ts.
+  const marketAvailability = {
+    getAvailability: jest.fn().mockResolvedValue(
+      resolveMarketAvailability([
+        { market: 'PH', launched: true },
+        { market: 'VN', launched: true },
+      ]),
+    ),
+  };
   // Fake mongoose connection: withTransaction just runs the callback (the real
   // concurrency/serialization is proven in the replica-set integration test).
   const connection = {
@@ -255,6 +271,10 @@ async function buildService(): Promise<Mocks> {
         provide: GoGoPassIndexReadinessService,
         useValue: gogopassIndexReadiness,
       },
+      {
+        provide: MarketAvailabilityService,
+        useValue: marketAvailability,
+      },
     ],
   }).compile();
 
@@ -281,6 +301,7 @@ async function buildService(): Promise<Mocks> {
     opsAlerts,
     analytics,
     gogopassIndexReadiness,
+    marketAvailability,
     legacyManifestCollection,
   };
 }
@@ -320,11 +341,6 @@ describe('WithdrawService', () => {
     CONTRACT_WITHDRAW_ADDRESS_CELO: `0x${'4'.repeat(40)}`,
     RPC_URL_CELO: 'https://celo.invalid',
     MINIPAY_ENABLED: 'true',
-    // #1923: the per-market gate refuses intake for a market that has not
-    // launched, so the non-TH scenarios here (e.g. stamping a PH requester's
-    // market on the row) need PH open to be reachable at all. Launch gating
-    // itself is asserted in withdraw-gate.spec.ts.
-    LAUNCHED_MARKETS: 'PH,VN',
   };
   const originalChainEnv = Object.fromEntries(
     Object.keys(chainEnv).map((key) => [key, process.env[key]]),
@@ -1817,6 +1833,66 @@ describe('WithdrawService', () => {
       );
 
       expect(mocks.withdrawModel.create.mock.calls[0][0][0].market).toBe('TH');
+    });
+
+    /**
+     * #1953 — the invariant the whole cutover rests on.
+     *
+     * The per-market launch and brake state now lives in Mongo, so a failed read
+     * means the state is UNKNOWN. Unknown is not the same as open. If this ever
+     * degrades to a permissive default, a database blip becomes an unbraked
+     * payout window — including releasing a brake an operator deliberately
+     * pulled. TH is used here on purpose: even the home market, which can never
+     * be unlaunched, must not transact on a state nobody could read.
+     *
+     * The read is intentionally left to propagate rather than being wrapped in a
+     * catch that maps it to a friendlier 503. Every other Mongo failure on this
+     * path surfaces the same way, and a catch here is the exact shape a future
+     * edit would turn into a default.
+     */
+    it('createBankTransfer > given the recorded market state cannot be read > then intake is refused and nothing is written', async () => {
+      const userId = new Types.ObjectId(VALID_USER_ID);
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: userId,
+        username: 'alice',
+        market: 'TH',
+      });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+      feeRate();
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 1_000, netAmountTHB: 35_000 } as never);
+      jest
+        .spyOn(mocks.service, 'checkWithdrawMyCashback')
+        .mockResolvedValue({ availableTHB: 0, availableUSD: 0 } as never);
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      // Deliberately leave the write path fully mocked and satisfiable. If the
+      // gate ever degrades to a permissive default this request SUCCEEDS rather
+      // than crashing on a missing stub, so the failure below is the invariant
+      // breaking and not a fixture gap.
+      mocks.withdrawModel.create.mockResolvedValue([
+        { _id: new Types.ObjectId(), amount_net: 500, withdraw_fee_final: 1 },
+      ]);
+      mocks.marketAvailability.getAvailability.mockRejectedValue(
+        new Error('market_availability read failed'),
+      );
+
+      await expect(
+        mocks.service.createBankTransfer(
+          {
+            account_name: 'Alice',
+            account_number: '0012345678',
+            amount_net: 500,
+            amount_total: 0,
+            bank_name: 'KBANK',
+            currency: 'USD',
+          } as never,
+          VALID_USER_ID,
+          'idem-availability-unreadable',
+        ),
+      ).rejects.toThrow('market_availability read failed');
+
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
     });
 
     // A legacy account with no market must NOT be stamped 'TH' at write time —

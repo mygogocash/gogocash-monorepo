@@ -69,12 +69,17 @@ import {
   MembershipSchema,
 } from 'src/admin/membership/schemas/membership.schema';
 import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-configuration.module';
+import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 
 @Module({
   imports: [
     CacheModule.register(),
     RevenueCatConfigurationModule,
     AnalyticsModule,
+    // The per-market launch and brake state the intake gate enforces. It moved
+    // out of environment variables so operators can pull a market's brake from
+    // the admin panel without a redeploy.
+    MarketAvailabilityModule,
     PointModule,
     InvolveModule,
     OptimiseModule,

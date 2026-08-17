@@ -4,12 +4,12 @@ import {
 } from '@nestjs/common';
 
 import {
+  isMarketWithdrawalEnabled,
+  type MarketAvailability,
   type PayoutRail,
   isPayoutRailAllowedForMarket,
   toWithdrawMarket,
 } from '@gogocash/contracts';
-
-import { isLaunchedMarket } from 'src/utils/market';
 
 const PRODUCTION_CLOSED_MODE = 'true';
 const PRODUCTION_CLOSED_MODE_DISABLED = 'false';
@@ -61,14 +61,40 @@ export function assertWithdrawalRequestsEnabled(
 
 /**
  * Per-market request switch (M1, SEA expansion), layered UNDER the global
- * switches: the master and global request switches always win, then
- * `WITHDRAWAL_REQUESTS_ENABLED_<MARKET>` (e.g. `_VN`) can pause one market's
- * intake without touching the rest. Same literal-'false' idiom — an unset
- * per-market variable never pauses payouts, and an unknown/absent market
- * falls back to the global posture only.
+ * switches: the master and global request switches always win, then the
+ * market's own recorded state can pause one market's intake without touching
+ * the rest. An unknown or absent market falls back to the global posture only.
+ *
+ * `availability` is the resolved `market_availability` state, and it is a
+ * REQUIRED parameter rather than something this module reads for itself. Both
+ * per-market dimensions used to be environment variables — `LAUNCHED_MARKETS`
+ * (#1922) and `WITHDRAWAL_REQUESTS_ENABLED_<MARKET>` (#1923) — which made them
+ * operator-only and unreachable from the admin panel. Mongo is the source of
+ * truth now, so the value has to be read asynchronously by a caller that has
+ * a service to read it with.
+ *
+ * Two properties follow from taking it as a parameter, and both are the point:
+ *
+ * - This module stays pure and synchronous. It needs no Nest injection, and
+ *   every one of its rules remains testable by passing a literal.
+ * - Fail-CLOSED is structural rather than remembered. `getAvailability()`
+ *   deliberately does not catch, and there is no default here to fall back
+ *   onto, so a Mongo failure propagates out of the request before this
+ *   function is ever reached and intake is refused. Unknown state is not open
+ *   state — a permissive default would turn a database blip into an unbraked
+ *   payout window. Never give this parameter a default, and never wrap the
+ *   read in a `catch` that supplies one.
+ *
+ * `isMarketWithdrawalEnabled` applies both dimensions together: launch is
+ * opt-IN (a market nobody has opened refuses intake, because the worse failure
+ * there is an unproven USD/stablecoin lane being reachable) and the brake is
+ * opt-OUT (a live market keeps paying unless someone explicitly pauses it).
+ * The home market is always launched, so this can never pause TH, and accounts
+ * carrying no market at all took the branch above and are unaffected.
  */
 export function isWithdrawalRequestsEnabledForMarket(
   market: string | undefined | null,
+  availability: MarketAvailability,
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
   if (
@@ -83,24 +109,15 @@ export function isWithdrawalRequestsEnabledForMarket(
   if (!marketCode || !/^[A-Z]{2}$/.test(marketCode)) {
     return true;
   }
-  // #1923: launch is the one dimension that is opt-IN. The literal-'false'
-  // idiom below is right for a live market — a dropped or typo'd variable must
-  // never silently pause real payouts — but that reasoning inverts for a market
-  // nobody has opened, where the worse failure is an unproven USD/stablecoin
-  // lane being reachable. Markets absent from LAUNCHED_MARKETS refuse intake;
-  // the home market is always launched, so this can never pause TH. Accounts
-  // with no market at all took the branch above and are unaffected.
-  if (!isLaunchedMarket(marketCode, env)) {
-    return false;
-  }
-  return env[`WITHDRAWAL_REQUESTS_ENABLED_${marketCode}`] !== 'false';
+  return isMarketWithdrawalEnabled(availability, marketCode);
 }
 
 export function assertWithdrawalRequestsEnabledForMarket(
   market: string | undefined | null,
+  availability: MarketAvailability,
   env: NodeJS.ProcessEnv = process.env,
 ): void {
-  if (!isWithdrawalRequestsEnabledForMarket(market, env)) {
+  if (!isWithdrawalRequestsEnabledForMarket(market, availability, env)) {
     throw new ServiceUnavailableException(
       'Withdrawal requests are temporarily paused. Please try again shortly.',
     );

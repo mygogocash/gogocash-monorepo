@@ -49,6 +49,7 @@ import {
   REVENUECAT_OPTIONS,
   type RevenueCatOptions,
 } from 'src/customer-billing/revenuecat.types';
+import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
 import {
   assertWithdrawalRequestsEnabled,
   assertPayoutRailAllowedForMarket,
@@ -397,6 +398,11 @@ export class WithdrawService {
     @Inject(REVENUECAT_OPTIONS)
     private readonly revenueCatOptions: RevenueCatOptions,
     private readonly gogopassIndexReadiness: GoGoPassIndexReadinessService,
+    // Required for the same reason `opsAlerts` is: the per-market launch and
+    // brake state moved off environment variables into `market_availability`,
+    // and a gate that silently could not read it would fail OPEN on the money
+    // path. A boot failure is the loud, correct alternative.
+    private readonly marketAvailability: MarketAvailabilityService,
     @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
@@ -3105,6 +3111,7 @@ export class WithdrawService {
     // 503s), but the gap should not outlive it.
     assertWithdrawalRequestsEnabledForMarket(
       (user as { market?: string }).market,
+      await this.marketAvailability.getAvailability(),
     );
     const amountNet = Number(createWithdrawDto.amount_net ?? 0);
     const transactionHash = createWithdrawDto.tx_hash
@@ -3966,6 +3973,7 @@ export class WithdrawService {
     // M1 — per-market launch valve, layered under the global switches above.
     assertWithdrawalRequestsEnabledForMarket(
       (user as { market?: string }).market,
+      await this.marketAvailability.getAvailability(),
     );
     await this.reconcileExpiredSignatureReservations(userId);
 
@@ -4631,6 +4639,7 @@ export class WithdrawService {
     // M1 — per-market launch valve, layered under the global switches above.
     assertWithdrawalRequestsEnabledForMarket(
       (user as { market?: string }).market,
+      await this.marketAvailability.getAvailability(),
     );
     // #1906 — the market must actually have a fiat rail. Checked here, before
     // the idempotency key is minted and well before runSerializedWithdraw opens

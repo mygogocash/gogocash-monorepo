@@ -198,6 +198,7 @@ import { RatingModule } from 'src/rating/rating.module';
 import { MediaModule } from 'src/media/media.module';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 import { PointModule } from 'src/point/point.module';
+import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
@@ -230,6 +231,11 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     // (index 16, NotificationService), which took the staging api down.
     NotificationModule,
     OpsAlertModule,
+    // Exactly that failure mode again (#1953): WithdrawService now reads the
+    // per-market launch and brake state from `market_availability`, so the
+    // module exporting MarketAvailabilityService has to be resolvable wherever
+    // WithdrawService is re-provided.
+    MarketAvailabilityModule,
     MongooseModule.forFeature([
       { name: UserAdmin.name, schema: UserAdminSchema },
       { name: AdminRefreshChain.name, schema: AdminRefreshChainSchema },

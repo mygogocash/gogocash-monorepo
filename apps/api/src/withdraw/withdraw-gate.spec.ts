@@ -2,6 +2,12 @@ import {
   BadRequestException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+
+import {
+  type MarketAvailabilityRowLike,
+  resolveMarketAvailability,
+} from '@gogocash/contracts';
+
 import {
   assertPayoutRailAllowedForMarket,
   assertProductionClosedWithdrawalContainment,
@@ -128,94 +134,162 @@ describe('per-market payout rail policy (#1906)', () => {
   });
 });
 
+/**
+ * The per-market state is no longer read from the environment. `availability`
+ * arrives as the resolved `market_availability` rows, so these fixtures record
+ * rows rather than variables — the same rows the admin panel writes.
+ */
+const availabilityOf = (...rows: MarketAvailabilityRowLike[]) =>
+  resolveMarketAvailability(rows);
+
+/** No rows recorded at all: only the home market is open. */
+const NO_ROWS = availabilityOf();
+
+const NO_ENV = {} as NodeJS.ProcessEnv;
+
 describe('per-market request switch (M1)', () => {
   it('pauses exactly one market while others flow', () => {
-    // VN and PH launched so this isolates the valve; launch gating itself is
+    // VN and PH launched so this isolates the brake; launch gating itself is
     // covered separately below (#1923).
-    const env = {
-      LAUNCHED_MARKETS: 'VN,PH',
-      WITHDRAWAL_REQUESTS_ENABLED_VN: 'false',
-    } as NodeJS.ProcessEnv;
-    expect(isWithdrawalRequestsEnabledForMarket('VN', env)).toBe(false);
-    expect(isWithdrawalRequestsEnabledForMarket('TH', env)).toBe(true);
-    expect(isWithdrawalRequestsEnabledForMarket('PH', env)).toBe(true);
-    expect(() => assertWithdrawalRequestsEnabledForMarket('VN', env)).toThrow(
-      ServiceUnavailableException,
+    const availability = availabilityOf(
+      { market: 'VN', launched: true, withdrawals_enabled: false },
+      { market: 'PH', launched: true },
     );
+    expect(
+      isWithdrawalRequestsEnabledForMarket('VN', availability, NO_ENV),
+    ).toBe(false);
+    expect(
+      isWithdrawalRequestsEnabledForMarket('TH', availability, NO_ENV),
+    ).toBe(true);
+    expect(
+      isWithdrawalRequestsEnabledForMarket('PH', availability, NO_ENV),
+    ).toBe(true);
+    expect(() =>
+      assertWithdrawalRequestsEnabledForMarket('VN', availability, NO_ENV),
+    ).toThrow(ServiceUnavailableException);
   });
 
   it('global switches always win over a per-market open', () => {
-    const env = {
-      WITHDRAWALS_ENABLED: 'false',
-      WITHDRAWAL_REQUESTS_ENABLED_VN: 'true',
-    } as NodeJS.ProcessEnv;
-    expect(isWithdrawalRequestsEnabledForMarket('VN', env)).toBe(false);
+    // The masters stayed in the environment deliberately: they are the
+    // emergency brake, and pulling them must not depend on a database read.
+    const env = { WITHDRAWALS_ENABLED: 'false' } as NodeJS.ProcessEnv;
+    const availability = availabilityOf({
+      market: 'VN',
+      launched: true,
+      withdrawals_enabled: true,
+    });
+    expect(isWithdrawalRequestsEnabledForMarket('VN', availability, env)).toBe(
+      false,
+    );
   });
 
-  it('absent market or unset per-market variable falls back to global posture', () => {
+  it('absent market or absent brake opinion falls back to the open posture', () => {
     expect(
-      isWithdrawalRequestsEnabledForMarket(undefined, {} as NodeJS.ProcessEnv),
+      isWithdrawalRequestsEnabledForMarket(undefined, NO_ROWS, NO_ENV),
     ).toBe(true);
+    expect(isWithdrawalRequestsEnabledForMarket('', NO_ROWS, NO_ENV)).toBe(
+      true,
+    );
+    // A launched market with no recorded brake keeps paying — exactly as an
+    // unset `WITHDRAWAL_REQUESTS_ENABLED_<MARKET>` never paused one. A dropped
+    // row must not be able to stop a live market.
     expect(
-      isWithdrawalRequestsEnabledForMarket('', {} as NodeJS.ProcessEnv),
+      isWithdrawalRequestsEnabledForMarket(
+        'VN',
+        availabilityOf({ market: 'VN', launched: true }),
+        NO_ENV,
+      ),
     ).toBe(true);
+    // Only a real boolean is an opinion. A stringly-typed `"false"` from a bad
+    // write is ignored rather than coerced, which is the recorded-row analogue
+    // of the old exact-match idiom: a typo never silently stops payouts.
     expect(
-      isWithdrawalRequestsEnabledForMarket('VN', {
-        LAUNCHED_MARKETS: 'VN',
-      } as NodeJS.ProcessEnv),
-    ).toBe(true);
-    // Only the literal 'false' pauses — a typo never silently stops payouts.
-    // (Launch is the exception, and is asserted separately: an unlaunched
-    // market refuses intake regardless of this variable.)
-    expect(
-      isWithdrawalRequestsEnabledForMarket('VN', {
-        LAUNCHED_MARKETS: 'VN',
-        WITHDRAWAL_REQUESTS_ENABLED_VN: 'flase',
-      } as NodeJS.ProcessEnv),
+      isWithdrawalRequestsEnabledForMarket(
+        'VN',
+        availabilityOf({
+          market: 'VN',
+          launched: true,
+          withdrawals_enabled: 'false',
+        }),
+        NO_ENV,
+      ),
     ).toBe(true);
   });
 });
 
 /**
- * #1923. The literal-'false' idiom above is deliberate and stays: for a live
- * market, a dropped or typo'd variable must never silently pause real payouts.
- * That reasoning inverts for a market nobody has opened — there the worse
- * failure is an unproven USD/stablecoin lane being reachable — so launch is the
- * one dimension that is opt-IN.
+ * #1923. The opt-OUT idiom above is deliberate and stays: for a live market, a
+ * dropped or malformed brake must never silently pause real payouts. That
+ * reasoning inverts for a market nobody has opened — there the worse failure is
+ * an unproven USD/stablecoin lane being reachable — so launch is the one
+ * dimension that is opt-IN.
  */
 describe('per-market launch gating (#1923)', () => {
   it('given an unlaunched market > then intake is refused however open everything else is', () => {
     const env = {
       WITHDRAWALS_ENABLED: 'true',
       WITHDRAWAL_REQUESTS_ENABLED: 'true',
-      WITHDRAWAL_REQUESTS_ENABLED_VN: 'true',
     } as NodeJS.ProcessEnv;
-    expect(isWithdrawalRequestsEnabledForMarket('VN', env)).toBe(false);
-    expect(() => assertWithdrawalRequestsEnabledForMarket('VN', env)).toThrow(
-      ServiceUnavailableException,
+    // The brake is explicitly released and the market is still closed.
+    const availability = availabilityOf({
+      market: 'VN',
+      launched: false,
+      withdrawals_enabled: true,
+    });
+    expect(isWithdrawalRequestsEnabledForMarket('VN', availability, env)).toBe(
+      false,
+    );
+    expect(() =>
+      assertWithdrawalRequestsEnabledForMarket('VN', availability, env),
+    ).toThrow(ServiceUnavailableException);
+  });
+
+  it('given no recorded row at all > then a non-home market is closed', () => {
+    // Mirrors unset `LAUNCHED_MARKETS`: silence means "not launched", never
+    // "launched by default".
+    expect(isWithdrawalRequestsEnabledForMarket('VN', NO_ROWS, NO_ENV)).toBe(
+      false,
     );
   });
 
-  it('given a launched market and no per-market variable > then it flows', () => {
-    // Launching is what opens the market; the valve stays an override for
+  it('given a launched market and no brake opinion > then it flows', () => {
+    // Launching is what opens the market; the brake stays an override for
     // pausing it again, not a second thing to remember on launch day.
-    const env = { LAUNCHED_MARKETS: 'VN' } as NodeJS.ProcessEnv;
-    expect(isWithdrawalRequestsEnabledForMarket('VN', env)).toBe(true);
+    expect(
+      isWithdrawalRequestsEnabledForMarket(
+        'VN',
+        availabilityOf({ market: 'VN', launched: true }),
+        NO_ENV,
+      ),
+    ).toBe(true);
   });
 
-  it('given a launched market explicitly paused > then the valve still wins', () => {
-    const env = {
-      LAUNCHED_MARKETS: 'VN',
-      WITHDRAWAL_REQUESTS_ENABLED_VN: 'false',
-    } as NodeJS.ProcessEnv;
-    expect(isWithdrawalRequestsEnabledForMarket('VN', env)).toBe(false);
+  it('given a launched market explicitly paused > then the brake still wins', () => {
+    expect(
+      isWithdrawalRequestsEnabledForMarket(
+        'VN',
+        availabilityOf({
+          market: 'VN',
+          launched: true,
+          withdrawals_enabled: false,
+        }),
+        NO_ENV,
+      ),
+    ).toBe(false);
   });
 
   it('given the home market > then launch gating never blocks it', () => {
     // TH is always launched; gating it would pause the live business the
-    // moment this shipped.
+    // moment this shipped. Even a row claiming otherwise cannot close it.
+    expect(isWithdrawalRequestsEnabledForMarket('TH', NO_ROWS, NO_ENV)).toBe(
+      true,
+    );
     expect(
-      isWithdrawalRequestsEnabledForMarket('TH', {} as NodeJS.ProcessEnv),
+      isWithdrawalRequestsEnabledForMarket(
+        'TH',
+        availabilityOf({ market: 'TH', launched: false }),
+        NO_ENV,
+      ),
     ).toBe(true);
   });
 
@@ -224,9 +298,17 @@ describe('per-market launch gating (#1923)', () => {
     // flowing exactly as before.
     for (const market of [undefined, '', '   ', 'SEA']) {
       expect(
-        isWithdrawalRequestsEnabledForMarket(market, {} as NodeJS.ProcessEnv),
+        isWithdrawalRequestsEnabledForMarket(market, NO_ROWS, NO_ENV),
       ).toBe(true);
     }
+  });
+
+  it('given a two-letter market this build does not know > then intake is refused', () => {
+    // 'SG' parses as a market code but resolves to no state. Unknown must not
+    // inherit the home market's open brake.
+    expect(isWithdrawalRequestsEnabledForMarket('SG', NO_ROWS, NO_ENV)).toBe(
+      false,
+    );
   });
 });
 

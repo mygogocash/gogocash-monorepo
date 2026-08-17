@@ -2,6 +2,9 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { MongooseModule, getModelToken } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import { resolveMarketAvailability } from '@gogocash/contracts';
+
+import { MarketAvailabilityService } from '../src/market-availability/market-availability.service';
 import { WithdrawService } from '../src/withdraw/withdraw.service';
 import { User, UserSchema } from '../src/user/schemas/user.schema';
 import {
@@ -134,6 +137,20 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
         {
           provide: OpsAlertService,
           useValue: { dispatch: jest.fn().mockResolvedValue(undefined) },
+        },
+        // #1953: the per-market launch and brake state moved out of environment
+        // variables into `market_availability`, so the intake gate reads it
+        // through this service. Same failure mode the two notes above record —
+        // a dependency added after this spec was written, invisible until the
+        // e2e tier actually runs. Empty rows resolve to "only the home market
+        // is open", which is what this TH balance fixture wants.
+        {
+          provide: MarketAvailabilityService,
+          useValue: {
+            getAvailability: jest
+              .fn()
+              .mockResolvedValue(resolveMarketAvailability([])),
+          },
         },
       ],
     }).compile();

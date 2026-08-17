@@ -33,6 +33,7 @@ import {
 } from 'src/point/schemas/referral-payout.schema';
 import { GoogleDriveService } from 'src/google-drive/google-drive.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
+import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { Withdraw } from 'src/withdraw/entities/withdraw.entity';
 import { WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
@@ -103,6 +104,11 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
     // must be resolvable here too or boot fails.
     NotificationModule,
     OpsAlertModule,
+    // Same reason again (#1953): WithdrawService reads the per-market launch
+    // and brake state from `market_availability` now that it no longer comes
+    // from environment variables. `api-route-inventory.spec.ts` boots the real
+    // AppModule and caught this omission before a deploy could.
+    MarketAvailabilityModule,
     // TasksController is guarded by AuthAdminGuard, which injects JwtService.
     // Without this registration Nest cannot resolve the guard's dependency and
     // the whole app fails to boot (UnknownDependenciesException). Mirrors the
