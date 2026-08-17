@@ -169,42 +169,6 @@ function countryMatchTokens(
 }
 
 /**
- * Token-anchored `$regex` source for filtering the comma-separated
- * `offer.countries` field by a user-supplied country (ISO-2 or full English
- * name). Returns `null` for blank input (no filter).
- *
- * Field bug 2026-07-10: the customer app sends ISO-2 (`country=MY`) but
- * Involve-synced offers store full names, so the old substring regex matched
- * only TH/PH by accident and could false-match IN inside "INdonesia". This
- * expands the input to every known spelling and anchors each to a whole list
- * token: `(^|,)\s*(MY|malaysia)\s*(,|$)`.
- *
- * ROLLBACK FALLBACK (#1891 switch phase): the offer/brand read paths now
- * filter through the indexed `countries_iso` `$in` (see `countryIsoInTokens`)
- * instead of this regex. Retained for one release so a rollback can restore
- * the regex shape by reverting the service diffs alone; the contract-phase PR
- * deletes it.
- */
-export function countryFilterRegex(
-  value: string | null | undefined,
-): string | null {
-  const trimmed = value?.trim();
-  if (!trimmed) {
-    return null;
-  }
-
-  // #728: a legacy `International` / `Global` offer is available in every market,
-  // so it must match any country browse (e.g. Ninja Wifi is `International` but
-  // must appear on the TH/SEA category pages). Always include those tokens.
-  const alternation = [
-    ...new Set([...countryMatchTokens(trimmed), 'international', 'global']),
-  ]
-    .map(escapeRegexToken)
-    .join('|');
-  return `(^|,)\\s*(${alternation})\\s*(,|$)`;
-}
-
-/**
  * ISO-2 token list derived from a comma-separated `offer.countries` value
  * (M2, SEA expansion): each list entry canonicalises through `toIso2Server`;
  * the `International`/`Global` availability markers survive as uppercase
@@ -263,30 +227,36 @@ export function countryIsoInTokens(
  * `countries_iso`, and every country-filtered query returned `total: 0`
  * (`GET /offer?country=TH` on the live API, 2026-08-16).
  *
- * The regex arm is unindexed and slow. That is the deliberate cost of
- * correctness until the backfill lands. Delete it — and this helper — once the
- * coverage audit reports zero tagged offers missing `countries_iso`, which is
- * the contract phase the ticket describes.
+ * CONTRACT PHASE, 2026-08-17 (#1891). The legacy `countries` regex arm is gone
+ * and this is now the indexed `$in` alone. Four things had to hold first, and
+ * all were verified rather than assumed:
+ *
+ *  1. Data: the production backfill stamped 262/262 offers (audit in #1892).
+ *  2. Parity: the `$or` and the bare `$in` returned an identical 144 rows on
+ *     live data, so removing the arm changes no result set.
+ *  3. Plan: with the arm present the SUBPLAN fell back to a COLLSCAN and the
+ *     index was never reached (`keysExamined: 0`); the `$in` alone selects
+ *     `countries_iso_multikey`. The flip only starts paying once the arm goes.
+ *  4. Writers: every path that writes `countries` also derives `countries_iso`.
+ *     `createAdminOffer` had one branch that did not, which would have made new
+ *     offers invisible the moment this arm disappeared — fixed in the same PR.
+ *
+ * Every read path here resolves against the `offers` collection, brand route
+ * variants included (`brand.service.ts` queries `offerModel` for both its
+ * eligibility `distinct` and the variants themselves), so one backfill covered
+ * all of them.
  *
  * Returns `null` for blank input (no country filter at all), matching the blank
- * gating of both `countryIsoInTokens` and `countryFilterRegex`.
+ * gating of `countryIsoInTokens`.
  */
 export function countryEligibilityClause(
   value: string | null | undefined,
-): { $or: Record<string, unknown>[] } | null {
+): { countries_iso: { $in: readonly string[] } } | null {
   const tokens = countryIsoInTokens(value);
   if (!tokens) {
     return null;
   }
-  const legacyRegex = countryFilterRegex(value);
-  return {
-    $or: [
-      { countries_iso: { $in: tokens } },
-      ...(legacyRegex
-        ? [{ countries: { $regex: legacyRegex, $options: 'i' } }]
-        : []),
-    ],
-  };
+  return { countries_iso: { $in: tokens } };
 }
 
 /**

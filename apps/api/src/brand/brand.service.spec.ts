@@ -441,10 +441,17 @@ describe('BrandService', () => {
 
   describe('list', () => {
     /**
-     * The country filter, which is an `$or` over BOTH `countries_iso` and the
-     * legacy `countries` regex — never the indexed field alone. Asserting the
-     * indexed field alone is what emptied the production catalogue on
-     * 2026-08-16, when 0 of 262 offers carried the derived field.
+     * The country filter: the indexed `countries_iso` `$in` alone as of the
+     * #1891 contract phase.
+     *
+     * It was briefly this shape BEFORE the production backfill, which emptied
+     * the catalogue on 2026-08-16 when 0 of 262 offers carried the derived
+     * field. #1943 added a legacy `countries` regex OR arm; the arm is gone now
+     * that the backfill reached 262/262, both shapes were shown to return an
+     * identical 144 rows live, and the last writer that could produce an
+     * un-tokenised offer was fixed. Brand route variants are offers — this
+     * service queries `offerModel` for both the eligibility `distinct` and the
+     * variants themselves — so that one backfill covered this path too.
      */
     function variantCountryClause(callIndex = 0) {
       const variantFilter = offerModel.find.mock.calls[callIndex][0];
@@ -454,12 +461,7 @@ describe('BrandService', () => {
     }
 
     function variantIsoTokens(callIndex = 0): string[] {
-      return variantCountryClause(callIndex).$or[0].countries_iso.$in;
-    }
-
-    function variantLegacyMatches(countries: string, callIndex = 0): boolean {
-      const legacy = variantCountryClause(callIndex).$or[1].countries;
-      return new RegExp(legacy.$regex, legacy.$options).test(countries);
+      return variantCountryClause(callIndex).countries_iso.$in;
     }
 
     it('list > given regex metacharacters in search > then brand_name filter escapes literals', async () => {
@@ -488,14 +490,12 @@ describe('BrandService', () => {
 
       await service.list({ country: 'TH(+', page: 1, limit: 20 } as never);
 
-      // Unknown spellings canonicalise to one literal token on the indexed
-      // arm, but the legacy arm builds a regex from the same input, so its
-      // metacharacters must be escaped to literals.
+      // Unknown spellings canonicalise to one literal token. No regex is built
+      // from the country input any more (#1891 contract phase), so a
+      // metacharacter cannot become a quantifier — the token is compared for
+      // equality, which is the structural version of the old escaping rule.
       expect(variantIsoTokens()).toEqual(['TH(+', 'INTERNATIONAL', 'GLOBAL']);
-      expect(variantCountryClause().$or[1].countries.$regex).toContain(
-        'th\\(\\+',
-      );
-      expect(variantLegacyMatches('TH(+')).toBe(true);
+      expect(JSON.stringify(variantCountryClause())).not.toContain('$regex');
     });
 
     it('list > given the ISO-2 country the app sends > then variant filter matches full country names', async () => {
@@ -512,21 +512,21 @@ describe('BrandService', () => {
       await service.list({ country: 'MY', page: 1, limit: 20 } as never);
 
       // Brand eligibility pre-resolution uses the SAME clause as the variant
-      // filter (#1891) — both arms. This `distinct` runs against the offers
-      // collection, so an indexed-only read returns no brand ids at all when
-      // the backfill has not run, and every brand vanishes from the market.
+      // filter (#1891). This `distinct` runs against the offers collection —
+      // which is why the backfill had to reach every row before the fallback
+      // was removed: an indexed read over un-stamped offers returns no brand ids
+      // at all and every brand vanishes from the market.
       const [distinctField, distinctFilter] = offerModel.distinct.mock.calls[0];
       expect(distinctField).toBe('brand_id');
-      expect(distinctFilter.$or[0].countries_iso.$in).toEqual([
+      expect(distinctFilter.countries_iso.$in).toEqual([
         'MY',
         'INTERNATIONAL',
         'GLOBAL',
       ]);
-      expect(distinctFilter.$or[1].countries).toBeDefined();
-      // Neither arm may substring-match Myanmar.
+      // Substring-matching Myanmar is structurally impossible now: whole-token
+      // equality, no regex anywhere in the path.
       expect(variantIsoTokens()).toEqual(['MY', 'INTERNATIONAL', 'GLOBAL']);
-      expect(variantLegacyMatches('Australia, Malaysia, Singapore')).toBe(true);
-      expect(variantLegacyMatches('Myanmar, Thailand')).toBe(false);
+      expect(variantIsoTokens()).not.toContain('MM');
     });
 
     it.each(['TH', 'PH'])(
@@ -545,13 +545,12 @@ describe('BrandService', () => {
         await service.list({ country: market, page: 1, limit: 20 } as never);
 
         // Acceptance (#1891): an International/Global offer must still match
-        // EVERY market, so the wildcards ride along on both arms — such an
-        // offer may be un-backfilled too.
+        // EVERY market. The wildcards are query-side tokens now, so an offer
+        // stamped `['INTERNATIONAL']` or `['GLOBAL']` intersects any market's
+        // filter — the same #728 guarantee the legacy regex arm used to give.
         expect(variantIsoTokens()).toEqual(
           expect.arrayContaining([market, 'INTERNATIONAL', 'GLOBAL']),
         );
-        expect(variantLegacyMatches('International')).toBe(true);
-        expect(variantLegacyMatches('Global')).toBe(true);
       },
     );
 

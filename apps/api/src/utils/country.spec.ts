@@ -2,7 +2,7 @@ import {
   KNOWN_COUNTRY_LABELS,
   countriesToIso2Tokens,
   countryExactMatchRegex,
-  countryFilterRegex,
+  countryIsoInTokens,
   toIso2Server,
 } from './country';
 
@@ -46,20 +46,18 @@ describe('countriesToIso2Tokens — countries_iso dual-write (M2)', () => {
     ]);
   });
 
-  it('agrees with countryFilterRegex for every label in the table', () => {
-    // Property-style guard: for each known label the derived token must be one
-    // the read-side regex also matches on a document holding that exact label.
-    // Any future comma-containing label fails here before it can ship.
+  it('derives exactly one canonical token for every label in the table', () => {
+    // Property-style guard: any future comma-containing label fails here before
+    // it can ship. This used to also assert agreement with the read-side regex;
+    // the #1891 contract phase deleted that regex, so the surviving requirement
+    // is that the write side and the read side agree on the TOKEN — asserted
+    // end to end below in "International/Global visibility".
     for (const label of KNOWN_COUNTRY_LABELS) {
       const tokens = countriesToIso2Tokens(label);
       expect({ label, tokens }).toEqual({
         label,
         tokens: [toIso2Server(label)],
       });
-
-      const source = countryFilterRegex(tokens[0]);
-      expect(source).not.toBeNull();
-      expect(new RegExp(source as string, 'i').test(label)).toBe(true);
     }
   });
 });
@@ -84,11 +82,20 @@ describe('countryExactMatchRegex — single-value country fields (M2)', () => {
 // #728: legacy `International`/`Global` offers are available in every market, so
 // the country browse filter must match them for any requested country while
 // still excluding unrelated single-country offers.
-describe('countryFilterRegex — International/Global visibility', () => {
+describe('countries_iso — International/Global visibility', () => {
+  /**
+   * End to end across the two halves that must agree: the WRITE side derives the
+   * stored tokens, the READ side derives the query tokens, and a match is a
+   * token-set intersection. Post-#1891 there is no regex in this path at all, so
+   * this is the only place the two sides are checked against each other.
+   */
   const matches = (country: string, stored: string): boolean => {
-    const source = countryFilterRegex(country);
-    expect(source).not.toBeNull();
-    return new RegExp(source as string, 'i').test(stored);
+    const queryTokens = countryIsoInTokens(country);
+    expect(queryTokens).not.toBeNull();
+    const storedTokens = countriesToIso2Tokens(stored);
+    return storedTokens.some((token) =>
+      (queryTokens as readonly string[]).includes(token),
+    );
   };
 
   it('matches an International/Global offer for any country filter', () => {
@@ -109,7 +116,7 @@ describe('countryFilterRegex — International/Global visibility', () => {
   });
 
   it('returns null for blank input', () => {
-    expect(countryFilterRegex('')).toBeNull();
-    expect(countryFilterRegex(undefined)).toBeNull();
+    expect(countryIsoInTokens('')).toBeNull();
+    expect(countryIsoInTokens(undefined)).toBeNull();
   });
 });

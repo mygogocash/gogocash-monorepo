@@ -361,13 +361,14 @@ describe('OfferService', () => {
     /**
      * The customer country filter, pulled out of `$and`.
      *
-     * It is an `$or` over BOTH `countries_iso` and the legacy `countries`
-     * regex, not the indexed field alone. These assertions previously required
-     * `countries_iso` alone and `filter.countries` to be undefined, and that
-     * contract emptied the production catalogue on 2026-08-16: 0 of 262 offers
-     * carried the derived field, so `GET /offer?country=TH` returned `total: 0`
-     * against a 187-offer live catalogue. The fallback goes away with the
-     * backfill, not before it.
+     * Now the indexed `countries_iso` `$in` ALONE. History worth keeping: it was
+     * briefly this shape before the production backfill ran, which emptied the
+     * catalogue on 2026-08-16 (0 of 262 offers carried the derived field, so
+     * `GET /offer?country=TH` returned `total: 0` against 187 live offers).
+     * #1943 added a legacy `countries` regex OR arm as the stopgap; the #1891
+     * contract phase removed it once the backfill hit 262/262, both shapes were
+     * shown to return an identical 144 rows, and the last writer that could
+     * produce an un-tokenised offer was fixed.
      */
     function countryClause(callIndex = 0) {
       const filter = offerModel.find.mock.calls[callIndex][0];
@@ -376,15 +377,9 @@ describe('OfferService', () => {
       );
     }
 
-    /** The tokens the indexed arm matches on. */
+    /** The tokens the indexed filter matches on. */
     function countryIsoTokens(callIndex = 0): string[] {
-      return countryClause(callIndex).$or[0].countries_iso.$in;
-    }
-
-    /** Does the legacy arm match this raw `countries` string? */
-    function legacyArmMatches(countries: string, callIndex = 0): boolean {
-      const legacy = countryClause(callIndex).$or[1].countries;
-      return new RegExp(legacy.$regex, legacy.$options).test(countries);
+      return countryClause(callIndex).countries_iso.$in;
     }
 
     // The customer app must never surface disabled, unavailable, or unreviewed
@@ -507,10 +502,10 @@ describe('OfferService', () => {
     it('listClaimBrandOptions > given the country the app sends > then it filters like browse does', async () => {
       await service.listClaimBrandOptions('TH');
 
+      // The same indexed filter browse uses — which is exactly why the backfill
+      // had to reach 262/262 before the fallback was removed: a member with a
+      // real missing order would otherwise have nothing to select.
       expect(countryIsoTokens()).toEqual(['TH', 'INTERNATIONAL', 'GLOBAL']);
-      // An un-backfilled offer must still reach the dropdown — otherwise a
-      // member with a real missing order has nothing to select.
-      expect(legacyArmMatches('Thailand')).toBe(true);
     });
 
     it('findAll > given a public call > then internal tracking and provider identity are excluded from the projection', async () => {
@@ -554,12 +549,10 @@ describe('OfferService', () => {
           },
         ]),
       );
-      // #1891 — the indexed arm carries the requested market's canonical ISO-2
-      // (a full English name like "Thailand" still canonicalises through
-      // toIso2Server) plus both availability wildcards, and the legacy arm
-      // still reaches rows the backfill has not stamped.
+      // #1891 — the indexed filter carries the requested market's canonical
+      // ISO-2 (a full English name like "Thailand" still canonicalises through
+      // toIso2Server) plus both availability wildcards.
       expect(countryIsoTokens()).toEqual(['TH', 'INTERNATIONAL', 'GLOBAL']);
-      expect(legacyArmMatches('Thailand')).toBe(true);
     });
 
     it('findAll > given the ISO-2 country the app sends > then matches offers listing the full country name', async () => {
@@ -568,13 +561,11 @@ describe('OfferService', () => {
       // regex matched nothing for MY/SG/JP/VN/TW/CN (only TH/PH by accident).
       await service.findAll(1, 10, '', '', 'MY');
 
-      // MY canonicalises from either spelling, and neither arm may
-      // substring-match Myanmar the way the pre-2026-07-10 regex could.
+      // MY canonicalises from either spelling, and substring-matching Myanmar
+      // the way the pre-2026-07-10 regex could is now structurally impossible:
+      // the filter compares whole tokens for equality with no regex in the path.
       expect(countryIsoTokens()).toEqual(['MY', 'INTERNATIONAL', 'GLOBAL']);
-      expect(legacyArmMatches('Australia, Malaysia, Singapore, Thailand')).toBe(
-        true,
-      );
-      expect(legacyArmMatches('Myanmar, Thailand')).toBe(false);
+      expect(countryIsoTokens()).not.toContain('MM');
     });
 
     it.each(['TH', 'PH'])(
@@ -588,8 +579,11 @@ describe('OfferService', () => {
         expect(countryIsoTokens()).toEqual(
           expect.arrayContaining([market, 'INTERNATIONAL', 'GLOBAL']),
         );
-        expect(legacyArmMatches('International')).toBe(true);
-        expect(legacyArmMatches('Global')).toBe(true);
+        // The wildcards are query-side tokens now, so an offer stamped
+        // `['INTERNATIONAL']` or `['GLOBAL']` intersects any market's filter —
+        // the same #728 guarantee the legacy regex arm used to provide.
+        expect(countryIsoTokens()).toContain('INTERNATIONAL');
+        expect(countryIsoTokens()).toContain('GLOBAL');
       },
     );
 
@@ -636,11 +630,11 @@ describe('OfferService', () => {
         'INTERNATIONAL',
         'GLOBAL',
       ]);
-      // The legacy arm DOES build a regex from that same input, so the `?`
-      // must be escaped to a literal rather than becoming a quantifier.
-      expect(countryClause().$or[1].countries.$regex).toContain('thailand\\?');
-      expect(legacyArmMatches('Thailand?')).toBe(true);
-      expect(legacyArmMatches('Thailan')).toBe(false);
+      // No regex is built from the country input at all any more (#1891
+      // contract phase), so a metacharacter cannot become a quantifier: the
+      // token is compared for equality. That is the structural version of what
+      // the old escaping assertion was protecting.
+      expect(JSON.stringify(countryClause())).not.toContain('$regex');
     });
 
     it('findAll > given category only > then matches admin brand-category display override (#438)', async () => {
@@ -775,25 +769,22 @@ describe('OfferService', () => {
         );
       }
 
-      it('findAll > given an admin market > then it matches countries_iso with the legacy countries fallback', async () => {
+      it('findAll > given an admin market > then it matches the indexed countries_iso alone', async () => {
         await service.findAll(1, 10, '', '', undefined, true, {
           market: 'VN',
         });
 
         const clause = marketClause();
         expect(clause).toBeDefined();
-        const [isoBranch, legacyBranch] = clause.$or;
         // Availability markers ride along: an `International` offer is sold in
         // every market and must not disappear when one is selected (#728).
-        expect(isoBranch.countries_iso.$in).toEqual(
+        expect(clause.countries_iso.$in).toEqual(
           expect.arrayContaining(['VN', 'INTERNATIONAL', 'GLOBAL']),
         );
-        const legacyRegex = new RegExp(
-          legacyBranch.countries.$regex,
-          legacyBranch.countries.$options,
-        );
-        expect(legacyRegex.test('Vietnam, Thailand')).toBe(true);
-        expect(legacyRegex.test('Thailand')).toBe(false);
+        // The legacy `countries` regex arm is gone (#1891 contract phase), so
+        // the admin scope is a single indexed predicate like the customer one.
+        expect(JSON.stringify(clause)).not.toContain('$regex');
+        expect(clause.countries_iso.$in).not.toContain('TH');
       });
 
       it('findAll > given a lowercase admin market > then it canonicalises before matching', async () => {
@@ -801,7 +792,7 @@ describe('OfferService', () => {
           market: ' ph ',
         });
 
-        expect(marketClause().$or[0].countries_iso.$in).toContain('PH');
+        expect(marketClause().countries_iso.$in).toContain('PH');
       });
 
       it('findAll > given an admin market alongside status > then both narrow the query', async () => {

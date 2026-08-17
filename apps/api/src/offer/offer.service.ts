@@ -80,7 +80,6 @@ import { escapeRegexLiteral } from 'src/common/escape-regex';
 import {
   countriesToIso2Tokens,
   countryEligibilityClause,
-  countryFilterRegex,
 } from 'src/utils/country';
 import { parseMarketListFilter, toMarket } from 'src/utils/market';
 import { requireObjectId, mongoSetUpdate } from 'src/common/mongo-query';
@@ -924,31 +923,22 @@ export class OfferService implements OnApplicationBootstrap {
         filter.source = adminFilters.source;
       }
       // #1890 — the shared admin market scope. An offer has no `market` of its
-      // own; it belongs to a market by the countries it lists. Prefer the
-      // indexed `countries_iso` multikey and keep the legacy `countries` regex
-      // as an OR fallback: the M2 backfill has not reached every row, and
-      // reading `countries_iso` alone would silently empty the catalogue view
-      // for un-backfilled offers.
+      // own; it belongs to a market by the countries it lists, so this reads the
+      // indexed `countries_iso` multikey. The legacy `countries` regex OR arm is
+      // gone as of the #1891 contract phase: the backfill reached 262/262 rows,
+      // both shapes returned identical result sets on live data, and the arm was
+      // what kept the query off the index entirely (`keysExamined: 0`).
       const marketFilter = parseMarketListFilter(adminFilters.market);
       if (marketFilter) {
-        const legacyRegex = countryFilterRegex(marketFilter);
         if (!Array.isArray(filter.$and)) {
           filter.$and = [];
         }
         filter.$and.push({
-          $or: [
-            {
-              // `International`/`Global` offers are sold in every market and
-              // must not vanish when one is selected (#728) — same tokens the
-              // legacy regex already folds in.
-              countries_iso: {
-                $in: [marketFilter, 'INTERNATIONAL', 'GLOBAL'],
-              },
-            },
-            ...(legacyRegex
-              ? [{ countries: { $regex: legacyRegex, $options: 'i' } }]
-              : []),
-          ],
+          // `International`/`Global` offers are sold in every market and must
+          // not vanish when one is selected (#728).
+          countries_iso: {
+            $in: [marketFilter, 'INTERNATIONAL', 'GLOBAL'],
+          },
         });
       }
     }
