@@ -17,6 +17,9 @@ import { translateCopy } from "@mobile/i18n/messages";
 const REORDER_TRAP_EN =
   "Cashback is only tracked when you start from GoGoCash. Reordering inside the shop's own app earns nothing.";
 
+const GOLINK_PER_VISIT_EN =
+  "This link tracks cashback for this visit only. Start from GoGoCash again every time you shop.";
+
 describe("reorder trap notice copy", () => {
   it("resolves to Thai, not back to the English source", () => {
     const thai = translateCopy(REORDER_TRAP_EN, "th");
@@ -37,5 +40,18 @@ describe("reorder trap notice copy", () => {
     // The whole point is telling the member WHERE to start. A translation that
     // drops the brand name loses the only actionable part of the sentence.
     expect(translateCopy(REORDER_TRAP_EN, "th")).toContain("GoGoCash");
+  });
+
+  // The GoLink screen states the same rule at the other end of the journey —
+  // as the member leaves for the shop, rather than after they were not paid.
+  it("resolves the GoLink per-visit warning to Thai", () => {
+    const thai = translateCopy(GOLINK_PER_VISIT_EN, "th");
+
+    expect(thai).not.toBe(GOLINK_PER_VISIT_EN);
+    expect(thai).toContain("GoGoCash");
+  });
+
+  it("keeps the GoLink English entry byte-identical to the rendered string", () => {
+    expect(translateCopy(GOLINK_PER_VISIT_EN, "en")).toBe(GOLINK_PER_VISIT_EN);
   });
 });

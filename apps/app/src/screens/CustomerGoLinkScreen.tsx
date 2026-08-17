@@ -490,6 +490,27 @@ export function CustomerGoLinkScreen({
                     <Text style={styles.stepText}>{tc(step.text)}</Text>
                   </View>
                 ))}
+                {/*
+                 * #1873 — the reorder trap, stated where the member is about
+                 * to leave for the shop.
+                 *
+                 * The steps above describe a single successful journey, which
+                 * reads as "set this up once". It is per-visit: a member who
+                 * clicks through once and then reorders inside the shop's own
+                 * app generates no tracked session, so the network never posts
+                 * a conversion and a later missing-order claim has no click to
+                 * match against. Saying "this visit only" here is what stops
+                 * the wrong mental model forming in the first place.
+                 *
+                 * Static literal, never interpolated: `tc()` resolves Thai by
+                 * looking the ENGLISH text up in the catalogue, so a template
+                 * literal could never match a key.
+                 */}
+                <Text style={styles.stepText}>
+                  {tc(
+                    "This link tracks cashback for this visit only. Start from GoGoCash again every time you shop.",
+                  )}
+                </Text>
               </View>
               <CustomerDesktopFooterSlot style={styles.desktopFooter} />
             </ScrollView>

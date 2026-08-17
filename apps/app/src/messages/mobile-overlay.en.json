@@ -767,5 +767,6 @@
   "mobileW2_298": "Enter a valid Thai mobile number.",
   "mobileW2_299": "Account number must be 4-20 digits.",
   "mobileQuestTasksDailyReset": "Tasks reset daily at {time}",
-  "mobileW2_300": "Cashback is only tracked when you start from GoGoCash. Reordering inside the shop's own app earns nothing."
+  "mobileW2_300": "Cashback is only tracked when you start from GoGoCash. Reordering inside the shop's own app earns nothing.",
+  "mobileW2_301": "This link tracks cashback for this visit only. Start from GoGoCash again every time you shop."
 }
