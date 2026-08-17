@@ -83,6 +83,50 @@ describe("conversion status control honesty", () => {
     expect(handler.slice(0, 300)).not.toContain("@Body(");
   });
 
+  /*
+   * The Release control (#1874) is the answer to the open question the comment
+   * above poses — whether an operator may move an unattributed conversion. It
+   * is deliberately NARROWER than the dropdown that was removed: the operator
+   * chooses WHETHER to release, never WHAT status results. The row is restored
+   * to the value it already carried before the attribution guard fired.
+   *
+   * These pin the two ways it could become dishonest: rendering where it
+   * cannot act, and hiding that a release makes money payable.
+   */
+  it("the release control renders only where it can actually act", () => {
+    // Conditioned on BOTH the status and the reason. Rendering it on every row
+    // would mean a control that mostly refuses, which teaches operators to
+    // ignore its result — the same erosion the fake dropdown caused.
+    expect(tableSource).toContain('list.conversion_status === "quarantined"');
+    expect(tableSource).toContain(
+      'list.flag_reason === "unmatched_attribution"',
+    );
+  });
+
+  it("the release control names the status it will restore", () => {
+    // Two thirds of the #1874 backlog restore to `approved` — payable
+    // immediately. A bare "Release" label hides that; the operator must see
+    // the outcome before clicking, not after.
+    expect(tableSource).toMatch(/Release → \$\{conversionStatusLabel\(/);
+  });
+
+  it("the release posts to its own endpoint, never the body-less sync route", () => {
+    const releaseCall = tableSource.slice(
+      tableSource.indexOf("/admin/release-quarantined-conversion"),
+    );
+    expect(releaseCall.slice(0, 200)).toContain("conversion_id");
+    // It must not smuggle a status: the server derives it, and a status here
+    // would be the pay-a-member control wearing a different name.
+    expect(releaseCall.slice(0, 200)).not.toContain("conversion_status");
+  });
+
+  it("a refusal is surfaced to the operator, not swallowed as success", () => {
+    // The endpoint returns 200 with { released: false, reason } for every
+    // refusal. Treating 200 as success is exactly how the old dropdown lied.
+    expect(tableSource).toContain("data?.released === true");
+    expect(tableSource).toMatch(/Not released: \$\{/);
+  });
+
   it("Created Conversion is read-only because the sync endpoint cannot apply edits", () => {
     expect(createdTableSource).not.toContain("/admin/update-conversion/");
     expect(createdTableSource).not.toContain("Update conversion");

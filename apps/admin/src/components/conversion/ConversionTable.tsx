@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import toast from "react-hot-toast";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useApi } from "@/hooks/useApi";
 import { formatDateTime } from "@/lib/dateFormat";
@@ -239,6 +240,50 @@ export default function ConversionTable() {
    * was discarded. Named and labelled for the real behaviour now; no body is
    * sent, so nothing can look like it is being set.
    */
+  /**
+   * Release an `unmatched_attribution` quarantine after review (#1874).
+   *
+   * NOT the control the comment below warns about. That one claimed to SET a
+   * status and silently ran a provider re-pull. This calls a dedicated
+   * endpoint that restores the status the row already carried BEFORE the
+   * attribution guard quarantined it (`raw.original_conversion_status`) — an
+   * operator cannot choose the outcome, only whether to release.
+   *
+   * The server refuses anything it should not move: a different quarantine
+   * reason, a row already released, and — the case this exists to respect —
+   * an original status the network had rejected, reversed, cancelled or
+   * declined. A refusal returns 200 with `released: false` and a reason, so
+   * the operator is told which rule applied rather than seeing a generic
+   * failure.
+   */
+  const handleReleaseQuarantine = async (conversionId: number) => {
+    setUpdatingStatusId(conversionId);
+    try {
+      const { data } = await client.post(
+        "/admin/release-quarantined-conversion",
+        { conversion_id: String(conversionId) },
+      );
+      if (data?.released === true) {
+        toast.success(
+          `Released — status restored to ${conversionStatusLabel(
+            data.restored_status,
+          )}.`,
+        );
+      } else {
+        // Surface the exact rule. `original_status_not_releasable` means the
+        // network had already rejected this conversion; releasing it would
+        // resurrect a rejected row into a payable state.
+        toast.error(`Not released: ${data?.reason ?? "refused"}`);
+      }
+      fetchOffers();
+    } catch (err) {
+      devError("Failed to release quarantined conversion:", err);
+      toast.error("Release failed. The conversion was not changed.");
+    } finally {
+      setUpdatingStatusId(null);
+    }
+  };
+
   const handleResyncFromProvider = async (conversionId: number) => {
     setUpdatingStatusId(conversionId);
     try {
@@ -763,6 +808,49 @@ export default function ConversionTable() {
                         <span className="text-sm text-gray-800 dark:text-gray-200">
                           {conversionStatusLabel(list.conversion_status)}
                         </span>
+                        {/*
+                          Release control, shown ONLY on a row this endpoint can
+                          act on: quarantined for unmatched_attribution (#1874).
+                          Rendering it on every row would invite clicking it on
+                          quarantines raised for other threats, which the server
+                          refuses anyway — but a control that mostly refuses
+                          teaches operators to ignore its result.
+
+                          It restores the status the row carried BEFORE the
+                          guard fired; the operator chooses whether, never what.
+                        */}
+                        {list.conversion_status === "quarantined" &&
+                        list.flag_reason === "unmatched_attribution" ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleReleaseQuarantine(list.conversion_id);
+                            }}
+                            onMouseDown={(e) => e.stopPropagation()}
+                            disabled={updatingStatusId === list.conversion_id}
+                            title={
+                              list.original_conversion_status
+                                ? `Release this attribution quarantine. Restores the status the network originally reported: ${conversionStatusLabel(
+                                    list.original_conversion_status,
+                                  )}. Refused if that status was rejected, reversed, cancelled or declined.`
+                                : "Release this attribution quarantine, restoring the status the network originally reported. Refused if that status was rejected, reversed, cancelled or declined."
+                            }
+                            className="ml-3 rounded-lg border border-warning-300 px-2 py-1 text-xs text-warning-700 hover:bg-warning-50 disabled:opacity-50 dark:border-warning-600 dark:text-warning-400 dark:hover:bg-warning-900/20"
+                          >
+                            {/*
+                              Name the outcome on the control itself. "Release"
+                              alone hides that two thirds of the #1874 backlog
+                              restore to `approved` — payable immediately —
+                              rather than to `pending`.
+                            */}
+                            {list.original_conversion_status
+                              ? `Release → ${conversionStatusLabel(
+                                  list.original_conversion_status,
+                                )}`
+                              : "Release"}
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           onClick={(e) => {

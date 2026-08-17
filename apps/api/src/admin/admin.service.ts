@@ -1244,6 +1244,17 @@ export class AdminService {
             base_payout: 1,
             bonus_payout: 1,
             conversion_status: 1,
+            // #1874 — the release control needs both of these, and neither was
+            // projected. Without `flag_reason` the admin table cannot tell an
+            // attribution quarantine from one raised for a different threat, so
+            // a Release button conditioned on it never renders at all.
+            flag_reason: 1,
+            // What a release would restore the row TO. `quarantineConversion`
+            // preserves it, and it is not the operator's choice — surfacing it
+            // means they see whether releasing makes the row payable
+            // (`approved`) or merely returns it to validation (`pending`)
+            // BEFORE they click, rather than discovering it afterwards.
+            original_conversion_status: '$raw.original_conversion_status',
             currency: 1,
             datetime_conversion: 1,
             merchant_id: 1,

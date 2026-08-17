@@ -1141,6 +1141,19 @@ export interface DataConversion {
   adv_sub5: string;
   datetime_conversion: Date;
   conversion_status: string;
+  /**
+   * #1874 — why the row was flagged. Present on quarantined rows; the release
+   * control keys on `unmatched_attribution` so it never offers to release a
+   * quarantine raised for a different threat.
+   */
+  flag_reason?: string | null;
+  /**
+   * #1874 — the status a release would RESTORE, preserved by
+   * `quarantineConversion` at `raw.original_conversion_status`. Not the
+   * operator's choice; surfaced so they can see whether releasing makes the
+   * row payable (`approved`) or returns it to validation (`pending`).
+   */
+  original_conversion_status?: string | null;
   affiliate_remarks: string | null;
   currency: string;
   sale_amount: string;
