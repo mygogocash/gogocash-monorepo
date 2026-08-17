@@ -80,6 +80,22 @@ describe("runtime legal document validation", () => {
       parseLegalDocumentResponse(payload(overrides), "terms-of-service"),
     ).rejects.toThrow();
   });
+
+  it("hashes the raw markdown, so surrounding whitespace cannot brick a document (#1877)", async () => {
+    // The server hashes the exact stored bytes and never trims. The seeded
+    // Cookies Notice ended with "\n"; a parser that trims before hashing can
+    // never match that hash, and the document renders "unavailable" on every
+    // device. The raw string must also be what gets kept, so the
+    // last-known-good cache revalidates against itself.
+    const raw = `${termsMarkdown}\n`;
+    const rawDigest = createHash("sha256").update(raw).digest("hex");
+    await expect(
+      parseLegalDocumentResponse(
+        payload({ content_markdown: raw, content_sha256: rawDigest }),
+        "terms-of-service",
+      ),
+    ).resolves.toMatchObject({ markdown: raw, contentSha256: rawDigest });
+  });
 });
 
 describe("legal document index validation", () => {

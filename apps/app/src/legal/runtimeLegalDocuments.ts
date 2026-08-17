@@ -57,9 +57,7 @@ function requiredString(
 }
 
 export function canonicalizeLegalTimestamp(value: string): string {
-  const candidate = ISO_DATE_RE.test(value)
-    ? `${value}T00:00:00.000Z`
-    : value;
+  const candidate = ISO_DATE_RE.test(value) ? `${value}T00:00:00.000Z` : value;
   if (!ISO_DATE_RE.test(value) && !ISO_DATE_TIME_RE.test(value)) {
     throw new Error("Legal timestamp is invalid.");
   }
@@ -287,7 +285,17 @@ export async function parseLegalDocumentResponse(
   const version = requiredString(source, "version");
   const effectiveAt = requiredString(source, "effectiveAt", "effective_date");
   const publishedAt = requiredString(source, "publishedAt", "published_at");
-  const markdown = requiredString(source, "markdown", "content_markdown");
+  // RAW, never trimmed: contentSha256 covers the exact stored bytes (the
+  // server canonicalizes newlines/NFC but does not trim), so trimming here
+  // guarantees a permanent mismatch for any document carrying surrounding
+  // whitespace and renders it "unavailable" on every device — the #1877
+  // cookie-notice outage. Raw is also what gets cached, so the last-known-good
+  // revalidation stays self-consistent.
+  const markdownSource = source.markdown ?? source.content_markdown;
+  if (typeof markdownSource !== "string" || !markdownSource.trim()) {
+    throw new Error("Legal document markdown is required.");
+  }
+  const markdown = markdownSource;
   const contentSha256 = requiredString(
     source,
     "contentSha256",

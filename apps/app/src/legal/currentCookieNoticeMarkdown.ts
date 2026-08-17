@@ -1,13 +1,19 @@
 /**
  * Seeds the in-app Cookies Notice (#1877).
  *
- * LEGAL TEXT IS A DRAFT — it adapts the public docs-site copy
+ * Adapts the public docs-site copy
  * (gogocash.gitbook.io/doc/legal/cookies-notice) with the taxonomy corrected
  * to what the product actually sets (banner grants + Privacy Center purposes),
  * per the working copy in docs/legal/thai-alignment/drafts/cookie-notice.bilingual.md.
- * It still requires founder/counsel review before the seed runs against
- * production. The effective date below resolves the draft's CONFIRM placeholder
- * to the shared legal-baseline effective date (2 August 2026 Bangkok).
+ * Founder-authorized and published to production 2026-08-17 (#1877). The
+ * effective date below resolves the draft's CONFIRM placeholder to the shared
+ * legal-baseline effective date (2 August 2026 Bangkok).
+ *
+ * TRIMMED on export, deliberately: the app verifies sha256 over the exact
+ * markdown bytes it receives, and a trailing newline here once shipped a hash
+ * that could never match — every device rendered "Document unavailable". The
+ * pinned baseline hash (legal-baseline-hashes.ts) is the hash of this trimmed
+ * text, matching the realigned production revision.
  */
 export const currentCookieNoticeMarkdown = `# Cookies Notice
 
@@ -110,4 +116,4 @@ Questions about this Notice: **support@gogocash.co**. Privacy and data-subject r
 ## 6. ติดต่อเรา
 
 ข้อสงสัยเกี่ยวกับประกาศนี้: **support@gogocash.co** คำขอเกี่ยวกับความเป็นส่วนตัวและสิทธิเจ้าของข้อมูล: **dpo@gogocash.co** หรือรายละเอียดการติดต่อใน[ประกาศความเป็นส่วนตัว](https://gogocash.co/privacy-notice)
-`;
+`.trim();
