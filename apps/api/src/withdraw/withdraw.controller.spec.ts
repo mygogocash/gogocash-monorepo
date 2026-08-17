@@ -111,18 +111,46 @@ describe('CreateWithdrawMethod account-number boundary', () => {
   );
 
   it.each([
+    ['123-456-7890', '1234567890'],
+    ['123 456 7890', '1234567890'],
+    [' 0012345678 ', '0012345678'],
+    ['12-34', '1234'],
+  ])(
+    'accepts separator formatting %p as the digits the payout rule already uses (%s)',
+    async (input, expected) => {
+      const dto = methodDto(input);
+
+      expect(await validate(dto)).toHaveLength(0);
+      expect(dto.account_no).toBe(expected);
+    },
+  );
+
+  it.each([
     1.5,
     -1,
     Number.MAX_SAFE_INTEGER + 1,
     Number.NaN,
     Number.POSITIVE_INFINITY,
     '1e3',
-    '12-34',
-    ' 1234',
+    '12AB-3456',
   ])('rejects invalid account-number input %p', async (input) => {
     const errors = await validate(methodDto(input));
 
     expect(errors.some((error) => error.property === 'account_no')).toBe(true);
+  });
+
+  it('records only a redacted compatibility counter for separator formatting', async () => {
+    const logger = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+    const dto = methodDto('123-456-7890');
+
+    expect(await validate(dto)).toHaveLength(0);
+    expect(logger).toHaveBeenCalledWith({
+      count: 1,
+      event: 'withdraw_method_legacy_account_number',
+    });
+    expect(JSON.stringify(logger.mock.calls)).not.toContain('123-456-7890');
+    expect(JSON.stringify(logger.mock.calls)).not.toContain('1234567890');
+    logger.mockRestore();
   });
 
   it('records only a redacted compatibility counter for a legacy number', async () => {

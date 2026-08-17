@@ -3,6 +3,8 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsString, Matches } from 'class-validator';
 
+import { normalizePayoutDigits } from '@gogocash/contracts';
+
 import {
   IsPayoutAccountName,
   IsPayoutAccountNumber,
@@ -13,6 +15,17 @@ import {
 const compatibilityLogger = new Logger('WithdrawMethodCompatibility');
 
 function normalizeAccountNumber(value: unknown): unknown {
+  if (typeof value === 'string') {
+    const digits = normalizePayoutDigits(value);
+    if (digits !== value) {
+      compatibilityLogger.log({
+        count: 1,
+        event: 'withdraw_method_legacy_account_number',
+      });
+    }
+    return digits;
+  }
+
   if (typeof value !== 'number') return value;
   if (!Number.isFinite(value) || !Number.isSafeInteger(value) || value < 0) {
     return value;

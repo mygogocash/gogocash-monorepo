@@ -4,10 +4,10 @@
  * 25 of 353 stored `withdrawmethods` rows carry an `account_no` written with
  * human separators (hyphens/spaces). The shared payout rule normalizes before
  * checking, so these rows PASS withdrawal submission — but the save path's raw
- * `@Matches(/^[0-9]+$/)` on `CreateWithdrawMethod.account_no` rejects the
- * stored form, so their owners cannot update their own payout method. This
- * rewrites each such value to `normalizePayoutDigits(account_no)`: the exact
- * transformation the runtime rule already applies on every read.
+ * `@Matches(/^[0-9]+$/)` on `CreateWithdrawMethod.account_no` now runs after
+ * `normalizePayoutDigits`, so a live save accepts the stored form. This
+ * migration still rewrites stored values so reads, unique-index identity, and
+ * admin views match the digits the payout rule already uses.
  *
  * ## What it deliberately does NOT touch
  *
