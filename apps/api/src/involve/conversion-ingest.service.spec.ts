@@ -505,6 +505,13 @@ describe('ConversionIngestService', () => {
               }),
             }
           : undefined;
+      // #1874 — the attributed-quarantine monitoring signal. Wired into every
+      // build so each test in this describe implicitly proves the alert fires
+      // ONLY for the attributed bucket: the unattributed cases assert zero
+      // dispatches without any extra setup.
+      const opsAlerts = {
+        dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+      };
       const service = new ConversionIngestService(
         conversionModel as never,
         offerModel as never,
@@ -514,12 +521,15 @@ describe('ConversionIngestService', () => {
         undefined,
         undefined,
         activationEventModel as never,
+        undefined,
+        opsAlerts as never,
       );
       return {
         service,
         captured,
         deeplinkModel,
         activationEventModel,
+        opsAlerts,
       };
     }
 
@@ -533,17 +543,40 @@ describe('ConversionIngestService', () => {
     };
 
     it('given a postback whose user+offer has an issued mint > stays approved', async () => {
-      const { service, captured } = buildService(true);
+      const { service, captured, opsAlerts } = buildService(true);
       await service.upsertFromPostback(query);
       expect(captured[0].conversion_status).toBe('approved');
+      // #1874 — a matched mint never alerts: the signal is quarantine-only.
+      expect(opsAlerts.dispatch).not.toHaveBeenCalled();
       expect(captured[0].flagged).toBeUndefined();
     });
 
     it('given a forged postback with no issued mint > is quarantined', async () => {
-      const { service, captured } = buildService(false);
+      const { service, captured, opsAlerts } = buildService(false);
       await service.upsertFromPostback(query);
       expect(captured[0].conversion_status).toBe('quarantined');
       expect(captured[0].flag_reason).toBe('unmatched_attribution');
+      // #1874 criterion 4 — an ATTRIBUTED conversion entering quarantine is
+      // the one bucket that pages ops. occurrenceId is the provider conversion
+      // identity, so OpsAlertService's ledger dedupes the daily re-syncs.
+      expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.conversion.attributed_quarantine',
+          occurrenceId: 'attributed-quarantine:involve:999',
+          vars: expect.objectContaining({
+            reference: '999',
+            // Masked member reference only — never the full id (PDPA).
+            userRef: `...${USER_HEX.slice(-6)}`,
+            method: 'involve',
+          }),
+        }),
+      );
+      const vars = opsAlerts.dispatch.mock.calls[0][0].vars as Record<
+        string,
+        unknown
+      >;
+      expect(vars.userRef).not.toContain(USER_HEX);
     });
 
     it('given a valid manual-offer activation receipt > accepts the postback without a matching synthetic offer id', async () => {
@@ -754,9 +787,12 @@ describe('ConversionIngestService', () => {
     });
 
     it('given no parsable aff_sub (hand-pasted link) > uses the unattributed reason', async () => {
-      const { service, captured } = buildService(true);
+      const { service, captured, opsAlerts } = buildService(true);
       await service.upsertFromPostback({ ...query, aff_sub: '' });
       expect(captured[0].flag_reason).toBe('unattributed_manual_link');
+      // #1874 — the unattributed buckets are expected volume; alerting on them
+      // would bury the attributed signal, the exact failure this alert ends.
+      expect(opsAlerts.dispatch).not.toHaveBeenCalled();
     });
 
     it('given a logged-out guest click > uses the guest reason, not the hand-pasted-link reason', async () => {
@@ -767,10 +803,12 @@ describe('ConversionIngestService', () => {
       // brand's missing mintable link vs. accept that anonymous traffic
       // converts — and guest volume is the larger of the two, so sharing one
       // label would bury the brand-config signal it exists to surface.
-      const { service, captured } = buildService(true);
+      const { service, captured, opsAlerts } = buildService(true);
       await service.upsertFromPostback({ ...query, aff_sub: 'user_id:guest' });
       expect(captured[0].conversion_status).toBe('quarantined');
       expect(captured[0].flag_reason).toBe('unattributed_guest_click');
+      // #1874 — guest traffic is the largest bucket; it must never page ops.
+      expect(opsAlerts.dispatch).not.toHaveBeenCalled();
     });
 
     it('given a parsable user with no mint (forgery) > uses the mismatch reason', async () => {

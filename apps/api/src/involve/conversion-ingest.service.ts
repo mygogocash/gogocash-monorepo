@@ -10,6 +10,7 @@ import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { conversionRowMarket } from './conversion-row-market';
+import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { convertToUSD } from 'src/utils/helper';
 import {
   isLedgerCurrency,
@@ -252,7 +253,63 @@ export class ConversionIngestService {
     private readonly activationEventModel?: Model<GototrackActivationEventDocument>,
     @Optional()
     private readonly provisionalScore?: QuestProvisionalScoreCoordinator,
+    // #1874 criterion 4 — the monitoring signal for an ATTRIBUTED conversion
+    // entering quarantine. Optional for the same reason as its siblings above
+    // (InvolveModule is imported from many places); the silent-missing-import
+    // hazard that Optional creates is pinned by involve.module.spec.ts, which
+    // asserts InvolveModule imports OpsAlertModule.
+    @Optional()
+    private readonly opsAlerts?: OpsAlertService,
   ) {}
+
+  /**
+   * #1874: a quarantined ATTRIBUTED conversion is a member's money stuck in a
+   * state the wallet renders as Pending forever, and the last backlog of these
+   * sat unseen for months. Alert ops the moment one is created.
+   *
+   * Deliberately NEVER fired for the unattributed buckets
+   * (`unattributed_manual_link`, guest sentinel): those are expected volume and
+   * would bury the alarm — the exact failure mode this signal exists to end.
+   *
+   * `occurrenceId` is the provider conversion identity, and OpsAlertService's
+   * ledger makes dispatch exactly-once per occurrence — so the daily status
+   * re-syncs of an already-quarantined row can never re-alert.
+   *
+   * Never throws and never blocks ingest: dispatch itself swallows transport
+   * failures, and this wrapper swallows everything else. A lost alert is a
+   * monitoring gap; a failed ingest is lost money movement.
+   */
+  private async alertAttributedQuarantine(
+    payload: Record<string, unknown>,
+    claimedUserId: string,
+    source: string,
+  ): Promise<void> {
+    if (!this.opsAlerts) return;
+    try {
+      const conversionId = String(payload.conversion_id ?? '');
+      const offerName =
+        typeof payload.offer_name === 'string'
+          ? payload.offer_name.slice(0, 80)
+          : undefined;
+      await this.opsAlerts.dispatch({
+        event: 'ops.conversion.attributed_quarantine',
+        occurrenceId: `attributed-quarantine:${source}:${conversionId}`,
+        vars: {
+          reference: conversionId,
+          // Masked member reference only — never PII (catalog contract).
+          userRef:
+            claimedUserId.length > 6
+              ? `...${claimedUserId.slice(-6)}`
+              : claimedUserId,
+          items: offerName,
+          method: source,
+          occurredAt: new Date().toISOString(),
+        },
+      });
+    } catch {
+      // Swallowed by design: see the docblock above.
+    }
+  }
 
   /**
    * #1463 — tolerate a catalogue row that predates the `source` field.
@@ -468,6 +525,12 @@ export class ConversionIngestService {
           : UNATTRIBUTED_LINK_REASON
         : UNMATCHED_ATTRIBUTION_REASON,
     );
+    // #1874 monitoring: a parsable member with no mint receipt is the
+    // forgery/mismatch signature AND real stuck money — surface it now, not
+    // months later. Guest/unparsable rows never alert (expected volume).
+    if (claimedUserId !== null && !matched) {
+      await this.alertAttributedQuarantine(attributed, claimedUserId, source);
+    }
     const guarded = applyPostbackIntegrityQuarantine(attributed);
     const rawBase =
       guarded.raw &&
@@ -626,6 +689,15 @@ export class ConversionIngestService {
           : UNATTRIBUTED_LINK_REASON
         : UNMATCHED_ATTRIBUTION_REASON,
     );
+    // #1874 monitoring — same rule as upsertWithAttributionReceipt above:
+    // attributed-only.
+    if (claimedUserId !== null && !matched) {
+      await this.alertAttributedQuarantine(
+        attributed,
+        claimedUserId,
+        'involve',
+      );
+    }
     // Soft mapper flags (amount_out_of_range) and forgeable offer_name values
     // must still leave conversion_status != approved — attribution alone keeps
     // a matched mint through with flagged:true, which balance queries ignore.

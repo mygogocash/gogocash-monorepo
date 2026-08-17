@@ -39,9 +39,16 @@ describe('ConversionIngestService authoritative pull attribution', () => {
         lean: () => ({ exec: () => Promise.resolve(null) }),
       })),
     };
+    // #1874 — the attributed-quarantine monitoring signal fires from this
+    // shared receipt path too (network pulls and postbacks), not just the
+    // Involve postback controller.
+    const opsAlerts = {
+      dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+    };
     return {
       deeplinkModel,
       persisted,
+      opsAlerts,
       service: new ConversionIngestService(
         conversionModel as never,
         offerModel as never,
@@ -51,6 +58,8 @@ describe('ConversionIngestService authoritative pull attribution', () => {
         undefined,
         undefined,
         activationEventModel as never,
+        undefined,
+        opsAlerts as never,
       ),
     };
   }
@@ -92,7 +101,7 @@ describe('ConversionIngestService authoritative pull attribution', () => {
   });
 
   it('quarantines a provider pull whose user/source/offer receipt is missing', async () => {
-    const { service, persisted } = build(false);
+    const { service, persisted, opsAlerts } = build(false);
 
     await service.upsertFromAuthoritativePull(
       {
@@ -116,6 +125,21 @@ describe('ConversionIngestService authoritative pull attribution', () => {
       flagged: true,
       flag_reason: 'unmatched_attribution',
     });
+    // #1874 — an ATTRIBUTED conversion entering quarantine alerts ops, keyed
+    // by the trusted network so a daily re-pull can never re-alert.
+    expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+    expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'ops.conversion.attributed_quarantine',
+        occurrenceId: 'attributed-quarantine:accesstrade:502',
+        vars: expect.objectContaining({
+          reference: '502',
+          userRef: `...${userId.slice(-6)}`,
+          items: 'Unreceipted Shop',
+          method: 'accesstrade',
+        }),
+      }),
+    );
   });
 
   it.each(['gototrack', 'shop_detail_manual'])(

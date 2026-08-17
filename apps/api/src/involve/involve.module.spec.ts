@@ -2,7 +2,9 @@ import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { NotificationModule } from 'src/notification/notification.module';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { User } from 'src/user/schemas/user.schema';
 import { Deeplink } from './schemas/deeplink.schema';
 import { InvolveModule } from './involve.module';
@@ -49,4 +51,22 @@ describe('InvolveModule wiring', () => {
       expect(registeredModelTokens()).toContain(getModelToken(modelName));
     },
   );
+
+  const importedModules = (): unknown[] =>
+    (Reflect.getMetadata(MODULE_METADATA.IMPORTS, InvolveModule) as
+      unknown[] | undefined) ?? [];
+
+  // These providers are injected @Optional() into ConversionIngestService, so a
+  // dropped import fails SILENTLY at runtime — no boot error, the feature just
+  // stops. This assertion is the loud failure the injection style gives up.
+  it.each([
+    // cashback.tracked postback email
+    ['NotificationModule', NotificationModule],
+    // #1874 — the attributed-quarantine monitoring signal. Silent-missing here
+    // means stuck member money nobody hears about, the exact months-long blind
+    // spot the alert exists to end.
+    ['OpsAlertModule', OpsAlertModule],
+  ])('imports %s for an @Optional() ingest dependency', (_label, module) => {
+    expect(importedModules()).toContain(module);
+  });
 });

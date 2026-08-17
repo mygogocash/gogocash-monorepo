@@ -26,6 +26,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.withdrawal.requested',
   'ops.offers.pending_review_batch',
   'ops.affiliate.stuck_mint_reservations',
+  'ops.conversion.attributed_quarantine',
   'ops.scheduler.heartbeat_stale',
   'ops.scheduler.heartbeat_conflict',
 ] as const;
@@ -140,6 +141,33 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       // operator to "Admin → Stuck reservations" sent them to a screen that
       // does not exist. Name the actual superadmin API instead.
       'Inspect with GET /admin/affiliate/stuck-reservations, clear with POST /admin/affiliate/stuck-reservations/clear.',
+    ],
+  },
+  'ops.conversion.attributed_quarantine': {
+    key: 'ops.conversion.attributed_quarantine',
+    label: 'Attributed conversion quarantined (ops)',
+    tag: 'Conversions',
+    // #1874: a quarantined ATTRIBUTED conversion is a real member's money
+    // stuck in a state the wallet shows as Pending forever. The unattributed
+    // buckets (hand-pasted links, guest clicks) are expected volume and never
+    // reach this alert — burying this signal under them is how the last
+    // backlog sat unnoticed for months.
+    subject: (vars) => {
+      const offer = vars.items?.trim();
+      return offer
+        ? `Attributed conversion quarantined — ${offer}`
+        : 'Attributed conversion quarantined';
+    },
+    lines: (vars) => [
+      'A conversion attributed to a real member was quarantined at ingest ' +
+        '(no matching click-mint record).',
+      ...optionalLine('Offer', vars.items),
+      ...optionalLine('Conversion id', vars.reference),
+      ...optionalLine('Member ref', vars.userRef),
+      ...optionalLine('Source', vars.method),
+      ...optionalLine('Quarantined at', vars.occurredAt),
+      'While quarantined it can never pay out. Review it with the release ' +
+        'flow in Conversion Management (#1874).',
     ],
   },
   'ops.scheduler.heartbeat_stale': {
