@@ -70,6 +70,7 @@ import { buildAdminRefreshCookie } from './session/admin-session-cookie';
 import { RolesGuard } from './roles.guard';
 import { Roles } from './roles.decorator';
 import { requireAdminActor } from './activity/admin-activity.actor';
+import { ReleaseQuarantinedConversionDto } from './dto/release-quarantined-conversion.dto';
 import { AddConversionAdminDto } from './dto/add-conversion.dto';
 import { Public } from './public.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
@@ -1081,6 +1082,32 @@ export class AdminController {
   getDeepLinkList() {
     // console.log('Updating conversion data for ID:', id);
     return this.adminService.getDeepLinkList();
+  }
+
+  /**
+   * Release one `unmatched_attribution` quarantine after review (#1874).
+   *
+   * `@Roles('approver')`, not 'superadmin', following the reasoning the
+   * add-conversion route states above: minting value from nothing is a
+   * strictly larger authority than moving an existing row between states.
+   * This moves an existing row, exactly like withdrawal approval — also
+   * `approver`.
+   *
+   * A refusal returns 200 with `released: false` and a `reason`, because each
+   * refusal is a legitimate answer about that row rather than a fault. An
+   * operator working the backlog needs to know WHICH refusal applies —
+   * `original_status_not_releasable` in particular means the network had
+   * already rejected the conversion, and releasing it would resurrect a
+   * rejected row into a payable state.
+   */
+  @Roles('approver')
+  @Post('release-quarantined-conversion')
+  async releaseQuarantinedConversion(
+    @Body() body: ReleaseQuarantinedConversionDto,
+    @Req() request: Request,
+  ) {
+    const actor = requireAdminActor(request);
+    return this.adminService.releaseQuarantinedConversion(body, actor);
   }
 
   /**

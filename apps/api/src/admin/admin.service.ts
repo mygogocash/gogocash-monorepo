@@ -3158,6 +3158,85 @@ export class AdminService {
   }
 
   /**
+   * Release one `unmatched_attribution` quarantine after operator review
+   * (#1874).
+   *
+   * AUTHORITY. Gated at `approver`, not `superadmin`, matching the reasoning
+   * the manual-conversion route states for itself: minting value from nothing
+   * is a strictly larger authority than moving an existing row between states.
+   * This moves an existing row, exactly like withdrawal approval, which is
+   * also `approver`.
+   *
+   * The mechanism, its ten refusals, and why a replay cannot work all live in
+   * `ConversionIngestService.releaseQuarantinedAttribution`. This method owns
+   * only the operator-facing part: who did it, and the audit row that commits
+   * with the release.
+   *
+   * The audit is REQUIRED, not best-effort. `appendRequired` runs inside the
+   * lifecycle transaction, so a release that cannot be attributed to a named
+   * reviewer does not commit at all. Money moving on operator judgement
+   * without a name attached is the failure this prevents.
+   */
+  async releaseQuarantinedConversion(
+    input: { conversion_id: string; note?: string },
+    actor: { id: string; label: string },
+  ) {
+    const conversionId = String(input.conversion_id ?? '').trim();
+    if (!conversionId) {
+      throw new BadRequestException('conversion_id is required.');
+    }
+    const note = input.note?.trim();
+
+    const activity = {
+      actor_type: 'admin' as const,
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action: 'conversion.quarantine_release',
+      entity_type: 'conversion',
+      entity_id: conversionId,
+      summary: `Released unmatched_attribution quarantine on conversion ${conversionId}`,
+      metadata: {
+        conversion_id: conversionId,
+        ...(note ? { note } : {}),
+      },
+    };
+
+    const result = await this.conversionIngest.releaseQuarantinedAttribution(
+      conversionId,
+      {
+        reviewedBy: actor.label || actor.id,
+        note,
+        afterApplyInTransaction: (session) =>
+          this.adminActivity.appendRequired(activity, session),
+      },
+    );
+
+    if (result.released === true) {
+      return {
+        released: true,
+        conversion_id: result.conversion_id,
+        restored_status: result.restored_status,
+      };
+    }
+
+    // Refusals are reported, never thrown as 500s: each one is a legitimate
+    // answer about this row, and an operator working a backlog needs to know
+    // WHICH refusal applies. `original_status_not_releasable` in particular
+    // means the network had already rejected the conversion — releasing it
+    // would resurrect a rejected row into a payable state.
+    if (result.reason === 'not_found') {
+      throw new NotFoundException('That conversion does not exist.');
+    }
+    return {
+      released: false,
+      reason: result.reason,
+      ...(result.restored_status
+        ? { original_status: result.restored_status }
+        : {}),
+    };
+  }
+
+  /**
    * Record a manual conversion, authored by an admin.
    *
    * REPLACES A MOCK. The web /conversion/add posted to a Next.js route that
