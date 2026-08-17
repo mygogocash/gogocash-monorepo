@@ -93,7 +93,7 @@
     "react-native-screens": "4.26.2",
     "react-native-svg": "15.15.5",
     "react-native-web": "^0.21.2",
-    "react-native-webview": "13.16.1",
+    "react-native-webview": "14.0.1",
     "react-native-worklets": "0.10.1"
   },
   "devDependencies": {
@@ -102,7 +102,7 @@
     "@playwright/test": "^1.62.0",
     "@testing-library/react": "^16.3.2",
     "@testing-library/react-native": "14.0.1",
-    "@types/node": "^26.1.2",
+    "@types/node": "^26.2.0",
     "@types/react": "^19",
     "@vitest/coverage-v8": "^4.1.10",
     "happy-dom": "^20.11.1",
