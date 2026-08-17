@@ -13,8 +13,9 @@
  * population plausibly explain the suppression volume?
  *
  * Opens no write path: `find` + `aggregate` + `countDocuments` only, no
- * --apply. Repairing the link is `linkConsentToUser` (idempotent, deterministic
- * `accountLinkObjectId`) — deliberately NOT called here.
+ * --apply. Repairing the link is `npm run backfill:consent-link-gap:dry`
+ * first (`linkConsentToUser` / the same deterministic `accountLinkObjectId`)
+ * — deliberately NOT called here.
  *
  * PDPA: consent rows are the record of what a member agreed to. This prints NO
  * consentId, NO userId, and no purpose payloads — only counts, and masked id

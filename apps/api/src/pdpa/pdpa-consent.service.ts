@@ -6,7 +6,6 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { createHash } from 'node:crypto';
 import {
   normalizeConsentPurpose,
   purposeCodeAliases,
@@ -18,6 +17,12 @@ import {
   emitConsentAnalyticsAfterCommit,
   type ConsentAnalyticsCapture,
 } from 'src/analytics/pdpa-consent-analytics.hooks';
+import {
+  ACCOUNT_LINK_METHOD,
+  accountLinkObjectId,
+  MAX_CONSENT_ID_LENGTH,
+  MAX_LINKED_INSTALL_SCAN,
+} from './account-link-identity';
 import { ConsentDecisionCacheService } from './consent-decision-cache.service';
 import { RecordConsentDto } from './dto/record-consent.dto';
 import {
@@ -34,31 +39,6 @@ const ANALYTICS_SERVICE = forwardRef(
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     require('src/analytics/analytics.service').AnalyticsService,
 );
-
-/**
- * How many ACCOUNT_LINK rows the #1465 bridge will scan for one account.
- *
- * Historical auth versions appended a row on every login and nothing pruned
- * them. Current writes are idempotent, but the cap remains a migration-safe
- * bound for old duplicates and accounts with many distinct installs.
- */
-const MAX_LINKED_INSTALL_SCAN = 25;
-const MAX_CONSENT_ID_LENGTH = 200;
-
-function accountLinkObjectId(
-  consentId: string,
-  userId: string,
-): Types.ObjectId {
-  // The built-in `_id` unique index is available on every collection, unlike a
-  // new compound unique index that historical duplicate ACCOUNT_LINK rows would
-  // prevent us from creating safely. A deterministic id makes concurrent
-  // first-writes for the same exact tuple race on `_id` across API replicas.
-  const digest = createHash('sha256')
-    .update(JSON.stringify(['pdpa-account-link:v1', userId, consentId]))
-    .digest('hex')
-    .slice(0, 24);
-  return new Types.ObjectId(digest);
-}
 
 /** Fail-closed reasons when purpose resolution cannot lawfully proceed. */
 export type ConsentDenyReason =
@@ -109,7 +89,7 @@ export class PdpaConsentService {
     // `findLinkedConsentIds` as IDENTITY. Accepting the value here would let an
     // authenticated client register an arbitrary consentId as its own install,
     // forging through this route the row only `linkConsentToUser` may write.
-    if (dto.method === 'ACCOUNT_LINK') {
+    if (dto.method === ACCOUNT_LINK_METHOD) {
       throw new BadRequestException(
         'ACCOUNT_LINK is reserved for identity linking',
       );
@@ -177,7 +157,7 @@ export class PdpaConsentService {
     const identity = {
       consentId: trimmed,
       userId: objectUserId,
-      method: 'ACCOUNT_LINK',
+      method: ACCOUNT_LINK_METHOD,
     };
     const deterministicId = accountLinkObjectId(
       trimmed,
@@ -191,7 +171,7 @@ export class PdpaConsentService {
           $setOnInsert: {
             _id: deterministicId,
             ...identity,
-            purposes: [{ purposeCode: 'ACCOUNT_LINK', granted: true }],
+            purposes: [{ purposeCode: ACCOUNT_LINK_METHOD, granted: true }],
           },
         },
         {
@@ -278,14 +258,14 @@ export class PdpaConsentService {
       if (consentId) {
         record = await this.findLatest({
           consentId,
-          method: { $ne: 'ACCOUNT_LINK' },
+          method: { $ne: ACCOUNT_LINK_METHOD },
         });
       }
 
       if (!record && userId) {
         record = await this.findLatest({
           userId: new Types.ObjectId(userId),
-          method: { $ne: 'ACCOUNT_LINK' },
+          method: { $ne: ACCOUNT_LINK_METHOD },
         });
       }
 
@@ -327,7 +307,7 @@ export class PdpaConsentService {
         if (linkedConsentIds.length > 0) {
           record = await this.findLatest({
             consentId: { $in: linkedConsentIds },
-            method: { $ne: 'ACCOUNT_LINK' },
+            method: { $ne: ACCOUNT_LINK_METHOD },
           });
         }
       }
@@ -401,7 +381,7 @@ export class PdpaConsentService {
     userId: Types.ObjectId,
   ): Promise<string[]> {
     const rows = (await this.consentModel
-      .find({ userId, method: 'ACCOUNT_LINK' }, { consentId: 1 })
+      .find({ userId, method: ACCOUNT_LINK_METHOD }, { consentId: 1 })
       .sort({ createdAt: -1, _id: -1 })
       .limit(MAX_LINKED_INSTALL_SCAN)
       .lean()

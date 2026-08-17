@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { accountLinkObjectId } from './account-link-identity';
 import { ConsentDecisionCacheService } from './consent-decision-cache.service';
 import { PdpaConsentService } from './pdpa-consent.service';
 import type { RecordConsentDto } from './dto/record-consent.dto';
@@ -746,6 +747,12 @@ describe('PdpaConsentService.linkConsentToUser', () => {
       userId,
     });
     expect(result).toEqual({ linked: true, id: created._id.toString() });
+    expect(
+      (
+        consentModel.findOneAndUpdate.mock.calls[0][1].$setOnInsert
+          ._id as Types.ObjectId
+      ).toHexString(),
+    ).toBe(accountLinkObjectId('install-abc', userId).toHexString());
   });
 
   it('uses the same deterministic insert id for repeated exact identities', async () => {
