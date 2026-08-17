@@ -26,7 +26,6 @@ type IdentityIndexInspection = {
   taskV2ArtifactsDetected: boolean;
 };
 
-const QUEST_TASK_V2_SHARED_COLLECTIONS = new Set(['conversions', 'points']);
 const QUEST_TASK_V2_BASELINE_INDEXES = new Set([
   'conversions.conversion_id_1',
   // Created by the required legacy reward reconciliation before task-v2.
@@ -179,14 +178,12 @@ export class QuestTaskTransactionService {
     }
     for (const [collectionName, requiredIndexes] of byCollection) {
       let indexes: Array<Parameters<typeof questTaskIndexMatches>[0]> = [];
-      let collectionExists = true;
       try {
         indexes = (await this.connection
           .db!.collection(collectionName)
           .indexes()) as typeof indexes;
       } catch (error) {
         if (this.isNamespaceNotFound(error)) {
-          collectionExists = false;
           indexes = [];
         } else {
           throw new ServiceUnavailableException(
@@ -194,12 +191,10 @@ export class QuestTaskTransactionService {
           );
         }
       }
-      if (
-        collectionExists &&
-        !QUEST_TASK_V2_SHARED_COLLECTIONS.has(collectionName)
-      ) {
-        taskV2ArtifactsDetected = true;
-      }
+      // Collection existence is not preparation. The legacy flag-off path
+      // (and Mongoose) can create quest_* collections with only `_id_` —
+      // that is how #1874's 5th production release 503'd the next 51.
+      // Preparation is a task-v2 index that is not an allowed baseline.
       for (const required of requiredIndexes) {
         const requirementKey = `${collectionName}.${required.name}`;
         if (!indexes.some((index) => questTaskIndexMatches(index, required))) {

@@ -187,7 +187,43 @@ describe('QuestTaskTransactionService', () => {
     );
   });
 
-  it('fails closed for a partially prepared task-v2 collection without a fence', async () => {
+  it('keeps the legacy path when a quest collection exists with only _id_ (#1874)', async () => {
+    // Production 2026-08-17: the 5th unmatched_attribution release wrote
+    // quest_conversion_quarantine via the legacy path. Mongoose created the
+    // collection with only `_id_`. The next 51 releases then 503'd because
+    // collection existence was treated as "task-v2 preparation".
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'false' };
+    const fixture = connection(
+      { logicalSessionTimeoutMinutes: 30 },
+      (indexes) => {
+        indexes.clear();
+        indexes.set('conversions', [
+          { name: '_id_', key: { _id: 1 } },
+          { name: 'conversion_id_1', key: { conversion_id: 1 } },
+        ]);
+        indexes.set('points', [
+          { name: '_id_', key: { _id: 1 } },
+          {
+            name: 'uniq_point_idempotency_key',
+            key: { idempotency_key: 1 },
+            unique: true,
+            partialFilterExpression: {
+              idempotency_key: { $type: 'string', $gt: '' },
+            },
+          },
+        ]);
+        indexes.set('quest_conversion_quarantine', [
+          { name: '_id_', key: { _id: 1 } },
+        ]);
+      },
+    );
+    fixture.fenceFindOne.mockResolvedValue(null);
+    const service = new QuestTaskTransactionService(fixture.value as never);
+
+    await expect(service.durableJournalRequired()).resolves.toBe(false);
+  });
+
+  it('keeps the legacy path when an unrelated task-v2 collection exists with only _id_', async () => {
     process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'false' };
     const fixture = connection(
       { logicalSessionTimeoutMinutes: 30 },
@@ -199,13 +235,7 @@ describe('QuestTaskTransactionService', () => {
     fixture.fenceFindOne.mockResolvedValue(null);
     const service = new QuestTaskTransactionService(fixture.value as never);
 
-    await expect(service.durableJournalRequired()).rejects.toEqual(
-      expect.objectContaining({
-        message: expect.stringContaining(
-          'canonical source/config fence is missing',
-        ),
-      }),
-    );
+    await expect(service.durableJournalRequired()).resolves.toBe(false);
   });
 
   it('fails closed when the canonical fence was deleted after task-v2 preparation', async () => {
