@@ -218,12 +218,28 @@ const mobileExpoConfig = ({ config }) => ({
   // 0.3.0: adds Google Sign-In native module (dormant until EXPO_PUBLIC_GOOGLE_*_CLIENT_ID).
   // 0.2.0: adds the @react-native-firebase native module (phone OTP) — a new
   // runtime; 0.1.0 binaries must not receive this JS.
+  // 0.9.0: native dependency versions moved under #1961 — expo 57.0.10->57.0.11,
+  // react-native-reanimated 4.5.1->4.5.3, react-native-worklets 0.10.1->0.11.3,
+  // react-native-purchases 10.6.0->10.7.0. No NEW native module this time, but
+  // the existing ones changed native code, and that is the same hazard: JS
+  // exported from this tree is compiled against the new native surfaces, so
+  // OTA-ing it to a 0.8.0 binary runs it against the old ones. That is exactly
+  // the mixed-version fault documented at 0.5.1 below, which shipped a launch
+  // crash. runtimeVersion follows appVersion, so bumping here is what keeps the
+  // two lineages apart — a native dependency bump needs this even when the
+  // module list is unchanged.
+  //
+  // react-native-screens deliberately did NOT move: it stays pinned at 4.26.2
+  // by the guard in expo-go-compatibility.test.ts, which records the Fabric
+  // shadow-tree launch crash (PR #1715) and requires a device-verified build
+  // before it advances.
+  //
   // 0.8.0: adds the expo-apple-authentication native module for Sign in with
   // Apple (App Review 4.8). A new native module means 0.7.0 binaries must never
   // receive this JS — they have no Apple module to call, so the button would
   // render and then fault. runtimeVersion follows appVersion, which is what
   // keeps that from happening.
-  version: "0.8.0",
+  version: "0.9.0",
   // OTA: native builds with the same app version receive eas update bundles.
   // `production-gogopass` is the exact exception: native release only until
   // its dedicated channel has guarded branch + RevenueCat environment tooling.
