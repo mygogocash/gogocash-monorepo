@@ -219,13 +219,19 @@ describe('API route inventory', () => {
     // account falls back there. The PATCH also declares market.availability,
     // which names it a candidate for the native admin app and opens nothing
     // while approvals stay empty.
+    // +1 role_gated (#1874): POST /admin/release-quarantined-conversion.
+    // Releases one `unmatched_attribution` quarantine after operator review,
+    // gated at `approver` rather than `superadmin` — it moves an existing row
+    // between states, like withdrawal approval, rather than minting value from
+    // nothing. It appears here as role_gated, not authenticated, which is the
+    // classification this count exists to hold still.
     expect(inventory.counts).toEqual({
-      total: 420,
+      total: 421,
       controllers: 59,
-      paths: 364,
+      paths: 365,
       public: 67,
       authenticated: 96,
-      role_gated: 250,
+      role_gated: 251,
       partner_scoped: 1,
       internal: 6,
     });
