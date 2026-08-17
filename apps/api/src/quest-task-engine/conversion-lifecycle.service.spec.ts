@@ -580,6 +580,84 @@ describe('QuestConversionLifecycleService', () => {
     );
   });
 
+  /*
+    #1874 — production is pre-task-v2 (no canonical fence, QUEST_TASK_V2_ENABLED
+    off), so `durableJournalRequired()` is false there. The quarantine release
+    is the only caller that needs a forensic side effect, and refusing it
+    outright made the admin Release button a permanent 503 — the money stayed
+    stuck and the ops alert pointed at a dead control.
+
+    The refusal stays the DEFAULT: every ingest caller that has not thought
+    about the weaker guarantee still gets it. Only a caller that opts in
+    explicitly may proceed, and then the callback runs AFTER a successful apply
+    with no session, because that is all the environment can offer.
+  */
+  it('refuses a forensic side effect on the legacy path unless the caller opts in', async () => {
+    const mocks = makeService();
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+    const audit = jest.fn().mockResolvedValue(undefined);
+
+    await expect(
+      mocks.service.ingest(conversion(), {
+        afterApplyInTransaction: audit,
+      }),
+    ).rejects.toThrow('Transactional conversion auditing is not ready');
+    expect(audit).not.toHaveBeenCalled();
+    expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('applies and audits after the write when the caller accepts a non-transactional audit', async () => {
+    const mocks = makeService();
+    mocks.transactions.enabled = false;
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+    const audit = jest.fn().mockResolvedValue(undefined);
+
+    await expect(
+      mocks.service.ingest(conversion(), {
+        afterApplyInTransaction: audit,
+        allowNonTransactionalAudit: true,
+      }),
+    ).resolves.toEqual({ outcome: 'legacy_applied' });
+
+    // No session to give it: the legacy path owns no transaction.
+    expect(audit).toHaveBeenCalledTimes(1);
+    expect(audit).toHaveBeenCalledWith(undefined, {
+      outcome: 'legacy_applied',
+    });
+    // Order matters: audit only after the row actually moved.
+    expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalled();
+  });
+
+  it('propagates a failed non-transactional audit instead of reporting a clean release', async () => {
+    // Without a transaction the status change cannot be rolled back, so the
+    // operator MUST hear that the audit row is missing. The conversion itself
+    // still carries released_at/released_by, which is the primary record.
+    const mocks = makeService();
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+    const audit = jest.fn().mockRejectedValue(new Error('audit insert failed'));
+
+    await expect(
+      mocks.service.ingest(conversion(), {
+        afterApplyInTransaction: audit,
+        allowNonTransactionalAudit: true,
+      }),
+    ).rejects.toThrow('audit insert failed');
+  });
+
+  it('does not reach the legacy audit fallback once the durable journal is ready', async () => {
+    const mocks = makeService();
+    mocks.transactions.durableJournalRequired.mockResolvedValue(true);
+    const audit = jest.fn().mockResolvedValue(undefined);
+
+    await mocks.service.ingest(conversion(), {
+      afterApplyInTransaction: audit,
+      allowNonTransactionalAudit: true,
+    });
+
+    // The transactional branch runs; assertReady proves which path was taken.
+    expect(mocks.transactions.assertReady).toHaveBeenCalled();
+  });
+
   it('includes manual policy fields in the lifecycle payload hash', () => {
     const mocks = makeService();
     expect(mocks.service.payloadHash(conversion(manualAttribution))).not.toBe(

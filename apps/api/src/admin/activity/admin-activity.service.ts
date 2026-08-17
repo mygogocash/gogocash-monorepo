@@ -74,8 +74,12 @@ export class AdminActivityService {
    */
   async appendRequired(
     input: AppendActivityInput,
-    session: ClientSession,
+    session?: ClientSession,
   ): Promise<void> {
+    // `session` is optional only for the pre-task-v2 quarantine release
+    // (#1874), which opts in to a non-transactional audit because there is no
+    // transaction to enlist in. Failures still propagate, so a caller cannot
+    // report a clean privileged action with no forensic record.
     await this.activityModel.create([this.toDocument(input)], { session });
   }
 

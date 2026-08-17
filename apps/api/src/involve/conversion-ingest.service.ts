@@ -1541,6 +1541,15 @@ export class ConversionIngestService {
       adapter: 'admin',
       authoritative: true,
       afterApplyInTransaction: release.afterApplyInTransaction,
+      // #1874 — production has no durable journal yet, and refusing the release
+      // there left real members' money stuck behind a Release button that
+      // always 503'd. The row itself records released_at/released_by, so the
+      // primary forensic record is atomic with the status change regardless;
+      // this only lets the admin_activity_events mirror be written right after
+      // the apply instead of inside a transaction. Once the task-v2 fence
+      // exists the transactional path is used automatically and this flag stops
+      // mattering.
+      allowNonTransactionalAudit: true,
     });
 
     if (outcome.outcome === 'quarantined') {

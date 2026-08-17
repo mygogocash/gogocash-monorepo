@@ -62,9 +62,25 @@ export type ConversionLifecycleOptions = {
    * conversion. Internal only: callers must never use it for network I/O.
    */
   afterApplyInTransaction?: (
-    session: ClientSession,
+    session: ClientSession | undefined,
     outcome: ConversionLifecycleOutcome,
   ) => Promise<void>;
+  /**
+   * Opt in to running `afterApplyInTransaction` WITHOUT a transaction when the
+   * database has no durable journal yet (pre-task-v2). Default is to refuse,
+   * which is why this is an explicit flag and not a silent fallback: a caller
+   * must state that a non-atomic forensic write is acceptable for its own
+   * operation.
+   *
+   * #1874 — the quarantine release is the one operation where refusing is worse
+   * than a weaker guarantee. Production has no canonical fence, so the admin
+   * Release button returned a permanent 503 and real members' money stayed
+   * stuck. The released conversion row itself carries `released_at`,
+   * `released_by` and `release_note`, so the primary forensic record lives on
+   * the row either way; this option only decides whether the
+   * `admin_activity_events` mirror is written inside the same transaction.
+   */
+  allowNonTransactionalAudit?: boolean;
 };
 
 export type ConversionLifecycleOutcome = {
@@ -322,7 +338,10 @@ export class QuestConversionLifecycleService {
   ): Promise<ConversionLifecycleOutcome> {
     const address = canonicalConversionAddress(conversion);
     if (!(await this.transactions.durableJournalRequired())) {
-      if (options.afterApplyInTransaction) {
+      if (
+        options.afterApplyInTransaction &&
+        !options.allowNonTransactionalAudit
+      ) {
         throw new ServiceUnavailableException(
           'Transactional conversion auditing is not ready in this environment.',
         );
@@ -489,7 +508,21 @@ export class QuestConversionLifecycleService {
           }
         }
       }
-      return { outcome: 'legacy_applied' };
+      const legacyOutcome: ConversionLifecycleOutcome = {
+        outcome: 'legacy_applied',
+      };
+      if (options.afterApplyInTransaction) {
+        // Only reachable with allowNonTransactionalAudit, and deliberately
+        // AFTER the row moved: on a database with no transaction there is no
+        // rollback, so the choice is which record can be missing. A status
+        // change with no audit mirror is recoverable (the row carries
+        // released_at/released_by); an audit row claiming a release that never
+        // applied is a false record. A throwing callback therefore propagates —
+        // the operator must hear that the mirror is missing rather than read a
+        // clean success.
+        await options.afterApplyInTransaction(undefined, legacyOutcome);
+      }
+      return legacyOutcome;
     }
 
     await this.transactions.assertReady();

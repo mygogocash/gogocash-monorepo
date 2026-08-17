@@ -72,6 +72,21 @@ describe('releaseQuarantinedAttribution', () => {
     );
   });
 
+  it('accepts a non-transactional audit, so a pre-task-v2 database can still release', async () => {
+    // Production (2026-08-17) has no canonical task-v2 fence, so the lifecycle
+    // refuses a forensic side effect unless the caller opts in. Without this
+    // flag the admin Release button is a permanent 503 and the money stays
+    // stuck — that was the real state of #1874's release flow.
+    const { service, lifecycle } = build(QUARANTINED_ROW);
+
+    await service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' });
+
+    expect(lifecycle.ingest).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ allowNonTransactionalAudit: true }),
+    );
+  });
+
   it('restores approved when that is what the network originally said', async () => {
     const { service } = build({
       ...QUARANTINED_ROW,
