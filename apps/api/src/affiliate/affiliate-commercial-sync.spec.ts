@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import {
   AFFILIATE_SYNC_FORBIDDEN_FIELDS,
   buildManagedAffiliateRefreshPatch,
@@ -117,6 +118,64 @@ describe('buildManagedAffiliateSyncUpdate', () => {
     );
     expect(update?.$setOnInsert).toEqual(
       expect.objectContaining({ countries: 'VN', countries_iso: ['VN'] }),
+    );
+  });
+
+  // An unrecognised label is NOT a gap: `toIso2Server` falls through to
+  // uppercase, and the read side canonicalises identically, so the row stays
+  // findable. Pinned because it looks like a bug and is not.
+  it('given a country label the ISO table does not know > then it still yields a self-consistent token', () => {
+    const update = buildManagedAffiliateSyncUpdate('involve', {
+      offer_id: 77,
+      merchant_id: 88,
+      countries: 'Wakanda',
+    });
+
+    expect(update?.$setOnInsert).toEqual(
+      expect.objectContaining({
+        countries: 'Wakanda',
+        countries_iso: ['WAKANDA'],
+      }),
+    );
+  });
+
+  // #1891 — the real gap: a feed value that splits to nothing leaves the row
+  // with no tokens, invisible to an index-only read. Seeding must not guess a
+  // market, so the fix is to stop it being silent.
+  it('given a feed value that splits to no tokens > then it seeds no countries_iso and warns', () => {
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+
+    const update = buildManagedAffiliateSyncUpdate('involve', {
+      offer_id: 77,
+      merchant_id: 88,
+      countries: ',,,',
+    });
+
+    expect(update?.$setOnInsert).not.toHaveProperty('countries_iso');
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'affiliate_sync_country_label_unrecognised',
+      }),
+    );
+
+    warn.mockRestore();
+  });
+
+  // The market fallback uppercased without canonicalising, so a spelled-out
+  // market produced countries_iso: ['THAILAND'] — a token no reader queries
+  // for, leaving the row untagged while looking tagged.
+  it('given a spelled-out credential market > then it canonicalises to ISO-2', () => {
+    const update = buildManagedAffiliateSyncUpdate(
+      'involve',
+      { offer_id: 77, merchant_id: 88 },
+      syncedAt,
+      'Thailand',
+    );
+
+    expect(update?.$setOnInsert).toEqual(
+      expect.objectContaining({ countries_iso: ['TH'] }),
     );
   });
 

@@ -1,3 +1,5 @@
+import { Logger } from '@nestjs/common';
+
 import type { OfferSource } from 'src/offer/schemas/offer.schema';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 import { countriesToIso2Tokens } from 'src/utils/country';
@@ -106,6 +108,13 @@ export function fenceAffiliateSyncPatch(
   );
 }
 
+/**
+ * Country seeding is insert-only, so a row born without `countries_iso` stays
+ * that way until an admin edits it. That makes an unrecognised label a durable
+ * gap, not a transient one — worth a log line rather than silence.
+ */
+const countrySeedLogger = new Logger('AffiliateCountrySeed');
+
 export type ManagedAffiliateSource = Exclude<OfferSource, 'manual'>;
 
 /**
@@ -114,6 +123,15 @@ export type ManagedAffiliateSource = Exclude<OfferSource, 'manual'>;
  * falling back to the credential's configured market. Empty when neither is
  * known — the row stays invisible to country filters until an admin tags it,
  * never mis-tagged.
+ *
+ * Both paths canonicalise through `countriesToIso2Tokens`, so `countries` and
+ * `countries_iso` cannot disagree about the same row — the credential-market
+ * path previously uppercased without canonicalising, which tagged a
+ * spelled-out market as `['THAILAND']`, a token no reader queries for.
+ *
+ * A feed value that splits to no tokens at all is seeded without
+ * `countries_iso` (never guessed) and logged, because insert-only seeding
+ * makes that gap durable until an admin edits the row.
  */
 function seedInsertCountries(
   feedCountries: unknown,
@@ -122,12 +140,53 @@ function seedInsertCountries(
   const feed = trimmedString(feedCountries);
   if (feed) {
     const tokens = countriesToIso2Tokens(feed);
-    return tokens.length > 0
-      ? { countries: feed, countries_iso: tokens }
-      : { countries: feed };
+    if (tokens.length > 0) {
+      return { countries: feed, countries_iso: tokens };
+    }
+    /*
+     * No tokens at all. NOT the unknown-country case: `toIso2Server` falls
+     * through to `trimmed.toUpperCase()`, so an unrecognised label still
+     * yields a token, and the read side canonicalises identically — a row
+     * tagged `WAKANDA` is found by querying Wakanda. That is by design.
+     *
+     * This branch is the degenerate one: a feed value that is non-empty but
+     * splits to nothing (`',,,'`, `', ,'`). The row is seeded with the raw
+     * provider string and NO `countries_iso`, so it is invisible to an
+     * index-only country read while still reachable through the legacy
+     * `countries` regex arm.
+     *
+     * Log it, because insert-only seeding makes the gap durable: the row stays
+     * untagged until an admin edits it, and once the regex arm is deleted
+     * (#1891 contract phase) it disappears from every country-filtered browse
+     * with no error anywhere. A country label from a provider feed is
+     * catalogue metadata, not member data, so naming it is safe and is the
+     * point — it identifies the feed sending malformed values.
+     */
+    countrySeedLogger.warn({
+      count: 1,
+      countries: feed,
+      event: 'affiliate_sync_country_label_unrecognised',
+    });
+    return { countries: feed };
   }
-  const fallback = trimmedString(market)?.toUpperCase();
-  return fallback ? { countries: fallback, countries_iso: [fallback] } : {};
+  // Credential-market fallback, canonicalised through the SAME normaliser as
+  // the feed path. Uppercasing alone produced `countries_iso: ['THAILAND']`
+  // for a spelled-out market — a token no reader ever queries for, so the row
+  // was effectively untagged while looking tagged.
+  const fallback = trimmedString(market);
+  if (!fallback) {
+    return {};
+  }
+  const fallbackTokens = countriesToIso2Tokens(fallback);
+  if (fallbackTokens.length === 0) {
+    countrySeedLogger.warn({
+      count: 1,
+      countries: fallback,
+      event: 'affiliate_sync_market_label_unrecognised',
+    });
+    return { countries: fallback.toUpperCase() };
+  }
+  return { countries: fallback.toUpperCase(), countries_iso: fallbackTokens };
 }
 
 export type ManagedAffiliateSyncUpdate = {
