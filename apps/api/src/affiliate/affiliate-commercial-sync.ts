@@ -129,9 +129,13 @@ export type ManagedAffiliateSource = Exclude<OfferSource, 'manual'>;
  * path previously uppercased without canonicalising, which tagged a
  * spelled-out market as `['THAILAND']`, a token no reader queries for.
  *
- * A feed value that splits to no tokens at all is seeded without
- * `countries_iso` (never guessed) and logged, because insert-only seeding
- * makes that gap durable until an admin edits the row.
+ * INVARIANT (relied on by the #1891 contract phase, which deletes the legacy
+ * `countries` regex read): a seeded row carries BOTH `countries` and a
+ * non-empty `countries_iso`, or NEITHER. A value that yields no tokens seeds
+ * nothing at all rather than a `countries` string the indexed read can never
+ * match — tagged-but-invisible is worse than honestly untagged, because only
+ * the latter is detectable. Such a value is logged, since insert-only seeding
+ * makes the gap durable until an admin edits the row.
  */
 function seedInsertCountries(
   feedCountries: unknown,
@@ -150,24 +154,27 @@ function seedInsertCountries(
      * tagged `WAKANDA` is found by querying Wakanda. That is by design.
      *
      * This branch is the degenerate one: a feed value that is non-empty but
-     * splits to nothing (`',,,'`, `', ,'`). The row is seeded with the raw
-     * provider string and NO `countries_iso`, so it is invisible to an
-     * index-only country read while still reachable through the legacy
-     * `countries` regex arm.
+     * splits to nothing (`',,,'`, `', ,'`).
      *
-     * Log it, because insert-only seeding makes the gap durable: the row stays
-     * untagged until an admin edits it, and once the regex arm is deleted
-     * (#1891 contract phase) it disappears from every country-filtered browse
-     * with no error anywhere. A country label from a provider feed is
-     * catalogue metadata, not member data, so naming it is safe and is the
-     * point — it identifies the feed sending malformed values.
+     * Seed NEITHER field. Writing `countries` without `countries_iso` would
+     * break the invariant the #1891 contract phase depends on — every row
+     * carrying `countries` carries usable tokens — and such a row is
+     * unreachable by the indexed read anyway once the legacy regex arm is
+     * gone. A separator-only string carries no market information to preserve,
+     * so nothing is lost by omitting it, and the row stays honestly untagged
+     * rather than tagged-but-invisible.
+     *
+     * Logged because seeding is insert-only: the row stays untagged until an
+     * admin edits it. A country label from a provider feed is catalogue
+     * metadata, not member data, so naming it identifies the feed sending
+     * malformed values.
      */
     countrySeedLogger.warn({
       count: 1,
       countries: feed,
       event: 'affiliate_sync_country_label_unrecognised',
     });
-    return { countries: feed };
+    return {};
   }
   // Credential-market fallback, canonicalised through the SAME normaliser as
   // the feed path. Uppercasing alone produced `countries_iso: ['THAILAND']`
@@ -179,12 +186,13 @@ function seedInsertCountries(
   }
   const fallbackTokens = countriesToIso2Tokens(fallback);
   if (fallbackTokens.length === 0) {
+    // Same invariant as the feed path: never `countries` without tokens.
     countrySeedLogger.warn({
       count: 1,
       countries: fallback,
       event: 'affiliate_sync_market_label_unrecognised',
     });
-    return { countries: fallback.toUpperCase() };
+    return {};
   }
   return { countries: fallback.toUpperCase(), countries_iso: fallbackTokens };
 }

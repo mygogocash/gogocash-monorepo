@@ -139,10 +139,12 @@ describe('buildManagedAffiliateSyncUpdate', () => {
     );
   });
 
-  // #1891 — the real gap: a feed value that splits to nothing leaves the row
-  // with no tokens, invisible to an index-only read. Seeding must not guess a
-  // market, so the fix is to stop it being silent.
-  it('given a feed value that splits to no tokens > then it seeds no countries_iso and warns', () => {
+  // #1891 INVARIANT — a seeded row carries both `countries` and non-empty
+  // `countries_iso`, or neither. The contract phase deletes the legacy
+  // `countries` regex read, so a row with `countries` and no tokens would be
+  // permanently invisible; honestly untagged is detectable, tagged-but-
+  // invisible is not.
+  it('given a feed value that splits to no tokens > then it seeds neither field and warns', () => {
     const warn = jest
       .spyOn(Logger.prototype, 'warn')
       .mockImplementation(() => undefined);
@@ -153,6 +155,7 @@ describe('buildManagedAffiliateSyncUpdate', () => {
       countries: ',,,',
     });
 
+    expect(update?.$setOnInsert).not.toHaveProperty('countries');
     expect(update?.$setOnInsert).not.toHaveProperty('countries_iso');
     expect(warn).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -162,6 +165,42 @@ describe('buildManagedAffiliateSyncUpdate', () => {
 
     warn.mockRestore();
   });
+
+  it.each([
+    ['a plain feed country', { countries: 'Thailand' }, undefined],
+    ['a multi-country feed', { countries: 'Thailand, Vietnam' }, undefined],
+    ['an unrecognised label', { countries: 'Wakanda' }, undefined],
+    ['a comma-bearing label', { countries: 'Korea, Republic of' }, undefined],
+    ['an availability marker', { countries: 'International' }, undefined],
+    ['no feed, ISO-2 market', {}, 'VN'],
+    ['no feed, spelled-out market', {}, 'Thailand'],
+    ['no feed, no market', {}, undefined],
+    ['a separator-only feed', { countries: ',,,' }, undefined],
+  ])(
+    'invariant: %s seeds countries and non-empty countries_iso together, or neither',
+    (_label, extra, market) => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+      const seed = buildManagedAffiliateSyncUpdate(
+        'involve',
+        { offer_id: 77, merchant_id: 88, ...extra },
+        syncedAt,
+        market as string | undefined,
+      )?.$setOnInsert as Record<string, unknown>;
+
+      const hasCountries = Object.prototype.hasOwnProperty.call(
+        seed,
+        'countries',
+      );
+      const iso = seed.countries_iso as string[] | undefined;
+      const hasUsableTokens = Array.isArray(iso) && iso.length > 0;
+
+      // The invariant, stated directly: the two travel together.
+      expect(hasCountries).toBe(hasUsableTokens);
+
+      jest.restoreAllMocks();
+    },
+  );
 
   // The market fallback uppercased without canonicalising, so a spelled-out
   // market produced countries_iso: ['THAILAND'] — a token no reader queries
