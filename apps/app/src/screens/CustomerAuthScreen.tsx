@@ -380,7 +380,15 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const [otpSubmitBusy, setOtpSubmitBusy] = useState(false);
   const [emailInput, setEmailInput] = useState("");
   const [passwordInput, setPasswordInput] = useState("");
-  const [emailMode, setEmailMode] = useState<"signin" | "signup">("signin");
+  /**
+   * `reset` is a third surface, not a flag on sign-in.
+   *
+   * Asking for the password and the reset address on the same screen is what
+   * produced the dead end this replaces: "Forgot password?" answered a stuck
+   * member with a toast telling them to go fill in a field first. Reset now asks
+   * one question — the address — and nothing else is on screen to answer.
+   */
+  const [emailMode, setEmailMode] = useState<"signin" | "signup" | "reset">("signin");
   const [emailError, setEmailError] = useState<EmailAuthErrorKind | null>(null);
   const [emailBusy, setEmailBusy] = useState(false);
   // #1865 — reset confirmation is a panel, not a 2.5s toast: the member leaves
@@ -895,6 +903,12 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       return;
     }
     setEmailMode((current) => {
+      // Reset is a detour off sign-in, so its only way back is sign-in. Toggling
+      // it to signup would drop a member who came here stuck into a form that
+      // mints a second account on the address they are trying to recover.
+      if (current === "reset") {
+        return "signin";
+      }
       const next = current === "signin" ? "signup" : "signin";
       if (next === "signup") {
         emitSignupStarted("email", "email_toggle");
@@ -903,6 +917,19 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     });
     setEmailError(null);
     setResetSentMask(null);
+  };
+
+  /**
+   * Open the reset surface. Deliberately not gated on the send cooldown —
+   * reaching the screen is free, and only the send itself is rate limited. A
+   * link that refuses to open while a countdown runs reads as broken.
+   */
+  const handleOpenPasswordReset = () => {
+    if (isAuthOperationInFlight()) {
+      return;
+    }
+    setEmailMode("reset");
+    setEmailError(null);
   };
 
   const clearVerifiedPhoneAttempt = () => {
@@ -1339,12 +1366,27 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     router.replace(postLoginPathForSession(session) as never);
   };
 
+  const isPasswordResetSurface = emailMode === "reset";
+
   const canSubmitEmail =
     emailInput.trim().length > 0 &&
     passwordInput.length > 0 &&
     privacyAccepted &&
     ageGateSatisfied &&
     !authOperationBusy;
+
+  /**
+   * The reset surface asks for an address and nothing else, so consent and the
+   * password do not gate it — a member recovering an existing account already
+   * accepted the terms when they made it, and requiring a password to reset a
+   * password is the loop this screen exists to break.
+   */
+  const canSubmitPasswordReset = emailInput.trim().length > 0 && canRequestPasswordReset;
+
+  /** Whichever gate the visible primary action answers to. */
+  const canSubmitEmailSurface = isPasswordResetSurface
+    ? canSubmitPasswordReset
+    : canSubmitEmail;
 
   const handleEmailSubmit = () => {
     if (!canSubmitEmail || isAuthOperationInFlight()) {
@@ -2592,8 +2634,21 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                   >
                     <View style={styles.emailStack}>
                       <Text style={styles.fieldLabel}>
-                        {tc(emailMode === "signup" ? "Create account" : "Sign in with email")}
+                        {tc(
+                          emailMode === "signup"
+                            ? "Create account"
+                            : isPasswordResetSurface
+                              ? "Reset your password"
+                              : "Sign in with email"
+                        )}
                       </Text>
+                      {isPasswordResetSurface ? (
+                        <Text style={styles.resetSentHint}>
+                          {tc(
+                            "Enter the email address for your account and we will send you a link to set a new password."
+                          )}
+                        </Text>
+                      ) : null}
                       <TextInput
                         accessibilityLabel={tc("Email address")}
                         accessibilityState={{ disabled: authOperationBusy }}
@@ -2612,23 +2667,25 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                         ]}
                         value={emailInput}
                       />
-                      <TextInput
-                        accessibilityLabel={tc("Password")}
-                        accessibilityState={{ disabled: authOperationBusy }}
-                        autoCapitalize="none"
-                        autoComplete={emailMode === "signup" ? "new-password" : "current-password"}
-                        editable={!authOperationBusy}
-                        textContentType={emailMode === "signup" ? "newPassword" : "password"}
-                        onChangeText={handlePasswordChange}
-                        placeholder={tc("Password")}
-                        placeholderTextColor={colors.placeholder}
-                        secureTextEntry
-                        style={[
-                          styles.emailField,
-                          usesMobileFormLayout ? styles.emailFieldMobile : null,
-                        ]}
-                        value={passwordInput}
-                      />
+                      {isPasswordResetSurface ? null : (
+                        <TextInput
+                          accessibilityLabel={tc("Password")}
+                          accessibilityState={{ disabled: authOperationBusy }}
+                          autoCapitalize="none"
+                          autoComplete={emailMode === "signup" ? "new-password" : "current-password"}
+                          editable={!authOperationBusy}
+                          textContentType={emailMode === "signup" ? "newPassword" : "password"}
+                          onChangeText={handlePasswordChange}
+                          placeholder={tc("Password")}
+                          placeholderTextColor={colors.placeholder}
+                          secureTextEntry
+                          style={[
+                            styles.emailField,
+                            usesMobileFormLayout ? styles.emailFieldMobile : null,
+                          ]}
+                          value={passwordInput}
+                        />
+                      )}
                       {emailError ? (
                         <Text accessibilityRole="alert" style={styles.otpError}>
                           {tc(emailAuthErrorCopy[emailError])}
@@ -2637,15 +2694,15 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                       {emailMode === "signin" ? (
                         <MotionPressable
                           accessibilityRole="button"
-                          accessibilityState={{ disabled: !canRequestPasswordReset }}
-                          disabled={!canRequestPasswordReset}
+                          accessibilityState={{ disabled: authOperationBusy }}
+                          disabled={authOperationBusy}
                           hitSlop={8}
                           hoverLift={false}
-                          onPress={handleForgotPassword}
+                          onPress={handleOpenPasswordReset}
                           pressScale={motion.scale.subtlePress}
                           style={[
                             styles.forgotPasswordButton,
-                            !canRequestPasswordReset
+                            authOperationBusy
                               ? styles.phoneOtpTransitionDisabled
                               : null,
                           ]}
@@ -2655,7 +2712,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                           </Text>
                         </MotionPressable>
                       ) : null}
-                      {emailMode === "signin" && resetCooldownSeconds > 0 ? (
+                      {isPasswordResetSurface && resetCooldownSeconds > 0 ? (
                         // Countdown sits with the control it gates, mirroring the
                         // phone path's send-cooldown notice — a link that is dim
                         // for no stated reason reads as a broken button.
@@ -2695,32 +2752,44 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                       </View>
                     ) : null}
 
-                    {privacyConsentRow}
-                    {ageAttestationRow}
-                    {consentStandingHint}
-                    {consentErrorNotice}
+                    {/* Consent belongs to account creation and sign-in, not to
+                        recovering an account that already accepted it. */}
+                    {isPasswordResetSurface ? null : (
+                      <>
+                        {privacyConsentRow}
+                        {ageAttestationRow}
+                        {consentStandingHint}
+                        {consentErrorNotice}
+                      </>
+                    )}
 
                     <MotionPressable
                       accessibilityRole="button"
-                      accessibilityState={{ disabled: !canSubmitEmail }}
-                      disabled={!canSubmitEmail}
+                      accessibilityState={{ disabled: !canSubmitEmailSurface }}
+                      disabled={!canSubmitEmailSurface}
                       hoverLift={false}
-                      onPress={handleEmailSubmit}
+                      onPress={isPasswordResetSurface ? handleForgotPassword : handleEmailSubmit}
                       pressScale={motion.scale.subtlePress}
                       style={[
                         styles.primaryAction,
                         usesFullWidthPrimaryAction ? styles.primaryActionMobile : null,
-                        !canSubmitEmail ? styles.primaryActionDisabled : null,
+                        !canSubmitEmailSurface ? styles.primaryActionDisabled : null,
                       ]}
                     >
                       <Text
                         style={[
                           styles.primaryActionText,
                           usesMobileFormLayout ? styles.primaryActionTextMobile : null,
-                          !canSubmitEmail ? styles.primaryActionTextDisabled : null,
+                          !canSubmitEmailSurface ? styles.primaryActionTextDisabled : null,
                         ]}
                       >
-                        {tc(emailMode === "signup" ? "Create account" : "Sign in")}
+                        {tc(
+                          isPasswordResetSurface
+                            ? "Send reset link"
+                            : emailMode === "signup"
+                              ? "Create account"
+                              : "Sign in"
+                        )}
                       </Text>
                     </MotionPressable>
 
@@ -2739,28 +2808,35 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                     >
                       <Text style={styles.changePhoneText}>
                         {tc(
-                          emailMode === "signin"
-                            ? "New to GoGoCash? Create an account"
-                            : "Already have an account? Sign in"
+                          isPasswordResetSurface
+                            ? "Back to sign in"
+                            : emailMode === "signin"
+                              ? "New to GoGoCash? Create an account"
+                              : "Already have an account? Sign in"
                         )}
                       </Text>
                     </MotionPressable>
 
-                    <MotionPressable
-                      accessibilityRole="button"
-                      accessibilityState={{ disabled: authOperationBusy }}
-                      disabled={authOperationBusy}
-                      hitSlop={8}
-                      hoverLift={false}
-                      onPress={handleOpenPhoneAuth}
-                      pressScale={motion.scale.subtlePress}
-                      style={[
-                        styles.changePhoneButton,
-                        authOperationBusy ? styles.phoneOtpTransitionDisabled : null,
-                      ]}
-                    >
-                      <Text style={styles.changePhoneText}>{tc("Use phone number instead")}</Text>
-                    </MotionPressable>
+                    {/* One question per screen: offering a different sign-in
+                        method here would answer something the member did not
+                        ask, and loses the address they just typed. */}
+                    {isPasswordResetSurface ? null : (
+                      <MotionPressable
+                        accessibilityRole="button"
+                        accessibilityState={{ disabled: authOperationBusy }}
+                        disabled={authOperationBusy}
+                        hitSlop={8}
+                        hoverLift={false}
+                        onPress={handleOpenPhoneAuth}
+                        pressScale={motion.scale.subtlePress}
+                        style={[
+                          styles.changePhoneButton,
+                          authOperationBusy ? styles.phoneOtpTransitionDisabled : null,
+                        ]}
+                      >
+                        <Text style={styles.changePhoneText}>{tc("Use phone number instead")}</Text>
+                      </MotionPressable>
+                    )}
                   </View>
                 ) : (
                   <View style={styles.otpStack}>

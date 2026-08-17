@@ -1,5 +1,11 @@
 import { createElement, type ReactNode } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const TERMS_EVIDENCE = {
@@ -34,18 +40,21 @@ const signInWithEmail = vi.fn();
 const registerWithEmail = vi.fn();
 const sendEmailPasswordReset = vi.fn();
 vi.mock("@mobile/auth/emailPasswordAuth", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@mobile/auth/emailPasswordAuth")>();
+  const actual =
+    await importOriginal<typeof import("@mobile/auth/emailPasswordAuth")>();
   return {
     ...actual,
     signInWithEmail: (...args: unknown[]) => signInWithEmail(...args),
     registerWithEmail: (...args: unknown[]) => registerWithEmail(...args),
-    sendEmailPasswordReset: (...args: unknown[]) => sendEmailPasswordReset(...args),
+    sendEmailPasswordReset: (...args: unknown[]) =>
+      sendEmailPasswordReset(...args),
   };
 });
 
 const exchangeFirebaseIdToken = vi.fn();
 vi.mock("@mobile/auth/firebaseLogin", () => ({
-  exchangeFirebaseIdToken: (...args: unknown[]) => exchangeFirebaseIdToken(...args),
+  exchangeFirebaseIdToken: (...args: unknown[]) =>
+    exchangeFirebaseIdToken(...args),
 }));
 
 import { ToastProvider } from "@mobile/components/Toast";
@@ -92,12 +101,23 @@ function fillEmailForm(email: string, password: string) {
   );
 }
 
+/**
+ * "Forgot password?" opens the reset surface; it no longer sends from the
+ * sign-in form. The address is asked for on that surface, which is the whole
+ * point of it — the previous flow refused to act until the member had already
+ * filled a field on the screen they were leaving.
+ */
+function openPasswordResetSurface() {
+  fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
+}
+
 async function requestPasswordReset(email: string) {
   openEmailFormWithToast();
+  openPasswordResetSurface();
   fireEvent.change(screen.getByPlaceholderText("Email address"), {
     target: { value: email },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
+  fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
   await waitFor(() => {
     expect(screen.getByTestId(RESET_PANEL_TEST_ID)).toBeTruthy();
   });
@@ -151,7 +171,10 @@ describe("CustomerAuthScreen — email/password (backend mode)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
     await waitFor(() => {
-      expect(signInWithEmail).toHaveBeenCalledWith("user@example.com", "hunter22");
+      expect(signInWithEmail).toHaveBeenCalledWith(
+        "user@example.com",
+        "hunter22",
+      );
     });
     await waitFor(() => {
       expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
@@ -170,7 +193,7 @@ describe("CustomerAuthScreen — email/password (backend mode)", () => {
 
   it("email sign-in > given wrong credentials > shows one non-probing error, persists nothing", async () => {
     signInWithEmail.mockRejectedValue(
-      Object.assign(new Error("bad"), { code: "auth/wrong-password" })
+      Object.assign(new Error("bad"), { code: "auth/wrong-password" }),
     );
 
     openEmailForm();
@@ -204,7 +227,10 @@ describe("CustomerAuthScreen — email/password (backend mode)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
 
     await waitFor(() => {
-      expect(registerWithEmail).toHaveBeenCalledWith("new@example.com", "hunter22");
+      expect(registerWithEmail).toHaveBeenCalledWith(
+        "new@example.com",
+        "hunter22",
+      );
     });
     expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
       ageAttested: true,
@@ -221,12 +247,24 @@ describe("CustomerAuthScreen — email/password (backend mode)", () => {
     expect(signInWithEmail).not.toHaveBeenCalled();
   });
 
-  it("sign-in form > exposes a 'Forgot password?' link that fires a Firebase reset", async () => {
+  it("sign-in form > 'Forgot password?' opens a reset surface that asks for the address", async () => {
     openEmailForm();
+    openPasswordResetSurface();
+
+    // The surface asks one question. Offering the password here is what let the
+    // old flow dead-end, so its absence is part of the contract.
+    expect(screen.queryByPlaceholderText("Password")).toBeNull();
+    // An empty address cannot send — the member is asked, not scolded.
+    expect(
+      screen
+        .getByRole("button", { name: "Send reset link" })
+        .getAttribute("disabled"),
+    ).not.toBeNull();
+
     fireEvent.change(screen.getByPlaceholderText("Email address"), {
       target: { value: "locked@example.com" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
 
     await waitFor(() => {
       expect(sendEmailPasswordReset).toHaveBeenCalledWith("locked@example.com");
@@ -246,17 +284,20 @@ describe("CustomerAuthScreen — email/password (backend mode)", () => {
     );
 
     openEmailFormWithToast();
+    openPasswordResetSurface();
     fireEvent.change(screen.getByPlaceholderText("Email address"), {
       target: { value: "nobody@example.com" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
 
     await waitFor(() => {
       expect(
         screen.getByText(authEmailNoticeMessages.resetEmailSent),
       ).toBeTruthy();
     });
-    expect(screen.queryByText(/not found|doesn't exist|no account/i)).toBeNull();
+    expect(
+      screen.queryByText(/not found|doesn't exist|no account/i),
+    ).toBeNull();
     expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
     expect(readStoredSession()).toBeNull();
   });
@@ -268,7 +309,9 @@ describe("CustomerAuthScreen — email/password (backend mode)", () => {
 
     const panel = screen.getByTestId(RESET_PANEL_TEST_ID);
     expect(panel.textContent).toContain(authEmailNoticeMessages.resetEmailSent);
-    expect(panel.textContent).toContain(authEmailNoticeMessages.resetEmailInboxHint);
+    expect(panel.textContent).toContain(
+      authEmailNoticeMessages.resetEmailInboxHint,
+    );
     // The echo is masked even though the member typed it themselves — the panel
     // is shoulder-surfable on a shared screen and the mask costs nothing.
     expect(panel.textContent).toContain("l***@example.com");
@@ -302,9 +345,15 @@ describe("CustomerAuthScreen — email/password (backend mode)", () => {
     expect(registeredCooldown).toBeGreaterThan(0);
     expect(unknownCooldown).toBeGreaterThan(0);
     // Same gate, not merely "a gate on both": a shorter latch is still an oracle.
-    expect(Math.abs(registeredCooldown - unknownCooldown)).toBeLessThanOrEqual(2);
-    expect(registeredCooldown).toBeLessThanOrEqual(PASSWORD_RESET_COOLDOWN_SECONDS);
-    expect(registeredCooldown).toBeGreaterThan(PASSWORD_RESET_COOLDOWN_SECONDS - 3);
+    expect(Math.abs(registeredCooldown - unknownCooldown)).toBeLessThanOrEqual(
+      2,
+    );
+    expect(registeredCooldown).toBeLessThanOrEqual(
+      PASSWORD_RESET_COOLDOWN_SECONDS,
+    );
+    expect(registeredCooldown).toBeGreaterThan(
+      PASSWORD_RESET_COOLDOWN_SECONDS - 3,
+    );
     // And the rendered response stays byte-identical between the two branches.
     expect(unknownPanelText).toBe(registeredPanelText);
   });
@@ -316,7 +365,12 @@ describe("CustomerAuthScreen — email/password (backend mode)", () => {
     expect(timer.getAttribute("role")).toBe("timer");
     expect(timer.textContent).toMatch(/^\d{2}:\d{2}$/);
 
-    fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
+    // Still on the reset surface, so the second attempt is the send control
+    // itself — the cooldown has to gate the button the member can actually
+    // reach, not one they navigated away from.
+    const sendAgain = screen.getByRole("button", { name: "Send reset link" });
+    expect(sendAgain.getAttribute("disabled")).not.toBeNull();
+    fireEvent.click(sendAgain);
     await waitFor(() => {
       expect(screen.getByTestId(RESET_PANEL_TEST_ID)).toBeTruthy();
     });
@@ -326,7 +380,9 @@ describe("CustomerAuthScreen — email/password (backend mode)", () => {
   it("create-account mode > hides the 'Forgot password?' link", () => {
     openEmailForm();
     fireEvent.click(screen.getByText("New to GoGoCash? Create an account"));
-    expect(screen.queryByRole("button", { name: "Forgot password?" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Forgot password?" }),
+    ).toBeNull();
   });
 
   it("email form > 'Use phone number instead' returns to the phone step", () => {

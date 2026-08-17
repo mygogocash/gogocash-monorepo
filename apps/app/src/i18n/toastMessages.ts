@@ -15,10 +15,12 @@ export const toastErrorMessages = {
   signInFailed: "Could not sign in. Please try again.",
   verificationFailed: "Could not complete verification. Please try again.",
   saveEmailFailed: "Could not save your email. Please try again.",
-  saveWithdrawalMethodFailed: "Could not save your withdrawal method. Please try again.",
+  saveWithdrawalMethodFailed:
+    "Could not save your withdrawal method. Please try again.",
   uploadPhotoFailed: "Could not upload photo. Please try again.",
   saveChoiceFailed: "Could not save your choice. Please try again.",
-  saveGoGoTrackSettingsFailed: "Could not save GoGoTrack settings. Please try again.",
+  saveGoGoTrackSettingsFailed:
+    "Could not save GoGoTrack settings. Please try again.",
   loadCatalogFailed: "Could not load catalog. Please try again.",
   /**
    * The request never left the device. Deliberately does NOT follow the
@@ -29,7 +31,8 @@ export const toastErrorMessages = {
   connectionFailed: "No connection. Check your internet, then try again.",
 } as const;
 
-export type ToastErrorMessage = (typeof toastErrorMessages)[keyof typeof toastErrorMessages];
+export type ToastErrorMessage =
+  (typeof toastErrorMessages)[keyof typeof toastErrorMessages];
 
 /** Auth OTP send failures — specific actionable copy outside the Could-not pattern. */
 export const authSendErrorMessages = {
@@ -40,12 +43,14 @@ export const authSendErrorMessages = {
   // it — point at the email path instead of implying they hammered the button.
   smsUnavailable:
     "We can't send SMS codes right now. Please try again later or sign in with email.",
-  securityCheck: "Security check failed. Please close and reopen the app, then try again.",
+  securityCheck:
+    "Security check failed. Please close and reopen the app, then try again.",
   // #990 — Firebase helper / partitioned sessionStorage after a broken redirect.
   redirectStateLost:
     "Sign-in was interrupted. Please try again from this page.",
   invalidPhone: "That phone number doesn't look valid. Check it and try again.",
-  unlinkedPhone: "We can't sign you in with this phone number yet. Sign in with the method you used when creating your account, then link your phone from Profile > Verify Phone.",
+  unlinkedPhone:
+    "We can't sign you in with this phone number yet. Sign in with the method you used when creating your account, then link your phone from Profile > Verify Phone.",
   notConfigured: "Sign-in is temporarily unavailable. Please try again later.",
   // #1782 — this build cannot reach @react-native-firebase/auth, and nothing the
   // member does clears it: there is no web-SDK fallback on native.
@@ -59,7 +64,8 @@ export const authSendErrorMessages = {
   // by a control sitting next to it.
   nativePhoneUnavailable:
     "Sign-in isn't available in this version of the app. Please update GoGoCash from the store, then try again.",
-  webOnly: "Social sign-in isn't available in the app yet. Open GoGoCash in your web browser to continue.",
+  webOnly:
+    "Social sign-in isn't available in the app yet. Open GoGoCash in your web browser to continue.",
   generic: toastErrorMessages.requestFailed,
 } as const;
 
@@ -76,7 +82,8 @@ export const authEmailErrorMessages = {
   weakPassword: "Password must be at least 6 characters.",
   invalidEmail: "That email doesn't look valid. Check it and try again.",
   // updatePassword on a stale/absent Firebase session (auth/requires-recent-login).
-  requiresRecentLogin: "For your security, please sign in again before changing your password.",
+  requiresRecentLogin:
+    "For your security, please sign in again before changing your password.",
 } as const;
 
 /**
@@ -103,8 +110,15 @@ export const authEmailNoticeMessages = {
   /** Sits above the mm:ss gate on the reset control. */
   resetEmailCooldownLabel: "You can request another link in",
   passwordChanged: "Password updated. Use it next time you sign in.",
-  // Reset needs an address before Firebase can send anything.
-  missingEmail: "Enter your email above first, then tap “Forgot password?”.",
+  /**
+   * Reset needs an address before Firebase can send anything.
+   *
+   * On the reset surface the address field is the only input and the send button
+   * stays disabled until it has something, so this is a safety net rather than
+   * the normal path. It no longer directs the member back to a field on another
+   * surface — that phrasing was the dead end this flow was rebuilt to remove.
+   */
+  missingEmail: "Enter the email address for your account.",
 } as const;
 
 /** Approved messages that intentionally break the "Could not … Please try again." pattern. */
@@ -140,7 +154,9 @@ export function isApprovedUserErrorMessage(message: string): boolean {
     return true;
   }
 
-  return message.startsWith("Could not ") && message.endsWith(" Please try again.");
+  return (
+    message.startsWith("Could not ") && message.endsWith(" Please try again.")
+  );
 }
 
 /**

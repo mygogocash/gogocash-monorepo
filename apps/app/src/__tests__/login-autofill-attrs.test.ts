@@ -26,11 +26,16 @@ describe("login credential autofill (checklist.design mobile Login)", () => {
   });
 
   it("password field distinguishes new vs current for iOS password generation", () => {
-    expect(source).toContain(
-      'autoComplete={emailMode === "signup" ? "new-password" : "current-password"}',
+    // Whitespace-normalised on purpose. The subject is the new-vs-current
+    // pairing, not how Prettier wrapped it: the previous literal match broke
+    // when the password field gained an indent level and Prettier split the
+    // ternary across four lines, which said nothing about autofill.
+    const collapsed = source.replace(/\s+/g, " ");
+    expect(collapsed).toMatch(
+      /autoComplete=\{ ?emailMode === "signup" \? "new-password" : "current-password" ?\}/,
     );
-    expect(source).toContain(
-      'textContentType={emailMode === "signup" ? "newPassword" : "password"}',
+    expect(collapsed).toMatch(
+      /textContentType=\{ ?emailMode === "signup" \? "newPassword" : "password" ?\}/,
     );
   });
 
