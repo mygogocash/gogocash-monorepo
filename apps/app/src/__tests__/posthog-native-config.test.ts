@@ -28,12 +28,16 @@ describe("posthog native config > env and dependencies", () => {
   });
 
   // PostHog SDK Health: keep RN client on a current minor (dashboard flags 4.57+ as outdated).
-  it("pins posthog-react-native to a current 4.61.x release", () => {
+  // This guard exists to stop the client FALLING BEHIND, so a forward bump
+  // satisfies its intent and only the tracked minor moves. Contrast the
+  // react-native-screens pin in expo-go-compatibility.test.ts, which holds a
+  // version DOWN after a launch crash and must not be advanced this way.
+  it("pins posthog-react-native to a current 4.62.x release", () => {
     const packageJson = JSON.parse(readMobileFile("package.json")) as {
       dependencies?: Record<string, string>;
     };
     const version = packageJson.dependencies?.["posthog-react-native"] ?? "";
-    expect(version).toMatch(/^4\.61(\.|$)/);
+    expect(version).toMatch(/^4\.62(\.|$)/);
   });
 
   // D8: pin posthog-js so session_recording config keys stay verifiable against a major.

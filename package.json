@@ -108,7 +108,7 @@
     "react-dom": "19.2.8"
   },
   "devDependencies": {
-    "@mui/material": "^9.3.0",
+    "@mui/material": "^9.3.1",
     "@mui/system": "^9.2.0",
     "@nestjs/common": "11.1.28",
     "@nestjs/core": "11.1.28",
@@ -117,15 +117,15 @@
     "@swc/core": "^1.15.47",
     "@typescript/native": "npm:typescript@7.0.2",
     "cache-manager": "^7.2.9",
-    "happy-dom": "^20.11.1",
-    "knip": "^6.31.0",
+    "happy-dom": "^20.11.2",
+    "knip": "^6.32.0",
     "mongoose": "9.9.1",
     "react-native-screens": "4.26.2",
     "react-test-renderer": "19.2.8",
     "reflect-metadata": "0.2.2",
     "repomix": "^1.18.0",
     "rxjs": "7.8.2",
-    "turbo": "^2.10.8",
+    "turbo": "^2.10.9",
     "typescript": "npm:@typescript/typescript6@6.0.2"
   },
   "overrides": {
