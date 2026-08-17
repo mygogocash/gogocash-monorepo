@@ -973,6 +973,9 @@ describe("GoGoCash web design parity", () => {
         href: "/age-verification",
         activePrefix: "/age-verification",
       },
+      // Owner call 2026-08-17: one page carrying every FAQ in the app. Mobile-only for
+      // now — the web ProfileMenu has no such row yet.
+      { label: "FAQs", href: "/faqs", activePrefix: "/faqs" },
       {
         label: "Consent Preferences",
         href: "/privacy-center",

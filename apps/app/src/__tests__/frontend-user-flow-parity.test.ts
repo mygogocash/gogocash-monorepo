@@ -600,6 +600,18 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "Customer enters birth date, receives validation, and completes age verification.",
   },
   {
+    appFile: "app/faqs.tsx",
+    // Back is a handler, not a Link — the page is opened from more than one place, so
+    // it returns to wherever the member came from.
+    expectedLinks: [],
+    landmarks: ["customerFaqGroups", "CustomerFaqAccordion", "FAQs"],
+    routeId: "faqs",
+    routeMarkers: ["CustomerFaqsScreen"],
+    screenFiles: ["src/screens/CustomerFaqsScreen.tsx"],
+    userFlow:
+      "Customer opens FAQs from the profile menu and reads the cashback, referral, and GoGoPass answers in one place.",
+  },
+  {
     appFile: "app/language.tsx",
     expectedLinks: ["/profile"],
     landmarks: [

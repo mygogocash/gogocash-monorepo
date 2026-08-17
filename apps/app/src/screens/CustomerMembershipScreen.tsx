@@ -24,6 +24,7 @@ import {
 } from "@mobile/billing/GoGoPassPaywall";
 import { useGoGoPassPurchase } from "@mobile/billing/useGoGoPassPurchase";
 import { isGoGoPassEnabled } from "@mobile/config/featureFlags";
+import { MEMBERSHIP_FAQ_ITEMS } from "@mobile/design/faqCatalog";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { haptics } from "@mobile/lib/haptics";
 import {
@@ -48,28 +49,13 @@ const memberBenefits = [
   "20% boost for My Rating Score",
 ] as const;
 
-const faqItems = [
-  {
-    answer:
-      "All membership charges are in Thai Baht (THB). The price you see is the price you pay.",
-    question: "What currency am I charged in?",
-  },
-  {
-    answer:
-      "Use Manage subscription whenever you like. You keep access until the end of the paid period.",
-    question: "Can I cancel anytime?",
-  },
-  {
-    answer:
-      "Membership benefits start after checkout completes and follow the in-app eligibility rules.",
-    question: "When do member benefits start?",
-  },
-  {
-    answer:
-      "No. Deleting your GoGoCash account does not cancel App Store, Google Play, or web subscription billing. Manage or cancel the subscription first.",
-    question: "Does account deletion cancel my subscription?",
-  },
-] as const;
+/*
+ * These four also render on the FAQs page (owner call 2026-08-17), so they moved to
+ * `faqCatalog` and both sides read the same objects. Copying them would have let the
+ * two lists drift, and a reworded question here would have orphaned its Thai — tc()
+ * resolves Thai BY the English string.
+ */
+const faqItems = MEMBERSHIP_FAQ_ITEMS;
 
 // Web parity: the pricing trust strip under the CTA. Byte-exact copies of the
 // membership.trust* values in packages/i18n/messages/en.json (#1867) — the

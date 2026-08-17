@@ -39,6 +39,7 @@ export type MobileRouteId =
   | "creditScore"
   | "missingOrders"
   | "ageVerification"
+  | "faqs"
   | "language"
   | "privacyCenter"
   | "questHistory"
@@ -388,6 +389,21 @@ export const mobileParityRoutes: MobileRoute[] = [
     nativePath: "/age-verification",
     title: "Age verification",
     featureGroup: "profile",
+    requiresAuth: true,
+  },
+  {
+    id: "faqs",
+    webPath: "/faqs",
+    nativePath: "/faqs",
+    title: "FAQs",
+    featureGroup: "profile",
+    /*
+     * Guarded like every other row of the Profile menu it hangs off. Nothing here is
+     * personal, so a public page would be defensible — but the menu is the only way in
+     * and the menu is already behind the guard, so opening the route would widen the
+     * profile group's auth rule for no one who could reach it. Worth revisiting the day
+     * a marketing page or a support reply links straight to an answer.
+     */
     requiresAuth: true,
   },
   {

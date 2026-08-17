@@ -1569,6 +1569,15 @@ export const shortcutCardCatalog = {
   /** Opens the in-app /terms-of-service document, not the /legal-terms menu. */
   terms: { title: "Read our", accent: "Terms of Service", icon: "terms" },
   /*
+   * The Learn Center walkthrough card. Unlike its neighbours this one opens an ARTICLE
+   * rather than a route — see `learnCenterGuideLinks.shopping` and the in-app viewer.
+   *
+   * Lifted here from `webMissingOrdersPage.quickCards` when the FAQs page took the same
+   * card (owner call 2026-08-17); that list now references this entry, the way the terms
+   * card already did, so the two cannot drift apart.
+   */
+  cashback: { title: "How to get", accent: "Cashback", icon: "shopping" },
+  /*
    * Cards two and three of the owner's 2026-08-15 set ("bring user to withdraw page",
    * "bring user to missing order submission").
    *
@@ -3559,6 +3568,14 @@ export const profileHubMenuItems = [
     href: "/age-verification",
     activePrefix: "/age-verification",
   },
+  /*
+   * Owner call 2026-08-17. Gathers the FAQ sets that live on Missing Orders, Invite
+   * your Friends and GoGoPass onto one page, without removing any of them from those
+   * pages — see `faqCatalog`. Sits last among the app rows: the legal group starts at
+   * Consent Preferences below, and `isLegalNavigationItem` sorts by route shape, so a
+   * non-legal row placed inside that block would be pulled out of it anyway.
+   */
+  { label: "FAQs", href: "/faqs", activePrefix: "/faqs" },
   {
     label: "Consent Preferences",
     href: "/privacy-center",
@@ -3840,7 +3857,9 @@ export const webMissingOrdersPage = {
     "We cannot track missing conversions for CPC, CPO, CPI, CPUC, CPIO commission models.",
   ],
   quickCards: [
-    { title: "How to get", accent: "Cashback", icon: "shopping" },
+    // Referenced, not retyped — the same card renders on the FAQs page. See the terms
+    // card below for the rule this follows.
+    shortcutCardCatalog.cashback,
     // Owner call 2026-08-15: this card became the terms card. It points at the in-app
     // /terms-of-service route — the app serves the real accepted document from the
     // legal-documents API, so sending members to public docs would show them a

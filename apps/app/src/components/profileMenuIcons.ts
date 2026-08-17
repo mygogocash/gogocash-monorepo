@@ -2,6 +2,7 @@ import { type ComponentType } from "react";
 
 import {
   BadgeCheck as BadgeCheckIcon,
+  BookOpen as BookOpenIcon,
   CircleHelp as HelpIcon,
   FileQuestion as MissingOrdersIcon,
   FileText as FileTextIcon,
@@ -29,12 +30,19 @@ const PROFILE_MENU_ICONS: Record<string, ProfileMenuIcon> = {
   // Notice, so the icons told a member nothing about which row does what — and this is
   // the one row here that CHANGES something rather than opening a document.
   "Consent Preferences": SlidersHorizontalIcon,
+  /*
+   * The question mark, matching the one the FAQ accordion puts beside every question on
+   * the page this row opens (owner call 2026-08-17, swapping the two after seeing them
+   * in preview). Help Center takes the book below, so the two rows still read apart —
+   * the point Consent Preferences was moved off Privacy Notice's shield for.
+   */
+  FAQs: HelpIcon,
   "Favorite Brands": HeartIcon,
   // #1344 — parent row fronting every legal destination.
   "GoGoCash Terms and Conditions": FileTextIcon,
   "GoGoQuest History": QuestIcon,
   GoGoTrack: ShieldCheckIcon,
-  "Help Center": HelpIcon,
+  "Help Center": BookOpenIcon,
   GoGoPass: GoGoPassIcon,
   "Invite your Friends": InviteIcon,
   "Missing Orders": MissingOrdersIcon,
