@@ -766,5 +766,6 @@
   "referralInvitePageSummary": "หน้า {page} จาก {pageCount} · {total} รายการ",
   "mobileW2_298": "กรุณากรอกเบอร์โทรศัพท์มือถือไทยให้ถูกต้อง",
   "mobileW2_299": "เลขที่บัญชีต้องมี 4-20 หลัก",
-  "mobileQuestTasksDailyReset": "ภารกิจจะรีเซ็ตทุกวันเวลา {time}"
+  "mobileQuestTasksDailyReset": "ภารกิจจะรีเซ็ตทุกวันเวลา {time}",
+  "mobileW2_300": "เงินคืนจะถูกบันทึกเมื่อคุณเริ่มจาก GoGoCash เท่านั้น การสั่งซื้อซ้ำในแอปของร้านค้าจะไม่ได้รับเงินคืน"
 }

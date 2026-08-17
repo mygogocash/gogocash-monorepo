@@ -343,6 +343,33 @@ function MissingOrdersSubmitNotice() {
           </View>
         );
       })}
+      {/*
+       * #1873 — the reorder trap, explained BEFORE a claim is filed.
+       *
+       * A member who clicks through GoGoCash once and then reorders inside the
+       * shop's own app generates no tracked session, so the network never posts
+       * a conversion. A missing-order claim cannot recover it either: with no
+       * click, there is nothing for the network to match the claim against.
+       * Saying so here is the only thing that helps — it turns an invisible
+       * loss into a rule the member can act on, and spares them a claim that
+       * was never going to succeed.
+       *
+       * Static literal, never an interpolated string: `tc()` resolves Thai by
+       * looking the ENGLISH text up in the catalogue, so a template literal
+       * could never match a key and would silently fall back to English.
+       */}
+      <View style={styles.submitNoticeRow}>
+        <CommissionRuleIcon
+          color={colors.primary}
+          size={16}
+          strokeWidth={typography.iconStrokeWidth}
+        />
+        <Text style={styles.submitNoticeText}>
+          {tc(
+            "Cashback is only tracked when you start from GoGoCash. Reordering inside the shop's own app earns nothing.",
+          )}
+        </Text>
+      </View>
     </View>
   );
 }
