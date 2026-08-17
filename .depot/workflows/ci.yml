@@ -60,9 +60,17 @@ jobs:
       root: ${{ steps.filter.outputs.root }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Parent of the PR merge commit — required once paths-filter uses git
+          # instead of GET /pulls/:id/files (that REST route 404s on some PRs
+          # while GraphQL lists the same files; CI then 403s as "Resource not
+          # accessible by integration" and skips every product job).
+          fetch-depth: 2
       - uses: dorny/paths-filter@7b450fff21473bca461d4b92ce414b9d0420d706 # v4.0.2
         id: filter
         with:
+          # Empty token = git diff, not the GitHub files REST API.
+          token: ''
           # Mirrors .githooks/pre-push: root/build config or cloudbuild/ fans out
           # to every workspace; packages/ is source-consumed by all three apps.
           filters: |

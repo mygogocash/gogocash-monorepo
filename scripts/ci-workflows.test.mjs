@@ -348,6 +348,20 @@ test('ci.yml gates pull requests into main', () => {
   assert.match(ci, /branches:\s*\[\s*main\s*\]|branches:[\s\S]*?-\s*main/, 'ci.yml must target the main branch');
 });
 
+test('ci.yml change-detection uses git, not GET /pulls/:id/files', () => {
+  const changes = jobBlock(read(CI), 'changes');
+  assert.match(
+    changes,
+    /token:\s*''/,
+    'paths-filter must set an empty token so it diffs git instead of calling the files REST route',
+  );
+  assert.match(
+    changes,
+    /fetch-depth:\s*2/,
+    'checkout must fetch the merge-commit parents so the git-based filter can see the PR diff',
+  );
+});
+
 test('exact-SHA promotion checks are produced on main after merge', () => {
   for (const workflow of [CI, DEVSECOPS]) {
     const body = read(workflow);
