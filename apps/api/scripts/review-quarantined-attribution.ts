@@ -37,8 +37,11 @@
  * the same token this data cannot separate a legitimate Xtra purchase from a
  * forged postback. That needs click-path or provider-side evidence.
  *
- * PDPA: prints no member identifiers. Record ids appear as masked suffixes
- * only, so a reviewer can look a row up without this output carrying identity.
+ * PDPA: prints no member identifiers. Mongo `_id` appears as a masked suffix
+ * only. `conversion_id` IS printed in full — it identifies the conversion, not
+ * the member, and is the value
+ * `POST /admin/release-quarantined-conversion` takes, so withholding it made
+ * the review half unusable by the release half.
  *
  * Usage:
  *   MONGO_URI='<read-only uri>' npm run review:quarantined-attribution
@@ -97,6 +100,7 @@ async function main(): Promise<void> {
         {
           projection: {
             _id: 1,
+            conversion_id: 1,
             offer_id: 1,
             user_id: 1,
             aff_sub1: 1,
@@ -117,6 +121,7 @@ async function main(): Promise<void> {
     };
     const detail: {
       ref: string;
+      conversion_id: unknown;
       offer_id: unknown;
       bucket: EvidenceBucket;
       quarantined_at: string | null;
@@ -127,6 +132,13 @@ async function main(): Promise<void> {
       const userId = resolveUserId(row as { user_id?: unknown; aff_sub1?: unknown });
       const record = {
         ref: maskId(row._id),
+        // The release target. NOT masked, and deliberately so: `conversion_id`
+        // identifies the conversion, not the member, and
+        // POST /admin/release-quarantined-conversion takes exactly this value.
+        // Masking it left an operator with no path from "the review named
+        // these rows" to "here are the ids to release" — the review half was
+        // unusable by the release half.
+        conversion_id: row.conversion_id ?? null,
         offer_id: row.offer_id ?? null,
         quarantined_at: row.createdAt
           ? new Date(row.createdAt as string).toISOString().slice(0, 10)
