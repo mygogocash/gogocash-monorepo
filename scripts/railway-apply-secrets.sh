@@ -163,7 +163,9 @@ API_KEYS=(
   ACCESSTRADE_MARKET
   OPTIMISE_MARKET
   INVOLVE_XTRA_MARKETS
-  LAUNCHED_MARKETS
+  # LAUNCHED_MARKETS retired at the #1953 cutover: market launch state and the
+  # per-market payout brake live in the market_availability collection now and
+  # are set from the admin panel, not from a Railway variable.
   RESEND_API_KEY
   POSTHOG_KEY
   TELEGRAM_LOGIN_BOT_TOKEN

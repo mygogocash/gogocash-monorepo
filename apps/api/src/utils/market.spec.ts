@@ -1,8 +1,12 @@
 import {
+  launchedMarketsFrom,
+  type MarketAvailabilityRowLike,
+  resolveMarketAvailability,
+} from '@gogocash/contracts';
+
+import {
   DEFAULT_MARKET,
-  isLaunchedMarket,
   isSupportedMarket,
-  launchedMarkets,
   marketListFilterMatch,
   parseMarketListFilter,
   SUPPORTED_MARKETS,
@@ -131,89 +135,60 @@ describe('marketListFilterMatch', () => {
  * each other. This server-controlled allowlist is what decides which markets an
  * account may actually be placed in.
  */
-describe('launchedMarkets', () => {
-  it('given no env > then only the default market is launched', () => {
-    expect(launchedMarkets({})).toEqual([DEFAULT_MARKET]);
-  });
-
-  it('given a declared list > then those markets launch alongside the default', () => {
-    expect(launchedMarkets({ LAUNCHED_MARKETS: 'VN,PH' })).toEqual([
-      DEFAULT_MARKET,
-      'VN',
-      'PH',
-    ]);
-  });
-
-  it('given padding and mixed case > then the list still parses', () => {
-    expect(launchedMarkets({ LAUNCHED_MARKETS: ' vn , Ph ' })).toEqual([
-      DEFAULT_MARKET,
-      'VN',
-      'PH',
-    ]);
-  });
-
-  it('given an unsupported region > then it is ignored, never folded to TH', () => {
-    // Strict parsing on purpose: silently reading 'SG' as TH would make the
-    // allowlist claim to have launched a market that does not exist.
-    expect(launchedMarkets({ LAUNCHED_MARKETS: 'SG,ZZ' })).toEqual([
-      DEFAULT_MARKET,
-    ]);
-  });
-
-  it('given a list omitting TH > then the home market is still launched', () => {
-    // The default market is where every unplaceable account lands, so it
-    // cannot be switched off by configuration without stranding registration.
-    expect(launchedMarkets({ LAUNCHED_MARKETS: 'VN' })).toEqual([
-      DEFAULT_MARKET,
-      'VN',
-    ]);
-  });
-
-  it('given duplicates > then each market appears once', () => {
-    expect(launchedMarkets({ LAUNCHED_MARKETS: 'VN,VN,TH' })).toEqual([
-      DEFAULT_MARKET,
-      'VN',
-    ]);
-  });
-});
-
-describe('isLaunchedMarket', () => {
-  it('given an unlaunched supported market > then false', () => {
-    expect(isLaunchedMarket('VN', {})).toBe(false);
-  });
-
-  it('given a launched market > then true', () => {
-    expect(isLaunchedMarket('VN', { LAUNCHED_MARKETS: 'VN' })).toBe(true);
-  });
-
-  it('given the default market > then true regardless of env', () => {
-    expect(isLaunchedMarket(DEFAULT_MARKET, {})).toBe(true);
-  });
-});
-
 describe('toLaunchedMarket', () => {
+  /**
+   * The allowlist is the recorded `market_availability` state (#1953), not the
+   * `LAUNCHED_MARKETS` environment variable it replaced, so these fixtures are
+   * rows — the same rows the admin panel writes. The env parser itself now
+   * lives in the backfill script and is covered by its spec.
+   */
+  const availabilityOf = (...rows: MarketAvailabilityRowLike[]) =>
+    resolveMarketAvailability(rows);
+
+  /** Nothing recorded: only the home market is open. */
+  const NO_ROWS = availabilityOf();
+  const VN_OPEN = availabilityOf({ market: 'VN', launched: true });
+
   it('given a client declaring an unlaunched market > then the default market', () => {
     // The fee region and the USD ledger lane both hang off this value, so an
     // unlaunched claim must not place the account.
-    expect(toLaunchedMarket('VN', {})).toBe(DEFAULT_MARKET);
+    expect(toLaunchedMarket('VN', NO_ROWS)).toBe(DEFAULT_MARKET);
   });
 
   it('given a client declaring a launched market > then that market', () => {
-    expect(toLaunchedMarket('vietnam', { LAUNCHED_MARKETS: 'VN' })).toBe('VN');
+    // Full country names still canonicalise: this is the write side.
+    expect(toLaunchedMarket('vietnam', VN_OPEN)).toBe('VN');
+  });
+
+  it('given an explicitly closed market > then the default market', () => {
+    // A recorded `launched: false` is an operator decision, and outranks a
+    // client that declares the market anyway.
+    expect(
+      toLaunchedMarket('VN', availabilityOf({ market: 'VN', launched: false })),
+    ).toBe(DEFAULT_MARKET);
   });
 
   it('given absent or malformed input > then the default market', () => {
     for (const value of [undefined, null, '', '  ', 42, {}]) {
-      expect(toLaunchedMarket(value, { LAUNCHED_MARKETS: 'VN' })).toBe(
-        DEFAULT_MARKET,
-      );
+      expect(toLaunchedMarket(value, VN_OPEN)).toBe(DEFAULT_MARKET);
     }
   });
 
-  it('never returns a market outside the launched set', () => {
+  it('given a row trying to close the home market > then placement still works', () => {
+    // Every unplaceable account falls back to the home market, so no recorded
+    // row may close it — otherwise registration itself is stranded.
+    const availability = availabilityOf({
+      market: DEFAULT_MARKET,
+      launched: false,
+    });
+    expect(toLaunchedMarket(DEFAULT_MARKET, availability)).toBe(DEFAULT_MARKET);
+    expect(toLaunchedMarket('SG', availability)).toBe(DEFAULT_MARKET);
+  });
+
+  it('never returns a market that is not launched', () => {
     for (const value of ['SG', 'SEA', 'VN', 'PH', 'LA', 'TH']) {
-      expect(launchedMarkets({ LAUNCHED_MARKETS: 'VN' })).toContain(
-        toLaunchedMarket(value, { LAUNCHED_MARKETS: 'VN' }),
+      expect(launchedMarketsFrom(VN_OPEN)).toContain(
+        toLaunchedMarket(value, VN_OPEN),
       );
     }
   });

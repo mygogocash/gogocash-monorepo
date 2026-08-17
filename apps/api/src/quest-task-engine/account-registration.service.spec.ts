@@ -1,6 +1,8 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { resolveMarketAvailability } from '@gogocash/contracts';
+
 import { AccountRegistrationService } from './account-registration.service';
 
 describe('AccountRegistrationService', () => {
@@ -23,6 +25,15 @@ describe('AccountRegistrationService', () => {
       acceptanceWriteError?: Error;
       decisionWriteError?: Error;
       transactionError?: Error & { code?: number; codeName?: string };
+      /**
+       * Markets recorded as open, beyond the home market (#1953). Launch state
+       * moved out of `LAUNCHED_MARKETS` into `market_availability`, so it is a
+       * service double now rather than an environment variable. Default: only
+       * the home market, matching an unseeded collection.
+       */
+      launchedMarkets?: readonly string[];
+      /** Make the availability read fail, to prove placement is not guessed. */
+      availabilityError?: Error;
     } = {},
   ) {
     const session = {
@@ -95,6 +106,18 @@ describe('AccountRegistrationService', () => {
         ? jest.fn().mockRejectedValue(options.decisionWriteError)
         : jest.fn().mockResolvedValue([]),
     };
+    const marketAvailability = {
+      getAvailability: options.availabilityError
+        ? jest.fn().mockRejectedValue(options.availabilityError)
+        : jest.fn().mockResolvedValue(
+            resolveMarketAvailability(
+              (options.launchedMarkets ?? []).map((market) => ({
+                market,
+                launched: true,
+              })),
+            ),
+          ),
+    };
     const service = new AccountRegistrationService(
       connection as never,
       userModel as never,
@@ -105,9 +128,11 @@ describe('AccountRegistrationService', () => {
       termsDecisionModel as never,
       topology as never,
       revisionFence as never,
+      marketAvailability as never,
     );
     return {
       service,
+      marketAvailability,
       session,
       connection,
       userModel,
@@ -290,10 +315,9 @@ describe('AccountRegistrationService', () => {
       // launch gate itself is exercised separately below.
       process.env = {
         ...originalEnv,
-        LAUNCHED_MARKETS: 'VN',
         QUEST_TASK_V2_ENABLED: enabled,
       };
-      const mocks = makeService();
+      const mocks = makeService({ launchedMarkets: ['VN'] });
 
       await expect(
         mocks.service.registerVerified({
@@ -333,10 +357,9 @@ describe('AccountRegistrationService', () => {
       // and the email/social paths post that untouched default).
       process.env = {
         ...originalEnv,
-        LAUNCHED_MARKETS: 'VN',
         QUEST_TASK_V2_ENABLED: enabled,
       };
-      const mocks = makeService();
+      const mocks = makeService({ launchedMarkets: ['VN'] });
 
       await expect(
         mocks.service.registerVerified({
@@ -397,10 +420,9 @@ describe('AccountRegistrationService', () => {
     // phone the browsed region is the only signal available, so it is used.
     process.env = {
       ...originalEnv,
-      LAUNCHED_MARKETS: 'VN',
       QUEST_TASK_V2_ENABLED: 'true',
     };
-    const mocks = makeService();
+    const mocks = makeService({ launchedMarkets: ['VN'] });
 
     await expect(
       mocks.service.registerVerified({
@@ -426,7 +448,7 @@ describe('AccountRegistrationService', () => {
       // browsed region decides outright. Whichever wins, the market selects
       // the withdraw fee-region rule and the USD ledger lane, so a caller must
       // not be able to place itself in a market operators have not opened.
-      // LAUNCHED_MARKETS is unset here: only the home market is open.
+      // Nothing recorded as launched here: only the home market is open.
       process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
       const mocks = makeService();
 
@@ -449,10 +471,9 @@ describe('AccountRegistrationService', () => {
     // registration land there, so the clamp above is a gate and not a ceiling.
     process.env = {
       ...originalEnv,
-      LAUNCHED_MARKETS: 'VN',
       QUEST_TASK_V2_ENABLED: 'true',
     };
-    const mocks = makeService();
+    const mocks = makeService({ launchedMarkets: ['VN'] });
 
     await expect(
       mocks.service.registerVerified({
@@ -469,6 +490,32 @@ describe('AccountRegistrationService', () => {
       [expect.objectContaining({ country: 'VN', market: 'VN' })],
       expect.anything(),
     );
+  });
+
+  it('refuses the signup outright when the recorded launch state cannot be read', async () => {
+    // #1953. The market decides the ledger currency, fee region and payout
+    // rails for the LIFE of the account, and closing a market never moves the
+    // accounts already in it — so a placement guessed during a database blip is
+    // permanent and needs a support action to undo. Refusing costs the member
+    // one retry. This is deliberately NOT the "registration never fails on the
+    // market field" rule, which is about malformed client input, not about the
+    // server being unable to read its own configuration.
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+    const unreadable = new Error('market_availability read failed');
+    const mocks = makeService({ availabilityError: unreadable });
+
+    await expect(
+      mocks.service.registerVerified({
+        ...input(),
+        user: { ...input().user, country: 'VN', mobile: '+84901234567' },
+      }),
+    ).rejects.toBe(unreadable);
+
+    // Read before any write, so a refusal leaves nothing half-created.
+    expect(mocks.connection.startSession).not.toHaveBeenCalled();
+    expect(mocks.userModel.create).not.toHaveBeenCalled();
+    expect(mocks.userModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(mocks.outboxModel.create).not.toHaveBeenCalled();
   });
 
   it('ignores the browsed region when the dial code is an unlaunched country', async () => {
@@ -507,10 +554,9 @@ describe('AccountRegistrationService', () => {
       // only signal left, so it is the documented fallback — never the primary.
       process.env = {
         ...originalEnv,
-        LAUNCHED_MARKETS: 'VN',
         QUEST_TASK_V2_ENABLED: 'true',
       };
-      const mocks = makeService();
+      const mocks = makeService({ launchedMarkets: ['VN'] });
 
       await expect(
         mocks.service.registerVerified({

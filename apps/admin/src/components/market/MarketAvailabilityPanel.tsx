@@ -202,17 +202,17 @@ export default function MarketAvailabilityPanel() {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
-        <p className="font-semibold">
-          These switches are recorded but not yet enforced.
+      <div className="rounded-2xl border border-gray-200 bg-white p-4 text-sm text-gray-600 dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-300">
+        <p className="font-semibold text-gray-800 dark:text-white/90">
+          These switches take effect immediately.
         </p>
         <p className="mt-1">
-          The withdraw gate and registration still read the{" "}
-          <code>LAUNCHED_MARKETS</code> and{" "}
-          <code>WITHDRAWAL_REQUESTS_ENABLED_&lt;MARKET&gt;</code> environment
-          variables. Until that switch ships, use this page to review what the
-          database will enforce and compare it against the environment — a
-          mismatch here is the thing to fix before the cutover.
+          Registration reads them when placing a new account, and the withdraw
+          gate reads them on every payout request — no redeploy is involved.
+          Closing a market stops new accounts being placed in it but does not
+          move the accounts already there. The home market cannot be closed,
+          because every account that cannot be placed elsewhere falls back to
+          it.
         </p>
       </div>
 

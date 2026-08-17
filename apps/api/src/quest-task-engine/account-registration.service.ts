@@ -22,6 +22,9 @@ import {
   resolveReferralCodeToUserId,
 } from 'src/user/referral-code.util';
 import { toIso2Server } from 'src/utils/country';
+import type { MarketAvailability } from '@gogocash/contracts';
+
+import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
 import { toLaunchedMarket } from 'src/utils/market';
 import { TermsAcceptance } from 'src/legal-documents/schemas/terms-acceptance.schema';
 import { TermsDecision } from 'src/legal-documents/schemas/terms-decision.schema';
@@ -82,6 +85,7 @@ function payloadHash(value: unknown): string {
 
 function canonicalizeRegistrationUser<T extends Record<string, unknown>>(
   user: T,
+  availability: MarketAvailability,
 ): T {
   const canonical: Record<string, unknown> = { ...user };
   let dialCodeCountry = '';
@@ -126,17 +130,23 @@ function canonicalizeRegistrationUser<T extends Record<string, unknown>>(
   // that selects the ledger currency lane.
   //
   // #1922: whichever signal wins, the result is held to the markets operators
-  // have actually opened (`LAUNCHED_MARKETS`). Both inputs above are client-
-  // supplied — `country` is a plain field on the registration payload, and on
-  // the no-dial-code providers the browsed region decides outright — so a
-  // caller could otherwise place its own account in a market that has not
-  // launched, and with it choose the withdraw fee-region rule and the USD
-  // ledger lane. An unlaunched claim lands on the default market instead;
-  // registration still never fails on this field.
+  // have actually opened. Both inputs above are client-supplied — `country` is
+  // a plain field on the registration payload, and on the no-dial-code
+  // providers the browsed region decides outright — so a caller could otherwise
+  // place its own account in a market that has not launched, and with it choose
+  // the withdraw fee-region rule and the USD ledger lane. An unlaunched claim
+  // lands on the default market instead; registration still never fails on this
+  // field.
+  //
+  // #1953: that allowlist is the recorded `market_availability` state now, not
+  // the `LAUNCHED_MARKETS` environment variable, so operators can open a market
+  // from the admin panel instead of through a redeploy. It arrives as a
+  // parameter because this function is pure and the read is not.
   const mobile = (user as { mobile?: unknown }).mobile;
   const hasPhoneSignal = typeof mobile === 'string' && mobile.trim() !== '';
   canonical.market = toLaunchedMarket(
     (hasPhoneSignal ? dialCodeCountry : '') || user.market,
+    availability,
   );
   return canonical as T;
 }
@@ -157,6 +167,7 @@ export class AccountRegistrationService {
     private readonly termsDecisionModel: Model<TermsDecision>,
     private readonly transactions: QuestTaskTransactionService,
     private readonly revisionFence: QuestRevisionFenceService,
+    private readonly marketAvailability: MarketAvailabilityService,
   ) {}
 
   async registerVerified(
@@ -164,9 +175,15 @@ export class AccountRegistrationService {
   ): Promise<VerifiedRegistrationResult> {
     this.assertRegistrationTermsEvidence(input.user);
     const source = assertRegistrationSourceEnabled(input.source).source;
+    // Read before any write. A failure here refuses the registration rather
+    // than guessing a placement: the market decides the ledger currency, fee
+    // region and payout rails for the life of the account, and removing a
+    // market never moves accounts already in it, so a wrong guess is permanent
+    // and needs a support action to undo. A refused signup is merely retried.
+    const availability = await this.marketAvailability.getAvailability();
     const canonicalInput: VerifiedRegistrationInput = {
       ...input,
-      user: canonicalizeRegistrationUser(input.user),
+      user: canonicalizeRegistrationUser(input.user, availability),
     };
     if (!canonicalInput.user.id_firebase?.trim()) {
       throw new BadRequestException(

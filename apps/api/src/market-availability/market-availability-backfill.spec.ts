@@ -1,18 +1,78 @@
+import { DEFAULT_MARKET } from '../utils/market';
 import {
+  launchedMarkets,
   marketAvailabilityFromEnv,
   parseMarketAvailabilityBackfillOptions,
   planMarketAvailabilityBackfill,
 } from '../../scripts/backfill-market-availability';
 
 /**
- * The backfill that has to run before the withdraw gate reads Mongo.
+ * The backfill that had to run before the withdraw gate read Mongo.
  *
  * An empty `market_availability` collection resolves to "only the home market
- * is open", so switching consumers onto the database without seeding would
- * close every market env currently has open. These cases pin the two things
- * that make that safe: the env reader must agree with what production actually
- * enforces, and the planner must never overwrite a recorded decision.
+ * is open", so switching consumers onto the database without seeding would have
+ * closed every market env then had open. These cases pin the two things that
+ * made that safe: the env reader must agree with what production actually
+ * enforced, and the planner must never overwrite a recorded decision.
+ *
+ * Post-cutover (#1953) these parsers no longer run the product — nothing under
+ * `src/` reads `LAUNCHED_MARKETS` any more. They stay because they are how the
+ * seed is audited: `--dry-run` reports drift between the recorded rows and what
+ * the environment used to enforce, and that comparison is only meaningful while
+ * the env semantics are preserved exactly.
  */
+
+/**
+ * Moved here from `market.spec.ts` with the parser itself. These cases describe
+ * how `LAUNCHED_MARKETS` behaved in production, which is precisely what the
+ * seed claims to have captured — so they belong next to the seed, not next to
+ * the registration helper that no longer reads the variable.
+ */
+describe('launchedMarkets (seed-time env parser)', () => {
+  it('given no env > then only the default market is launched', () => {
+    expect(launchedMarkets({})).toEqual([DEFAULT_MARKET]);
+  });
+
+  it('given a declared list > then those markets launch alongside the default', () => {
+    expect(launchedMarkets({ LAUNCHED_MARKETS: 'VN,PH' })).toEqual([
+      DEFAULT_MARKET,
+      'VN',
+      'PH',
+    ]);
+  });
+
+  it('given padding and mixed case > then the list still parses', () => {
+    expect(launchedMarkets({ LAUNCHED_MARKETS: ' vn , Ph ' })).toEqual([
+      DEFAULT_MARKET,
+      'VN',
+      'PH',
+    ]);
+  });
+
+  it('given an unsupported region > then it is ignored, never folded to TH', () => {
+    // Strict parsing on purpose: silently reading 'SG' as TH would make the
+    // seed claim to have launched a market that does not exist.
+    expect(launchedMarkets({ LAUNCHED_MARKETS: 'SG,ZZ' })).toEqual([
+      DEFAULT_MARKET,
+    ]);
+  });
+
+  it('given a list omitting TH > then the home market is still launched', () => {
+    // The default market is where every unplaceable account lands, so it could
+    // never be switched off by configuration without stranding registration.
+    expect(launchedMarkets({ LAUNCHED_MARKETS: 'VN' })).toEqual([
+      DEFAULT_MARKET,
+      'VN',
+    ]);
+  });
+
+  it('given duplicates > then each market appears once', () => {
+    expect(launchedMarkets({ LAUNCHED_MARKETS: 'VN,VN,TH' })).toEqual([
+      DEFAULT_MARKET,
+      'VN',
+    ]);
+  });
+});
 describe('parseMarketAvailabilityBackfillOptions', () => {
   it('defaults to a dry run — this script decides which markets are open', () => {
     expect(parseMarketAvailabilityBackfillOptions([]).apply).toBe(false);

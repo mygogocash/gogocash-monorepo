@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
+import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { NotificationModule } from 'src/notification/notification.module';
 import { QUEST_TASK_STATE_INSPECTOR } from 'src/point/quest-task.contract';
@@ -82,6 +83,12 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
     NotificationModule,
     RevenueCatConfigurationModule,
     AnalyticsModule,
+    // #1953: AccountRegistrationService holds a declared market to the markets
+    // operators have actually opened, and that allowlist is recorded state now
+    // rather than the LAUNCHED_MARKETS environment variable. Required, not
+    // @Optional() — a placement made without it would be silently wrong and
+    // permanent.
+    MarketAvailabilityModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },

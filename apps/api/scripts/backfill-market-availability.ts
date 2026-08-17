@@ -30,14 +30,20 @@
  * switch, or the switch changes behaviour. Drift is not repaired automatically —
  * the operator decides which side is right.
  *
- * ## Why it reuses the production parsers
+ * ## Why the env parsers live here
  *
- * `launchedMarkets` is the same function registration reads, so the seed cannot
- * disagree with what production actually enforced. The brake rule is inlined
- * because `withdraw-gate.ts:96` keeps it inside its gate function, and the
- * comparison there is against the LITERAL string 'false' — anything else, unset
- * included, leaves payouts running. Re-deriving that as a truthiness check would
- * have seeded a brake nobody asked for.
+ * `launchedMarkets` below is the parser registration read before the cutover,
+ * moved into this file when its last runtime caller went away (#1953). Keeping
+ * it verbatim is what makes the seed trustworthy: it states what production
+ * actually enforced, rather than a fresh reading of the same variable. The
+ * brake rule is inlined for the same reason — the pre-cutover gate compared
+ * against the LITERAL string 'false', so anything else, unset included, left
+ * payouts running. Re-deriving that as a truthiness check would have seeded a
+ * brake nobody asked for.
+ *
+ * Nothing under `src/` reads `LAUNCHED_MARKETS` or
+ * `WITHDRAWAL_REQUESTS_ENABLED_<MARKET>` any longer. These parsers exist to
+ * audit the migration, not to run the product.
  */
 
 import 'dotenv/config';
@@ -53,7 +59,11 @@ import {
   MarketAvailabilityEntry,
   MarketAvailabilityEntrySchema,
 } from '../src/market-availability/schemas/market-availability.schema';
-import { launchedMarkets } from '../src/utils/market';
+import {
+  DEFAULT_MARKET,
+  type Market,
+  parseMarketListFilter,
+} from '../src/utils/market';
 
 export type MarketAvailabilityBackfillOptions = { apply: boolean };
 
@@ -71,12 +81,55 @@ export type EnvMarketState = {
   withdrawals_enabled: boolean;
 };
 
+/** Comma-separated list of markets open for business, e.g. `TH,VN`. */
+const LAUNCHED_MARKETS_ENV_KEY = 'LAUNCHED_MARKETS';
+
+/**
+ * The markets the environment opened, as `LAUNCHED_MARKETS` defined it (#1922).
+ *
+ * This parser lives HERE, in the migration tool, and deliberately not in
+ * `src/utils/market.ts` where it started. Once the gate and registration read
+ * `market_availability`, this is the only consumer left — and leaving an
+ * env-backed launch parser sitting in a shared utils module is an invitation to
+ * reintroduce the environment as a second source of truth. Nothing under
+ * `src/` reads `LAUNCHED_MARKETS` any more, and that is meant to stay true.
+ *
+ * The semantics are frozen as production ran them, because this function's
+ * whole job is to say what the environment WAS enforcing so the recorded rows
+ * can be compared against it:
+ *
+ * - DEFAULT_MARKET is always included. Every unplaceable account falls back
+ *   there, so configuration could never switch it off.
+ * - Unset means "only the home market is open" — the correct posture for a
+ *   market that has not launched.
+ * - Strict parse via `parseMarketListFilter`, never `toMarket`: folding an
+ *   unrecognised region to TH would make the allowlist claim a market that does
+ *   not exist.
+ */
+export function launchedMarkets(
+  env: NodeJS.ProcessEnv = process.env,
+): readonly Market[] {
+  const raw = env[LAUNCHED_MARKETS_ENV_KEY];
+  const declared =
+    typeof raw === 'string'
+      ? raw
+          .split(',')
+          .map((entry) => parseMarketListFilter(entry))
+          .filter((market): market is Market => market !== undefined)
+      : [];
+
+  return [
+    DEFAULT_MARKET,
+    ...new Set(declared.filter((market) => market !== DEFAULT_MARKET)),
+  ];
+}
+
 /**
  * What the environment currently enforces, per market.
  *
- * Launch state comes from `launchedMarkets`, the same parser registration uses.
- * The brake mirrors `withdraw-gate.ts:96` exactly: only the literal string
- * 'false' pauses a market.
+ * Launch state comes from `launchedMarkets` above — the parser registration
+ * used before the cutover. The brake mirrors the pre-cutover withdraw gate
+ * exactly: only the literal string 'false' paused a market.
  */
 export function marketAvailabilityFromEnv(
   env: NodeJS.ProcessEnv = process.env,

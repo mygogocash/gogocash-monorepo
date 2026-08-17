@@ -1,3 +1,5 @@
+import { isMarketLaunched, type MarketAvailability } from '@gogocash/contracts';
+
 import { toIso2Server } from './country';
 
 /**
@@ -46,71 +48,39 @@ export function toMarket(value: unknown): Market {
   return isSupportedMarket(iso2) ? iso2 : DEFAULT_MARKET;
 }
 
-/** Comma-separated list of markets open for business, e.g. `TH,VN`. */
-const LAUNCHED_MARKETS_ENV_KEY = 'LAUNCHED_MARKETS';
-
 /**
- * The markets an account may actually be placed in (#1922).
+ * Canonicalise a client-declared market and hold it to the markets operators
+ * have actually opened (#1922) — the write-side entry point registration uses.
  *
  * `market` reaches the server as a plain optional field on the registration
  * payload, and so does `country` — one client-supplied value cannot vouch for
- * another, so residence is not a usable check here. This allowlist is the
- * server-controlled half: whatever a client declares, an account only lands in
- * a market operators have opened.
+ * another, so residence is not a usable check here. The recorded availability
+ * is the server-controlled half: whatever a client declares, an account only
+ * lands in a market operators have opened. A declared market that is merely
+ * *supported* is not enough, because the choice selects the withdraw fee-region
+ * rule and the USD ledger lane — accepting an unlaunched claim would let a
+ * caller pick its own fee treatment.
  *
- * DEFAULT_MARKET is always included. It is where every unplaceable account
- * goes, so allowing configuration to switch it off would strand registration
- * itself. Unset env therefore means "only the home market is open", which is
- * the correct posture for a market that has not launched — see also the
- * withdraw gate, which refuses payout intake for an unlaunched market.
- */
-export function launchedMarkets(
-  env: NodeJS.ProcessEnv = process.env,
-): readonly Market[] {
-  const raw = env[LAUNCHED_MARKETS_ENV_KEY];
-  const declared =
-    typeof raw === 'string'
-      ? raw
-          .split(',')
-          // Strict parse, not `toMarket`: folding an unrecognised region to TH
-          // would make the allowlist claim a market that does not exist.
-          .map((entry) => parseMarketListFilter(entry))
-          .filter((market): market is Market => market !== undefined)
-      : [];
-
-  return [
-    DEFAULT_MARKET,
-    ...new Set(declared.filter((market) => market !== DEFAULT_MARKET)),
-  ];
-}
-
-/** Whether a canonical market is open for business in this environment. */
-export function isLaunchedMarket(
-  value: unknown,
-  env: NodeJS.ProcessEnv = process.env,
-): value is Market {
-  return (
-    isSupportedMarket(value) &&
-    (launchedMarkets(env) as readonly string[]).includes(value)
-  );
-}
-
-/**
- * Canonicalise a client-declared market and hold it to the launched set — the
- * write-side entry point registration uses.
+ * Unlaunched, unknown and absent values all land on DEFAULT_MARKET, so
+ * registration still never fails on this field. DEFAULT_MARKET itself can never
+ * be closed (`resolveMarketAvailability` applies that last, so no recorded row
+ * can win against it), which is the invariant this fallback depends on.
  *
- * A declared market that is merely *supported* is not enough: it selects the
- * withdraw fee-region rule and the USD ledger lane, so accepting an unlaunched
- * claim would let a caller choose its own fee treatment. Unlaunched, unknown
- * and absent values all land on DEFAULT_MARKET, so registration still never
- * fails on this field.
+ * `availability` is the resolved `market_availability` state and is REQUIRED.
+ * The launch allowlist used to be the `LAUNCHED_MARKETS` environment variable,
+ * which made it operator-only; Mongo is the source of truth now, so the value
+ * has to be read asynchronously by a caller that has a service to read it with.
+ * Deliberately no default: a placement is permanent for the life of the account
+ * — removing a market does not move accounts already in it — so guessing on an
+ * unreadable state would mint a mis-placed account that only a support action
+ * can fix. Let the read throw and let the registration be retried instead.
  */
 export function toLaunchedMarket(
   value: unknown,
-  env: NodeJS.ProcessEnv = process.env,
+  availability: MarketAvailability,
 ): Market {
   const canonical = toMarket(value);
-  return isLaunchedMarket(canonical, env) ? canonical : DEFAULT_MARKET;
+  return isMarketLaunched(availability, canonical) ? canonical : DEFAULT_MARKET;
 }
 
 /**
