@@ -258,21 +258,21 @@ function PendingOfferDetailBody({ offer }: { offer: PendingOfferRow }) {
           </div>
           <div>
             <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-              Payment terms
-            </dt>
-            <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
-              {typeof offer.payment_terms === "number"
-                ? `${offer.payment_terms} days`
-                : "—"}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
               Validation terms
             </dt>
             <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
               {typeof offer.validation_terms === "number"
                 ? `${offer.validation_terms} days`
+                : "—"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+              Payment terms
+            </dt>
+            <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
+              {typeof offer.payment_terms === "number"
+                ? `${offer.payment_terms} days`
                 : "—"}
             </dd>
           </div>

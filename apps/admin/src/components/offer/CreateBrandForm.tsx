@@ -1449,7 +1449,7 @@ export default function CreateBrandForm() {
             </div>
             <div>
               <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                Payment terms
+                Validation terms
               </dt>
               <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
                 —
@@ -1457,7 +1457,7 @@ export default function CreateBrandForm() {
             </div>
             <div>
               <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                Validation terms
+                Payment terms
               </dt>
               <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
                 —
