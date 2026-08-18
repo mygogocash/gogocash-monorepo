@@ -3,8 +3,9 @@
 /**
  * Agent-checkable store-release (#1124) preflight.
  *
- * Offline by default: Play listing asset dimensions, committed assetlinks +
- * apple-app-site-association fail-closed state, LISTING privacy URL, the EAS
+ * Offline by default: Play listing asset dimensions, committed assetlinks
+ * (must include a Play App Signing statement), apple-app-site-association
+ * fail-closed state, LISTING privacy URL, the EAS
  * production env *name* checklist, and closed-test API withdrawal env names
  * (no secret values).
  *
@@ -155,7 +156,10 @@ export function validateAssetLinksDocument(document) {
     return { ok: false, errors: ["assetlinks.json must be a JSON array"] };
   }
   if (document.length === 0) {
-    return { ok: true, errors: [] };
+    return {
+      ok: false,
+      errors: ["assetlinks.json must contain at least one android_app statement"],
+    };
   }
 
   for (const [index, statement] of document.entries()) {

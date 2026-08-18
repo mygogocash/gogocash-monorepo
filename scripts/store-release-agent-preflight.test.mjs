@@ -96,8 +96,10 @@ test("store-release agent preflight > given wrong play asset sizes > then report
   assert.match(result.errors.join("\n"), /icon-512\.png/);
 });
 
-test("store-release agent preflight > given empty assetlinks array > then accepts fail-closed state", () => {
-  assert.deepEqual(validateAssetLinksDocument([]), { ok: true, errors: [] });
+test("store-release agent preflight > given empty assetlinks array > then rejects", () => {
+  const result = validateAssetLinksDocument([]);
+  assert.equal(result.ok, false);
+  assert.match(result.errors.join("\n"), /at least one android_app statement/);
 });
 
 test("store-release agent preflight > given empty AASA details > then accepts fail-closed state", () => {
@@ -186,7 +188,18 @@ test("store-release agent preflight > given live probe responses > then requires
       ok: true,
       status: 200,
       finalUrl: "https://app.gogocash.co/.well-known/assetlinks.json",
-      body: "[]",
+      body: JSON.stringify([
+        {
+          relation: ["delegate_permission/common.handle_all_urls"],
+          target: {
+            namespace: "android_app",
+            package_name: "co.gogocash.app",
+            sha256_cert_fingerprints: [
+              Array.from({ length: 32 }, () => "AA").join(":"),
+            ],
+          },
+        },
+      ]),
     },
     "https://app.gogocash.co/.well-known/apple-app-site-association": {
       ok: true,
@@ -260,7 +273,18 @@ test("store-release agent preflight > given live AASA HTML shell > then fails cl
       ok: true,
       status: 200,
       finalUrl: "https://app.gogocash.co/.well-known/assetlinks.json",
-      body: "[]",
+      body: JSON.stringify([
+        {
+          relation: ["delegate_permission/common.handle_all_urls"],
+          target: {
+            namespace: "android_app",
+            package_name: "co.gogocash.app",
+            sha256_cert_fingerprints: [
+              Array.from({ length: 32 }, () => "AA").join(":"),
+            ],
+          },
+        },
+      ]),
     },
     "https://app.gogocash.co/.well-known/apple-app-site-association": {
       ok: true,
