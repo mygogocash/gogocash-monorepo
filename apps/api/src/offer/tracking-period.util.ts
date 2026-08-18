@@ -2,13 +2,25 @@
  * Cashback tracking-period resolution — the single source of truth for the
  * customer-facing "Tracking within N day / Confirm within N day" windows.
  *
- * Modes (offer.tracking_period_mode, default 'auto'):
- * - auto:   confirm window mirrors the partner feed's validation_terms (the
- *           Involve days-to-validate figure, refreshed on every feed sync);
- *           tracking window is the platform default — Involve has no
- *           tracking-window field (payment_terms is payout timing, not
- *           tracking).
- * - manual: admin-entered day counts from the Brands panel.
+ * Each window resolves INDEPENDENTLY, so an admin can pin one by hand while the
+ * other keeps following the partner feed.
+ *
+ * Modes (default 'auto' for both):
+ * - auto:   the window mirrors its partner-feed counterpart, refreshed on every
+ *           feed sync. `tracking_days` <- validation_terms,
+ *           `confirm_days` <- payment_terms. Per the product owner these are the
+ *           same facts as the customer-facing Tracking / Confirm windows, just
+ *           worded for customers; an earlier revision of this file treated
+ *           payment_terms as payout timing and drove `confirm_days` from
+ *           validation_terms instead. Changing this mapping moves a
+ *           customer-facing promise AND the activation-receipt retention window
+ *           below, which is deliberate: retention must cover whatever window the
+ *           customer was promised.
+ * - manual: admin-entered day count from the Brands panel, for that window only.
+ *
+ * `tracking_mode` / `confirm_mode` are per-window. Both fall back to the legacy
+ * shared `tracking_period_mode` when absent, so every offer written before the
+ * split keeps resolving exactly as its single switch said.
  *
  * Day counts are only trusted when they are integers in [1, 365]; anything
  * else (0 means "unset" on partner feeds, like commission_store) falls back
@@ -73,17 +85,29 @@ export type TrackingPeriodFlowType = 'three_step' | 'two_step';
 export type ResolvedTrackingPeriod = {
   tracking_days: number;
   confirm_days: number;
+  /**
+   * Combined provenance, kept for existing consumers: 'manual' when EITHER
+   * window is admin-pinned, otherwise 'partner' when either came from the feed.
+   * Prefer the per-window fields below — a single value cannot describe two
+   * independently resolved windows.
+   */
   source: TrackingPeriodSource;
+  tracking_source: TrackingPeriodSource;
+  confirm_source: TrackingPeriodSource;
   flow_type: TrackingPeriodFlowType;
   tracking_subtitle: string;
   confirm_subtitle: string;
 };
 
 export type TrackingPeriodFields = {
+  /** Legacy shared switch; the per-window modes below take precedence. */
   tracking_period_mode?: string;
+  tracking_mode?: string;
+  confirm_mode?: string;
   tracking_days?: number;
   confirm_days?: number;
   validation_terms?: number;
+  payment_terms?: number;
   flow_type?: string;
   tracking_subtitle?: string;
   confirm_subtitle?: string;
@@ -126,28 +150,63 @@ export function resolveTrackingPeriod(
     ),
   };
 
-  if (offer.tracking_period_mode === 'manual') {
-    return {
-      tracking_days: isValidDayCount(offer.tracking_days)
-        ? offer.tracking_days
-        : DEFAULT_TRACKING_DAYS,
-      confirm_days: isValidDayCount(offer.confirm_days)
-        ? offer.confirm_days
-        : DEFAULT_CONFIRM_DAYS,
-      source: 'manual',
-      ...flowFields,
-    };
-  }
+  const tracking = resolveWindow({
+    mode: offer.tracking_mode ?? offer.tracking_period_mode,
+    manualDays: offer.tracking_days,
+    partnerDays: offer.validation_terms,
+    fallback: DEFAULT_TRACKING_DAYS,
+  });
+  const confirm = resolveWindow({
+    mode: offer.confirm_mode ?? offer.tracking_period_mode,
+    manualDays: offer.confirm_days,
+    partnerDays: offer.payment_terms,
+    fallback: DEFAULT_CONFIRM_DAYS,
+  });
 
-  const partnerConfirm = isValidDayCount(offer.validation_terms)
-    ? offer.validation_terms
-    : null;
   return {
-    tracking_days: DEFAULT_TRACKING_DAYS,
-    confirm_days: partnerConfirm ?? DEFAULT_CONFIRM_DAYS,
-    source: partnerConfirm !== null ? 'partner' : 'default',
+    tracking_days: tracking.days,
+    confirm_days: confirm.days,
+    source: combineSources(tracking.source, confirm.source),
+    tracking_source: tracking.source,
+    confirm_source: confirm.source,
     ...flowFields,
   };
+}
+
+/**
+ * One window. `manual` trusts the admin value; `auto` mirrors the partner field.
+ * Either way an untrustworthy number (non-integer, out of range, or 0 — which
+ * means "unset" on partner feeds) falls back to the platform default rather than
+ * showing a customer a window nobody chose.
+ */
+function resolveWindow(input: {
+  mode?: string;
+  manualDays?: number;
+  partnerDays?: number;
+  fallback: number;
+}): { days: number; source: TrackingPeriodSource } {
+  if (input.mode === 'manual') {
+    return isValidDayCount(input.manualDays)
+      ? { days: input.manualDays, source: 'manual' }
+      : { days: input.fallback, source: 'default' };
+  }
+  return isValidDayCount(input.partnerDays)
+    ? { days: input.partnerDays, source: 'partner' }
+    : { days: input.fallback, source: 'default' };
+}
+
+/**
+ * Collapse two window provenances into the legacy single `source`. 'manual'
+ * outranks 'partner' outranks 'default', so the combined value never
+ * under-reports that a human pinned one of the windows.
+ */
+function combineSources(
+  a: TrackingPeriodSource,
+  b: TrackingPeriodSource,
+): TrackingPeriodSource {
+  if (a === 'manual' || b === 'manual') return 'manual';
+  if (a === 'partner' || b === 'partner') return 'partner';
+  return 'default';
 }
 
 /**

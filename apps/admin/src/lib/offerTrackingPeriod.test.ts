@@ -58,17 +58,40 @@ describe("offer tracking period (admin preview)", () => {
     ).toBeNull();
   });
 
-  it("resolveTrackingPeriodPreview > given auto mode with validation_terms > then preview mirrors the API resolver (partner value + tracking 30)", () => {
+  it("resolveTrackingPeriodPreview > given auto mode > then each window mirrors its own partner field", () => {
+    // Must match apps/api tracking-period.util.spec.ts for the same input:
+    // tracking <- validation_terms, confirm <- payment_terms.
     expect(
       resolveTrackingPeriodPreview({
         tracking_period_mode: "auto",
-        validation_terms: 60,
+        validation_terms: 15,
+        payment_terms: 60,
       }),
     ).toEqual({
-      tracking_days: 30,
+      tracking_days: 15,
       confirm_days: 60,
       source: "partner",
+      tracking_source: "partner",
+      confirm_source: "partner",
       ...DEFAULT_FLOW_FIELDS,
+    });
+  });
+
+  it("resolveTrackingPeriodPreview > given per-window modes > then only the pinned window is manual", () => {
+    expect(
+      resolveTrackingPeriodPreview({
+        tracking_mode: "manual",
+        confirm_mode: "auto",
+        tracking_days: 7,
+        validation_terms: 15,
+        payment_terms: 60,
+      }),
+    ).toMatchObject({
+      tracking_days: 7,
+      confirm_days: 60,
+      tracking_source: "manual",
+      confirm_source: "partner",
+      source: "manual",
     });
   });
 
@@ -84,16 +107,25 @@ describe("offer tracking period (admin preview)", () => {
       tracking_days: 7,
       confirm_days: 45,
       source: "manual",
+      tracking_source: "manual",
+      confirm_source: "manual",
       ...DEFAULT_FLOW_FIELDS,
     });
   });
 
   it("resolveTrackingPeriodPreview > given no partner terms in auto mode (0/missing) > then 30/30 defaults match the API constants", () => {
-    for (const validation_terms of [0, undefined]) {
-      expect(resolveTrackingPeriodPreview({ validation_terms })).toEqual({
+    for (const unusable of [0, undefined]) {
+      expect(
+        resolveTrackingPeriodPreview({
+          validation_terms: unusable,
+          payment_terms: unusable,
+        }),
+      ).toEqual({
         tracking_days: 30,
         confirm_days: 30,
         source: "default",
+        tracking_source: "default",
+        confirm_source: "default",
         ...DEFAULT_FLOW_FIELDS,
       });
     }
@@ -104,25 +136,37 @@ describe("offer tracking period (admin preview)", () => {
     // validation_terms is stripped, but the derived tracking_period survives.
     expect(
       resolveTrackingPeriodPreview(
-        { tracking_period_mode: "auto", validation_terms: null },
-        { tracking_days: 30, confirm_days: 60, source: "partner" },
+        {
+          tracking_period_mode: "auto",
+          validation_terms: null,
+          payment_terms: null,
+        },
+        { tracking_days: 15, confirm_days: 60, source: "partner" },
       ),
     ).toEqual({
-      tracking_days: 30,
+      tracking_days: 15,
       confirm_days: 60,
       source: "partner",
+      tracking_source: "partner",
+      confirm_source: "partner",
       ...DEFAULT_FLOW_FIELDS,
     });
     // A default-source fallback must NOT masquerade as partner data.
     expect(
       resolveTrackingPeriodPreview(
-        { tracking_period_mode: "auto", validation_terms: null },
+        {
+          tracking_period_mode: "auto",
+          validation_terms: null,
+          payment_terms: null,
+        },
         { tracking_days: 30, confirm_days: 30, source: "default" },
       ),
     ).toEqual({
       tracking_days: 30,
       confirm_days: 30,
       source: "default",
+      tracking_source: "default",
+      confirm_source: "default",
       ...DEFAULT_FLOW_FIELDS,
     });
   });

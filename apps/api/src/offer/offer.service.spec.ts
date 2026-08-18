@@ -515,7 +515,7 @@ describe('OfferService', () => {
       await service.findAll(1, 10, '', '');
 
       expect(query.select).toHaveBeenCalledWith(
-        '-tracking_period_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains',
+        '-tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains',
       );
     });
 
@@ -1322,6 +1322,8 @@ describe('OfferService', () => {
             tracking_days: 7,
             confirm_days: 45,
             source: 'manual',
+            tracking_source: 'manual',
+            confirm_source: 'manual',
             flow_type: 'three_step',
             tracking_subtitle: 'from the following month',
             confirm_subtitle: 'after validation',
@@ -1330,6 +1332,9 @@ describe('OfferService', () => {
       );
       // Raw config/partner fields stay private to admin surfaces.
       expect(result).not.toHaveProperty('tracking_period_mode');
+      expect(result).not.toHaveProperty('tracking_mode');
+      expect(result).not.toHaveProperty('confirm_mode');
+      expect(result).not.toHaveProperty('payment_terms');
       expect(result).not.toHaveProperty('tracking_days');
       expect(result).not.toHaveProperty('confirm_days');
       expect(result).not.toHaveProperty('validation_terms');
@@ -1363,6 +1368,8 @@ describe('OfferService', () => {
             tracking_days: 7,
             confirm_days: 45,
             source: 'manual',
+            tracking_source: 'manual',
+            confirm_source: 'manual',
             flow_type: 'two_step',
             tracking_subtitle: 'after the return window closes',
             confirm_subtitle: 'once the store approves',
@@ -1371,26 +1378,36 @@ describe('OfferService', () => {
       );
     });
 
-    it('findOne > given an involve offer in auto mode > then tracking_period.confirm_days mirrors validation_terms', async () => {
+    it('findOne > given an involve offer in auto mode > then each window mirrors its own partner field', async () => {
       const offerId = new Types.ObjectId().toHexString();
       const query = makeQuery({
         _id: offerId,
         offer_name: 'Lazada',
-        validation_terms: 60,
+        validation_terms: 15,
+        payment_terms: 60,
       });
       offerModel.findOne.mockReturnValue(query);
 
       const result = await service.findOne(offerId);
 
+      // Both partner fields must be SELECTED here. Omitting payment_terms
+      // resolved confirm_days to the 30-day default on this endpoint while the
+      // admin preview showed 60 — customer and operator reading different
+      // promises off the same offer.
       expect(query.select).toHaveBeenCalledWith(
         expect.stringContaining('validation_terms'),
+      );
+      expect(query.select).toHaveBeenCalledWith(
+        expect.stringContaining('payment_terms'),
       );
       expect(result).toEqual(
         expect.objectContaining({
           tracking_period: {
-            tracking_days: 30,
+            tracking_days: 15,
             confirm_days: 60,
             source: 'partner',
+            tracking_source: 'partner',
+            confirm_source: 'partner',
             flow_type: 'three_step',
             tracking_subtitle: 'from the following month',
             confirm_subtitle: 'after validation',

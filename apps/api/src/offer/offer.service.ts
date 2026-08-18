@@ -309,7 +309,13 @@ const PUBLIC_OFFER_DETAIL_FIELDS = [
 // the response (pickPublicOfferDetail filters them back out).
 const OFFER_DETAIL_DERIVATION_FIELDS = [
   'validation_terms',
+  // Drives the confirm window in auto mode. Omitting it silently resolved
+  // confirm_days to the 30-day default here while the admin preview showed the
+  // partner value — the customer and the operator would read different promises.
+  'payment_terms',
   'tracking_period_mode',
+  'tracking_mode',
+  'confirm_mode',
   'tracking_days',
   'confirm_days',
   'flow_type',
@@ -319,7 +325,7 @@ const OFFER_DETAIL_DERIVATION_FIELDS = [
 // Exclusion projection for the public LIST endpoints (which otherwise return
 // whole docs): raw tracking-period config stays admin-only there too.
 const PUBLIC_LIST_EXCLUDED_FIELDS_SELECT =
-  '-tracking_period_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains';
+  '-tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains';
 const PUBLIC_OFFER_DETAIL_SELECT = [
   ...PUBLIC_OFFER_DETAIL_FIELDS,
   ...OFFER_DETAIL_DERIVATION_FIELDS,
