@@ -424,6 +424,7 @@ describe('AdminController', () => {
         undefined,
         undefined,
         undefined,
+        undefined,
       );
     });
 
@@ -446,6 +447,32 @@ describe('AdminController', () => {
         'approved',
         'bank_transfer',
         undefined,
+        undefined,
+      );
+    });
+
+    // The withdraw screen's "already handled" table asks for everything except
+    // pending. Unbound, the param is silently dropped and that table shows the
+    // pending rows a second time, duplicating the queue above it.
+    it('withdrawAll > given excludeStatus > then getWithdrawAll receives it after market', () => {
+      controller.withdrawAll(
+        20 as never,
+        2 as never,
+        'term',
+        undefined,
+        'bank_transfer' as never,
+        'VN' as never,
+        'pending' as never,
+      );
+
+      expect(adminService.getWithdrawAll).toHaveBeenCalledWith(
+        2,
+        20,
+        'term',
+        undefined,
+        'bank_transfer',
+        'VN',
+        'pending',
       );
     });
 
@@ -467,6 +494,7 @@ describe('AdminController', () => {
         'approved',
         'bank_transfer',
         'VN',
+        undefined,
       );
     });
   });

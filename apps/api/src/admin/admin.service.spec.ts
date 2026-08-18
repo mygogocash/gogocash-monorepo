@@ -582,6 +582,142 @@ describe('AdminService', () => {
       });
     });
 
+    // The admin withdraw screen splits into a standalone Pending work queue and
+    // a "everything already handled" list. The second list is this endpoint
+    // minus pending, which an exact-match `status` cannot express.
+    describe('excludeStatus filter', () => {
+      function arrangeEmptyList() {
+        withdrawModel.find.mockReturnValue(makeQuery([]));
+        withdrawModel.countDocuments.mockReturnValue(makeQuery(0));
+      }
+
+      it('getWithdrawAll > given excludeStatus=pending > then pending rows are excluded', async () => {
+        arrangeEmptyList();
+
+        await service.getWithdrawAll(
+          1,
+          10,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          'pending',
+        );
+
+        expect(withdrawModel.find).toHaveBeenCalledWith({
+          status: { $nin: ['pending'] },
+          parent_withdraw_id: null,
+        });
+      });
+
+      // $nin (not $in over a fixed settled list) is the load-bearing choice: it
+      // MATCHES documents with no status field at all, so legacy rows carrying a
+      // missing or unrecognised status keep showing up in the handled list. An
+      // include-list would silently swallow them — the badge renderer keeps a
+      // neutral "unknown status" case precisely because such rows exist.
+      it('getWithdrawAll > given excludeStatus > then it uses $nin so status-less legacy rows survive', async () => {
+        arrangeEmptyList();
+
+        await service.getWithdrawAll(
+          1,
+          10,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          'pending',
+        );
+
+        const query = withdrawModel.find.mock.calls[0][0] as {
+          status: Record<string, unknown>;
+        };
+        expect(query.status).toHaveProperty('$nin');
+        expect(query.status).not.toHaveProperty('$in');
+      });
+
+      it('getWithdrawAll > given several excluded statuses > then all are excluded', async () => {
+        arrangeEmptyList();
+
+        await service.getWithdrawAll(
+          1,
+          10,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          'pending, Rejected ',
+        );
+
+        expect(withdrawModel.find).toHaveBeenCalledWith({
+          status: { $nin: ['pending', 'rejected'] },
+          parent_withdraw_id: null,
+        });
+      });
+
+      // An exact status is the more specific request (the operator picked one
+      // from the dropdown); it must not be silently widened by a leftover
+      // exclusion travelling in the same query string.
+      it('getWithdrawAll > given both status and excludeStatus > then the exact status wins', async () => {
+        arrangeEmptyList();
+
+        await service.getWithdrawAll(
+          1,
+          10,
+          undefined,
+          'paid',
+          undefined,
+          undefined,
+          'pending',
+        );
+
+        expect(withdrawModel.find).toHaveBeenCalledWith({
+          status: 'paid',
+          parent_withdraw_id: null,
+        });
+      });
+
+      // #540 — same hardening as `status`: a crafted object must never reach
+      // Mongo as a query operator.
+      it('getWithdrawAll > given an object-shaped excludeStatus > then no operator is injected', async () => {
+        arrangeEmptyList();
+
+        await service.getWithdrawAll(
+          1,
+          10,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { $ne: null } as never,
+        );
+
+        const query = withdrawModel.find.mock.calls[0][0] as {
+          status?: { $nin?: unknown[] };
+        };
+        for (const value of query.status?.$nin ?? []) {
+          expect(typeof value).toBe('string');
+        }
+      });
+
+      it('getWithdrawAll > given an empty excludeStatus > then no status clause is added', async () => {
+        arrangeEmptyList();
+
+        await service.getWithdrawAll(
+          1,
+          10,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          '   ',
+        );
+
+        expect(withdrawModel.find).toHaveBeenCalledWith({
+          parent_withdraw_id: null,
+        });
+      });
+    });
+
     // #1890 — scope the payout queue to one launch market. `market` is
     // DENORMALISED onto the withdraw row at creation (the value is immutable
     // per row and this list is hot), so the filter is a plain field match, not

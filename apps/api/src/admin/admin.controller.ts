@@ -563,6 +563,11 @@ export class AdminController {
     // metatype, so the global ValidationPipe's forbidNonWhitelisted cannot see
     // this param at all.
     @Query('market') market?: string,
+    // Statuses to leave out (comma-separated) — the withdraw screen's "already
+    // handled" table asks for everything except `pending`, which the standalone
+    // queue above it already owns. Unbound here it is silently dropped and that
+    // table repeats the pending rows.
+    @Query('excludeStatus') excludeStatus?: string,
   ) {
     // return this.adminService.findAll(page, limit, search);
     return this.adminService.getWithdrawAll(
@@ -572,6 +577,7 @@ export class AdminController {
       status,
       method,
       market,
+      excludeStatus,
     );
   }
 

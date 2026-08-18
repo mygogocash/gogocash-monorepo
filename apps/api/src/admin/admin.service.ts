@@ -1021,6 +1021,16 @@ export class AdminService {
      * the value is immutable per row and this is the hot operator list.
      */
     market?: string,
+    /**
+     * Statuses to leave OUT (comma-separated). Serves the withdraw screen's
+     * "already handled" table, which is this list minus `pending` — a shape an
+     * exact-match `status` cannot express.
+     *
+     * Ignored when `status` is set: an exact status is the more specific
+     * request, and must not be widened by a stale exclusion riding along in the
+     * same query string.
+     */
+    excludeStatus?: string,
   ) {
     const skip = (page - 1) * limit;
     // Status/method are exact-match filters (from the admin table dropdowns);
@@ -1030,6 +1040,21 @@ export class AdminService {
     // #540 — coerce user-supplied filters to primitives so a crafted object (e.g.
     // `{ $ne: null }`) can never inject Mongo query operators (CodeQL js/sql-injection).
     if (status) query.status = String(status);
+    else if (excludeStatus) {
+      // Same String() coercion as `status` above, applied per element, so a
+      // crafted object stringifies to a harmless literal instead of reaching
+      // Mongo as an operator.
+      const excluded = String(excludeStatus)
+        .split(',')
+        .map((value) => value.trim().toLowerCase())
+        .filter(Boolean);
+      // $nin, deliberately, rather than $in over a settled-status list: $nin
+      // also MATCHES rows with no status field, so legacy rows carrying a
+      // missing or unrecognised status stay visible in the handled table. An
+      // include-list would silently drop them — the admin badge renderer keeps
+      // a neutral "unknown status" case precisely because such rows exist.
+      if (excluded.length) query.status = { $nin: excluded };
+    }
     if (method) query.method = String(method);
     // Parsed, never interpolated — `parseMarketListFilter` only ever returns a
     // member of SUPPORTED_MARKETS or undefined, so this clause cannot carry a
