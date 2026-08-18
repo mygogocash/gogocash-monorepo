@@ -145,7 +145,9 @@ describe('buildWithdrawUserSummary', () => {
     });
 
     it('given no link > then the flag is false rather than undefined', () => {
-      expect(buildWithdrawUserSummary(baseUser).hasLinkedMyCashback).toBe(false);
+      expect(buildWithdrawUserSummary(baseUser).hasLinkedMyCashback).toBe(
+        false,
+      );
       expect(
         buildWithdrawUserSummary({ ...baseUser, mycashback_linked_ids: [] })
           .hasLinkedMyCashback,
