@@ -127,4 +127,48 @@ describe('buildWithdrawUserSummary', () => {
 
     expect(summary.emailMcb).toBeUndefined();
   });
+
+  /**
+   * The admin page states link status from this flag. It must read the same
+   * authority the money path reads (`mycashback_linked_ids`), so the badge can
+   * never claim a link that would not settle — or deny one that would.
+   */
+  describe('hasLinkedMyCashback', () => {
+    it('given a persisted link > then the flag is true and the ids are not shipped', () => {
+      const summary = buildWithdrawUserSummary({
+        ...baseUser,
+        mycashback_linked_ids: [new Types.ObjectId('674c24ce20bb6a000bf147de')],
+      });
+
+      expect(summary.hasLinkedMyCashback).toBe(true);
+      expect(summary).not.toHaveProperty('mycashback_linked_ids');
+    });
+
+    it('given no link > then the flag is false rather than undefined', () => {
+      expect(buildWithdrawUserSummary(baseUser).hasLinkedMyCashback).toBe(false);
+      expect(
+        buildWithdrawUserSummary({ ...baseUser, mycashback_linked_ids: [] })
+          .hasLinkedMyCashback,
+      ).toBe(false);
+      expect(
+        buildWithdrawUserSummary({ ...baseUser, mycashback_linked_ids: null })
+          .hasLinkedMyCashback,
+      ).toBe(false);
+    });
+
+    /**
+     * A legacy MyCashback email is NOT a link. Keeping these independent is the
+     * whole point of the badge: the email is text on the record, the flag is an
+     * operator decision.
+     */
+    it('given a legacy MyCashback email but no link > then the flag stays false', () => {
+      const summary = buildWithdrawUserSummary({
+        ...baseUser,
+        email_mcb: 'legacy-mcb@example.com',
+      });
+
+      expect(summary.emailMcb).toBe('legacy-mcb@example.com');
+      expect(summary.hasLinkedMyCashback).toBe(false);
+    });
+  });
 });

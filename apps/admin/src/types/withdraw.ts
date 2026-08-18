@@ -108,6 +108,13 @@ export interface User {
    * where an operator explicitly recorded one. Never match on this value.
    */
   emailMcb?: string;
+  /**
+   * Whether an operator has explicitly recorded a MyCashback link for this
+   * account. Drives the "Linked" badge; absence of the badge is the statement
+   * that no link exists. Resolved server-side from `mycashback_linked_ids`, the
+   * same source the money path settles against.
+   */
+  hasLinkedMyCashback?: boolean;
   /** Legacy primary phone; mirrors first entry of `mobiles` when present */
   mobile?: string;
   /** All known emails for this user (2–3+ supported) */

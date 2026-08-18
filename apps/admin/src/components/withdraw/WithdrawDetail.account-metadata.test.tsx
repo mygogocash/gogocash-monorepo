@@ -188,18 +188,68 @@ describe("WithdrawDetail > account metadata", () => {
 
 /**
  * `email_mcb` is legacy migration data. Support may SEE it; the product may
- * never act on it. Account linking is permanently disabled, so the panel must
- * present the value as information only, never as an ownership claim and never
- * with an affordance that would create a link.
+ * never act on it.
+ *
+ * Link status is stated by a badge rather than a caption, because the badge
+ * reports a persisted fact (`mycashback_linked_ids`) where prose could only
+ * describe one. Absence of the badge IS the statement that no link exists —
+ * which is why no disclaimer accompanies the value.
  */
 describe("WithdrawDetail > legacy MyCashback email", () => {
-  it("given a record carrying email_mcb > then it renders with an explicit not-a-link caveat", async () => {
+  const withEmail = (extra: Record<string, unknown> = {}) => ({
+    user: {
+      _id: "u-1",
+      email: "member@example.com",
+      emailMcb: "legacy-mcb@example.com",
+      mobile: "+66810000000",
+      ...extra,
+    },
+    withdrawList: [],
+    withdrawMethods: [],
+    allConversions: [],
+  });
+
+  it("given a linked account > then the section is badged Linked", async () => {
+    mocks.detail = withEmail({ hasLinkedMyCashback: true });
+
+    renderDetail();
+
+    expect(await screen.findByText("legacy-mcb@example.com")).toBeTruthy();
+    expect(screen.getByText("Linked")).toBeTruthy();
+  });
+
+  it("given an unlinked account > then no badge is rendered and no disclaimer replaces it", async () => {
+    mocks.detail = withEmail({ hasLinkedMyCashback: false });
+
+    renderDetail();
+
+    expect(await screen.findByText("legacy-mcb@example.com")).toBeTruthy();
+    expect(screen.queryByText("Linked")).toBeNull();
+    // The old caption is gone; the badge's absence carries the meaning.
+    expect(screen.queryByText(/not proof that this person owns/i)).toBeNull();
+  });
+
+  /**
+   * The flag must come from the API, never be inferred. An absent flag is not a
+   * link — treating it as one is how the page previously claimed things the
+   * database did not say.
+   */
+  it("given no link flag at all > then the account is treated as unlinked", async () => {
+    mocks.detail = withEmail();
+
+    renderDetail();
+
+    expect(await screen.findByText("legacy-mcb@example.com")).toBeTruthy();
+    expect(screen.queryByText("Linked")).toBeNull();
+  });
+
+  it("given a record with no email_mcb > then the section is absent entirely", async () => {
     mocks.detail = {
       user: {
         _id: "u-1",
         email: "member@example.com",
-        emailMcb: "legacy-mcb@example.com",
         mobile: "+66810000000",
+        hasLinkedMyCashback: true,
       },
       withdrawList: [],
       withdrawMethods: [],
@@ -208,26 +258,10 @@ describe("WithdrawDetail > legacy MyCashback email", () => {
 
     renderDetail();
 
-    expect(await screen.findByText("legacy-mcb@example.com")).toBeTruthy();
-    const caveat = await screen.findByText(/Not a\s+link/i);
-    expect(caveat.textContent).toMatch(/not proof/i);
-    expect(caveat.textContent).toMatch(/verify identity/i);
-
-    // No affordance that could create or imply a link.
-    expect(screen.queryByRole("button", { name: /link/i })).toBeNull();
-  });
-
-  it("given a record with no email_mcb > then the legacy panel is absent entirely", async () => {
-    mocks.detail = {
-      user: { _id: "u-1", email: "member@example.com", mobile: "+66810000000" },
-      withdrawList: [],
-      withdrawMethods: [],
-      allConversions: [],
-    };
-
-    renderDetail();
-
     await screen.findByText("Account created:");
-    expect(screen.queryByText(/MyCashback email \(legacy record\)/i)).toBeNull();
+    expect(
+      screen.queryByText(/MyCashback email \(legacy record\)/i),
+    ).toBeNull();
+    expect(screen.queryByText("Linked")).toBeNull();
   });
 });

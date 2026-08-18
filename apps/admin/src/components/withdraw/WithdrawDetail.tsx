@@ -666,6 +666,20 @@ const WithdrawDetail = () => {
   const legacyMyCashbackEmail =
     withdrawDetail?.user?.emailMcb?.trim() ?? "";
 
+  /**
+   * Whether an operator has explicitly recorded a MyCashback link for this
+   * account. Read from the API flag, which resolves `mycashback_linked_ids`
+   * through the same authority the money path uses — never inferred from the
+   * `/admin/get-mycashback-user` response, which returns the MyCashback row
+   * itself on an unclaimed account and would read as a link that is not there.
+   *
+   * Absence of the badge IS the statement that no link exists. That is why the
+   * section carries no prose disclaimer: the badge reports the persisted fact,
+   * where a caption could only describe it.
+   */
+  const isMyCashbackLinked =
+    withdrawDetail?.user?.hasLinkedMyCashback === true;
+
   const withdrawUserId =
     withdrawDetail?.user?._id ?? (typeof id === "string" ? id : "") ?? "";
 
@@ -980,20 +994,24 @@ const WithdrawDetail = () => {
                         )}
                         {legacyMyCashbackEmail ? (
                           <div className="mt-3 border-t border-gray-200 pt-3 dark:border-gray-700">
-                            <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                              MyCashback email (legacy record)
-                            </p>
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                                MyCashback email (legacy record)
+                              </p>
+                              {isMyCashbackLinked ? (
+                                <span
+                                  title="An operator has explicitly linked a MyCashback account to this user"
+                                  className="bg-brand-50 text-brand-500 dark:bg-brand-500/[0.12] dark:text-brand-400 inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
+                                >
+                                  Linked
+                                </span>
+                              ) : null}
+                            </div>
                             <p className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
                               <span className="min-w-0 break-all">
                                 {legacyMyCashbackEmail}
                               </span>
                               <CopyButton value={legacyMyCashbackEmail} />
-                            </p>
-                            <p className="mt-1.5 text-xs leading-snug text-gray-500 dark:text-gray-400">
-                              Carried over from the MyCashback migration. Not a
-                              link, and not proof that this person owns any
-                              MyCashback account — verify identity before
-                              disclosing account details.
                             </p>
                           </div>
                         ) : null}

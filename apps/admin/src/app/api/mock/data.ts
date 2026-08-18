@@ -1236,6 +1236,9 @@ export const mockWithdrawDetail = {
     phoneVerified: true,
     createdAt: "2021-03-25T17:00:00.587Z",
     updatedAt: "2026-04-10T08:00:00.000Z",
+    // Drives the "Linked" badge. True here so the linked state is reviewable
+    // locally; the API resolves it from `mycashback_linked_ids`.
+    hasLinkedMyCashback: true,
     // --- NOT returned by the API today; mock-only, so panels fed by these
     // render locally but stay empty in production until the API serves them.
     // `buyerId`/`publisherId` deliberately absent: they live on the MyCashback

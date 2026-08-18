@@ -1,5 +1,7 @@
 import { Types } from 'mongoose';
 
+import { hasLinkedMyCashback } from 'src/user/mycashback-link';
+
 /**
  * The GoGoCash profile fields `listCheckWithdrawNew` returns to the admin
  * withdraw/user page.
@@ -65,6 +67,24 @@ export type WithdrawUserSummary = {
   phoneVerified?: boolean;
   createdAt?: string;
   updatedAt?: string;
+  /**
+   * Whether an operator has EXPLICITLY recorded a MyCashback link for this
+   * account (`mycashback_linked_ids` is non-empty).
+   *
+   * Resolved through `hasLinkedMyCashback()` — the same authority the money and
+   * balance paths read — so this flag can never disagree with what settles.
+   * Reporting an existing link is not creating one: account linking is
+   * product-disabled and nothing here writes.
+   *
+   * Deliberately a boolean, not the ids: the admin page needs to state whether
+   * a link exists, and shipping the ids would put MyCashback account
+   * identifiers on the customer route for no reader.
+   *
+   * The unclaimed-MyCashback payload does not use this projection, so the flag
+   * is absent there — correct, since an unclaimed account is by definition
+   * unlinked.
+   */
+  hasLinkedMyCashback?: boolean;
 };
 
 /** The subset of a user document this projection reads. */
@@ -86,6 +106,7 @@ export type WithdrawSummarySourceUser = {
   verified_phone_e164?: string;
   createdAt?: Date | string;
   updatedAt?: Date | string;
+  mycashback_linked_ids?: (Types.ObjectId | string)[] | null;
 };
 
 /**
@@ -133,5 +154,6 @@ export function buildWithdrawUserSummary(
     phoneVerified: Boolean(text(user?.verified_phone_e164)),
     createdAt: isoDate(user?.createdAt),
     updatedAt: isoDate(user?.updatedAt),
+    hasLinkedMyCashback: hasLinkedMyCashback(user),
   };
 }
