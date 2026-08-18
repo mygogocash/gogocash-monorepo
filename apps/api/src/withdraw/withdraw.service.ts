@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { amountBand } from '@gogocash/analytics-schema';
+import { buildWithdrawUserSummary } from './admin-user-summary';
 import {
   buildMyCashbackLinkOwnerFilter,
   resolveLinkedMyCashbackIds,
@@ -2522,10 +2523,11 @@ export class WithdrawService {
         approved: withdrawSumByCurrencyApproved,
       },
       allConversions,
-      user: {
-        email: user.email,
-        mobile: user.mobile,
-      },
+      // Allowlisted projection — see `admin-user-summary.ts`. This used to be
+      // `{ email, mobile }`, which left the admin page rendering an em dash for
+      // every other field and let `Account created` fall through to the linked
+      // MyCashback document's date under a GoGoCash label.
+      user: buildWithdrawUserSummary(user),
       withdrawSumThbApproved,
       withdrawSumUsdApproved,
       withdrawSumThbPending,

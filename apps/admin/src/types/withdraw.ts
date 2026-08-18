@@ -55,6 +55,13 @@ export interface ResDataWithdrawsListByUser {
   allConversions: AllConversion[];
   user: User;
   withdrawSumByCurrency: ResWithdrawSumByStatus;
+  /**
+   * True when the requested id resolved to a MyCashback account that NO user
+   * holds a link to, so `user` describes the MyCashback document rather than a
+   * GoGoCash row. Only then may MyCashback timestamps fill the account-metadata
+   * labels — on a real GoGoCash user they would show the wrong account's dates.
+   */
+  myCashbackOnly?: boolean;
 }
 
 /** A saved payout destination (`GET /withdraw/methods-list` shape). */
@@ -93,6 +100,14 @@ export interface User {
   username?: string;
   /** Legacy primary email; mirrors first entry of `emails` when present */
   email?: string;
+  /**
+   * Legacy MyCashback email stored on the GoGoCash record at migration time.
+   *
+   * Display only. It is NOT a link and NOT proof of MyCashback account
+   * ownership — account linking is product-disabled, and a link exists only
+   * where an operator explicitly recorded one. Never match on this value.
+   */
+  emailMcb?: string;
   /** Legacy primary phone; mirrors first entry of `mobiles` when present */
   mobile?: string;
   /** All known emails for this user (2–3+ supported) */

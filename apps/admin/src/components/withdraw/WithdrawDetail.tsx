@@ -342,6 +342,21 @@ const WithdrawDetail = () => {
    */
   const isMyCashbackContext = searchParams.get("from") === "mycashback";
 
+  /**
+   * Whether `withdrawDetail.user` actually DESCRIBES a MyCashback document
+   * rather than a GoGoCash row. The API says so directly (`myCashbackOnly`);
+   * the `?from=` query param is kept as a fallback for older API builds that
+   * omit the flag.
+   *
+   * This gates the account-metadata fallback below. Borrowing MyCashback
+   * timestamps is correct for an unclaimed MyCashback account, which has no
+   * GoGoCash row to read — but on a real GoGoCash user it printed the LINKED
+   * MyCashback account's creation date under an "Account created" label, which
+   * reads as fact and is not.
+   */
+  const isMyCashbackAccount =
+    withdrawDetail?.myCashbackOnly === true || isMyCashbackContext;
+
   const myCashbackSummaryFallback = useMemo(() => {
     // Mongo `.lean()` timestamps arrive as Date on this payload; fmtIso takes a
     // string, so normalise rather than widening the formatter.
@@ -641,6 +656,15 @@ const WithdrawDetail = () => {
     () => normalizeUserMobiles(withdrawDetail?.user),
     [withdrawDetail?.user],
   );
+
+  /**
+   * Legacy MyCashback email held on the GoGoCash record since the migration.
+   * Shown so support can see what the record actually holds rather than
+   * guessing from lookalike addresses — deliberately rendered apart from the
+   * verified email list, because it is neither a link nor proof of ownership.
+   */
+  const legacyMyCashbackEmail =
+    withdrawDetail?.user?.emailMcb?.trim() ?? "";
 
   const withdrawUserId =
     withdrawDetail?.user?._id ?? (typeof id === "string" ? id : "") ?? "";
@@ -954,6 +978,25 @@ const WithdrawDetail = () => {
                             ))}
                           </ol>
                         )}
+                        {legacyMyCashbackEmail ? (
+                          <div className="mt-3 border-t border-gray-200 pt-3 dark:border-gray-700">
+                            <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                              MyCashback email (legacy record)
+                            </p>
+                            <p className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
+                              <span className="min-w-0 break-all">
+                                {legacyMyCashbackEmail}
+                              </span>
+                              <CopyButton value={legacyMyCashbackEmail} />
+                            </p>
+                            <p className="mt-1.5 text-xs leading-snug text-gray-500 dark:text-gray-400">
+                              Carried over from the MyCashback migration. Not a
+                              link, and not proof that this person owns any
+                              MyCashback account — verify identity before
+                              disclosing account details.
+                            </p>
+                          </div>
+                        ) : null}
                       </div>
                       <div className="rounded-lg border border-gray-200 bg-white/80 p-4 dark:border-gray-700 dark:bg-gray-900/40">
                         <div className="mb-3 flex items-center justify-between gap-2">
@@ -1256,14 +1299,18 @@ const WithdrawDetail = () => {
                               </span>{" "}
                               {fmtIso(
                                 wu.createdAt ??
-                                  myCashbackSummaryFallback.createdAt,
+                                  (isMyCashbackAccount
+                                    ? myCashbackSummaryFallback.createdAt
+                                    : undefined),
                               )}
                             </p>
                             <p className="flex flex-wrap items-center gap-1 text-sm text-gray-800 dark:text-gray-200">
                               <span className="font-medium">Last updated:</span>{" "}
                               {fmtIso(
                                 wu.updatedAt ??
-                                  myCashbackSummaryFallback.updatedAt,
+                                  (isMyCashbackAccount
+                                    ? myCashbackSummaryFallback.updatedAt
+                                    : undefined),
                               )}
                             </p>
                             <p className="flex flex-wrap items-center gap-1 text-sm text-gray-800 dark:text-gray-200">

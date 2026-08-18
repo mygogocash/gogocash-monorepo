@@ -1203,10 +1203,44 @@ export const mockWithdrawDetail = {
       updatedAt: now,
     },
   ],
+  /**
+   * MUST mirror `buildWithdrawUserSummary` (apps/api) field for field.
+   *
+   * This fixture used to be RICHER than the API: it supplied `createdAt`,
+   * `buyerId` and `publisherId` on the user, which the real payload never
+   * carried. Every local review therefore saw a fully populated page while
+   * production rendered an em dash for nineteen fields and silently borrowed
+   * the linked MyCashback account's dates. A fixture that flatters the API
+   * hides exactly the bugs a fixture exists to surface.
+   *
+   * Fields the API genuinely does NOT return are grouped at the bottom and
+   * labelled, so nobody mistakes them for working features.
+   */
   user: {
+    // --- Mirrors the real API payload (buildWithdrawUserSummary) ---
     _id: "u1",
     email: "alice@example.com",
+    // Legacy MyCashback email. Display only — never a link, never a match key.
+    emailMcb: "alice.legacy@mycashback.example.com",
     mobile: "+66812345678",
+    username: "alice_smith_1",
+    wallet: "0xABC1234567890abcdef",
+    streetAddress: "123 Sukhumvit Rd",
+    city: "Bangkok",
+    country: "TH",
+    zipCode: "10110",
+    birthdate: "1995-03-15",
+    gender: "Female",
+    creditScore: 200,
+    emailVerified: true,
+    phoneVerified: true,
+    createdAt: "2021-03-25T17:00:00.587Z",
+    updatedAt: "2026-04-10T08:00:00.000Z",
+    // --- NOT returned by the API today; mock-only, so panels fed by these
+    // render locally but stay empty in production until the API serves them.
+    // `buyerId`/`publisherId` deliberately absent: they live on the MyCashback
+    // document and reach the page through /admin/get-mycashback-user, so
+    // supplying them here would bypass the very fallback path under test. ---
     emails: [
       "alice@example.com",
       "alice.smith@work.example.com",
@@ -1216,22 +1250,9 @@ export const mockWithdrawDetail = {
     fullName: "Alice Smith",
     firstName: "Alice",
     lastName: "Smith",
-    gender: "Female",
-    birthdate: "1995-03-15",
     gogopassActive: true,
-    wallet: "0xABC1234567890abcdef",
-    createdAt: "2021-03-25T17:00:00.587Z",
-    updatedAt: "2026-04-10T08:00:00.000Z",
-    buyerId: "tmn.demo.buyer.u1",
-    publisherId: "5fe00f25be6e4a4964398e02",
-    streetAddress: "123 Sukhumvit Rd",
-    city: "Bangkok",
-    country: "TH",
-    zipCode: "10110",
     rating: 86,
     creditScoreType: 0,
-    emailVerified: true,
-    phoneVerified: true,
     totalCashback: 2300,
     totalCashbackCurrency: "THB",
     userLog: [
