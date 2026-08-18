@@ -87,3 +87,57 @@ describe("sortMyCashback", () => {
     expect(ids(rows)).toEqual(["old", "new"]);
   });
 });
+
+/**
+ * Link filtering mirrors the API's `$in` / `$nin` against
+ * `users.mycashback_linked_ids`.
+ */
+describe("filterMyCashbackByStatus > linked / unlinked", () => {
+  const rows = [
+    { email: "linked@example.com", hasLinkedGoGoCashUser: true },
+    { email: "unlinked@example.com", hasLinkedGoGoCashUser: false },
+    { email: "unknown@example.com" },
+    {
+      email: "banned-linked@example.com",
+      hasLinkedGoGoCashUser: true,
+      banned: true,
+    },
+  ];
+
+  it("linked returns only rows a GoGoCash user links to", () => {
+    expect(
+      filterMyCashbackByStatus(rows, "linked").map((r) => r.email),
+    ).toEqual(["linked@example.com", "banned-linked@example.com"]);
+  });
+
+  /** Ban state and link state are independent, exactly as the API treats them. */
+  it("unlinked includes banned accounts that hold no link", () => {
+    const banned = { email: "banned@example.com", banned: true };
+    expect(
+      filterMyCashbackByStatus([...rows, banned], "unlinked").map(
+        (r) => r.email,
+      ),
+    ).toEqual([
+      "unlinked@example.com",
+      "unknown@example.com",
+      "banned@example.com",
+    ]);
+  });
+
+  /** A missing flag must never read as a link. */
+  it("treats an absent flag as unlinked", () => {
+    // `banned` is present only to anchor generic inference; the point of the
+    // case is that `hasLinkedGoGoCashUser` is genuinely absent.
+    const noFlag = [{ email: "x", banned: false }];
+    expect(filterMyCashbackByStatus(noFlag, "linked")).toEqual([]);
+    expect(
+      filterMyCashbackByStatus(noFlag, "unlinked").map((r) => r.email),
+    ).toEqual(["x"]);
+  });
+
+  it("does not mutate the input", () => {
+    const input = [...rows];
+    filterMyCashbackByStatus(input, "linked");
+    expect(input).toHaveLength(rows.length);
+  });
+});

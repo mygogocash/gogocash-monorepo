@@ -985,6 +985,10 @@ export const mockMyCashback = Array.from({ length: 550 }, (_, i) => {
     binded: i % 4 !== 0,
     note: "",
     banned: i % 50 === 0,
+    // Alternating so Linked and Unlinked both appear on any page (a mod-3
+    // pattern aliases with this fixture's ordering and shows one state only).
+    // The API resolves this from `users.mycashback_linked_ids`.
+    hasLinkedGoGoCashUser: i % 2 === 0,
     bannedNote: "",
     address: "Bangkok",
     city: "Bangkok",

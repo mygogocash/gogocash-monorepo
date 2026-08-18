@@ -135,8 +135,8 @@ export default function MyCashbackUsersTable() {
             aria-label="Filter by status"
           >
             <option value="">All statuses</option>
-            <option value="active">Active</option>
-            <option value="banned">Banned</option>
+            <option value="linked">Linked</option>
+            <option value="unlinked">Unlinked</option>
           </SortByDropdown>
           <SearchBar
             type="search"
@@ -239,13 +239,23 @@ export default function MyCashbackUsersTable() {
                           {primaryBalance(u)}
                         </td>
                         <td className="px-6 py-4">
+                          {/* Banned takes the slot when present: it is rare,
+                              more urgent than link state, and this table is the
+                              only place it surfaces. Otherwise the chip reports
+                              whether a GoGoCash user explicitly links to this
+                              account — never inferred, and reporting a link is
+                              not creating one. */}
                           {u.banned ? (
                             <StatusTag className="bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200">
                               Banned
                             </StatusTag>
-                          ) : (
+                          ) : u.hasLinkedGoGoCashUser ? (
                             <StatusTag className="bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200">
-                              Active
+                              Linked
+                            </StatusTag>
+                          ) : (
+                            <StatusTag className="bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+                              Unlinked
                             </StatusTag>
                           )}
                         </td>

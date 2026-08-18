@@ -3,6 +3,8 @@ export type MyCashbackSort = "newest" | "name" | "balance";
 /** Minimal shapes the helpers need — satisfied by MyCashbackResponse and mock rows. */
 export interface FilterableMcbUser {
   banned?: boolean;
+  /** Whether a GoGoCash user explicitly links to this MyCashback account. */
+  hasLinkedGoGoCashUser?: boolean;
 }
 export interface SortableMcbUser {
   createdAt?: string | Date;
@@ -24,14 +26,28 @@ const timeOf = (d?: string | Date): number =>
 
 /**
  * Filter MyCashBack users by derived status (input not mutated):
- * - `active` — not banned
+ * - `linked` — a GoGoCash user explicitly links to this account
+ * - `unlinked` — no user links to it
+ * - `active` — not banned (retained: the API still accepts it)
  * - `banned` — banned
  * - anything else (e.g. "") — no filter
+ *
+ * `linked`/`unlinked` mirror the API's `$in`/`$nin` against the set of ids in
+ * `users.mycashback_linked_ids`, so `unlinked` includes banned accounts too —
+ * ban state and link state are independent facts.
+ *
+ * A missing flag counts as UNLINKED. Absence of evidence of a link must never
+ * read as a link: the flag is resolved server-side, and treating undefined as
+ * linked would assert a relationship the database never recorded.
  */
 export function filterMyCashbackByStatus<T extends FilterableMcbUser>(
   users: T[],
   status: string,
 ): T[] {
+  if (status === "linked")
+    return users.filter((u) => u.hasLinkedGoGoCashUser === true);
+  if (status === "unlinked")
+    return users.filter((u) => u.hasLinkedGoGoCashUser !== true);
   if (status === "active") return users.filter((u) => !u.banned);
   if (status === "banned") return users.filter((u) => u.banned);
   return users;

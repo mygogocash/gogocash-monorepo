@@ -4715,6 +4715,107 @@ describe('AdminService', () => {
       userMyCashbackModel.aggregate = jest.fn();
     });
 
+    /**
+     * The Linked / Unlinked status chip and its list filter both read
+     * `users.mycashback_linked_ids` — the same authority the money path settles
+     * against. Reporting an existing link is not creating one; account linking
+     * is product-disabled and none of this writes.
+     */
+    describe('GoGoCash link status', () => {
+      const LINKED_ID = '674c24ce20bb6a000bf147de';
+      const UNLINKED_ID = '695d0e0ce1e210338c1d2d27';
+
+      it('given a page containing a linked account > then only that row is stamped linked', async () => {
+        userMyCashbackModel.find.mockReturnValue(
+          makeQuery([{ _id: LINKED_ID }, { _id: UNLINKED_ID }]),
+        );
+        userMyCashbackModel.countDocuments.mockReturnValue(makeQuery(2));
+        userModel.find = jest
+          .fn()
+          .mockReturnValue(
+            makeQuery([
+              { mycashback_linked_ids: [new Types.ObjectId(LINKED_ID)] },
+            ]),
+          );
+
+        const result = await service.listMyCashbackUsers();
+
+        // Scoped to the ids on THIS page, so cost does not grow with the total
+        // number of links in the system.
+        expect(userModel.find).toHaveBeenCalledWith({
+          mycashback_linked_ids: {
+            $in: [
+              new Types.ObjectId(LINKED_ID),
+              new Types.ObjectId(UNLINKED_ID),
+            ],
+          },
+        });
+        expect(result.data).toEqual([
+          { _id: LINKED_ID, hasLinkedGoGoCashUser: true },
+          { _id: UNLINKED_ID, hasLinkedGoGoCashUser: false },
+        ]);
+      });
+
+      it('given status linked > then it filters to the linked id set', async () => {
+        userMyCashbackModel.find.mockReturnValue(makeQuery([]));
+        userMyCashbackModel.countDocuments.mockReturnValue(makeQuery(0));
+        userModel.distinct = jest.fn().mockReturnValue(makeQuery([LINKED_ID]));
+
+        await service.listMyCashbackUsers({ status: 'linked' });
+
+        expect(userModel.distinct).toHaveBeenCalledWith(
+          'mycashback_linked_ids',
+        );
+        expect(userMyCashbackModel.find).toHaveBeenCalledWith({
+          _id: { $in: [new Types.ObjectId(LINKED_ID)] },
+        });
+      });
+
+      it('given status unlinked > then it excludes the linked id set', async () => {
+        userMyCashbackModel.find.mockReturnValue(makeQuery([]));
+        userMyCashbackModel.countDocuments.mockReturnValue(makeQuery(0));
+        userModel.distinct = jest.fn().mockReturnValue(makeQuery([LINKED_ID]));
+
+        await service.listMyCashbackUsers({ status: 'unlinked' });
+
+        expect(userMyCashbackModel.find).toHaveBeenCalledWith({
+          _id: { $nin: [new Types.ObjectId(LINKED_ID)] },
+        });
+      });
+
+      /**
+       * Fails CLOSED. If no links exist, `linked` must return NOTHING rather
+       * than degrade into an unfiltered list — an operator filtering for linked
+       * accounts must never be handed every account instead.
+       */
+      it('given status linked and no links exist > then it matches nothing', async () => {
+        userMyCashbackModel.find.mockReturnValue(makeQuery([]));
+        userMyCashbackModel.countDocuments.mockReturnValue(makeQuery(0));
+        userModel.distinct = jest.fn().mockReturnValue(makeQuery([]));
+
+        await service.listMyCashbackUsers({ status: 'linked' });
+
+        expect(userMyCashbackModel.find).toHaveBeenCalledWith({
+          _id: { $in: [] },
+        });
+      });
+
+      /** Malformed legacy values must not become bogus ObjectIds. */
+      it('given a malformed stored link id > then it is dropped from the filter', async () => {
+        userMyCashbackModel.find.mockReturnValue(makeQuery([]));
+        userMyCashbackModel.countDocuments.mockReturnValue(makeQuery(0));
+        userModel.distinct = jest
+          .fn()
+          .mockReturnValue(makeQuery([LINKED_ID, 'not-an-object-id', null]));
+
+        await service.listMyCashbackUsers({ status: 'linked' });
+
+        expect(userMyCashbackModel.find).toHaveBeenCalledWith({
+          _id: { $in: [new Types.ObjectId(LINKED_ID)] },
+        });
+      });
+    });
+
     it('listMyCashbackUsers > given defaults > then it pages with limit 12 and newest sort', async () => {
       const findQuery = makeQuery([{ _id: 'mcb-1' }]);
       userMyCashbackModel.find.mockReturnValue(findQuery);
@@ -4731,7 +4832,10 @@ describe('AdminService', () => {
       expect(findQuery.limit).toHaveBeenCalledWith(12);
       expect(result).toEqual({
         status: 'success',
-        data: [{ _id: 'mcb-1' }],
+        // Stamped by `withGoGoCashLinkStatus`: false because no user in this
+        // test links to it. The flag is always present so the client never has
+        // to treat "absent" as a third state.
+        data: [{ _id: 'mcb-1', hasLinkedGoGoCashUser: false }],
         pagination: { page: 1, limit: 12, total: 1, totalPages: 1 },
       });
     });
@@ -4809,7 +4913,7 @@ describe('AdminService', () => {
       ]);
       expect(result).toEqual({
         status: 'success',
-        data: [{ _id: 'mcb-rich' }],
+        data: [{ _id: 'mcb-rich', hasLinkedGoGoCashUser: false }],
         pagination: { page: 2, limit: 5, total: 1, totalPages: 1 },
       });
     });

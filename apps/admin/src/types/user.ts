@@ -18,62 +18,69 @@ export interface UserForm {
 }
 
 export interface MyCashbackResponse {
-    _id:                 string;
-    metadata:            Metadata;
-    flags:               Flags;
-    buyerToken:          string;
-    pictureProfile:      null;
-    firstName:           string;
-    lastName:            string;
-    email:               string;
-    emailVerified:       boolean;
-    phoneNumber:         string;
-    phoneNumberVerified: boolean;
-    gender:              string;
-    dateOfBirth:         string | Date | null;
-    lineIdentity:        string;
-    facebookIdentity:    string;
-    instagramIdentity:   string;
-    twitterIdentity:     string;
-    rating:              number;
-    creditScoreType:     number;
-    withdrawalPassword:  null;
-    binded:              boolean;
-    note:                string;
-    banned:              boolean;
-    bannedNote:          string;
-    address:             string;
-    city:                string;
-    zipCode:             string;
-    isReSeller:          boolean;
-    buyerId:             string;
-    publisherId:         string;
-    balance:             Balance[];
-    createdAt:           Date | string;
-    updatedAt:           Date | string;
-    __v:                 number;
+  /**
+   * Whether a GoGoCash user EXPLICITLY links to this MyCashback account
+   * (`users.mycashback_linked_ids`), resolved server-side from the same source
+   * the money path settles against. Drives the Linked/Unlinked status chip.
+   * Never inferred from matching contact details.
+   */
+  hasLinkedGoGoCashUser?: boolean;
+  _id: string;
+  metadata: Metadata;
+  flags: Flags;
+  buyerToken: string;
+  pictureProfile: null;
+  firstName: string;
+  lastName: string;
+  email: string;
+  emailVerified: boolean;
+  phoneNumber: string;
+  phoneNumberVerified: boolean;
+  gender: string;
+  dateOfBirth: string | Date | null;
+  lineIdentity: string;
+  facebookIdentity: string;
+  instagramIdentity: string;
+  twitterIdentity: string;
+  rating: number;
+  creditScoreType: number;
+  withdrawalPassword: null;
+  binded: boolean;
+  note: string;
+  banned: boolean;
+  bannedNote: string;
+  address: string;
+  city: string;
+  zipCode: string;
+  isReSeller: boolean;
+  buyerId: string;
+  publisherId: string;
+  balance: Balance[];
+  createdAt: Date | string;
+  updatedAt: Date | string;
+  __v: number;
 }
 
 export interface Balance {
-    amount:      number;
-    currency:    string;
-    countryCode?: string;
-    lastUpdated: Date | string;
-    _id:         string;
+  amount: number;
+  currency: string;
+  countryCode?: string;
+  lastUpdated: Date | string;
+  _id: string;
 }
 
 export interface Flags {
-    hasRequestTNGDToken:     boolean;
-    isRedirectedFromBrowser: boolean;
+  hasRequestTNGDToken: boolean;
+  isRedirectedFromBrowser: boolean;
 }
 
 export interface Metadata {
-    currentLanguage:            null;
-    firstTimeBonusAmount:       number;
-    gotFirstTimeBonus:          boolean;
-    joinedStairSequenceBonus:   boolean;
-    joinedStairSequenceBonusAt: null;
-    joinedVipBonus:             boolean;
-    joinedVipBonusAt:           null;
-    expiredVipBonusAt:          null;
+  currentLanguage: null;
+  firstTimeBonusAmount: number;
+  gotFirstTimeBonus: boolean;
+  joinedStairSequenceBonus: boolean;
+  joinedStairSequenceBonusAt: null;
+  joinedVipBonus: boolean;
+  joinedVipBonusAt: null;
+  expiredVipBonusAt: null;
 }
