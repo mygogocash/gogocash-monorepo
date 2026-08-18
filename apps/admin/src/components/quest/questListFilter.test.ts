@@ -25,15 +25,32 @@ describe("questListName", () => {
   });
 
   /**
-   * Every quest that existed before the name field has none. The column used
-   * to print the tail of the Mongo id, which told an operator nothing.
+   * The editor already fills "GGQ <month> <year>" from the start date. The
+   * list used to ignore that and print Unnamed, so a quest that looked named
+   * on the form read as blank in the table. Same Bangkok month as the form —
+   * August's production window starts 2026-07-31T17:00Z.
    */
-  it("given no name > then it reads as Unnamed", () => {
-    expect(questListName(quest())).toBe("Unnamed");
+  it("given no stored name > then it uses the same GGQ suggestion as the form", () => {
+    expect(questListName(quest())).toBe("GGQ August 2026");
   });
 
-  it("given a whitespace-only name > then it reads as Unnamed", () => {
-    expect(questListName(quest({ name: "   " }))).toBe("Unnamed");
+  it("given a whitespace-only name > then it still uses the GGQ suggestion", () => {
+    expect(questListName(quest({ name: "   " }))).toBe("GGQ August 2026");
+  });
+
+  it("given an unnamed quest whose UTC start is the previous month > then the Bangkok month wins", () => {
+    expect(
+      questListName(
+        quest({
+          start_date: "2026-07-31T17:00:00.000Z",
+          end_date: "2026-08-31T17:00:00.000Z",
+        }),
+      ),
+    ).toBe("GGQ August 2026");
+  });
+
+  it("given no name and no start date > then it reads as Unnamed", () => {
+    expect(questListName(quest({ start_date: "" }))).toBe("Unnamed");
   });
 });
 
@@ -73,6 +90,19 @@ describe("filterQuestList", () => {
   it("given an unnamed quest > then searching Unnamed finds it", () => {
     const nameless = quest({ _id: "ddd444" });
     expect(filterQuestList([...all, nameless], "unnamed", "", NOW)).toEqual([
+      nameless,
+    ]);
+  });
+
+  it("given an unnamed quest > then a prefix of Unnamed does not find it", () => {
+    const nameless = quest({ _id: "ddd444" });
+    expect(filterQuestList([nameless], "un", "", NOW)).toEqual([]);
+  });
+
+  it("given an unnamed quest > then searching the suggested GGQ month finds it", () => {
+    const nameless = quest({ _id: "ddd444" });
+    expect(filterQuestList([...all, nameless], "august", "", NOW)).toEqual([
+      august,
       nameless,
     ]);
   });

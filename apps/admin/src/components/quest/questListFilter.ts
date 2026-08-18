@@ -1,36 +1,48 @@
 import { deriveQuestStatus } from "@/lib/questStatus";
 import type { ResponseQuestDate } from "@/types/quest";
 
+import { toBangkokDateTimeInput } from "./questDateTime";
+import { defaultQuestName } from "./questDefaultName";
+
 /** One screen of quests. Only this module pages the list. */
 const QUEST_LIST_PAGE_SIZE = 20;
 
-/** What an unnamed quest is called in the list. */
-const UNNAMED_QUEST_LABEL = "Unnamed";
+/** What a quest with no stored name and no derivable month is called. */
+export const QUEST_LIST_UNNAMED_LABEL = "Unnamed";
 
 export type QuestListStatusFilter = "" | "open" | "scheduled" | "close";
 
 /**
  * The name to print in the Campaign column.
  *
- * Quests created before the name field existed have none, and so does any
- * quest an operator chose to leave blank. Those read as "Unnamed" rather than
- * as the tail of a Mongo id, which is what the column used to show.
+ * Same rule as the editor: a stored name wins; otherwise suggest
+ * "GGQ <month> <year>" from the Bangkok start date. Only fall back to
+ * Unnamed when there is no month to read. Pre-name-field quests therefore
+ * match what the operator already sees in the form.
  */
 export function questListName(quest: ResponseQuestDate): string {
-  return quest.name?.trim() || UNNAMED_QUEST_LABEL;
+  const stored = quest.name?.trim();
+  if (stored) return stored;
+  return (
+    defaultQuestName(toBangkokDateTimeInput(quest.start_date)) ||
+    QUEST_LIST_UNNAMED_LABEL
+  );
 }
 
 /**
  * Search matches the name and the id, so an operator who has a quest id from
  * a log or a support thread can still find the row. Unnamed quests are
- * deliberately findable by typing "unnamed".
+ * deliberately findable by typing "unnamed" even when the column shows the
+ * GGQ suggestion.
  */
 function matchesSearch(quest: ResponseQuestDate, search: string): boolean {
   const needle = search.trim().toLowerCase();
   if (!needle) return true;
+  const storedEmpty = !quest.name?.trim();
   return (
     questListName(quest).toLowerCase().includes(needle) ||
-    quest._id.toLowerCase().includes(needle)
+    quest._id.toLowerCase().includes(needle) ||
+    (storedEmpty && needle === QUEST_LIST_UNNAMED_LABEL.toLowerCase())
   );
 }
 
