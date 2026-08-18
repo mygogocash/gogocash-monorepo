@@ -22,17 +22,20 @@ type ListQuery = {
   search: string;
   sort: string;
   status: string;
+  /** Ban state, filtered independently of `status`. */
+  banned: string;
 };
 
 export default function MyCashbackUsersTable() {
   const router = useRouter();
   const [searchInput, setSearchInput] = useState("");
-  const [{ page, search: searchQuery, sort, status }, setListQuery] =
+  const [{ page, search: searchQuery, sort, status, banned }, setListQuery] =
     useState<ListQuery>({
       page: 1,
       search: "",
       sort: "newest",
       status: "",
+      banned: "",
     });
 
   useEffect(() => {
@@ -49,7 +52,7 @@ export default function MyCashbackUsersTable() {
   }, [searchInput]);
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ["myCashbackUsers", page, searchQuery, sort, status],
+    queryKey: ["myCashbackUsers", page, searchQuery, sort, status, banned],
     queryFn: () =>
       listMyCashbackUsers({
         page,
@@ -57,6 +60,7 @@ export default function MyCashbackUsersTable() {
         search: searchQuery,
         sort,
         status,
+        banned,
       }),
   });
 
@@ -83,6 +87,10 @@ export default function MyCashbackUsersTable() {
   };
   const handleStatus = (value: string) => {
     setListQuery((prev) => ({ ...prev, status: value, page: 1 }));
+  };
+
+  const handleBanned = (value: string) => {
+    setListQuery((prev) => ({ ...prev, banned: value, page: 1 }));
   };
 
   const primaryBalance = (u: MyCashbackResponse) => {
@@ -137,6 +145,17 @@ export default function MyCashbackUsersTable() {
             <option value="">All statuses</option>
             <option value="linked">Linked</option>
             <option value="unlinked">Unlinked</option>
+          </SortByDropdown>
+          {/* Ban state is a separate fact from link state, so it gets its own
+              control and the two compose with AND. */}
+          <SortByDropdown
+            value={banned}
+            onChange={(e) => handleBanned(e.target.value)}
+            aria-label="Filter by ban state"
+          >
+            <option value="">All accounts</option>
+            <option value="active">Not banned</option>
+            <option value="banned">Banned</option>
           </SortByDropdown>
           <SearchBar
             type="search"

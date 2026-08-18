@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { filterMyCashbackByStatus, sortMyCashback } from "./myCashbackList";
+import {
+  filterMyCashbackByBanned,
+  filterMyCashbackByStatus,
+  sortMyCashback,
+} from "./myCashbackList";
 
 type U = {
   id: string;
@@ -138,6 +142,49 @@ describe("filterMyCashbackByStatus > linked / unlinked", () => {
   it("does not mutate the input", () => {
     const input = [...rows];
     filterMyCashbackByStatus(input, "linked");
+    expect(input).toHaveLength(rows.length);
+  });
+});
+
+/**
+ * Ban state filters independently of link state; the mock composes both so a
+ * break in either is reproducible locally.
+ */
+describe("filterMyCashbackByBanned", () => {
+  const rows = [
+    { email: "ok@example.com", banned: false, hasLinkedGoGoCashUser: true },
+    { email: "gone@example.com", banned: true, hasLinkedGoGoCashUser: false },
+    { email: "legacy@example.com", hasLinkedGoGoCashUser: false },
+  ];
+
+  it("active excludes banned rows and keeps rows with no flag", () => {
+    expect(
+      filterMyCashbackByBanned(rows, "active").map((r) => r.email),
+    ).toEqual(["ok@example.com", "legacy@example.com"]);
+  });
+
+  it("banned returns only banned rows", () => {
+    expect(
+      filterMyCashbackByBanned(rows, "banned").map((r) => r.email),
+    ).toEqual(["gone@example.com"]);
+  });
+
+  it.each(["", "linked", "nonsense"])("applies no filter for %s", (value) => {
+    expect(filterMyCashbackByBanned(rows, value)).toHaveLength(rows.length);
+  });
+
+  /** The pair must compose, since the UI exposes them as two controls. */
+  it("composes with the status filter to give unlinked AND banned", () => {
+    const result = filterMyCashbackByBanned(
+      filterMyCashbackByStatus(rows, "unlinked"),
+      "banned",
+    );
+    expect(result.map((r) => r.email)).toEqual(["gone@example.com"]);
+  });
+
+  it("does not mutate the input", () => {
+    const input = [...rows];
+    filterMyCashbackByBanned(input, "banned");
     expect(input).toHaveLength(rows.length);
   });
 });

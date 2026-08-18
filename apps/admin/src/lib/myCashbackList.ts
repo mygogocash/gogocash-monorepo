@@ -54,6 +54,25 @@ export function filterMyCashbackByStatus<T extends FilterableMcbUser>(
 }
 
 /**
+ * Filter MyCashBack users by ban state, independently of `status` (input not
+ * mutated):
+ * - `active` — not banned
+ * - `banned` — banned
+ * - anything else (e.g. "") — no filter
+ *
+ * Separate from `filterMyCashbackByStatus` because ban state and link state are
+ * separate facts; the two compose with AND, mirroring the API's two parameters.
+ */
+export function filterMyCashbackByBanned<T extends FilterableMcbUser>(
+  users: T[],
+  banned: string,
+): T[] {
+  if (banned === "active") return users.filter((u) => !u.banned);
+  if (banned === "banned") return users.filter((u) => u.banned);
+  return users;
+}
+
+/**
  * Return a new array of MyCashBack users ordered by `sort` (input not mutated):
  * - `newest` — most recent `createdAt` first (default)
  * - `name` — full name (or email) A–Z, case-insensitive

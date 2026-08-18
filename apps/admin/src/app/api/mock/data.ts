@@ -984,7 +984,10 @@ export const mockMyCashback = Array.from({ length: 550 }, (_, i) => {
     withdrawalPassword: null,
     binded: i % 4 !== 0,
     note: "",
-    banned: i % 50 === 0,
+    // `i % 50` alone is always EVEN, and linked is `i % 2 === 0`, so every
+    // banned row would also be linked and "unlinked AND banned" could never be
+    // demonstrated locally. The odd multiple makes the composed filter real.
+    banned: i % 50 === 0 || i % 51 === 0,
     // Alternating so Linked and Unlinked both appear on any page (a mod-3
     // pattern aliases with this fixture's ordering and shows one state only).
     // The API resolves this from `users.mycashback_linked_ids`.

@@ -49,6 +49,7 @@ import { DEFAULT_MOCK_ACCESS_TOKEN } from "@/lib/authTokens";
 import { sortUsers, type UserSort } from "@/lib/userSort";
 import { filterUsers } from "@/lib/userFilter";
 import {
+  filterMyCashbackByBanned,
   filterMyCashbackByStatus,
   sortMyCashback,
   type MyCashbackSort,
@@ -2357,6 +2358,7 @@ async function handleMockPOST(
       search?: string;
       sort?: string;
       status?: string;
+      banned?: string;
     };
     const page = Math.max(1, Number(b.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(b.limit) || 12));
@@ -2382,6 +2384,7 @@ async function handleMockPOST(
       });
     }
     filtered = filterMyCashbackByStatus(filtered, String(b.status ?? ""));
+    filtered = filterMyCashbackByBanned(filtered, String(b.banned ?? ""));
     filtered = sortMyCashback(filtered, (b.sort as MyCashbackSort) || "newest");
     return ok({
       status: "success",

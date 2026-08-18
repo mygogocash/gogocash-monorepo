@@ -17,7 +17,10 @@ export async function listMyCashbackUsers(params: {
   limit: number;
   search: string;
   sort?: string;
+  /** Derived status filter: "linked" | "unlinked" (legacy: "active" | "banned"). */
   status?: string;
+  /** Ban state filter, applied independently of `status`. */
+  banned?: string;
 }): Promise<MyCashbackUsersListResponse> {
   const res = await client.post<MyCashbackUsersListResponse>(
     "/admin/list-mycashback-users",

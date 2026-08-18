@@ -500,8 +500,34 @@ export const MYCASHBACK_USER_SORTS = ['newest', 'name', 'balance'] as const;
 export type MyCashbackUserSort = (typeof MYCASHBACK_USER_SORTS)[number];
 
 /** Allowed status filters for POST /admin/list-mycashback-users. */
-export const MYCASHBACK_USER_STATUSES = ['active', 'banned'] as const;
+/**
+ * Derived status filter for the MyCashback user list.
+ *
+ * `linked`/`unlinked` filter on whether a GoGoCash user explicitly links to the
+ * account (`users.mycashback_linked_ids`). `active`/`banned` are retained: they
+ * predate the link filter and the endpoint is public API, so removing them would
+ * 400 any caller still sending them.
+ *
+ * A value missing from this list is REJECTED by `@IsIn` below, so the admin UI
+ * and this constant have to move together — the mock does not validate, which is
+ * exactly how a UI-only status value can look fine locally and 400 in
+ * production.
+ */
+export const MYCASHBACK_USER_STATUSES = [
+  'active',
+  'banned',
+  'linked',
+  'unlinked',
+] as const;
 export type MyCashbackUserStatus = (typeof MYCASHBACK_USER_STATUSES)[number];
+
+/**
+ * Ban filter, independent of `status`. Ban state and link state are separate
+ * facts, so they are separate parameters and compose with AND.
+ */
+export const MYCASHBACK_USER_BAN_FILTERS = ['active', 'banned'] as const;
+export type MyCashbackUserBanFilter =
+  (typeof MYCASHBACK_USER_BAN_FILTERS)[number];
 
 export const MYCASHBACK_USERS_DEFAULT_LIMIT = 12;
 export const MYCASHBACK_USERS_MAX_LIMIT = 100;
@@ -552,6 +578,15 @@ export class ListMyCashbackUsersDto {
   @IsOptional()
   @IsIn([...MYCASHBACK_USER_STATUSES, ''])
   status?: MyCashbackUserStatus | '';
+
+  @ApiProperty({
+    required: false,
+    enum: [...MYCASHBACK_USER_BAN_FILTERS, ''],
+    description: 'Ban state filter, applied independently of `status`',
+  })
+  @IsOptional()
+  @IsIn([...MYCASHBACK_USER_BAN_FILTERS, ''])
+  banned?: MyCashbackUserBanFilter | '';
 }
 
 /*

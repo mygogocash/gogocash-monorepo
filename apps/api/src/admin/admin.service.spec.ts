@@ -4800,6 +4800,46 @@ describe('AdminService', () => {
         });
       });
 
+      /**
+       * The two filters are separate parameters precisely so they can combine.
+       * "unlinked AND banned" is the query an operator needs to find abandoned
+       * accounts, and it must not collapse into one clause.
+       */
+      it('given status unlinked and banned > then both clauses are applied', async () => {
+        userMyCashbackModel.find.mockReturnValue(makeQuery([]));
+        userMyCashbackModel.countDocuments.mockReturnValue(makeQuery(0));
+        userModel.distinct = jest.fn().mockReturnValue(makeQuery([LINKED_ID]));
+
+        await service.listMyCashbackUsers({
+          status: 'unlinked',
+          banned: 'banned',
+        });
+
+        expect(userMyCashbackModel.find).toHaveBeenCalledWith({
+          _id: { $nin: [new Types.ObjectId(LINKED_ID)] },
+          banned: true,
+        });
+      });
+
+      /**
+       * An explicit ban filter is applied AFTER the legacy `status=active`
+       * spelling of the same thing, so the dedicated parameter wins instead of
+       * the two silently fighting over one clause.
+       */
+      it('given legacy status active and an explicit banned filter > then the explicit filter wins', async () => {
+        userMyCashbackModel.find.mockReturnValue(makeQuery([]));
+        userMyCashbackModel.countDocuments.mockReturnValue(makeQuery(0));
+
+        await service.listMyCashbackUsers({
+          status: 'active',
+          banned: 'banned',
+        });
+
+        expect(userMyCashbackModel.find).toHaveBeenCalledWith({
+          banned: true,
+        });
+      });
+
       /** Malformed legacy values must not become bogus ObjectIds. */
       it('given a malformed stored link id > then it is dropped from the filter', async () => {
         userMyCashbackModel.find.mockReturnValue(makeQuery([]));

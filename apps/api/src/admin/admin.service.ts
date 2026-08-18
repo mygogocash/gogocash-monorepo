@@ -2252,6 +2252,7 @@ export class AdminService {
       search?: string;
       sort?: string;
       status?: string;
+      banned?: string;
     } = {},
   ) {
     const page = Math.min(
@@ -2267,6 +2268,7 @@ export class AdminService {
       .trim()
       .slice(0, MYCASHBACK_USERS_MAX_SEARCH_LENGTH);
     const status = String(params.status ?? '').trim();
+    const bannedFilter = String(params.banned ?? '').trim();
     const rawSort = String(params.sort ?? 'newest').trim() || 'newest';
     const sortKey = (MYCASHBACK_USER_SORTS as readonly string[]).includes(
       rawSort,
@@ -2285,7 +2287,12 @@ export class AdminService {
         ? await this.allLinkedMyCashbackIds()
         : undefined;
 
-    const query = this.buildMyCashbackUsersQuery(search, status, linkedIds);
+    const query = this.buildMyCashbackUsersQuery(
+      search,
+      status,
+      linkedIds,
+      bannedFilter,
+    );
 
     // Balance sort sums every currency row (not FX-normalized). Primary-row
     // sort would under-rank multi-wallet users; aggregation is required.
@@ -2441,6 +2448,7 @@ export class AdminService {
     search: string,
     status: string,
     linkedIds?: Types.ObjectId[],
+    bannedFilter?: string,
   ): Record<string, unknown> {
     const query: Record<string, unknown> = {};
     if (search) {
@@ -2471,6 +2479,16 @@ export class AdminService {
       query._id = { $in: linkedIds ?? [] };
     } else if (status === 'unlinked') {
       query._id = { $nin: linkedIds ?? [] };
+    }
+
+    // Independent of `status`, and applied AFTER it so an explicit ban filter
+    // wins over the legacy `status=active|banned` spelling of the same thing.
+    // Ban state and link state are separate facts and compose with AND.
+    if (bannedFilter === 'active') {
+      // Treat missing `banned` as active (legacy rows).
+      query.banned = { $ne: true };
+    } else if (bannedFilter === 'banned') {
+      query.banned = true;
     }
     return query;
   }
