@@ -52,6 +52,7 @@ export default function WithdrawTable() {
     status: "",
   });
   const [lists, setLists] = useState<ResponseWithdraws>();
+  const [pendingLists, setPendingLists] = useState<ResponseWithdraws>();
   const [pagination, setPagination] = useState({
     page: 1,
     limit: 10,
@@ -78,11 +79,31 @@ export default function WithdrawTable() {
   const reqIdRef = useRef(0);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  /**
+   * The Pending queue is shown in full, unpaged — it is the operator's work
+   * list, and it empties as they clear it.
+   *
+   * 100 because that is the largest page the API will actually serve
+   * (`getWithdrawAll` clamps `limit`); asking for more just gets 100 back with
+   * `pagination.limit` quietly rewritten, so a bigger number here would only
+   * make this file disagree with the server about what it received.
+   *
+   * Whether rows were dropped is NEVER inferred from this constant — see
+   * `pendingTruncated`, which compares what arrived against the server's total.
+   */
+  const PENDING_QUEUE_LIMIT = 100;
+
   const fetchOffers = async (newQuery?: WithdrawQuery) => {
     const reqId = ++reqIdRef.current;
     try {
       const queryToUse = newQuery || query;
-      const response = await getWithdraws(queryToUse);
+      const response = await getWithdraws({
+        ...queryToUse,
+        // The handled table is this list minus the queue above it. Only when no
+        // exact status is chosen: with one picked, the operator asked for that
+        // status specifically and the API ignores the exclusion anyway.
+        excludeStatus: queryToUse.status ? undefined : "pending",
+      });
       if (reqId !== reqIdRef.current) return; // a newer request superseded this
       setLists(response);
       setPagination({
@@ -94,6 +115,33 @@ export default function WithdrawTable() {
     } catch (err) {
       if (reqId === reqIdRef.current)
         devError("Failed to fetch withdraws:", err);
+    }
+  };
+
+  /**
+   * Pending queue — its own request, deliberately NOT sharing `query.status`
+   * or `query.page`: this table is pending-by-definition and unpaged. Search,
+   * method and market still narrow it, so both tables answer the same question
+   * about the same slice of data.
+   */
+  const pendingReqIdRef = useRef(0);
+  const fetchPending = async (newQuery?: WithdrawQuery) => {
+    const reqId = ++pendingReqIdRef.current;
+    try {
+      const queryToUse = newQuery || query;
+      const response = await getWithdraws({
+        search: queryToUse.search,
+        method: queryToUse.method,
+        market: queryToUse.market,
+        status: "pending",
+        page: 1,
+        limit: PENDING_QUEUE_LIMIT,
+      });
+      if (reqId !== pendingReqIdRef.current) return;
+      setPendingLists(response);
+    } catch (err) {
+      if (reqId === pendingReqIdRef.current)
+        devError("Failed to fetch pending withdraws:", err);
     }
   };
 
@@ -133,6 +181,7 @@ export default function WithdrawTable() {
   useEffect(() => {
     startTransition(() => {
       void fetchOffers(query);
+      void fetchPending(query);
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -152,6 +201,7 @@ export default function WithdrawTable() {
         status: statusFromUrl,
         market: marketFromUrl,
       });
+      void fetchPending({ ...query, market: marketFromUrl });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- URL filters only
   }, [statusFromUrl, marketFromUrl]);
@@ -174,7 +224,10 @@ export default function WithdrawTable() {
     const newQuery = { ...query, search: searchValue, page: 1 };
     setQuery(newQuery);
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
-    searchTimerRef.current = setTimeout(() => void fetchOffers(newQuery), 300);
+    searchTimerRef.current = setTimeout(() => {
+      void fetchOffers(newQuery);
+      void fetchPending(newQuery);
+    }, 300);
   };
 
   useEffect(() => {
@@ -208,6 +261,7 @@ export default function WithdrawTable() {
     };
     setQuery(newQuery);
     void fetchOffers(newQuery);
+    void fetchPending(newQuery);
   };
 
   // Handle pagination
@@ -222,6 +276,16 @@ export default function WithdrawTable() {
 
   const hasNextPage = pagination.page < pagination.totalPages;
   const hasPrevPage = pagination.page > 1;
+
+  // The server's total for the pending query, not the rendered row count.
+  const pendingCount = pendingLists?.pagination.total ?? 0;
+  const pendingShown = pendingLists?.data?.length ?? 0;
+  // Compare what ARRIVED against the total, never `pendingShown` against
+  // PENDING_QUEUE_LIMIT: the API clamps `limit` server-side, so a request for
+  // more rows comes back short with no error. Deriving this from the constant
+  // let 100-of-139 rows render while the notice stayed silent — the truncation
+  // was invisible precisely because the client trusted its own number.
+  const pendingTruncated = pendingCount > pendingShown;
 
   const statusBadgeClass = (status: string) => {
     const s = (status || "").trim().toLowerCase();
@@ -240,6 +304,260 @@ export default function WithdrawTable() {
     // must never borrow the colour of a settled payout.
     return "bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200";
   };
+
+  // One <table> body, rendered twice: once for the standalone Pending queue
+  // and once for everything already handled. A plain render function, NOT a
+  // nested component — a component defined here would get a fresh identity on
+  // every parent render and remount both tables (losing the open row menu).
+  const renderRowsTable = (
+    rows: DataWithdrawsList[] | undefined,
+    /**
+     * The Pending queue is scanned to DECIDE — who, how much, which account.
+     * Currency, ORDER and Conversion IDs are reconciliation detail that belongs
+     * to a request already dealt with, so they are dropped there to keep each
+     * row short. The handled table keeps them: that is where they are read.
+     *
+     * Nothing is lost either way — the row opens the full detail view on click.
+     */
+    {
+      showReconciliationDetail = true,
+    }: { showReconciliationDetail?: boolean } = {},
+  ) => (
+    <div className="overflow-x-auto">
+      <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+        <thead className="bg-gray-50 dark:bg-gray-800">
+          <tr>
+            <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+              #
+            </th>
+            {/* Detail = the request itself (rail, age, reconciliation trail).
+                Method = the destination (account/wallet + market). Detail leads
+                so a row reads request-then-destination; the cells below are
+                ordered to match.
+
+                Detail is pinned to a fixed width so the column is identical in
+                both tables. Left to size itself it followed its content, and the
+                handled table's long "Conversion IDs" line pushed it ~100px wider
+                than the queue's — two tables one above the other, misaligned. */}
+            <th className="w-56 px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+              Detail
+            </th>
+            <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+              Method
+            </th>
+            <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+              Amount
+            </th>
+            <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+              User
+            </th>
+            <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+              Status
+            </th>
+            <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+              Actions
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
+          {rows?.map((list, index) => (
+            <tr
+              key={list._id}
+              title="Click row for quick view"
+              className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800"
+              onClick={() => {
+                setOpenActionsId(null);
+                setOpenModal(list);
+                setForm({
+                  id: list._id,
+                  file: null,
+                  status: list.status,
+                });
+              }}
+            >
+              <td className="px-6 py-4 whitespace-nowrap">{index + 1}</td>
+              {/* DETAIL — everything about the REQUEST rather than its
+                  destination: which rail, when it arrived, and (once handled)
+                  the reconciliation trail. */}
+              <td className="w-56 max-w-56 px-6 py-4 whitespace-nowrap">
+                <div className="text-sm text-gray-900 dark:text-gray-100">
+                  Method: {list.method || "N/A"}
+                </div>
+                {showReconciliationDetail && list.currency && (
+                  <div className="text-xs text-gray-500 dark:text-gray-400">
+                    Currency: {list.currency}
+                  </div>
+                )}
+                {/* Created At stays in both tables: how long someone has been
+                    waiting is exactly what the queue is triaged on. */}
+                <div className="text-xs text-gray-500 dark:text-gray-400">
+                  Created At: {formatDate(list.createdAt.toString())}
+                </div>
+                {showReconciliationDetail && (
+                  <>
+                    <div className="text-xs text-gray-500 dark:text-gray-400">
+                      ORDER: {withdrawWalletLabel(list?.mycashback_id)}
+                    </div>
+                    {/* Capped to the COLUMN, not a wider literal: at 300px this
+                        line was itself what stretched the column past the
+                        queue's.
+                        Wraps rather than scrolls — the cell inherits
+                        `whitespace-nowrap`, which turned a long id list into a
+                        per-cell horizontal scrollbar. Ids you have to drag to
+                        read are worse than ids on three lines. */}
+                    <div className="max-w-full text-xs break-words whitespace-normal text-gray-500 dark:text-gray-400">
+                      {(list.conversion_id?.length ?? 0) > 0
+                        ? `Conversion IDs: ${list.conversion_id?.join(", ")}`
+                        : "No Conversion IDs"}
+                    </div>
+                  </>
+                )}
+              </td>
+
+              {/* METHOD — where the money is going: the destination account (or
+                  wallet) and the market it belongs to. Everything an operator
+                  checks against the payout itself lives here. */}
+              <td className="px-6 py-4 whitespace-nowrap">
+                {list.method === "web3" ? (
+                  <>
+                    <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
+                      Address: {list.address || "N/A"}
+                      <CopyButton value={list.address?.trim() || "N/A"} />
+                    </p>
+                    <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
+                      Transaction Hash: {list.tx_hash || "N/A"}
+                      <CopyButton value={list.tx_hash?.trim() || "N/A"} />
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
+                      Bank Name: {list.bank_name || "N/A"}
+                      <CopyButton value={list.bank_name?.trim() || "N/A"} />
+                    </p>
+                    <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
+                      Account Number: {list.account_number || "N/A"}
+                      <CopyButton
+                        value={list.account_number?.trim() || "N/A"}
+                      />
+                    </p>
+                    <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
+                      Account Name: {list.account_name || "N/A"}
+                      <CopyButton value={list.account_name?.trim() || "N/A"} />
+                    </p>
+                  </>
+                )}
+
+                {/* Market rides with the destination rather than sitting in its
+                    own column: the payout brake is per market, so it is read
+                    alongside the account it would pay. */}
+                <div className="text-xs text-gray-500 dark:text-gray-400">
+                  Market: {marketCellLabel(list.market)}
+                </div>
+              </td>
+              <td className="px-6 py-4 whitespace-nowrap">
+                <WithdrawAmountCell row={list} />
+              </td>
+              <td className="px-6 py-4 whitespace-nowrap">
+                <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                  User: {list.user_id?.username || "N/A"}
+                </div>
+                <div className="text-sm text-gray-500 dark:text-gray-400">
+                  {list.user_id?.email || "N/A"}
+                </div>
+                <div className="text-sm text-gray-500 dark:text-gray-400">
+                  ID: {list.user_id?._id || "N/A"}
+                </div>
+              </td>
+              <td className="px-6 py-4 whitespace-nowrap">
+                <span
+                  className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${statusBadgeClass(list.status)}`}
+                >
+                  {list.status || "—"}
+                </span>
+              </td>
+              <td className="relative px-6 py-4 text-sm font-medium whitespace-nowrap">
+                <div
+                  ref={
+                    openActionsId === list._id ? actionsDropdownRef : undefined
+                  }
+                  className="relative inline-block"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setOpenActionsId((id) =>
+                        id === list._id ? null : list._id,
+                      );
+                    }}
+                    className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                    aria-expanded={openActionsId === list._id}
+                    aria-haspopup="true"
+                  >
+                    Actions
+                    <svg
+                      className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      aria-hidden
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M19 9l-7 7-7-7"
+                      />
+                    </svg>
+                  </button>
+                  {openActionsId === list._id && (
+                    <div
+                      className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
+                      role="menu"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenModal(list);
+                          setForm({
+                            id: list._id,
+                            file: null,
+                            status: list.status,
+                          });
+                          setOpenActionsId(null);
+                        }}
+                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                      >
+                        {list.status === "pending" ? "Update" : "View"}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          router.push(
+                            `/withdraw/${list.user_id?._id}?from=withdraw`,
+                          );
+                          setOpenActionsId(null);
+                        }}
+                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                      >
+                        User withdrawal history
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 
   return (
     <div className="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
@@ -400,219 +718,64 @@ export default function WithdrawTable() {
 
         {!loading && (
           <>
-            {/* Offers Table */}
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                <thead className="bg-gray-50 dark:bg-gray-800">
-                  <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      #
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Details
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Amount
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      User
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Market
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Status
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
-                  {lists?.data?.map((list, index) => (
-                    <tr
-                      key={list._id}
-                      title="Click row for quick view"
-                      className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800"
-                      onClick={() => {
-                        setOpenActionsId(null);
-                        setOpenModal(list);
-                        setForm({
-                          id: list._id,
-                          file: null,
-                          status: list.status,
-                        });
-                      }}
-                    >
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        {index + 1}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm text-gray-900 dark:text-gray-100">
-                          Method: {list.method || "N/A"}
-                        </div>
-                        {list.method === "web3" ? (
-                          <>
-                            <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
-                              Address: {list.address || "N/A"}
-                              <CopyButton
-                                value={list.address?.trim() || "N/A"}
-                              />
-                            </p>
-                            <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
-                              Transaction Hash: {list.tx_hash || "N/A"}
-                              <CopyButton
-                                value={list.tx_hash?.trim() || "N/A"}
-                              />
-                            </p>
-                          </>
-                        ) : (
-                          <>
-                            <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
-                              Bank Name: {list.bank_name || "N/A"}
-                              <CopyButton
-                                value={list.bank_name?.trim() || "N/A"}
-                              />
-                            </p>
-                            <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
-                              Account Number: {list.account_number || "N/A"}
-                              <CopyButton
-                                value={list.account_number?.trim() || "N/A"}
-                              />
-                            </p>
-                            <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
-                              Account Name: {list.account_name || "N/A"}
-                              <CopyButton
-                                value={list.account_name?.trim() || "N/A"}
-                              />
-                            </p>
-                          </>
-                        )}
+            {/* ── Table 1: the Pending work queue ──────────────────────────
+                Standalone and unpaged. Empty is the GOOD state here — it means
+                the queue is cleared — so it gets an explicit reassuring message
+                rather than the generic "no results" used for a failed search. */}
+            <section
+              className="mb-8"
+              aria-labelledby="withdraw-pending-heading"
+            >
+              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                <h4
+                  id="withdraw-pending-heading"
+                  className="text-base font-semibold tracking-tight text-gray-900 dark:text-white"
+                >
+                  Pending — action needed
+                </h4>
+                <span className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                  {pendingCount} waiting
+                </span>
+              </div>
 
-                        {list.currency && (
-                          <div className="text-xs text-gray-500 dark:text-gray-400">
-                            Currency: {list.currency}
-                          </div>
-                        )}
-                        <div className="text-xs text-gray-500 dark:text-gray-400">
-                          Created At: {formatDate(list.createdAt.toString())}
-                        </div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400">
-                          ORDER: {withdrawWalletLabel(list?.mycashback_id)}
-                        </div>
-                        <div className="max-w-[300px] overflow-auto text-xs text-gray-500 dark:text-gray-400">
-                          {(list.conversion_id?.length ?? 0) > 0
-                            ? `Conversion IDs: ${list.conversion_id?.join(", ")}`
-                            : "No Conversion IDs"}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <WithdrawAmountCell row={list} />
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                          User: {list.user_id?.username || "N/A"}
-                        </div>
-                        <div className="text-sm text-gray-500 dark:text-gray-400">
-                          {list.user_id?.email || "N/A"}
-                        </div>
-                        <div className="text-sm text-gray-500 dark:text-gray-400">
-                          ID: {list.user_id?._id || "N/A"}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 text-sm whitespace-nowrap text-gray-900 dark:text-gray-100">
-                        {marketCellLabel(list.market)}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <span
-                          className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${statusBadgeClass(list.status)}`}
-                        >
-                          {list.status || "—"}
-                        </span>
-                      </td>
-                      <td className="relative px-6 py-4 text-sm font-medium whitespace-nowrap">
-                        <div
-                          ref={
-                            openActionsId === list._id
-                              ? actionsDropdownRef
-                              : undefined
-                          }
-                          className="relative inline-block"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenActionsId((id) =>
-                                id === list._id ? null : list._id,
-                              );
-                            }}
-                            className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-                            aria-expanded={openActionsId === list._id}
-                            aria-haspopup="true"
-                          >
-                            Actions
-                            <svg
-                              className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-                              fill="none"
-                              viewBox="0 0 24 24"
-                              stroke="currentColor"
-                              aria-hidden
-                            >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={2}
-                                d="M19 9l-7 7-7-7"
-                              />
-                            </svg>
-                          </button>
-                          {openActionsId === list._id && (
-                            <div
-                              className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
-                              role="menu"
-                            >
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setOpenModal(list);
-                                  setForm({
-                                    id: list._id,
-                                    file: null,
-                                    status: list.status,
-                                  });
-                                  setOpenActionsId(null);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                              >
-                                {list.status === "pending" ? "Update" : "View"}
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  router.push(
-                                    `/withdraw/${list.user_id?._id}?from=withdraw`,
-                                  );
-                                  setOpenActionsId(null);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                              >
-                                User withdrawal history
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+              {pendingCount === 0 ? (
+                <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50/60 px-4 py-6 text-center text-sm text-gray-500 dark:border-gray-700 dark:bg-gray-800/30 dark:text-gray-400">
+                  Nothing waiting — every withdrawal request has been handled.
+                </div>
+              ) : (
+                <>
+                  {renderRowsTable(pendingLists?.data, {
+                    showReconciliationDetail: false,
+                  })}
+                  {/* Never truncate in silence: an unpaged table that quietly
+                      stops short reads as "that's all of them". */}
+                  {pendingTruncated && (
+                    <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-900/30 dark:text-amber-200">
+                      Showing the first {pendingShown} of {pendingCount} pending
+                      requests. Clear some, or narrow with search, to see the
+                      rest.
+                    </p>
+                  )}
+                </>
+              )}
+            </section>
+
+            {/* ── Table 2: everything already handled ───────────────────────
+                The original list, minus the queue above. Keeps the paging. */}
+            <section aria-labelledby="withdraw-handled-heading">
+              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                <h4
+                  id="withdraw-handled-heading"
+                  className="text-base font-semibold tracking-tight text-gray-900 dark:text-white"
+                >
+                  {query.status ? "Filtered requests" : "Already handled"}
+                </h4>
+                <span className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                  {pagination.total} total
+                </span>
+              </div>
+              {renderRowsTable(lists?.data)}
+            </section>
 
             {/* Tags display for debugging */}
             {Number(lists?.pagination.total) > 0 && lists && (

@@ -1870,6 +1870,26 @@ function handleMockGET(
       filtered = filtered.filter(
         (w) => (w.status || "").toLowerCase() === statusFilter,
       );
+    } else {
+      // Mirror the API's `excludeStatus`: the withdraw screen's handled table is
+      // the full list minus the standalone Pending queue above it. Without this
+      // the mock repeats every pending row in both tables — and because mock is
+      // what the preview and local dev run on, the split looks broken there
+      // while the real API behaves correctly.
+      //
+      // In the `else` for the same reason the API puts it there: an exact status
+      // is the more specific request and wins.
+      const excluded = (searchParams.get("excludeStatus") ?? "")
+        .split(",")
+        .map((value) => value.trim().toLowerCase())
+        .filter(Boolean);
+      if (excluded.length) {
+        // Matches Mongo's $nin: a row with no status at all is NOT excluded, so
+        // legacy rows stay visible instead of vanishing from both tables.
+        filtered = filtered.filter(
+          (w) => !excluded.includes((w.status || "").toLowerCase()),
+        );
+      }
     }
     const methodFilter = searchParams.get("method")?.trim() ?? "";
     if (methodFilter) {

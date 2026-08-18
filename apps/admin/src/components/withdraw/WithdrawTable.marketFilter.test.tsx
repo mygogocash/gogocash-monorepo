@@ -88,7 +88,7 @@ describe("WithdrawTable market filter", () => {
   it('given no ?market= > then "All markets" is selected and no market is sent', async () => {
     render(<WithdrawTable />);
 
-    await waitFor(() => expect(mocks.getWithdraws).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.getWithdraws).toHaveBeenCalledTimes(2));
     expect(mocks.getWithdraws).toHaveBeenCalledWith(
       expect.objectContaining({ market: undefined }),
     );
@@ -100,7 +100,7 @@ describe("WithdrawTable market filter", () => {
     mocks.searchParams = new URLSearchParams("market=VN");
     render(<WithdrawTable />);
 
-    await waitFor(() => expect(mocks.getWithdraws).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.getWithdraws).toHaveBeenCalledTimes(2));
     expect(mocks.getWithdraws).toHaveBeenCalledWith(
       expect.objectContaining({ market: "VN", page: 1 }),
     );
@@ -111,7 +111,7 @@ describe("WithdrawTable market filter", () => {
     const user = userEvent.setup();
     render(<WithdrawTable />);
 
-    await waitFor(() => expect(mocks.getWithdraws).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.getWithdraws).toHaveBeenCalledTimes(2));
     mocks.getWithdraws.mockClear();
 
     await user.selectOptions(marketSelect(), "PH");
@@ -129,7 +129,7 @@ describe("WithdrawTable market filter", () => {
     mocks.searchParams = new URLSearchParams("status=pending&page=3");
     render(<WithdrawTable />);
 
-    await waitFor(() => expect(mocks.getWithdraws).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.getWithdraws).toHaveBeenCalledTimes(2));
     await user.selectOptions(marketSelect(), "LA");
 
     // Pagination is dropped on purpose: page 3 of TH is not page 3 of LA.
@@ -153,13 +153,24 @@ describe("WithdrawTable market filter", () => {
     expect(marketSelect()).toHaveValue("");
   });
 
-  it("renders the row's market in the Market column", async () => {
-    mocks.getWithdraws.mockResolvedValue(page([ROW]));
+  // The standalone Market column was folded into "Method" — a whole column for
+  // a two-letter code did not pay for itself. The market must still be VISIBLE
+  // per row, which is what this suite exists to guarantee; only where it is
+  // rendered changed, so the assertion moved with it rather than being dropped.
+  it("renders the row's market inside the Method column", async () => {
+    // Serve the row to the query that would really return it: ROW is
+    // `pending`, so it belongs to the Pending queue. Answering BOTH requests
+    // with it would render it twice and findByText would match two nodes.
+    mocks.getWithdraws.mockImplementation((q?: { status?: string }) =>
+      Promise.resolve(q?.status === "pending" ? page([ROW]) : page()),
+    );
     render(<WithdrawTable />);
 
     expect(
-      await screen.findByRole("columnheader", { name: "Market" }),
+      await screen.findByRole("columnheader", { name: "Method" }),
     ).toBeInTheDocument();
-    expect(await screen.findByText("VN")).toBeInTheDocument();
+    // Market now reads as a labelled line in that column, not a bare cell.
+    expect(await screen.findByText(/^Market:\s*VN$/)).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Market" })).toBeNull();
   });
 });

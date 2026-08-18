@@ -956,6 +956,15 @@ export interface WithdrawQuery {
    * and never folded to TH.
    */
   market?: string;
+  /**
+   * Server-side "everything except these" filter (comma-separated). The
+   * withdraw screen's handled table asks for `pending` to be left out, since
+   * the standalone Pending queue above it already owns those rows.
+   *
+   * IGNORED by the API when `status` is also set — an exact status is the
+   * more specific request.
+   */
+  excludeStatus?: string;
 }
 
 export interface ConversionQuery {

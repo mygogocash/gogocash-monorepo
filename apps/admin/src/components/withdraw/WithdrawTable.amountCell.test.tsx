@@ -32,7 +32,10 @@ vi.mock("./ModalWithdraw", () => ({ default: () => null }));
 import WithdrawTable from "./WithdrawTable";
 
 function renderRow(overrides: Record<string, unknown>) {
-  mocks.getWithdraws.mockResolvedValue({
+  // The fixture row is `pending`, so only the Pending queue should receive
+  // it. Answering both requests with the same row renders every amount twice
+  // and the text assertions below match two nodes each.
+  const pageFor = {
     data: [
       {
         _id: "withdraw-1",
@@ -63,7 +66,17 @@ function renderRow(overrides: Record<string, unknown>) {
       },
     ],
     pagination: { page: 1, limit: 10, total: 1, totalPages: 1 },
-  });
+  };
+  mocks.getWithdraws.mockImplementation((q?: { status?: string }) =>
+    Promise.resolve(
+      q?.status === "pending"
+        ? pageFor
+        : {
+            data: [],
+            pagination: { page: 1, limit: 10, total: 0, totalPages: 1 },
+          },
+    ),
+  );
   render(<WithdrawTable />);
 }
 

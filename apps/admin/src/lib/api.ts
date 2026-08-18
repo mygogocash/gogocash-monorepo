@@ -1542,6 +1542,11 @@ class ApiClient {
     if (query.status) params.append("status", query.status);
     if (query.method) params.append("method", query.method);
     if (query.market) params.append("market", query.market);
+    // Only meaningful when `status` is absent — the API ignores it otherwise —
+    // but it is sent unconditionally so the request mirrors the caller's query
+    // rather than this method second-guessing it.
+    if (query.excludeStatus)
+      params.append("excludeStatus", query.excludeStatus);
 
     const queryString = params.toString();
     const endpoint = queryString

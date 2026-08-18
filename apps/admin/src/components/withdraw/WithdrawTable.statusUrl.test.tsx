@@ -55,7 +55,7 @@ describe("WithdrawTable status URL sync", () => {
     render(<WithdrawTable />);
 
     await waitFor(() => {
-      expect(mocks.getWithdraws).toHaveBeenCalledTimes(1);
+      expect(mocks.getWithdraws).toHaveBeenCalledTimes(2);
     });
     expect(mocks.getWithdraws).toHaveBeenCalledWith(
       expect.objectContaining({ status: "pending", page: 1 }),
@@ -67,7 +67,7 @@ describe("WithdrawTable status URL sync", () => {
     const user = userEvent.setup();
     render(<WithdrawTable />);
 
-    await waitFor(() => expect(mocks.getWithdraws).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.getWithdraws).toHaveBeenCalledTimes(2));
     mocks.getWithdraws.mockClear();
 
     await user.selectOptions(screen.getByLabelText(/^status$/i), "approved");
@@ -89,7 +89,7 @@ describe("WithdrawTable status URL sync", () => {
     render(<WithdrawTable />);
 
     await waitFor(() => {
-      expect(mocks.getWithdraws).toHaveBeenCalledTimes(1);
+      expect(mocks.getWithdraws).toHaveBeenCalledTimes(2);
     });
     expect(mocks.getWithdraws).toHaveBeenCalledWith(
       expect.objectContaining({ status: "paid", page: 1 }),

@@ -62,10 +62,28 @@ function withdrawRow(overrides: Record<string, unknown>) {
 }
 
 function renderRow(overrides: Record<string, unknown>) {
-  mocks.getWithdraws.mockResolvedValue({
-    data: [withdrawRow(overrides)],
-    pagination: { page: 1, limit: 10, total: 1, totalPages: 1 },
-  });
+  // The screen makes two requests — the Pending queue and the handled table.
+  // Answering both with the same fixture renders it twice, so every label
+  // assertion below would match two nodes.
+  //
+  // This suite is about the ORDER (wallet) label, which the Pending queue
+  // deliberately omits — that queue is scanned to decide a payout, not to
+  // reconcile one. So the row is served as `approved` to the handled table,
+  // which is the only place ORDER is rendered and therefore the only place this
+  // behaviour can be observed at all.
+  mocks.getWithdraws.mockImplementation((q?: { status?: string }) =>
+    Promise.resolve(
+      q?.status === "pending"
+        ? {
+            data: [],
+            pagination: { page: 1, limit: 10, total: 0, totalPages: 1 },
+          }
+        : {
+            data: [withdrawRow({ status: "approved", ...overrides })],
+            pagination: { page: 1, limit: 10, total: 1, totalPages: 1 },
+          },
+    ),
+  );
   render(<WithdrawTable />);
 }
 
