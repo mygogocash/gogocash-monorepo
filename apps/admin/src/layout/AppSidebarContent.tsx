@@ -407,23 +407,36 @@ function filterNav(
   items: NavItem[],
   check: (permission: Permission) => boolean,
 ): NavItem[] {
-  return items
-    .map((item) => {
-      const permitted = item.subItems?.filter(
-        (si) => !si.permission || check(si.permission),
-      );
-      // Drop pre-launch sub-items (Membership/Subscription/Credit score) whose
-      // NEXT_PUBLIC_ENABLE_* flag is "0"; default-on so nothing changes unless a
-      // flag is explicitly set. See @/config/featureFlags.
-      return {
-        ...item,
-        subItems: permitted ? filterHiddenAdminItems(permitted) : undefined,
-      };
-    })
-    .filter((item) => {
-      if (item.subItems) return item.subItems.length > 0;
-      return !item.permission || check(item.permission);
-    });
+  return (
+    items
+      .map((item) => {
+        const permitted = item.subItems?.filter(
+          (si) => !si.permission || check(si.permission),
+        );
+        // Drop pre-launch sub-items (Membership/Subscription/Credit score) whose
+        // NEXT_PUBLIC_ENABLE_* flag is "0"; default-on so nothing changes unless a
+        // flag is explicitly set. See @/config/featureFlags.
+        return {
+          ...item,
+          subItems: permitted ? filterHiddenAdminItems(permitted) : undefined,
+        };
+      })
+      .filter((item) => {
+        if (item.subItems) return item.subItems.length > 0;
+        return !item.permission || check(item.permission);
+      })
+      // A menu left with a single visible child is a dropdown that hides nothing,
+      // so collapse it into a plain link straight to that page — the shape Legal
+      // and Platform Dashboard already use. Keeping the PARENT name matters:
+      // Social Login and Markets both have a child called "Availability", which
+      // says nothing on its own. This runs LAST, after permission and feature-flag
+      // filtering, so the survivor is always a page this role may already open.
+      .map((item) =>
+        item.subItems?.length === 1
+          ? { ...item, path: item.subItems[0].path, subItems: undefined }
+          : item,
+      )
+  );
 }
 
 type SubItem = NonNullable<NavItem["subItems"]>[number];
