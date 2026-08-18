@@ -1755,7 +1755,8 @@ export default function CreateBrandForm() {
               <span className="font-medium text-gray-700 dark:text-gray-300">
                 Auto
               </span>{" "}
-              follows the affiliate partner&apos;s validation terms;{" "}
+              mirrors the affiliate partner&apos;s validation terms (Tracking) and
+              payment terms (Confirm);{" "}
               <span className="font-medium text-gray-700 dark:text-gray-300">
                 Manual
               </span>{" "}
@@ -1776,7 +1777,7 @@ export default function CreateBrandForm() {
               preview.source === "manual"
                 ? "Manual — set for this brand"
                 : preview.source === "partner"
-                  ? "Auto — from partner validation terms"
+                  ? "Auto — from partner validation and payment terms"
                   : "Auto — platform default (no partner terms on file)";
             return (
               <>

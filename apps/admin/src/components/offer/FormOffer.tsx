@@ -953,7 +953,8 @@ const FormOffer = ({
   };
 
   // Cashback tracking period: the "Purchase → Tracking → Confirm" steps
-  // customers see. Auto follows partner validation terms; Manual is per-brand.
+  // customers see. Auto mirrors partner validation terms (Tracking) and payment
+  // terms (Confirm); Manual is per-brand.
   const [editingTrackingPeriod, setEditingTrackingPeriod] = useState(false);
   const [savingTrackingPeriod, setSavingTrackingPeriod] = useState(false);
   const [trackingPeriodSnapshot, setTrackingPeriodSnapshot] = useState<{
@@ -4743,7 +4744,8 @@ const FormOffer = ({
               <span className="font-medium text-gray-700 dark:text-gray-300">
                 Auto
               </span>{" "}
-              follows the affiliate partner&apos;s validation terms;{" "}
+              mirrors the affiliate partner&apos;s validation terms (Tracking) and
+              payment terms (Confirm);{" "}
               <span className="font-medium text-gray-700 dark:text-gray-300">
                 Manual
               </span>{" "}
@@ -4762,6 +4764,11 @@ const FormOffer = ({
                 tracking_days: form.tracking_days,
                 confirm_days: form.confirm_days,
                 validation_terms: offer?.validation_terms ?? null,
+                // Drives the Confirm window. Omitting it was the bug: the
+                // resolver and mirror both read payment_terms, but this call
+                // site never passed it, so Confirm silently showed the 30-day
+                // default while the partner block right above read 60.
+                payment_terms: offer?.payment_terms ?? null,
                 flow_type: form.flow_type,
                 tracking_subtitle: form.tracking_subtitle,
                 confirm_subtitle: form.confirm_subtitle,
@@ -4772,7 +4779,7 @@ const FormOffer = ({
               preview.source === "manual"
                 ? "Manual — set for this brand"
                 : preview.source === "partner"
-                  ? "Auto — from partner validation terms"
+                  ? "Auto — from partner validation and payment terms"
                   : "Auto — platform default (no partner terms on file)";
             return (
               <>
