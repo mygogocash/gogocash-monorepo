@@ -120,3 +120,23 @@ and explicit build ID are required before another Alpha promotion.
 
 No production release, public rollout, credential, service-account role, or
 managed-publishing setting was changed.
+
+## Submit service account (answered 2026-08-18)
+
+#1793 / #1857 asked whether the submit path's `gogocash-staging`-named identity
+was harmless naming or a real environment mix-up. Play Console API access cannot
+be queried from this repo (EAS holds the key), so the answer is the dated
+operating receipt on Linear [GGC-255](https://linear.app/gogocash/issue/GGC-255),
+not a re-derived inference:
+
+- Android submit for `co.gogocash.app` now authenticates as
+  `eas-play-submit@gogocash-7518f.iam.gserviceaccount.com` (production Firebase
+  project, not `gogocash-staging`).
+- Proof: `eas submit` on the closed Alpha track authenticated as that identity
+  and returned `OLD_VERSION_CODE` — expected, because no replacement AAB was
+  cut. That is closed-track ingestion proof only.
+- The staging Expo Google Service Account key was **not** deleted. Founder
+  keeps it until an explicit delete is requested.
+- This does **not** open the production track. A production-named SA on a
+  personal developer account still hits `Precondition check failed` until Play
+  grants access and `PLAY_PRODUCTION_ACCESS` records a dated `grantedOn`.

@@ -161,8 +161,11 @@ Live provider readback for issue #1793:
 Until Play grants production access, do not retry
 `eas submit --platform android --profile production`: Play will reject the API
 request with `Precondition check failed` even though the service account and AAB
-are valid. Use `production-closed` for the `alpha` track and keep the closed test
-active without dropping below 12 opted-in testers.
+are valid. The submit identity is now the production SA
+`eas-play-submit@gogocash-7518f.iam.gserviceaccount.com` (GGC-255, 2026-08-18);
+that answers the staging-named-account question from #1793 / #1857 and does not
+open the production track. Use `production-closed` for the `alpha` track and keep
+the closed test active without dropping below 12 opted-in testers.
 
 `npm run store-release:play-production-gate -- --profile production` enforces
 that in code. It fails closed while access is gated and opens only when a dated

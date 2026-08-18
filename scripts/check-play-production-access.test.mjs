@@ -261,6 +261,20 @@ describe('release instructions', () => {
     }
   });
 
+  it('given the staging-named SA question is answered > then the runbook records the production identity', () => {
+    // #1857 listed the gogocash-staging submit identity as unanswered. GGC-255
+    // bound EAS to the production Play SA. Leaving that only on Linear would
+    // recreate the "answered in chat, missing from the receipt" drift.
+    const runbook = read('knowledge/delivery/play-production-access.md');
+
+    assert.match(
+      runbook,
+      /eas-play-submit@gogocash-7518f\.iam\.gserviceaccount\.com/,
+    );
+    assert.match(runbook, /OLD_VERSION_CODE/);
+    assert.match(runbook, /does \*\*not\*\* open the production track/i);
+  });
+
   it('given the gate script exists > then npm exposes it and the delivery suite runs its tests', () => {
     const pkg = JSON.parse(read('package.json'));
 
