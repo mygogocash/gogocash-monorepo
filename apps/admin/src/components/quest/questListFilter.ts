@@ -8,7 +8,7 @@ import { defaultQuestName } from "./questDefaultName";
 const QUEST_LIST_PAGE_SIZE = 20;
 
 /** What a quest with no stored name and no derivable month is called. */
-export const QUEST_LIST_UNNAMED_LABEL = "Unnamed";
+const QUEST_LIST_UNNAMED_LABEL = "Unnamed";
 
 export type QuestListStatusFilter = "" | "open" | "scheduled" | "close";
 
