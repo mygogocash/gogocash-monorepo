@@ -4,6 +4,7 @@ import { listMyCashbackUsers } from "@/lib/api/myCashbackUsersApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { devError } from "@/lib/devConsole";
 import type { MyCashbackResponse } from "@/types/user";
+import { formatPhoneDisplay } from "@/utils/helper";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -232,7 +233,7 @@ export default function MyCashbackUsersTable() {
                           {u.email}
                         </td>
                         <td className="px-6 py-4 font-mono text-sm whitespace-nowrap text-gray-800 dark:text-gray-200">
-                          {u.phoneNumber}
+                          {formatPhoneDisplay(u.phoneNumber)}
                         </td>
                         <td className="px-6 py-4 text-sm whitespace-nowrap text-gray-800 dark:text-gray-200">
                           {primaryBalance(u)}

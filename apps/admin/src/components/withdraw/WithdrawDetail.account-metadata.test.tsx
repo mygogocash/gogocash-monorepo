@@ -294,7 +294,11 @@ describe("WithdrawDetail > linked MyCashback phone", () => {
 
     renderDetail();
 
-    expect(await screen.findByText("0647903199")).toBeTruthy();
+    // Displayed grouped, with no invented dial code (the stored value carries
+    // none). Formatting is asserted here so the row cannot silently revert to
+    // the raw string.
+    expect(await screen.findByText("064 790 3199")).toBeTruthy();
+    expect(screen.queryByText("0647903199")).toBeNull();
     expect(
       screen.getByText(/MyCashback phone \(legacy record\)/i),
     ).toBeTruthy();
@@ -309,6 +313,7 @@ describe("WithdrawDetail > linked MyCashback phone", () => {
 
     await screen.findByText("Account created:");
     expect(screen.queryByText("0647903199")).toBeNull();
+    expect(screen.queryByText("064 790 3199")).toBeNull();
     expect(
       screen.queryByText(/MyCashback phone \(legacy record\)/i),
     ).toBeNull();

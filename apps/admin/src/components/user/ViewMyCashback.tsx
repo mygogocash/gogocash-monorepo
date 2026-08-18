@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Modal } from "../ui/modal";
 import NoData from "@/components/common/NoData";
 import { MyCashbackResponse } from "@/types/user";
+import { formatPhoneDisplay } from "@/utils/helper";
 interface IProp {
   id: string;
   openModal: boolean;
@@ -33,7 +34,7 @@ const ViewMyCashback = ({ id, openModal, setOpenModal }: IProp) => {
           myCashback?.map((cashback) => (
             <div key={cashback._id} className="mb-4 border-b pb-2">
               <p className="text-sm text-gray-600 dark:text-gray-400">
-                Phone: {cashback.phoneNumber}
+                Phone: {formatPhoneDisplay(cashback.phoneNumber)}
               </p>
               <p className="text-sm text-gray-600 dark:text-gray-400">
                 BuyerId: {cashback.buyerId}

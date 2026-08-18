@@ -13,7 +13,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { ResDataWithdrawsListByUser, ResMCBDetail } from "@/types/withdraw";
 import Divider from "@mui/material/Divider";
-import { pathImage } from "@/utils/helper";
+import { formatPhoneDisplay, pathImage } from "@/utils/helper";
 import ModalWithdraw from "./ModalWithdraw";
 import { Modal } from "@/components/ui/modal";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -1059,8 +1059,12 @@ const WithdrawDetail = () => {
                                   {i + 1}
                                 </span>
                                 <span className="min-w-0 font-mono break-all">
-                                  {m}
+                                  {formatPhoneDisplay(m)}
                                 </span>
+                                {/* Copies the RAW stored value: a formatted
+                                    number pasted into admin search matches
+                                    nothing, since search compares what is
+                                    stored. */}
                                 <CopyButton value={m} />
                               </li>
                             ))}
@@ -1078,7 +1082,7 @@ const WithdrawDetail = () => {
                             </div>
                             <p className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
                               <span className="min-w-0 font-mono break-all">
-                                {linkedMyCashbackPhone}
+                                {formatPhoneDisplay(linkedMyCashbackPhone)}
                               </span>
                               <CopyButton value={linkedMyCashbackPhone} />
                             </p>

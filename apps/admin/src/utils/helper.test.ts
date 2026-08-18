@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatPrice, pathImage } from "@/utils/helper";
+import { formatPhoneDisplay, formatPrice, pathImage } from "@/utils/helper";
 
 describe("formatPrice", () => {
   it("formats a positive amount with 2 decimals", () => {
@@ -133,5 +133,69 @@ describe("pathImage", () => {
         encodeURIComponent("local-media:banner-home/123-hero.png"),
     );
     delete process.env.NEXT_PUBLIC_API_URL;
+  });
+});
+
+/**
+ * Display-only phone formatting. The pattern is `(+66) 81 000 0000`; grouping is
+ * the library's per-country convention, not a fixed 2-3-4 mask.
+ */
+describe("formatPhoneDisplay", () => {
+  it.each([
+    ["+66810000000", "(+66) 81 000 0000"],
+    ["+66821849774", "(+66) 82 184 9774"],
+    // Already spaced input normalises to the same output.
+    ["+66 81 000 0000", "(+66) 81 000 0000"],
+  ])("formats stored E.164 %s as %s", (input, expected) => {
+    expect(formatPhoneDisplay(input)).toBe(expected);
+  });
+
+  /**
+   * Grouping must follow the country, not a hardcoded mask — Singapore groups
+   * 4-4 and the US 3-3-4. Hardcoding "00 000 0000" would mangle both.
+   */
+  it.each([
+    ["+6591234567", "(+65) 9123 4567"],
+    ["+14155552671", "(+1) 415 555 2671"],
+  ])("respects the dial code's own grouping: %s -> %s", (input, expected) => {
+    expect(formatPhoneDisplay(input)).toBe(expected);
+  });
+
+  /**
+   * Legacy MyCashback rows carry no dial code. They are grouped for readability
+   * but must never be shown a country code the record never stated.
+   */
+  it.each([
+    ["0647903199", "064 790 3199"],
+    ["0821849774", "082 184 9774"],
+    ["021234567", "02 123 4567"],
+  ])(
+    "groups local %s as %s without inventing a dial code",
+    (input, expected) => {
+      const out = formatPhoneDisplay(input);
+      expect(out).toBe(expected);
+      expect(out).not.toContain("+");
+      expect(out).not.toContain("(");
+    },
+  );
+
+  /** Display must never hide or mangle what is on the record. */
+  it.each([
+    ["not-a-number", "not-a-number"],
+    ["12345", "12345"],
+    ["+99 000", "+99 000"],
+  ])("returns unparseable %s unchanged", (input, expected) => {
+    expect(formatPhoneDisplay(input)).toBe(expected);
+  });
+
+  it.each([
+    [undefined, ""],
+    [null, ""],
+    ["", ""],
+    ["   ", ""],
+  ])("returns an empty string for %s", (input, expected) => {
+    expect(formatPhoneDisplay(input as string | null | undefined)).toBe(
+      expected,
+    );
   });
 });

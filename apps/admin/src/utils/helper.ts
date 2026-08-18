@@ -16,6 +16,43 @@ export function normalizeE164(phone: string, country?: CountryCode) {
   return parsed?.format("E.164") ?? null;
 }
 
+/** Fallback country used ONLY to derive grouping for numbers stored without a
+ * dial code. Legacy MyCashback rows are Thai local format. */
+const LOCAL_GROUPING_COUNTRY: CountryCode = "TH";
+
+/**
+ * Render a stored phone number for READ-ONLY display as `(+66) 81 000 0000`.
+ *
+ * Never use this on an input's value. Contact editing binds the raw string
+ * straight to the request (`user-contact-otp.service.ts` only `.trim()`s it, and
+ * `normalizeE164` is not called anywhere), so a formatted value in an editable
+ * field would be SAVED with its punctuation — breaking phone search, MyCashback
+ * phone comparison, and the production-unique `mobile_1` index.
+ *
+ * Grouping comes from libphonenumber rather than a hardcoded 2-3-4 mask, so each
+ * country keeps its own convention (`+65 9123 4567` groups 4-4, not 2-3-4).
+ *
+ * Numbers stored WITHOUT a dial code are grouped but never given one: the Thai
+ * hint below selects a grouping only, and `formatNational()` emits no country
+ * code, so the output asserts nothing the stored data did not say. A value that
+ * cannot be parsed is returned unchanged — display must never hide what is on
+ * the record.
+ */
+export function formatPhoneDisplay(value?: string | null): string {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+
+  if (raw.startsWith("+")) {
+    const parsed = parsePhoneNumberFromString(raw);
+    if (!parsed?.isValid()) return raw;
+    // "+66 81 000 0000" -> "(+66) 81 000 0000"
+    return parsed.formatInternational().replace(/^(\+\d+)\s/, "($1) ");
+  }
+
+  const parsed = parsePhoneNumberFromString(raw, LOCAL_GROUPING_COUNTRY);
+  return parsed?.isValid() ? parsed.formatNational() : raw;
+}
+
 const STORED_MEDIA_PROXY_PATH = "/api/backend/admin/stored-media/stream";
 
 function storedMediaStreamUrl(ref: string): string {
