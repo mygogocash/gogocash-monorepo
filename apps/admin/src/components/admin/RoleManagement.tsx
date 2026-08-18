@@ -20,13 +20,24 @@ import {
   type RoleTemplate,
 } from "@/lib/rbac";
 import type { RoleDef } from "@/types/api";
+import {
+  isRoleMutationEnabled,
+  ROLE_MUTATION_DISABLED_NOTE,
+} from "@/lib/rbac/roleMutationAvailability";
 
 const SUPER_ADMIN = "super_admin";
 
 export default function RoleManagement() {
   const { createRole, updateRole, deleteRole, error, clearError } = useApi();
   const { can } = usePermissions();
-  const canManage = can("adminUsers:manage");
+  /**
+   * Permission alone is not enough: the API exposes only `GET /admin/roles`, so
+   * offering create / edit / delete would advertise actions with no endpoint to
+   * call. Gated here rather than at each button so no control can be missed.
+   */
+  const canManage = can("adminUsers:manage") && isRoleMutationEnabled();
+  const mutationUnavailable =
+    can("adminUsers:manage") && !isRoleMutationEnabled();
   const qc = useQueryClient();
 
   const { data, isLoading } = useRolesQuery();
@@ -149,6 +160,11 @@ export default function RoleManagement() {
             Define what each role can see and do. Assign roles in Admin Users.
           </p>
         </div>
+        {mutationUnavailable && (
+          <p className="max-w-xs shrink-0 text-xs leading-snug text-gray-500 dark:text-gray-400">
+            {ROLE_MUTATION_DISABLED_NOTE}
+          </p>
+        )}
         {canManage && (
           <button
             type="button"
@@ -338,7 +354,7 @@ export default function RoleManagement() {
                                     {meta.label}
                                   </span>
                                   <span
-                                    className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${RISK_BADGE_CLASSES[meta.risk]}`}
+                                    className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wide uppercase ${RISK_BADGE_CLASSES[meta.risk]}`}
                                   >
                                     {meta.risk}
                                   </span>
