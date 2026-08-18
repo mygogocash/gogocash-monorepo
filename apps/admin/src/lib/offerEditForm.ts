@@ -64,6 +64,8 @@ export function emptyOfferRequestForm(): OfferRequestForm {
     deeplink_store_id: "global",
     offer_display_tags: normalizeOfferDisplayTags(undefined),
     tracking_period_mode: "auto",
+    tracking_mode: "auto",
+    confirm_mode: "auto",
     tracking_days: null,
     confirm_days: null,
     flow_type: "three_step",
@@ -95,7 +97,9 @@ export function offerToEditForm(offer: Offer): OfferRequestForm {
     upsize_all_product_types: offer.upsize_all_product_types ?? true,
     upsize_special_commission: offer.upsize_special_commission ?? null,
     upsize_max_cap: offer.upsize_max_cap ?? null,
-    upsize_product_types: normalizeOfferProductTypes(offer.upsize_product_types),
+    upsize_product_types: normalizeOfferProductTypes(
+      offer.upsize_product_types,
+    ),
     // Real API persists rows on singular `product_type`; mock/admin UI use
     // plural `product_types`. Prefer plural when both are present.
     product_types: normalizeOfferProductTypes(
@@ -125,6 +129,8 @@ export function offerToEditForm(offer: Offer): OfferRequestForm {
  */
 function seedTrackingPeriodFields(offer: Offer): {
   tracking_period_mode: "auto" | "manual";
+  tracking_mode: "auto" | "manual";
+  confirm_mode: "auto" | "manual";
   tracking_days: number | null;
   confirm_days: number | null;
   flow_type: "three_step" | "two_step";
@@ -132,9 +138,14 @@ function seedTrackingPeriodFields(offer: Offer): {
   confirm_subtitle: string | null;
 } {
   if (offer.tracking_period_mode !== undefined) {
+    const shared = offer.tracking_period_mode === "manual" ? "manual" : "auto";
     return {
-      tracking_period_mode:
-        offer.tracking_period_mode === "manual" ? "manual" : "auto",
+      tracking_period_mode: shared,
+      // Absent per-window mode inherits the legacy shared switch, exactly as the
+      // API resolver does. Defaulting to "auto" here instead would flip a stored
+      // manual window on the next routine save.
+      tracking_mode: offer.tracking_mode ?? shared,
+      confirm_mode: offer.confirm_mode ?? shared,
       tracking_days: offer.tracking_days ?? null,
       confirm_days: offer.confirm_days ?? null,
       ...seedFlowFields(offer),
@@ -142,16 +153,29 @@ function seedTrackingPeriodFields(offer: Offer): {
   }
   const derived = offer.tracking_period;
   const flowFields = seedFlowFields(derived ?? {});
-  if (derived?.source === "manual") {
-    return {
-      tracking_period_mode: "manual",
-      tracking_days: derived.tracking_days,
-      confirm_days: derived.confirm_days,
-      ...flowFields,
-    };
+  // Raw fields stripped (public-detail route). Reconstruct EACH window from its
+  // own derived source, so a per-window manual pin is not seeded as auto and
+  // silently released by a routine Edit -> Save.
+  if (derived) {
+    const trackingManual =
+      (derived.tracking_source ?? derived.source) === "manual";
+    const confirmManual =
+      (derived.confirm_source ?? derived.source) === "manual";
+    if (trackingManual || confirmManual) {
+      return {
+        tracking_period_mode: "manual",
+        tracking_mode: trackingManual ? "manual" : "auto",
+        confirm_mode: confirmManual ? "manual" : "auto",
+        tracking_days: trackingManual ? derived.tracking_days : null,
+        confirm_days: confirmManual ? derived.confirm_days : null,
+        ...flowFields,
+      };
+    }
   }
   return {
     tracking_period_mode: "auto",
+    tracking_mode: "auto",
+    confirm_mode: "auto",
     tracking_days: null,
     confirm_days: null,
     ...flowFields,
@@ -178,8 +202,14 @@ function seedFlowFields(source: {
     // never-customized offers they equal the live defaults. Seed those as
     // null so saving the section stores an explicit clear (which resolves to
     // the live default) instead of pinning today's default copy verbatim.
-    tracking_subtitle: seedSubtitle(source.tracking_subtitle, DEFAULT_TRACKING_SUBTITLE),
-    confirm_subtitle: seedSubtitle(source.confirm_subtitle, DEFAULT_CONFIRM_SUBTITLE),
+    tracking_subtitle: seedSubtitle(
+      source.tracking_subtitle,
+      DEFAULT_TRACKING_SUBTITLE,
+    ),
+    confirm_subtitle: seedSubtitle(
+      source.confirm_subtitle,
+      DEFAULT_CONFIRM_SUBTITLE,
+    ),
   };
 }
 

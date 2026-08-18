@@ -1867,7 +1867,8 @@ export default function CreateBrandForm() {
               }
             />
             <TrackingPeriodManualEditor
-              mode={trackingPeriodMode}
+              trackingMode={trackingPeriodMode}
+              confirmMode={trackingPeriodMode}
               flowType={flowType}
               trackingDays={trackingDays}
               confirmDays={confirmDays}

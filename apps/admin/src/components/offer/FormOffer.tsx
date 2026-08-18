@@ -85,9 +85,10 @@ import {
 import { appendCashbackPatchFields } from "@/lib/offerCashbackSave";
 import { appendUpsizePatchFields } from "@/lib/offerUpsizeSave";
 import {
-  formatTrackingDays,
   MAX_TRACKING_PERIOD_DAYS,
   MIN_TRACKING_PERIOD_DAYS,
+  formatTrackingDays,
+  isValidTrackingDayCount,
   resolveManualTrackingPeriodDays,
   resolveTrackingPeriodPreview,
 } from "@/lib/offerTrackingPeriod";
@@ -207,7 +208,10 @@ function OfferFormSectionNav({ showReference }: { showReference: boolean }) {
         { id: "offer-section-media", label: "Logo & Medias" },
         { id: "offer-section-policy", label: "Terms & Conditions" },
         { id: "offer-section-tracking", label: "Partner & Tracking link" },
-        { id: "offer-section-tracking-period", label: "Cashback tracking period" },
+        {
+          id: "offer-section-tracking-period",
+          label: "Cashback tracking period",
+        },
       ] as const,
     [showReference],
   );
@@ -650,7 +654,9 @@ const FormOffer = ({
     form.commission_store !== highestRowCashback
   ) {
     setForm((prev) => ({ ...prev, commission_store: highestRowCashback }));
-    setCommissionRaw(String(reversePlatformFee(highestRowCashback, feePercent)));
+    setCommissionRaw(
+      String(reversePlatformFee(highestRowCashback, feePercent)),
+    );
   }
 
   // The single-commission controls are read-only when per-row rates drive the
@@ -959,6 +965,8 @@ const FormOffer = ({
   const [savingTrackingPeriod, setSavingTrackingPeriod] = useState(false);
   const [trackingPeriodSnapshot, setTrackingPeriodSnapshot] = useState<{
     tracking_period_mode: "auto" | "manual";
+    tracking_mode: "auto" | "manual";
+    confirm_mode: "auto" | "manual";
     tracking_days: number | null;
     confirm_days: number | null;
     flow_type: "three_step" | "two_step";
@@ -972,6 +980,8 @@ const FormOffer = ({
   const beginEditTrackingPeriod = () => {
     setTrackingPeriodSnapshot({
       tracking_period_mode: form.tracking_period_mode,
+      tracking_mode: form.tracking_mode,
+      confirm_mode: form.confirm_mode,
       tracking_days: form.tracking_days,
       confirm_days: form.confirm_days,
       flow_type: form.flow_type,
@@ -992,34 +1002,64 @@ const FormOffer = ({
 
   const saveTrackingPeriodEdit = async () => {
     if (!form.id) return;
+    // In two-step flow the single visible window IS confirm, so tracking follows
+    // it — otherwise an admin could pin a hidden window they cannot see.
+    const combined = form.flow_type === "two_step";
+    const trackingManual = combined
+      ? form.confirm_mode === "manual"
+      : form.tracking_mode === "manual";
+    const confirmManual = form.confirm_mode === "manual";
+
+    // Each pinned window is validated on its OWN value. Requiring both (the old
+    // shared-switch behaviour) would reject a save that pins only one.
+    const needs: string[] = [];
+    if (trackingManual && !isValidTrackingDayCount(form.tracking_days)) {
+      needs.push(combined ? "the combined window" : "the tracking window");
+    }
+    if (confirmManual && !isValidTrackingDayCount(form.confirm_days)) {
+      needs.push(combined ? "the combined window" : "the confirm window");
+    }
+    if (needs.length > 0) {
+      setTrackingPeriodSaveError(
+        `Enter a whole number of days between ${MIN_TRACKING_PERIOD_DAYS} and ${MAX_TRACKING_PERIOD_DAYS} for ${[...new Set(needs)].join(" and ")}.`,
+      );
+      return;
+    }
+    // Two-step mirrors the combined value into the hidden tracking field so both
+    // API day-count invariants stay satisfied.
     const manualDays =
-      form.tracking_period_mode === "manual"
+      trackingManual || confirmManual
         ? resolveManualTrackingPeriodDays({
             flow_type: form.flow_type,
-            tracking_days: form.tracking_days,
-            confirm_days: form.confirm_days,
+            tracking_days: trackingManual
+              ? form.tracking_days
+              : (form.tracking_days ?? form.confirm_days),
+            confirm_days: confirmManual
+              ? form.confirm_days
+              : (form.confirm_days ?? form.tracking_days),
           })
         : null;
-    if (form.tracking_period_mode === "manual") {
-      if (!manualDays) {
-        setTrackingPeriodSaveError(
-          form.flow_type === "two_step"
-            ? `Enter a whole combined day count between ${MIN_TRACKING_PERIOD_DAYS} and ${MAX_TRACKING_PERIOD_DAYS}.`
-            : `Enter whole day counts between ${MIN_TRACKING_PERIOD_DAYS} and ${MAX_TRACKING_PERIOD_DAYS} for both windows.`,
-        );
-        return;
-      }
-    }
     setSavingTrackingPeriod(true);
     setTrackingPeriodSaveError(null);
     try {
       const fd = new FormData();
-      fd.append("tracking_period_mode", form.tracking_period_mode);
-      if (form.tracking_period_mode === "manual") {
-        // Day counts only travel in manual mode — auto saves leave the stored
-        // manual values untouched server-side (absent key = no change).
-        fd.append("tracking_days", String(manualDays!.tracking_days));
-        fd.append("confirm_days", String(manualDays!.confirm_days));
+      // Legacy switch stays in step: 'manual' when EITHER window is pinned, so an
+      // older client or reader that only knows this field is not misled.
+      fd.append(
+        "tracking_period_mode",
+        trackingManual || confirmManual ? "manual" : "auto",
+      );
+      fd.append("tracking_mode", trackingManual ? "manual" : "auto");
+      fd.append("confirm_mode", confirmManual ? "manual" : "auto");
+      if (manualDays) {
+        // Day counts only travel when a window is pinned; an auto save leaves the
+        // stored values untouched server-side (absent key = no change).
+        if (trackingManual) {
+          fd.append("tracking_days", String(manualDays.tracking_days));
+        }
+        if (confirmManual) {
+          fd.append("confirm_days", String(manualDays.confirm_days));
+        }
       }
       // Flow + subtitles always travel: an empty subtitle is an explicit
       // clear back to the default caption (coerceOptionalText semantics).
@@ -1035,7 +1075,12 @@ const FormOffer = ({
         ...prev,
         snapshot: {
           ...prev.snapshot,
-          tracking_period_mode: form.tracking_period_mode,
+          tracking_period_mode:
+            form.tracking_mode === "manual" || form.confirm_mode === "manual"
+              ? "manual"
+              : "auto",
+          tracking_mode: form.tracking_mode,
+          confirm_mode: form.confirm_mode,
           tracking_days: manualDays?.tracking_days ?? form.tracking_days,
           confirm_days: manualDays?.confirm_days ?? form.confirm_days,
           flow_type: form.flow_type,
@@ -1399,7 +1444,9 @@ const FormOffer = ({
   // commission/max-cap/product-type lines via a partial PATCH (mirrors Brand Info).
   const [editingCashback, setEditingCashback] = useState(false);
   const [savingCashback, setSavingCashback] = useState(false);
-  const [cashbackSaveError, setCashbackSaveError] = useState<string | null>(null);
+  const [cashbackSaveError, setCashbackSaveError] = useState<string | null>(
+    null,
+  );
   // Bump to remount the locked fieldset so uncontrolled controls (the Switch's
   // defaultChecked, defaultValue inputs) re-read the form after a Cancel revert.
   const [cashbackEditKey, setCashbackEditKey] = useState(0);
@@ -1497,10 +1544,7 @@ const FormOffer = ({
     } catch (err) {
       devError("Failed to update cashback:", err);
       setCashbackSaveError(
-        getApiErrorMessage(
-          err,
-          "Could not update cashback. Please try again.",
-        ),
+        getApiErrorMessage(err, "Could not update cashback. Please try again."),
       );
     } finally {
       setSavingCashback(false);
@@ -3248,316 +3292,228 @@ const FormOffer = ({
                     )
                   ) : (
                     <>
-                  <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-[auto_1fr] sm:items-center sm:gap-14">
-                    <PrimaryButton
-                      variant={upsizeLaunched ? "blue" : "default"}
-                      onClick={() => {
-                        const next = !upsizeLaunched;
-                        setUpsizeLaunched(next);
-                        if (next)
-                          setForm((prev) => ({
-                            ...prev,
-                            upsize_all_product_types: true,
-                          }));
-                      }}
-                    >
-                      Launch Upsize Event
-                    </PrimaryButton>
-                    {upsizeLaunched ? (
-                      <div className="flex min-w-0 items-start gap-3 sm:max-w-md">
-                        <Switch
-                          key={`${form.id}-upsize-all-product-types`}
-                          label=""
-                          onChange={(e) =>
-                            setForm({ ...form, upsize_all_product_types: e })
-                          }
-                          defaultChecked={form.upsize_all_product_types}
-                          disabled={isLoading || !editingUpsize}
-                        />
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
-                            All product types
-                          </p>
-                          <p className="text-theme-xs text-gray-500 dark:text-gray-400">
-                            Apply this upsize to all products with one rate.
-                            Turn off to set per-product-type upsize lines.
-                          </p>
-                        </div>
-                      </div>
-                    ) : null}
-                  </div>
-                  {upsizeLaunched ? (
-                    <>
-                      <div className="mt-3">
-                        <p className="mb-1.5 text-sm font-medium text-gray-800 dark:text-gray-200">
-                          Upsize period
-                        </p>
-                        {editingUpsize ? (
-                          <div className="flex flex-wrap items-center gap-3">
-                            <div className="flex flex-1 items-center gap-2">
-                              <div className="min-w-0 flex-1">
-                                <Input
-                                  id="offer-upsize-start"
-                                  type={startDateType}
-                                  placeholder="Start Date"
-                                  ariaLabel="Start Date"
-                                  onFocus={(e) => {
-                                    const el = e.currentTarget;
-                                    setStartDateType("date");
-                                    requestAnimationFrame(() => {
-                                      try {
-                                        el.showPicker?.();
-                                      } catch {
-                                        /* showPicker needs a user gesture; ignore if blocked */
-                                      }
-                                    });
-                                  }}
-                                  onBlur={(e) => {
-                                    if (!e.currentTarget.value)
-                                      setStartDateType("text");
-                                  }}
-                                  name="upsize_start_date"
-                                  onChange={(e) =>
-                                    setForm({
-                                      ...form,
-                                      upsize_start_date: e.target.value || null,
-                                    })
-                                  }
-                                  defaultValue={form.upsize_start_date ?? ""}
-                                  disabled={isLoading}
-                                />
-                              </div>
-                              <TimeFieldHM
-                                ariaLabel="Start time"
-                                value={form.upsize_start_time ?? ""}
-                                onChange={(next) =>
-                                  setForm({
-                                    ...form,
-                                    upsize_start_time: next || null,
-                                  })
-                                }
-                                disabled={isLoading}
-                              />
-                            </div>
-                            <span className="text-sm text-gray-500 dark:text-gray-400">
-                              to
-                            </span>
-                            <div className="flex flex-1 items-center gap-2">
-                              <div className="min-w-0 flex-1">
-                                <Input
-                                  id="offer-upsize-end"
-                                  type={endDateType}
-                                  placeholder="End Date"
-                                  ariaLabel="End Date"
-                                  onFocus={(e) => {
-                                    const el = e.currentTarget;
-                                    setEndDateType("date");
-                                    requestAnimationFrame(() => {
-                                      try {
-                                        el.showPicker?.();
-                                      } catch {
-                                        /* showPicker needs a user gesture; ignore if blocked */
-                                      }
-                                    });
-                                  }}
-                                  onBlur={(e) => {
-                                    if (!e.currentTarget.value)
-                                      setEndDateType("text");
-                                  }}
-                                  name="upsize_end_date"
-                                  onChange={(e) =>
-                                    setForm({
-                                      ...form,
-                                      upsize_end_date: e.target.value || null,
-                                    })
-                                  }
-                                  defaultValue={form.upsize_end_date ?? ""}
-                                  disabled={isLoading}
-                                />
-                              </div>
-                              <TimeFieldHM
-                                ariaLabel="End time"
-                                value={form.upsize_end_time ?? ""}
-                                onChange={(next) =>
-                                  setForm({
-                                    ...form,
-                                    upsize_end_time: next || null,
-                                  })
-                                }
-                                disabled={isLoading}
-                              />
+                      <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-[auto_1fr] sm:items-center sm:gap-14">
+                        <PrimaryButton
+                          variant={upsizeLaunched ? "blue" : "default"}
+                          onClick={() => {
+                            const next = !upsizeLaunched;
+                            setUpsizeLaunched(next);
+                            if (next)
+                              setForm((prev) => ({
+                                ...prev,
+                                upsize_all_product_types: true,
+                              }));
+                          }}
+                        >
+                          Launch Upsize Event
+                        </PrimaryButton>
+                        {upsizeLaunched ? (
+                          <div className="flex min-w-0 items-start gap-3 sm:max-w-md">
+                            <Switch
+                              key={`${form.id}-upsize-all-product-types`}
+                              label=""
+                              onChange={(e) =>
+                                setForm({
+                                  ...form,
+                                  upsize_all_product_types: e,
+                                })
+                              }
+                              defaultChecked={form.upsize_all_product_types}
+                              disabled={isLoading || !editingUpsize}
+                            />
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
+                                All product types
+                              </p>
+                              <p className="text-theme-xs text-gray-500 dark:text-gray-400">
+                                Apply this upsize to all products with one rate.
+                                Turn off to set per-product-type upsize lines.
+                              </p>
                             </div>
                           </div>
-                        ) : (
-                          <p className={CASHBACK_READONLY_VALUE}>
-                            {formatUpsizePeriod(
-                              form.upsize_start_date,
-                              form.upsize_start_time,
-                              form.upsize_end_date,
-                              form.upsize_end_time,
-                            )}
-                          </p>
-                        )}
+                        ) : null}
                       </div>
-                      <div className="mt-3 flex flex-col gap-4 rounded-xl border border-gray-300 bg-gray-50/50 p-4 dark:border-gray-600 dark:bg-gray-800/30">
-                        {!form.upsize_all_product_types ? (
-                          <>
-                            <ul className="space-y-4">
-                              {[upsizeDraft].map((row, i) => {
-                                const baseId = `offer-upsize-draft-${form.id || "new"}-${i}`;
-                                return (
-                                  <li
-                                    key={i}
-                                    className="flex flex-col gap-4 [&:not(:first-child)]:border-t [&:not(:first-child)]:border-gray-200 [&:not(:first-child)]:pt-4 dark:[&:not(:first-child)]:border-gray-700"
-                                  >
-                                    <div className="flex flex-wrap items-center gap-3">
-                                      <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                                        Insert :
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          updateUpsizeDraft({
-                                            is_tagline: false,
-                                          })
-                                        }
-                                        disabled={isLoading}
-                                        aria-pressed={!row.is_tagline}
-                                        className={`${
-                                          !row.is_tagline
-                                            ? COMMISSION_MODE_TOGGLE_ACTIVE
-                                            : COMMISSION_MODE_TOGGLE_INACTIVE
-                                        } touch-manipulation`}
+                      {upsizeLaunched ? (
+                        <>
+                          <div className="mt-3">
+                            <p className="mb-1.5 text-sm font-medium text-gray-800 dark:text-gray-200">
+                              Upsize period
+                            </p>
+                            {editingUpsize ? (
+                              <div className="flex flex-wrap items-center gap-3">
+                                <div className="flex flex-1 items-center gap-2">
+                                  <div className="min-w-0 flex-1">
+                                    <Input
+                                      id="offer-upsize-start"
+                                      type={startDateType}
+                                      placeholder="Start Date"
+                                      ariaLabel="Start Date"
+                                      onFocus={(e) => {
+                                        const el = e.currentTarget;
+                                        setStartDateType("date");
+                                        requestAnimationFrame(() => {
+                                          try {
+                                            el.showPicker?.();
+                                          } catch {
+                                            /* showPicker needs a user gesture; ignore if blocked */
+                                          }
+                                        });
+                                      }}
+                                      onBlur={(e) => {
+                                        if (!e.currentTarget.value)
+                                          setStartDateType("text");
+                                      }}
+                                      name="upsize_start_date"
+                                      onChange={(e) =>
+                                        setForm({
+                                          ...form,
+                                          upsize_start_date:
+                                            e.target.value || null,
+                                        })
+                                      }
+                                      defaultValue={
+                                        form.upsize_start_date ?? ""
+                                      }
+                                      disabled={isLoading}
+                                    />
+                                  </div>
+                                  <TimeFieldHM
+                                    ariaLabel="Start time"
+                                    value={form.upsize_start_time ?? ""}
+                                    onChange={(next) =>
+                                      setForm({
+                                        ...form,
+                                        upsize_start_time: next || null,
+                                      })
+                                    }
+                                    disabled={isLoading}
+                                  />
+                                </div>
+                                <span className="text-sm text-gray-500 dark:text-gray-400">
+                                  to
+                                </span>
+                                <div className="flex flex-1 items-center gap-2">
+                                  <div className="min-w-0 flex-1">
+                                    <Input
+                                      id="offer-upsize-end"
+                                      type={endDateType}
+                                      placeholder="End Date"
+                                      ariaLabel="End Date"
+                                      onFocus={(e) => {
+                                        const el = e.currentTarget;
+                                        setEndDateType("date");
+                                        requestAnimationFrame(() => {
+                                          try {
+                                            el.showPicker?.();
+                                          } catch {
+                                            /* showPicker needs a user gesture; ignore if blocked */
+                                          }
+                                        });
+                                      }}
+                                      onBlur={(e) => {
+                                        if (!e.currentTarget.value)
+                                          setEndDateType("text");
+                                      }}
+                                      name="upsize_end_date"
+                                      onChange={(e) =>
+                                        setForm({
+                                          ...form,
+                                          upsize_end_date:
+                                            e.target.value || null,
+                                        })
+                                      }
+                                      defaultValue={form.upsize_end_date ?? ""}
+                                      disabled={isLoading}
+                                    />
+                                  </div>
+                                  <TimeFieldHM
+                                    ariaLabel="End time"
+                                    value={form.upsize_end_time ?? ""}
+                                    onChange={(next) =>
+                                      setForm({
+                                        ...form,
+                                        upsize_end_time: next || null,
+                                      })
+                                    }
+                                    disabled={isLoading}
+                                  />
+                                </div>
+                              </div>
+                            ) : (
+                              <p className={CASHBACK_READONLY_VALUE}>
+                                {formatUpsizePeriod(
+                                  form.upsize_start_date,
+                                  form.upsize_start_time,
+                                  form.upsize_end_date,
+                                  form.upsize_end_time,
+                                )}
+                              </p>
+                            )}
+                          </div>
+                          <div className="mt-3 flex flex-col gap-4 rounded-xl border border-gray-300 bg-gray-50/50 p-4 dark:border-gray-600 dark:bg-gray-800/30">
+                            {!form.upsize_all_product_types ? (
+                              <>
+                                <ul className="space-y-4">
+                                  {[upsizeDraft].map((row, i) => {
+                                    const baseId = `offer-upsize-draft-${form.id || "new"}-${i}`;
+                                    return (
+                                      <li
+                                        key={i}
+                                        className="flex flex-col gap-4 [&:not(:first-child)]:border-t [&:not(:first-child)]:border-gray-200 [&:not(:first-child)]:pt-4 dark:[&:not(:first-child)]:border-gray-700"
                                       >
-                                        Product type
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          updateUpsizeDraft({
-                                            is_tagline: true,
-                                          })
-                                        }
-                                        disabled={isLoading}
-                                        aria-pressed={!!row.is_tagline}
-                                        className={`${
-                                          row.is_tagline
-                                            ? COMMISSION_MODE_TOGGLE_ACTIVE
-                                            : COMMISSION_MODE_TOGGLE_INACTIVE
-                                        } touch-manipulation`}
-                                      >
-                                        Tagline
-                                      </button>
-                                    </div>
-                                    {row.is_tagline ? (
-                                      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:gap-3">
-                                        <div className="min-w-0 flex-1">
-                                          <label
-                                            htmlFor={`${baseId}-tagline`}
-                                            className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                                          >
-                                            Tagline (group heading)
-                                          </label>
-                                          <Input
-                                            id={`${baseId}-tagline`}
-                                            type="text"
-                                            placeholder="e.g. Cashback list that excludes China & Japan"
-                                            ariaLabel="Upsize tagline group heading"
-                                            value={row.name}
-                                            onChange={(e) =>
+                                        <div className="flex flex-wrap items-center gap-3">
+                                          <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                                            Insert :
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
                                               updateUpsizeDraft({
-                                                name: e.target.value,
+                                                is_tagline: false,
                                               })
                                             }
                                             disabled={isLoading}
-                                            autoComplete="off"
-                                            className="min-h-11 w-full touch-manipulation !text-base sm:!text-sm"
-                                          />
+                                            aria-pressed={!row.is_tagline}
+                                            className={`${
+                                              !row.is_tagline
+                                                ? COMMISSION_MODE_TOGGLE_ACTIVE
+                                                : COMMISSION_MODE_TOGGLE_INACTIVE
+                                            } touch-manipulation`}
+                                          >
+                                            Product type
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              updateUpsizeDraft({
+                                                is_tagline: true,
+                                              })
+                                            }
+                                            disabled={isLoading}
+                                            aria-pressed={!!row.is_tagline}
+                                            className={`${
+                                              row.is_tagline
+                                                ? COMMISSION_MODE_TOGGLE_ACTIVE
+                                                : COMMISSION_MODE_TOGGLE_INACTIVE
+                                            } touch-manipulation`}
+                                          >
+                                            Tagline
+                                          </button>
                                         </div>
-                                      </div>
-                                    ) : (
-                                      <>
-                                        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:gap-3">
-                                          <div className="min-w-0 flex-1">
-                                            <label
-                                              htmlFor={`${baseId}-name`}
-                                              className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                                            >
-                                              Product type name
-                                            </label>
-                                            <select
-                                              id={`${baseId}-name`}
-                                              className="shadow-theme-xs min-h-11 w-full min-w-0 touch-manipulation rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-base text-gray-900 sm:text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-                                              value={
-                                                row.is_others
-                                                  ? "__others__"
-                                                  : row.name
-                                              }
-                                              onChange={(e) =>
-                                                e.target.value === "__others__"
-                                                  ? updateUpsizeDraft({
-                                                      is_others: true,
-                                                      name: "",
-                                                      // No product type to supply a
-                                                      // default description → force Re-write.
-                                                      description_rewrite: true,
-                                                    })
-                                                  : updateUpsizeDraft({
-                                                      is_others: false,
-                                                      name: e.target.value,
-                                                      description_rewrite: false,
-                                                      description: "",
-                                                    })
-                                              }
-                                              disabled={isLoading}
-                                            >
-                                              <option value="">
-                                                Select product type…
-                                              </option>
-                                              {upsizeProductTypeNameOptions.map(
-                                                (name) => (
-                                                  <option
-                                                    key={name}
-                                                    value={name}
-                                                  >
-                                                    {name}
-                                                  </option>
-                                                ),
-                                              )}
-                                              {!row.is_others &&
-                                              row.name.trim() &&
-                                              !upsizeProductTypeNameOptions.includes(
-                                                row.name.trim(),
-                                              ) ? (
-                                                <option value={row.name.trim()}>
-                                                  {row.name.trim()} (saved — add
-                                                  under Product Type to pick)
-                                                </option>
-                                              ) : null}
-                                              <option value="__others__">
-                                                Others (custom)
-                                              </option>
-                                            </select>
-                                            {!row.is_others &&
-                                            upsizeProductTypeNameOptions.length ===
-                                              0 ? (
-                                              <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
-                                                Add named lines under{" "}
-                                                <span className="font-medium">
-                                                  Brand Info → Product Type
-                                                </span>{" "}
-                                                first, or turn off{" "}
-                                                <span className="font-medium">
-                                                  all product types
-                                                </span>{" "}
-                                                if those rows are hidden.
-                                              </p>
-                                            ) : null}
-                                            {row.is_others ? (
+                                        {row.is_tagline ? (
+                                          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:gap-3">
+                                            <div className="min-w-0 flex-1">
+                                              <label
+                                                htmlFor={`${baseId}-tagline`}
+                                                className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+                                              >
+                                                Tagline (group heading)
+                                              </label>
                                               <Input
+                                                id={`${baseId}-tagline`}
                                                 type="text"
-                                                placeholder="e.g. Electronics"
-                                                ariaLabel="Custom product type name"
+                                                placeholder="e.g. Cashback list that excludes China & Japan"
+                                                ariaLabel="Upsize tagline group heading"
                                                 value={row.name}
                                                 onChange={(e) =>
                                                   updateUpsizeDraft({
@@ -3566,428 +3522,540 @@ const FormOffer = ({
                                                 }
                                                 disabled={isLoading}
                                                 autoComplete="off"
-                                                className="mt-2 min-h-11 w-full touch-manipulation !text-base sm:!text-sm"
+                                                className="min-h-11 w-full touch-manipulation !text-base sm:!text-sm"
                                               />
-                                            ) : null}
+                                            </div>
                                           </div>
-                                        </div>
-                                        <div>
-                                          {/* #467 — off-by-default switch; hide input until on */}
-                                          <div className="mb-1.5 flex flex-wrap items-center gap-3">
-                                            <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                                              Product description
-                                            </span>
-                                            <Switch
-                                              label=""
-                                              ariaLabel="Rewrite product description"
-                                              checked={
-                                                !!row.description_rewrite ||
-                                                !!row.is_others
-                                              }
-                                              onChange={(on) =>
-                                                updateUpsizeDraft({
-                                                  description_rewrite: on,
-                                                  description: on
-                                                    ? row.description?.trim()
-                                                      ? row.description
-                                                      : (productTypeDescByName.get(
-                                                          row.name.trim(),
-                                                        ) ?? "")
-                                                    : "",
-                                                })
-                                              }
-                                              disabled={
-                                                isLoading || !!row.is_others
-                                              }
-                                            />
-                                          </div>
-                                          {row.description_rewrite ||
-                                          row.is_others ? (
-                                            <Input
-                                              type="text"
-                                              placeholder="Re-write the description for this promo"
-                                              ariaLabel={`Re-written description for ${row.name.trim()}`}
-                                              value={row.description ?? ""}
-                                              onChange={(e) =>
-                                                updateUpsizeDraft({
-                                                  description: e.target.value,
-                                                })
-                                              }
-                                              disabled={isLoading}
-                                              autoComplete="off"
-                                              className="min-h-11 w-full touch-manipulation !text-base sm:!text-sm"
-                                            />
-                                          ) : null}
-                                        </div>
-                                        <div className="flex flex-wrap items-center gap-6">
-                                          <div className="flex flex-wrap items-center gap-3">
-                                            <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                                              Pay in :
-                                            </span>
-                                            <button
-                                              type="button"
-                                              onClick={() =>
-                                                updateUpsizeDraft({
-                                                  pay_in: "cashback",
-                                                })
-                                              }
-                                              disabled={isLoading}
-                                              aria-pressed={
-                                                (row.pay_in ?? "cashback") ===
-                                                "cashback"
-                                              }
-                                              className={`${
-                                                (row.pay_in ?? "cashback") ===
-                                                "cashback"
-                                                  ? COMMISSION_MODE_TOGGLE_ACTIVE
-                                                  : COMMISSION_MODE_TOGGLE_INACTIVE
-                                              } touch-manipulation`}
-                                            >
-                                              Cashback %
-                                            </button>
-                                            <button
-                                              type="button"
-                                              onClick={() =>
-                                                updateUpsizeDraft({
-                                                  pay_in: "cash",
-                                                })
-                                              }
-                                              disabled={isLoading}
-                                              aria-pressed={
-                                                row.pay_in === "cash"
-                                              }
-                                              className={`${
-                                                row.pay_in === "cash"
-                                                  ? COMMISSION_MODE_TOGGLE_ACTIVE
-                                                  : COMMISSION_MODE_TOGGLE_INACTIVE
-                                              } touch-manipulation`}
-                                            >
-                                              Cash
-                                            </button>
-                                          </div>
-                                          <div className="flex flex-1 items-center gap-3">
-                                            {(row.pay_in ?? "cashback") ===
-                                            "cashback" ? (
-                                              <>
-                                                <div className="min-w-0 flex-1">
-                                                  <Input
-                                                    type="text"
-                                                    placeholder="Raw %"
-                                                    ariaLabel={`Raw % for ${row.name.trim()}`}
-                                                    value={
-                                                      row.commission_raw ?? ""
-                                                    }
-                                                    onChange={(e) =>
-                                                      updateUpsizeDraft({
-                                                        commission_raw:
-                                                          e.target.value,
-                                                        commission_info:
-                                                          netCommissionFromRaw(
-                                                            e.target.value,
-                                                            feePercent,
-                                                          ),
-                                                      })
-                                                    }
-                                                    disabled={isLoading}
-                                                    autoComplete="off"
-                                                    className="min-h-11 w-full touch-manipulation !text-base sm:!text-sm"
-                                                  />
-                                                </div>
-                                                <div className="min-w-0 flex-1">
-                                                  <Input
-                                                    type="text"
-                                                    placeholder={`% after ${feePercent}% fee`}
-                                                    ariaLabel={`% after ${feePercent}% fee for ${row.name.trim()}`}
-                                                    value={netCommissionFromRaw(
-                                                      row.commission_raw ?? "",
-                                                      feePercent,
-                                                    )}
-                                                    disabled
-                                                    className="min-h-11 w-full touch-manipulation !text-base sm:!text-sm"
-                                                  />
-                                                </div>
-                                              </>
-                                            ) : (
-                                              <>
-                                                <div className="min-w-0 flex-1">
-                                                  <Input
-                                                    type="text"
-                                                    placeholder="Amount"
-                                                    ariaLabel={`Amount for ${row.name.trim()}`}
-                                                    value={row.amount ?? ""}
-                                                    onChange={(e) =>
-                                                      updateUpsizeDraft({
-                                                        amount:
-                                                          e.target.value === ""
-                                                            ? null
-                                                            : Number(
-                                                                e.target.value,
-                                                              ),
-                                                      })
-                                                    }
-                                                    disabled={isLoading}
-                                                    autoComplete="off"
-                                                    className="min-h-11 w-full touch-manipulation !text-base sm:!text-sm"
-                                                  />
-                                                </div>
-                                                <div className="min-w-0 flex-1">
-                                                  <select
-                                                    value={
-                                                      row.currency ?? "THB"
-                                                    }
-                                                    onChange={(e) =>
-                                                      updateUpsizeDraft({
-                                                        currency:
-                                                          e.target.value,
-                                                      })
-                                                    }
-                                                    disabled={isLoading}
-                                                    aria-label={`Currency for ${row.name.trim()}`}
-                                                    className="focus:border-brand-300 focus:ring-brand-500/10 h-11 w-full rounded-lg border border-gray-300 bg-white px-4 text-sm text-gray-800 focus:ring-3 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
-                                                  >
-                                                    <option value="THB">
-                                                      THB
-                                                    </option>
-                                                    <option value="USD">
-                                                      USD
-                                                    </option>
-                                                  </select>
-                                                </div>
-                                              </>
-                                            )}
-                                          </div>
-                                        </div>
-                                      </>
-                                    )}
-                                  </li>
-                                );
-                              })}
-                            </ul>
-                          </>
-                        ) : null}
-                        {form.upsize_all_product_types ? (
-                          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                            {form.upsize_all_product_types ? (
-                              <>
-                                <div className="sm:col-span-2">
-                                  <FieldLabel
-                                    label="Upsize commission (%)"
-                                    description="Commission during the promo."
-                                  />
-                                  <div className="mb-2 flex flex-wrap gap-2">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setUpsizeCommissionMode("auto")
-                                      }
-                                      disabled={isLoading}
-                                      aria-pressed={
-                                        upsizeCommissionMode === "auto"
-                                      }
-                                      className={`${
-                                        upsizeCommissionMode === "auto"
-                                          ? COMMISSION_MODE_TOGGLE_ACTIVE
-                                          : COMMISSION_MODE_TOGGLE_INACTIVE
-                                      } touch-manipulation`}
-                                    >
-                                      {`Auto applying with ${feePercent}% fee`}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setUpsizeCommissionMode("manual")
-                                      }
-                                      disabled={isLoading}
-                                      aria-pressed={
-                                        upsizeCommissionMode === "manual"
-                                      }
-                                      className={`${
-                                        upsizeCommissionMode === "manual"
-                                          ? COMMISSION_MODE_TOGGLE_ACTIVE
-                                          : COMMISSION_MODE_TOGGLE_INACTIVE
-                                      } touch-manipulation`}
-                                    >
-                                      Manual
-                                    </button>
-                                  </div>
-                                  <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
-                                    {upsizeCommissionMode === "auto" ? (
-                                      <>
-                                        <div className="min-w-0">
-                                          <p className="mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
-                                            Raw %
-                                          </p>
-                                          {editingUpsize ? (
-                                            <Input
-                                              type="text"
-                                              name="upsize_commission_raw"
-                                              value={upsizeCommissionRaw}
-                                              onChange={(e) => {
-                                                const v = e.target.value;
-                                                setUpsizeCommissionRawEdited(
-                                                  true,
-                                                );
-                                                setUpsizeCommissionRaw(v);
-                                                const n = Number(v);
-                                                setForm((prev) => ({
-                                                  ...prev,
-                                                  upsize_special_commission:
-                                                    v.trim() === "" ||
-                                                    Number.isNaN(n)
-                                                      ? null
-                                                      : applyPlatformFee(
-                                                          n,
-                                                          feePercent,
-                                                        ),
-                                                }));
-                                              }}
-                                              disabled={isLoading}
-                                            />
-                                          ) : (
-                                            <p
-                                              className={
-                                                CASHBACK_READONLY_VALUE
-                                              }
-                                            >
-                                              {upsizeCommissionRaw.trim()
-                                                ? upsizeCommissionRaw
-                                                : "—"}
-                                            </p>
-                                          )}
-                                        </div>
-                                        <div className="min-w-0">
-                                          <p className="mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
-                                            % after {feePercent}% fee
-                                          </p>
-                                          {editingUpsize ? (
-                                            <Input
-                                              type="text"
-                                              name="upsize_special_commission"
-                                              value={
-                                                form.upsize_special_commission ??
-                                                ""
-                                              }
-                                              disabled
-                                            />
-                                          ) : (
-                                            <p
-                                              className={
-                                                CASHBACK_READONLY_VALUE
-                                              }
-                                            >
-                                              {form.upsize_special_commission !=
-                                              null
-                                                ? form.upsize_special_commission
-                                                : "—"}
-                                            </p>
-                                          )}
-                                        </div>
-                                      </>
-                                    ) : (
-                                      <div className="min-w-0">
-                                        {editingUpsize ? (
-                                          <Input
-                                            type="text"
-                                            name="upsize_special_commission"
-                                            value={
-                                              form.upsize_special_commission ??
-                                              ""
-                                            }
-                                            onChange={(e) => {
-                                              const v = e.target.value;
-                                              const n = Number(v);
-                                              setForm((prev) => ({
-                                                ...prev,
-                                                upsize_special_commission:
-                                                  v.trim() === "" ||
-                                                  !Number.isFinite(n)
-                                                    ? null
-                                                    : n,
-                                              }));
-                                            }}
-                                            disabled={isLoading}
-                                          />
                                         ) : (
-                                          <p
-                                            className={CASHBACK_READONLY_VALUE}
-                                          >
-                                            {form.upsize_special_commission !=
-                                            null
-                                              ? form.upsize_special_commission
-                                              : "—"}
-                                          </p>
+                                          <>
+                                            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:gap-3">
+                                              <div className="min-w-0 flex-1">
+                                                <label
+                                                  htmlFor={`${baseId}-name`}
+                                                  className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+                                                >
+                                                  Product type name
+                                                </label>
+                                                <select
+                                                  id={`${baseId}-name`}
+                                                  className="shadow-theme-xs min-h-11 w-full min-w-0 touch-manipulation rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-base text-gray-900 sm:text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                                                  value={
+                                                    row.is_others
+                                                      ? "__others__"
+                                                      : row.name
+                                                  }
+                                                  onChange={(e) =>
+                                                    e.target.value ===
+                                                    "__others__"
+                                                      ? updateUpsizeDraft({
+                                                          is_others: true,
+                                                          name: "",
+                                                          // No product type to supply a
+                                                          // default description → force Re-write.
+                                                          description_rewrite: true,
+                                                        })
+                                                      : updateUpsizeDraft({
+                                                          is_others: false,
+                                                          name: e.target.value,
+                                                          description_rewrite: false,
+                                                          description: "",
+                                                        })
+                                                  }
+                                                  disabled={isLoading}
+                                                >
+                                                  <option value="">
+                                                    Select product type…
+                                                  </option>
+                                                  {upsizeProductTypeNameOptions.map(
+                                                    (name) => (
+                                                      <option
+                                                        key={name}
+                                                        value={name}
+                                                      >
+                                                        {name}
+                                                      </option>
+                                                    ),
+                                                  )}
+                                                  {!row.is_others &&
+                                                  row.name.trim() &&
+                                                  !upsizeProductTypeNameOptions.includes(
+                                                    row.name.trim(),
+                                                  ) ? (
+                                                    <option
+                                                      value={row.name.trim()}
+                                                    >
+                                                      {row.name.trim()} (saved —
+                                                      add under Product Type to
+                                                      pick)
+                                                    </option>
+                                                  ) : null}
+                                                  <option value="__others__">
+                                                    Others (custom)
+                                                  </option>
+                                                </select>
+                                                {!row.is_others &&
+                                                upsizeProductTypeNameOptions.length ===
+                                                  0 ? (
+                                                  <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                                                    Add named lines under{" "}
+                                                    <span className="font-medium">
+                                                      Brand Info → Product Type
+                                                    </span>{" "}
+                                                    first, or turn off{" "}
+                                                    <span className="font-medium">
+                                                      all product types
+                                                    </span>{" "}
+                                                    if those rows are hidden.
+                                                  </p>
+                                                ) : null}
+                                                {row.is_others ? (
+                                                  <Input
+                                                    type="text"
+                                                    placeholder="e.g. Electronics"
+                                                    ariaLabel="Custom product type name"
+                                                    value={row.name}
+                                                    onChange={(e) =>
+                                                      updateUpsizeDraft({
+                                                        name: e.target.value,
+                                                      })
+                                                    }
+                                                    disabled={isLoading}
+                                                    autoComplete="off"
+                                                    className="mt-2 min-h-11 w-full touch-manipulation !text-base sm:!text-sm"
+                                                  />
+                                                ) : null}
+                                              </div>
+                                            </div>
+                                            <div>
+                                              {/* #467 — off-by-default switch; hide input until on */}
+                                              <div className="mb-1.5 flex flex-wrap items-center gap-3">
+                                                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                                                  Product description
+                                                </span>
+                                                <Switch
+                                                  label=""
+                                                  ariaLabel="Rewrite product description"
+                                                  checked={
+                                                    !!row.description_rewrite ||
+                                                    !!row.is_others
+                                                  }
+                                                  onChange={(on) =>
+                                                    updateUpsizeDraft({
+                                                      description_rewrite: on,
+                                                      description: on
+                                                        ? row.description?.trim()
+                                                          ? row.description
+                                                          : (productTypeDescByName.get(
+                                                              row.name.trim(),
+                                                            ) ?? "")
+                                                        : "",
+                                                    })
+                                                  }
+                                                  disabled={
+                                                    isLoading || !!row.is_others
+                                                  }
+                                                />
+                                              </div>
+                                              {row.description_rewrite ||
+                                              row.is_others ? (
+                                                <Input
+                                                  type="text"
+                                                  placeholder="Re-write the description for this promo"
+                                                  ariaLabel={`Re-written description for ${row.name.trim()}`}
+                                                  value={row.description ?? ""}
+                                                  onChange={(e) =>
+                                                    updateUpsizeDraft({
+                                                      description:
+                                                        e.target.value,
+                                                    })
+                                                  }
+                                                  disabled={isLoading}
+                                                  autoComplete="off"
+                                                  className="min-h-11 w-full touch-manipulation !text-base sm:!text-sm"
+                                                />
+                                              ) : null}
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-6">
+                                              <div className="flex flex-wrap items-center gap-3">
+                                                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                                                  Pay in :
+                                                </span>
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    updateUpsizeDraft({
+                                                      pay_in: "cashback",
+                                                    })
+                                                  }
+                                                  disabled={isLoading}
+                                                  aria-pressed={
+                                                    (row.pay_in ??
+                                                      "cashback") === "cashback"
+                                                  }
+                                                  className={`${
+                                                    (row.pay_in ??
+                                                      "cashback") === "cashback"
+                                                      ? COMMISSION_MODE_TOGGLE_ACTIVE
+                                                      : COMMISSION_MODE_TOGGLE_INACTIVE
+                                                  } touch-manipulation`}
+                                                >
+                                                  Cashback %
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    updateUpsizeDraft({
+                                                      pay_in: "cash",
+                                                    })
+                                                  }
+                                                  disabled={isLoading}
+                                                  aria-pressed={
+                                                    row.pay_in === "cash"
+                                                  }
+                                                  className={`${
+                                                    row.pay_in === "cash"
+                                                      ? COMMISSION_MODE_TOGGLE_ACTIVE
+                                                      : COMMISSION_MODE_TOGGLE_INACTIVE
+                                                  } touch-manipulation`}
+                                                >
+                                                  Cash
+                                                </button>
+                                              </div>
+                                              <div className="flex flex-1 items-center gap-3">
+                                                {(row.pay_in ?? "cashback") ===
+                                                "cashback" ? (
+                                                  <>
+                                                    <div className="min-w-0 flex-1">
+                                                      <Input
+                                                        type="text"
+                                                        placeholder="Raw %"
+                                                        ariaLabel={`Raw % for ${row.name.trim()}`}
+                                                        value={
+                                                          row.commission_raw ??
+                                                          ""
+                                                        }
+                                                        onChange={(e) =>
+                                                          updateUpsizeDraft({
+                                                            commission_raw:
+                                                              e.target.value,
+                                                            commission_info:
+                                                              netCommissionFromRaw(
+                                                                e.target.value,
+                                                                feePercent,
+                                                              ),
+                                                          })
+                                                        }
+                                                        disabled={isLoading}
+                                                        autoComplete="off"
+                                                        className="min-h-11 w-full touch-manipulation !text-base sm:!text-sm"
+                                                      />
+                                                    </div>
+                                                    <div className="min-w-0 flex-1">
+                                                      <Input
+                                                        type="text"
+                                                        placeholder={`% after ${feePercent}% fee`}
+                                                        ariaLabel={`% after ${feePercent}% fee for ${row.name.trim()}`}
+                                                        value={netCommissionFromRaw(
+                                                          row.commission_raw ??
+                                                            "",
+                                                          feePercent,
+                                                        )}
+                                                        disabled
+                                                        className="min-h-11 w-full touch-manipulation !text-base sm:!text-sm"
+                                                      />
+                                                    </div>
+                                                  </>
+                                                ) : (
+                                                  <>
+                                                    <div className="min-w-0 flex-1">
+                                                      <Input
+                                                        type="text"
+                                                        placeholder="Amount"
+                                                        ariaLabel={`Amount for ${row.name.trim()}`}
+                                                        value={row.amount ?? ""}
+                                                        onChange={(e) =>
+                                                          updateUpsizeDraft({
+                                                            amount:
+                                                              e.target.value ===
+                                                              ""
+                                                                ? null
+                                                                : Number(
+                                                                    e.target
+                                                                      .value,
+                                                                  ),
+                                                          })
+                                                        }
+                                                        disabled={isLoading}
+                                                        autoComplete="off"
+                                                        className="min-h-11 w-full touch-manipulation !text-base sm:!text-sm"
+                                                      />
+                                                    </div>
+                                                    <div className="min-w-0 flex-1">
+                                                      <select
+                                                        value={
+                                                          row.currency ?? "THB"
+                                                        }
+                                                        onChange={(e) =>
+                                                          updateUpsizeDraft({
+                                                            currency:
+                                                              e.target.value,
+                                                          })
+                                                        }
+                                                        disabled={isLoading}
+                                                        aria-label={`Currency for ${row.name.trim()}`}
+                                                        className="focus:border-brand-300 focus:ring-brand-500/10 h-11 w-full rounded-lg border border-gray-300 bg-white px-4 text-sm text-gray-800 focus:ring-3 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                                                      >
+                                                        <option value="THB">
+                                                          THB
+                                                        </option>
+                                                        <option value="USD">
+                                                          USD
+                                                        </option>
+                                                      </select>
+                                                    </div>
+                                                  </>
+                                                )}
+                                              </div>
+                                            </div>
+                                          </>
                                         )}
-                                      </div>
-                                    )}
-                                  </div>
-                                </div>
-                                <div className="sm:col-span-2">
-                                  <FieldLabel
-                                    label="Max cap for upsize"
-                                    description={`Maximum cap offered to users during the promo. Enter the value already reduced by ${feePercent}% from the affiliate partner cap.`}
-                                  />
-                                  {editingUpsize ? (
-                                    <Input
-                                      type="number"
-                                      name="upsize_max_cap"
-                                      onChange={(e) =>
-                                        setForm({
-                                          ...form,
-                                          upsize_max_cap:
-                                            e.target.value === ""
-                                              ? null
-                                              : Number(e.target.value),
-                                        })
-                                      }
-                                      defaultValue={form.upsize_max_cap ?? ""}
-                                      disabled={isLoading}
-                                    />
-                                  ) : (
-                                    <p className={CASHBACK_READONLY_VALUE}>
-                                      {form.upsize_max_cap != null
-                                        ? form.upsize_max_cap
-                                        : "—"}
-                                    </p>
-                                  )}
-                                </div>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
                               </>
                             ) : null}
+                            {form.upsize_all_product_types ? (
+                              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                                {form.upsize_all_product_types ? (
+                                  <>
+                                    <div className="sm:col-span-2">
+                                      <FieldLabel
+                                        label="Upsize commission (%)"
+                                        description="Commission during the promo."
+                                      />
+                                      <div className="mb-2 flex flex-wrap gap-2">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setUpsizeCommissionMode("auto")
+                                          }
+                                          disabled={isLoading}
+                                          aria-pressed={
+                                            upsizeCommissionMode === "auto"
+                                          }
+                                          className={`${
+                                            upsizeCommissionMode === "auto"
+                                              ? COMMISSION_MODE_TOGGLE_ACTIVE
+                                              : COMMISSION_MODE_TOGGLE_INACTIVE
+                                          } touch-manipulation`}
+                                        >
+                                          {`Auto applying with ${feePercent}% fee`}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setUpsizeCommissionMode("manual")
+                                          }
+                                          disabled={isLoading}
+                                          aria-pressed={
+                                            upsizeCommissionMode === "manual"
+                                          }
+                                          className={`${
+                                            upsizeCommissionMode === "manual"
+                                              ? COMMISSION_MODE_TOGGLE_ACTIVE
+                                              : COMMISSION_MODE_TOGGLE_INACTIVE
+                                          } touch-manipulation`}
+                                        >
+                                          Manual
+                                        </button>
+                                      </div>
+                                      <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
+                                        {upsizeCommissionMode === "auto" ? (
+                                          <>
+                                            <div className="min-w-0">
+                                              <p className="mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
+                                                Raw %
+                                              </p>
+                                              {editingUpsize ? (
+                                                <Input
+                                                  type="text"
+                                                  name="upsize_commission_raw"
+                                                  value={upsizeCommissionRaw}
+                                                  onChange={(e) => {
+                                                    const v = e.target.value;
+                                                    setUpsizeCommissionRawEdited(
+                                                      true,
+                                                    );
+                                                    setUpsizeCommissionRaw(v);
+                                                    const n = Number(v);
+                                                    setForm((prev) => ({
+                                                      ...prev,
+                                                      upsize_special_commission:
+                                                        v.trim() === "" ||
+                                                        Number.isNaN(n)
+                                                          ? null
+                                                          : applyPlatformFee(
+                                                              n,
+                                                              feePercent,
+                                                            ),
+                                                    }));
+                                                  }}
+                                                  disabled={isLoading}
+                                                />
+                                              ) : (
+                                                <p
+                                                  className={
+                                                    CASHBACK_READONLY_VALUE
+                                                  }
+                                                >
+                                                  {upsizeCommissionRaw.trim()
+                                                    ? upsizeCommissionRaw
+                                                    : "—"}
+                                                </p>
+                                              )}
+                                            </div>
+                                            <div className="min-w-0">
+                                              <p className="mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
+                                                % after {feePercent}% fee
+                                              </p>
+                                              {editingUpsize ? (
+                                                <Input
+                                                  type="text"
+                                                  name="upsize_special_commission"
+                                                  value={
+                                                    form.upsize_special_commission ??
+                                                    ""
+                                                  }
+                                                  disabled
+                                                />
+                                              ) : (
+                                                <p
+                                                  className={
+                                                    CASHBACK_READONLY_VALUE
+                                                  }
+                                                >
+                                                  {form.upsize_special_commission !=
+                                                  null
+                                                    ? form.upsize_special_commission
+                                                    : "—"}
+                                                </p>
+                                              )}
+                                            </div>
+                                          </>
+                                        ) : (
+                                          <div className="min-w-0">
+                                            {editingUpsize ? (
+                                              <Input
+                                                type="text"
+                                                name="upsize_special_commission"
+                                                value={
+                                                  form.upsize_special_commission ??
+                                                  ""
+                                                }
+                                                onChange={(e) => {
+                                                  const v = e.target.value;
+                                                  const n = Number(v);
+                                                  setForm((prev) => ({
+                                                    ...prev,
+                                                    upsize_special_commission:
+                                                      v.trim() === "" ||
+                                                      !Number.isFinite(n)
+                                                        ? null
+                                                        : n,
+                                                  }));
+                                                }}
+                                                disabled={isLoading}
+                                              />
+                                            ) : (
+                                              <p
+                                                className={
+                                                  CASHBACK_READONLY_VALUE
+                                                }
+                                              >
+                                                {form.upsize_special_commission !=
+                                                null
+                                                  ? form.upsize_special_commission
+                                                  : "—"}
+                                              </p>
+                                            )}
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+                                    <div className="sm:col-span-2">
+                                      <FieldLabel
+                                        label="Max cap for upsize"
+                                        description={`Maximum cap offered to users during the promo. Enter the value already reduced by ${feePercent}% from the affiliate partner cap.`}
+                                      />
+                                      {editingUpsize ? (
+                                        <Input
+                                          type="number"
+                                          name="upsize_max_cap"
+                                          onChange={(e) =>
+                                            setForm({
+                                              ...form,
+                                              upsize_max_cap:
+                                                e.target.value === ""
+                                                  ? null
+                                                  : Number(e.target.value),
+                                            })
+                                          }
+                                          defaultValue={
+                                            form.upsize_max_cap ?? ""
+                                          }
+                                          disabled={isLoading}
+                                        />
+                                      ) : (
+                                        <p className={CASHBACK_READONLY_VALUE}>
+                                          {form.upsize_max_cap != null
+                                            ? form.upsize_max_cap
+                                            : "—"}
+                                        </p>
+                                      )}
+                                    </div>
+                                  </>
+                                ) : null}
+                              </div>
+                            ) : null}
+                            {!form.upsize_all_product_types ? (
+                              <div className="flex flex-wrap items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={cancelUpsizeDraft}
+                                  disabled={isLoading}
+                                  className={`${COMMISSION_MODE_TOGGLE_INACTIVE} touch-manipulation`}
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={addUpsizeDraft}
+                                  disabled={
+                                    isLoading || !upsizeDraft.name.trim()
+                                  }
+                                  className={`${COMMISSION_MODE_TOGGLE_ACTIVE} touch-manipulation`}
+                                >
+                                  {editingUpsizeIndex !== null
+                                    ? "Update"
+                                    : "Add"}
+                                </button>
+                              </div>
+                            ) : null}
                           </div>
-                        ) : null}
-                        {!form.upsize_all_product_types ? (
-                          <div className="flex flex-wrap items-center justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={cancelUpsizeDraft}
+                          {!form.upsize_all_product_types ? (
+                            <ProductTypeTable
+                              title="Added upsize lines"
+                              rows={form.upsize_product_types ?? []}
+                              editingIndex={editingUpsizeIndex}
                               disabled={isLoading}
-                              className={`${COMMISSION_MODE_TOGGLE_INACTIVE} touch-manipulation`}
-                            >
-                              Cancel
-                            </button>
-                            <button
-                              type="button"
-                              onClick={addUpsizeDraft}
-                              disabled={isLoading || !upsizeDraft.name.trim()}
-                              className={`${COMMISSION_MODE_TOGGLE_ACTIVE} touch-manipulation`}
-                            >
-                              {editingUpsizeIndex !== null ? "Update" : "Add"}
-                            </button>
-                          </div>
-                        ) : null}
-                      </div>
-                      {!form.upsize_all_product_types ? (
-                        <ProductTypeTable
-                          title="Added upsize lines"
-                          rows={form.upsize_product_types ?? []}
-                          editingIndex={editingUpsizeIndex}
-                          disabled={isLoading}
-                          onReorder={reorderUpsizeRow}
-                          onEdit={editUpsizeRow}
-                          onDelete={deleteUpsizeRow}
-                        />
+                              onReorder={reorderUpsizeRow}
+                              onEdit={editUpsizeRow}
+                              onDelete={deleteUpsizeRow}
+                            />
+                          ) : null}
+                        </>
                       ) : null}
-                    </>
-                  ) : null}
                     </>
                   )}
                 </div>
@@ -4111,9 +4179,7 @@ const FormOffer = ({
               )}
               {(form.banner || persistedBannerPath) && (
                 <RemoteOrBlobImage
-                  src={
-                    bannerUrl ?? pathImage(persistedBannerPath, "banner")
-                  }
+                  src={bannerUrl ?? pathImage(persistedBannerPath, "banner")}
                   alt="Preview"
                   width={1200}
                   height={410}
@@ -4227,8 +4293,8 @@ const FormOffer = ({
 
                   {!configuredTemplateTerms ? (
                     <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
-                      No T&amp;C configured for this category yet — edit it under
-                      Policy Management, or switch to Custom Writing.
+                      No T&amp;C configured for this category yet — edit it
+                      under Policy Management, or switch to Custom Writing.
                     </p>
                   ) : (
                     <div>
@@ -4525,17 +4591,19 @@ const FormOffer = ({
                       </p>
                     )}
                     {trackingUrlInfo.status === "recognized" &&
-                      trackingUrlInfo.networkId === form.affiliate_network_id && (
+                      trackingUrlInfo.networkId ===
+                        form.affiliate_network_id && (
                         <p className="text-xs text-green-600 dark:text-green-400">
                           ✓ Recognized as {trackingUrlInfo.networkName}.
                         </p>
                       )}
                     {trackingUrlInfo.status === "recognized" &&
-                      trackingUrlInfo.networkId !== form.affiliate_network_id && (
+                      trackingUrlInfo.networkId !==
+                        form.affiliate_network_id && (
                         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-amber-600 dark:text-amber-400">
                           <span>
-                            This looks like a {trackingUrlInfo.networkName} link,
-                            but the partner is set to{" "}
+                            This looks like a {trackingUrlInfo.networkName}{" "}
+                            link, but the partner is set to{" "}
                             {affiliateSelectOptions.find(
                               (o) => o.id === form.affiliate_network_id,
                             )?.label ?? "—"}
@@ -4710,7 +4778,10 @@ const FormOffer = ({
         >
           <div className="absolute top-4 right-4 z-10 sm:top-5 sm:right-5">
             {!editingTrackingPeriod ? (
-              <SecondaryButton onClick={beginEditTrackingPeriod} disabled={!offer}>
+              <SecondaryButton
+                onClick={beginEditTrackingPeriod}
+                disabled={!offer}
+              >
                 Edit
               </SecondaryButton>
             ) : (
@@ -4744,8 +4815,8 @@ const FormOffer = ({
               <span className="font-medium text-gray-700 dark:text-gray-300">
                 Auto
               </span>{" "}
-              mirrors the affiliate partner&apos;s validation terms (Tracking) and
-              payment terms (Confirm);{" "}
+              mirrors the affiliate partner&apos;s validation terms (Tracking)
+              and payment terms (Confirm);{" "}
               <span className="font-medium text-gray-700 dark:text-gray-300">
                 Manual
               </span>{" "}
@@ -4761,6 +4832,8 @@ const FormOffer = ({
             const preview = resolveTrackingPeriodPreview(
               {
                 tracking_period_mode: form.tracking_period_mode,
+                tracking_mode: form.tracking_mode,
+                confirm_mode: form.confirm_mode,
                 tracking_days: form.tracking_days,
                 confirm_days: form.confirm_days,
                 validation_terms: offer?.validation_terms ?? null,
@@ -4833,10 +4906,12 @@ const FormOffer = ({
                 </dl>
                 <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
                   {sourceLabel} · Partner reference:{" "}
-                  {typeof offer?.validation_terms === "number" && offer.validation_terms > 0
+                  {typeof offer?.validation_terms === "number" &&
+                  offer.validation_terms > 0
                     ? `validation ${offer.validation_terms} days`
                     : "validation —"}
-                  {typeof offer?.payment_terms === "number" && offer.payment_terms > 0
+                  {typeof offer?.payment_terms === "number" &&
+                  offer.payment_terms > 0
                     ? `, payment ${offer.payment_terms} days`
                     : ""}
                 </p>
@@ -4845,34 +4920,86 @@ const FormOffer = ({
           })()}
           {editingTrackingPeriod && (
             <div className="mt-4 space-y-4 border-t border-gray-200 pt-4 dark:border-gray-700">
-              <div className="flex flex-wrap gap-4">
-                <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
-                  <input
-                    type="radio"
-                    name="tracking_period_mode"
-                    className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-800"
-                    checked={form.tracking_period_mode === "auto"}
-                    onChange={() =>
-                      setForm((prev) => ({ ...prev, tracking_period_mode: "auto" }))
-                    }
-                  />
-                  Auto — fetch from affiliate partner
-                </label>
-                <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
-                  <input
-                    type="radio"
-                    name="tracking_period_mode"
-                    className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-800"
-                    checked={form.tracking_period_mode === "manual"}
-                    onChange={() =>
-                      setForm((prev) => ({
-                        ...prev,
-                        tracking_period_mode: "manual",
-                      }))
-                    }
-                  />
-                  Manual
-                </label>
+              {/* One control per window. Each mirrors its own partner field in
+                  Auto (Tracking <- validation terms, Confirm <- payment terms),
+                  so pinning one leaves the other following the feed. Two-step
+                  flow has a single visible window, so it shows one control. */}
+              <div className="space-y-3">
+                {form.flow_type === "three_step" ? (
+                  <div>
+                    <p className="mb-1.5 text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                      Tracking window
+                    </p>
+                    <div className="flex flex-wrap gap-4">
+                      <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+                        <input
+                          type="radio"
+                          name="tracking_mode"
+                          className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-800"
+                          checked={form.tracking_mode === "auto"}
+                          onChange={() =>
+                            setForm((prev) => ({
+                              ...prev,
+                              tracking_mode: "auto",
+                            }))
+                          }
+                        />
+                        Auto — partner validation terms
+                      </label>
+                      <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+                        <input
+                          type="radio"
+                          name="tracking_mode"
+                          className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-800"
+                          checked={form.tracking_mode === "manual"}
+                          onChange={() =>
+                            setForm((prev) => ({
+                              ...prev,
+                              tracking_mode: "manual",
+                            }))
+                          }
+                        />
+                        Manual
+                      </label>
+                    </div>
+                  </div>
+                ) : null}
+                <div>
+                  <p className="mb-1.5 text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                    {form.flow_type === "two_step"
+                      ? "Tracking and confirm window"
+                      : "Confirm window"}
+                  </p>
+                  <div className="flex flex-wrap gap-4">
+                    <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+                      <input
+                        type="radio"
+                        name="confirm_mode"
+                        className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-800"
+                        checked={form.confirm_mode === "auto"}
+                        onChange={() =>
+                          setForm((prev) => ({ ...prev, confirm_mode: "auto" }))
+                        }
+                      />
+                      Auto — partner payment terms
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+                      <input
+                        type="radio"
+                        name="confirm_mode"
+                        className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-800"
+                        checked={form.confirm_mode === "manual"}
+                        onChange={() =>
+                          setForm((prev) => ({
+                            ...prev,
+                            confirm_mode: "manual",
+                          }))
+                        }
+                      />
+                      Manual
+                    </label>
+                  </div>
+                </div>
               </div>
               <Switch
                 label="Combined 2-step flow (Tracking and confirm)"
@@ -4885,7 +5012,8 @@ const FormOffer = ({
                 }
               />
               <TrackingPeriodManualEditor
-                mode={form.tracking_period_mode}
+                trackingMode={form.tracking_mode}
+                confirmMode={form.confirm_mode}
                 flowType={form.flow_type}
                 trackingDays={form.tracking_days}
                 confirmDays={form.confirm_days}

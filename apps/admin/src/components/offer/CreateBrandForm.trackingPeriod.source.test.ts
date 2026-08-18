@@ -53,9 +53,7 @@ describe("CreateBrandForm — Cashback tracking period section", () => {
     expect(formSource).toMatch(
       /id:\s*"create-brand-section-tracking-period",\s*label:\s*"Cashback tracking period"/,
     );
-    const policyIdx = formSource.indexOf(
-      'id: "create-brand-section-policy"',
-    );
+    const policyIdx = formSource.indexOf('id: "create-brand-section-policy"');
     const trackingIdx = formSource.indexOf(
       'id: "create-brand-section-tracking-period"',
     );
@@ -93,7 +91,9 @@ describe("CreateBrandForm — Cashback tracking period section", () => {
 
   it("uses the shared editor so combined mode renders one day input and one subtitle", () => {
     expect(formSource).toContain("<TrackingPeriodManualEditor");
-    expect(formSource).toContain("mode={trackingPeriodMode}");
+    // Create keeps the one shared switch, applied to both windows.
+    expect(formSource).toContain("trackingMode={trackingPeriodMode}");
+    expect(formSource).toContain("confirmMode={trackingPeriodMode}");
     expect(formSource).toContain("flowType={flowType}");
     expect(formSource).toContain("confirmDays={confirmDays}");
   });

@@ -129,6 +129,8 @@ function baseForm(overrides: Partial<OfferRequestForm> = {}): OfferRequestForm {
       expire_in_days: null,
     },
     tracking_period_mode: "auto",
+    tracking_mode: "auto",
+    confirm_mode: "auto",
     tracking_days: null,
     confirm_days: null,
     flow_type: "three_step",

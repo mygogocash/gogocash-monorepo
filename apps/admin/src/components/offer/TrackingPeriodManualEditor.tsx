@@ -5,7 +5,17 @@ import {
 } from "@/lib/offerTrackingPeriod";
 
 type TrackingPeriodManualEditorProps = {
-  mode: "auto" | "manual";
+  /**
+   * Per-window modes. A day input is only offered for a window the admin has
+   * pinned; the other keeps following the partner feed, so showing it an input
+   * would imply a value that is not used.
+   *
+   * In two-step flow there is ONE visible window (the combined Confirm), so
+   * `confirmMode` alone governs it and `trackingMode` is unused — the hidden
+   * tracking pair is parent state for a switch back to three-step.
+   */
+  trackingMode: "auto" | "manual";
+  confirmMode: "auto" | "manual";
   flowType: TrackingPeriodFlowType;
   trackingDays: number | null;
   confirmDays: number | null;
@@ -35,7 +45,8 @@ function optionalNumber(value: string): number | null {
  * switch back to three-step.
  */
 export function TrackingPeriodManualEditor({
-  mode,
+  trackingMode,
+  confirmMode,
   flowType,
   trackingDays,
   confirmDays,
@@ -50,9 +61,9 @@ export function TrackingPeriodManualEditor({
 
   return (
     <>
-      {mode === "manual" ? (
+      {trackingMode === "manual" || confirmMode === "manual" ? (
         <div className={`grid gap-4 ${combined ? "" : "sm:grid-cols-2"}`}>
-          {!combined ? (
+          {!combined && trackingMode === "manual" ? (
             <div>
               <label
                 htmlFor="tracking-period-tracking-days"
@@ -73,27 +84,29 @@ export function TrackingPeriodManualEditor({
               />
             </div>
           ) : null}
-          <div>
-            <label
-              htmlFor="tracking-period-confirm-days"
-              className={LABEL_CLASS}
-            >
-              {combined
-                ? "Tracking and confirm window (days)"
-                : "Confirm window (days)"}
-            </label>
-            <input
-              id="tracking-period-confirm-days"
-              type="number"
-              min={MIN_TRACKING_PERIOD_DAYS}
-              max={MAX_TRACKING_PERIOD_DAYS}
-              value={confirmDays ?? ""}
-              onChange={(event) =>
-                onConfirmDaysChange(optionalNumber(event.target.value))
-              }
-              className={INPUT_CLASS}
-            />
-          </div>
+          {confirmMode === "manual" ? (
+            <div>
+              <label
+                htmlFor="tracking-period-confirm-days"
+                className={LABEL_CLASS}
+              >
+                {combined
+                  ? "Tracking and confirm window (days)"
+                  : "Confirm window (days)"}
+              </label>
+              <input
+                id="tracking-period-confirm-days"
+                type="number"
+                min={MIN_TRACKING_PERIOD_DAYS}
+                max={MAX_TRACKING_PERIOD_DAYS}
+                value={confirmDays ?? ""}
+                onChange={(event) =>
+                  onConfirmDaysChange(optionalNumber(event.target.value))
+                }
+                className={INPUT_CLASS}
+              />
+            </div>
+          ) : null}
         </div>
       ) : null}
 

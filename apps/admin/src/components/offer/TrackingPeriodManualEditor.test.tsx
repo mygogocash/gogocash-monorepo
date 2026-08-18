@@ -17,7 +17,8 @@ describe("TrackingPeriodManualEditor", () => {
   it("#562 > given manual two_step > then renders one combined day input and one combined subtitle", () => {
     render(
       <TrackingPeriodManualEditor
-        mode="manual"
+        trackingMode="manual"
+        confirmMode="manual"
         flowType="two_step"
         trackingDays={7}
         confirmDays={45}
@@ -46,7 +47,8 @@ describe("TrackingPeriodManualEditor", () => {
   it("#562 > given manual three_step > then renders separate tracking and confirm controls", () => {
     render(
       <TrackingPeriodManualEditor
-        mode="manual"
+        trackingMode="manual"
+        confirmMode="manual"
         flowType="three_step"
         trackingDays={7}
         confirmDays={45}

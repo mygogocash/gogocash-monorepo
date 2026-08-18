@@ -761,8 +761,10 @@ export interface Offer {
   source?: "involve" | "optimise" | "manual" | "accesstrade";
   tracking_type: string;
   validation_terms: number;
-  /** Cashback tracking-period config ('auto' derives from validation_terms). */
+  /** Cashback tracking-period config; see the per-window modes below. */
   tracking_period_mode?: "auto" | "manual";
+  tracking_mode?: "auto" | "manual";
+  confirm_mode?: "auto" | "manual";
   tracking_days?: number | null;
   confirm_days?: number | null;
   /** Step-strip flow: 3-step (Purchase→Tracking→Confirm) or combined 2-step. */
@@ -777,7 +779,10 @@ export interface Offer {
   tracking_period?: {
     tracking_days: number;
     confirm_days: number;
+    /** Combined; prefer the per-window sources below. */
     source: "partner" | "manual" | "default";
+    tracking_source?: "partner" | "manual" | "default";
+    confirm_source?: "partner" | "manual" | "default";
     flow_type?: "three_step" | "two_step";
     tracking_subtitle?: string;
     confirm_subtitle?: string;
@@ -900,8 +905,14 @@ export interface OfferRequestForm {
   /** Advertiser / market for tracking link targeting (see `DEEPLINK_STORE_OPTIONS`). */
   deeplink_store_id: string;
   offer_display_tags: OfferDisplayTags;
-  /** Cashback tracking-period config ('auto' derives from partner validation_terms). */
+  /**
+   * LEGACY shared switch. Superseded by the per-window modes below, which fall
+   * back to it when absent so pre-split offers keep their behaviour.
+   */
   tracking_period_mode: "auto" | "manual";
+  /** Per-window: auto mirrors validation_terms / payment_terms respectively. */
+  tracking_mode: "auto" | "manual";
+  confirm_mode: "auto" | "manual";
   tracking_days: number | null;
   confirm_days: number | null;
   /** Step-strip flow: 3-step (Purchase→Tracking→Confirm) or combined 2-step. */

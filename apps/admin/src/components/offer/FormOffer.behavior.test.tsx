@@ -146,6 +146,8 @@ function form(id = "offer-1", commissionStore = 7): OfferRequestForm {
       expire_in_days: null,
     },
     tracking_period_mode: "auto",
+    tracking_mode: "auto",
+    confirm_mode: "auto",
     tracking_days: null,
     confirm_days: null,
     flow_type: "three_step",
@@ -256,15 +258,18 @@ describe("FormOffer behavior", () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
-    queryClient.setQueryData(["policyList"], [
-      {
-        category_id: "shopping",
-        terms: {
-          primary_locale: "en",
-          translations: { en: "Terms cached by Policy Management" },
+    queryClient.setQueryData(
+      ["policyList"],
+      [
+        {
+          category_id: "shopping",
+          terms: {
+            primary_locale: "en",
+            translations: { en: "Terms cached by Policy Management" },
+          },
         },
-      },
-    ]);
+      ],
+    );
     const user = userEvent.setup();
 
     render(root(queryClient, form(), offer()));
@@ -275,9 +280,7 @@ describe("FormOffer behavior", () => {
     );
 
     await waitFor(() => {
-      expect(policyTextarea()).toHaveValue(
-        "Terms cached by Policy Management",
-      );
+      expect(policyTextarea()).toHaveValue("Terms cached by Policy Management");
     });
   });
 
