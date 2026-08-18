@@ -1,35 +1,10 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { createElement } from "react";
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-type CapturedPaywallProps = {
-  onDismiss?: () => void;
-  options?: Record<string, unknown>;
-  purchaseLogic?: {
-    performPurchase: (args: {
-      packageToPurchase: { packageType: string };
-    }) => Promise<{ result: string }>;
-    performRestore: () => Promise<{ result: string }>;
-  };
-};
-
-const captured = vi.hoisted(() => ({
-  paywallProps: null as CapturedPaywallProps | null,
-}));
-
-vi.mock("react-native-purchases-ui", () => ({
-  PURCHASE_LOGIC_RESULT: {
-    CANCELLATION: "CANCELLATION",
-    ERROR: "ERROR",
-    SUCCESS: "SUCCESS",
-  },
-  default: {
-    Paywall: (props: CapturedPaywallProps) => {
-      captured.paywallProps = props;
-      return null;
-    },
-  },
-}));
 
 vi.mock("@mobile/config/featureFlags", () => ({
   isGoGoPassEnabled: vi.fn(() => true),
@@ -55,7 +30,6 @@ function renderPaywall(overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
-  captured.paywallProps = null;
   vi.mocked(isGoGoPassEnabled).mockReturnValue(true);
 });
 
@@ -64,87 +38,77 @@ describe("GoGoPassPaywall (native)", () => {
     expect(isGoGoPassPaywallSupported).toBe(true);
   });
 
+  it("never mounts the generic RevenueCat paywall template", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const source = readFileSync(
+      resolve(here, "GoGoPassPaywall.native.tsx"),
+      "utf8",
+    );
+    expect(source).not.toContain("react-native-purchases-ui");
+    expect(source).not.toContain("RevenueCatUI");
+    expect(source).toContain("GoGoPassBrandedCheckout");
+  });
+
   it("given the GoGoPass flag is off > then renders nothing", () => {
     vi.mocked(isGoGoPassEnabled).mockReturnValue(false);
     renderPaywall();
-    expect(captured.paywallProps).toBeNull();
+    expect(screen.queryByText("Monthly")).toBeNull();
+    expect(screen.queryByText("Get ฿490/year")).toBeNull();
   });
 
-  it("mounts the RevenueCat paywall with app-handled purchase logic", () => {
+  it("mounts the branded checkout with annual pre-selected", () => {
     renderPaywall();
-    expect(captured.paywallProps).not.toBeNull();
-    expect(captured.paywallProps?.purchaseLogic).toBeDefined();
-    expect(
-      typeof captured.paywallProps?.purchaseLogic?.performPurchase,
-    ).toBe("function");
-    expect(
-      typeof captured.paywallProps?.purchaseLogic?.performRestore,
-    ).toBe("function");
+    expect(screen.getByText("Monthly")).toBeTruthy();
+    expect(screen.getByText("Annual")).toBeTruthy();
+    expect(screen.getByText("Get ฿490/year")).toBeTruthy();
   });
 
-  it("given an annual package tap > then runs the app purchase flow and reports SUCCESS", async () => {
+  it("given the annual CTA > then runs the app purchase flow for annual", async () => {
     const { performPurchase } = renderPaywall();
 
-    const result = await captured.paywallProps!.purchaseLogic!.performPurchase({
-      packageToPurchase: { packageType: "ANNUAL" },
+    fireEvent.click(screen.getByText("Get ฿490/year"));
+    await vi.waitFor(() => {
+      expect(performPurchase).toHaveBeenCalledWith("annual");
     });
-
-    expect(performPurchase).toHaveBeenCalledWith("annual");
-    expect(result).toEqual({ result: "SUCCESS" });
   });
 
-  it("given a monthly package tap that is cancelled > then reports CANCELLATION", async () => {
-    const { performPurchase } = renderPaywall({
-      performPurchase: vi.fn(async () => "cancelled" as const),
-    });
-    void performPurchase;
-
-    const result = await captured.paywallProps!.purchaseLogic!.performPurchase({
-      packageToPurchase: { packageType: "MONTHLY" },
-    });
-
-    expect(result).toEqual({ result: "CANCELLATION" });
-  });
-
-  it("given the purchase flow errors > then reports ERROR", async () => {
-    renderPaywall({ performPurchase: vi.fn(async () => "error" as const) });
-
-    const result = await captured.paywallProps!.purchaseLogic!.performPurchase({
-      packageToPurchase: { packageType: "ANNUAL" },
-    });
-
-    expect(result).toEqual({ result: "ERROR" });
-  });
-
-  it("given an unknown package type > then fails closed with ERROR and never purchases", async () => {
+  it("given monthly is selected > then purchases monthly only", async () => {
     const { performPurchase } = renderPaywall();
 
-    const result = await captured.paywallProps!.purchaseLogic!.performPurchase({
-      packageToPurchase: { packageType: "LIFETIME" },
+    fireEvent.click(screen.getByText("Monthly"));
+    fireEvent.click(screen.getByText("Start for ฿49/month"));
+
+    await vi.waitFor(() => {
+      expect(performPurchase).toHaveBeenCalledWith("monthly");
     });
-
-    expect(performPurchase).not.toHaveBeenCalled();
-    expect(result).toEqual({ result: "ERROR" });
-  });
-
-  it("given a restore from the paywall > then maps the app restore result", async () => {
-    const { performRestore } = renderPaywall();
-
-    const success =
-      await captured.paywallProps!.purchaseLogic!.performRestore();
-    expect(performRestore).toHaveBeenCalledTimes(1);
-    expect(success).toEqual({ result: "SUCCESS" });
-
-    performRestore.mockResolvedValue(false);
-    const failure =
-      await captured.paywallProps!.purchaseLogic!.performRestore();
-    expect(failure).toEqual({ result: "ERROR" });
+    expect(performPurchase).not.toHaveBeenCalledWith("annual");
   });
 
   it("forwards dismissal to the caller", () => {
     const onDismiss = vi.fn();
     renderPaywall({ onDismiss });
-    captured.paywallProps?.onDismiss?.();
+
+    fireEvent.click(screen.getByLabelText("Close"));
+
     expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not purchase on dismiss", () => {
+    const { performPurchase } = renderPaywall({ onDismiss: vi.fn() });
+
+    fireEvent.click(screen.getByLabelText("Close"));
+
+    expect(performPurchase).not.toHaveBeenCalled();
+  });
+
+  it("restore on the paywall runs the app restore flow only", async () => {
+    const { performPurchase, performRestore } = renderPaywall();
+
+    fireEvent.click(screen.getByText("Restore purchases"));
+
+    await vi.waitFor(() => {
+      expect(performRestore).toHaveBeenCalledOnce();
+    });
+    expect(performPurchase).not.toHaveBeenCalled();
   });
 });

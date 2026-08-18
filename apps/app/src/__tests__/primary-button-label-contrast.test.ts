@@ -15,15 +15,9 @@ function relativeLuminance(hex: string): number {
   const channels = [0, 2, 4]
     .map((index) => parseInt(normalized.slice(index, index + 2), 16) / 255)
     .map((value) =>
-      value <= 0.03928
-        ? value / 12.92
-        : ((value + 0.055) / 1.055) ** 2.4,
+      value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4,
     );
-  return (
-    0.2126 * channels[0] +
-    0.7152 * channels[1] +
-    0.0722 * channels[2]
-  );
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
 }
 
 function contrast(first: string, second: string): number {
@@ -48,17 +42,41 @@ const onPrimaryDarkStyles = [
   ["src/screens/CustomerCategoryDetailScreen.tsx", "sortPillTextActive"],
   ["src/screens/CustomerCreditScoreScreen.tsx", "boostButtonText"],
   ["src/screens/CustomerCreditScoreScreen.tsx", "stateButtonText"],
-  ["src/screens/CustomerMembershipScreen.tsx", "primaryActionText"],
+  ["src/billing/GoGoPassBrandedCheckout.tsx", "primaryActionText"],
   ["src/screens/CustomerProfilePhoneScreen.tsx", "primaryActionText"],
   ["src/screens/CustomerSubscriptionScreen.tsx", "primaryActionText"],
-  ["src/screens/discovery/customerDiscoveryStyles.ts", "productDiscoverySidebarTextActive"],
-  ["src/screens/discovery/customerDiscoveryStyles.ts", "productDiscoveryPillTextActive"],
-  ["src/screens/discovery/customerDiscoveryStyles.ts", "productDiscoveryShopNowText"],
-  ["src/screens/discovery/customerDiscoveryStyles.ts", "productDiscoveryTermsCloseText"],
-  ["src/screens/discovery/customerDiscoveryStyles.ts", "shopDirectoryCategoryTextActive"],
-  ["src/screens/discovery/customerDiscoveryStyles.ts", "shopDirectoryPillTextActive"],
-  ["src/screens/discovery/customerDiscoveryStyles.ts", "directorySortPillTextActive"],
-  ["src/screens/discovery/customerDiscoveryStyles.ts", "discoverCategoryTextActive"],
+  [
+    "src/screens/discovery/customerDiscoveryStyles.ts",
+    "productDiscoverySidebarTextActive",
+  ],
+  [
+    "src/screens/discovery/customerDiscoveryStyles.ts",
+    "productDiscoveryPillTextActive",
+  ],
+  [
+    "src/screens/discovery/customerDiscoveryStyles.ts",
+    "productDiscoveryShopNowText",
+  ],
+  [
+    "src/screens/discovery/customerDiscoveryStyles.ts",
+    "productDiscoveryTermsCloseText",
+  ],
+  [
+    "src/screens/discovery/customerDiscoveryStyles.ts",
+    "shopDirectoryCategoryTextActive",
+  ],
+  [
+    "src/screens/discovery/customerDiscoveryStyles.ts",
+    "shopDirectoryPillTextActive",
+  ],
+  [
+    "src/screens/discovery/customerDiscoveryStyles.ts",
+    "directorySortPillTextActive",
+  ],
+  [
+    "src/screens/discovery/customerDiscoveryStyles.ts",
+    "discoverCategoryTextActive",
+  ],
   ["src/screens/discovery/customerDiscoveryStyles.ts", "productShopButtonText"],
 ] as const;
 
@@ -119,10 +137,7 @@ describe("semantic foregrounds on action fills", () => {
   it("every known primaryDark label uses the semantic foreground", () => {
     for (const [relativePath, styleName] of onPrimaryDarkStyles) {
       const block = styleBlock(read(relativePath), styleName);
-      expect(
-        block,
-        `${relativePath} > ${styleName} must exist`,
-      ).not.toBe("");
+      expect(block, `${relativePath} > ${styleName} must exist`).not.toBe("");
       expect(
         block,
         `${relativePath} > ${styleName} must use onPrimaryDark`,

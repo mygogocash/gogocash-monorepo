@@ -20,25 +20,34 @@ const appPackage = JSON.parse(read("../package.json"));
  * quietly hand purchasing back to the SDK.
  */
 describe("GoGoPass paywall surface (#1665)", () => {
-  it("membership screen mounts the paywall through the platform facade only", () => {
-    expect(membership).toContain('from "@mobile/billing/GoGoPassPaywall"');
+  it("membership screen never imports the native UI package or native paywall file", () => {
     expect(membership).not.toContain("GoGoPassPaywall.native");
     expect(membership).not.toContain("react-native-purchases-ui");
   });
 
   it("paywall purchases and restores run the app's own billing flow", () => {
-    expect(membership).toContain("billing.purchaseWithOutcome");
+    expect(membership).toContain("billing.purchase(");
     expect(membership).toContain("billing.restore");
   });
 
-  it("the paywall only renders after display preparation succeeds", () => {
+  it("still prepares the native SDK for display without swapping the checkout", () => {
     expect(membership).toContain("preparePaywall");
     expect(membership).toContain("isGoGoPassPaywallSupported");
-    expect(membership).toContain("billing.paywallReady");
+    expect(membership).toContain("GoGoPassBrandedCheckout");
+    expect(membership).not.toContain("showEmbeddedPaywall");
   });
 
-  it("the custom checkout CTA yields to the embedded paywall", () => {
-    expect(membership).toContain("billing.canPurchase && !showEmbeddedPaywall");
+  it("the branded checkout is the purchase surface on membership and the native paywall", () => {
+    expect(membership).toContain("GoGoPassBrandedCheckout");
+    expect(membership).toContain(
+      "showPurchaseAction={billing.canPurchase || purchaseBusy}",
+    );
+    expect(read("billing/GoGoPassPaywall.native.tsx")).toContain(
+      "GoGoPassBrandedCheckout",
+    );
+    expect(read("billing/GoGoPassPaywall.native.tsx")).not.toContain(
+      "react-native-purchases-ui",
+    );
   });
 
   it("the paywall UI package stays version-locked to the purchases SDK", () => {

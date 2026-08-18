@@ -24,20 +24,9 @@ vi.mock("@mobile/billing/useGoGoPassPurchase", () => ({
   useGoGoPassPurchase: vi.fn(),
 }));
 
-// The web build resolves GoGoPassPaywall.web (isGoGoPassPaywallSupported=false),
-// so the embedded branch — the DEFAULT surface on iOS/Android — is unreachable
-// under happy-dom unless it is forced. Capturing the props the screen mounts it
-// with is the only way to prove `onDismiss` is actually wired.
-const paywallProps = vi.hoisted(() => ({
-  value: undefined as { onDismiss?: () => void } | undefined,
-}));
-
 vi.mock("@mobile/billing/GoGoPassPaywall", () => ({
   isGoGoPassPaywallSupported: true,
-  GoGoPassPaywall: (props: { onDismiss?: () => void }) => {
-    paywallProps.value = props;
-    return null;
-  },
+  GoGoPassPaywall: () => null,
 }));
 
 import { CustomerMembershipScreen } from "@mobile/screens/CustomerMembershipScreen";
@@ -118,10 +107,6 @@ describe("CustomerMembershipScreen (render)", () => {
     purchase.mockClear();
     reconcile.mockClear();
     restore.mockClear();
-    // Reset here rather than in a test body: assigning `undefined` inline
-    // narrows the captured type to `undefined` for the rest of that scope, and
-    // TS cannot see that render() repopulates it through the mock.
-    paywallProps.value = undefined;
     vi.mocked(useGoGoPassPurchase).mockReturnValue(purchaseHookState());
   });
 
@@ -140,15 +125,20 @@ describe("CustomerMembershipScreen (render)", () => {
     expect(screen.getByText("Get ฿490/year")).toBeTruthy();
   });
 
-  it("starts the selected annual or monthly RevenueCat package", () => {
+  it("starts the pre-selected annual RevenueCat package", () => {
     render(createElement(CustomerMembershipScreen));
 
     fireEvent.click(screen.getByText("Get ฿490/year"));
-    expect(purchase).toHaveBeenLastCalledWith("annual");
+    expect(purchase).toHaveBeenCalledWith("annual");
+  });
+
+  it("starts the monthly package after the member selects it", () => {
+    render(createElement(CustomerMembershipScreen));
 
     fireEvent.click(screen.getByText("Monthly"));
     fireEvent.click(screen.getByText("Start for ฿49/month"));
-    expect(purchase).toHaveBeenLastCalledWith("monthly");
+    expect(purchase).toHaveBeenCalledWith("monthly");
+    expect(purchase).not.toHaveBeenCalledWith("annual");
   });
 
   it("offers native purchase restore", () => {
@@ -160,24 +150,14 @@ describe("CustomerMembershipScreen (render)", () => {
   });
 
   /**
-   * #1867: the embedded RevenueCat paywall is the default surface on iOS and
-   * Android, and its close button calls whatever `onDismiss` the app passes.
-   * The screen passed nothing, so the dashboard-configured close control
-   * invoked `undefined` — a member could open the paywall and not get out of it
-   * except via the OS back gesture. Every other prop was wired; this one was
-   * declared on GoGoPassPaywallProps and never supplied.
+   * #1867: dismiss is one obvious tap on the buy surface, and Apple requires
+   * restore on that same surface. Both now live on the branded checkout.
    */
-  it("gives the embedded paywall a working dismiss and keeps restore reachable", () => {
-    vi.mocked(useGoGoPassPurchase).mockReturnValue(
-      purchaseHookState({ paywallReady: true }),
-    );
-
+  it("gives the branded checkout a working dismiss and keeps restore reachable", () => {
     render(createElement(CustomerMembershipScreen));
 
-    expect(paywallProps.value).toBeDefined();
-    expect(paywallProps.value?.onDismiss).toBeTypeOf("function");
-    // Restore must survive on the embedded path too — it is deliberately not
-    // gated on the fallback branch, and Apple requires it on the buy surface.
+    expect(screen.getByLabelText("Close")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Close"));
     expect(screen.getByText("Restore purchases")).toBeTruthy();
   });
 

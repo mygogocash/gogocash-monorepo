@@ -95,6 +95,8 @@
   "mobileMembershipFaqDeletionAnswer": "Không. Việc xóa tài khoản GoGoCash không hủy thanh toán gói đăng ký qua App Store, Google Play hoặc web. Hãy quản lý hoặc hủy gói đăng ký trước.",
   "mobileMembershipBillingSubtitle": "Cùng một gói thành viên - chọn linh hoạt theo tháng hoặc tiết kiệm theo năm.",
   "mobileMembershipMonthlyHint": "Thanh toán hàng tháng - hủy bất cứ lúc nào",
+  "mobileMembershipPriceMonthlyShort": "฿49/tháng",
+  "mobileMembershipPriceAnnualShort": "฿490/năm",
   "mobileMembershipAnnualHint": "Tương đương ~฿41/tháng khi thanh toán theo năm",
   "mobileMembershipBenefitWithdraw": "Giảm đến ฿20 phí cho hai lần rút tiền mỗi tháng thành viên",
   "mobileMembershipPerkWithdrawTitle": "Giảm phí rút tiền",

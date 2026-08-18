@@ -18,10 +18,8 @@ import {
 
 import type { GoGoPassSubscriptionStatusResponse } from "@mobile/api/billingTypes";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
-import {
-  GoGoPassPaywall,
-  isGoGoPassPaywallSupported,
-} from "@mobile/billing/GoGoPassPaywall";
+import { GoGoPassBrandedCheckout } from "@mobile/billing/GoGoPassBrandedCheckout";
+import { isGoGoPassPaywallSupported } from "@mobile/billing/GoGoPassPaywall";
 import { useGoGoPassPurchase } from "@mobile/billing/useGoGoPassPurchase";
 import { isGoGoPassEnabled } from "@mobile/config/featureFlags";
 import { MEMBERSHIP_FAQ_ITEMS } from "@mobile/design/faqCatalog";
@@ -149,11 +147,16 @@ export function CustomerMembershipScreen() {
     membershipActive && billing.status?.benefits?.active === true;
   const purchaseBusy = billing.phase === "purchasing";
   const restoreBusy = billing.phase === "restoring";
-  // #1665: the RevenueCat paywall replaces the hand-rolled plan picker only
-  // once the SDK is configured for display. Until then (and always on web,
-  // where the UI package has no implementation) the custom checkout stays.
-  const showEmbeddedPaywall =
-    isGoGoPassPaywallSupported && billing.paywallReady && billing.canPurchase;
+  // One branded checkout for web and native. Swapping to a second surface when
+  // paywallReady flips (or when canPurchase drops mid-purchase) remounted the
+  // picker and reset the selected period.
+  const dismissPaywall = () => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace("/profile");
+  };
   const canPreparePaywall =
     isGoGoPassPaywallSupported && billing.canPurchase && !billing.paywallReady;
   const { preparePaywall } = billing;
@@ -222,93 +225,35 @@ export function CustomerMembershipScreen() {
               "Same membership - pick monthly flexibility or annual savings.",
             )}
           </Text>
-          {showEmbeddedPaywall ? (
-            <GoGoPassPaywall
-              // The close control on the RevenueCat template calls whatever we
-              // pass here. Passing nothing made it a no-op, so a member who
-              // opened the paywall had no in-app way out. Deep links can land
-              // here with no history, hence the /profile fallback — the same
-              // destination as the mobile back link above.
-              onDismiss={() => {
-                if (router.canGoBack()) {
-                  router.back();
-                  return;
-                }
-                router.replace("/profile");
-              }}
-              performPurchase={async (period) => {
-                const outcome = await billing.purchaseWithOutcome(period);
-                if (outcome === "active" || outcome === "already_active") {
-                  await haptics.success();
-                }
-                return outcome;
-              }}
-              performRestore={async () => {
-                const restored = await billing.restore();
-                if (restored) await haptics.success();
-                return restored;
-              }}
-              style={styles.embeddedPaywall}
-            />
-          ) : (
-          <View
-            accessibilityLabel={tc("Billing period")}
-            style={styles.toggleRow}
-          >
-            <Pressable
-              accessibilityState={{ selected: !billingAnnual }}
-              onPress={() => {
-                // Medium-impact haptic on billing-cycle selection (fire-and-forget; web no-op).
-                void haptics.impact();
-                setBillingAnnual(false);
-              }}
-              style={[
-                styles.billingChoice,
-                !billingAnnual ? styles.billingChoiceActive : null,
-              ]}
-            >
-              <Text numberOfLines={1} style={styles.billingLabel}>
-                {tc("Monthly")}
-              </Text>
-              <Text style={styles.billingAmount}>฿49/mo</Text>
-              <Text numberOfLines={2} style={styles.billingHint}>
-                {tc("Billed monthly - cancel anytime")}
-              </Text>
-            </Pressable>
-            <Pressable
-              accessibilityState={{ selected: billingAnnual }}
-              onPress={() => {
-                // Medium-impact haptic on billing-cycle selection (fire-and-forget; web no-op).
-                void haptics.impact();
-                setBillingAnnual(true);
-              }}
-              style={[
-                styles.billingChoice,
-                billingAnnual ? styles.billingChoiceActive : null,
-              ]}
-            >
-              <Text style={styles.bestValue}>{tc("Best value")}</Text>
-              <Text numberOfLines={1} style={styles.billingLabel}>
-                {tc("Annual")}
-              </Text>
-              <Text style={styles.billingAmount}>฿490/yr</Text>
-              <Text numberOfLines={2} style={styles.billingHint}>
-                {tc("~฿41/mo effective when billed yearly")}
-              </Text>
-            </Pressable>
-            {/*
-              #1867: annual starts pre-selected (billingAnnual defaults true).
-              A default on a money surface needs a disclosure, not a silent
-              nudge. membership.billingAnnualNudge already ships in both
-              locales — byte-exact reuse.
-            */}
-            <Text style={styles.annualNudgeText}>
-              {tc(
-                "Annual is pre-selected — lowest effective monthly price with the same full membership.",
-              )}
-            </Text>
-          </View>
-          )}
+          <GoGoPassBrandedCheckout
+            annualSelected={billingAnnual}
+            onDismiss={dismissPaywall}
+            onPurchase={async () => {
+              const activated = await billing.purchase(
+                billingAnnual ? "annual" : "monthly",
+              );
+              if (activated) await haptics.success();
+            }}
+            onRestore={
+              billing.supportsRestore && !membershipActive
+                ? async () => {
+                    const restored = await billing.restore();
+                    if (restored) await haptics.success();
+                  }
+                : undefined
+            }
+            onSelectAnnual={() => {
+              void haptics.impact();
+              setBillingAnnual(true);
+            }}
+            onSelectMonthly={() => {
+              void haptics.impact();
+              setBillingAnnual(false);
+            }}
+            purchaseBusy={purchaseBusy}
+            restoreBusy={restoreBusy}
+            showPurchaseAction={billing.canPurchase || purchaseBusy}
+          />
           {membershipActive ? (
             <View style={styles.activeNotice}>
               <CheckIcon
@@ -443,56 +388,6 @@ export function CustomerMembershipScreen() {
             >
               <Text style={styles.restoreActionText}>
                 {tc("Check membership status")}
-              </Text>
-            </Pressable>
-          ) : null}
-          {billing.canPurchase && !showEmbeddedPaywall ? (
-            <Pressable
-              accessibilityLabel={tc(
-                billingAnnual ? "Get ฿490/year" : "Start for ฿49/month",
-              )}
-              accessibilityRole="button"
-              accessibilityState={{
-                busy: purchaseBusy,
-                disabled: purchaseBusy,
-              }}
-              disabled={purchaseBusy}
-              onPress={() => {
-                void (async () => {
-                  const activated = await billing.purchase(
-                    billingAnnual ? "annual" : "monthly",
-                  );
-                  if (activated) await haptics.success();
-                })();
-              }}
-              style={styles.primaryAction}
-            >
-              <Text numberOfLines={1} style={styles.primaryActionText}>
-                {tc(
-                  purchaseBusy
-                    ? "Starting secure checkout…"
-                    : billingAnnual
-                      ? "Get ฿490/year"
-                      : "Start for ฿49/month",
-                )}
-              </Text>
-            </Pressable>
-          ) : null}
-          {billing.supportsRestore && !membershipActive ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ busy: restoreBusy, disabled: restoreBusy }}
-              disabled={restoreBusy}
-              onPress={() => {
-                void (async () => {
-                  const restored = await billing.restore();
-                  if (restored) await haptics.success();
-                })();
-              }}
-              style={styles.restoreAction}
-            >
-              <Text style={styles.restoreActionText}>
-                {tc(restoreBusy ? "Restoring…" : "Restore purchases")}
               </Text>
             </Pressable>
           ) : null}
@@ -743,63 +638,6 @@ function createMembershipScreenStyles(colors: ThemeColors) {
       fontSize: typography.body,
       lineHeight: 22,
     },
-    toggleRow: {
-      gap: spacing.md,
-    },
-    // Native-only surface: the RevenueCat paywall draws its own plan cards and
-    // needs bounded height inside the shell scroll view.
-    embeddedPaywall: {
-      borderRadius: radii.md,
-      minHeight: 560,
-      overflow: "hidden",
-    },
-    billingChoice: {
-      backgroundColor: pickThemed(colors, "#F7FAF8", colors.fieldMuted),
-      borderColor: colors.border,
-      borderRadius: radii.md,
-      borderWidth: 1,
-      gap: spacing.xs,
-      padding: spacing.md,
-    },
-    billingChoiceActive: {
-      backgroundColor: pickThemed(colors, "#EAFBF6", colors.primarySoft),
-      borderColor: colors.primary,
-    },
-    bestValue: {
-      alignSelf: "flex-start",
-      backgroundColor: colors.primary,
-      borderRadius: radii.chip,
-      color: colors.white,
-      fontFamily: typography.family,
-      fontSize: 11,
-      fontWeight: "700",
-      paddingHorizontal: spacing.sm,
-      paddingVertical: 3,
-    },
-    billingLabel: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.body,
-      fontWeight: "700",
-    },
-    billingAmount: {
-      color: colors.primaryDark,
-      fontFamily: typography.family,
-      fontSize: 26,
-      fontWeight: "700",
-    },
-    billingHint: {
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: typography.caption,
-    },
-    // #1867: annual pre-selection disclosure under the plan cards.
-    annualNudgeText: {
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: typography.caption,
-      lineHeight: 18,
-    },
     disabledNotice: {
       alignItems: "center",
       backgroundColor: pickThemed(colors, "#F3FBF8", colors.fieldMuted),
@@ -847,19 +685,6 @@ function createMembershipScreenStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: typography.caption,
       lineHeight: 18,
-    },
-    primaryAction: {
-      alignItems: "center",
-      backgroundColor: colors.primaryDark,
-      borderRadius: radii.chip,
-      justifyContent: "center",
-      minHeight: 50,
-    },
-    primaryActionText: {
-      color: colors.onPrimaryDark,
-      fontFamily: typography.family,
-      fontSize: typography.body,
-      fontWeight: "700",
     },
     restoreAction: {
       alignItems: "center",

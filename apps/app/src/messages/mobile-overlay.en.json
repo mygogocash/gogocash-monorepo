@@ -122,6 +122,8 @@
   "mobileMembershipFaqDeletionAnswer": "No. Deleting your GoGoCash account does not cancel App Store, Google Play, or web subscription billing. Manage or cancel the subscription first.",
   "mobileMembershipBillingSubtitle": "Same membership - pick monthly flexibility or annual savings.",
   "mobileMembershipMonthlyHint": "Billed monthly - cancel anytime",
+  "mobileMembershipPriceMonthlyShort": "฿49/mo",
+  "mobileMembershipPriceAnnualShort": "฿490/yr",
   "mobileMembershipAnnualHint": "~฿41/mo effective when billed yearly",
   "mobileMembershipBenefitWithdraw": "Up to ฿20 off two withdrawals each membership month",
   "mobileMembershipPerkWithdrawTitle": "Withdrawal fee discounts",

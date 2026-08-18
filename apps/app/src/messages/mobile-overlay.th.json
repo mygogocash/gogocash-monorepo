@@ -122,6 +122,8 @@
   "mobileMembershipFaqDeletionAnswer": "ไม่ การลบบัญชี GoGoCash ไม่ได้ยกเลิกการเรียกเก็บเงินผ่าน App Store, Google Play หรือเว็บ โปรดจัดการหรือยกเลิกการสมัครสมาชิกก่อน",
   "mobileMembershipBillingSubtitle": "สมาชิกแบบเดียวกัน - เลือกความยืดหยุ่นรายเดือนหรือประหยัดกว่าแบบรายปี",
   "mobileMembershipMonthlyHint": "เรียกเก็บรายเดือน - ยกเลิกได้ทุกเมื่อ",
+  "mobileMembershipPriceMonthlyShort": "฿49/เดือน",
+  "mobileMembershipPriceAnnualShort": "฿490/ปี",
   "mobileMembershipAnnualHint": "~฿41/เดือน เมื่อเรียกเก็บแบบรายปี",
   "mobileMembershipBenefitWithdraw": "ลดค่าธรรมเนียมได้สูงสุด ฿20 สำหรับการถอนเงินสองครั้งในแต่ละเดือนสมาชิก",
   "mobileMembershipPerkWithdrawTitle": "ส่วนลดค่าธรรมเนียมการถอนเงิน",
