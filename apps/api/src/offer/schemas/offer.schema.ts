@@ -73,12 +73,33 @@ export class Offer {
 
   /**
    * Cashback tracking-period config (customer "Tracking/Confirm within N day"
-   * strip). 'auto' derives the confirm window from validation_terms; 'manual'
-   * uses the admin-entered day counts below. Resolution lives in
-   * tracking-period.util.ts — these raw fields never reach public payloads.
+   * strip). Resolution lives in tracking-period.util.ts — these raw fields never
+   * reach public payloads.
+   *
+   * LEGACY SHARED SWITCH. Superseded by the per-window `tracking_mode` /
+   * `confirm_mode` below, and kept because every offer written before the split
+   * carries it: each per-window mode falls back to this value when absent, so
+   * those documents keep resolving exactly as their single switch said. Do not
+   * remove it without backfilling the two fields first.
    */
   @Prop({ type: String, enum: ['auto', 'manual'], default: 'auto' })
   tracking_period_mode: 'auto' | 'manual';
+
+  /**
+   * Per-window modes. `auto` mirrors that window's partner field
+   * (tracking <- validation_terms, confirm <- payment_terms); `manual` uses the
+   * admin-entered day count below. Independent, so one window can be pinned by
+   * hand while the other keeps following the feed.
+   *
+   * Intentionally NO schema default: an absent value means "inherit the legacy
+   * shared switch". Defaulting them to 'auto' here would silently flip every
+   * existing manual-mode offer to auto on its next write.
+   */
+  @Prop({ type: String, enum: ['auto', 'manual'], required: false })
+  tracking_mode?: 'auto' | 'manual';
+
+  @Prop({ type: String, enum: ['auto', 'manual'], required: false })
+  confirm_mode?: 'auto' | 'manual';
 
   @Prop()
   tracking_days?: number;

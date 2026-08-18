@@ -176,6 +176,8 @@ type AdminOfferUpdateData = {
   upsize_product_types?:
     ProductTypeDto[] | Array<Record<string, unknown>> | string;
   tracking_period_mode?: 'auto' | 'manual';
+  tracking_mode?: 'auto' | 'manual';
+  confirm_mode?: 'auto' | 'manual';
   tracking_days?: number;
   confirm_days?: number;
   flow_type?: 'three_step' | 'two_step';
@@ -1652,6 +1654,12 @@ export class AdminService {
             ? { all_product_types: updateData.all_product_types }
             : {}),
           ...upsizePersistPatch(updateData),
+          ...(updateData.tracking_mode !== undefined
+            ? { tracking_mode: updateData.tracking_mode }
+            : {}),
+          ...(updateData.confirm_mode !== undefined
+            ? { confirm_mode: updateData.confirm_mode }
+            : {}),
           ...(updateData.tracking_period_mode !== undefined
             ? { tracking_period_mode: updateData.tracking_period_mode }
             : {}),
@@ -1783,6 +1791,12 @@ export class AdminService {
           ? { all_product_types: updateData.all_product_types }
           : {}),
         ...upsizePersistPatch(updateData),
+        ...(updateData.tracking_mode !== undefined
+          ? { tracking_mode: updateData.tracking_mode }
+          : {}),
+        ...(updateData.confirm_mode !== undefined
+          ? { confirm_mode: updateData.confirm_mode }
+          : {}),
         ...(updateData.tracking_period_mode !== undefined
           ? { tracking_period_mode: updateData.tracking_period_mode }
           : {}),

@@ -810,6 +810,8 @@ export class AdminController {
             )
           : undefined,
       tracking_period_mode: updateAdminDto.tracking_period_mode,
+      tracking_mode: updateAdminDto.tracking_mode,
+      confirm_mode: updateAdminDto.confirm_mode,
       tracking_days: coerceOptionalDayCount(
         updateAdminDto.tracking_days,
         'tracking_days',

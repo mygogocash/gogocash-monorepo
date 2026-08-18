@@ -441,6 +441,20 @@ export class UpdateOfferAdminDto {
   @IsOptional()
   tracking_period_mode?: 'auto' | 'manual';
 
+  /**
+   * Per-window modes. Absent means "inherit `tracking_period_mode`", so an
+   * admin who never touches these keeps the legacy shared behaviour.
+   */
+  @ApiProperty({ required: false, enum: ['auto', 'manual'] })
+  @IsIn(['auto', 'manual'])
+  @IsOptional()
+  tracking_mode?: 'auto' | 'manual';
+
+  @ApiProperty({ required: false, enum: ['auto', 'manual'] })
+  @IsIn(['auto', 'manual'])
+  @IsOptional()
+  confirm_mode?: 'auto' | 'manual';
+
   /** Multipart day counts arrive as strings; the controller coerces + bounds-checks. */
   @ApiProperty({ required: false })
   @IsOptional()
