@@ -689,9 +689,13 @@ const WithdrawDetail = () => {
    * returns that account's own row, which must not be presented as a GoGoCash
    * user's linked number.
    *
-   * Labelled "(linked account)" rather than "(legacy record)" for the same
-   * reason — the label has to name the source, or the two rows look like the
-   * same kind of fact when they are not.
+   * Labelled "(legacy record)" to match the email row: the founder's call is
+   * that both captions read as one note about legacy MyCashback data, and the
+   * Linked badge — not the caption — is what states whether a link exists. The
+   * gate below therefore no longer carries any labelling meaning; it remains
+   * only because the value is READ FROM the linked account, so there is nothing
+   * to show without one, and on an unclaimed MyCashback page it would merely
+   * repeat the number already listed above.
    */
   const linkedMyCashbackPhone = isMyCashbackLinked
     ? (myCashbackUser?.phoneNumber?.trim() ?? "")
@@ -1066,7 +1070,7 @@ const WithdrawDetail = () => {
                           <div className="mt-3 border-t border-gray-200 pt-3 dark:border-gray-700">
                             <div className="flex items-center justify-between gap-2">
                               <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                                MyCashback phone (linked account)
+                                MyCashback phone (legacy record)
                               </p>
                               <CheckPill title="An operator has explicitly linked a MyCashback account to this user">
                                 Linked

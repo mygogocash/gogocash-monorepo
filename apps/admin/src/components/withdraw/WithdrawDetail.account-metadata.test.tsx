@@ -288,7 +288,7 @@ describe("WithdrawDetail > linked MyCashback phone", () => {
     allConversions: [],
   });
 
-  it("given a linked account with a phone > then it renders, labelled as the linked account's", async () => {
+  it("given a linked account with a phone > then it renders, captioned as a legacy record", async () => {
     mocks.myCashbackRows = [{ _id: "mcb-1", phoneNumber: "0647903199" }];
     mocks.detail = phoneRow({ hasLinkedMyCashback: true });
 
@@ -296,7 +296,7 @@ describe("WithdrawDetail > linked MyCashback phone", () => {
 
     expect(await screen.findByText("0647903199")).toBeTruthy();
     expect(
-      screen.getByText(/MyCashback phone \(linked account\)/i),
+      screen.getByText(/MyCashback phone \(legacy record\)/i),
     ).toBeTruthy();
     expect(screen.getByText("Linked")).toBeTruthy();
   });
@@ -310,7 +310,7 @@ describe("WithdrawDetail > linked MyCashback phone", () => {
     await screen.findByText("Account created:");
     expect(screen.queryByText("0647903199")).toBeNull();
     expect(
-      screen.queryByText(/MyCashback phone \(linked account\)/i),
+      screen.queryByText(/MyCashback phone \(legacy record\)/i),
     ).toBeNull();
   });
 
@@ -322,7 +322,7 @@ describe("WithdrawDetail > linked MyCashback phone", () => {
 
     await screen.findByText("Account created:");
     expect(
-      screen.queryByText(/MyCashback phone \(linked account\)/i),
+      screen.queryByText(/MyCashback phone \(legacy record\)/i),
     ).toBeNull();
   });
 });
