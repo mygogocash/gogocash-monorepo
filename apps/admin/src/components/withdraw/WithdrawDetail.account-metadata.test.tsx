@@ -265,3 +265,64 @@ describe("WithdrawDetail > legacy MyCashback email", () => {
     expect(screen.queryByText("Linked")).toBeNull();
   });
 });
+
+/**
+ * The linked MyCashback account's phone number.
+ *
+ * There is no `phone_mcb` column, so unlike the legacy email this value belongs
+ * to the LINKED ACCOUNT rather than to the GoGoCash record. It must therefore
+ * never appear without a link — on an unclaimed MyCashback page the same query
+ * returns that account's own row, and presenting it here would assert a
+ * relationship the database does not record.
+ */
+describe("WithdrawDetail > linked MyCashback phone", () => {
+  const phoneRow = (extra: Record<string, unknown> = {}) => ({
+    user: {
+      _id: "u-1",
+      email: "member@example.com",
+      mobile: "+66810000000",
+      ...extra,
+    },
+    withdrawList: [],
+    withdrawMethods: [],
+    allConversions: [],
+  });
+
+  it("given a linked account with a phone > then it renders, labelled as the linked account's", async () => {
+    mocks.myCashbackRows = [{ _id: "mcb-1", phoneNumber: "0647903199" }];
+    mocks.detail = phoneRow({ hasLinkedMyCashback: true });
+
+    renderDetail();
+
+    expect(await screen.findByText("0647903199")).toBeTruthy();
+    expect(
+      screen.getByText(/MyCashback phone \(linked account\)/i),
+    ).toBeTruthy();
+    expect(screen.getByText("Linked")).toBeTruthy();
+  });
+
+  it("given NO link > then the MyCashback account's phone is never shown", async () => {
+    mocks.myCashbackRows = [{ _id: "mcb-1", phoneNumber: "0647903199" }];
+    mocks.detail = phoneRow({ hasLinkedMyCashback: false });
+
+    renderDetail();
+
+    await screen.findByText("Account created:");
+    expect(screen.queryByText("0647903199")).toBeNull();
+    expect(
+      screen.queryByText(/MyCashback phone \(linked account\)/i),
+    ).toBeNull();
+  });
+
+  it("given a linked account whose MyCashback row has no phone > then the section is absent", async () => {
+    mocks.myCashbackRows = [{ _id: "mcb-1" }];
+    mocks.detail = phoneRow({ hasLinkedMyCashback: true });
+
+    renderDetail();
+
+    await screen.findByText("Account created:");
+    expect(
+      screen.queryByText(/MyCashback phone \(linked account\)/i),
+    ).toBeNull();
+  });
+});

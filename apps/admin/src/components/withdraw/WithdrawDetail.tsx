@@ -678,6 +678,25 @@ const WithdrawDetail = () => {
    */
   const isMyCashbackLinked = withdrawDetail?.user?.hasLinkedMyCashback === true;
 
+  /**
+   * The LINKED MyCashback account's own phone number.
+   *
+   * Unlike the legacy email — which sits on the GoGoCash record whether or not
+   * a link exists — there is no `phone_mcb` column, so the only MyCashback
+   * number available belongs to the linked account itself. It is therefore
+   * gated on `isMyCashbackLinked`: without a link there is no account whose
+   * number this would be, and on an UNCLAIMED MyCashback page the same query
+   * returns that account's own row, which must not be presented as a GoGoCash
+   * user's linked number.
+   *
+   * Labelled "(linked account)" rather than "(legacy record)" for the same
+   * reason — the label has to name the source, or the two rows look like the
+   * same kind of fact when they are not.
+   */
+  const linkedMyCashbackPhone = isMyCashbackLinked
+    ? (myCashbackUser?.phoneNumber?.trim() ?? "")
+    : "";
+
   const withdrawUserId =
     withdrawDetail?.user?._id ?? (typeof id === "string" ? id : "") ?? "";
 
@@ -1043,6 +1062,24 @@ const WithdrawDetail = () => {
                             ))}
                           </ol>
                         )}
+                        {linkedMyCashbackPhone ? (
+                          <div className="mt-3 border-t border-gray-200 pt-3 dark:border-gray-700">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                                MyCashback phone (linked account)
+                              </p>
+                              <CheckPill title="An operator has explicitly linked a MyCashback account to this user">
+                                Linked
+                              </CheckPill>
+                            </div>
+                            <p className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
+                              <span className="min-w-0 font-mono break-all">
+                                {linkedMyCashbackPhone}
+                              </span>
+                              <CopyButton value={linkedMyCashbackPhone} />
+                            </p>
+                          </div>
+                        ) : null}
                       </div>
                     </div>
                   </div>
