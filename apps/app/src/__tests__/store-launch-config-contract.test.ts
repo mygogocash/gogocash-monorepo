@@ -44,6 +44,9 @@ const EXPECTED_SUBMIT_TRACKS: Record<string, string> = {
   // lane, and submitting a production build through it would hide the lane this
   // map exists to pin.
   "production-internal": "internal",
+  // Staging API + GoGoPass on, Play internal only — sandbox buy proof.
+  // Must not reuse Closed Alpha (`alpha`) or production.
+  "staging-gogopass": "internal",
 };
 
 type EasProfile = {
@@ -429,6 +432,34 @@ describe("store launch configuration contract", () => {
       android: {
         track: "production",
         releaseStatus: "draft",
+      },
+    });
+  });
+
+  it("GoGoPass sandbox > staging-gogopass is Play internal on the staging API", () => {
+    expect(eas.build["staging-gogopass"]).toEqual({
+      extends: "closedtest",
+      channel: "staging",
+      environment: "preview",
+      env: {
+        EXPO_PUBLIC_ENABLE_GOGOPASS: "1",
+      },
+    });
+    const profile = eas.build["staging-gogopass"];
+    const parent = eas.build[profile.extends ?? ""];
+    const resolved = {
+      ...parent,
+      ...profile,
+      env: { ...parent?.env, ...profile.env },
+    };
+    expect(resolved.env?.EXPO_PUBLIC_API_URL).toBe(
+      "https://api-staging.gogocash.co",
+    );
+    expect(resolved.env?.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("1");
+    expect(eas.submit["staging-gogopass"]).toEqual({
+      android: {
+        track: "internal",
+        releaseStatus: "completed",
       },
     });
 
