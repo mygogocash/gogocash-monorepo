@@ -71,7 +71,7 @@ import CopyButton from "@/components/ui/CopyButton";
 import SecondaryButton from "@/components/ui/button/SecondaryButton";
 import MyCashbackProfileSection from "@/components/withdraw/MyCashbackProfileSection";
 import UserActiveBenefits from "@/components/withdraw/UserActiveBenefits";
-import { VerifiedPill } from "@/components/withdraw/VerifiedPill";
+import { CheckPill, VerifiedPill } from "@/components/withdraw/VerifiedPill";
 import type { MyCashbackResponse } from "@/types/user";
 import toast from "react-hot-toast";
 import {
@@ -663,8 +663,7 @@ const WithdrawDetail = () => {
    * guessing from lookalike addresses — deliberately rendered apart from the
    * verified email list, because it is neither a link nor proof of ownership.
    */
-  const legacyMyCashbackEmail =
-    withdrawDetail?.user?.emailMcb?.trim() ?? "";
+  const legacyMyCashbackEmail = withdrawDetail?.user?.emailMcb?.trim() ?? "";
 
   /**
    * Whether an operator has explicitly recorded a MyCashback link for this
@@ -677,8 +676,7 @@ const WithdrawDetail = () => {
    * section carries no prose disclaimer: the badge reports the persisted fact,
    * where a caption could only describe it.
    */
-  const isMyCashbackLinked =
-    withdrawDetail?.user?.hasLinkedMyCashback === true;
+  const isMyCashbackLinked = withdrawDetail?.user?.hasLinkedMyCashback === true;
 
   const withdrawUserId =
     withdrawDetail?.user?._id ?? (typeof id === "string" ? id : "") ?? "";
@@ -999,12 +997,9 @@ const WithdrawDetail = () => {
                                 MyCashback email (legacy record)
                               </p>
                               {isMyCashbackLinked ? (
-                                <span
-                                  title="An operator has explicitly linked a MyCashback account to this user"
-                                  className="bg-brand-50 text-brand-500 dark:bg-brand-500/[0.12] dark:text-brand-400 inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
-                                >
+                                <CheckPill title="An operator has explicitly linked a MyCashback account to this user">
                                   Linked
-                                </span>
+                                </CheckPill>
                               ) : null}
                             </div>
                             <p className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
