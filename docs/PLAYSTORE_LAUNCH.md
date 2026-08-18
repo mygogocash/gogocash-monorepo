@@ -11,7 +11,7 @@ what remains, who owns it, and in what order. Update it as items close.
 | 1   | Production Firebase project + google-services secret        | Founder (console)                                     | **Blocker**                 | ☐                               |
 | 2   | Account deletion — real backend flow + web URL              | Repo                                                  | **Blocker**                 | ✅ (30-day soft delete)         |
 | 3   | GoGoTrack `PACKAGE_USAGE_STATS` gated out of store builds   | Repo                                                  | **Blocker**                 | ✅ this PR                      |
-| 4   | Android App Links (intentFilters + assetlinks.json)         | Repo + Founder (SHA)                                  | Required                    | ✅ config / ☐ real SHA          |
+| 4   | Android App Links (intentFilters + assetlinks.json)         | Repo                                                  | Required                    | ✅ Play App Signing SHA (#1966) |
 | 5   | Production profile: backend data + no-Sentry policy         | Repo                                                  | Required                    | ✅ guarded                      |
 | 6   | Depot CI + local store configuration contracts              | Repo                                                  | Required                    | ✅ gates / ◐ internal artifact / ☐ isolated AAB |
 | 7   | Play app, submit service account, first AAB + test tracks    | Founder + Repo                                        | Required                    | ✅ app/creds/internal/Alpha / ☐ production access |
@@ -102,19 +102,24 @@ submit to `GoGoCash Alpha`.
 
 ## 4. Android App Links
 
-The app has `autoVerify` intent filters for `app.gogocash.co` and
-`app-staging.gogocash.co`. The committed `/.well-known/assetlinks.json` is an
-empty array until a real signing certificate exists; this disables verification
-honestly instead of publishing a shaped fake. After the first Play upload:
+The app has `autoVerify` intent filters for `app.gogocash.co`,
+`app-staging.gogocash.co`, and `gogocash.co`. The committed
+`/.well-known/assetlinks.json` publishes the production Play App Signing
+SHA-256 for `co.gogocash.app` (#1966). That digest is the single SHA-256
+registered on Firebase project `gogocash-7518f` for the production Android
+app — the same certificate Google Sign-In already requires. Do **not** replace
+it with the upload-key fingerprint; Play re-signs the APK.
 
-1. Play Console → Setup → App signing → copy the **App signing key certificate**
-   SHA-256.
-2. Add a complete statement to
-   `apps/app/public/.well-known/assetlinks.json`; every fingerprint must contain
-   exactly 32 colon-separated hex pairs (add the upload-key SHA too if
-   sideloaded builds should verify).
-3. Redeploy the web app; verify with
+After changing the file:
+
+1. Redeploy the web app so `gogocash.co`, `app.gogocash.co`, and
+   `app-staging.gogocash.co` all serve the new body.
+2. Verify with
    `https://developers.google.com/digital-asset-links/tools/generator`.
+3. Confirm on a Play-installed build that a `gogocash.co` link opens the app.
+4. Add a second statement (own package + own SHA-256) only if staging Play
+   builds of `co.gogocash.app.staging` should also verify. Add the upload-key
+   SHA only if sideloaded builds of `co.gogocash.app` should verify.
 
 ## 5–6. Build & CI contract (handled in this PR)
 

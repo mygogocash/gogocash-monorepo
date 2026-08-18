@@ -62,8 +62,8 @@ app id in source (committed in #1261). It identifies a public listing, so it is
 not a credential. Never replace it with a placeholder — a shaped one passes a
 presence check and fails only at submit;
 `store-launch-config-contract.test.ts` fails the suite on anything non-numeric.
-`assetlinks.json` intentionally remains empty until the real Play App Signing
-SHA-256 is available.
+`assetlinks.json` publishes the production Play App Signing SHA-256 for
+`co.gogocash.app` (#1966). Do not swap it for the upload-key fingerprint.
 
 ## Agent-checkable gates (no founder console)
 
@@ -93,7 +93,7 @@ detail that most often looks like "the token isn't set" when it is.
 | Play listing asset dimensions             | Repo  | ✅             | Contract in `scripts/store-release-agent-preflight.mjs`                                                     |
 | Legal + account-deletion public URLs      | Repo  | ✅             | Live probe 2026-07-29 — `evidence/store-release/issue-1124-agent-preflight-20260729T120356Z.md`           |
 | Production API `/health`                  | Repo  | ✅             | `{"status":"ok"}` on tip `44a9c59b` — `evidence/store-release/issue-1124-production-promote-20260730T013102Z.md` |
-| Committed `assetlinks.json` fail-closed   | Repo  | ✅ empty `[]` | Real Play signing SHA still blocked                                                                       |
+| Committed `assetlinks.json` Play SHA      | Repo  | ✅ #1966     | Production Play App Signing SHA-256 for `co.gogocash.app`; live hosts update on web deploy                  |
 | EAS production env **name** checklist     | Repo  | ✅ printed    | Includes `ANDROID_APP_SIGNING_CERT_SHA1`; values/file secrets remain founder (L0-01)                       |
 | EAS agent capability (M1 / GGC-208)       | Repo + Founder | ◐ token founder-owned | `npm run store-release:eas-capability` — fails closed without `EXPO_TOKEN`; else `eas whoami` handle only, no token print |
 | Play Data safety + declarations paste kit | Repo  | ✅           | `apps/app/store/play/DATA_SAFETY.md` + `DECLARATIONS.md` pinned by `play-data-safety-declarations` tests  |

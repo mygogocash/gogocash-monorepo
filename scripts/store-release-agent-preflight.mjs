@@ -512,7 +512,7 @@ function usage() {
 
 Offline checks (default):
   - Play Console asset dimensions under apps/app/store/play/
-  - Committed assetlinks.json + apple-app-site-association fail-closed contracts
+  - Committed assetlinks.json (Play App Signing SHA) + apple-app-site-association fail-closed contracts
   - LISTING.md privacy URL
   - EAS production env name checklist (names only)
   - Closed-test API withdrawal env name+literal checklist (names only)

@@ -257,11 +257,32 @@ describe("Play Store launch readiness", () => {
     expect(appConfig).toMatch(/host: "app\.gogocash\.co"/);
   });
 
-  it("assetlinks > given signing is not configured > then the web export fails closed without a fake association", () => {
+  it("assetlinks > given Play App Signing is registered > then the web export publishes the production statement", () => {
     const assetlinks = JSON.parse(
       read("public/.well-known/assetlinks.json"),
-    ) as unknown[];
-    expect(assetlinks).toEqual([]);
+    ) as Array<{
+      relation?: string[];
+      target?: {
+        namespace?: string;
+        package_name?: string;
+        sha256_cert_fingerprints?: string[];
+      };
+    }>;
+    // SHA-256 of the Play App Signing cert for co.gogocash.app, as registered
+    // on Firebase gogocash-7518f (the production Android app has exactly this
+    // one SHA-256). Not the upload-key fingerprint — Play re-signs the APK.
+    const playAppSigningSha256 =
+      "50:ED:E1:75:7A:7A:2E:3B:AF:A2:D4:5F:8D:31:2E:12:47:42:84:E5:8D:3D:69:10:9C:E6:6E:26:2B:09:43:C9";
+    expect(assetlinks).toEqual([
+      {
+        relation: ["delegate_permission/common.handle_all_urls"],
+        target: {
+          namespace: "android_app",
+          package_name: "co.gogocash.app",
+          sha256_cert_fingerprints: [playAppSigningSha256],
+        },
+      },
+    ]);
   });
 
   it("gototrack profile > given Route C device-proof lane > then internal APK is ON against api.dev and never submittable", () => {

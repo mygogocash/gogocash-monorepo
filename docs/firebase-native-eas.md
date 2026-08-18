@@ -86,8 +86,8 @@ Production Android Google Sign-In also requires
 SHA-1, normalized by the validator, and is deliberately independent from the
 API-key SHA-256 pins above. Register it on Firebase app `co.gogocash.app`, then
 re-download `google-services.json`; the build gate requires a matching type-1
-Android OAuth client in that file. The Play certificate SHA-256 remains a
-separate Digital Asset Links/App Links requirement.
+Android OAuth client in that file. The Play certificate SHA-256 is published in
+`apps/app/public/.well-known/assetlinks.json` (#1966).
 
 **Test numbers:** Firebase console → Authentication → Sign-in method → Phone →
 "Phone numbers for testing". `+66 999999999` / `654321` is registered; test
