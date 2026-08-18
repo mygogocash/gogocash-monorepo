@@ -1,6 +1,14 @@
 "use client";
 
-import { listMyCashbackUsers } from "@/lib/api/myCashbackUsersApi";
+import {
+  listMyCashbackUsers,
+  parseMyCashbackListBanFilter,
+  parseMyCashbackListSort,
+  parseMyCashbackListStatus,
+  type MyCashbackListBanFilter,
+  type MyCashbackListSort,
+  type MyCashbackListStatus,
+} from "@/lib/api/myCashbackUsersApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { devError } from "@/lib/devConsole";
 import type { MyCashbackResponse } from "@/types/user";
@@ -20,10 +28,10 @@ const PAGE_SIZE = 12;
 type ListQuery = {
   page: number;
   search: string;
-  sort: string;
-  status: string;
+  sort: MyCashbackListSort | "";
+  status: MyCashbackListStatus | "";
   /** Ban state, filtered independently of `status`. */
-  banned: string;
+  banned: MyCashbackListBanFilter | "";
 };
 
 export default function MyCashbackUsersTable() {
@@ -83,14 +91,28 @@ export default function MyCashbackUsersTable() {
     setListQuery((prev) => ({ ...prev, page: newPage }));
   };
   const handleSort = (value: string) => {
-    setListQuery((prev) => ({ ...prev, sort: value, page: 1 }));
+    setListQuery((prev) => ({
+      ...prev,
+      sort: parseMyCashbackListSort(value),
+      page: 1,
+    }));
   };
   const handleStatus = (value: string) => {
-    setListQuery((prev) => ({ ...prev, status: value, page: 1 }));
+    // `<select>` yields a bare string; narrow it here so an option value that
+    // is not in the API's allowed list cannot reach the request.
+    setListQuery((prev) => ({
+      ...prev,
+      status: parseMyCashbackListStatus(value),
+      page: 1,
+    }));
   };
 
   const handleBanned = (value: string) => {
-    setListQuery((prev) => ({ ...prev, banned: value, page: 1 }));
+    setListQuery((prev) => ({
+      ...prev,
+      banned: parseMyCashbackListBanFilter(value),
+      page: 1,
+    }));
   };
 
   const primaryBalance = (u: MyCashbackResponse) => {
