@@ -158,6 +158,14 @@
       "env": {
         "EXPO_PUBLIC_ENABLE_GOGOPASS": "1"
       }
+    },
+    "staging-gogopass": {
+      "extends": "closedtest",
+      "channel": "staging",
+      "environment": "preview",
+      "env": {
+        "EXPO_PUBLIC_ENABLE_GOGOPASS": "1"
+      }
     }
   },
   "submit": {
@@ -206,6 +214,12 @@
       }
     },
     "production-internal": {
+      "android": {
+        "track": "internal",
+        "releaseStatus": "completed"
+      }
+    },
+    "staging-gogopass": {
       "android": {
         "track": "internal",
         "releaseStatus": "completed"
