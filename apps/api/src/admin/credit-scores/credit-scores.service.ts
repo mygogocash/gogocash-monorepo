@@ -577,14 +577,17 @@ export class CreditScoresService {
 
     const config = await this.getConfig();
     const breakdown = await this.calculateScore(userObjectId.toHexString());
-    const now = new Date();
+    const queriedAt = new Date();
     const activeGoGoPass = await this.membershipModel
       .findOne({
         user_id: userObjectId,
-        ...revenueCatBenefitMembershipFilter(this.revenueCatOptions, now),
+        ...revenueCatBenefitMembershipFilter(this.revenueCatOptions, queriedAt),
       })
       .lean()
       .exec();
+    // Qualify against the clock *after* the read. A last_verified_at stamped
+    // during the query (or 1ms of CI load) is still "now", not in the future.
+    const now = new Date();
     const rating = applyGoGoPassRatingBoost(
       breakdown.final_score,
       config.max_score ?? 1000,

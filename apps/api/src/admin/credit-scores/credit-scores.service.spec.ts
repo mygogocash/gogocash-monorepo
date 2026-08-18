@@ -268,16 +268,21 @@ describe('CreditScoresService', () => {
     conversionModel.aggregate.mockReturnValue({
       exec: jest.fn().mockResolvedValue([]),
     });
+    const ratingAt = new Date();
     membershipModel.findOne.mockReturnValue({
       lean: () => ({
         exec: jest.fn().mockResolvedValue({
-          end_date: new Date('2027-01-01T00:00:00.000Z'),
-          last_verified_at: new Date(),
+          // last_verified_at must be strictly before the service's qualify
+          // clock. Stamping `new Date()` inside lean() is 1ms *after* the
+          // pre-query `now` on a loaded CI worker and drops the boost
+          // (Depot CI / api · tests on #1977).
+          end_date: new Date(ratingAt.getTime() + 86_400_000),
+          last_verified_at: new Date(ratingAt.getTime() - 60_000),
           provider_entitlement_id: 'gogopass',
           provider_environment: 'production',
           provider_product_id: 'gogopass_monthly_thb',
           source: 'revenuecat',
-          start_date: new Date('2026-01-01T00:00:00.000Z'),
+          start_date: new Date(ratingAt.getTime() - 86_400_000),
           status: 'active',
           tier_id: revenueCatOptions.tierId,
         }),
@@ -313,6 +318,84 @@ describe('CreditScoresService', () => {
       expect.anything(),
       { $set: { credit_score: 601, credit_tier: 'Gold' } },
     );
+  });
+
+  it('getOrRefreshCustomerRating > given last_verified_at 1ms after the pre-query clock > still applies the boost', async () => {
+    jest.useFakeTimers();
+    const queryAt = new Date('2026-08-17T12:00:00.000Z');
+    jest.setSystemTime(queryAt);
+
+    const validId = new Types.ObjectId().toHexString();
+    jest.spyOn(service, 'getConfig').mockResolvedValue({
+      tiers: [
+        { name: 'Silver', min_score: 0, max_score: 500 },
+        { name: 'Gold', min_score: 501, max_score: 800 },
+        { name: 'Platinum', min_score: 801, max_score: 1000 },
+      ],
+      max_score: 1000,
+    } as any);
+    jest.spyOn(service, 'calculateScore').mockResolvedValue({
+      conversion_count: 4,
+      total_spend: 5000,
+      referral_count: 2,
+      account_age_days: 10,
+      weighted_conversion: 0.01,
+      weighted_spend: 0.0125,
+      weighted_referral: 0.01,
+      weighted_age: 0.0068,
+      raw_total: 0.501,
+      final_score: 501,
+    });
+    userModel.findById.mockReturnValue({
+      lean: () => ({
+        exec: jest.fn().mockResolvedValue({
+          _id: validId,
+          credit_score: 0,
+          credit_tier: 'none',
+          email_verified: true,
+          mobile: '+66810000000',
+          username: 'member',
+          birthdate: '1990-01-01',
+        }),
+      }),
+    });
+    userModel.findByIdAndUpdate.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({}),
+    });
+    membershipModel.findOne.mockImplementation(() => {
+      jest.setSystemTime(new Date(queryAt.getTime() + 1));
+      return {
+        lean: () => ({
+          exec: jest.fn().mockResolvedValue({
+            end_date: new Date(queryAt.getTime() + 86_400_000),
+            last_verified_at: new Date(),
+            provider_entitlement_id: 'gogopass',
+            provider_environment: 'production',
+            provider_product_id: 'gogopass_monthly_thb',
+            source: 'revenuecat',
+            start_date: new Date(queryAt.getTime() - 86_400_000),
+            status: 'active',
+            tier_id: revenueCatOptions.tierId,
+          }),
+        }),
+      };
+    });
+
+    try {
+      const result = await service.getOrRefreshCustomerRating(validId);
+      expect(result).toEqual(
+        expect.objectContaining({
+          score: 601,
+          breakdown: expect.objectContaining({
+            base_score: 501,
+            gogopass_bonus_score: 100,
+            final_score: 601,
+          }),
+        }),
+      );
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('getOrRefreshCustomerRating > given missing user > throws NotFoundException', async () => {
