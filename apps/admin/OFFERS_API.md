@@ -1,6 +1,7 @@
 # Offers API Integration
 
 ## API Endpoint
+
 ```bash
 curl -X 'GET' \
   'http://localhost:8080/offer?search=y&limit=100&page=1' \
@@ -10,14 +11,15 @@ curl -X 'GET' \
 ## Usage Examples
 
 ### 1. Using Direct API Client
+
 ```typescript
-import { apiClient } from '@/lib/api';
+import { apiClient } from "@/lib/api";
 
 // Get offers with search and pagination
 const response = await apiClient.getOffers({
-  search: 'y',
+  search: "y",
   limit: 100,
-  page: 1
+  page: 1,
 });
 
 console.log(response.data); // Array of offers
@@ -25,12 +27,13 @@ console.log(response.pagination); // Pagination info
 ```
 
 ### 2. Using React Hook (Recommended)
+
 ```typescript
 import { useApi } from '@/hooks/useApi';
 
 function OfferComponent() {
   const { getOffers, loading, error } = useApi();
-  
+
   const fetchOffers = async () => {
     try {
       const response = await getOffers({
@@ -38,14 +41,14 @@ function OfferComponent() {
         limit: 100,
         page: 1
       });
-      
+
       console.log('Offers:', response.data);
       console.log('Pagination:', response.pagination);
     } catch (err) {
       console.error('Failed to fetch offers:', err);
     }
   };
-  
+
   return (
     <div>
       {loading && <div>Loading...</div>}
@@ -59,47 +62,50 @@ function OfferComponent() {
 ## API Query Parameters
 
 ### OffersQuery Interface
+
 ```typescript
 interface OffersQuery {
-  search?: string;   // Search term for offer title/description
-  limit?: number;    // Number of offers per page (default: 100)
-  page?: number;     // Page number (default: 1)
+  search?: string; // Search term for offer title/description
+  limit?: number; // Number of offers per page (default: 100)
+  page?: number; // Page number (default: 1)
   category?: string; // Filter by category
-  status?: string;   // Filter by status (active, inactive, expired)
-  type?: string;     // Filter by offer type
-  country?: string;  // Filter by country name (mapped to ISO codes against Offer.countries)
+  status?: string; // Filter by status (active, inactive, expired)
+  type?: string; // Filter by offer type
+  country?: string; // Filter by country name (mapped to ISO codes against Offer.countries)
 }
 ```
 
 ### Example Queries
+
 ```typescript
 // Your exact cURL: search=y&limit=100&page=1
-await getOffers({ search: 'y', limit: 100, page: 1 });
+await getOffers({ search: "y", limit: 100, page: 1 });
 
 // Search for specific offers
-await getOffers({ search: 'discount' });
+await getOffers({ search: "discount" });
 
 // Get active offers only
-await getOffers({ status: 'active' });
+await getOffers({ status: "active" });
 
 // Filter by category
-await getOffers({ category: 'electronics' });
+await getOffers({ category: "electronics" });
 
 // Filter by country (name is mapped to ISO codes server-side)
-await getOffers({ country: 'Thailand' });
+await getOffers({ country: "Thailand" });
 
 // Combine filters
-await getOffers({ 
-  search: 'sale', 
-  category: 'clothing', 
-  status: 'active', 
-  limit: 50 
+await getOffers({
+  search: "sale",
+  category: "clothing",
+  status: "active",
+  limit: 50,
 });
 ```
 
 ## Response Format
 
 ### OffersResponse
+
 ```typescript
 interface OffersResponse {
   data: Offer[];
@@ -122,13 +128,13 @@ interface Offer {
   categories: string;
   commission_tracking: string;
   commissions: string[];
-  countries: string;            // ISO codes, e.g. "TH" or "TH,US" (used by the country filter)
+  countries: string; // ISO codes, e.g. "TH" or "TH,US" (used by the country filter)
   currency: string;
   datetime_created: Date;
   datetime_updated: Date;
   description: string;
   is_require_approval: number;
-  logo: string;                 // 1:1 logo used for both desktop and mobile
+  logo: string; // 1:1 logo used for both desktop and mobile
   merchant_id: number;
   offer_name: string;
   offer_name_display: string;
@@ -144,18 +150,18 @@ interface Offer {
   tracking_type: string;
   logo_desktop: string;
   logo_mobile: string;
-  banner: string;               // brand cover
+  banner: string; // brand cover
   logo_circle: string;
   banner_mobile: string;
   disabled: boolean;
   commission_store: number | null;
-  max_cap: number | null;       // admin-configured cap (editable in FormOffer)
+  max_cap: number | null; // admin-configured cap (editable in FormOffer)
   partner_max_cap?: number | string | null;
-  extra_store: boolean;         // top-brand placement
+  extra_store: boolean; // top-brand placement
   active_policy?: string | null;
   policy_category_id?: string | null; // Terms template source (category whose T&Cs apply)
-  custom_terms?: string | null;       // editable T&C copy for this offer/merchant
-  note_to_user?: string | null;       // optional message shown to end users
+  custom_terms?: string | null; // editable T&C copy for this offer/merchant
+  note_to_user?: string | null; // optional message shown to end users
   product_types?: OfferProductTypeEntry[];
   all_product_types?: boolean;
   admin_commission_info?: string[];
@@ -170,45 +176,50 @@ interface Offer {
 ## Available Offer Operations
 
 ### 1. Get All Offers (No Authentication Required)
+
 ```typescript
 const { getOffers } = useApi();
-const response = await getOffers({ search: 'y', limit: 100, page: 1 });
+const response = await getOffers({ search: "y", limit: 100, page: 1 });
 ```
 
 ### 2. Get Single Offer
+
 ```typescript
 const { getOffer } = useApi();
-const offer = await getOffer('offer_id');
+const offer = await getOffer("offer_id");
 ```
 
 ### 3. Create Offer (Authentication Required)
+
 ```typescript
 const { createOffer } = useApi();
 const newOffer = await createOffer({
-  title: 'Special Discount',
-  description: 'Get 50% off on all items',
+  title: "Special Discount",
+  description: "Get 50% off on all items",
   price: 100,
   discountPrice: 50,
-  category: 'electronics',
-  status: 'active',
-  validFrom: '2025-01-01',
-  validTo: '2025-12-31'
+  category: "electronics",
+  status: "active",
+  validFrom: "2025-01-01",
+  validTo: "2025-12-31",
 });
 ```
 
 ### 4. Update Offer (Authentication Required)
+
 ```typescript
 const { updateOffer } = useApi();
-const updatedOffer = await updateOffer('offer_id', {
-  title: 'Updated Offer',
-  status: 'inactive'
+const updatedOffer = await updateOffer("offer_id", {
+  title: "Updated Offer",
+  status: "inactive",
 });
 ```
 
 ### 5. Delete Offer (Authentication Required)
+
 ```typescript
 const { deleteOffer } = useApi();
-const result = await deleteOffer('offer_id');
+const result = await deleteOffer("offer_id");
 ```
 
 ## Authentication
@@ -224,6 +235,7 @@ const newOffer = await createOffer(offerData); // Token added automatically from
 ```
 
 ## Example cURL Request
+
 ```bash
 # Exact command from your specification
 curl -X 'GET' \
@@ -239,6 +251,7 @@ curl -X 'GET' \
 ## Demo Component
 
 A complete demo component is available at:
+
 - Component: `src/components/offer/OffersTable.tsx`
 - Page: `src/app/(admin)/(others-pages)/brands/page.tsx`
 
@@ -247,14 +260,15 @@ Access it at: `/brands`
 ## Error Handling
 
 All API calls return proper error objects:
+
 ```typescript
 try {
-  const response = await getOffers({ search: 'y' });
+  const response = await getOffers({ search: "y" });
 } catch (error) {
-  console.error('Error:', error.message);
-  console.error('Status:', error.status);
+  console.error("Error:", error.message);
+  console.error("Status:", error.status);
   if (error.errors) {
-    console.error('Field errors:', error.errors);
+    console.error("Field errors:", error.errors);
   }
 }
 ```
@@ -262,6 +276,7 @@ try {
 ## Configuration
 
 Ensure your environment variables are set:
+
 ```bash
 NEXT_PUBLIC_API_URL=http://localhost:8080
 NEXTAUTH_SECRET=your-jwt-secret
@@ -287,15 +302,16 @@ NEXTAUTH_URL=http://localhost:3000
 
 ## API Comparison
 
-| Feature | Offers API (`/offer`) | Users API (`/user`) | Admin API (`/admin`) |
-|---------|---------------------|-------------------|---------------------|
-| **Endpoint** | `http://localhost:8080/offer` | `http://localhost:8080/user` | `http://localhost:8080/admin` |
-| **Authentication** | ❌ Not required for GET | ✅ Required | ✅ Required |
-| **Default Limit** | 100 | 12 | 12 |
-| **Search Parameter** | `search` | `search` | `search` |
-| **Response Format** | `{ data: [], page, limit, total, totalPages }` | `{ data: [], pagination: {} }` | `{ users: [], pagination: {} }` |
+| Feature              | Offers API (`/offer`)                          | Users API (`/user`)            | Admin API (`/admin`)            |
+| -------------------- | ---------------------------------------------- | ------------------------------ | ------------------------------- |
+| **Endpoint**         | `http://localhost:8080/offer`                  | `http://localhost:8080/user`   | `http://localhost:8080/admin`   |
+| **Authentication**   | ❌ Not required for GET                        | ✅ Required                    | ✅ Required                     |
+| **Default Limit**    | 100                                            | 12                             | 12                              |
+| **Search Parameter** | `search`                                       | `search`                       | `search`                        |
+| **Response Format**  | `{ data: [], page, limit, total, totalPages }` | `{ data: [], pagination: {} }` | `{ users: [], pagination: {} }` |
 
 ## Sample Response
+
 ```json
 {
   "data": [

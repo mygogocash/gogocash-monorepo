@@ -3,7 +3,12 @@
 import { useCallback, useMemo, useState } from "react";
 import Autocomplete from "@mui/material/Autocomplete";
 import TextField from "@mui/material/TextField";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { apiClient } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -203,8 +208,7 @@ export default function TopBrandManagementPanel() {
     if (offersPickLoading) return "Loading offers…";
     if (offersPickError) return "Couldn't load offers. Please try again.";
     if (hiddenPickerMatches.length > 0 && pickerSearch.trim()) {
-      const noun =
-        hiddenPickerMatches.length === 1 ? "offer is" : "offers are";
+      const noun = hiddenPickerMatches.length === 1 ? "offer is" : "offers are";
       return `${hiddenPickerMatches.length} matching ${noun} already in the homepage list below`;
     }
     return "No matching offers found";
@@ -377,9 +381,9 @@ export default function TopBrandManagementPanel() {
           Add offer
         </h3>
         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-          Click to browse recent offers or type to search by brand name, country,
-          lookup slug, offer id, or Mongo id. Offers already in the list below
-          are hidden. Disabled offers are not selectable.
+          Click to browse recent offers or type to search by brand name,
+          country, lookup slug, offer id, or Mongo id. Offers already in the
+          list below are hidden. Disabled offers are not selectable.
         </p>
         <div className="mt-3">
           <Autocomplete

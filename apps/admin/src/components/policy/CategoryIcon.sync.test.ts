@@ -8,22 +8,24 @@ import {
   CATEGORY_ICON_OPTIONS as contractOptions,
 } from "@gogocash/contracts";
 
-import {
-  CATEGORY_ICON_KEYS,
-  CATEGORY_ICON_OPTIONS,
-} from "./CategoryIcon";
+import { CATEGORY_ICON_KEYS, CATEGORY_ICON_OPTIONS } from "./CategoryIcon";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../../../../");
 
-function extractStringArrayLiteral(source: string, exportName: string): string[] {
+function extractStringArrayLiteral(
+  source: string,
+  exportName: string,
+): string[] {
   const match = source.match(
     new RegExp(
       `export const ${exportName}\\s*=\\s*\\[([\\s\\S]*?)\\]\\s*as const`,
     ),
   );
   if (!match) {
-    throw new Error(`Could not find export const ${exportName} = [...] as const`);
+    throw new Error(
+      `Could not find export const ${exportName} = [...] as const`,
+    );
   }
   // Admin/app use double quotes; API Nest sources often use single quotes.
   return [...match[1].matchAll(/['"]([^'"]+)['"]/g)].map((m) => m[1]);
@@ -52,7 +54,7 @@ describe("CATEGORY_ICON_KEYS cross-package sync", () => {
     );
     expect(appSource).toContain('from "@gogocash/contracts"');
     expect(appSource).toContain(
-      "export { CATEGORY_ICON_KEYS, type CategoryIconKey } from \"@gogocash/contracts\"",
+      'export { CATEGORY_ICON_KEYS, type CategoryIconKey } from "@gogocash/contracts"',
     );
   });
 

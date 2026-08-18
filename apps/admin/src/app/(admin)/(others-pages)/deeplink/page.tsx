@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { awaitPageDynamicProps, type DefaultAppPageProps } from "@/lib/nextAppPageProps";
+import {
+  awaitPageDynamicProps,
+  type DefaultAppPageProps,
+} from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
   title: "User tracking link | GoGoCash Admin",

@@ -31,7 +31,9 @@ vi.mock("@/lib/api", () => ({
     getFee: vi.fn().mockResolvedValue([{ system: 30 }]),
   },
 }));
-vi.mock("@/lib/axios/client", () => ({ fetcher: vi.fn().mockResolvedValue([]) }));
+vi.mock("@/lib/axios/client", () => ({
+  fetcher: vi.fn().mockResolvedValue([]),
+}));
 
 function renderForm() {
   return render(

@@ -15,7 +15,8 @@ import { usePermissions } from "@/hooks/usePermissions";
 
 const STATUS_BADGE_CLASSES: Record<PartnerAppSummary["status"], string> = {
   draft: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200",
-  sandbox: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
+  sandbox:
+    "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
   live: "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200",
   suspended: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200",
 };
@@ -63,22 +64,22 @@ export default function PartnersTable() {
           </h2>
           <p className="text-sm text-gray-500 dark:text-gray-400">
             Registered integrators (see epic #1060). The seed button below
-            provisions the canonical MiniPay draft with the exact action set
-            the customer app expects on day one.
+            provisions the canonical MiniPay draft with the exact action set the
+            customer app expects on day one.
           </p>
         </div>
         <button
           type="button"
           onClick={() => seedMutation.mutate()}
           disabled={!canSeed || seedMutation.isPending}
-          className="rounded-md bg-brand-500 px-4 py-2 text-sm font-medium text-white shadow-sm transition disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-500 hover:bg-brand-600"
+          className="bg-brand-500 hover:bg-brand-600 rounded-md px-4 py-2 text-sm font-medium text-white shadow-sm transition disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-500"
         >
           {seedMutation.isPending ? "Seeding…" : "Seed MiniPay draft"}
         </button>
       </div>
 
       {banner ? (
-        <div className="rounded-md border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-900 dark:border-brand-900/40 dark:bg-brand-900/20 dark:text-brand-100">
+        <div className="border-brand-200 bg-brand-50 text-brand-900 dark:border-brand-900/40 dark:bg-brand-900/20 dark:text-brand-100 rounded-md border px-4 py-3 text-sm">
           {banner}
         </div>
       ) : null}
@@ -126,7 +127,7 @@ export default function PartnersTable() {
                   <td className="px-4 py-3">
                     <Link
                       href={`/partners/${encodeURIComponent(partner.partner_key)}`}
-                      className="font-medium text-brand-600 hover:underline dark:text-brand-400"
+                      className="text-brand-600 dark:text-brand-400 font-medium hover:underline"
                     >
                       {partner.display_name}
                     </Link>

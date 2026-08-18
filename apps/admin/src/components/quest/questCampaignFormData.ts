@@ -94,7 +94,9 @@ export function clearedQuestBanners(): QuestCampaignBannerDraft {
 export function hasPendingQuestBanner(
   draft: QuestCampaignBannerDraft,
 ): boolean {
-  return QUEST_BANNER_FIELDS.some(({ draftKey }) => isBrowserFile(draft[draftKey]));
+  return QUEST_BANNER_FIELDS.some(({ draftKey }) =>
+    isBrowserFile(draft[draftKey]),
+  );
 }
 
 function isBrowserFile(value: unknown): value is File {
@@ -122,8 +124,8 @@ export function sanitizeQuestCampaignText(value: unknown): string {
 export function hasCompleteQuestBannerSet(
   draft: QuestCampaignBannerDraft,
 ): boolean {
-  return QUEST_BANNER_FIELDS.filter(({ required }) => required).every(({ draftKey }) =>
-    isBrowserFile(draft[draftKey]),
+  return QUEST_BANNER_FIELDS.filter(({ required }) => required).every(
+    ({ draftKey }) => isBrowserFile(draft[draftKey]),
   );
 }
 

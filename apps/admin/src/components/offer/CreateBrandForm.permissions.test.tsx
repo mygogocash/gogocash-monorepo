@@ -63,8 +63,6 @@ describe("CreateBrandForm permissions", () => {
     expect(
       screen.getByText(/do not have permission to create brands/i),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Create brand" }),
-    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Create brand" })).toBeDisabled();
   });
 });

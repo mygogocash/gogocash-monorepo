@@ -46,8 +46,7 @@ const thb = (amount: number): string =>
   "฿" + Math.round(amount).toLocaleString("en-US");
 
 function generalState(input: QuestStepInput): QuestStepState {
-  const missingDates =
-    !input.startDate?.trim() || !input.endDate?.trim();
+  const missingDates = !input.startDate?.trim() || !input.endDate?.trim();
   if (missingDates) {
     return {
       id: "general",

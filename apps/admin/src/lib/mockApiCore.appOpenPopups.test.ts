@@ -47,7 +47,12 @@ describe("mock /admin/app-open-popups", () => {
 
   it("PUT replaces the set, assigns 1-based order, and GET reads it back", async () => {
     const put = await call("PUT", ["admin", "app-open-popups"], {
-      body: { popups: [input({ link: "https://a.co" }), input({ link: "https://b.co" })] },
+      body: {
+        popups: [
+          input({ link: "https://a.co" }),
+          input({ link: "https://b.co" }),
+        ],
+      },
     });
 
     expect(put.status).toBe(200);
@@ -56,9 +61,9 @@ describe("mock /admin/app-open-popups", () => {
       "https://a.co",
       "https://b.co",
     ]);
-    expect(popupsOf(put).every((p) => typeof p.id === "string" && p.id !== "")).toBe(
-      true,
-    );
+    expect(
+      popupsOf(put).every((p) => typeof p.id === "string" && p.id !== ""),
+    ).toBe(true);
 
     const get = await call("GET", ["admin", "app-open-popups"]);
     expect(popupsOf(get).map((p) => p.link)).toEqual([
@@ -75,7 +80,9 @@ describe("mock /admin/app-open-popups", () => {
 
   it("PUT rejects more than the contract cap", async () => {
     const res = await call("PUT", ["admin", "app-open-popups"], {
-      body: { popups: Array.from({ length: MAX_APP_OPEN_POPUPS + 1 }, () => input()) },
+      body: {
+        popups: Array.from({ length: MAX_APP_OPEN_POPUPS + 1 }, () => input()),
+      },
     });
 
     expect(res.status).toBe(400);
@@ -88,7 +95,9 @@ describe("mock /admin/app-open-popups", () => {
     });
 
     expect(res.status).toBe(403);
-    expect((res.body as { message: string }).message).toContain("banner:manage");
+    expect((res.body as { message: string }).message).toContain(
+      "banner:manage",
+    );
   });
 
   it("POST media returns an absolute url the form can store", async () => {

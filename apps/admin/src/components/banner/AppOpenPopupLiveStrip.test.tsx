@@ -62,9 +62,7 @@ describe("AppOpenPopupLiveStrip", () => {
 
     render(<AppOpenPopupLiveStrip />);
 
-    await waitFor(() =>
-      expect(screen.getByText("Active")).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByText("Active")).toBeInTheDocument());
     expect(
       screen.getByText(/1 customer-visible · 0 needs image/i),
     ).toBeInTheDocument();

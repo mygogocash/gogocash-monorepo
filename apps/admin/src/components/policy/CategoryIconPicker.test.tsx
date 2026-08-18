@@ -15,15 +15,18 @@ describe("CategoryIconPicker", () => {
     const onChange = vi.fn();
 
     render(
-      <CategoryIconPicker value="travel" onChange={onChange} categoryName="Trips" />,
+      <CategoryIconPicker
+        value="travel"
+        onChange={onChange}
+        categoryName="Trips"
+      />,
     );
 
     const group = screen.getByRole("radiogroup", { name: "Category icon" });
     expect(screen.getByText("Selected preview")).toBeInTheDocument();
-    expect(within(group).getByRole("radio", { name: "Travel" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    expect(
+      within(group).getByRole("radio", { name: "Travel" }),
+    ).toHaveAttribute("aria-checked", "true");
 
     await user.click(within(group).getByRole("radio", { name: "Pets" }));
     expect(onChange).toHaveBeenCalledWith("pets");
@@ -57,14 +60,13 @@ describe("CategoryIconPicker", () => {
       />,
     );
 
-    expect(screen.getByText("Custom icon image (optional)")).toBeInTheDocument();
+    expect(
+      screen.getByText("Custom icon image (optional)"),
+    ).toBeInTheDocument();
     expect(screen.getAllByText("custom-icon.png").length).toBeGreaterThan(0);
 
     const file = new File(["icon-bytes"], "pets.png", { type: "image/png" });
-    await user.upload(
-      screen.getByLabelText("Custom category icon file"),
-      file,
-    );
+    await user.upload(screen.getByLabelText("Custom category icon file"), file);
     expect(onCustomIconChange).toHaveBeenCalledWith(file);
   });
 

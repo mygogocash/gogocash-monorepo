@@ -1,11 +1,13 @@
 # API Integration Guide
 
 ## Overview
+
 This project includes a comprehensive API integration system with NextAuth.js for authentication and a custom API client for making requests to your backend.
 
 ## API Configuration
 
 ### Environment Variables
+
 ```bash
 NEXT_PUBLIC_API_URL=https://api.gogocash.co
 NEXTAUTH_SECRET=your-jwt-secret
@@ -15,21 +17,22 @@ NEXTAUTH_URL=http://localhost:3000
 ## API Client Usage
 
 ### 1. Direct API Client
+
 ```typescript
-import { apiClient } from '@/lib/api';
+import { apiClient } from "@/lib/api";
 
 // Login
 const loginData = await apiClient.login({
-  email: 'user@example.com',
-  password: 'password'
+  email: "user@example.com",
+  password: "password",
 });
 
 // Register
 const registerData = await apiClient.register({
-  name: 'John Doe',
-  email: 'john@example.com',
-  password: 'password',
-  password_confirmation: 'password'
+  name: "John Doe",
+  email: "john@example.com",
+  password: "password",
+  password_confirmation: "password",
 });
 
 // Make authenticated requests
@@ -37,8 +40,9 @@ const profile = await apiClient.getProfile(token);
 ```
 
 ### 2. React Hooks (Recommended)
+
 ```typescript
-import { useAuth, useApi } from '@/hooks/useApi';
+import { useAuth, useApi } from "@/hooks/useApi";
 
 function MyComponent() {
   const { session, loading, error, register } = useAuth();
@@ -48,13 +52,13 @@ function MyComponent() {
   const handleRegister = async () => {
     try {
       await register({
-        name: 'John Doe',
-        email: 'john@example.com',
-        password: 'password',
-        password_confirmation: 'password'
+        name: "John Doe",
+        email: "john@example.com",
+        password: "password",
+        password_confirmation: "password",
       });
     } catch (error) {
-      console.error('Registration failed:', error);
+      console.error("Registration failed:", error);
     }
   };
 
@@ -64,17 +68,17 @@ function MyComponent() {
       const profile = await getProfile();
       console.log(profile);
     } catch (error) {
-      console.error('Failed to get profile:', error);
+      console.error("Failed to get profile:", error);
     }
   };
 
   // Make API requests
   const handleApiCall = async () => {
     try {
-      const data = await get('/some-endpoint');
-      const result = await post('/another-endpoint', { key: 'value' });
+      const data = await get("/some-endpoint");
+      const result = await post("/another-endpoint", { key: "value" });
     } catch (error) {
-      console.error('API call failed:', error);
+      console.error("API call failed:", error);
     }
   };
 }
@@ -83,6 +87,7 @@ function MyComponent() {
 ## Available API Endpoints
 
 ### Authentication
+
 - `POST /auth/login` - User login
 - `POST /auth/register` - User registration
 - `POST /auth/logout` - User logout
@@ -92,10 +97,12 @@ function MyComponent() {
 - `POST /auth/reset-password` - Reset password
 
 ### User Management
+
 - `PUT /user/profile` - Update user profile
 - `POST /user/change-password` - Change user password
 
 ### Generic Methods
+
 - `GET /endpoint` - Get data
 - `POST /endpoint` - Create data
 - `PUT /endpoint` - Update data
@@ -104,6 +111,7 @@ function MyComponent() {
 ## Error Handling
 
 All API calls return proper error objects with:
+
 ```typescript
 interface ApiError {
   message: string;
@@ -113,6 +121,7 @@ interface ApiError {
 ```
 
 ### Using with React Hooks
+
 ```typescript
 const { loading, error, clearError } = useApi();
 
@@ -138,6 +147,7 @@ The API client is fully integrated with NextAuth.js:
 4. **Protected Routes**: Use `AuthGuard` component to protect pages
 
 ### Protected Route Example
+
 ```typescript
 import AuthGuard from '@/components/auth/AuthGuard';
 
@@ -155,6 +165,7 @@ export default function ProtectedPage() {
 Your API should return responses in these formats:
 
 ### Login Response
+
 ```json
 {
   "id": "user_id",
@@ -166,6 +177,7 @@ Your API should return responses in these formats:
 ```
 
 ### Error Response
+
 ```json
 {
   "message": "Error message",
@@ -195,6 +207,7 @@ import ApiExample from '@/components/example/ApiExample';
 ```
 
 This provides buttons to test:
+
 - GET Profile
 - Generic GET requests
 - Generic POST requests

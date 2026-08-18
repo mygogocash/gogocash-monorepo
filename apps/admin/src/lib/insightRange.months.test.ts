@@ -8,7 +8,8 @@ import {
 } from "./insightRange";
 
 // Local noon, matching parseIsoDateLocal's anchoring.
-const at = (y: number, m: number, d: number) => new Date(y, m - 1, d, 12, 0, 0, 0);
+const at = (y: number, m: number, d: number) =>
+  new Date(y, m - 1, d, 12, 0, 0, 0);
 
 describe("thisMonthRange", () => {
   it("runs from the 1st to today (month-to-date, not a rolling 30 days)", () => {
@@ -81,7 +82,9 @@ describe("calendarMonthRangeToken + matchCalendarMonthRange", () => {
   it("returns null for presets and unrelated custom ranges", () => {
     expect(matchCalendarMonthRange("30d", now)).toBeNull();
     expect(matchCalendarMonthRange("all", now)).toBeNull();
-    expect(matchCalendarMonthRange("custom:2026-07-02:2026-07-20", now)).toBeNull();
+    expect(
+      matchCalendarMonthRange("custom:2026-07-02:2026-07-20", now),
+    ).toBeNull();
   });
 
   it("stops matching this-month once the day advances", () => {

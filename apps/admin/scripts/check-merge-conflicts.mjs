@@ -27,12 +27,15 @@ function walk(dir, files = []) {
 const offenders = [];
 for (const file of walk(root)) {
   const text = fs.readFileSync(file, "utf8");
-  if (text.includes("<<<<<<<")) offenders.push(path.relative(path.join(__dirname, ".."), file));
+  if (text.includes("<<<<<<<"))
+    offenders.push(path.relative(path.join(__dirname, ".."), file));
 }
 
 if (offenders.length > 0) {
   console.error("\nMerge conflict markers (<<<<<<<) found in:\n");
   offenders.forEach((f) => console.error(`  - ${f}`));
-  console.error("\nResolve conflicts, remove <<<<<<< / ======= / >>>>>>> lines, then rebuild.\n");
+  console.error(
+    "\nResolve conflicts, remove <<<<<<< / ======= / >>>>>>> lines, then rebuild.\n",
+  );
   process.exit(1);
 }

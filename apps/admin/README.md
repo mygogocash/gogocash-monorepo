@@ -319,7 +319,7 @@ Wraps all admin routes in `(admin)/layout.tsx`:
 ```typescript
 interface Session {
   expires: string;
-  accessToken?: string;    // JWT from GoGoCash API
+  accessToken?: string; // JWT from GoGoCash API
 }
 ```
 
@@ -329,36 +329,36 @@ interface Session {
 
 ### Protected Admin Routes (`/`)
 
-| Path | Component | Description |
-| --- | --- | --- |
-| `/` | `EcommerceMetrics` + Charts | Dashboard with KPIs, sales charts, demographics |
-| `/admin-users` | `AdminUsersTable` | Manage admin user accounts (CRUD) |
-| `/users` | `UsersTable` | View & manage regular users |
-| `/brands` | `OffersTable` | Browse & manage merchant brands |
-| `/brands/create-brand` | `CreateBrandForm` | Create brand from affiliate tracking + app tracking link |
-| `/brands?tab=top-brands` | `TopBrandManagementPanel` | Homepage top-brand order (mock API) |
-| `/brands/[id]` | `Detail` + `FormOffer` | Individual brand detail & editing |
-| `/brands/pending/[id]` | `PendingOfferReviewRouteClient` | Full-page review for merchant-submitted (pending) brands |
-| `/withdraw` | `WithdrawTable` | View withdrawal requests |
-| `/withdraw/[id]` | `WithdrawDetail` | Tabbed user/withdrawal detail (User Info, Benefits & Scoring, Conversions, Finance, Login Tracking, Delete user data) — approve/reject withdrawals plus the Cashback Wallet section |
-| `/conversion` | `ConversionTable` | Track affiliate conversions |
-| `/banner` | `BannerTable` ×2 | Main homepage carousel + small-banner strip (separate mock APIs) |
-| `/banner/all-brand-page?target=…` | `SpecificPageBannerManager` + `BannerTable` | Separate three-slide carousels for All Brands, All Shops, and Product Discovery; `target` keeps the selected page shareable |
-| `/banner/modal-popups` | `AppOpenPopupSettingsForm` | App-open modal popups — loads/saves `/admin/app-open-popups`, uploads artwork to `/admin/app-open-popups/media` |
-| `/banner/popup-history` | `AppOpenPopupStatusTable` + `BannerInactiveSlotsSection` | Live popup status (showing now / scheduled / ended / disabled) — the API stores the current set only, so there are no past snapshots |
-| `/category` | Category components | Brand category management |
-| `/coupon` | Coupon components | Coupon code management |
-| `/fee` | `FeeForm` | System fee rate configuration |
-| `/profile` | Profile page | Admin profile settings |
-| `/calendar` | FullCalendar | Calendar view |
+| Path                              | Component                                                | Description                                                                                                                                                                         |
+| --------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`                               | `EcommerceMetrics` + Charts                              | Dashboard with KPIs, sales charts, demographics                                                                                                                                     |
+| `/admin-users`                    | `AdminUsersTable`                                        | Manage admin user accounts (CRUD)                                                                                                                                                   |
+| `/users`                          | `UsersTable`                                             | View & manage regular users                                                                                                                                                         |
+| `/brands`                         | `OffersTable`                                            | Browse & manage merchant brands                                                                                                                                                     |
+| `/brands/create-brand`            | `CreateBrandForm`                                        | Create brand from affiliate tracking + app tracking link                                                                                                                            |
+| `/brands?tab=top-brands`          | `TopBrandManagementPanel`                                | Homepage top-brand order (mock API)                                                                                                                                                 |
+| `/brands/[id]`                    | `Detail` + `FormOffer`                                   | Individual brand detail & editing                                                                                                                                                   |
+| `/brands/pending/[id]`            | `PendingOfferReviewRouteClient`                          | Full-page review for merchant-submitted (pending) brands                                                                                                                            |
+| `/withdraw`                       | `WithdrawTable`                                          | View withdrawal requests                                                                                                                                                            |
+| `/withdraw/[id]`                  | `WithdrawDetail`                                         | Tabbed user/withdrawal detail (User Info, Benefits & Scoring, Conversions, Finance, Login Tracking, Delete user data) — approve/reject withdrawals plus the Cashback Wallet section |
+| `/conversion`                     | `ConversionTable`                                        | Track affiliate conversions                                                                                                                                                         |
+| `/banner`                         | `BannerTable` ×2                                         | Main homepage carousel + small-banner strip (separate mock APIs)                                                                                                                    |
+| `/banner/all-brand-page?target=…` | `SpecificPageBannerManager` + `BannerTable`              | Separate three-slide carousels for All Brands, All Shops, and Product Discovery; `target` keeps the selected page shareable                                                         |
+| `/banner/modal-popups`            | `AppOpenPopupSettingsForm`                               | App-open modal popups — loads/saves `/admin/app-open-popups`, uploads artwork to `/admin/app-open-popups/media`                                                                     |
+| `/banner/popup-history`           | `AppOpenPopupStatusTable` + `BannerInactiveSlotsSection` | Live popup status (showing now / scheduled / ended / disabled) — the API stores the current set only, so there are no past snapshots                                                |
+| `/category`                       | Category components                                      | Brand category management                                                                                                                                                           |
+| `/coupon`                         | Coupon components                                        | Coupon code management                                                                                                                                                              |
+| `/fee`                            | `FeeForm`                                                | System fee rate configuration                                                                                                                                                       |
+| `/profile`                        | Profile page                                             | Admin profile settings                                                                                                                                                              |
+| `/calendar`                       | FullCalendar                                             | Calendar view                                                                                                                                                                       |
 
 ### Public Routes
 
-| Path | Component | Description |
-| --- | --- | --- |
-| `/signin` | `SignInForm` | Admin login |
-| `/signup` | `SignUpForm` | Admin registration |
-| `/error-404` | Error page | Not found |
+| Path         | Component    | Description        |
+| ------------ | ------------ | ------------------ |
+| `/signin`    | `SignInForm` | Admin login        |
+| `/signup`    | `SignUpForm` | Admin registration |
+| `/error-404` | Error page   | Not found          |
 
 ---
 
@@ -367,12 +367,20 @@ interface Session {
 ```tsx
 // src/components/providers/ClientProviders.tsx
 
-<QueryClientProvider client={queryClient}>     // TanStack React Query
-  <SessionProvider>                             // NextAuth session
-    <ThemeProvider>                              // Light/dark mode
-      <Toaster />                               // react-hot-toast notifications
-      <SidebarProvider>                          // Sidebar expand/collapse
-        {children}                               // App content
+<QueryClientProvider client={queryClient}>
+  {" "}
+  // TanStack React Query
+  <SessionProvider>
+    {" "}
+    // NextAuth session
+    <ThemeProvider>
+      {" "}
+      // Light/dark mode
+      <Toaster /> // react-hot-toast notifications
+      <SidebarProvider>
+        {" "}
+        // Sidebar expand/collapse
+        {children} // App content
       </SidebarProvider>
     </ThemeProvider>
   </SessionProvider>
@@ -480,25 +488,25 @@ All management pages follow a consistent pattern:
 
 ### Form Components
 
-| Component | File | Description |
-| --- | --- | --- |
-| `Input` | `form/Input/` | Text, number, email inputs |
-| `Select` | `form/Select.tsx` | Single select dropdown |
-| `MultiSelect` | `form/MultiSelect.tsx` | Multi-select with tags |
-| `Switch` | `form/Switch/` | Toggle switches |
-| `DatePicker` | `form/date-picker.tsx` | Flatpickr date input |
-| `Label` | `form/Label.tsx` | Form field labels |
+| Component     | File                   | Description                |
+| ------------- | ---------------------- | -------------------------- |
+| `Input`       | `form/Input/`          | Text, number, email inputs |
+| `Select`      | `form/Select.tsx`      | Single select dropdown     |
+| `MultiSelect` | `form/MultiSelect.tsx` | Multi-select with tags     |
+| `Switch`      | `form/Switch/`         | Toggle switches            |
+| `DatePicker`  | `form/date-picker.tsx` | Flatpickr date input       |
+| `Label`       | `form/Label.tsx`       | Form field labels          |
 
 ### UI Components
 
-| Component | Path | Description |
-| --- | --- | --- |
-| `Alert` | `ui/alert/` | Info/success/warning/error banners |
-| `Badge` | `ui/badge/` | Status badges with variants |
-| `Button` | `ui/button/` | Primary/secondary/ghost buttons |
-| `Dropdown` | `ui/dropdown/` | Dropdown menus |
-| `Modal` | `ui/modal/` | Dialog overlays |
-| `Table` | `ui/table/` | Styled table components |
+| Component  | Path           | Description                        |
+| ---------- | -------------- | ---------------------------------- |
+| `Alert`    | `ui/alert/`    | Info/success/warning/error banners |
+| `Badge`    | `ui/badge/`    | Status badges with variants        |
+| `Button`   | `ui/button/`   | Primary/secondary/ghost buttons    |
+| `Dropdown` | `ui/dropdown/` | Dropdown menus                     |
+| `Modal`    | `ui/modal/`    | Dialog overlays                    |
+| `Table`    | `ui/table/`    | Styled table components            |
 
 ---
 
@@ -717,25 +725,25 @@ Others
 
 ## Key Libraries
 
-| Library | Version | Purpose |
-| --- | --- | --- |
-| `next` | 16.2.10 | React framework (App Router, SSR) |
-| `react` | 19.2.7 | UI library |
-| `next-auth` | 4.24.13 | Authentication (JWT + Credentials) |
-| `@tanstack/react-query` | 5.101.2 | Server state management |
-| `axios` | 1.18.1 | HTTP client |
-| `tailwindcss` | 4.0.0 | Utility-first CSS |
-| `@mui/material` | 9.2.0 | Component library |
-| `apexcharts` | 5.16.0 | Interactive charts |
-| `@fullcalendar/react` | 6.1.21 | Calendar component |
-| `@react-jvectormap/world` | - | World map visualization |
-| `react-hot-toast` | 2.6.0 | Toast notifications |
-| `flatpickr` | - | Date/time picker |
-| `react-dropzone` | 17.0.0 | File upload drag & drop |
-| `react-dnd` | 16.0.1 | Drag and drop |
-| `libphonenumber-js` | 1.13.8 | Phone number formatting |
-| `swiper` | 14.0.5 | Touch slider/carousel |
-| `tailwind-merge` | 3.6.0 | Merge Tailwind classes |
+| Library                   | Version | Purpose                            |
+| ------------------------- | ------- | ---------------------------------- |
+| `next`                    | 16.2.10 | React framework (App Router, SSR)  |
+| `react`                   | 19.2.7  | UI library                         |
+| `next-auth`               | 4.24.13 | Authentication (JWT + Credentials) |
+| `@tanstack/react-query`   | 5.101.2 | Server state management            |
+| `axios`                   | 1.18.1  | HTTP client                        |
+| `tailwindcss`             | 4.0.0   | Utility-first CSS                  |
+| `@mui/material`           | 9.2.0   | Component library                  |
+| `apexcharts`              | 5.16.0  | Interactive charts                 |
+| `@fullcalendar/react`     | 6.1.21  | Calendar component                 |
+| `@react-jvectormap/world` | -       | World map visualization            |
+| `react-hot-toast`         | 2.6.0   | Toast notifications                |
+| `flatpickr`               | -       | Date/time picker                   |
+| `react-dropzone`          | 17.0.0  | File upload drag & drop            |
+| `react-dnd`               | 16.0.1  | Drag and drop                      |
+| `libphonenumber-js`       | 1.13.8  | Phone number formatting            |
+| `swiper`                  | 14.0.5  | Touch slider/carousel              |
+| `tailwind-merge`          | 3.6.0   | Merge Tailwind classes             |
 
 ---
 

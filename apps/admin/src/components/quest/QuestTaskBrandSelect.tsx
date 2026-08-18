@@ -112,9 +112,7 @@ export function QuestTaskBrandSelect({
       getOptionLabel={(option) => option.label}
       getOptionKey={(option) => option.id}
       isOptionEqualToValue={(option, value) => option.id === value.id}
-      noOptionsText={
-        isFetching ? "Loading brands…" : "No active brands found"
-      }
+      noOptionsText={isFetching ? "Loading brands…" : "No active brands found"}
       slotProps={offerAutocompletePopperSlotProps}
       // 44px is the height every other control on the task row uses. MUI's
       // outlined default is 56, which made Brand the one box standing taller
@@ -135,7 +133,9 @@ export function QuestTaskBrandSelect({
         return (
           <li {...optionProps} key={option.id}>
             <div className="flex min-w-0 flex-col">
-              <span className="truncate">{getOfferDisplayName(option.offer)}</span>
+              <span className="truncate">
+                {getOfferDisplayName(option.offer)}
+              </span>
               <span className="truncate text-xs text-gray-500">
                 {option.label}
               </span>

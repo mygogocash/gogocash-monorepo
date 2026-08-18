@@ -5,7 +5,8 @@ export type CatalogBanner = {
   title: string;
   subtitle?: string;
   image_url: string;
-  placement: "home_hero" | "home_grid" | "shop_list" | "product_detail" | "modal";
+  placement:
+    "home_hero" | "home_grid" | "shop_list" | "product_detail" | "modal";
   locale?: string;
   device?: "all" | "mobile" | "tablet" | "desktop";
   cta_type?: "none" | "shop" | "product" | "offer" | "url";
@@ -62,7 +63,13 @@ export type CommerceOrder = {
   _id: string;
   order_number: string;
   user_id: string;
-  status: "pending_payment" | "paid" | "processing" | "fulfilled" | "cancelled" | "refunded";
+  status:
+    | "pending_payment"
+    | "paid"
+    | "processing"
+    | "fulfilled"
+    | "cancelled"
+    | "refunded";
   payment_status: "unpaid" | "pending" | "paid" | "failed" | "refunded";
   currency: string;
   total_amount: number;

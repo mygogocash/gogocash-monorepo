@@ -100,16 +100,16 @@ Examples: `users.read`, `users.write`, `offers.write`, `withdraw.approve`, `admi
 
 Adjust to match product and API.
 
-| Area                               | Path prefix                            | Example roles allowed                                     |
-| ---------------------------------- | -------------------------------------- | --------------------------------------------------------- |
-| Dashboard                          | `/dashboard`                           | all internal roles                                        |
-| Users (end)                        | `/users`                               | admin, support, read_only                                 |
-| Admin users                        | `/admin-users`                         | super_admin, admin                                        |
-| Offers / category / coupon / quest | various                                | admin, support (read_only: read-only where applicable)    |
-| Withdraw / conversion approve      | `/withdraw`, `/conversion`             | admin, support (narrow approve to admin only if required) |
+| Area                               | Path prefix                            | Example roles allowed                                                                            |
+| ---------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Dashboard                          | `/dashboard`                           | all internal roles                                                                               |
+| Users (end)                        | `/users`                               | admin, support, read_only                                                                        |
+| Admin users                        | `/admin-users`                         | super_admin, admin                                                                               |
+| Offers / category / coupon / quest | various                                | admin, support (read_only: read-only where applicable)                                           |
+| Withdraw / conversion approve      | `/withdraw`, `/conversion`             | admin, support (narrow approve to admin only if required)                                        |
 | Cashback approval / wallet adjust  | `/withdraw/:id` (+ `/admin/wallets/*`) | wallet write routes require `users:manage` server-side; UI panels not yet `<Can>`-gated — see §2 |
-| Fee                                | `/fee`                                 | super_admin, admin                                        |
-| User tracking link / banner        | `/deeplink`, `/banner`                 | admin, marketing (if exists)                              |
+| Fee                                | `/fee`                                 | super_admin, admin                                                                               |
+| User tracking link / banner        | `/deeplink`, `/banner`                 | admin, marketing (if exists)                                                                     |
 
 Empty cells mean **define with stakeholders**.
 

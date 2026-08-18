@@ -87,8 +87,11 @@ describe("questStepStates > rewards", () => {
    */
   it("given tiers that total zero > then it reads incomplete", () => {
     expect(
-      stateFor("rewards", { ...complete, rewardTierCount: 5, rewardTotalTHB: 0 })
-        .status,
+      stateFor("rewards", {
+        ...complete,
+        rewardTierCount: 5,
+        rewardTotalTHB: 0,
+      }).status,
     ).toBe("incomplete");
   });
 });

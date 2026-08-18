@@ -170,7 +170,9 @@ export function DashboardInsightRangeControl({ value, onChange }: Props) {
                 key={opt.id}
                 type="button"
                 aria-pressed={active}
-                onClick={() => onChange(calendarMonthRangeToken(opt.id, new Date()))}
+                onClick={() =>
+                  onChange(calendarMonthRangeToken(opt.id, new Date()))
+                }
                 className={buttonClass(active)}
               >
                 {opt.label}

@@ -20,7 +20,10 @@ export default function ForgotPasswordForm() {
     setError("");
     try {
       const res = await apiClient.requestPasswordReset(email.trim());
-      setMessage(res.message ?? "If that email is registered, a reset link has been sent.");
+      setMessage(
+        res.message ??
+          "If that email is registered, a reset link has been sent.",
+      );
       setSent(true);
     } catch (err) {
       // The backend returns a generic message; only show an error on transport failure.
@@ -32,13 +35,19 @@ export default function ForgotPasswordForm() {
   };
 
   return (
-    <AuthShell title="Forgot password" subtitle="Enter your email and we'll send you a reset link.">
+    <AuthShell
+      title="Forgot password"
+      subtitle="Enter your email and we'll send you a reset link."
+    >
       {sent ? (
         <div className="text-left">
           <div className="mb-4 rounded-lg border border-green-300 bg-green-50 p-3 text-sm text-green-700 dark:border-green-700 dark:bg-green-900/20 dark:text-green-400">
             {message}
           </div>
-          <Link href="/signin" className="text-brand-500 hover:text-brand-600 dark:text-brand-400 text-sm">
+          <Link
+            href="/signin"
+            className="text-brand-500 hover:text-brand-600 dark:text-brand-400 text-sm"
+          >
             ← Back to sign in
           </Link>
         </div>
@@ -68,7 +77,10 @@ export default function ForgotPasswordForm() {
             >
               {isLoading ? "Sending..." : "Send reset link"}
             </button>
-            <Link href="/signin" className="text-brand-500 hover:text-brand-600 dark:text-brand-400 block text-center text-sm">
+            <Link
+              href="/signin"
+              className="text-brand-500 hover:text-brand-600 dark:text-brand-400 block text-center text-sm"
+            >
               Back to sign in
             </Link>
           </div>
@@ -109,7 +121,9 @@ export function AuthShell({
             <h1 className="text-title-sm sm:text-title-md mb-2 font-semibold text-gray-800 dark:text-white/90">
               {title}
             </h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400">{subtitle}</p>
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              {subtitle}
+            </p>
           </div>
           {children}
         </div>

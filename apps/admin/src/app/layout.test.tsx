@@ -55,19 +55,18 @@ describe("RootLayout top inset", () => {
     ["no API configured (mock mode)", undefined, true],
     ["blank API URL (still mock mode)", "   ", true],
     ["a real API configured (production)", "https://api.gogocash.co", false],
-  ])("given %s > then reserved space matches banner presence", async (
-    _label,
-    apiUrl,
-    expectsBanner,
-  ) => {
-    const html = await renderRootLayout(apiUrl);
+  ])(
+    "given %s > then reserved space matches banner presence",
+    async (_label, apiUrl, expectsBanner) => {
+      const html = await renderRootLayout(apiUrl);
 
-    const bannerRendered = html.includes(MOCK_BANNER_LABEL);
-    const insetReserved = !html.includes("--app-top-inset:0px");
+      const bannerRendered = html.includes(MOCK_BANNER_LABEL);
+      const insetReserved = !html.includes("--app-top-inset:0px");
 
-    expect(bannerRendered).toBe(expectsBanner);
-    expect(insetReserved).toBe(expectsBanner);
-  });
+      expect(bannerRendered).toBe(expectsBanner);
+      expect(insetReserved).toBe(expectsBanner);
+    },
+  );
 
   it("publishes the inset as a custom property full-viewport layouts can subtract", async () => {
     // The auth layout sizes itself as calc(100dvh - var(--app-top-inset)), so

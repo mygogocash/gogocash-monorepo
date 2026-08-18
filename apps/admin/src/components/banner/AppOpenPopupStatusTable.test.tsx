@@ -98,9 +98,7 @@ describe("AppOpenPopupStatusTable", () => {
 
     render(<AppOpenPopupStatusTable />);
 
-    await waitFor(() =>
-      expect(screen.getByText("Active")).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByText("Active")).toBeInTheDocument());
   });
 
   it("given an enabled popup whose start date has not arrived > then labels it Scheduled, not Active", async () => {

@@ -1,11 +1,15 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import ForgotPasswordForm from "@/components/auth/ForgotPasswordForm";
-import { awaitPageDynamicProps, type DefaultAppPageProps } from "@/lib/nextAppPageProps";
+import {
+  awaitPageDynamicProps,
+  type DefaultAppPageProps,
+} from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
   title: "Forgot Password | GoGoCash Admin",
-  description: "Request a password reset link for the GoGoCash admin dashboard.",
+  description:
+    "Request a password reset link for the GoGoCash admin dashboard.",
 };
 
 function Fallback() {

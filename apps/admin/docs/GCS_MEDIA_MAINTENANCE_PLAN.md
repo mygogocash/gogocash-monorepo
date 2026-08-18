@@ -4,14 +4,14 @@ Operational guide for the Google Drive → GCS migration (Phases 0–4). Code li
 
 ## Architecture
 
-| Folder prefix | Content | Access | Mongo fields |
-|---------------|---------|--------|--------------|
-| `banner-home/` | Homepage banner slots | public | `banners.image_1..5` |
-| `brands/` | Offer logos & covers | public | `offers.logo_*`, `banner*` |
-| `categories/` | Category hero images | public | `categories.image` |
-| `quests/` | Quest banners | public | `quests.banner_*` |
+| Folder prefix     | Content                  | Access      | Mongo fields                  |
+| ----------------- | ------------------------ | ----------- | ----------------------------- |
+| `banner-home/`    | Homepage banner slots    | public      | `banners.image_1..5`          |
+| `brands/`         | Offer logos & covers     | public      | `offers.logo_*`, `banner*`    |
+| `categories/`     | Category hero images     | public      | `categories.image`            |
+| `quests/`         | Quest banners            | public      | `quests.banner_*`             |
 | `missing-orders/` | Customer receipt uploads | **private** | `missionorders.attachments[]` |
-| `withdraw-slips/` | Payout proof slips | **private** | `withdraws.slip_file` |
+| `withdraw-slips/` | Payout proof slips       | **private** | `withdraws.slip_file`         |
 
 Legacy **Google Drive file ids** still render (admin + customer) and are deleted on replace/clear. New uploads always go to GCS.
 
@@ -19,13 +19,13 @@ Private objects are shown in admin via `GET /admin/stored-media/stream?ref=<enco
 
 ## Environment
 
-| Variable | Purpose |
-|----------|---------|
-| `GCS_CATALOG_BUCKET` | Target bucket (`gogocash-catalog-staging` / `-production`) |
-| `GCS_CATALOG_PUBLIC_BASE_URL` | Optional CDN/custom domain base |
-| `GOOGLE_APPLICATION_CREDENTIALS` | Local dev service-account JSON |
-| `GCS_MAX_UPLOAD_BYTES` | Upload cap (default 10 MB) |
-| `GCS_MEDIA_UPLOAD_DISABLED` | Kill-switch for all GCS uploads |
+| Variable                         | Purpose                                                    |
+| -------------------------------- | ---------------------------------------------------------- |
+| `GCS_CATALOG_BUCKET`             | Target bucket (`gogocash-catalog-staging` / `-production`) |
+| `GCS_CATALOG_PUBLIC_BASE_URL`    | Optional CDN/custom domain base                            |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Local dev service-account JSON                             |
+| `GCS_MAX_UPLOAD_BYTES`           | Upload cap (default 10 MB)                                 |
+| `GCS_MEDIA_UPLOAD_DISABLED`      | Kill-switch for all GCS uploads                            |
 
 Cloud Run: grant the API service account **`roles/storage.objectAdmin`** on the bucket. No JSON key in prod.
 
@@ -80,11 +80,11 @@ Alert on sustained `503` from `POST /admin/banner-home` or brand upload routes.
 
 ## Troubleshooting
 
-| Symptom | Fix |
-|---------|-----|
-| 503 on image upload | Check Cloud Run SA → bucket IAM; verify `GCS_CATALOG_BUCKET` |
-| Admin preview 401 on slip | Admin must be signed in; URL must use `/admin/stored-media/stream` |
-| Customer image 403 | Public folder upload must succeed with `makePublic()`; check org policy |
-| Legacy Drive id broken | Re-upload in admin or run migration script with Drive-accessible files |
+| Symptom                   | Fix                                                                     |
+| ------------------------- | ----------------------------------------------------------------------- |
+| 503 on image upload       | Check Cloud Run SA → bucket IAM; verify `GCS_CATALOG_BUCKET`            |
+| Admin preview 401 on slip | Admin must be signed in; URL must use `/admin/stored-media/stream`      |
+| Customer image 403        | Public folder upload must succeed with `makePublic()`; check org policy |
+| Legacy Drive id broken    | Re-upload in admin or run migration script with Drive-accessible files  |
 
 _Last updated: 2026-06-28_

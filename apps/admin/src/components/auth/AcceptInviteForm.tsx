@@ -40,7 +40,12 @@ export default function AcceptInviteForm() {
     }
     setIsLoading(true);
     try {
-      await apiClient.acceptInvite({ email, token, password, username: username.trim() || undefined });
+      await apiClient.acceptInvite({
+        email,
+        token,
+        password,
+        username: username.trim() || undefined,
+      });
       setDone(true);
     } catch (err) {
       setError(
@@ -57,11 +62,17 @@ export default function AcceptInviteForm() {
 
   if (invalidLink) {
     return (
-      <AuthShell title="Accept invitation" subtitle="This invite link is missing its token.">
+      <AuthShell
+        title="Accept invitation"
+        subtitle="This invite link is missing its token."
+      >
         <div className="mb-4 rounded-lg border border-red-300 bg-red-100 p-3 text-left text-sm text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-400">
           Invalid invitation link. Ask an admin to re-send your invite.
         </div>
-        <Link href="/signin" className="text-brand-500 hover:text-brand-600 dark:text-brand-400 text-sm">
+        <Link
+          href="/signin"
+          className="text-brand-500 hover:text-brand-600 dark:text-brand-400 text-sm"
+        >
           Back to sign in
         </Link>
       </AuthShell>
@@ -70,8 +81,14 @@ export default function AcceptInviteForm() {
 
   if (done) {
     return (
-      <AuthShell title="Account created" subtitle="You can now sign in to GoGoCash Admin.">
-        <Link href="/signin" className="inline-block w-full rounded-lg bg-blue-600 px-4 py-3 text-center text-sm font-medium text-white hover:bg-blue-700">
+      <AuthShell
+        title="Account created"
+        subtitle="You can now sign in to GoGoCash Admin."
+      >
+        <Link
+          href="/signin"
+          className="inline-block w-full rounded-lg bg-blue-600 px-4 py-3 text-center text-sm font-medium text-white hover:bg-blue-700"
+        >
           Go to sign in
         </Link>
       </AuthShell>
@@ -79,7 +96,10 @@ export default function AcceptInviteForm() {
   }
 
   return (
-    <AuthShell title="Accept invitation" subtitle={`Set up your admin account for ${email}.`}>
+    <AuthShell
+      title="Accept invitation"
+      subtitle={`Set up your admin account for ${email}.`}
+    >
       <form onSubmit={handleSubmit} className="text-left">
         {error && (
           <div className="mb-4 rounded-lg border border-red-300 bg-red-100 p-3 text-sm text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-400">
@@ -96,8 +116,20 @@ export default function AcceptInviteForm() {
               onChange={(e) => setUsername(e.target.value)}
             />
           </div>
-          <PasswordField label="Password" value={password} onChange={setPassword} show={show} setShow={setShow} />
-          <PasswordField label="Confirm password" value={confirm} onChange={setConfirm} show={show} setShow={setShow} />
+          <PasswordField
+            label="Password"
+            value={password}
+            onChange={setPassword}
+            show={show}
+            setShow={setShow}
+          />
+          <PasswordField
+            label="Confirm password"
+            value={confirm}
+            onChange={setConfirm}
+            show={show}
+            setShow={setShow}
+          />
           <button
             type="submit"
             disabled={isLoading}

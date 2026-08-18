@@ -1,8 +1,5 @@
 import { isDirty } from "@/lib/isDirty";
-import {
-  normalizeOfferDisplayTags,
-  type OfferDisplayTags,
-} from "@/types/api";
+import { normalizeOfferDisplayTags, type OfferDisplayTags } from "@/types/api";
 
 export type BrandSectionEditValues = {
   offer_name_display: string;

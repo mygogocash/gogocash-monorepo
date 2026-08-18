@@ -50,7 +50,7 @@ export default function QuestStepRail({
                 "focus-visible:ring-brand-500/40 focus-visible:ring-2 focus-visible:outline-none",
                 isActive
                   ? "border-brand-500 bg-brand-50 dark:border-brand-500 dark:bg-brand-500/10"
-                  : "border-gray-200 bg-white hover:border-brand-300 dark:border-gray-800 dark:bg-white/[0.03] dark:hover:border-brand-700",
+                  : "hover:border-brand-300 dark:hover:border-brand-700 border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]",
               ].join(" ")}
             >
               <span

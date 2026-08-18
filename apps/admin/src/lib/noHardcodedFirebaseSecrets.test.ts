@@ -3,7 +3,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const adminRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const adminRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../..",
+);
 const monorepoRoot = path.resolve(adminRoot, "../..");
 const appsRoot = path.join(monorepoRoot, "apps");
 
@@ -20,13 +23,20 @@ function collectSourceFiles(dir: string): string[] {
   for (const entry of entries) {
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (entry.name === "node_modules" || entry.name === ".next" || entry.name === "dist") {
+      if (
+        entry.name === "node_modules" ||
+        entry.name === ".next" ||
+        entry.name === "dist"
+      ) {
         continue;
       }
       files.push(...collectSourceFiles(fullPath));
       continue;
     }
-    if (SOURCE_EXTENSIONS.test(entry.name) && !TEST_FILE_PATTERN.test(entry.name)) {
+    if (
+      SOURCE_EXTENSIONS.test(entry.name) &&
+      !TEST_FILE_PATTERN.test(entry.name)
+    ) {
       files.push(fullPath);
     }
   }
@@ -42,7 +52,9 @@ function collectMonorepoAppSourceFiles(): string[] {
     if (!appEntry.isDirectory()) continue;
 
     for (const dirName of SOURCE_DIR_NAMES) {
-      files.push(...collectSourceFiles(path.join(appsRoot, appEntry.name, dirName)));
+      files.push(
+        ...collectSourceFiles(path.join(appsRoot, appEntry.name, dirName)),
+      );
     }
   }
 

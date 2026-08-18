@@ -53,7 +53,9 @@ function withOptionalReason(
   return message;
 }
 
-function messageFromBody(body: StructuredApiErrorBody | undefined): string | null {
+function messageFromBody(
+  body: StructuredApiErrorBody | undefined,
+): string | null {
   if (!body) return null;
   const msg = body.message;
   if (Array.isArray(msg)) {
@@ -93,9 +95,8 @@ export function getApiErrorMessage(
   fallback = GENERIC_ERROR_MESSAGE,
 ): string {
   if (error && typeof error === "object" && "response" in error) {
-    const res = (
-      error as { response?: { data?: StructuredApiErrorBody } }
-    ).response;
+    const res = (error as { response?: { data?: StructuredApiErrorBody } })
+      .response;
     const fromBody = messageFromBody(res?.data);
     if (fromBody) return rewriteTransportMessage(fromBody);
   }

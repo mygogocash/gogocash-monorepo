@@ -256,7 +256,11 @@ export default function AppOpenPopupSettingsForm({
         updateItem(key, { [field]: url });
         toast.success("Image uploaded. Save the configuration to publish it.");
       } catch (err: unknown) {
-        devApiError("App-open popup image upload failed:", err, "Upload failed");
+        devApiError(
+          "App-open popup image upload failed:",
+          err,
+          "Upload failed",
+        );
         toast.error(
           getApiErrorMessage(
             err,
@@ -374,227 +378,231 @@ export default function AppOpenPopupSettingsForm({
             formItemAsPopup(item, index + 1),
           );
           return (
-          <div
-            key={item.key}
-            className="rounded-xl border border-gray-200 bg-gray-50/80 p-4 sm:p-5 dark:border-gray-600 dark:bg-gray-800/40"
-          >
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <span className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-semibold text-gray-800 dark:text-gray-100">
-                  Popup {index + 1} of {MAX_APP_OPEN_POPUPS}
+            <div
+              key={item.key}
+              className="rounded-xl border border-gray-200 bg-gray-50/80 p-4 sm:p-5 dark:border-gray-600 dark:bg-gray-800/40"
+            >
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+                    Popup {index + 1} of {MAX_APP_OPEN_POPUPS}
+                  </span>
+                  <span className={draftStatus.badgeClass}>
+                    {draftStatus.status}
+                  </span>
                 </span>
-                <span className={draftStatus.badgeClass}>
-                  {draftStatus.status}
-                </span>
-              </span>
-              <button
-                type="button"
-                onClick={() => removeItem(item.key)}
-                disabled={items.length <= 1}
-                className="rounded-lg p-2 text-gray-400 hover:bg-gray-200 hover:text-red-600 disabled:opacity-40 dark:hover:bg-gray-700 dark:hover:text-red-400"
-                title="Remove this popup"
-                aria-label="Remove popup"
-              >
-                <svg
-                  className="h-5 w-5"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={2}
+                <button
+                  type="button"
+                  onClick={() => removeItem(item.key)}
+                  disabled={items.length <= 1}
+                  className="rounded-lg p-2 text-gray-400 hover:bg-gray-200 hover:text-red-600 disabled:opacity-40 dark:hover:bg-gray-700 dark:hover:text-red-400"
+                  title="Remove this popup"
+                  aria-label="Remove popup"
                 >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                  />
-                </svg>
-              </button>
-            </div>
+                  <svg
+                    className="h-5 w-5"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                    />
+                  </svg>
+                </button>
+              </div>
 
-            <div className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2">
-                {(
-                  [
-                    ["imageDesktop", "Image (desktop)"],
-                    ["imageMobile", "Image (mobile)"],
-                  ] as const
-                ).map(([field, label]) => {
-                  const inputId = `popup-${field}-${item.key}`;
-                  const busy = uploading.has(`${item.key}:${field}`);
-                  const url = item[field];
-                  return (
-                    <div key={field}>
-                      <label
-                        htmlFor={inputId}
-                        className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
-                      >
-                        {label}
-                      </label>
-                      <input
-                        id={inputId}
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        disabled={busy || saving}
-                        onChange={(e) =>
-                          void handleImagePicked(item.key, field, e.target)
-                        }
-                        className="block w-full rounded-lg border border-gray-200 bg-white text-xs text-gray-800 file:mr-2 file:rounded file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200 dark:file:bg-gray-800"
-                      />
-                      {busy ? (
-                        <p
-                          role="status"
-                          className="text-brand-600 dark:text-brand-400 mt-1 text-xs"
+              <div className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {(
+                    [
+                      ["imageDesktop", "Image (desktop)"],
+                      ["imageMobile", "Image (mobile)"],
+                    ] as const
+                  ).map(([field, label]) => {
+                    const inputId = `popup-${field}-${item.key}`;
+                    const busy = uploading.has(`${item.key}:${field}`);
+                    const url = item[field];
+                    return (
+                      <div key={field}>
+                        <label
+                          htmlFor={inputId}
+                          className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
                         >
-                          Uploading…
-                        </p>
-                      ) : url ? (
-                        <div className="mt-2">
-                          <RemoteOrBlobImage
-                            src={url}
-                            alt={`${label} preview for popup ${index + 1}`}
-                            width={320}
-                            height={180}
-                            className="h-auto w-full max-w-[200px] rounded-lg border border-gray-200 object-cover dark:border-gray-600"
-                          />
-                          <p className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">
-                            {url}
+                          {label}
+                        </label>
+                        <input
+                          id={inputId}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          disabled={busy || saving}
+                          onChange={(e) =>
+                            void handleImagePicked(item.key, field, e.target)
+                          }
+                          className="block w-full rounded-lg border border-gray-200 bg-white text-xs text-gray-800 file:mr-2 file:rounded file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200 dark:file:bg-gray-800"
+                        />
+                        {busy ? (
+                          <p
+                            role="status"
+                            className="text-brand-600 dark:text-brand-400 mt-1 text-xs"
+                          >
+                            Uploading…
                           </p>
-                        </div>
-                      ) : (
-                        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                          No image uploaded.
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
-                  Display duration
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {APP_OPEN_POPUP_DURATIONS.map((value) => (
-                    <label
-                      key={value}
-                      className="has-[:checked]:border-brand-500 has-[:checked]:ring-brand-500/20 dark:has-[:checked]:border-brand-400 flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs has-[:checked]:ring-2 dark:border-gray-600 dark:bg-gray-900"
-                    >
-                      <input
-                        type="radio"
-                        name={`duration-${item.key}`}
-                        value={value}
-                        checked={item.duration === value}
-                        onChange={() => updateItem(item.key, { duration: value })}
-                        className="text-brand-500 h-3.5 w-3.5 border-gray-300 dark:border-gray-600 dark:bg-gray-800"
-                      />
-                      <span className="text-gray-700 dark:text-gray-200">
-                        {DURATION_LABELS[value]}
-                      </span>
-                    </label>
-                  ))}
+                        ) : url ? (
+                          <div className="mt-2">
+                            <RemoteOrBlobImage
+                              src={url}
+                              alt={`${label} preview for popup ${index + 1}`}
+                              width={320}
+                              height={180}
+                              className="h-auto w-full max-w-[200px] rounded-lg border border-gray-200 object-cover dark:border-gray-600"
+                            />
+                            <p className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">
+                              {url}
+                            </p>
+                          </div>
+                        ) : (
+                          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                            No image uploaded.
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
-              </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
+                    Display duration
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {APP_OPEN_POPUP_DURATIONS.map((value) => (
+                      <label
+                        key={value}
+                        className="has-[:checked]:border-brand-500 has-[:checked]:ring-brand-500/20 dark:has-[:checked]:border-brand-400 flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs has-[:checked]:ring-2 dark:border-gray-600 dark:bg-gray-900"
+                      >
+                        <input
+                          type="radio"
+                          name={`duration-${item.key}`}
+                          value={value}
+                          checked={item.duration === value}
+                          onChange={() =>
+                            updateItem(item.key, { duration: value })
+                          }
+                          className="text-brand-500 h-3.5 w-3.5 border-gray-300 dark:border-gray-600 dark:bg-gray-800"
+                        />
+                        <span className="text-gray-700 dark:text-gray-200">
+                          {DURATION_LABELS[value]}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor={`popup-start-${item.key}`}
+                      className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
+                    >
+                      Start date
+                    </label>
+                    <input
+                      id={`popup-start-${item.key}`}
+                      type="date"
+                      value={item.startDate}
+                      onChange={(e) =>
+                        updateItem(item.key, { startDate: e.target.value })
+                      }
+                      className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 focus:ring-2 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                    />
+                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                      Optional. First Bangkok day this popup may show
+                      (inclusive). Leave empty for no fixed start.
+                    </p>
+                  </div>
+                  <div>
+                    <span className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
+                      End date
+                    </span>
+                    <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200">
+                      <input
+                        type="checkbox"
+                        checked={item.endForever}
+                        onChange={(e) => {
+                          const forever = e.target.checked;
+                          updateItem(item.key, {
+                            endForever: forever,
+                            endDate: forever
+                              ? ""
+                              : item.endDate ||
+                                item.startDate ||
+                                todayIsoDate(),
+                          });
+                        }}
+                        className="text-brand-500 h-4 w-4 rounded border-gray-300 dark:border-gray-600 dark:bg-gray-800"
+                      />
+                      No end date (forever)
+                    </label>
+                    {!item.endForever && (
+                      <>
+                        <input
+                          id={`popup-end-${item.key}`}
+                          type="date"
+                          value={item.endDate}
+                          min={item.startDate || undefined}
+                          onChange={(e) =>
+                            updateItem(item.key, { endDate: e.target.value })
+                          }
+                          className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 mt-2 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 focus:ring-2 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                        />
+                        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                          Last Bangkok day this popup may show (inclusive).
+                        </p>
+                      </>
+                    )}
+                  </div>
+                </div>
+
                 <div>
                   <label
-                    htmlFor={`popup-start-${item.key}`}
+                    htmlFor={`popup-link-${item.key}`}
                     className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
                   >
-                    Start date
+                    Redirect link (tap target)
                   </label>
                   <input
-                    id={`popup-start-${item.key}`}
-                    type="date"
-                    value={item.startDate}
+                    id={`popup-link-${item.key}`}
+                    type="url"
+                    value={item.link}
                     onChange={(e) =>
-                      updateItem(item.key, { startDate: e.target.value })
+                      updateItem(item.key, { link: e.target.value })
                     }
-                    className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 focus:ring-2 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                    placeholder="https://app.gogocash.co/offer/… or https://…"
+                    className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 placeholder:text-gray-400 focus:ring-2 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                   />
                   <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                    Optional. First Bangkok day this popup may show (inclusive).
-                    Leave empty for no fixed start.
+                    Absolute URL opened when the user taps this popup. Leave
+                    empty to make the popup non-clickable.
                   </p>
                 </div>
-                <div>
-                  <span className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
-                    End date
-                  </span>
-                  <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200">
-                    <input
-                      type="checkbox"
-                      checked={item.endForever}
-                      onChange={(e) => {
-                        const forever = e.target.checked;
-                        updateItem(item.key, {
-                          endForever: forever,
-                          endDate: forever
-                            ? ""
-                            : item.endDate || item.startDate || todayIsoDate(),
-                        });
-                      }}
-                      className="text-brand-500 h-4 w-4 rounded border-gray-300 dark:border-gray-600 dark:bg-gray-800"
-                    />
-                    No end date (forever)
-                  </label>
-                  {!item.endForever && (
-                    <>
-                      <input
-                        id={`popup-end-${item.key}`}
-                        type="date"
-                        value={item.endDate}
-                        min={item.startDate || undefined}
-                        onChange={(e) =>
-                          updateItem(item.key, { endDate: e.target.value })
-                        }
-                        className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 mt-2 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 focus:ring-2 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-                      />
-                      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                        Last Bangkok day this popup may show (inclusive).
-                      </p>
-                    </>
-                  )}
-                </div>
-              </div>
 
-              <div>
-                <label
-                  htmlFor={`popup-link-${item.key}`}
-                  className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
-                >
-                  Redirect link (tap target)
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
+                  <input
+                    type="checkbox"
+                    checked={item.enabled}
+                    onChange={(e) =>
+                      updateItem(item.key, { enabled: e.target.checked })
+                    }
+                    className="text-brand-500 h-4 w-4 rounded border-gray-300 dark:border-gray-600 dark:bg-gray-800"
+                  />
+                  Enabled
                 </label>
-                <input
-                  id={`popup-link-${item.key}`}
-                  type="url"
-                  value={item.link}
-                  onChange={(e) =>
-                    updateItem(item.key, { link: e.target.value })
-                  }
-                  placeholder="https://app.gogocash.co/offer/… or https://…"
-                  className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 placeholder:text-gray-400 focus:ring-2 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-                />
-                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  Absolute URL opened when the user taps this popup. Leave empty
-                  to make the popup non-clickable.
-                </p>
               </div>
-
-              <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
-                <input
-                  type="checkbox"
-                  checked={item.enabled}
-                  onChange={(e) =>
-                    updateItem(item.key, { enabled: e.target.checked })
-                  }
-                  className="text-brand-500 h-4 w-4 rounded border-gray-300 dark:border-gray-600 dark:bg-gray-800"
-                />
-                Enabled
-              </label>
             </div>
-          </div>
           );
         })}
       </div>

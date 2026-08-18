@@ -30,7 +30,8 @@ export default function QuestRouteError({
           Something went wrong loading this quest
         </h2>
         <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
-          This page hit an unexpected error. Try again, or head back to the quest list.
+          This page hit an unexpected error. Try again, or head back to the
+          quest list.
         </p>
         {error?.digest ? (
           <p className="mt-3 font-mono text-xs text-gray-400 dark:text-gray-500">
@@ -41,7 +42,7 @@ export default function QuestRouteError({
           <button
             type="button"
             onClick={() => reset()}
-            className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-600"
+            className="bg-brand-500 hover:bg-brand-600 rounded-lg px-4 py-2 text-sm font-medium text-white transition-colors"
           >
             Try again
           </button>

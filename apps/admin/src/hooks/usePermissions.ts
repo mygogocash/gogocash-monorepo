@@ -1,10 +1,7 @@
 import { useCallback } from "react";
 import { useSession } from "next-auth/react";
 import { useRolesQuery } from "@/hooks/useRoles";
-import {
-  canWithDynamicPermissions,
-  type Permission,
-} from "@/lib/rbac";
+import { canWithDynamicPermissions, type Permission } from "@/lib/rbac";
 
 /**
  * Resolves the current user's role + permission checks from the dynamic role

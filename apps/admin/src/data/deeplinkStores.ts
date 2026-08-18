@@ -101,11 +101,13 @@ export function resolveDeeplinkStoreId(offer: {
 }): string {
   const saved = offer.deeplink_store_id?.trim();
   if (saved && isValidDeeplinkStoreId(saved)) return saved;
-  const hay = `${offer.lookup_value ?? ""} ${offer.offer_name ?? ""} ${offer.offer_name_display ?? ""}`.toLowerCase();
+  const hay =
+    `${offer.lookup_value ?? ""} ${offer.offer_name ?? ""} ${offer.offer_name_display ?? ""}`.toLowerCase();
   if (hay.includes("banana")) return "banana_it_th";
   if (hay.includes("adidas")) return "adidas_th";
   if (hay.includes("airasia")) return "airasia_travel";
-  if (hay.includes("shopee") && /cps\s*new|shopee_cps_new|cpi\s*new/i.test(hay)) return "shopee_cps_new";
+  if (hay.includes("shopee") && /cps\s*new|shopee_cps_new|cpi\s*new/i.test(hay))
+    return "shopee_cps_new";
   if (hay.includes("shopee")) return "shopee_cps";
   if (hay.includes("lazada")) return "lazada_cps";
   if (hay.includes("agoda")) return "agoda_cps";

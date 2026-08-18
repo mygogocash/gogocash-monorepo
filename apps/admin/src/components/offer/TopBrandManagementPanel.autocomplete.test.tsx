@@ -123,7 +123,9 @@ describe("TopBrandManagementPanel Autocomplete", () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByRole("option", { name: /Shopee/i })).toBeInTheDocument();
+      expect(
+        screen.getByRole("option", { name: /Shopee/i }),
+      ).toBeInTheDocument();
     });
   });
 
@@ -149,6 +151,8 @@ describe("TopBrandManagementPanel Autocomplete", () => {
       expect(fetchOffersListMock).toHaveBeenCalled();
     });
     expect(screen.queryByRole("option", { name: /Shopee/i })).toBeNull();
-    expect(await screen.findByText(/No matching offers found/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/No matching offers found/i),
+    ).toBeInTheDocument();
   });
 });

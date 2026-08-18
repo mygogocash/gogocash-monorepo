@@ -23,9 +23,17 @@ const routes: Array<{
   { path: "/search-config", hint: /search/i, name: "search config" },
   { path: "/membership", hint: /membership/i, name: "membership" },
   { path: "/subscription", hint: /subscription/i, name: "subscription" },
-  { path: "/credit-score", hint: /credit|score|rating/i, name: "credit scores" },
+  {
+    path: "/credit-score",
+    hint: /credit|score|rating/i,
+    name: "credit scores",
+  },
   { path: "/referral", hint: /referral/i, name: "referrals" },
-  { path: "/catalog", hint: /catalog|access denied|overview/i, name: "catalog admin" },
+  {
+    path: "/catalog",
+    hint: /catalog|access denied|overview/i,
+    name: "catalog admin",
+  },
   { path: "/admin-users", hint: /admin user|team/i, name: "admin users" },
   { path: "/roles", hint: /role/i, name: "roles" },
   {

@@ -14,7 +14,12 @@ function hostnamesFromEnv(): string[] {
 }
 
 export function allOptimizedImageHostnames(): string[] {
-  return [...new Set([...BASE_HOSTS.map((h) => h.toLowerCase()), ...hostnamesFromEnv()])];
+  return [
+    ...new Set([
+      ...BASE_HOSTS.map((h) => h.toLowerCase()),
+      ...hostnamesFromEnv(),
+    ]),
+  ];
 }
 
 export function imageRemotePatterns(): Array<{

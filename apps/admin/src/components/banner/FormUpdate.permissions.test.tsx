@@ -15,7 +15,9 @@ vi.mock("@/hooks/usePermissions", () => ({
       permission === "banner:manage" ? permissionsMock.canManageBanners : true,
     canAny: (permissions: string[]) =>
       permissions.some((permission) =>
-        permission === "banner:manage" ? permissionsMock.canManageBanners : true,
+        permission === "banner:manage"
+          ? permissionsMock.canManageBanners
+          : true,
       ),
     ready: true,
     role: permissionsMock.canManageBanners ? "editor" : "viewer",
@@ -32,8 +34,13 @@ vi.mock("@/hooks/useObjectUrl", () => ({
 }));
 
 vi.mock("../ui/modal", () => ({
-  Modal: ({ children, isOpen }: { children: React.ReactNode; isOpen: boolean }) =>
-    isOpen ? <div>{children}</div> : null,
+  Modal: ({
+    children,
+    isOpen,
+  }: {
+    children: React.ReactNode;
+    isOpen: boolean;
+  }) => (isOpen ? <div>{children}</div> : null),
 }));
 
 vi.mock("@/lib/axios/client", () => ({

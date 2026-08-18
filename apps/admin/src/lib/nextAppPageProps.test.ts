@@ -13,7 +13,9 @@ describe("awaitPageDynamicProps", () => {
       return { questId: "abc" };
     });
     // If the helper awaited this, the rejection would surface and fail the assertion.
-    const searchParams = Promise.reject(new Error("searchParams must NOT be awaited"));
+    const searchParams = Promise.reject(
+      new Error("searchParams must NOT be awaited"),
+    );
     searchParams.catch(() => {}); // suppress unhandled-rejection noise
 
     await expect(

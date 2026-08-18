@@ -1,10 +1,6 @@
 /** Sort keys for the Membership "Members" table. */
 export type MemberSortKey =
-  | "name-asc"
-  | "name-desc"
-  | "start-desc"
-  | "start-asc"
-  | "status";
+  "name-asc" | "name-desc" | "start-desc" | "start-asc" | "status";
 
 type SortableMember = {
   userName: string;

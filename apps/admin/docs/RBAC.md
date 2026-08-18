@@ -29,11 +29,11 @@ and drives the **/roles** Create/Edit modal.
 
 ### How to read a permission
 
-| Verb | Meaning for non-tech admins |
-| ---- | --------------------------- |
-| **View** | See the section (menus + pages). Cannot change data. |
-| **Manage** | Create or edit in that section. Turning Manage on also turns View on. |
-| **Approve / Refund** | Money moves (payouts / refunds). Critical trust. |
+| Verb                 | Meaning for non-tech admins                                           |
+| -------------------- | --------------------------------------------------------------------- |
+| **View**             | See the section (menus + pages). Cannot change data.                  |
+| **Manage**           | Create or edit in that section. Turning Manage on also turns View on. |
+| **Approve / Refund** | Money moves (payouts / refunds). Critical trust.                      |
 
 **Risk levels:** `low` → `medium` → `high` → `critical` (money or IAM).
 
@@ -47,65 +47,72 @@ and drives the **/roles** Create/Edit modal.
 
 On **Create role**, presets fill name + description + checkboxes (still editable):
 
-| Template | Intent |
-| -------- | ------ |
-| Viewer (read-only) | All `*:view` |
-| Content editor | Editor-like manage (brands, banner, coupon, quest, conversion) + all view |
-| Support | All view + `users:manage` |
-| Finance ops | Withdraw manage/approve, fee manage, payments manage/refund, users manage + all view |
-| Ops admin (no IAM) | Everything except `adminUsers:manage` |
+| Template           | Intent                                                                               |
+| ------------------ | ------------------------------------------------------------------------------------ |
+| Viewer (read-only) | All `*:view`                                                                         |
+| Content editor     | Editor-like manage (brands, banner, coupon, quest, conversion) + all view            |
+| Support            | All view + `users:manage`                                                            |
+| Finance ops        | Withdraw manage/approve, fee manage, payments manage/refund, users manage + all view |
+| Ops admin (no IAM) | Everything except `adminUsers:manage`                                                |
 
 ### Permission matrix (summary)
 
 Full prose for each key is in `permissionCatalog.ts`. Grouped for operators:
 
 #### Platform
-| Permission | What it unlocks |
-| ---------- | --------------- |
-| `dashboard:view` | Platform Dashboard, executive charts |
+
+| Permission         | What it unlocks                         |
+| ------------------ | --------------------------------------- |
+| `dashboard:view`   | Platform Dashboard, executive charts    |
 | `dashboard:manage` | Dashboard config (limited wiring today) |
-| `activity:view` | Activity feed |
-| `activity:manage` | Activity admin (limited wiring today) |
+| `activity:view`    | Activity feed                           |
+| `activity:manage`  | Activity admin (limited wiring today)   |
 
 #### Customers
-| Permission | What it unlocks |
-| ---------- | --------------- |
-| `users:view` | Customers, membership, subscription, credit score, referral, GoGoPass |
-| `users:manage` | Edit customers; wallet / cashback adjustments (money-moving) |
+
+| Permission     | What it unlocks                                                       |
+| -------------- | --------------------------------------------------------------------- |
+| `users:view`   | Customers, membership, subscription, credit score, referral, GoGoPass |
+| `users:manage` | Edit customers; wallet / cashback adjustments (money-moving)          |
 
 #### Admin team
-| Permission | What it unlocks |
-| ---------- | --------------- |
-| `adminUsers:view` | List of admin users |
+
+| Permission          | What it unlocks                                                    |
+| ------------------- | ------------------------------------------------------------------ |
+| `adminUsers:view`   | List of admin users                                                |
 | `adminUsers:manage` | Invite/remove admins, change roles, edit Roles page (**critical**) |
 
 #### Brands & content
-| Permission | What it unlocks |
-| ---------- | --------------- |
-| `brands:view` / `brands:manage` | Brands, create brand, missing orders, search config, categories, discover |
-| `banner:view` / `banner:manage` | Home / brand banners & popups |
-| `conversion:view` / `conversion:manage` | Conversions & transactions |
+
+| Permission                              | What it unlocks                                                           |
+| --------------------------------------- | ------------------------------------------------------------------------- |
+| `brands:view` / `brands:manage`         | Brands, create brand, missing orders, search config, categories, discover |
+| `banner:view` / `banner:manage`         | Home / brand banners & popups                                             |
+| `conversion:view` / `conversion:manage` | Conversions & transactions                                                |
 
 #### Money & payouts
-| Permission | What it unlocks |
-| ---------- | --------------- |
-| `withdraw:view` / `withdraw:manage` | Withdraw Management |
-| `withdraw:approve` | Approve/reject payouts (**critical**, partially enforced) |
-| `fee:view` / `fee:manage` | Fee structure |
-| `payments:view` / `payments:manage` / `payments:refund` | Commerce payments (catalog_only / partial today) |
+
+| Permission                                              | What it unlocks                                           |
+| ------------------------------------------------------- | --------------------------------------------------------- |
+| `withdraw:view` / `withdraw:manage`                     | Withdraw Management                                       |
+| `withdraw:approve`                                      | Approve/reject payouts (**critical**, partially enforced) |
+| `fee:view` / `fee:manage`                               | Fee structure                                             |
+| `payments:view` / `payments:manage` / `payments:refund` | Commerce payments (catalog_only / partial today)          |
 
 #### Commerce catalog
-| Permission | What it unlocks |
-| ---------- | --------------- |
-| `catalog:*` | Products, shops, catalog banners |
-| `inventory:*` | Inventory |
-| `orders:*` | Catalog orders |
+
+| Permission    | What it unlocks                  |
+| ------------- | -------------------------------- |
+| `catalog:*`   | Products, shops, catalog banners |
+| `inventory:*` | Inventory                        |
+| `orders:*`    | Catalog orders                   |
 
 #### Coupons & quests
-| Permission | What it unlocks |
-| ---------- | --------------- |
-| `coupon:view` / `coupon:manage` | Coupons |
-| `quest:view` / `quest:manage` | Quests, rewards, points (manage partially API-restricted) |
+
+| Permission                      | What it unlocks                                           |
+| ------------------------------- | --------------------------------------------------------- |
+| `coupon:view` / `coupon:manage` | Coupons                                                   |
+| `quest:view` / `quest:manage`   | Quests, rewards, points (manage partially API-restricted) |
 
 ## How a role is assigned
 

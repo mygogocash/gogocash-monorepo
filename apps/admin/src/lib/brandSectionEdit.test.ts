@@ -35,7 +35,10 @@ describe("isBrandSectionDirty", () => {
 
   it("isBrandSectionDirty > given top brands toggle change > then true", () => {
     expect(
-      isBrandSectionDirty({ ...baseSnapshot, extra_store: false }, baseSnapshot),
+      isBrandSectionDirty(
+        { ...baseSnapshot, extra_store: false },
+        baseSnapshot,
+      ),
     ).toBe(true);
   });
 

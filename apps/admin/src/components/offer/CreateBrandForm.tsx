@@ -111,7 +111,10 @@ const CREATE_BRAND_JUMP_LINKS = [
   { id: "create-brand-section-offer-copy", label: "Offer copy" },
   { id: "create-brand-section-merch", label: "Tags & feed" },
   { id: "create-brand-section-policy", label: "Policy" },
-  { id: "create-brand-section-tracking-period", label: "Cashback tracking period" },
+  {
+    id: "create-brand-section-tracking-period",
+    label: "Cashback tracking period",
+  },
   { id: "create-brand-section-media", label: "Media" },
   { id: "create-brand-section-internal", label: "Internal" },
 ] as const;
@@ -570,7 +573,10 @@ export default function CreateBrandForm() {
         ? offerDisplayTags.brand_category_label
         : "",
     });
-    formData.append("offer_display_tags", JSON.stringify(normalizedDisplayTags));
+    formData.append(
+      "offer_display_tags",
+      JSON.stringify(normalizedDisplayTags),
+    );
     formData.append(
       "policy_category_id",
       policyMode === "custom" ? CUSTOM_POLICY_CATEGORY_ID : policyCategoryId,
@@ -661,1163 +667,1150 @@ export default function CreateBrandForm() {
       </p>
       {!canManageBrands ? (
         <p className="mt-4 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
-          You do not have permission to create brands. Ask an admin with
-          Brands Management access to create or update offers.
+          You do not have permission to create brands. Ask an admin with Brands
+          Management access to create or update offers.
         </p>
       ) : null}
       <form onSubmit={handleSubmit} className="mt-6 max-w-4xl space-y-4">
-        <fieldset disabled={!canManageBrands} className="space-y-4 disabled:opacity-60">
-        <FormSectionJumpNav
-          links={CREATE_BRAND_JUMP_LINKS.filter(
-            (link) =>
-              link.id !== "create-brand-section-product" || !allProductTypes,
-          )}
-          ariaLabel="Jump to create brand sections"
-          className="border-b border-gray-200/90 pb-3 dark:border-gray-700/90"
-        />
-
-        <section
-          id="create-brand-section-setup"
-          className={`space-y-4 ${SCROLL_CLASS}`}
+        <fieldset
+          disabled={!canManageBrands}
+          className="space-y-4 disabled:opacity-60"
         >
-          <div>
-            <label
-              htmlFor="create-brand-name"
-              className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-            >
-              Brand name <span className="text-red-500">*</span>
-            </label>
-            <input
-              id="create-brand-name"
-              type="text"
-              value={brandName}
-              onChange={(e) => setBrandName(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-              placeholder="e.g. New Partner TH"
-              autoComplete="off"
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="create-brand-network"
-              className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-            >
-              Affiliate network <span className="text-red-500">*</span>
-            </label>
-            <select
-              id="create-brand-network"
-              value={affiliateNetworkId}
-              onChange={(e) => setAffiliateNetworkId(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-            >
-              {AFFILIATE_NETWORKS.map((n) => (
-                <option key={n.id} value={n.id}>
-                  {n.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label
-              htmlFor="create-brand-store"
-              className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-            >
-              Advertiser (tracking link store)
-            </label>
-            {/* input+datalist, matching Edit Brand: `store=` is written through
+          <FormSectionJumpNav
+            links={CREATE_BRAND_JUMP_LINKS.filter(
+              (link) =>
+                link.id !== "create-brand-section-product" || !allProductTypes,
+            )}
+            ariaLabel="Jump to create brand sections"
+            className="border-b border-gray-200/90 pb-3 dark:border-gray-700/90"
+          />
+
+          <section
+            id="create-brand-section-setup"
+            className={`space-y-4 ${SCROLL_CLASS}`}
+          >
+            <div>
+              <label
+                htmlFor="create-brand-name"
+                className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+              >
+                Brand name <span className="text-red-500">*</span>
+              </label>
+              <input
+                id="create-brand-name"
+                type="text"
+                value={brandName}
+                onChange={(e) => setBrandName(e.target.value)}
+                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                placeholder="e.g. New Partner TH"
+                autoComplete="off"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="create-brand-network"
+                className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+              >
+                Affiliate network <span className="text-red-500">*</span>
+              </label>
+              <select
+                id="create-brand-network"
+                value={affiliateNetworkId}
+                onChange={(e) => setAffiliateNetworkId(e.target.value)}
+                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+              >
+                {AFFILIATE_NETWORKS.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label
+                htmlFor="create-brand-store"
+                className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+              >
+                Advertiser (tracking link store)
+              </label>
+              {/* input+datalist, matching Edit Brand: `store=` is written through
                 verbatim and not validated by the API, so a brand-new network
                 advertiser must be enterable without shipping a code change. */}
-            <input
-              id="create-brand-store"
-              list="create-brand-store-options"
-              value={deeplinkStoreId}
-              placeholder="global"
-              onChange={(e) => setDeeplinkStoreId(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-              autoComplete="off"
-            />
-            <datalist id="create-brand-store-options">
-              {mergeDeeplinkStoreOptions({ currentId: deeplinkStoreId }).map(
-                (s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label}
-                  </option>
-                ),
-              )}
-            </datalist>
-          </div>
-          <div>
-            <label
-              htmlFor="create-brand-tracking"
-              className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-            >
-              Affiliate tracking URL <span className="text-red-500">*</span>
-            </label>
-            <input
-              id="create-brand-tracking"
-              type="url"
-              value={trackingLink}
-              onChange={(e) => setTrackingLink(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-              placeholder="https://…"
-            />
-          </div>
-          <div>
-            <p className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-              GoGoCash app tracking link
-            </p>
-            <p className="mt-1.5 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-3 py-2.5 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-900/40 dark:text-gray-400">
-              Auto-generated from the affiliate tracking URL on save — no manual
-              entry needed. (Replaces the old manually-mapped app tracking link.)
-            </p>
-          </div>
-
-          <div className="sm:max-w-xs">
-            <label
-              htmlFor="create-brand-currency"
-              className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-            >
-              Currency
-            </label>
-            <input
-              id="create-brand-currency"
-              type="text"
-              value={currency}
-              onChange={(e) =>
-                setCurrency(e.target.value.toUpperCase().slice(0, 8))
-              }
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-              placeholder="THB"
-            />
-          </div>
-
-          {/* Brand visibility — controls whether this brand is shown to customers in other countries. */}
-          <div className="rounded-lg border border-gray-200 bg-gray-50/50 p-4 dark:border-gray-700 dark:bg-gray-800/40">
-            <FieldLabel
-              label="Availability"
-              description="Country-specific brands are hidden from customers in other countries. Global brands appear worldwide; customers without a dedicated country variant always fall back to the Thailand tracking link."
-            />
-            <div className="mt-3 space-y-2">
-              <label className="flex cursor-pointer items-start gap-3 rounded-md p-2 hover:bg-gray-100/50 dark:hover:bg-gray-800/40">
-                <input
-                  type="radio"
-                  name="create-brand-availability"
-                  checked={!isGlobal}
-                  onChange={() => setIsGlobal(false)}
-                  className="text-brand-600 focus:ring-brand-500 mt-0.5 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-900"
-                />
-                <span className="text-sm">
-                  <span className="font-medium text-gray-800 dark:text-gray-200">
-                    Country-specific
-                  </span>
-                  <span className="block text-xs text-gray-500 dark:text-gray-400">
-                    Only customers whose country is one of{" "}
-                    {countries.length > 0 ? countries.join(", ") : "(none yet)"}{" "}
-                    will see this brand. Customers in other countries won&apos;t
-                    see it on home, search, or category pages.
-                  </span>
-                </span>
-              </label>
-              {!isGlobal && (
-                <div className="mt-2 ml-7 space-y-2">
-                  <label
-                    htmlFor="create-brand-country"
-                    className="block text-xs font-medium text-gray-700 dark:text-gray-300"
-                  >
-                    Countries (which countries this brand applies to)
-                  </label>
-                  {countries.length > 0 ? (
-                    <div
-                      className="flex flex-wrap gap-2"
-                      data-testid="create-brand-country-chips"
-                    >
-                      {countries.map((c) => (
-                        <span
-                          key={c}
-                          className="inline-flex items-center gap-1.5 rounded-full bg-gray-200 py-1 pr-1 pl-3 text-xs font-medium text-gray-800 dark:bg-gray-700 dark:text-gray-100"
-                        >
-                          {c}
-                          <button
-                            type="button"
-                            aria-label={`Remove ${c}`}
-                            onClick={() => removeCountry(c)}
-                            className="flex h-4 w-4 items-center justify-center rounded-full text-gray-500 hover:bg-gray-300 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-600 dark:hover:text-white"
-                          >
-                            &times;
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-red-500">
-                      Select at least one country.
-                    </p>
-                  )}
-                  <select
-                    id="create-brand-country"
-                    value=""
-                    onChange={(e) => addCountry(e.target.value)}
-                    className="w-full max-w-sm rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-                  >
-                    <option value="">Add a country…</option>
-                    {COUNTRY_OPTIONS.filter(
-                      (c) => !countries.includes(c.value),
-                    ).map((c) => (
-                      <option key={c.value} value={c.value}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              <label className="flex cursor-pointer items-start gap-3 rounded-md p-2 hover:bg-gray-100/50 dark:hover:bg-gray-800/40">
-                <input
-                  type="radio"
-                  name="create-brand-availability"
-                  checked={isGlobal}
-                  onChange={() => setIsGlobal(true)}
-                  className="text-brand-600 focus:ring-brand-500 mt-0.5 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-900"
-                />
-                <span className="text-sm">
-                  <span className="font-medium text-gray-800 dark:text-gray-200">
-                    Global / worldwide
-                  </span>
-                  <span className="block text-xs text-gray-500 dark:text-gray-400">
-                    Every customer sees this brand. Customers from countries
-                    without a dedicated variant are routed to the Thailand
-                    tracking link (the fixed fallback).
-                  </span>
-                </span>
-              </label>
+              <input
+                id="create-brand-store"
+                list="create-brand-store-options"
+                value={deeplinkStoreId}
+                placeholder="global"
+                onChange={(e) => setDeeplinkStoreId(e.target.value)}
+                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                autoComplete="off"
+              />
+              <datalist id="create-brand-store-options">
+                {mergeDeeplinkStoreOptions({ currentId: deeplinkStoreId }).map(
+                  (s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ),
+                )}
+              </datalist>
             </div>
-          </div>
-
-          {/* Brand type — single brand vs marketplace/platform. Drives the
-              brand-detail related-suggestions rail (#503). */}
-          <div className="rounded-lg border border-gray-200 bg-gray-50/50 p-4 dark:border-gray-700 dark:bg-gray-800/40">
-            <FieldLabel
-              label="Brand type"
-              description="Platform brands are marketplaces (Shopee, Lazada, TikTok Shop) whose related suggestions show the platform's own shops and products. Single brands suggest similar brands instead."
-            />
-            <div className="mt-3 space-y-2">
-              <label className="flex cursor-pointer items-start gap-3 rounded-md p-2 hover:bg-gray-100/50 dark:hover:bg-gray-800/40">
-                <input
-                  type="radio"
-                  name="create-brand-type"
-                  checked={!isPlatform}
-                  onChange={() => setIsPlatform(false)}
-                  className="text-brand-600 focus:ring-brand-500 mt-0.5 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-900"
-                />
-                <span className="text-sm">
-                  <span className="font-medium text-gray-800 dark:text-gray-200">
-                    Single brand
-                  </span>
-                  <span className="block text-xs text-gray-500 dark:text-gray-400">
-                    Provides its own specific products and services. Related
-                    suggestions show similar brands.
-                  </span>
-                </span>
-              </label>
-              <label className="flex cursor-pointer items-start gap-3 rounded-md p-2 hover:bg-gray-100/50 dark:hover:bg-gray-800/40">
-                <input
-                  type="radio"
-                  name="create-brand-type"
-                  checked={isPlatform}
-                  onChange={() => setIsPlatform(true)}
-                  className="text-brand-600 focus:ring-brand-500 mt-0.5 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-900"
-                />
-                <span className="text-sm">
-                  <span className="font-medium text-gray-800 dark:text-gray-200">
-                    Platform / marketplace
-                  </span>
-                  <span className="block text-xs text-gray-500 dark:text-gray-400">
-                    Shopee, Lazada, TikTok Shop, etc. Related suggestions show
-                    the platform&apos;s own shops and products.
-                  </span>
-                </span>
-              </label>
-            </div>
-          </div>
-
-          <div>
-            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+            <div>
               <label
-                htmlFor="create-brand-lookup"
-                className="text-sm font-medium text-gray-700 dark:text-gray-300"
+                htmlFor="create-brand-tracking"
+                className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
               >
-                Lookup slug (optional)
+                Affiliate tracking URL <span className="text-red-500">*</span>
               </label>
-              <div className="flex flex-wrap items-center gap-3">
-                <label
-                  htmlFor="create-brand-sync-lookup"
-                  className="flex cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-gray-400"
-                >
-                  <input
-                    id="create-brand-sync-lookup"
-                    type="checkbox"
-                    checked={syncLookupFromBrandCountry}
-                    onChange={(e) => {
-                      const on = e.target.checked;
-                      setSyncLookupFromBrandCountry(on);
-                      if (on) {
-                        setLookupValue(
-                          defaultLookupFromBrandAndCountry(brandName),
-                        );
-                      }
-                    }}
-                    className="text-brand-600 focus:ring-brand-500 h-4 w-4 rounded border-gray-300 dark:border-gray-600 dark:bg-gray-900"
-                  />
-                  <span>Default: brand + country (e.g. apple_th)</span>
-                </label>
-                <button
-                  type="button"
-                  onClick={applyLookupDefaultOnce}
-                  disabled={syncLookupFromBrandCountry}
-                  className="text-brand-600 hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  Apply once
-                </button>
-              </div>
-            </div>
-            <input
-              id="create-brand-lookup"
-              type="text"
-              value={lookupValue}
-              onChange={(e) => setLookupValue(e.target.value)}
-              readOnly={syncLookupFromBrandCountry}
-              aria-describedby="create-brand-lookup-hint"
-              title={
-                syncLookupFromBrandCountry
-                  ? "Uncheck “Default: brand + country” to edit manually"
-                  : undefined
-              }
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 read-only:bg-gray-50 read-only:text-gray-700 dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:read-only:bg-gray-800 dark:read-only:text-gray-200"
-              placeholder="bangkok_airways_in — used in app open URLs"
-            />
-            <p
-              id="create-brand-lookup-hint"
-              className="mt-1 text-xs text-gray-500 dark:text-gray-400"
-            >
-              With the default option on, the slug stays{" "}
-              <code className="rounded bg-gray-100 px-1 py-0.5 text-[0.7rem] dark:bg-gray-800">
-                brandname_in
-              </code>{" "}
-              (lowercase, non-alphanumeric → underscore, international{" "}
-              <code className="rounded bg-gray-100 px-1 py-0.5 text-[0.7rem] dark:bg-gray-800">
-                _in
-              </code>{" "}
-              suffix) and updates when the brand name changes.
-            </p>
-          </div>
-        </section>
-
-        <section
-          id="create-brand-section-brand"
-          className={`space-y-4 ${SCROLL_CLASS}`}
-        >
-          <h2 className="text-sm font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
-            Brand &amp; offer
-          </h2>
-          <div className="flex flex-col gap-5 sm:flex-row sm:flex-wrap sm:items-start sm:gap-6">
-            <div className="min-w-0 sm:max-w-md">
-              <Switch
-                key="create-brand-active"
-                label="Active offer"
-                defaultChecked={!disabledOffer}
-                onChange={(checked) => setDisabledOffer(!checked)}
+              <input
+                id="create-brand-tracking"
+                type="url"
+                value={trackingLink}
+                onChange={(e) => setTrackingLink(e.target.value)}
+                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                placeholder="https://…"
               />
-              <p className="mt-0.5 ml-6 text-xs text-gray-500 dark:text-gray-400">
-                Show this offer to users. Turn off to hide it.
+            </div>
+            <div>
+              <p className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                GoGoCash app tracking link
+              </p>
+              <p className="mt-1.5 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-3 py-2.5 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-900/40 dark:text-gray-400">
+                Auto-generated from the affiliate tracking URL on save — no
+                manual entry needed. (Replaces the old manually-mapped app
+                tracking link.)
               </p>
             </div>
-            <div className="min-w-0 sm:max-w-md">
-              <Switch
-                key="create-brand-top-brands"
-                label="Top Brands"
-                defaultChecked={topBrands}
-                onChange={setTopBrands}
-              />
-              <p className="mt-0.5 ml-6 text-xs text-gray-500 dark:text-gray-400">
-                Highlight this offer in top-brand placements in the app.
-              </p>
-            </div>
-          </div>
 
-          <div className="min-w-0">
-            <FieldLabel
-              label="Commission (%)"
-              description={
-                commissionEntryMode === "auto"
-                  ? `Auto applying with ${feePercent}% fee: type the raw partner % and the user-facing % (after the ${feePercent}% fee) is computed and saved when you create the brand.`
-                  : `Maximum % offered to users. Enter the value already reduced by ${feePercent}% from the affiliate partner rate.`
-              }
-            />
-            {feeIsFallback ? (
-              <p className="mb-2 text-xs text-amber-600 dark:text-amber-400">
-                Fee Structure rate unavailable — using the {feePercent}%
-                default until it loads.
-              </p>
-            ) : null}
-            <div className="mb-2 flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                type="button"
-                variant={
-                  commissionEntryMode === "manual" ? "primary" : "outline"
-                }
-                onClick={() => {
-                  setCommissionEntryMode("manual");
-                  setCommissionRawInput("");
-                }}
-                className="touch-manipulation"
+            <div className="sm:max-w-xs">
+              <label
+                htmlFor="create-brand-currency"
+                className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
               >
-                Manual
-              </Button>
-              <Button
-                size="sm"
-                type="button"
-                variant={commissionEntryMode === "auto" ? "primary" : "outline"}
-                onClick={() => {
-                  setCommissionEntryMode("auto");
-                  setCommissionPercentInput("");
-                }}
-                className="touch-manipulation"
-              >
-                {`Auto applying with ${feePercent}% fee`}
-              </Button>
-            </div>
-            {commissionEntryMode === "auto" ? (
-              <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
-                <div className="min-w-0">
-                  <p className="mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
-                    Raw %
-                  </p>
-                  <Input
-                    type="text"
-                    name="commission_raw"
-                    value={commissionRawInput}
-                    onChange={(e) => setCommissionRawInput(e.target.value)}
-                    placeholder="e.g. 10"
-                  />
-                </div>
-                <div className="min-w-0">
-                  <p className="mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
-                    % after {feePercent}% fee
-                  </p>
-                  <Input
-                    type="text"
-                    name="commission_store"
-                    value={autoCommissionNet ?? ""}
-                    disabled
-                    placeholder="—"
-                  />
-                </div>
-              </div>
-            ) : (
-              <Input
+                Currency
+              </label>
+              <input
+                id="create-brand-currency"
                 type="text"
-                value={commissionPercentInput}
-                onChange={(e) => setCommissionPercentInput(e.target.value)}
-                placeholder="e.g. 6"
-              />
-            )}
-            <div className="mt-3">
-              <Switch
-                key={`create-brand-all-pt-${allProductTypes ? "1" : "0"}`}
-                label="All product types"
-                defaultChecked={allProductTypes}
-                onChange={(on) => {
-                  setAllProductTypes(on);
-                  // Always-ready frame: entering per-row mode seeds one empty
-                  // row so the section never opens empty.
-                  if (!on) {
-                    setProductTypes((prev) =>
-                      prev.length === 0
-                        ? [
-                            {
-                              name: "",
-                              commission_info: "",
-                              deeplink: "",
-                              description: "",
-                            },
-                          ]
-                        : prev,
-                    );
-                  }
-                }}
-              />
-              <p className="mt-0.5 ml-6 text-xs text-gray-500 dark:text-gray-400">
-                Use one commission rate and tracking link for all lines. Turn
-                off to add per-row names and commission.
-              </p>
-            </div>
-          </div>
-        </section>
-
-        <section
-          id="create-brand-section-product"
-          className={`space-y-4 ${SCROLL_CLASS} ${
-            allProductTypes ? "hidden" : ""
-          }`}
-        >
-          <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-            <h2 className="text-sm font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
-              Product Type
-            </h2>
-            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center sm:justify-end sm:gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                type="button"
-                onClick={() =>
-                  setProductTypes((prev) => [
-                    ...prev,
-                    {
-                      name: "",
-                      commission_info: "",
-                      deeplink: "",
-                      description: "",
-                    },
-                  ])
+                value={currency}
+                onChange={(e) =>
+                  setCurrency(e.target.value.toUpperCase().slice(0, 8))
                 }
-                disabled={allProductTypes}
-                className="min-h-11 w-full touch-manipulation sm:w-auto sm:shrink-0"
-              >
-                Add
-              </Button>
-              <Button
-                size="sm"
-                type="button"
-                disabled={!formDirty}
-                onClick={() =>
-                  toast.success(
-                    "Product type rows are included when you click Create brand below.",
-                  )
-                }
-                className="min-h-11 w-full touch-manipulation sm:w-auto sm:shrink-0"
-              >
-                Save changes
-              </Button>
+                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                placeholder="THB"
+              />
             </div>
-          </div>
-          <p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-            {allProductTypes ? (
-              "Turn off “All product types” under Commission (%) to add per-line names and commission."
-            ) : (
-              <>
-                Add a row for each product type with its name and commission
-                info, then use <span className="font-medium">Create brand</span>{" "}
-                below to persist.
-              </>
-            )}
-          </p>
-          {!allProductTypes && productTypes.length > 0 ? (
-            <ul className="space-y-4">
-              {productTypes.map((row, i) => {
-                const baseId = `create-brand-pt-${i}`;
-                const rowMode = row.entry_mode ?? "manual";
-                const rowNet = netCommissionFromRaw(
-                  row.commission_raw ?? "",
-                  feePercent,
-                );
-                return (
-                  <li
-                    key={i}
-                    className="flex flex-col gap-4 rounded-xl border border-gray-100 bg-gray-50/50 p-4 sm:flex-row sm:items-stretch sm:gap-3 sm:p-3 dark:border-gray-700 dark:bg-gray-800/30"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <label
-                        htmlFor={`${baseId}-name`}
-                        className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                      >
-                        Product type name
-                      </label>
-                      <Input
-                        id={`${baseId}-name`}
-                        type="text"
-                        placeholder="e.g. Electronics"
-                        value={row.name}
-                        onChange={(e) =>
-                          updateProductTypeRow(i, { name: e.target.value })
-                        }
-                        autoComplete="off"
-                        enterKeyHint="next"
-                        className="min-h-11 w-full min-w-0 touch-manipulation !text-base sm:!text-sm"
-                      />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <label
-                        htmlFor={`${baseId}-description`}
-                        className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-                      >
-                        Product description
-                      </label>
-                      <Input
-                        id={`${baseId}-description`}
-                        type="text"
-                        placeholder="e.g. Phones, laptops & accessories"
-                        value={row.description ?? ""}
-                        onChange={(e) =>
-                          updateProductTypeRow(i, {
-                            description: e.target.value,
-                          })
-                        }
-                        autoComplete="off"
-                        enterKeyHint="next"
-                        className="min-h-11 w-full min-w-0 touch-manipulation !text-base sm:!text-sm"
-                      />
-                    </div>
-                    <div className="min-w-0 flex-[2]">
-                      <p className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                        Commission
-                      </p>
-                      <div className="mb-2 flex flex-wrap gap-2">
-                        <Button
-                          size="sm"
-                          type="button"
-                          variant={rowMode === "manual" ? "primary" : "outline"}
-                          onClick={() =>
-                            updateProductTypeRow(i, { entry_mode: "manual" })
-                          }
-                          className="touch-manipulation"
-                        >
-                          Manual
-                        </Button>
-                        <Button
-                          size="sm"
-                          type="button"
-                          variant={rowMode === "auto" ? "primary" : "outline"}
-                          onClick={() =>
-                            // Entering auto drops any stale free text; the net
-                            // is re-derived from the raw % as it's typed.
-                            updateProductTypeRow(i, {
-                              entry_mode: "auto",
-                              commission_raw: "",
-                              commission_info: "",
-                            })
-                          }
-                          className="touch-manipulation"
-                        >
-                          {`Auto applying with ${feePercent}% fee`}
-                        </Button>
-                      </div>
-                      {rowMode === "auto" ? (
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                          <Input
-                            id={`${baseId}-commission-raw`}
-                            type="text"
-                            placeholder="Raw %"
-                            ariaLabel={`Raw % for row ${i + 1}`}
-                            value={row.commission_raw ?? ""}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              const net = netCommissionFromRaw(v, feePercent);
-                              // Saved row shape stays {name, commission_info,
-                              // deeplink}: the derived net lands in the
-                              // commission_info string as "{net}%".
-                              updateProductTypeRow(i, {
-                                commission_raw: v,
-                                commission_info:
-                                  net === "" ? "" : `${net}%`,
-                              });
-                            }}
-                            autoComplete="off"
-                            className="min-h-11 w-full touch-manipulation !text-base sm:!text-sm"
-                          />
-                          <Input
-                            id={`${baseId}-commission-net`}
-                            type="text"
-                            placeholder={`% after ${feePercent}% fee`}
-                            ariaLabel={`% after ${feePercent}% fee for row ${i + 1}`}
-                            value={rowNet === "" ? "" : `${rowNet}%`}
-                            disabled
-                            className="min-h-11 w-full touch-manipulation !text-base sm:!text-sm"
-                          />
-                        </div>
-                      ) : (
-                        <TextArea
-                          id={`${baseId}-commission`}
-                          rows={1}
-                          placeholder="e.g. 5% on new customers"
-                          value={row.commission_info}
-                          onChange={(v) =>
-                            updateProductTypeRow(i, { commission_info: v })
-                          }
-                          className="h-11 max-h-11 min-h-11 touch-manipulation resize-none overflow-y-auto !text-base !text-gray-800 placeholder:text-gray-400 sm:!text-sm dark:!text-white/90"
-                        />
-                      )}
-                    </div>
-                    <div className="flex shrink-0 sm:items-end sm:pb-0.5">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        type="button"
-                        onClick={() => {
-                          const next = productTypes.filter((_, j) => j !== i);
-                          setProductTypes(next);
-                        }}
-                        className="min-h-11 w-full touch-manipulation text-red-600 hover:bg-red-50 hover:text-red-700 sm:w-auto dark:text-red-400 dark:hover:bg-red-900/20"
-                      >
-                        Remove
-                      </Button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : null}
-        </section>
 
-        <section
-          id="create-brand-section-offer-copy"
-          className={`space-y-4 ${SCROLL_CLASS}`}
-        >
-          <div>
-            <FieldLabel
-              label="Max cap"
-              description={`Maximum cap offered to users. Enter the value already reduced by ${feePercent}% from the affiliate partner cap.`}
-            />
-            <Input
-              type="text"
-              value={maxCapInput}
-              onChange={(e) => setMaxCapInput(e.target.value)}
-              placeholder=""
-            />
-          </div>
-
-          <div>
-            <FieldLabel
-              label="Note to user"
-              description="Optional message shown to customers in the app for this offer (e.g. promo timing, eligibility). Leave empty to hide."
-            />
-            <TextArea
-              rows={4}
-              placeholder="e.g. Bonus cashback until 31 Dec · new users only"
-              value={noteToUser}
-              onChange={setNoteToUser}
-              className="min-h-[5.5rem] resize-y !text-base !text-gray-800 placeholder:text-gray-400 sm:!text-sm dark:!text-white/90"
-            />
-          </div>
-        </section>
-
-        <div
-          id="create-brand-section-merch"
-          className={`border-brand-200/80 bg-brand-50/50 dark:border-brand-800/60 dark:bg-brand-950/25 rounded-xl border border-dashed p-4 ${SCROLL_CLASS}`}
-        >
-          <h3 className="text-brand-900 dark:text-brand-100 text-sm font-semibold">
-            Commission info from partner
-          </h3>
-          <p className="text-brand-800/80 dark:text-brand-200/80 mt-1 text-xs">
-            Structured terms as supplied by the partner or affiliate network.
-            This does not change when you edit “Commission (%)” or “Max cap”
-            above — partner max cap is separate and read-only here. Values
-            appear after the offer is synced with a feed; new brands show
-            placeholders until then.
-          </p>
-          <dl className="mt-4 grid gap-3 sm:grid-cols-2">
-            <div>
-              <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                Tracking model
-              </dt>
-              <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
-                CPS
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                Min / Max
-              </dt>
-              <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
-                —
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                Max cap (partner)
-              </dt>
-              <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
-                —
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                Currency (partner)
-              </dt>
-              <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
-                {currency.trim() || "—"}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                Validation terms
-              </dt>
-              <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
-                —
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                Payment terms
-              </dt>
-              <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
-                —
-              </dd>
-            </div>
-          </dl>
-
-          <div className="border-brand-200/70 dark:border-brand-800/50 mt-6 border-t pt-5">
-            <h3 className="text-brand-900 dark:text-brand-100 text-sm font-semibold">
-              Offer tags (merchandising)
-            </h3>
-            <p className="text-brand-800/80 dark:text-brand-200/80 mt-1 text-xs">
-              Optional labels for the offer card in the app: category, promos,
-              and expiry messaging. Editable here; unrelated to partner rates
-              above.
-            </p>
-            {offerTagPreviewChips.length > 0 ? (
-              <div className="mt-3 flex flex-wrap gap-2">
-                {offerTagPreviewChips.map((c, i) => (
-                  <span
-                    key={`create-brand-tag-preview-${i}`}
-                    className="text-brand-900 dark:bg-brand-950/60 dark:text-brand-100 rounded-full bg-white/90 px-2.5 py-1 text-xs font-medium shadow-sm"
-                  >
-                    {c}
+            {/* Brand visibility — controls whether this brand is shown to customers in other countries. */}
+            <div className="rounded-lg border border-gray-200 bg-gray-50/50 p-4 dark:border-gray-700 dark:bg-gray-800/40">
+              <FieldLabel
+                label="Availability"
+                description="Country-specific brands are hidden from customers in other countries. Global brands appear worldwide; customers without a dedicated country variant always fall back to the Thailand tracking link."
+              />
+              <div className="mt-3 space-y-2">
+                <label className="flex cursor-pointer items-start gap-3 rounded-md p-2 hover:bg-gray-100/50 dark:hover:bg-gray-800/40">
+                  <input
+                    type="radio"
+                    name="create-brand-availability"
+                    checked={!isGlobal}
+                    onChange={() => setIsGlobal(false)}
+                    className="text-brand-600 focus:ring-brand-500 mt-0.5 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-900"
+                  />
+                  <span className="text-sm">
+                    <span className="font-medium text-gray-800 dark:text-gray-200">
+                      Country-specific
+                    </span>
+                    <span className="block text-xs text-gray-500 dark:text-gray-400">
+                      Only customers whose country is one of{" "}
+                      {countries.length > 0
+                        ? countries.join(", ")
+                        : "(none yet)"}{" "}
+                      will see this brand. Customers in other countries
+                      won&apos;t see it on home, search, or category pages.
+                    </span>
                   </span>
-                ))}
-              </div>
-            ) : (
-              <p className="text-brand-800/70 dark:text-brand-200/70 mt-2 text-xs">
-                No tags enabled — use the toggles below to show pills in the
-                app.
-              </p>
-            )}
-
-            <div className="mt-4 space-y-5">
-              <div>
-                <Switch
-                  key={`create-brand-odt-brand-${offerDisplayTags.brand_category_enabled}`}
-                  label="Brand category"
-                  defaultChecked={offerDisplayTags.brand_category_enabled}
-                  onChange={(e) =>
-                    setOfferDisplayTags((prev) => ({
-                      ...prev,
-                      brand_category_enabled: e,
-                    }))
-                  }
-                />
-                <p className="mt-0.5 ml-6 text-xs text-gray-600 dark:text-gray-400">
-                  Partner feed category:{" "}
-                  <span className="font-medium text-gray-800 dark:text-gray-200">
-                    {CREATE_BRAND_INITIAL_CATEGORY}
-                  </span>
-                  . Pick a system category below, or leave “Use partner feed” so
-                  the tag uses that value.
-                </p>
-                {offerDisplayTags.brand_category_enabled ? (
-                  <div className="mt-2 ml-6 max-w-xl">
+                </label>
+                {!isGlobal && (
+                  <div className="mt-2 ml-7 space-y-2">
                     <label
-                      htmlFor="create-brand-tag-brand-category"
-                      className="sr-only"
+                      htmlFor="create-brand-country"
+                      className="block text-xs font-medium text-gray-700 dark:text-gray-300"
                     >
-                      Brand category tag
+                      Countries (which countries this brand applies to)
                     </label>
+                    {countries.length > 0 ? (
+                      <div
+                        className="flex flex-wrap gap-2"
+                        data-testid="create-brand-country-chips"
+                      >
+                        {countries.map((c) => (
+                          <span
+                            key={c}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-gray-200 py-1 pr-1 pl-3 text-xs font-medium text-gray-800 dark:bg-gray-700 dark:text-gray-100"
+                          >
+                            {c}
+                            <button
+                              type="button"
+                              aria-label={`Remove ${c}`}
+                              onClick={() => removeCountry(c)}
+                              className="flex h-4 w-4 items-center justify-center rounded-full text-gray-500 hover:bg-gray-300 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-600 dark:hover:text-white"
+                            >
+                              &times;
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-red-500">
+                        Select at least one country.
+                      </p>
+                    )}
                     <select
-                      id="create-brand-tag-brand-category"
-                      className="shadow-theme-xs w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-                      value={offerDisplayTags.brand_category_label}
-                      onChange={(e) =>
-                        setOfferDisplayTags((prev) => ({
-                          ...prev,
-                          brand_category_label: e.target.value,
-                        }))
-                      }
-                      disabled={policyCategoriesPending}
+                      id="create-brand-country"
+                      value=""
+                      onChange={(e) => addCountry(e.target.value)}
+                      className="w-full max-w-sm rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                     >
-                      <option value="">
-                        Use partner feed ({CREATE_BRAND_INITIAL_CATEGORY})
-                      </option>
-                      {legacyBrandCategoryLabel ? (
-                        <option value={legacyBrandCategoryLabel}>
-                          {legacyBrandCategoryLabel} (not in category list —
-                          choose a listed value to replace)
-                        </option>
-                      ) : null}
-                      {categoriesForTagSelect.map((cat) => (
-                        <option key={cat._id} value={cat.name}>
-                          {cat.name}
+                      <option value="">Add a country…</option>
+                      {COUNTRY_OPTIONS.filter(
+                        (c) => !countries.includes(c.value),
+                      ).map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
                         </option>
                       ))}
                     </select>
-                    {policyCategoriesPending ? (
-                      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                        Loading categories…
-                      </p>
-                    ) : categoriesForTagSelect.length === 0 ? (
-                      <NoData className="mt-1">
-                        No categories yet. Manage them under Policy Management
-                        (Brands → Policy tab), or use the partner feed.
-                      </NoData>
-                    ) : null}
                   </div>
-                ) : null}
-              </div>
-
-              <div>
-                <Switch
-                  key={`create-brand-odt-xc-${offerDisplayTags.extra_cashback_tag}`}
-                  label="Extra cashback"
-                  defaultChecked={offerDisplayTags.extra_cashback_tag}
-                  onChange={(e) =>
-                    setOfferDisplayTags((prev) => ({
-                      ...prev,
-                      extra_cashback_tag: e,
-                    }))
-                  }
-                />
-                <p className="mt-0.5 ml-6 text-xs text-gray-600 dark:text-gray-400">
-                  Show an “extra cashback” style promo tag (separate from Upsize
-                  in the offer editor).
-                </p>
-              </div>
-
-              <div>
-                <Switch
-                  key={`create-brand-odt-grab-${offerDisplayTags.grab_coupon_tag}`}
-                  label="Grab Coupon"
-                  defaultChecked={offerDisplayTags.grab_coupon_tag}
-                  onChange={(e) =>
-                    setOfferDisplayTags((prev) => ({
-                      ...prev,
-                      grab_coupon_tag: e,
-                    }))
-                  }
-                />
-                <p className="mt-0.5 ml-6 text-xs text-gray-600 dark:text-gray-400">
-                  Highlight that users can claim a Grab-related coupon for this
-                  offer.
-                </p>
-              </div>
-
-              <div>
-                <Switch
-                  key={`create-brand-odt-exp-${offerDisplayTags.expire_in_days_enabled}`}
-                  label="Expire in X days"
-                  defaultChecked={offerDisplayTags.expire_in_days_enabled}
-                  onChange={(e) =>
-                    setOfferDisplayTags((prev) => ({
-                      ...prev,
-                      expire_in_days_enabled: e,
-                    }))
-                  }
-                />
-                <p className="mt-0.5 ml-6 text-xs text-gray-600 dark:text-gray-400">
-                  Shows “Expire in {"{n}"} days” on the card. Set the number
-                  when enabled.
-                </p>
-                {offerDisplayTags.expire_in_days_enabled ? (
-                  <div className="mt-2 ml-6 flex max-w-md flex-wrap items-center gap-2">
-                    <span className="text-sm text-gray-600 dark:text-gray-400">
-                      Expire in
+                )}
+                <label className="flex cursor-pointer items-start gap-3 rounded-md p-2 hover:bg-gray-100/50 dark:hover:bg-gray-800/40">
+                  <input
+                    type="radio"
+                    name="create-brand-availability"
+                    checked={isGlobal}
+                    onChange={() => setIsGlobal(true)}
+                    className="text-brand-600 focus:ring-brand-500 mt-0.5 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-900"
+                  />
+                  <span className="text-sm">
+                    <span className="font-medium text-gray-800 dark:text-gray-200">
+                      Global / worldwide
                     </span>
-                    <Input
-                      type="number"
-                      name="create-brand-offer-tag-expire-days"
-                      min="1"
-                      className="w-24"
-                      value={
-                        offerDisplayTags.expire_in_days == null
-                          ? ""
-                          : String(offerDisplayTags.expire_in_days)
-                      }
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        setOfferDisplayTags((prev) => ({
-                          ...prev,
-                          expire_in_days: v === "" ? null : Number(v),
-                        }));
-                      }}
-                      autoComplete="off"
-                    />
-                    <span className="text-sm text-gray-600 dark:text-gray-400">
-                      days
+                    <span className="block text-xs text-gray-500 dark:text-gray-400">
+                      Every customer sees this brand. Customers from countries
+                      without a dedicated variant are routed to the Thailand
+                      tracking link (the fixed fallback).
                     </span>
-                  </div>
-                ) : null}
+                  </span>
+                </label>
               </div>
             </div>
-          </div>
-        </div>
 
-        <section
-          id="create-brand-section-policy"
-          className={`space-y-3 rounded-xl border border-gray-200 bg-gray-50/80 p-4 dark:border-gray-700 dark:bg-gray-800/40 ${SCROLL_CLASS}`}
-        >
-          <h2 className="text-sm font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
-            Terms &amp; conditions (policy)
-          </h2>
-          <OfferPolicyModeSwitch
-            aria-label="Policy authoring mode"
-            templateLabel="Provided Template"
-            customLabel="Custom Writing"
-            mode={policyMode}
-            onChange={setPolicyMode}
-          />
-
-          {policyMode === "template" ? (
-            <div className="space-y-3 border-t border-gray-200 pt-4 dark:border-gray-600">
+            {/* Brand type — single brand vs marketplace/platform. Drives the
+              brand-detail related-suggestions rail (#503). */}
+            <div className="rounded-lg border border-gray-200 bg-gray-50/50 p-4 dark:border-gray-700 dark:bg-gray-800/40">
               <FieldLabel
-                label="Which category policy applies"
-                description="Pick the category whose terms you configured under Policy Management. “Automatic” uses this offer’s own category label."
+                label="Brand type"
+                description="Platform brands are marketplaces (Shopee, Lazada, TikTok Shop) whose related suggestions show the platform's own shops and products. Single brands suggest similar brands instead."
               />
-              <select
-                id="create-brand-policy-category"
-                className="w-full max-w-xl rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-                value={policyCategoryId}
-                onChange={(e) => {
-                  const nextCategoryId = e.target.value;
-                  setPolicyCategoryId(nextCategoryId);
-                  setTemplateTermsTouched(false);
-                  setTemplateTerms(
-                    resolveConfiguredOfferPolicyTerms(
-                      nextCategoryId,
-                      CREATE_BRAND_INITIAL_CATEGORY,
-                      policyCategories,
-                      policiesList,
-                    ),
-                  );
-                }}
+              <div className="mt-3 space-y-2">
+                <label className="flex cursor-pointer items-start gap-3 rounded-md p-2 hover:bg-gray-100/50 dark:hover:bg-gray-800/40">
+                  <input
+                    type="radio"
+                    name="create-brand-type"
+                    checked={!isPlatform}
+                    onChange={() => setIsPlatform(false)}
+                    className="text-brand-600 focus:ring-brand-500 mt-0.5 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-900"
+                  />
+                  <span className="text-sm">
+                    <span className="font-medium text-gray-800 dark:text-gray-200">
+                      Single brand
+                    </span>
+                    <span className="block text-xs text-gray-500 dark:text-gray-400">
+                      Provides its own specific products and services. Related
+                      suggestions show similar brands.
+                    </span>
+                  </span>
+                </label>
+                <label className="flex cursor-pointer items-start gap-3 rounded-md p-2 hover:bg-gray-100/50 dark:hover:bg-gray-800/40">
+                  <input
+                    type="radio"
+                    name="create-brand-type"
+                    checked={isPlatform}
+                    onChange={() => setIsPlatform(true)}
+                    className="text-brand-600 focus:ring-brand-500 mt-0.5 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-900"
+                  />
+                  <span className="text-sm">
+                    <span className="font-medium text-gray-800 dark:text-gray-200">
+                      Platform / marketplace
+                    </span>
+                    <span className="block text-xs text-gray-500 dark:text-gray-400">
+                      Shopee, Lazada, TikTok Shop, etc. Related suggestions show
+                      the platform&apos;s own shops and products.
+                    </span>
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="create-brand-lookup"
+                  className="text-sm font-medium text-gray-700 dark:text-gray-300"
+                >
+                  Lookup slug (optional)
+                </label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label
+                    htmlFor="create-brand-sync-lookup"
+                    className="flex cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-gray-400"
+                  >
+                    <input
+                      id="create-brand-sync-lookup"
+                      type="checkbox"
+                      checked={syncLookupFromBrandCountry}
+                      onChange={(e) => {
+                        const on = e.target.checked;
+                        setSyncLookupFromBrandCountry(on);
+                        if (on) {
+                          setLookupValue(
+                            defaultLookupFromBrandAndCountry(brandName),
+                          );
+                        }
+                      }}
+                      className="text-brand-600 focus:ring-brand-500 h-4 w-4 rounded border-gray-300 dark:border-gray-600 dark:bg-gray-900"
+                    />
+                    <span>Default: brand + country (e.g. apple_th)</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={applyLookupDefaultOnce}
+                    disabled={syncLookupFromBrandCountry}
+                    className="text-brand-600 hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Apply once
+                  </button>
+                </div>
+              </div>
+              <input
+                id="create-brand-lookup"
+                type="text"
+                value={lookupValue}
+                onChange={(e) => setLookupValue(e.target.value)}
+                readOnly={syncLookupFromBrandCountry}
+                aria-describedby="create-brand-lookup-hint"
+                title={
+                  syncLookupFromBrandCountry
+                    ? "Uncheck “Default: brand + country” to edit manually"
+                    : undefined
+                }
+                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 read-only:bg-gray-50 read-only:text-gray-700 dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:read-only:bg-gray-800 dark:read-only:text-gray-200"
+                placeholder="bangkok_airways_in — used in app open URLs"
+              />
+              <p
+                id="create-brand-lookup-hint"
+                className="mt-1 text-xs text-gray-500 dark:text-gray-400"
               >
-                <option value="">
-                  Automatic — use offer category ({CREATE_BRAND_INITIAL_CATEGORY})
-                </option>
-                {policyCategoriesSorted.map((cat) => {
-                  const hasPolicy = Boolean(policiesList[cat._id]?.trim());
+                With the default option on, the slug stays{" "}
+                <code className="rounded bg-gray-100 px-1 py-0.5 text-[0.7rem] dark:bg-gray-800">
+                  brandname_in
+                </code>{" "}
+                (lowercase, non-alphanumeric → underscore, international{" "}
+                <code className="rounded bg-gray-100 px-1 py-0.5 text-[0.7rem] dark:bg-gray-800">
+                  _in
+                </code>{" "}
+                suffix) and updates when the brand name changes.
+              </p>
+            </div>
+          </section>
+
+          <section
+            id="create-brand-section-brand"
+            className={`space-y-4 ${SCROLL_CLASS}`}
+          >
+            <h2 className="text-sm font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
+              Brand &amp; offer
+            </h2>
+            <div className="flex flex-col gap-5 sm:flex-row sm:flex-wrap sm:items-start sm:gap-6">
+              <div className="min-w-0 sm:max-w-md">
+                <Switch
+                  key="create-brand-active"
+                  label="Active offer"
+                  defaultChecked={!disabledOffer}
+                  onChange={(checked) => setDisabledOffer(!checked)}
+                />
+                <p className="mt-0.5 ml-6 text-xs text-gray-500 dark:text-gray-400">
+                  Show this offer to users. Turn off to hide it.
+                </p>
+              </div>
+              <div className="min-w-0 sm:max-w-md">
+                <Switch
+                  key="create-brand-top-brands"
+                  label="Top Brands"
+                  defaultChecked={topBrands}
+                  onChange={setTopBrands}
+                />
+                <p className="mt-0.5 ml-6 text-xs text-gray-500 dark:text-gray-400">
+                  Highlight this offer in top-brand placements in the app.
+                </p>
+              </div>
+            </div>
+
+            <div className="min-w-0">
+              <FieldLabel
+                label="Commission (%)"
+                description={
+                  commissionEntryMode === "auto"
+                    ? `Auto applying with ${feePercent}% fee: type the raw partner % and the user-facing % (after the ${feePercent}% fee) is computed and saved when you create the brand.`
+                    : `Maximum % offered to users. Enter the value already reduced by ${feePercent}% from the affiliate partner rate.`
+                }
+              />
+              {feeIsFallback ? (
+                <p className="mb-2 text-xs text-amber-600 dark:text-amber-400">
+                  Fee Structure rate unavailable — using the {feePercent}%
+                  default until it loads.
+                </p>
+              ) : null}
+              <div className="mb-2 flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  type="button"
+                  variant={
+                    commissionEntryMode === "manual" ? "primary" : "outline"
+                  }
+                  onClick={() => {
+                    setCommissionEntryMode("manual");
+                    setCommissionRawInput("");
+                  }}
+                  className="touch-manipulation"
+                >
+                  Manual
+                </Button>
+                <Button
+                  size="sm"
+                  type="button"
+                  variant={
+                    commissionEntryMode === "auto" ? "primary" : "outline"
+                  }
+                  onClick={() => {
+                    setCommissionEntryMode("auto");
+                    setCommissionPercentInput("");
+                  }}
+                  className="touch-manipulation"
+                >
+                  {`Auto applying with ${feePercent}% fee`}
+                </Button>
+              </div>
+              {commissionEntryMode === "auto" ? (
+                <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
+                  <div className="min-w-0">
+                    <p className="mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
+                      Raw %
+                    </p>
+                    <Input
+                      type="text"
+                      name="commission_raw"
+                      value={commissionRawInput}
+                      onChange={(e) => setCommissionRawInput(e.target.value)}
+                      placeholder="e.g. 10"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
+                      % after {feePercent}% fee
+                    </p>
+                    <Input
+                      type="text"
+                      name="commission_store"
+                      value={autoCommissionNet ?? ""}
+                      disabled
+                      placeholder="—"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <Input
+                  type="text"
+                  value={commissionPercentInput}
+                  onChange={(e) => setCommissionPercentInput(e.target.value)}
+                  placeholder="e.g. 6"
+                />
+              )}
+              <div className="mt-3">
+                <Switch
+                  key={`create-brand-all-pt-${allProductTypes ? "1" : "0"}`}
+                  label="All product types"
+                  defaultChecked={allProductTypes}
+                  onChange={(on) => {
+                    setAllProductTypes(on);
+                    // Always-ready frame: entering per-row mode seeds one empty
+                    // row so the section never opens empty.
+                    if (!on) {
+                      setProductTypes((prev) =>
+                        prev.length === 0
+                          ? [
+                              {
+                                name: "",
+                                commission_info: "",
+                                deeplink: "",
+                                description: "",
+                              },
+                            ]
+                          : prev,
+                      );
+                    }
+                  }}
+                />
+                <p className="mt-0.5 ml-6 text-xs text-gray-500 dark:text-gray-400">
+                  Use one commission rate and tracking link for all lines. Turn
+                  off to add per-row names and commission.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <section
+            id="create-brand-section-product"
+            className={`space-y-4 ${SCROLL_CLASS} ${
+              allProductTypes ? "hidden" : ""
+            }`}
+          >
+            <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+              <h2 className="text-sm font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                Product Type
+              </h2>
+              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center sm:justify-end sm:gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  type="button"
+                  onClick={() =>
+                    setProductTypes((prev) => [
+                      ...prev,
+                      {
+                        name: "",
+                        commission_info: "",
+                        deeplink: "",
+                        description: "",
+                      },
+                    ])
+                  }
+                  disabled={allProductTypes}
+                  className="min-h-11 w-full touch-manipulation sm:w-auto sm:shrink-0"
+                >
+                  Add
+                </Button>
+                <Button
+                  size="sm"
+                  type="button"
+                  disabled={!formDirty}
+                  onClick={() =>
+                    toast.success(
+                      "Product type rows are included when you click Create brand below.",
+                    )
+                  }
+                  className="min-h-11 w-full touch-manipulation sm:w-auto sm:shrink-0"
+                >
+                  Save changes
+                </Button>
+              </div>
+            </div>
+            <p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+              {allProductTypes ? (
+                "Turn off “All product types” under Commission (%) to add per-line names and commission."
+              ) : (
+                <>
+                  Add a row for each product type with its name and commission
+                  info, then use{" "}
+                  <span className="font-medium">Create brand</span> below to
+                  persist.
+                </>
+              )}
+            </p>
+            {!allProductTypes && productTypes.length > 0 ? (
+              <ul className="space-y-4">
+                {productTypes.map((row, i) => {
+                  const baseId = `create-brand-pt-${i}`;
+                  const rowMode = row.entry_mode ?? "manual";
+                  const rowNet = netCommissionFromRaw(
+                    row.commission_raw ?? "",
+                    feePercent,
+                  );
                   return (
-                    <option key={cat._id} value={cat._id}>
-                      {cat.name}
-                      {hasPolicy ? " — T&C configured" : " — no T&C yet"}
-                    </option>
+                    <li
+                      key={i}
+                      className="flex flex-col gap-4 rounded-xl border border-gray-100 bg-gray-50/50 p-4 sm:flex-row sm:items-stretch sm:gap-3 sm:p-3 dark:border-gray-700 dark:bg-gray-800/30"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <label
+                          htmlFor={`${baseId}-name`}
+                          className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+                        >
+                          Product type name
+                        </label>
+                        <Input
+                          id={`${baseId}-name`}
+                          type="text"
+                          placeholder="e.g. Electronics"
+                          value={row.name}
+                          onChange={(e) =>
+                            updateProductTypeRow(i, { name: e.target.value })
+                          }
+                          autoComplete="off"
+                          enterKeyHint="next"
+                          className="min-h-11 w-full min-w-0 touch-manipulation !text-base sm:!text-sm"
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <label
+                          htmlFor={`${baseId}-description`}
+                          className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+                        >
+                          Product description
+                        </label>
+                        <Input
+                          id={`${baseId}-description`}
+                          type="text"
+                          placeholder="e.g. Phones, laptops & accessories"
+                          value={row.description ?? ""}
+                          onChange={(e) =>
+                            updateProductTypeRow(i, {
+                              description: e.target.value,
+                            })
+                          }
+                          autoComplete="off"
+                          enterKeyHint="next"
+                          className="min-h-11 w-full min-w-0 touch-manipulation !text-base sm:!text-sm"
+                        />
+                      </div>
+                      <div className="min-w-0 flex-[2]">
+                        <p className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                          Commission
+                        </p>
+                        <div className="mb-2 flex flex-wrap gap-2">
+                          <Button
+                            size="sm"
+                            type="button"
+                            variant={
+                              rowMode === "manual" ? "primary" : "outline"
+                            }
+                            onClick={() =>
+                              updateProductTypeRow(i, { entry_mode: "manual" })
+                            }
+                            className="touch-manipulation"
+                          >
+                            Manual
+                          </Button>
+                          <Button
+                            size="sm"
+                            type="button"
+                            variant={rowMode === "auto" ? "primary" : "outline"}
+                            onClick={() =>
+                              // Entering auto drops any stale free text; the net
+                              // is re-derived from the raw % as it's typed.
+                              updateProductTypeRow(i, {
+                                entry_mode: "auto",
+                                commission_raw: "",
+                                commission_info: "",
+                              })
+                            }
+                            className="touch-manipulation"
+                          >
+                            {`Auto applying with ${feePercent}% fee`}
+                          </Button>
+                        </div>
+                        {rowMode === "auto" ? (
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <Input
+                              id={`${baseId}-commission-raw`}
+                              type="text"
+                              placeholder="Raw %"
+                              ariaLabel={`Raw % for row ${i + 1}`}
+                              value={row.commission_raw ?? ""}
+                              onChange={(e) => {
+                                const v = e.target.value;
+                                const net = netCommissionFromRaw(v, feePercent);
+                                // Saved row shape stays {name, commission_info,
+                                // deeplink}: the derived net lands in the
+                                // commission_info string as "{net}%".
+                                updateProductTypeRow(i, {
+                                  commission_raw: v,
+                                  commission_info: net === "" ? "" : `${net}%`,
+                                });
+                              }}
+                              autoComplete="off"
+                              className="min-h-11 w-full touch-manipulation !text-base sm:!text-sm"
+                            />
+                            <Input
+                              id={`${baseId}-commission-net`}
+                              type="text"
+                              placeholder={`% after ${feePercent}% fee`}
+                              ariaLabel={`% after ${feePercent}% fee for row ${i + 1}`}
+                              value={rowNet === "" ? "" : `${rowNet}%`}
+                              disabled
+                              className="min-h-11 w-full touch-manipulation !text-base sm:!text-sm"
+                            />
+                          </div>
+                        ) : (
+                          <TextArea
+                            id={`${baseId}-commission`}
+                            rows={1}
+                            placeholder="e.g. 5% on new customers"
+                            value={row.commission_info}
+                            onChange={(v) =>
+                              updateProductTypeRow(i, { commission_info: v })
+                            }
+                            className="h-11 max-h-11 min-h-11 touch-manipulation resize-none overflow-y-auto !text-base !text-gray-800 placeholder:text-gray-400 sm:!text-sm dark:!text-white/90"
+                          />
+                        )}
+                      </div>
+                      <div className="flex shrink-0 sm:items-end sm:pb-0.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          type="button"
+                          onClick={() => {
+                            const next = productTypes.filter((_, j) => j !== i);
+                            setProductTypes(next);
+                          }}
+                          className="min-h-11 w-full touch-manipulation text-red-600 hover:bg-red-50 hover:text-red-700 sm:w-auto dark:text-red-400 dark:hover:bg-red-900/20"
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    </li>
                   );
                 })}
-              </select>
+              </ul>
+            ) : null}
+          </section>
 
-              {!configuredTemplateTerms ? (
-                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
-                  No T&amp;C configured for this category yet — edit it under
-                  Policy Management, or switch to Custom Writing.
-                </p>
-              ) : (
-                <div>
-                  <FieldLabel
-                    label="Template preview (editable)"
-                    description="Review the provided policy and adjust it for this brand before saving."
-                  />
-                  <TextArea
-                    rows={8}
-                    value={effectiveTemplateTerms}
-                    onChange={(terms) => {
-                      setTemplateTermsTouched(true);
-                      setTemplateTerms(terms);
-                    }}
-                    className="min-h-[10rem] resize-y !text-base !text-gray-800 placeholder:text-gray-400 sm:!text-sm dark:!text-white/90"
-                  />
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="border-t border-gray-200 pt-4 dark:border-gray-600">
+          <section
+            id="create-brand-section-offer-copy"
+            className={`space-y-4 ${SCROLL_CLASS}`}
+          >
+            <div>
               <FieldLabel
-                label="Custom terms"
-                description="Write the complete Terms & Conditions shown for this brand."
+                label="Max cap"
+                description={`Maximum cap offered to users. Enter the value already reduced by ${feePercent}% from the affiliate partner cap.`}
+              />
+              <Input
+                type="text"
+                value={maxCapInput}
+                onChange={(e) => setMaxCapInput(e.target.value)}
+                placeholder=""
+              />
+            </div>
+
+            <div>
+              <FieldLabel
+                label="Note to user"
+                description="Optional message shown to customers in the app for this offer (e.g. promo timing, eligibility). Leave empty to hide."
               />
               <TextArea
-                rows={8}
-                placeholder="Write the complete Terms & Conditions for this brand…"
-                value={customTerms}
-                onChange={setCustomTerms}
-                className="min-h-[10rem] resize-y !text-base !text-gray-800 placeholder:text-gray-400 sm:!text-sm dark:!text-white/90"
+                rows={4}
+                placeholder="e.g. Bonus cashback until 31 Dec · new users only"
+                value={noteToUser}
+                onChange={setNoteToUser}
+                className="min-h-[5.5rem] resize-y !text-base !text-gray-800 placeholder:text-gray-400 sm:!text-sm dark:!text-white/90"
               />
             </div>
-          )}
-        </section>
+          </section>
 
-        <section
-          id="create-brand-section-tracking-period"
-          className={`space-y-4 rounded-xl border border-gray-200 bg-gray-50/80 p-4 dark:border-gray-700 dark:bg-gray-800/40 ${SCROLL_CLASS}`}
-        >
-          <div>
-            <h2 className="text-sm font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
-              Cashback tracking period
-            </h2>
-            <p className="mt-1 max-w-3xl text-sm leading-relaxed text-gray-500 dark:text-gray-400">
-              The Purchase → Tracking → Confirm steps customers see on this
-              brand&apos;s shop page.{" "}
-              <span className="font-medium text-gray-700 dark:text-gray-300">
-                Auto
-              </span>{" "}
-              mirrors the affiliate partner&apos;s validation terms (Tracking) and
-              payment terms (Confirm);{" "}
-              <span className="font-medium text-gray-700 dark:text-gray-300">
-                Manual
-              </span>{" "}
-              sets the windows for this brand.
+          <div
+            id="create-brand-section-merch"
+            className={`border-brand-200/80 bg-brand-50/50 dark:border-brand-800/60 dark:bg-brand-950/25 rounded-xl border border-dashed p-4 ${SCROLL_CLASS}`}
+          >
+            <h3 className="text-brand-900 dark:text-brand-100 text-sm font-semibold">
+              Commission info from partner
+            </h3>
+            <p className="text-brand-800/80 dark:text-brand-200/80 mt-1 text-xs">
+              Structured terms as supplied by the partner or affiliate network.
+              This does not change when you edit “Commission (%)” or “Max cap”
+              above — partner max cap is separate and read-only here. Values
+              appear after the offer is synced with a feed; new brands show
+              placeholders until then.
             </p>
+            <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+              <div>
+                <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                  Tracking model
+                </dt>
+                <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
+                  CPS
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                  Min / Max
+                </dt>
+                <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
+                  —
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                  Max cap (partner)
+                </dt>
+                <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
+                  —
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                  Currency (partner)
+                </dt>
+                <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
+                  {currency.trim() || "—"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                  Validation terms
+                </dt>
+                <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
+                  —
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                  Payment terms
+                </dt>
+                <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
+                  —
+                </dd>
+              </div>
+            </dl>
+
+            <div className="border-brand-200/70 dark:border-brand-800/50 mt-6 border-t pt-5">
+              <h3 className="text-brand-900 dark:text-brand-100 text-sm font-semibold">
+                Offer tags (merchandising)
+              </h3>
+              <p className="text-brand-800/80 dark:text-brand-200/80 mt-1 text-xs">
+                Optional labels for the offer card in the app: category, promos,
+                and expiry messaging. Editable here; unrelated to partner rates
+                above.
+              </p>
+              {offerTagPreviewChips.length > 0 ? (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {offerTagPreviewChips.map((c, i) => (
+                    <span
+                      key={`create-brand-tag-preview-${i}`}
+                      className="text-brand-900 dark:bg-brand-950/60 dark:text-brand-100 rounded-full bg-white/90 px-2.5 py-1 text-xs font-medium shadow-sm"
+                    >
+                      {c}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-brand-800/70 dark:text-brand-200/70 mt-2 text-xs">
+                  No tags enabled — use the toggles below to show pills in the
+                  app.
+                </p>
+              )}
+
+              <div className="mt-4 space-y-5">
+                <div>
+                  <Switch
+                    key={`create-brand-odt-brand-${offerDisplayTags.brand_category_enabled}`}
+                    label="Brand category"
+                    defaultChecked={offerDisplayTags.brand_category_enabled}
+                    onChange={(e) =>
+                      setOfferDisplayTags((prev) => ({
+                        ...prev,
+                        brand_category_enabled: e,
+                      }))
+                    }
+                  />
+                  <p className="mt-0.5 ml-6 text-xs text-gray-600 dark:text-gray-400">
+                    Partner feed category:{" "}
+                    <span className="font-medium text-gray-800 dark:text-gray-200">
+                      {CREATE_BRAND_INITIAL_CATEGORY}
+                    </span>
+                    . Pick a system category below, or leave “Use partner feed”
+                    so the tag uses that value.
+                  </p>
+                  {offerDisplayTags.brand_category_enabled ? (
+                    <div className="mt-2 ml-6 max-w-xl">
+                      <label
+                        htmlFor="create-brand-tag-brand-category"
+                        className="sr-only"
+                      >
+                        Brand category tag
+                      </label>
+                      <select
+                        id="create-brand-tag-brand-category"
+                        className="shadow-theme-xs w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                        value={offerDisplayTags.brand_category_label}
+                        onChange={(e) =>
+                          setOfferDisplayTags((prev) => ({
+                            ...prev,
+                            brand_category_label: e.target.value,
+                          }))
+                        }
+                        disabled={policyCategoriesPending}
+                      >
+                        <option value="">
+                          Use partner feed ({CREATE_BRAND_INITIAL_CATEGORY})
+                        </option>
+                        {legacyBrandCategoryLabel ? (
+                          <option value={legacyBrandCategoryLabel}>
+                            {legacyBrandCategoryLabel} (not in category list —
+                            choose a listed value to replace)
+                          </option>
+                        ) : null}
+                        {categoriesForTagSelect.map((cat) => (
+                          <option key={cat._id} value={cat.name}>
+                            {cat.name}
+                          </option>
+                        ))}
+                      </select>
+                      {policyCategoriesPending ? (
+                        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                          Loading categories…
+                        </p>
+                      ) : categoriesForTagSelect.length === 0 ? (
+                        <NoData className="mt-1">
+                          No categories yet. Manage them under Policy Management
+                          (Brands → Policy tab), or use the partner feed.
+                        </NoData>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+
+                <div>
+                  <Switch
+                    key={`create-brand-odt-xc-${offerDisplayTags.extra_cashback_tag}`}
+                    label="Extra cashback"
+                    defaultChecked={offerDisplayTags.extra_cashback_tag}
+                    onChange={(e) =>
+                      setOfferDisplayTags((prev) => ({
+                        ...prev,
+                        extra_cashback_tag: e,
+                      }))
+                    }
+                  />
+                  <p className="mt-0.5 ml-6 text-xs text-gray-600 dark:text-gray-400">
+                    Show an “extra cashback” style promo tag (separate from
+                    Upsize in the offer editor).
+                  </p>
+                </div>
+
+                <div>
+                  <Switch
+                    key={`create-brand-odt-grab-${offerDisplayTags.grab_coupon_tag}`}
+                    label="Grab Coupon"
+                    defaultChecked={offerDisplayTags.grab_coupon_tag}
+                    onChange={(e) =>
+                      setOfferDisplayTags((prev) => ({
+                        ...prev,
+                        grab_coupon_tag: e,
+                      }))
+                    }
+                  />
+                  <p className="mt-0.5 ml-6 text-xs text-gray-600 dark:text-gray-400">
+                    Highlight that users can claim a Grab-related coupon for
+                    this offer.
+                  </p>
+                </div>
+
+                <div>
+                  <Switch
+                    key={`create-brand-odt-exp-${offerDisplayTags.expire_in_days_enabled}`}
+                    label="Expire in X days"
+                    defaultChecked={offerDisplayTags.expire_in_days_enabled}
+                    onChange={(e) =>
+                      setOfferDisplayTags((prev) => ({
+                        ...prev,
+                        expire_in_days_enabled: e,
+                      }))
+                    }
+                  />
+                  <p className="mt-0.5 ml-6 text-xs text-gray-600 dark:text-gray-400">
+                    Shows “Expire in {"{n}"} days” on the card. Set the number
+                    when enabled.
+                  </p>
+                  {offerDisplayTags.expire_in_days_enabled ? (
+                    <div className="mt-2 ml-6 flex max-w-md flex-wrap items-center gap-2">
+                      <span className="text-sm text-gray-600 dark:text-gray-400">
+                        Expire in
+                      </span>
+                      <Input
+                        type="number"
+                        name="create-brand-offer-tag-expire-days"
+                        min="1"
+                        className="w-24"
+                        value={
+                          offerDisplayTags.expire_in_days == null
+                            ? ""
+                            : String(offerDisplayTags.expire_in_days)
+                        }
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setOfferDisplayTags((prev) => ({
+                            ...prev,
+                            expire_in_days: v === "" ? null : Number(v),
+                          }));
+                        }}
+                        autoComplete="off"
+                      />
+                      <span className="text-sm text-gray-600 dark:text-gray-400">
+                        days
+                      </span>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            </div>
           </div>
 
-          {(() => {
-            const preview = resolveTrackingPeriodPreview({
-              tracking_period_mode: trackingPeriodMode,
-              tracking_days: trackingDays,
-              confirm_days: confirmDays,
-              flow_type: flowType,
-              tracking_subtitle: trackingSubtitle,
-              confirm_subtitle: confirmSubtitle,
-            });
-            const sourceLabel =
-              preview.source === "manual"
-                ? "Manual — set for this brand"
-                : preview.source === "partner"
-                  ? "Auto — from partner validation and payment terms"
-                  : "Auto — platform default (no partner terms on file)";
-            return (
-              <>
-                <dl className="grid gap-3 sm:grid-cols-3">
+          <section
+            id="create-brand-section-policy"
+            className={`space-y-3 rounded-xl border border-gray-200 bg-gray-50/80 p-4 dark:border-gray-700 dark:bg-gray-800/40 ${SCROLL_CLASS}`}
+          >
+            <h2 className="text-sm font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
+              Terms &amp; conditions (policy)
+            </h2>
+            <OfferPolicyModeSwitch
+              aria-label="Policy authoring mode"
+              templateLabel="Provided Template"
+              customLabel="Custom Writing"
+              mode={policyMode}
+              onChange={setPolicyMode}
+            />
+
+            {policyMode === "template" ? (
+              <div className="space-y-3 border-t border-gray-200 pt-4 dark:border-gray-600">
+                <FieldLabel
+                  label="Which category policy applies"
+                  description="Pick the category whose terms you configured under Policy Management. “Automatic” uses this offer’s own category label."
+                />
+                <select
+                  id="create-brand-policy-category"
+                  className="w-full max-w-xl rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                  value={policyCategoryId}
+                  onChange={(e) => {
+                    const nextCategoryId = e.target.value;
+                    setPolicyCategoryId(nextCategoryId);
+                    setTemplateTermsTouched(false);
+                    setTemplateTerms(
+                      resolveConfiguredOfferPolicyTerms(
+                        nextCategoryId,
+                        CREATE_BRAND_INITIAL_CATEGORY,
+                        policyCategories,
+                        policiesList,
+                      ),
+                    );
+                  }}
+                >
+                  <option value="">
+                    Automatic — use offer category (
+                    {CREATE_BRAND_INITIAL_CATEGORY})
+                  </option>
+                  {policyCategoriesSorted.map((cat) => {
+                    const hasPolicy = Boolean(policiesList[cat._id]?.trim());
+                    return (
+                      <option key={cat._id} value={cat._id}>
+                        {cat.name}
+                        {hasPolicy ? " — T&C configured" : " — no T&C yet"}
+                      </option>
+                    );
+                  })}
+                </select>
+
+                {!configuredTemplateTerms ? (
+                  <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
+                    No T&amp;C configured for this category yet — edit it under
+                    Policy Management, or switch to Custom Writing.
+                  </p>
+                ) : (
                   <div>
-                    <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                      Purchase
-                    </dt>
-                    <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
-                      with GoGoCash
-                    </dd>
+                    <FieldLabel
+                      label="Template preview (editable)"
+                      description="Review the provided policy and adjust it for this brand before saving."
+                    />
+                    <TextArea
+                      rows={8}
+                      value={effectiveTemplateTerms}
+                      onChange={(terms) => {
+                        setTemplateTermsTouched(true);
+                        setTemplateTerms(terms);
+                      }}
+                      className="min-h-[10rem] resize-y !text-base !text-gray-800 placeholder:text-gray-400 sm:!text-sm dark:!text-white/90"
+                    />
                   </div>
-                  {preview.flow_type === "two_step" ? (
+                )}
+              </div>
+            ) : (
+              <div className="border-t border-gray-200 pt-4 dark:border-gray-600">
+                <FieldLabel
+                  label="Custom terms"
+                  description="Write the complete Terms & Conditions shown for this brand."
+                />
+                <TextArea
+                  rows={8}
+                  placeholder="Write the complete Terms & Conditions for this brand…"
+                  value={customTerms}
+                  onChange={setCustomTerms}
+                  className="min-h-[10rem] resize-y !text-base !text-gray-800 placeholder:text-gray-400 sm:!text-sm dark:!text-white/90"
+                />
+              </div>
+            )}
+          </section>
+
+          <section
+            id="create-brand-section-tracking-period"
+            className={`space-y-4 rounded-xl border border-gray-200 bg-gray-50/80 p-4 dark:border-gray-700 dark:bg-gray-800/40 ${SCROLL_CLASS}`}
+          >
+            <div>
+              <h2 className="text-sm font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                Cashback tracking period
+              </h2>
+              <p className="mt-1 max-w-3xl text-sm leading-relaxed text-gray-500 dark:text-gray-400">
+                The Purchase → Tracking → Confirm steps customers see on this
+                brand&apos;s shop page.{" "}
+                <span className="font-medium text-gray-700 dark:text-gray-300">
+                  Auto
+                </span>{" "}
+                mirrors the affiliate partner&apos;s validation terms (Tracking)
+                and payment terms (Confirm);{" "}
+                <span className="font-medium text-gray-700 dark:text-gray-300">
+                  Manual
+                </span>{" "}
+                sets the windows for this brand.
+              </p>
+            </div>
+
+            {(() => {
+              const preview = resolveTrackingPeriodPreview({
+                tracking_period_mode: trackingPeriodMode,
+                tracking_days: trackingDays,
+                confirm_days: confirmDays,
+                flow_type: flowType,
+                tracking_subtitle: trackingSubtitle,
+                confirm_subtitle: confirmSubtitle,
+              });
+              const sourceLabel =
+                preview.source === "manual"
+                  ? "Manual — set for this brand"
+                  : preview.source === "partner"
+                    ? "Auto — from partner validation and payment terms"
+                    : "Auto — platform default (no partner terms on file)";
+              return (
+                <>
+                  <dl className="grid gap-3 sm:grid-cols-3">
                     <div>
                       <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                        Tracking and confirm
+                        Purchase
                       </dt>
                       <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
-                        {formatTrackingDays(preview.confirm_days)}
-                      </dd>
-                      <dd className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                        {preview.confirm_subtitle}
+                        with GoGoCash
                       </dd>
                     </div>
-                  ) : (
-                    <>
+                    {preview.flow_type === "two_step" ? (
                       <div>
                         <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                          Tracking
-                        </dt>
-                        <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
-                          {formatTrackingDays(preview.tracking_days)}
-                        </dd>
-                        <dd className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                          {preview.tracking_subtitle}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                          Confirm
+                          Tracking and confirm
                         </dt>
                         <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
                           {formatTrackingDays(preview.confirm_days)}
@@ -1826,142 +1819,166 @@ export default function CreateBrandForm() {
                           {preview.confirm_subtitle}
                         </dd>
                       </div>
-                    </>
-                  )}
-                </dl>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  {sourceLabel}
-                </p>
-              </>
-            );
-          })()}
+                    ) : (
+                      <>
+                        <div>
+                          <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                            Tracking
+                          </dt>
+                          <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
+                            {formatTrackingDays(preview.tracking_days)}
+                          </dd>
+                          <dd className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                            {preview.tracking_subtitle}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                            Confirm
+                          </dt>
+                          <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
+                            {formatTrackingDays(preview.confirm_days)}
+                          </dd>
+                          <dd className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                            {preview.confirm_subtitle}
+                          </dd>
+                        </div>
+                      </>
+                    )}
+                  </dl>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    {sourceLabel}
+                  </p>
+                </>
+              );
+            })()}
 
-          <div className="space-y-4 border-t border-gray-200 pt-4 dark:border-gray-700">
-            <div className="flex flex-wrap gap-4">
-              <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
-                <input
-                  type="radio"
-                  name="create-brand-tracking-period-mode"
-                  className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-800"
-                  checked={trackingPeriodMode === "auto"}
-                  onChange={() => setTrackingPeriodMode("auto")}
-                />
-                Auto — fetch from affiliate partner
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
-                <input
-                  type="radio"
-                  name="create-brand-tracking-period-mode"
-                  className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-800"
-                  checked={trackingPeriodMode === "manual"}
-                  onChange={() => setTrackingPeriodMode("manual")}
-                />
-                Manual
-              </label>
+            <div className="space-y-4 border-t border-gray-200 pt-4 dark:border-gray-700">
+              <div className="flex flex-wrap gap-4">
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+                  <input
+                    type="radio"
+                    name="create-brand-tracking-period-mode"
+                    className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-800"
+                    checked={trackingPeriodMode === "auto"}
+                    onChange={() => setTrackingPeriodMode("auto")}
+                  />
+                  Auto — fetch from affiliate partner
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
+                  <input
+                    type="radio"
+                    name="create-brand-tracking-period-mode"
+                    className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-800"
+                    checked={trackingPeriodMode === "manual"}
+                    onChange={() => setTrackingPeriodMode("manual")}
+                  />
+                  Manual
+                </label>
+              </div>
+              <Switch
+                label="Combined 2-step flow (Tracking and confirm)"
+                checked={flowType === "two_step"}
+                onChange={(checked) =>
+                  setFlowType(checked ? "two_step" : "three_step")
+                }
+              />
+              <TrackingPeriodManualEditor
+                trackingMode={trackingPeriodMode}
+                confirmMode={trackingPeriodMode}
+                flowType={flowType}
+                trackingDays={trackingDays}
+                confirmDays={confirmDays}
+                trackingSubtitle={trackingSubtitle}
+                confirmSubtitle={confirmSubtitle}
+                onTrackingDaysChange={setTrackingDays}
+                onConfirmDaysChange={setConfirmDays}
+                onTrackingSubtitleChange={setTrackingSubtitle}
+                onConfirmSubtitleChange={setConfirmSubtitle}
+              />
             </div>
-            <Switch
-              label="Combined 2-step flow (Tracking and confirm)"
-              checked={flowType === "two_step"}
-              onChange={(checked) =>
-                setFlowType(checked ? "two_step" : "three_step")
-              }
-            />
-            <TrackingPeriodManualEditor
-              trackingMode={trackingPeriodMode}
-              confirmMode={trackingPeriodMode}
-              flowType={flowType}
-              trackingDays={trackingDays}
-              confirmDays={confirmDays}
-              trackingSubtitle={trackingSubtitle}
-              confirmSubtitle={confirmSubtitle}
-              onTrackingDaysChange={setTrackingDays}
-              onConfirmDaysChange={setConfirmDays}
-              onTrackingSubtitleChange={setTrackingSubtitle}
-              onConfirmSubtitleChange={setConfirmSubtitle}
-            />
-          </div>
-        </section>
+          </section>
 
-        {/* Logos & media — same structure as FormOffer `offer-section-media` */}
-        <section
-          id="create-brand-section-media"
-          className={`space-y-4 ${SCROLL_CLASS}`}
-        >
-          <h4 className="text-sm font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
-            Logos &amp; media
-          </h4>
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            Upload a square logo for product/brand cards and a wide banner for
-            the brand page hero.
-          </p>
+          {/* Logos & media — same structure as FormOffer `offer-section-media` */}
+          <section
+            id="create-brand-section-media"
+            className={`space-y-4 ${SCROLL_CLASS}`}
+          >
+            <h4 className="text-sm font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
+              Logos &amp; media
+            </h4>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Upload a square logo for product/brand cards and a wide banner for
+              the brand page hero.
+            </p>
 
-          <div>
-            <FieldLabel
-              label="Brand logo"
-              description="Square (1:1), minimum 144 × 144 px — shown on product/brand cards across the app."
-            />
-            <Input
-              id="create-brand-logo"
-              type="file"
-              name="logo_desktop"
-              accept="image/*"
-              onChange={(e) => setLogoFile(e.target.files?.[0] ?? null)}
-            />
-            {logoFile && logoPreview ? (
-              <RemoteOrBlobImage
-                src={logoPreview}
-                alt="Brand logo preview"
-                width={256}
-                height={256}
-                className="mt-2 h-32 w-32 rounded-lg border border-gray-200 object-contain dark:border-gray-600"
+            <div>
+              <FieldLabel
+                label="Brand logo"
+                description="Square (1:1), minimum 144 × 144 px — shown on product/brand cards across the app."
               />
-            ) : null}
-          </div>
-
-          <div>
-            <FieldLabel
-              label="Brand banner"
-              description="Wide 1,200 × 410 ratio — shown as the banner on the brand/shop detail page."
-            />
-            <Input
-              id="create-brand-banner"
-              type="file"
-              name="banner"
-              accept="image/*"
-              onChange={(e) => setBannerFile(e.target.files?.[0] ?? null)}
-            />
-            {bannerFile && bannerPreview ? (
-              <RemoteOrBlobImage
-                src={bannerPreview}
-                alt="Brand banner preview"
-                width={1200}
-                height={410}
-                className="mt-2 aspect-[1200/410] h-auto w-[320px] max-w-full rounded-lg border border-gray-200 object-cover dark:border-gray-600"
+              <Input
+                id="create-brand-logo"
+                type="file"
+                name="logo_desktop"
+                accept="image/*"
+                onChange={(e) => setLogoFile(e.target.files?.[0] ?? null)}
               />
-            ) : null}
-          </div>
-        </section>
+              {logoFile && logoPreview ? (
+                <RemoteOrBlobImage
+                  src={logoPreview}
+                  alt="Brand logo preview"
+                  width={256}
+                  height={256}
+                  className="mt-2 h-32 w-32 rounded-lg border border-gray-200 object-contain dark:border-gray-600"
+                />
+              ) : null}
+            </div>
 
-        <section
-          id="create-brand-section-internal"
-          className={`space-y-4 ${SCROLL_CLASS}`}
-        >
-          <div>
-            <label
-              htmlFor="create-brand-desc"
-              className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
-            >
-              Internal description (optional)
-            </label>
-            <textarea
-              id="create-brand-desc"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={2}
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-            />
-          </div>
-        </section>
+            <div>
+              <FieldLabel
+                label="Brand banner"
+                description="Wide 1,200 × 410 ratio — shown as the banner on the brand/shop detail page."
+              />
+              <Input
+                id="create-brand-banner"
+                type="file"
+                name="banner"
+                accept="image/*"
+                onChange={(e) => setBannerFile(e.target.files?.[0] ?? null)}
+              />
+              {bannerFile && bannerPreview ? (
+                <RemoteOrBlobImage
+                  src={bannerPreview}
+                  alt="Brand banner preview"
+                  width={1200}
+                  height={410}
+                  className="mt-2 aspect-[1200/410] h-auto w-[320px] max-w-full rounded-lg border border-gray-200 object-cover dark:border-gray-600"
+                />
+              ) : null}
+            </div>
+          </section>
+
+          <section
+            id="create-brand-section-internal"
+            className={`space-y-4 ${SCROLL_CLASS}`}
+          >
+            <div>
+              <label
+                htmlFor="create-brand-desc"
+                className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+              >
+                Internal description (optional)
+              </label>
+              <textarea
+                id="create-brand-desc"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                rows={2}
+                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+              />
+            </div>
+          </section>
         </fieldset>
 
         <div className="flex flex-wrap items-center justify-end gap-3 pt-2">

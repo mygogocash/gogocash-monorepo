@@ -36,7 +36,8 @@ async function handle(
     secret: resolveNextAuthSecret(),
   });
   const accessToken =
-    token && typeof (token as { accessToken?: unknown }).accessToken === "string"
+    token &&
+    typeof (token as { accessToken?: unknown }).accessToken === "string"
       ? (token as { accessToken: string }).accessToken
       : null;
   // forgot-password / reset-password / accept-invite are `@Public()` upstream

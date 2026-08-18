@@ -20,12 +20,12 @@ describe("ApexCharts stacked border-radius patch", () => {
     const bundleMarkers = {
       "dist/apexcharts.common.js": [
         'B="all"===s.config.plotOptions.bar.borderRadiusWhenStacked',
-        ':C',
+        ":C",
       ],
       "dist/apexcharts.esm.js": ["radiusWhenStackedAll", "midStackRadius"],
       "dist/apexcharts.min.js": [
         'B="all"===s.config.plotOptions.bar.borderRadiusWhenStacked',
-        ':C',
+        ":C",
       ],
       "dist/apexcharts.js": ["radiusWhenStackedAll", "midStackRadius"],
     } as const;

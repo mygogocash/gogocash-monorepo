@@ -10,16 +10,30 @@ export type MockDeeplinkRow = {
   clicks: number;
 };
 
-const ROTATING_USERS: MockDeeplinkRow[] = Array.from({ length: 20 }, (_, i) => ({
-  userId: ["68bf99fed9667685c1637607", "68bf99fed9667685c1637608", "68bf99fed9667685c1637609"][i % 3],
-  email: ["jaibun.s89@gmail.com", "user2@example.com", "user3@example.com"][i % 3],
-  offerName: ["Banana IT TH - CPS", "Adidas TH - CPS", "AirAsia Travel - CPS", "Banana IT TH Food - CPS"][i % 4],
-  sourceType: (["Offer", "Shop", "Brand"] as const)[i % 3],
-  deeplink: `https://invl.me/cln6cd${i}`,
-  createDate: "1/18/2026 8:46:52",
-  updateDate: "1/19/2026 10:30:00",
-  clicks: 10 + i * 7 + (i % 5),
-}));
+const ROTATING_USERS: MockDeeplinkRow[] = Array.from(
+  { length: 20 },
+  (_, i) => ({
+    userId: [
+      "68bf99fed9667685c1637607",
+      "68bf99fed9667685c1637608",
+      "68bf99fed9667685c1637609",
+    ][i % 3],
+    email: ["jaibun.s89@gmail.com", "user2@example.com", "user3@example.com"][
+      i % 3
+    ],
+    offerName: [
+      "Banana IT TH - CPS",
+      "Adidas TH - CPS",
+      "AirAsia Travel - CPS",
+      "Banana IT TH Food - CPS",
+    ][i % 4],
+    sourceType: (["Offer", "Shop", "Brand"] as const)[i % 3],
+    deeplink: `https://invl.me/cln6cd${i}`,
+    createDate: "1/18/2026 8:46:52",
+    updateDate: "1/19/2026 10:30:00",
+    clicks: 10 + i * 7 + (i % 5),
+  }),
+);
 
 /** Rows for mock withdraw detail user (`mockWithdrawDetail` — alice@example.com, user_id u1) */
 const WITHDRAW_DETAIL_USER_DEEPLINKS: MockDeeplinkRow[] = [
@@ -28,7 +42,8 @@ const WITHDRAW_DETAIL_USER_DEEPLINKS: MockDeeplinkRow[] = [
     email: "alice@example.com",
     offerName: "Banana IT TH - CPS",
     sourceType: "Offer",
-    deeplink: "https://gogocash.app/open/offer/banana-it-th?user=u1&src=withdraw-detail",
+    deeplink:
+      "https://gogocash.app/open/offer/banana-it-th?user=u1&src=withdraw-detail",
     createDate: "3/10/2026 9:12:00",
     updateDate: "3/14/2026 11:00:00",
     clicks: 42,
@@ -72,8 +87,7 @@ export function filterDeeplinksForUser(
   if (!uid && emailSet.size === 0) return [];
   return rows.filter((d) => {
     const idMatch = Boolean(uid && d.userId === uid);
-    const emailMatch =
-      emailSet.size > 0 && emailSet.has(d.email.toLowerCase());
+    const emailMatch = emailSet.size > 0 && emailSet.has(d.email.toLowerCase());
     return idMatch || emailMatch;
   });
 }

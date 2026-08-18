@@ -18,7 +18,9 @@ describe("OffersTable delete action", () => {
 
   it("surfaces API delete failures via toast", () => {
     expect(offersTableSource).toContain("getApiErrorMessage");
-    expect(offersTableSource).toContain('toast.error(getApiErrorMessage(err, "Could not delete offer.")');
+    expect(offersTableSource).toContain(
+      'toast.error(getApiErrorMessage(err, "Could not delete offer.")',
+    );
   });
 
   it("warns that delete is permanent and cannot be undone", () => {

@@ -140,7 +140,7 @@ export default function CategoryIconPicker({
       ) : null}
 
       <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 dark:border-gray-700 dark:bg-gray-900/40">
-        <span className="inline-flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-white text-brand-600 shadow-sm dark:bg-gray-800 dark:text-brand-300">
+        <span className="text-brand-600 dark:text-brand-300 inline-flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-white shadow-sm dark:bg-gray-800">
           {previewCustomSrc ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
@@ -194,16 +194,16 @@ export default function CategoryIconPicker({
                 clearCustomIcon();
                 onChange(option.key);
               }}
-              className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus-visible:ring-offset-gray-900 ${
+              className={`focus-visible:ring-brand-500 flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-sm transition focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:focus-visible:ring-offset-gray-900 ${
                 checked
-                  ? "border-brand-500 bg-brand-50 text-brand-800 ring-1 ring-brand-500 dark:border-brand-400 dark:bg-brand-500/10 dark:text-brand-200"
+                  ? "border-brand-500 bg-brand-50 text-brand-800 ring-brand-500 dark:border-brand-400 dark:bg-brand-500/10 dark:text-brand-200 ring-1"
                   : "border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:border-gray-600"
               }`}
             >
               <span
                 className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
                   checked
-                    ? "bg-white text-brand-600 dark:bg-gray-900 dark:text-brand-300"
+                    ? "text-brand-600 dark:text-brand-300 bg-white dark:bg-gray-900"
                     : "bg-gray-100 text-gray-600 dark:bg-gray-900 dark:text-gray-300"
                 }`}
               >

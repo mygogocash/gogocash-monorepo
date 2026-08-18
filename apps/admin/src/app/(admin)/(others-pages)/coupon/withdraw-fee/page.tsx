@@ -10,7 +10,9 @@ export const metadata: Metadata = {
   title: "Withdraw Fee Coupons | GoGoCash Admin",
 };
 
-export default async function WithdrawFeeCouponPage(props: DefaultAppPageProps) {
+export default async function WithdrawFeeCouponPage(
+  props: DefaultAppPageProps,
+) {
   await awaitPageDynamicProps(props);
   return (
     <div>

@@ -16,9 +16,7 @@ export const SIGN_IN_PATH = "/signin";
  * message "User not found" for a missing resource (not a bad session). Treat
  * those as non-auth failures so the admin UI does not bounce to `/signin`.
  */
-export function isResourceNotFoundUnauthorized(
-  data: unknown,
-): boolean {
+export function isResourceNotFoundUnauthorized(data: unknown): boolean {
   if (!data || typeof data !== "object") return false;
   const message = (data as { message?: unknown }).message;
   if (typeof message === "string") {

@@ -159,7 +159,9 @@ describe("PolicyTable interactions", () => {
     await user.click(await screen.findByRole("button", { name: "Create New" }));
 
     // Visual gallery (not a text-only select): built-in set with live preview.
-    expect(screen.getByRole("radiogroup", { name: "Category icon" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("radiogroup", { name: "Category icon" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Selected preview")).toBeInTheDocument();
     expect(
       screen.getByText(/Choose a built-in icon or upload a custom image/i),
@@ -258,9 +260,7 @@ describe("PolicyTable interactions", () => {
       string,
       FormData,
     ];
-    expect(patchPath).toBe(
-      "/admin/update-category/507f1f77bcf86cd799439088",
-    );
+    expect(patchPath).toBe("/admin/update-category/507f1f77bcf86cd799439088");
     expect(patchForm.get("image")).toBeInstanceOf(File);
   });
 
@@ -290,9 +290,9 @@ describe("PolicyTable interactions", () => {
 
     // Reopening Create starts fresh: no leaked name/icon/terms/banner.
     await user.click(screen.getByRole("button", { name: "Create New" }));
-    expect(
-      screen.getByRole("textbox", { name: "Category name" }),
-    ).toHaveValue("");
+    expect(screen.getByRole("textbox", { name: "Category name" })).toHaveValue(
+      "",
+    );
     expectCategoryIconSelected("default");
     expect(screen.getByRole("textbox", { name: /Content/ })).toHaveValue("");
     expect(

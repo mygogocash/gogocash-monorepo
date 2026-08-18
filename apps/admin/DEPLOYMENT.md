@@ -45,6 +45,7 @@ Cloud Run is serverless and automatically scales based on demand.
 #### Using Cloud Build (Automated)
 
 1. **Setup Cloud Build trigger:**
+
 ```bash
 # Connect your GitHub repository
 # (repo is now the monorepo gogocash-monorepo; you must supply a cloudbuild.yaml —
@@ -57,6 +58,7 @@ gcloud builds triggers create github \
 ```
 
 2. **Manual build and deploy:**
+
 ```bash
 # Build and deploy using Cloud Build
 gcloud builds submit --config cloudbuild.yaml .
@@ -65,6 +67,7 @@ gcloud builds submit --config cloudbuild.yaml .
 #### Direct Docker Deployment
 
 1. **Build and push Docker image:**
+
 ```bash
 # Set your project ID
 export PROJECT_ID=your-project-id
@@ -82,6 +85,7 @@ docker push gcr.io/$PROJECT_ID/gogocash-admin
 ```
 
 2. **Deploy to Cloud Run:**
+
 ```bash
 gcloud run deploy gogocash-admin \
   --image gcr.io/$PROJECT_ID/gogocash-admin \
@@ -97,11 +101,13 @@ gcloud run deploy gogocash-admin \
 App Engine provides a fully managed platform with automatic scaling.
 
 1. **Deploy to App Engine:**
+
 ```bash
 gcloud app deploy app.yaml
 ```
 
 2. **View your application:**
+
 ```bash
 gcloud app browse
 ```
@@ -111,6 +117,7 @@ gcloud app browse
 For advanced container orchestration needs.
 
 1. **Create GKE cluster:**
+
 ```bash
 gcloud container clusters create gogocash-cluster \
   --zone us-central1-a \
@@ -121,11 +128,13 @@ gcloud container clusters create gogocash-cluster \
 ```
 
 2. **Get cluster credentials:**
+
 ```bash
 gcloud container clusters get-credentials gogocash-cluster --zone us-central1-a
 ```
 
 3. **Deploy using Kubernetes manifests:**
+
 ```bash
 kubectl apply -f k8s/
 ```
@@ -135,6 +144,7 @@ kubectl apply -f k8s/
 Make sure to set these environment variables for production:
 
 ### Required Environment Variables
+
 - `NEXTAUTH_URL`: Your production domain (e.g., https://your-app.run.app)
 - `NEXTAUTH_SECRET`: Your JWT secret key
 - `API_BASE_URL`: Your backend API URL (e.g., http://localhost:8080)
@@ -142,6 +152,7 @@ Make sure to set these environment variables for production:
 ### Setting Environment Variables
 
 #### For Cloud Run:
+
 ```bash
 gcloud run services update gogocash-admin \
   --set-env-vars NEXTAUTH_URL=https://your-app.run.app,NEXTAUTH_SECRET=your-jwt-secret,API_BASE_URL=https://your-api.com \
@@ -149,7 +160,9 @@ gcloud run services update gogocash-admin \
 ```
 
 #### For App Engine:
+
 Add to `app.yaml`:
+
 ```yaml
 env_variables:
   NEXTAUTH_URL: "https://your-app.appspot.com"
@@ -160,7 +173,9 @@ env_variables:
 ## Custom Domain Setup
 
 ### Cloud Run
+
 1. **Map custom domain:**
+
 ```bash
 gcloud run domain-mappings create \
   --service gogocash-admin \
@@ -171,7 +186,9 @@ gcloud run domain-mappings create \
 2. **Update DNS records** as shown in the Cloud Console
 
 ### App Engine
+
 1. **Add custom domain:**
+
 ```bash
 gcloud app domain-mappings create your-domain.com
 ```
@@ -179,12 +196,14 @@ gcloud app domain-mappings create your-domain.com
 ## Monitoring and Logging
 
 ### Enable Cloud Monitoring
+
 ```bash
 gcloud services enable monitoring.googleapis.com
 gcloud services enable logging.googleapis.com
 ```
 
 ### View Logs
+
 ```bash
 # Cloud Run logs
 gcloud logs read "resource.type=cloud_run_revision AND resource.labels.service_name=gogocash-admin" --limit 50
@@ -196,6 +215,7 @@ gcloud logs read "resource.type=gae_app" --limit 50
 ## Scaling Configuration
 
 ### Cloud Run Auto-scaling
+
 ```bash
 gcloud run services update gogocash-admin \
   --min-instances 0 \
@@ -239,6 +259,7 @@ gcloud run services update gogocash-admin \
    - Verify NEXTAUTH_URL is correct
 
 ### Debug Commands
+
 ```bash
 # Check service status
 gcloud run services describe gogocash-admin --region us-central1

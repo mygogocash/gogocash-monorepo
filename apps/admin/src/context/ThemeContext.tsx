@@ -10,7 +10,10 @@ import {
   useCallback,
   startTransition,
 } from "react";
-import { ThemeProvider as MuiThemeProvider, createTheme } from "@mui/material/styles";
+import {
+  ThemeProvider as MuiThemeProvider,
+  createTheme,
+} from "@mui/material/styles";
 
 type Theme = "light" | "dark";
 
@@ -30,11 +33,17 @@ function readInitialTheme(): { theme: Theme; explicit: boolean } {
   const saved = localStorage.getItem("theme");
   const explicit = saved === "light" || saved === "dark";
   const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-  const theme: Theme = explicit ? (saved as Theme) : systemDark ? "dark" : "light";
+  const theme: Theme = explicit
+    ? (saved as Theme)
+    : systemDark
+      ? "dark"
+      : "light";
   return { theme, explicit };
 }
 
-export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
+  children,
+}) => {
   const [{ theme, hasExplicitPreference }, setState] = useState<{
     theme: Theme;
     hasExplicitPreference: boolean;

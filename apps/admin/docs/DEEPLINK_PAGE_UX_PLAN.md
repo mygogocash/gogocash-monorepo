@@ -18,11 +18,11 @@ The breadcrumb-duplication problems below were resolved by moving Deeplink under
 the Brands Management tab shell (one `PageBreadcrumb`, no duplicate page title).
 What remains live in `DeeplinkTable.tsx`:
 
-| Issue | What users see / feel |
-|--------|----------------------|
-| **Mixed-case headers** | `USER ID` / `EMAIL` are ALL CAPS while the rest (`Source`, `Offer / shop / brand`, `Tracking link`, `Click`, `Create Date`, `Update Date`) are sentence/title case — inconsistent within one header row. |
-| **Dense table** | Eight columns; long IDs and tracking links compete for attention; horizontal scroll below `min-w-[820px]`. |
-| **Link-only tracking link** | URL is a clickable link (truncated + `title` tooltip) but there is no quick **copy** action (common ops workflow). |
+| Issue                       | What users see / feel                                                                                                                                                                                    |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Mixed-case headers**      | `USER ID` / `EMAIL` are ALL CAPS while the rest (`Source`, `Offer / shop / brand`, `Tracking link`, `Click`, `Create Date`, `Update Date`) are sentence/title case — inconsistent within one header row. |
+| **Dense table**             | Eight columns; long IDs and tracking links compete for attention; horizontal scroll below `min-w-[820px]`.                                                                                               |
+| **Link-only tracking link** | URL is a clickable link (truncated + `title` tooltip) but there is no quick **copy** action (common ops workflow).                                                                                       |
 
 > Already handled in the table: a card title (`h3` **Tracking link records**),
 > a `Total: N` count line (with "filtered from M" when searching), a search box,
@@ -108,11 +108,11 @@ If product wants **sorting, column resize, pagination** like Offer/Withdraw:
 
 ## 9. Files likely touched
 
-| File | Changes |
-|------|---------|
-| `src/components/deeplink/DeeplinkTable.tsx` | Toolbar, headers, tracking-link actions, sticky thead, filters |
+| File                                                   | Changes                                                                             |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| `src/components/deeplink/DeeplinkTable.tsx`            | Toolbar, headers, tracking-link actions, sticky thead, filters                      |
 | `src/components/offer/OffersManagementPageContent.tsx` | Breadcrumb items / tab labels; optional page description block (owns the shell now) |
-| `src/components/common/PageBreadCrumb.tsx` | Only if adding optional subtitle prop project-wide |
-| `src/app/(admin)/(others-pages)/deeplink/page.tsx` | Redirect-only today; touch only if the URL/redirect target changes |
+| `src/components/common/PageBreadCrumb.tsx`             | Only if adding optional subtitle prop project-wide                                  |
+| `src/app/(admin)/(others-pages)/deeplink/page.tsx`     | Redirect-only today; touch only if the URL/redirect target changes                  |
 
 This keeps scope focused on **clarity and hierarchy** first; **DataGrid** and **API** are optional follow-ups.

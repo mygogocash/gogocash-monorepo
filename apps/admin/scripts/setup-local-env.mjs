@@ -14,7 +14,9 @@ const target = join(root, ".env.local");
 const example = join(root, ".env.example");
 
 if (existsSync(target)) {
-  console.log("setup-local-env: .env.local already exists — leaving it unchanged.");
+  console.log(
+    "setup-local-env: .env.local already exists — leaving it unchanged.",
+  );
   process.exit(0);
 }
 
@@ -25,12 +27,13 @@ if (!existsSync(example)) {
 
 let content = readFileSync(example, "utf8");
 const secret = randomBytes(32).toString("base64url");
-content = content.replace(
-  /^NEXTAUTH_SECRET=.*$/m,
-  `NEXTAUTH_SECRET=${secret}`,
-);
+content = content.replace(/^NEXTAUTH_SECRET=.*$/m, `NEXTAUTH_SECRET=${secret}`);
 
 writeFileSync(target, content, "utf8");
 console.log("setup-local-env: wrote .env.local (NEXTAUTH_SECRET generated).");
-console.log("setup-local-env: start with: npm run dev  → http://localhost:3000");
-console.log("setup-local-env: or:        npm run dev:3001  (set NEXTAUTH_URL to http://localhost:3001 in .env.local)");
+console.log(
+  "setup-local-env: start with: npm run dev  → http://localhost:3000",
+);
+console.log(
+  "setup-local-env: or:        npm run dev:3001  (set NEXTAUTH_URL to http://localhost:3001 in .env.local)",
+);

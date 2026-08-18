@@ -1,6 +1,6 @@
-'use client'
+"use client";
 
-import { QueryClient, environmentManager } from '@tanstack/react-query'
+import { QueryClient, environmentManager } from "@tanstack/react-query";
 
 /**
  * Query client factory + server/browser split.
@@ -32,10 +32,10 @@ function makeQueryClient() {
         gcTime: 1000 * 60 * 30,
       },
     },
-  })
+  });
 }
 
-let browserQueryClient: QueryClient | undefined = undefined
+let browserQueryClient: QueryClient | undefined = undefined;
 
 export function getQueryClient() {
   // `environmentManager.isServer()` rather than the exported `isServer`
@@ -43,13 +43,13 @@ export function getQueryClient() {
   // evaluated, the manager resolves at call time.
   if (environmentManager.isServer()) {
     // Server: never shared. One client per render, discarded with the request.
-    return makeQueryClient()
+    return makeQueryClient();
   }
 
   // Browser: reuse one client. This matters if React suspends during the
   // initial render — remaking the client there would throw away the cache.
   if (!browserQueryClient) {
-    browserQueryClient = makeQueryClient()
+    browserQueryClient = makeQueryClient();
 
     // Optional: persist selected query keys to localStorage for faster repeat
     // visits. Only enable after auditing keys for non-sensitive data; use
@@ -57,5 +57,5 @@ export function getQueryClient() {
     // browser branch, where `window` is guaranteed to exist.
   }
 
-  return browserQueryClient
+  return browserQueryClient;
 }

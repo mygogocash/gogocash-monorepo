@@ -137,9 +137,7 @@ export function buildBannerSlotFormData(
 }
 
 /** Empty a single slot (image, link, schedule) without touching other slots. */
-export function buildBannerClearSlotFormData(
-  slot: BannerSlotId,
-): FormData {
+export function buildBannerClearSlotFormData(slot: BannerSlotId): FormData {
   const formData = new FormData();
   formData.append(`link_${slot}`, "");
   // Clearing a slot returns it to a plain empty external link.

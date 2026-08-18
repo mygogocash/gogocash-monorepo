@@ -1,7 +1,10 @@
 import SignInForm from "@/components/auth/SignInForm";
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { awaitPageDynamicProps, type DefaultAppPageProps } from "@/lib/nextAppPageProps";
+import {
+  awaitPageDynamicProps,
+  type DefaultAppPageProps,
+} from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
   title: "Sign In | GoGoCash Admin",

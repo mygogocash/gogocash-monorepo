@@ -91,96 +91,100 @@ describe("CreateBrandForm policy behavior", () => {
   // Cloud Build runners (build 99f519fb, 5085ms) while passing locally.
   // delay: null removes the per-keystroke wait; the raised timeout is
   // headroom for CI machines ~14x slower than a dev laptop.
-  it("adopts a delayed template, preserves an authored edit across refresh, and submits that exact text", { timeout: 15_000 }, async () => {
-    const firstPolicy = deferred<unknown>();
-    const refreshedPolicy = deferred<unknown>();
-    let policyRequest = 0;
-    mocks.fetcher.mockImplementation((path: string) => {
-      if (path === "/offer/get-category/list") {
-        return Promise.resolve([
+  it(
+    "adopts a delayed template, preserves an authored edit across refresh, and submits that exact text",
+    { timeout: 15_000 },
+    async () => {
+      const firstPolicy = deferred<unknown>();
+      const refreshedPolicy = deferred<unknown>();
+      let policyRequest = 0;
+      mocks.fetcher.mockImplementation((path: string) => {
+        if (path === "/offer/get-category/list") {
+          return Promise.resolve([
+            {
+              _id: "shopping",
+              name: "Shopping",
+              createdAt: "2026-01-01",
+              updatedAt: "2026-01-01",
+            },
+          ]);
+        }
+        if (path === "/policy/category-list") {
+          policyRequest += 1;
+          return policyRequest === 1
+            ? firstPolicy.promise
+            : refreshedPolicy.promise;
+        }
+        return Promise.resolve([]);
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const user = userEvent.setup({ delay: null });
+
+      renderForm(queryClient);
+
+      expect(
+        screen.getByText(/No T&C configured for this category yet/i),
+      ).toBeInTheDocument();
+
+      await act(async () => {
+        firstPolicy.resolve([
           {
-            _id: "shopping",
-            name: "Shopping",
-            createdAt: "2026-01-01",
-            updatedAt: "2026-01-01",
+            category_id: "shopping",
+            terms: {
+              primary_locale: "en",
+              translations: { en: "Configured policy v1" },
+            },
           },
         ]);
-      }
-      if (path === "/policy/category-list") {
-        policyRequest += 1;
-        return policyRequest === 1
-          ? firstPolicy.promise
-          : refreshedPolicy.promise;
-      }
-      return Promise.resolve([]);
-    });
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    const user = userEvent.setup({ delay: null });
+        await firstPolicy.promise;
+      });
 
-    renderForm(queryClient);
+      await waitFor(() => {
+        expect(policyTextarea()).toHaveValue("Configured policy v1");
+      });
 
-    expect(
-      screen.getByText(/No T&C configured for this category yet/i),
-    ).toBeInTheDocument();
+      await user.clear(policyTextarea());
+      await user.type(policyTextarea(), "Admin-authored policy");
 
-    await act(async () => {
-      firstPolicy.resolve([
-        {
-          category_id: "shopping",
-          terms: {
-            primary_locale: "en",
-            translations: { en: "Configured policy v1" },
+      const refreshPromise = queryClient.invalidateQueries({
+        queryKey: ["policyList", "create-brand"],
+      });
+      await act(async () => {
+        refreshedPolicy.resolve([
+          {
+            category_id: "shopping",
+            terms: {
+              primary_locale: "en",
+              translations: { en: "Configured policy v2" },
+            },
           },
-        },
-      ]);
-      await firstPolicy.promise;
-    });
+        ]);
+        await refreshedPolicy.promise;
+        await refreshPromise;
+      });
 
-    await waitFor(() => {
-      expect(policyTextarea()).toHaveValue("Configured policy v1");
-    });
+      expect(policyTextarea()).toHaveValue("Admin-authored policy");
 
-    await user.clear(policyTextarea());
-    await user.type(policyTextarea(), "Admin-authored policy");
+      await user.type(screen.getByLabelText(/Brand name/i), "Policy Brand");
+      await user.type(
+        screen.getByLabelText(/Affiliate tracking URL/i),
+        "https://merchant.example/track",
+      );
+      await user.click(screen.getByRole("button", { name: "Create brand" }));
 
-    const refreshPromise = queryClient.invalidateQueries({
-      queryKey: ["policyList", "create-brand"],
-    });
-    await act(async () => {
-      refreshedPolicy.resolve([
-        {
-          category_id: "shopping",
-          terms: {
-            primary_locale: "en",
-            translations: { en: "Configured policy v2" },
-          },
-        },
-      ]);
-      await refreshedPolicy.promise;
-      await refreshPromise;
-    });
-
-    expect(policyTextarea()).toHaveValue("Admin-authored policy");
-
-    await user.type(screen.getByLabelText(/Brand name/i), "Policy Brand");
-    await user.type(
-      screen.getByLabelText(/Affiliate tracking URL/i),
-      "https://merchant.example/track",
-    );
-    await user.click(screen.getByRole("button", { name: "Create brand" }));
-
-    await waitFor(() => {
-      expect(mocks.createBrandFromAffiliate).toHaveBeenCalledTimes(1);
-    });
-    const submitted = mocks.createBrandFromAffiliate.mock.calls[0]?.[0];
-    expect(submitted).toBeInstanceOf(FormData);
-    expect((submitted as FormData).get("custom_terms")).toBe(
-      "Admin-authored policy",
-    );
-    expect((submitted as FormData).get("policy_category_id")).toBe("");
-    // #503 PR-B — brand-type flag is wired into the create payload (default single brand).
-    expect((submitted as FormData).get("is_platform")).toBe("false");
-  });
+      await waitFor(() => {
+        expect(mocks.createBrandFromAffiliate).toHaveBeenCalledTimes(1);
+      });
+      const submitted = mocks.createBrandFromAffiliate.mock.calls[0]?.[0];
+      expect(submitted).toBeInstanceOf(FormData);
+      expect((submitted as FormData).get("custom_terms")).toBe(
+        "Admin-authored policy",
+      );
+      expect((submitted as FormData).get("policy_category_id")).toBe("");
+      // #503 PR-B — brand-type flag is wired into the create payload (default single brand).
+      expect((submitted as FormData).get("is_platform")).toBe("false");
+    },
+  );
 });

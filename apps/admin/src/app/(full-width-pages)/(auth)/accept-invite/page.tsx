@@ -1,7 +1,10 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import AcceptInviteForm from "@/components/auth/AcceptInviteForm";
-import { awaitPageDynamicProps, type DefaultAppPageProps } from "@/lib/nextAppPageProps";
+import {
+  awaitPageDynamicProps,
+  type DefaultAppPageProps,
+} from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
   title: "Accept Invitation | GoGoCash Admin",

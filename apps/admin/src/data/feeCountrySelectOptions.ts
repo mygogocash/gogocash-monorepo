@@ -17,7 +17,9 @@ function iso3166Alpha2Codes(): string[] {
     if (typeof supported === "function") {
       return supported
         .call(Intl, "region")
-        .filter((c): c is string => typeof c === "string" && /^[A-Z]{2}$/.test(c));
+        .filter(
+          (c): c is string => typeof c === "string" && /^[A-Z]{2}$/.test(c),
+        );
     }
   } catch {
     /* ignore */
@@ -119,7 +121,9 @@ export function getFeeCountrySelectOptions(): FeeCountryOption[] {
         label: `${flag} ${name} (${code})`,
       };
     })
-    .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
+    .sort((a, b) =>
+      a.name.localeCompare(b.name, "en", { sensitivity: "base" }),
+    );
   cachedCodeSet = new Set(cachedOptions.map((o) => o.code));
   return cachedOptions;
 }

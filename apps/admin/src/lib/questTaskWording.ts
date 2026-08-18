@@ -84,9 +84,10 @@ export function resolveQuestTaskWording(
   return en || th || fallback;
 }
 
-export function normalizeQuestTaskWordingDraft(
-  task: QuestTaskWordingFields,
-): { wording_en: string; wording_th: string } {
+export function normalizeQuestTaskWordingDraft(task: QuestTaskWordingFields): {
+  wording_en: string;
+  wording_th: string;
+} {
   const legacy = task.wording?.trim() ?? "";
   return {
     wording_en: task.wording_en?.trim() ?? legacy,

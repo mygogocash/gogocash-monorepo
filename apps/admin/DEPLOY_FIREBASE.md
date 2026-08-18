@@ -19,17 +19,17 @@ App Hosting builds and runs your full Next.js app (including API routes), so the
 1. **Firebase Console**  
    Go to [Firebase Console](https://console.firebase.google.com) and select (or create) your project.
 
-2. **App Hosting**  
-   - Open **Build** → **App Hosting** in the left menu.  
-   - Click **Create backend**.  
-   - Connect your **GitHub** account and choose the repo (e.g. `gogocash-monorepo`).  
-   - **Root directory:** set to **`apps/admin`** (the admin app's folder in the monorepo).  
-   - **Branch:** e.g. `staging`.  
+2. **App Hosting**
+   - Open **Build** → **App Hosting** in the left menu.
+   - Click **Create backend**.
+   - Connect your **GitHub** account and choose the repo (e.g. `gogocash-monorepo`).
+   - **Root directory:** set to **`apps/admin`** (the admin app's folder in the monorepo).
+   - **Branch:** e.g. `staging`.
    - Enable **Automatic rollouts** if you want deploy on every push.
 
-3. **Secrets / env (for login)**  
-   - In App Hosting → your backend → **Environment** (or **Secrets**):  
-     - Set **`NEXTAUTH_SECRET`** (any long random string; e.g. `openssl rand -base64 32`).  
+3. **Secrets / env (for login)**
+   - In App Hosting → your backend → **Environment** (or **Secrets**):
+     - Set **`NEXTAUTH_SECRET`** (any long random string; e.g. `openssl rand -base64 32`).
    - **`NEXTAUTH_URL`** is set automatically to your App Hosting URL; no need to set it manually.
 
 4. **First deploy**  
@@ -37,7 +37,7 @@ App Hosting builds and runs your full Next.js app (including API routes), so the
 
 ### Deploying updates
 
-- **Automatic:** if automatic rollouts are on, push to the configured branch (e.g. `staging`).  
+- **Automatic:** if automatic rollouts are on, push to the configured branch (e.g. `staging`).
 - **Manual:** in Firebase Console → App Hosting → your backend → **Roll out** and choose the branch/commit.
 
 ### `apphosting.yaml`
@@ -63,7 +63,8 @@ For a **static-only** deploy (no API routes, no mock data), you can use classic 
 1. Install Firebase CLI (12.1.0+):  
    `npm i -g firebase-tools` or use `npx firebase-tools`.
 
-2. Log in and select project:  
+2. Log in and select project:
+
    ```bash
    npx firebase-tools login
    npx firebase-tools use <your-project-id>
@@ -85,9 +86,9 @@ This runs `npm run build:firebase` (static export) then `firebase deploy`, and s
 
 ## Summary
 
-| Goal                         | Use                         |
-|-----------------------------|-----------------------------|
+| Goal                             | Use                         |
+| -------------------------------- | --------------------------- |
 | Frontend + mock data on Firebase | **Option 1: App Hosting**   |
-| Static-only (no mock API)   | **Option 2: Static export** |
+| Static-only (no mock API)        | **Option 2: Static export** |
 
 For internal use with mock data, **Option 1 (App Hosting)** is the right choice.

@@ -35,9 +35,9 @@ describe("shouldRedirectToSignInOn401", () => {
   });
 
   it("given the browser is already on the sign-in page > then does not redirect (no reload loop)", () => {
-    expect(
-      shouldRedirectToSignInOn401({ ...base, pathname: "/signin" }),
-    ).toBe(false);
+    expect(shouldRedirectToSignInOn401({ ...base, pathname: "/signin" })).toBe(
+      false,
+    );
   });
 
   it("given a resource-not-found 401 body > then does not redirect (not session expiry)", () => {

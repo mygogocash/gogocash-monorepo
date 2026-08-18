@@ -199,19 +199,19 @@ export default function CreatePointsForm() {
             </p>
           </div>
           {submitError ? (
-            <p className="text-sm text-error-600 dark:text-error-400">
+            <p className="text-error-600 dark:text-error-400 text-sm">
               {submitError}
             </p>
           ) : null}
           {submitSuccess ? (
-            <p className="text-sm text-success-600 dark:text-success-400">
+            <p className="text-success-600 dark:text-success-400 text-sm">
               {submitSuccess}
             </p>
           ) : null}
           <button
             type="submit"
             disabled={!reviewConfirmed || isSubmitting}
-            className="rounded-lg border border-brand-500 bg-brand-500 px-5 py-2.5 text-sm font-medium text-white shadow-theme-xs hover:bg-brand-600 disabled:pointer-events-none disabled:opacity-45 dark:border-brand-500 dark:bg-brand-500 dark:hover:bg-brand-600"
+            className="border-brand-500 bg-brand-500 shadow-theme-xs hover:bg-brand-600 dark:border-brand-500 dark:bg-brand-500 dark:hover:bg-brand-600 rounded-lg border px-5 py-2.5 text-sm font-medium text-white disabled:pointer-events-none disabled:opacity-45"
           >
             {isSubmitting ? "Creating…" : "Create Points"}
           </button>

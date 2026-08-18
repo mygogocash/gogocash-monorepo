@@ -112,9 +112,10 @@ export function QuestTaskPartnerActionFields({
         className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200"
       >
         <span className="font-semibold">Completion rule:</span> a customer
-        clicking through to the partner does <span className="font-semibold">
-        not</span> complete this task on its own. The task only mints when the
-        partner posts a matching server-to-server event at{" "}
+        clicking through to the partner does{" "}
+        <span className="font-semibold">not</span> complete this task on its
+        own. The task only mints when the partner posts a matching
+        server-to-server event at{" "}
         <code className="rounded bg-amber-100 px-1 py-0.5 text-[11px] dark:bg-amber-500/20">
           POST /partner/v1/events
         </code>{" "}

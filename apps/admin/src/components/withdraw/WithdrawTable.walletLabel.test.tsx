@@ -45,7 +45,11 @@ function withdrawRow(overrides: Record<string, unknown>) {
     method: "bank_transfer",
     tx_hash: "",
     tx_hash_record: "",
-    user_id: { _id: "user-1", username: "Jobjob 3", email: "grvos21@gmail.com" },
+    user_id: {
+      _id: "user-1",
+      username: "Jobjob 3",
+      email: "grvos21@gmail.com",
+    },
     conversion_id: [] as number[],
     currency: "THB",
     mycashback_id: [] as string[],

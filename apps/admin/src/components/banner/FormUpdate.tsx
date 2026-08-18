@@ -426,12 +426,15 @@ const FormUpdate = ({
                       visibly in the back office rather than silently sending
                       customers nowhere.
                     */}
-                    {slotLinkValue !== "" && !isBannerAppDestination(slotLinkValue) && (
-                      <p className="mt-2 text-xs text-red-500">
-                        This destination is not one the app can open. Pick a page
-                        from the list{selectedDestinationNeedsId ? " and enter an id" : ""}.
-                      </p>
-                    )}
+                    {slotLinkValue !== "" &&
+                      !isBannerAppDestination(slotLinkValue) && (
+                        <p className="mt-2 text-xs text-red-500">
+                          This destination is not one the app can open. Pick a
+                          page from the list
+                          {selectedDestinationNeedsId ? " and enter an id" : ""}
+                          .
+                        </p>
+                      )}
                   </>
                 ) : (
                   <Input

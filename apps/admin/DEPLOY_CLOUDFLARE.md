@@ -8,10 +8,10 @@ This project is set up to deploy to **Cloudflare** (Workers/Pages) using [OpenNe
 
 If you connect this repo to Cloudflare via Git or use Workers Builds, set these in the project’s **Build configuration** so the job uses **npm** (not Yarn) and the correct commands:
 
-| Setting            | Value              |
-|--------------------|--------------------|
-| **Install command**| `npm ci`           |
-| **Build command**  | `npm run build:cf` |
+| Setting              | Value                                       |
+| -------------------- | ------------------------------------------- |
+| **Install command**  | `npm ci`                                    |
+| **Build command**    | `npm run build:cf`                          |
 | **Build output dir** | (leave default; Wrangler uses `.open-next`) |
 
 - The project uses **npm** and `package-lock.json`. Do not use Yarn in CI or the install will fail (lockfile immutable).
@@ -20,6 +20,7 @@ If you connect this repo to Cloudflare via Git or use Workers Builds, set these 
 ## One-time setup
 
 1. **Log in to Cloudflare** (if needed):
+
    ```bash
    npx wrangler login
    ```

@@ -46,8 +46,8 @@ describe("LandingRailsManagementPanel wiring", () => {
   });
 
   it("exposes the landing-rails api client methods", () => {
-    expect(apiSource).toContain('async getLandingRails()');
-    expect(apiSource).toContain('async saveLandingRails(');
+    expect(apiSource).toContain("async getLandingRails()");
+    expect(apiSource).toContain("async saveLandingRails(");
     expect(apiSource).toContain('"/admin/landing-rails"');
   });
 });

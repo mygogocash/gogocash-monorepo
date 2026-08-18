@@ -8,7 +8,7 @@ Practical conventions for this repo: readable history, easier reviews, and relea
 
 ### Subject line (first line)
 
-- **~50–72 characters**, imperative mood: *Add*, *Fix*, *Refactor*, not *Added* / *Fixes*.
+- **~50–72 characters**, imperative mood: _Add_, _Fix_, _Refactor_, not _Added_ / _Fixes_.
 - **Capitalize** the first word after the type; no trailing period on the subject.
 - **One logical change** per commit when possible (easier to revert and to cherry-pick).
 
@@ -24,16 +24,16 @@ Practical conventions for this repo: readable history, easier reviews, and relea
 
 Common **types**:
 
-| Type | Use for |
-|------|---------|
-| `feat` | New user-visible behavior |
-| `fix` | Bug fixes |
-| `docs` | Documentation only |
-| `chore` | Tooling, deps, config without app behavior change |
+| Type       | Use for                                              |
+| ---------- | ---------------------------------------------------- |
+| `feat`     | New user-visible behavior                            |
+| `fix`      | Bug fixes                                            |
+| `docs`     | Documentation only                                   |
+| `chore`    | Tooling, deps, config without app behavior change    |
 | `refactor` | Code change without fixing a bug or adding a feature |
-| `perf` | Performance |
-| `test` | Tests only |
-| `ci` | CI / pipeline |
+| `perf`     | Performance                                          |
+| `test`     | Tests only                                           |
+| `ci`       | CI / pipeline                                        |
 
 **Examples:**
 
@@ -68,10 +68,10 @@ feat(auth): gate mock password login to development only
 
 Two audiences:
 
-| Audience | Best format |
-|----------|-------------|
+| Audience                 | Best format                                              |
+| ------------------------ | -------------------------------------------------------- |
 | **Users / stakeholders** | Short, outcome-focused bullets (see repo `CHANGELOG.md`) |
-| **Developers** | `git log` with good commit messages |
+| **Developers**           | `git log` with good commit messages                      |
 
 ### Keep a Changelog (this repo)
 

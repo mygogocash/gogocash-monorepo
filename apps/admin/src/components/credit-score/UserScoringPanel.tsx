@@ -147,7 +147,9 @@ export default function UserScoringPanel({ userId }: { userId: string }) {
                 <Tooltip
                   labelFormatter={(d) =>
                     formatMonthYear(
-                      typeof d === "string" || typeof d === "number" || d instanceof Date
+                      typeof d === "string" ||
+                        typeof d === "number" ||
+                        d instanceof Date
                         ? d
                         : undefined,
                     )

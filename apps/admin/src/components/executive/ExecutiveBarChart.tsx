@@ -62,7 +62,9 @@ export function ExecutiveBarChart({
 
   return (
     <div className="rounded-xl border border-gray-200/90 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900/60">
-      <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{title}</h3>
+      <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+        {title}
+      </h3>
       <div className="mt-4 h-56 w-full min-w-[200px]">
         {!chartReady ? (
           <div
@@ -73,7 +75,10 @@ export function ExecutiveBarChart({
           </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%" debounce={50}>
-            <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+            <BarChart
+              data={data}
+              margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+            >
               <CartesianGrid strokeDasharray="3 3" stroke={chartPalette.grid} />
               <XAxis
                 dataKey={xKey}

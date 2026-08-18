@@ -4,7 +4,14 @@ import CatalogManagementClient from "@/components/catalog/CatalogManagementClien
 export default function CatalogBannersPage() {
   return (
     <div>
-      <PageBreadcrumb pageTitle="Catalog Banners" items={[{ label: "Home", href: "/" }, { label: "Catalog", href: "/catalog" }, { label: "Banners" }]} />
+      <PageBreadcrumb
+        pageTitle="Catalog Banners"
+        items={[
+          { label: "Home", href: "/" },
+          { label: "Catalog", href: "/catalog" },
+          { label: "Banners" },
+        ]}
+      />
       <CatalogManagementClient section="banners" />
     </div>
   );

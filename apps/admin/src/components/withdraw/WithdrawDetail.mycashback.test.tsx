@@ -118,9 +118,7 @@ describe("WithdrawDetail — MyCashback account summary", () => {
     await waitFor(() => {
       expect(screen.getByText(MYCASHBACK_DOC.buyerId)).toBeInTheDocument();
     });
-    expect(
-      screen.getByText(MYCASHBACK_DOC.publisherId),
-    ).toBeInTheDocument();
+    expect(screen.getByText(MYCASHBACK_DOC.publisherId)).toBeInTheDocument();
   });
 
   it("labels GoGoCash-only standing metrics as not applicable instead of missing", async () => {

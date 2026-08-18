@@ -77,7 +77,7 @@ export default function AppOpenPopupLiveStrip() {
   return (
     <section
       aria-labelledby="app-open-popup-live-title"
-      className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 dark:border-emerald-900/40 dark:bg-emerald-950/20 sm:p-5"
+      className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 sm:p-5 dark:border-emerald-900/40 dark:bg-emerald-950/20"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>

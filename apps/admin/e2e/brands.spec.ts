@@ -7,11 +7,19 @@ test.describe("admin brands", () => {
   });
 
   test("create brand page loads", async ({ page }) => {
-    await expectRouteLoads(page, "/brands/create-brand", /create|brand|affiliate/i);
+    await expectRouteLoads(
+      page,
+      "/brands/create-brand",
+      /create|brand|affiliate/i,
+    );
   });
 
   test("top brands tab loads", async ({ page }) => {
-    await expectRouteLoads(page, "/brands?tab=top-brands", /top brands|save top brands/i);
+    await expectRouteLoads(
+      page,
+      "/brands?tab=top-brands",
+      /top brands|save top brands/i,
+    );
   });
 
   test("top brands can navigate back to the Brands list from both navigation controls", async ({
@@ -42,7 +50,11 @@ test.describe("admin brands", () => {
   });
 
   test("commission tab loads", async ({ page }) => {
-    await expectRouteLoads(page, "/brands?tab=commission", /commission|partner rates/i);
+    await expectRouteLoads(
+      page,
+      "/brands?tab=commission",
+      /commission|partner rates/i,
+    );
   });
 
   test("policy tab loads", async ({ page }) => {
@@ -50,6 +62,10 @@ test.describe("admin brands", () => {
   });
 
   test("deeplink tab loads", async ({ page }) => {
-    await expectRouteLoads(page, "/brands?tab=deeplink", /tracking|deeplink|link/i);
+    await expectRouteLoads(
+      page,
+      "/brands?tab=deeplink",
+      /tracking|deeplink|link/i,
+    );
   });
 });

@@ -148,7 +148,10 @@ describe("filterHiddenAdminItems (href key — tabs)", () => {
   it('given GOGOPASS="0" > then /gogopass and membership/subscription hrefs are dropped', () => {
     vi.stubEnv("NEXT_PUBLIC_ENABLE_CREDIT_SCORE", undefined);
     vi.stubEnv("NEXT_PUBLIC_ENABLE_GOGOPASS", "0");
-    const withGogopass = [...TABS_NAV, { label: "GoGoPass", href: "/gogopass" }];
+    const withGogopass = [
+      ...TABS_NAV,
+      { label: "GoGoPass", href: "/gogopass" },
+    ];
     const hrefs = filterHiddenAdminItems(withGogopass).map((i) => i.href);
     expect(hrefs).not.toContain("/gogopass");
     expect(hrefs).not.toContain("/membership");

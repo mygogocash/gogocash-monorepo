@@ -78,7 +78,9 @@ describe("saveAdminAppOpenPopups > given an edited set > then replaces the serve
     const saved = popup({ id: "srv-1", order: 1 });
     putMock.mockResolvedValue({ data: { popups: [saved] } });
 
-    const result = await saveAdminAppOpenPopups([input({ link: "https://a.co" })]);
+    const result = await saveAdminAppOpenPopups([
+      input({ link: "https://a.co" }),
+    ]);
 
     expect(putMock).toHaveBeenCalledWith(ADMIN_APP_OPEN_POPUPS_PATH, {
       popups: [input({ link: "https://a.co" })],
@@ -87,7 +89,9 @@ describe("saveAdminAppOpenPopups > given an edited set > then replaces the serve
   });
 
   it("given the server rejects the set > then the rejection propagates to the caller", async () => {
-    putMock.mockRejectedValue({ data: { message: "endDate must not precede startDate" } });
+    putMock.mockRejectedValue({
+      data: { message: "endDate must not precede startDate" },
+    });
 
     await expect(saveAdminAppOpenPopups([input()])).rejects.toMatchObject({
       data: { message: "endDate must not precede startDate" },
@@ -106,7 +110,9 @@ describe("uploadAppOpenPopupMedia > given a picked file > then returns the store
 
     expect(url).toBe("https://cdn.example.com/popup/hero.png");
     expect(APP_OPEN_POPUP_MEDIA_FIELD).toBe("file");
-    expect(ADMIN_APP_OPEN_POPUP_MEDIA_PATH).toBe("/admin/app-open-popups/media");
+    expect(ADMIN_APP_OPEN_POPUP_MEDIA_PATH).toBe(
+      "/admin/app-open-popups/media",
+    );
 
     const [path, body, config] = postMock.mock.calls[0] ?? [];
     expect(path).toBe(ADMIN_APP_OPEN_POPUP_MEDIA_PATH);

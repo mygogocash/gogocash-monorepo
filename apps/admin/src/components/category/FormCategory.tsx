@@ -28,7 +28,8 @@ const FormCategory = ({
   isLoading,
   setIsLoading,
 }: IProp) => {
-  const category = openModal && typeof openModal === "object" ? openModal : null;
+  const category =
+    openModal && typeof openModal === "object" ? openModal : null;
   const [iconObjectUrl, setIconObjectUrl] = useState<string | null>(null);
   const [bannerObjectUrl, setBannerObjectUrl] = useState<string | null>(null);
 
@@ -125,11 +126,18 @@ const FormCategory = ({
               Category icon &amp; banner
             </h4>
             <p className="text-sm text-gray-500 dark:text-gray-400">
-              Upload or replace the category icon and optional wide banner. The banner can highlight this category in the app (e.g. category hub or listing header).
+              Upload or replace the category icon and optional wide banner. The
+              banner can highlight this category in the app (e.g. category hub
+              or listing header).
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-3">
-            <Button size="sm" variant="outline" onClick={() => setOpenModal(false)} disabled={isLoading}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setOpenModal(false)}
+              disabled={isLoading}
+            >
               Close
             </Button>
             <Button
@@ -148,16 +156,25 @@ const FormCategory = ({
         </div>
         <div className="min-h-0 flex-1 space-y-8 overflow-y-auto pb-4">
           <section>
-            <h5 className="text-sm font-semibold text-gray-800 dark:text-white/90">Category icon</h5>
+            <h5 className="text-sm font-semibold text-gray-800 dark:text-white/90">
+              Category icon
+            </h5>
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              Square or near-square image (e.g. PNG, JPG). Shown in category lists.
+              Square or near-square image (e.g. PNG, JPG). Shown in category
+              lists.
             </p>
             <div className="mt-3">
-              <Input type="file" name="image" onChange={(event) => handleFileChange(event, "image")} />
+              <Input
+                type="file"
+                name="image"
+                onChange={(event) => handleFileChange(event, "image")}
+              />
             </div>
             {iconPreviewSrc ? (
               <div className="mt-4">
-                <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">Icon preview</p>
+                <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
+                  Icon preview
+                </p>
                 <RemoteOrBlobImage
                   src={iconPreviewSrc}
                   alt="Category icon preview"
@@ -167,27 +184,42 @@ const FormCategory = ({
                 />
               </div>
             ) : (
-              <p className="mt-2 text-xs text-gray-400 dark:text-gray-500">No icon set yet.</p>
+              <p className="mt-2 text-xs text-gray-400 dark:text-gray-500">
+                No icon set yet.
+              </p>
             )}
           </section>
 
           <section>
-            <h5 className="text-sm font-semibold text-gray-800 dark:text-white/90">Category banner</h5>
+            <h5 className="text-sm font-semibold text-gray-800 dark:text-white/90">
+              Category banner
+            </h5>
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              Wide image for this category (recommended ~3:1 or 16:9). Shown where the app promotes this category.
+              Wide image for this category (recommended ~3:1 or 16:9). Shown
+              where the app promotes this category.
             </p>
             <div className="mt-3">
-              <Input type="file" name="banner" onChange={(event) => handleFileChange(event, "banner")} />
+              <Input
+                type="file"
+                name="banner"
+                onChange={(event) => handleFileChange(event, "banner")}
+              />
             </div>
             {category?.banner && !form.banner ? (
-              <p className="mt-2 text-xs font-medium text-gray-600 dark:text-gray-400">Current banner</p>
+              <p className="mt-2 text-xs font-medium text-gray-600 dark:text-gray-400">
+                Current banner
+              </p>
             ) : null}
             {bannerPreviewSrc ? (
               <div className="mt-2">
                 {form.banner ? (
-                  <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">New banner preview</p>
+                  <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
+                    New banner preview
+                  </p>
                 ) : (
-                  <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">Current banner</p>
+                  <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
+                    Current banner
+                  </p>
                 )}
                 <RemoteOrBlobImage
                   src={bannerPreviewSrc}
@@ -198,7 +230,9 @@ const FormCategory = ({
                 />
               </div>
             ) : (
-              <p className="mt-2 text-xs text-gray-400 dark:text-gray-500">No banner set — upload one to show in the app.</p>
+              <p className="mt-2 text-xs text-gray-400 dark:text-gray-500">
+                No banner set — upload one to show in the app.
+              </p>
             )}
           </section>
         </div>

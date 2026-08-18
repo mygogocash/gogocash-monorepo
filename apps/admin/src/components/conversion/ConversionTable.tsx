@@ -836,7 +836,7 @@ export default function ConversionTable() {
                                   )}. Refused if that status was rejected, reversed, cancelled or declined.`
                                 : "Release this attribution quarantine, restoring the status the network originally reported. Refused if that status was rejected, reversed, cancelled or declined."
                             }
-                            className="ml-3 rounded-lg border border-warning-300 px-2 py-1 text-xs text-warning-700 hover:bg-warning-50 disabled:opacity-50 dark:border-warning-600 dark:text-warning-400 dark:hover:bg-warning-900/20"
+                            className="border-warning-300 text-warning-700 hover:bg-warning-50 dark:border-warning-600 dark:text-warning-400 dark:hover:bg-warning-900/20 ml-3 rounded-lg border px-2 py-1 text-xs disabled:opacity-50"
                           >
                             {/*
                               Name the outcome on the control itself. "Release"

@@ -208,8 +208,7 @@ describe("NotificationDropdown", () => {
 
     expect(queryClient.setQueryData).toHaveBeenCalled();
     const written = queryClient.setQueryData.mock.calls.at(-1)?.[1] as
-      | AdminNotificationInboxResponse
-      | undefined;
+      AdminNotificationInboxResponse | undefined;
     expect(written?.unreadCount).toBe(0);
     expect(written?.items.every((item) => item.read)).toBe(true);
   });

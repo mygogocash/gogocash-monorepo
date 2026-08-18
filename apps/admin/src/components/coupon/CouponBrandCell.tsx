@@ -1,9 +1,6 @@
 import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
 import { OFFER_THUMB_SIZES } from "@/components/offer/offerMedia";
-import {
-  formatOfferCountries,
-  getOfferDisplayName,
-} from "@/lib/offerDisplay";
+import { formatOfferCountries, getOfferDisplayName } from "@/lib/offerDisplay";
 import type { OfferID } from "@/types/coupon";
 import { pathImage } from "@/utils/helper";
 

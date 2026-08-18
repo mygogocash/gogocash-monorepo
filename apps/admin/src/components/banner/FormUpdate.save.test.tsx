@@ -1,5 +1,11 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -38,8 +44,13 @@ vi.mock("@/hooks/useObjectUrl", () => ({
 }));
 
 vi.mock("../ui/modal", () => ({
-  Modal: ({ children, isOpen }: { children: React.ReactNode; isOpen: boolean }) =>
-    isOpen ? <div>{children}</div> : null,
+  Modal: ({
+    children,
+    isOpen,
+  }: {
+    children: React.ReactNode;
+    isOpen: boolean;
+  }) => (isOpen ? <div>{children}</div> : null),
 }));
 
 vi.mock("react-hot-toast", () => ({
@@ -134,7 +145,9 @@ function DirtyCloseHarness({
 describe("Banner FormUpdate save", () => {
   beforeEach(() => {
     postMock.mockReset();
-    postMock.mockResolvedValue({ data: { message: "Update banner home success" } });
+    postMock.mockResolvedValue({
+      data: { message: "Update banner home success" },
+    });
   });
 
   it("given a new banner file > when Save Changes is clicked > then posts FormData without manual Content-Type", async () => {
@@ -143,9 +156,12 @@ describe("Banner FormUpdate save", () => {
 
     render(<SaveHarness initialForm={makeForm()} onSaved={onSaved} />);
 
-    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, {
-      target: { files: [file] },
-    });
+    fireEvent.change(
+      document.querySelector('input[type="file"]') as HTMLInputElement,
+      {
+        target: { files: [file] },
+      },
+    );
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
 
     await waitFor(() => {
@@ -169,9 +185,12 @@ describe("Banner FormUpdate save", () => {
 
     render(<SaveHarness initialForm={makeForm()} />);
 
-    fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, {
-      target: { files: [huge] },
-    });
+    fireEvent.change(
+      document.querySelector('input[type="file"]') as HTMLInputElement,
+      {
+        target: { files: [huge] },
+      },
+    );
 
     expect(toast.error).toHaveBeenCalledWith(
       expect.stringMatching(/too large|32 MB/i),
@@ -194,7 +213,9 @@ describe("Banner FormUpdate save", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
-    expect(screen.getByText("Discard unsaved banner changes?")).toBeInTheDocument();
+    expect(
+      screen.getByText("Discard unsaved banner changes?"),
+    ).toBeInTheDocument();
     expect(setOpenModal).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));

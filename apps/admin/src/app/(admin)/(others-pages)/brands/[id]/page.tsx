@@ -2,7 +2,10 @@ import { Metadata } from "next";
 import BrandDetailRouteClient from "@/components/offer/BrandDetailRouteClient";
 import { mockOffers } from "@/app/api/mock/data";
 import { Suspense } from "react";
-import { awaitPageDynamicProps, type DefaultAppPageProps } from "@/lib/nextAppPageProps";
+import {
+  awaitPageDynamicProps,
+  type DefaultAppPageProps,
+} from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
   title: "Brand detail | GoGoCash Admin",

@@ -24,15 +24,15 @@ describe("defaultLookupFromBrandAndCountry", () => {
 
   it("ignores the country argument for the default suffix", () => {
     // Previously produced bangkok_airways_th / _id / _us; now always _in.
-    expect(defaultLookupFromBrandAndCountry("Bangkok Airways", "Thailand")).toBe(
-      "bangkok_airways_in",
-    );
+    expect(
+      defaultLookupFromBrandAndCountry("Bangkok Airways", "Thailand"),
+    ).toBe("bangkok_airways_in");
     expect(defaultLookupFromBrandAndCountry("Lazada", "Indonesia")).toBe(
       "lazada_in",
     );
-    expect(defaultLookupFromBrandAndCountry("Apple", "United States of America")).toBe(
-      "apple_in",
-    );
+    expect(
+      defaultLookupFromBrandAndCountry("Apple", "United States of America"),
+    ).toBe("apple_in");
   });
 
   it("returns empty string when the brand name has no slug-able characters", () => {

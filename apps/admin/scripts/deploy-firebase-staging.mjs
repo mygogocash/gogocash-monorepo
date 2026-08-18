@@ -35,7 +35,9 @@ if (!existsSync(path.join(root, "firebase.json"))) {
   process.exit(1);
 }
 
-console.log("[deploy-firebase-staging] Building static export (BUILD_FOR_FIREBASE=1)…");
+console.log(
+  "[deploy-firebase-staging] Building static export (BUILD_FOR_FIREBASE=1)…",
+);
 execSync("npm run build:firebase", {
   stdio: "inherit",
   env: {
@@ -46,10 +48,15 @@ execSync("npm run build:firebase", {
   },
 });
 
-console.log("[deploy-firebase-staging] Deploying to Firebase (gogocash-staging)…");
-execSync("npx firebase deploy --only hosting --project gogocash-staging --non-interactive", {
-  stdio: "inherit",
-  env: process.env,
-});
+console.log(
+  "[deploy-firebase-staging] Deploying to Firebase (gogocash-staging)…",
+);
+execSync(
+  "npx firebase deploy --only hosting --project gogocash-staging --non-interactive",
+  {
+    stdio: "inherit",
+    env: process.env,
+  },
+);
 
 console.log("[deploy-firebase-staging] Done.");

@@ -1,7 +1,10 @@
 import OffersManagementPageContent from "@/components/offer/OffersManagementPageContent";
 import { Metadata } from "next";
 import { Suspense } from "react";
-import { awaitPageDynamicProps, type DefaultAppPageProps } from "@/lib/nextAppPageProps";
+import {
+  awaitPageDynamicProps,
+  type DefaultAppPageProps,
+} from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
   title: "Brands Management | GoGoCash Admin",

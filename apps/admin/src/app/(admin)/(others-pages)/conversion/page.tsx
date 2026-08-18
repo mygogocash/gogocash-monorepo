@@ -1,7 +1,10 @@
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import { Metadata } from "next";
 import { Suspense } from "react";
-import { awaitPageDynamicProps, type DefaultAppPageProps } from "@/lib/nextAppPageProps";
+import {
+  awaitPageDynamicProps,
+  type DefaultAppPageProps,
+} from "@/lib/nextAppPageProps";
 import ConversionPageClient from "./ConversionPageClient";
 
 export const metadata: Metadata = {
@@ -21,7 +24,13 @@ export default async function ConversionPage(props: DefaultAppPageProps) {
         ]}
       />
       <div className="mt-6 space-y-6">
-        <Suspense fallback={<div className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">Loading…</div>}>
+        <Suspense
+          fallback={
+            <div className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">
+              Loading…
+            </div>
+          }
+        >
           <ConversionPageClient />
         </Suspense>
       </div>

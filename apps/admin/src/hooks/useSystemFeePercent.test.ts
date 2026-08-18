@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import { resolveSystemFeePercent } from "./useSystemFeePercent";
 import type { ResponseFee } from "@/types/api";
 
-const feeResponse = (system: unknown): ResponseFee[] =>
-  [{ system } as unknown as ResponseFee];
+const feeResponse = (system: unknown): ResponseFee[] => [
+  { system } as unknown as ResponseFee,
+];
 
 describe("resolveSystemFeePercent", () => {
   it("given a configured system rate > then returns it verbatim (not the fallback)", () => {

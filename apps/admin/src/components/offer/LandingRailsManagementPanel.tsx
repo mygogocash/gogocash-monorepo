@@ -45,7 +45,11 @@ type RailDraft = {
   orderMobile: string[];
 };
 
-function reorderIds(ids: string[], fromIndex: number, toIndex: number): string[] {
+function reorderIds(
+  ids: string[],
+  fromIndex: number,
+  toIndex: number,
+): string[] {
   if (fromIndex === toIndex) return ids;
   if (
     fromIndex < 0 ||
@@ -70,8 +74,7 @@ function railFromServer(rail: LandingRailAdmin): RailDraft {
     cardVariant: rail.cardVariant || "brandLogoBadge",
     position: rail.position,
     enabled: rail.enabled,
-    orderDesktop:
-      rail.orderDesktop ?? rail.brandsDesktop.map((b) => b.offerId),
+    orderDesktop: rail.orderDesktop ?? rail.brandsDesktop.map((b) => b.offerId),
     orderMobile: rail.orderMobile ?? rail.brandsMobile.map((b) => b.offerId),
   };
 }
@@ -99,7 +102,12 @@ function RailEditor({
   const [pickerSearch, setPickerSearch] = useState("");
 
   const pickerQuery = useMemo(
-    () => ({ search: pickerSearch.trim(), page: 1, limit: PICKER_RESULTS_LIMIT, country: "" }),
+    () => ({
+      search: pickerSearch.trim(),
+      page: 1,
+      limit: PICKER_RESULTS_LIMIT,
+      country: "",
+    }),
     [pickerSearch],
   );
 
@@ -383,7 +391,9 @@ export default function LandingRailsManagementPanel() {
 
   const removeRail = useCallback(
     (index: number) => {
-      setDraft((current) => (current ?? serverRails).filter((_, i) => i !== index));
+      setDraft((current) =>
+        (current ?? serverRails).filter((_, i) => i !== index),
+      );
     },
     [serverRails],
   );

@@ -2,8 +2,11 @@ import type { Theme } from "@mui/material/styles";
 import type { SystemStyleObject } from "@mui/system";
 
 /** Shared MUI DataGrid chrome for admin tables (follows app light/dark via MUI theme). */
-export function getWithdrawDetailDataGridSx(theme: Theme): SystemStyleObject<Theme> {
-  const headerBg = theme.palette.mode === "dark" ? theme.palette.grey[800] : "#F6F6F6";
+export function getWithdrawDetailDataGridSx(
+  theme: Theme,
+): SystemStyleObject<Theme> {
+  const headerBg =
+    theme.palette.mode === "dark" ? theme.palette.grey[800] : "#F6F6F6";
 
   return {
     width: "100%",

@@ -20,7 +20,7 @@
     "lint": "npm run lint:dark-pairs && oxlint src",
     "lint:dark-pairs": "node scripts/check-dark-pairs.mjs",
     "lint:react-contract": "eslint --config eslint.react-contract.config.mjs --max-warnings=0 \"src/**/*.{js,jsx,ts,tsx}\"",
-    "lint:ci": "npm run lint:react-contract && npm run lint:dark-pairs && oxlint --deny-warnings src",
+    "lint:ci": "npm run format:check && npm run lint:react-contract && npm run lint:dark-pairs && oxlint --deny-warnings src",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

@@ -18,7 +18,9 @@ describe("createCategoryErrorMessage", () => {
   it("given a response without a message > then uses the plain actionable fallback (never the HTTP status)", () => {
     const fallback =
       "Couldn't create the category. Please try again, or contact an administrator if it continues.";
-    expect(createCategoryErrorMessage({ status: 502, data: "" })).toBe(fallback);
+    expect(createCategoryErrorMessage({ status: 502, data: "" })).toBe(
+      fallback,
+    );
     expect(createCategoryErrorMessage({ status: 502, data: "" })).not.toContain(
       "502",
     );
@@ -33,7 +35,9 @@ describe("createCategoryErrorMessage", () => {
   it("given a transport Error > then surfaces its message", () => {
     expect(
       createCategoryErrorMessage(
-        new Error("Couldn't reach the server. Check your connection and try again."),
+        new Error(
+          "Couldn't reach the server. Check your connection and try again.",
+        ),
       ),
     ).toBe("Couldn't reach the server. Check your connection and try again.");
   });

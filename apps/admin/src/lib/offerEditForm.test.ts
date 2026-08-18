@@ -196,7 +196,11 @@ describe("offerToEditForm", () => {
       _id: "offer-4",
       offer_name: "Auto Brand",
       product_types: [],
-      tracking_period: { tracking_days: 30, confirm_days: 60, source: "partner" },
+      tracking_period: {
+        tracking_days: 30,
+        confirm_days: 60,
+        source: "partner",
+      },
     } as unknown as Offer);
     expect(autoFromPartner.tracking_period_mode).toBe("auto");
     expect(autoFromPartner.tracking_days).toBeNull();

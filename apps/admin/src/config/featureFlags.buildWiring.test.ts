@@ -75,7 +75,6 @@ describe("Railway runbook documents hiding the pre-launch surfaces", () => {
   }
 });
 
-
 // Doc-trap guard: the documented manual `docker build` commands must show the
 // flag build-args, or a human following them ships the surfaces VISIBLE.
 describe("manual docker-build docs include the pre-launch build args", () => {

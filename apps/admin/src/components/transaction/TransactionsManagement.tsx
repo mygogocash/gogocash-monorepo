@@ -32,8 +32,15 @@ export default function TransactionsManagement() {
   });
 
   const flag = useMutation({
-    mutationFn: ({ id, flagged, reason }: { id: string; flagged: boolean; reason: string }) =>
-      putTransactionFlag(id, flagged, reason),
+    mutationFn: ({
+      id,
+      flagged,
+      reason,
+    }: {
+      id: string;
+      flagged: boolean;
+      reason: string;
+    }) => putTransactionFlag(id, flagged, reason),
     onSuccess: () => {
       toast.success("Updated");
       void qc.invalidateQueries({ queryKey: ["admin", "tx"] });
@@ -103,11 +110,17 @@ export default function TransactionsManagement() {
                     <td className="px-3 py-2">{t.userName}</td>
                     <td className="px-3 py-2">{t.merchantName}</td>
                     <td className="px-3 py-2 tabular-nums">{t.amount}</td>
-                    <td className="px-3 py-2 tabular-nums">{t.cashbackEarned}</td>
+                    <td className="px-3 py-2 tabular-nums">
+                      {t.cashbackEarned}
+                    </td>
                     <td className="px-3 py-2 capitalize">{t.type}</td>
                     <td className="px-3 py-2 capitalize">{t.status}</td>
                     <td className="px-3 py-2">
-                      <Button size="sm" variant="outline" onClick={() => setTxId(t.id)}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setTxId(t.id)}
+                      >
                         View
                       </Button>
                     </td>
@@ -128,10 +141,16 @@ export default function TransactionsManagement() {
         </>
       )}
 
-      <Modal isOpen={Boolean(txId)} onClose={() => setTxId(null)} className="max-w-lg p-6">
+      <Modal
+        isOpen={Boolean(txId)}
+        onClose={() => setTxId(null)}
+        className="max-w-lg p-6"
+      >
         {detailQ.data ? (
           <div className="space-y-3 text-sm text-gray-800 dark:text-gray-200">
-            <h4 className="font-semibold text-gray-900 dark:text-white">{detailQ.data.id}</h4>
+            <h4 className="font-semibold text-gray-900 dark:text-white">
+              {detailQ.data.id}
+            </h4>
             <p>Amount: {detailQ.data.amount}</p>
             <p>Flagged: {detailQ.data.isFlagged ? "yes" : "no"}</p>
             <Button

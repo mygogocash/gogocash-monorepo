@@ -70,10 +70,7 @@ export default function PartnerDetail({ partnerKey }: { partnerKey: string }) {
       setBanner({ tone: "info", text: "Partner updated." });
       setDisplayName(null);
       setStatus(null);
-      queryClient.setQueryData(
-        ["partners", "detail", partnerKey],
-        next,
-      );
+      queryClient.setQueryData(["partners", "detail", partnerKey], next);
       queryClient.invalidateQueries({ queryKey: ["partners", "list"] });
     },
     onError: (error) =>
@@ -119,13 +116,11 @@ export default function PartnerDetail({ partnerKey }: { partnerKey: string }) {
   if (query.isError || !query.data) {
     return (
       <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-100">
-        {query.error
-          ? getApiErrorMessage(query.error)
-          : "Partner not found."}
+        {query.error ? getApiErrorMessage(query.error) : "Partner not found."}
         <div className="mt-3">
           <Link
             href="/partners"
-            className="text-brand-600 hover:underline dark:text-brand-400"
+            className="text-brand-600 dark:text-brand-400 hover:underline"
           >
             ← Back to partners
           </Link>
@@ -146,7 +141,7 @@ export default function PartnerDetail({ partnerKey }: { partnerKey: string }) {
         <div>
           <Link
             href="/partners"
-            className="text-sm text-brand-600 hover:underline dark:text-brand-400"
+            className="text-brand-600 dark:text-brand-400 text-sm hover:underline"
           >
             ← All partners
           </Link>
@@ -186,7 +181,7 @@ export default function PartnerDetail({ partnerKey }: { partnerKey: string }) {
               value={nextDisplayName}
               disabled={!canManage}
               onChange={(e) => setDisplayName(e.target.value)}
-              className="block w-full rounded-md border border-gray-300 px-3 py-2 shadow-sm focus:border-brand-500 focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+              className="focus:border-brand-500 block w-full rounded-md border border-gray-300 px-3 py-2 shadow-sm focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
             />
           </label>
 
@@ -200,7 +195,7 @@ export default function PartnerDetail({ partnerKey }: { partnerKey: string }) {
               onChange={(e) =>
                 setStatus(e.target.value as PartnerAppSummary["status"])
               }
-              className="block w-full rounded-md border border-gray-300 px-3 py-2 shadow-sm focus:border-brand-500 focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+              className="focus:border-brand-500 block w-full rounded-md border border-gray-300 px-3 py-2 shadow-sm focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
             >
               {STATUS_OPTIONS.map((opt) => (
                 <option key={opt} value={opt}>
@@ -225,10 +220,8 @@ export default function PartnerDetail({ partnerKey }: { partnerKey: string }) {
           <button
             type="button"
             onClick={() => patchMutation.mutate()}
-            disabled={
-              !canManage || !dirty || patchMutation.isPending
-            }
-            className="rounded-md bg-brand-500 px-4 py-2 text-sm font-medium text-white shadow-sm transition disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-500 hover:bg-brand-600"
+            disabled={!canManage || !dirty || patchMutation.isPending}
+            className="bg-brand-500 hover:bg-brand-600 rounded-md px-4 py-2 text-sm font-medium text-white shadow-sm transition disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-500"
           >
             {patchMutation.isPending ? "Saving…" : "Save changes"}
           </button>
@@ -240,8 +233,8 @@ export default function PartnerDetail({ partnerKey }: { partnerKey: string }) {
           Actions ({partner.actions.length})
         </h3>
         <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          Read-only in Phase 3. Structured editing lands in Phase 4 once we
-          know what real partners need to see in the picker.
+          Read-only in Phase 3. Structured editing lands in Phase 4 once we know
+          what real partners need to see in the picker.
         </p>
         <div className="mt-4 overflow-x-auto">
           <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
@@ -296,9 +289,9 @@ export default function PartnerDetail({ partnerKey }: { partnerKey: string }) {
               Credentials
             </h3>
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              Up to two active per environment for zero-downtime rotation.
-              The plaintext secret is shown ONCE at issue time — copy it
-              before the reveal is dismissed.
+              Up to two active per environment for zero-downtime rotation. The
+              plaintext secret is shown ONCE at issue time — copy it before the
+              reveal is dismissed.
             </p>
           </div>
           <div className="flex gap-2">
@@ -306,7 +299,7 @@ export default function PartnerDetail({ partnerKey }: { partnerKey: string }) {
               type="button"
               onClick={() => issueMutation.mutate("sandbox")}
               disabled={!canCredentials || issueMutation.isPending}
-              className="rounded-md border border-brand-500 px-3 py-1.5 text-sm font-medium text-brand-600 hover:bg-brand-50 disabled:cursor-not-allowed disabled:border-gray-300 disabled:text-gray-400 dark:hover:bg-brand-900/20"
+              className="border-brand-500 text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-900/20 rounded-md border px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:border-gray-300 disabled:text-gray-400"
             >
               Issue sandbox
             </button>
@@ -395,9 +388,7 @@ export default function PartnerDetail({ partnerKey }: { partnerKey: string }) {
                         onClick={() =>
                           revokeMutation.mutate(cred.credential_id)
                         }
-                        disabled={
-                          !canCredentials || revokeMutation.isPending
-                        }
+                        disabled={!canCredentials || revokeMutation.isPending}
                         className="text-sm text-red-600 hover:underline disabled:cursor-not-allowed disabled:text-gray-400 dark:text-red-400"
                       >
                         Revoke
@@ -412,8 +403,8 @@ export default function PartnerDetail({ partnerKey }: { partnerKey: string }) {
                     colSpan={5}
                     className="px-4 py-6 text-center text-sm text-gray-500 dark:text-gray-400"
                   >
-                    No credentials yet. Issue one above to allow the partner
-                    to start signing ingest calls.
+                    No credentials yet. Issue one above to allow the partner to
+                    start signing ingest calls.
                   </td>
                 </tr>
               ) : null}

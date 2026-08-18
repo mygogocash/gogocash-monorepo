@@ -197,9 +197,9 @@ describe("App-open modal popups are backed by the API, not the browser", () => {
       expect(source).not.toContain("appOpenPopupStorage");
       expect(source).not.toContain("MOCK_POPUP_HISTORY_ENTRIES");
     }
-    expect(existsSync(resolve(process.cwd(), "src/lib/appOpenPopupStorage.ts"))).toBe(
-      false,
-    );
+    expect(
+      existsSync(resolve(process.cwd(), "src/lib/appOpenPopupStorage.ts")),
+    ).toBe(false);
     expect(
       existsSync(
         resolve(process.cwd(), "src/components/banner/PopupHistoryTable.tsx"),

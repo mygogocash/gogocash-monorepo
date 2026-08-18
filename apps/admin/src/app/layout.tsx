@@ -47,7 +47,7 @@ export default function RootLayout({
         ) : null}
       </head>
       <body
-        className={`${outfit.className} min-h-screen min-h-[100dvh] pt-[var(--app-top-inset)] bg-white dark:bg-gray-900`}
+        className={`${outfit.className} min-h-[100dvh] min-h-screen bg-white pt-[var(--app-top-inset)] dark:bg-gray-900`}
         style={{ "--app-top-inset": topInset } as React.CSSProperties}
         suppressHydrationWarning
       >

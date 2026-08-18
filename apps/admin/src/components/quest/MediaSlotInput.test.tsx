@@ -162,7 +162,10 @@ describe("MediaSlotInput", () => {
       renderSlot({});
 
       const input = screen.getByLabelText(heroField.label);
-      expect(input).toHaveAttribute("id", `quest-campaign-${heroField.draftKey}`);
+      expect(input).toHaveAttribute(
+        "id",
+        `quest-campaign-${heroField.draftKey}`,
+      );
     });
 
     it("marks the slot required only while creating a new campaign", () => {

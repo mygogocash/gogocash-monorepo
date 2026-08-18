@@ -3,9 +3,9 @@ import { isActiveGoGoCashOffer } from "./isActiveGoGoCashOffer";
 
 describe("isActiveGoGoCashOffer", () => {
   it("given a live offer > then returns true", () => {
-    expect(
-      isActiveGoGoCashOffer({ disabled: false, status: "approved" }),
-    ).toBe(true);
+    expect(isActiveGoGoCashOffer({ disabled: false, status: "approved" })).toBe(
+      true,
+    );
   });
 
   it("given a hidden offer > then returns false", () => {
@@ -18,8 +18,8 @@ describe("isActiveGoGoCashOffer", () => {
     expect(
       isActiveGoGoCashOffer({ disabled: false, status: "pending_review" }),
     ).toBe(false);
-    expect(
-      isActiveGoGoCashOffer({ disabled: false, status: "rejected" }),
-    ).toBe(false);
+    expect(isActiveGoGoCashOffer({ disabled: false, status: "rejected" })).toBe(
+      false,
+    );
   });
 });

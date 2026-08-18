@@ -111,7 +111,8 @@ describe("fetchDashboardInsights", () => {
   it("centralizes query freshness so dashboard remounts fetch current totals", async () => {
     process.env.NEXT_PUBLIC_API_URL = "http://localhost:8080";
     apiClientMock.getDashboardInsights.mockResolvedValue(INSIGHTS);
-    const { dashboardInsightsQueryOptions } = await import("./dashboardQueries");
+    const { dashboardInsightsQueryOptions } =
+      await import("./dashboardQueries");
 
     const options = dashboardInsightsQueryOptions("90d");
 

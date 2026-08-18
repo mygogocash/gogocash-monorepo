@@ -1,9 +1,5 @@
 export type AdminPayoutStatus =
-  | "Pending"
-  | "Given"
-  | "Schedule"
-  | "Fail"
-  | "Unknown";
+  "Pending" | "Given" | "Schedule" | "Fail" | "Unknown";
 
 export const ADMIN_PAYOUT_STATUS_OPTIONS: {
   value: AdminPayoutStatus;

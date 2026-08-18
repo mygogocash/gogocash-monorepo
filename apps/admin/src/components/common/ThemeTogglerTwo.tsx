@@ -11,7 +11,7 @@ export default function ThemeTogglerTwo() {
       onClick={toggleTheme}
       aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
       aria-pressed={isDark}
-      className="inline-flex size-14 min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-brand-500 text-white transition-colors hover:bg-brand-600"
+      className="bg-brand-500 hover:bg-brand-600 inline-flex size-14 min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-white transition-colors"
     >
       <svg
         className="hidden dark:block"

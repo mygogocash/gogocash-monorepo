@@ -2,7 +2,10 @@ import { Metadata } from "next";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import QuestSubNav from "@/components/quest/QuestSubNav";
 import CreatePointsForm from "@/components/points/CreatePointsForm";
-import { awaitPageDynamicProps, type DefaultAppPageProps } from "@/lib/nextAppPageProps";
+import {
+  awaitPageDynamicProps,
+  type DefaultAppPageProps,
+} from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
   title: "Create Points | GoGoCash Admin",

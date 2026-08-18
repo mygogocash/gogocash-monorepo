@@ -26,7 +26,7 @@ export default function DeeplinkTable() {
           d.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
           d.sourceType.toLowerCase().includes(searchQuery.toLowerCase()) ||
           d.offerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          d.deeplink.toLowerCase().includes(searchQuery.toLowerCase())
+          d.deeplink.toLowerCase().includes(searchQuery.toLowerCase()),
       )
     : deeplinks;
 
@@ -48,24 +48,62 @@ export default function DeeplinkTable() {
             placeholder="Search by User ID, Email, Source, Offer, or tracking link..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="h-11 w-full rounded-lg border border-gray-200 bg-transparent px-4 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:border-brand-300 focus:outline-none focus:ring-3 focus:ring-brand-500/20 dark:border-gray-600 dark:bg-gray-800 dark:text-white dark:placeholder:text-gray-400 dark:focus:ring-brand-400/30"
+            className="focus:border-brand-300 focus:ring-brand-500/20 dark:focus:ring-brand-400/30 h-11 w-full rounded-lg border border-gray-200 bg-transparent px-4 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:ring-3 focus:outline-none dark:border-gray-600 dark:bg-gray-800 dark:text-white dark:placeholder:text-gray-400"
           />
         </div>
       </div>
-      <div className="min-w-0 overflow-x-auto overscroll-x-contain [-webkit-overflow-scrolling:touch] border-t border-gray-100 dark:border-gray-700 dark:bg-white/[0.02]">
+      <div className="min-w-0 overflow-x-auto overscroll-x-contain border-t border-gray-100 [-webkit-overflow-scrolling:touch] dark:border-gray-700 dark:bg-white/[0.02]">
         <Table className="min-w-[820px]">
           <TableHeader className="border-gray-100 dark:border-gray-800">
             <TableRow>
-              <TableCell isHeader className="py-3 text-center text-theme-xs font-medium text-gray-500 dark:text-gray-400">USER ID</TableCell>
-              <TableCell isHeader className="py-3 text-center text-theme-xs font-medium text-gray-500 dark:text-gray-400">EMAIL</TableCell>
-              <TableCell isHeader className="py-3 text-center text-theme-xs font-medium text-gray-500 dark:text-gray-400">
+              <TableCell
+                isHeader
+                className="text-theme-xs py-3 text-center font-medium text-gray-500 dark:text-gray-400"
+              >
+                USER ID
+              </TableCell>
+              <TableCell
+                isHeader
+                className="text-theme-xs py-3 text-center font-medium text-gray-500 dark:text-gray-400"
+              >
+                EMAIL
+              </TableCell>
+              <TableCell
+                isHeader
+                className="text-theme-xs py-3 text-center font-medium text-gray-500 dark:text-gray-400"
+              >
                 Source
               </TableCell>
-              <TableCell isHeader className="py-3 text-center text-theme-xs font-medium text-gray-500 dark:text-gray-400">Offer / shop / brand</TableCell>
-              <TableCell isHeader className="py-3 text-center text-theme-xs font-medium text-gray-500 dark:text-gray-400">Tracking link</TableCell>
-              <TableCell isHeader className="py-3 text-center text-theme-xs font-medium text-gray-500 dark:text-gray-400">Click</TableCell>
-              <TableCell isHeader className="py-3 text-center text-theme-xs font-medium text-gray-500 dark:text-gray-400">Create Date</TableCell>
-              <TableCell isHeader className="py-3 text-center text-theme-xs font-medium text-gray-500 dark:text-gray-400">Update Date</TableCell>
+              <TableCell
+                isHeader
+                className="text-theme-xs py-3 text-center font-medium text-gray-500 dark:text-gray-400"
+              >
+                Offer / shop / brand
+              </TableCell>
+              <TableCell
+                isHeader
+                className="text-theme-xs py-3 text-center font-medium text-gray-500 dark:text-gray-400"
+              >
+                Tracking link
+              </TableCell>
+              <TableCell
+                isHeader
+                className="text-theme-xs py-3 text-center font-medium text-gray-500 dark:text-gray-400"
+              >
+                Click
+              </TableCell>
+              <TableCell
+                isHeader
+                className="text-theme-xs py-3 text-center font-medium text-gray-500 dark:text-gray-400"
+              >
+                Create Date
+              </TableCell>
+              <TableCell
+                isHeader
+                className="text-theme-xs py-3 text-center font-medium text-gray-500 dark:text-gray-400"
+              >
+                Update Date
+              </TableCell>
             </TableRow>
           </TableHeader>
           <TableBody className="divide-y divide-gray-100 dark:divide-gray-800">
@@ -76,43 +114,49 @@ export default function DeeplinkTable() {
                 className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/80"
                 onClick={() => setDetailRow(d)}
               >
-                <TableCell className="whitespace-nowrap py-3 text-center font-mono text-theme-sm text-gray-800 dark:text-white/90">
-                  <span className="inline-block max-w-full truncate px-1 sm:max-w-[180px]" title={d.userId}>
+                <TableCell className="text-theme-sm py-3 text-center font-mono whitespace-nowrap text-gray-800 dark:text-white/90">
+                  <span
+                    className="inline-block max-w-full truncate px-1 sm:max-w-[180px]"
+                    title={d.userId}
+                  >
                     {d.userId}
                   </span>
                 </TableCell>
-                <TableCell className="whitespace-nowrap py-3 text-center text-theme-sm text-gray-600 dark:text-gray-300">
-                  <span className="inline-block max-w-full truncate px-1 sm:max-w-none" title={d.email}>
+                <TableCell className="text-theme-sm py-3 text-center whitespace-nowrap text-gray-600 dark:text-gray-300">
+                  <span
+                    className="inline-block max-w-full truncate px-1 sm:max-w-none"
+                    title={d.email}
+                  >
                     {d.email}
                   </span>
                 </TableCell>
-                <TableCell className="whitespace-nowrap py-3 text-center text-theme-sm text-gray-600 dark:text-gray-300">
-                  <span className="inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-theme-xs font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200">
+                <TableCell className="text-theme-sm py-3 text-center whitespace-nowrap text-gray-600 dark:text-gray-300">
+                  <span className="text-theme-xs inline-flex rounded-full bg-gray-100 px-2 py-0.5 font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200">
                     {d.sourceType}
                   </span>
                 </TableCell>
-                <TableCell className="whitespace-nowrap py-3 text-center text-theme-sm text-gray-600 dark:text-gray-300">
+                <TableCell className="text-theme-sm py-3 text-center whitespace-nowrap text-gray-600 dark:text-gray-300">
                   {d.offerName}
                 </TableCell>
-                <TableCell className="py-3 text-center text-theme-sm text-gray-600 dark:text-gray-300">
+                <TableCell className="text-theme-sm py-3 text-center text-gray-600 dark:text-gray-300">
                   <a
                     href={d.deeplink}
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={(ev) => ev.stopPropagation()}
-                    className="inline-block max-w-full truncate px-1 text-brand-600 hover:underline sm:max-w-[220px] dark:text-brand-400"
+                    className="text-brand-600 dark:text-brand-400 inline-block max-w-full truncate px-1 hover:underline sm:max-w-[220px]"
                     title={d.deeplink}
                   >
                     {d.deeplink}
                   </a>
                 </TableCell>
-                <TableCell className="whitespace-nowrap py-3 text-center text-theme-sm font-medium text-gray-800 dark:text-gray-200">
+                <TableCell className="text-theme-sm py-3 text-center font-medium whitespace-nowrap text-gray-800 dark:text-gray-200">
                   {d.clicks}
                 </TableCell>
-                <TableCell className="whitespace-nowrap py-3 text-center text-theme-sm text-gray-600 dark:text-gray-300">
+                <TableCell className="text-theme-sm py-3 text-center whitespace-nowrap text-gray-600 dark:text-gray-300">
                   {d.createDate}
                 </TableCell>
-                <TableCell className="whitespace-nowrap py-3 text-center text-theme-sm text-gray-600 dark:text-gray-300">
+                <TableCell className="text-theme-sm py-3 text-center whitespace-nowrap text-gray-600 dark:text-gray-300">
                   {d.updateDate}
                 </TableCell>
               </TableRow>
@@ -131,51 +175,84 @@ export default function DeeplinkTable() {
       >
         {detailRow && (
           <div className="p-2 sm:p-4">
-            <h4 className="text-lg font-semibold text-gray-900 dark:text-white">Tracking link record</h4>
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Read-only snapshot of this row.</p>
+            <h4 className="text-lg font-semibold text-gray-900 dark:text-white">
+              Tracking link record
+            </h4>
+            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              Read-only snapshot of this row.
+            </p>
             <dl className="mt-4 space-y-3 text-sm">
               <div>
-                <dt className="font-medium text-gray-500 dark:text-gray-400">User ID</dt>
-                <dd className="mt-0.5 break-all font-mono text-gray-900 dark:text-gray-100">{detailRow.userId}</dd>
+                <dt className="font-medium text-gray-500 dark:text-gray-400">
+                  User ID
+                </dt>
+                <dd className="mt-0.5 font-mono break-all text-gray-900 dark:text-gray-100">
+                  {detailRow.userId}
+                </dd>
               </div>
               <div>
-                <dt className="font-medium text-gray-500 dark:text-gray-400">Email</dt>
-                <dd className="mt-0.5 break-all text-gray-900 dark:text-gray-100">{detailRow.email}</dd>
+                <dt className="font-medium text-gray-500 dark:text-gray-400">
+                  Email
+                </dt>
+                <dd className="mt-0.5 break-all text-gray-900 dark:text-gray-100">
+                  {detailRow.email}
+                </dd>
               </div>
               <div>
-                <dt className="font-medium text-gray-500 dark:text-gray-400">Source</dt>
-                <dd className="mt-0.5 text-gray-900 dark:text-gray-100">{detailRow.sourceType}</dd>
+                <dt className="font-medium text-gray-500 dark:text-gray-400">
+                  Source
+                </dt>
+                <dd className="mt-0.5 text-gray-900 dark:text-gray-100">
+                  {detailRow.sourceType}
+                </dd>
               </div>
               <div>
-                <dt className="font-medium text-gray-500 dark:text-gray-400">Offer / shop / brand</dt>
-                <dd className="mt-0.5 text-gray-900 dark:text-gray-100">{detailRow.offerName}</dd>
+                <dt className="font-medium text-gray-500 dark:text-gray-400">
+                  Offer / shop / brand
+                </dt>
+                <dd className="mt-0.5 text-gray-900 dark:text-gray-100">
+                  {detailRow.offerName}
+                </dd>
               </div>
               <div>
-                <dt className="font-medium text-gray-500 dark:text-gray-400">Tracking link</dt>
+                <dt className="font-medium text-gray-500 dark:text-gray-400">
+                  Tracking link
+                </dt>
                 <dd className="mt-0.5 break-all">
                   <a
                     href={detailRow.deeplink}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-brand-600 hover:underline dark:text-brand-400"
+                    className="text-brand-600 dark:text-brand-400 hover:underline"
                   >
                     {detailRow.deeplink}
                   </a>
                 </dd>
               </div>
               <div>
-                <dt className="font-medium text-gray-500 dark:text-gray-400">Clicks</dt>
-                <dd className="mt-0.5 tabular-nums text-gray-900 dark:text-gray-100">{detailRow.clicks}</dd>
+                <dt className="font-medium text-gray-500 dark:text-gray-400">
+                  Clicks
+                </dt>
+                <dd className="mt-0.5 text-gray-900 tabular-nums dark:text-gray-100">
+                  {detailRow.clicks}
+                </dd>
               </div>
               <div>
-                <dt className="font-medium text-gray-500 dark:text-gray-400">Create / update</dt>
+                <dt className="font-medium text-gray-500 dark:text-gray-400">
+                  Create / update
+                </dt>
                 <dd className="mt-0.5 text-gray-900 dark:text-gray-100">
                   {detailRow.createDate} · {detailRow.updateDate}
                 </dd>
               </div>
             </dl>
             <div className="mt-6 flex justify-end">
-              <Button size="sm" variant="outline" type="button" onClick={() => setDetailRow(null)}>
+              <Button
+                size="sm"
+                variant="outline"
+                type="button"
+                onClick={() => setDetailRow(null)}
+              >
                 Close
               </Button>
             </div>

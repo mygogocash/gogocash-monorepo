@@ -110,8 +110,8 @@ export function policyTermsMapFromCategoryList(
       "en",
       ...Object.keys(parsed.translations),
     ].filter((locale, index, all) => locale && all.indexOf(locale) === index);
-    const selectedLocale = localeOrder.find(
-      (locale) => parsed.translations[locale]?.trim(),
+    const selectedLocale = localeOrder.find((locale) =>
+      parsed.translations[locale]?.trim(),
     );
     if (!selectedLocale) continue;
 
@@ -120,8 +120,8 @@ export function policyTermsMapFromCategoryList(
     const legacyTemplatePlusSeparator = "\n\n--- Additional terms ---\n\n";
     termsByCategory[categoryId] =
       additional && !base.includes(legacyTemplatePlusSeparator)
-      ? `${base}\n\n${additional}`
-      : base;
+        ? `${base}\n\n${additional}`
+        : base;
   }
   return termsByCategory;
 }

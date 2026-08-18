@@ -1,13 +1,8 @@
 export type LegalDocumentType =
-  | "terms_of_service"
-  | "privacy_notice"
-  | "general";
+  "terms_of_service" | "privacy_notice" | "general";
 
 export type LegalRevisionStatus =
-  | "draft"
-  | "scheduled"
-  | "published"
-  | "cancelled";
+  "draft" | "scheduled" | "published" | "cancelled";
 
 export type LegalNavigation = {
   profile: boolean;

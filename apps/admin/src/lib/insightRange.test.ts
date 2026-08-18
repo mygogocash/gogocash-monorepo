@@ -66,7 +66,10 @@ describe("presetRangeDates", () => {
   });
 
   it("given 'all' > leaves From blank with To today", () => {
-    expect(presetRangeDates("all", now)).toEqual({ from: "", to: "2026-06-02" });
+    expect(presetRangeDates("all", now)).toEqual({
+      from: "",
+      to: "2026-06-02",
+    });
   });
 
   it("given a custom token > returns its own dates and ignores now", () => {

@@ -17,11 +17,7 @@ vi.mock("@/components/common/PageBreadCrumb", () => ({
   default: () => null,
 }));
 vi.mock("@/components/offer/FormOffer", () => ({
-  default: ({
-    openModal,
-  }: {
-    openModal: { merchant_domains?: string[] };
-  }) => (
+  default: ({ openModal }: { openModal: { merchant_domains?: string[] } }) => (
     <div data-testid="saved-merchant-domains">
       {(openModal.merchant_domains ?? []).join(",")}
     </div>
@@ -53,8 +49,8 @@ describe("BrandDetailRouteClient admin detail contract", () => {
         "/offer/admin/68bf99fed9667685c1637607",
       ),
     );
-    expect(await screen.findByTestId("saved-merchant-domains")).toHaveTextContent(
-      "shopee.co.th,seller.shopee.co.th",
-    );
+    expect(
+      await screen.findByTestId("saved-merchant-domains"),
+    ).toHaveTextContent("shopee.co.th,seller.shopee.co.th");
   });
 });

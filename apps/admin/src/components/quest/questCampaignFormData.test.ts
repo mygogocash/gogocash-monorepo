@@ -402,9 +402,9 @@ describe("banner slots track QUEST_MEDIA_SLOTS", () => {
     const registryKeys: readonly string[] = QUEST_MEDIA_SLOTS.map(
       (slot) => slot.key,
     );
-    expect([...form.keys()].filter((key) => registryKeys.includes(key))).toEqual(
-      registryKeys,
-    );
+    expect(
+      [...form.keys()].filter((key) => registryKeys.includes(key)),
+    ).toEqual(registryKeys);
   });
 
   it.each(QUEST_MEDIA_SLOTS.map((slot) => slot.key))(
@@ -492,9 +492,9 @@ describe("banner slots track QUEST_MEDIA_SLOTS", () => {
   it("changes the request fingerprint when only the name changes", () => {
     const base = { ...BASE_TEXT, ...NO_SLOTS, questId: "quest-1" };
 
-    expect(questCampaignFingerprint({ ...base, name: "GGQ July 2026" })).not.toBe(
-      questCampaignFingerprint({ ...base, name: "GGQ August 2026" }),
-    );
+    expect(
+      questCampaignFingerprint({ ...base, name: "GGQ July 2026" }),
+    ).not.toBe(questCampaignFingerprint({ ...base, name: "GGQ August 2026" }));
   });
 
   // The post-save reset in QuestTable used to restate the six keys inline.

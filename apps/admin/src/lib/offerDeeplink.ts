@@ -64,10 +64,7 @@ export function bestPercentFromPartnerRates(commissions: unknown[]): number {
   return max;
 }
 
-type OfferCashbackFields = Pick<
-  Offer,
-  "commission_store" | "commissions"
->;
+type OfferCashbackFields = Pick<Offer, "commission_store" | "commissions">;
 
 /** Customer-facing cashback label derived from offer commission fields. */
 export function formatOfferCashbackLabel(
@@ -100,7 +97,9 @@ export function formatOfferCashbackLabel(
 }
 
 /** Strip verbose prefixes from labels shown on compact brand cards. */
-export function compactCustomerCashbackLabel(label: string | null | undefined): string {
+export function compactCustomerCashbackLabel(
+  label: string | null | undefined,
+): string {
   const trimmed = String(label ?? "").trim();
   if (!trimmed) {
     return "";
@@ -124,7 +123,10 @@ export function resolveTopBrandCashbackLabel(
  * `adminCommissionStore` is the value from the edit form when present so preview updates as admins edit Commission (%).
  */
 export function buildSuggestedAppDeeplink(
-  offer: Pick<Offer, "_id" | "lookup_value" | "currency" | "commissions" | "commission_store">,
+  offer: Pick<
+    Offer,
+    "_id" | "lookup_value" | "currency" | "commissions" | "commission_store"
+  >,
   affiliateNetworkId: string,
   adminCommissionStore: number | null | undefined,
   /** Advertiser / market (`global` omits `store` query param). */
@@ -133,7 +135,11 @@ export function buildSuggestedAppDeeplink(
   const fromPartner = bestPercentFromPartnerRates(offer.commissions ?? []);
   const adminRate = adminCommissionStore ?? offer.commission_store;
   const rate =
-    fromPartner > 0 ? fromPartner : adminRate != null && !Number.isNaN(Number(adminRate)) ? Number(adminRate) : 0;
+    fromPartner > 0
+      ? fromPartner
+      : adminRate != null && !Number.isNaN(Number(adminRate))
+        ? Number(adminRate)
+        : 0;
   // Kept in lockstep with apps/api/.../commission-partner.util.ts (#517/#518).
   // `app.gogocash.co/shop/:offerId` is the host+route pair the app actually
   // claims and serves; the previous `gogocash.app/open/offer/:lookup` matched

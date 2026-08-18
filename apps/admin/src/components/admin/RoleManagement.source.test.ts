@@ -19,7 +19,7 @@ describe("RoleManagement — permission descriptions UX", () => {
     expect(source).toContain("meta.label");
     expect(source).toContain("meta.description");
     // Old raw verb-only checkbox label must be gone.
-    expect(source).not.toContain("{p.split(\":\")[1]}");
+    expect(source).not.toContain('{p.split(":")[1]}');
   });
 
   it("shows plug-and-play templates when creating a role", () => {

@@ -3,7 +3,10 @@ import { Suspense } from "react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import AddConversionForm from "@/components/conversion/AddConversionForm";
 import ConversionSubNav from "@/components/conversion/ConversionSubNav";
-import { awaitPageDynamicProps, type DefaultAppPageProps } from "@/lib/nextAppPageProps";
+import {
+  awaitPageDynamicProps,
+  type DefaultAppPageProps,
+} from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
   title: "Add Conversion | GoGoCash Admin",
@@ -24,7 +27,10 @@ export default async function AddConversionPage(props: DefaultAppPageProps) {
       <div className="mt-6 space-y-6">
         <Suspense
           fallback={
-            <div className="h-12 animate-pulse rounded-lg bg-gray-100 dark:bg-gray-800" aria-hidden />
+            <div
+              className="h-12 animate-pulse rounded-lg bg-gray-100 dark:bg-gray-800"
+              aria-hidden
+            />
           }
         >
           <ConversionSubNav />

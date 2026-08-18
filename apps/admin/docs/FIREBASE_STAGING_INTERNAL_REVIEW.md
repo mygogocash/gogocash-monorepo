@@ -4,10 +4,10 @@
 
 **Target GCP / Firebase**
 
-| Field | Value |
-|--------|--------|
+| Field                   | Value              |
+| ----------------------- | ------------------ |
 | **Firebase project ID** | `gogocash-staging` |
-| **Project number** | `729804769570` |
+| **Project number**      | `729804769570`     |
 
 This repo is already wired for **static export** + **Firebase Hosting**: `BUILD_FOR_FIREBASE=1` → `output: 'export'` → `out/`; `firebase.json` publishes `out/`.
 
@@ -49,11 +49,11 @@ firebase use gogocash-staging
 
 Static export bakes **public** env at build time. For internal review:
 
-| Variable | Purpose |
-|----------|---------|
-| `NEXTAUTH_SECRET` | Strong random secret (required). Generate once per environment; do **not** commit. |
-| `NEXTAUTH_URL` | **Exact** public URL reviewers will open, e.g. `https://gogocash-staging-637d5.web.app` or your custom domain, **no trailing slash**. Wrong value breaks sign-in/callbacks. |
-| `NEXT_PUBLIC_*` | Only set what the client truly needs; avoid secrets. |
+| Variable          | Purpose                                                                                                                                                                     |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXTAUTH_SECRET` | Strong random secret (required). Generate once per environment; do **not** commit.                                                                                          |
+| `NEXTAUTH_URL`    | **Exact** public URL reviewers will open, e.g. `https://gogocash-staging-637d5.web.app` or your custom domain, **no trailing slash**. Wrong value breaks sign-in/callbacks. |
+| `NEXT_PUBLIC_*`   | Only set what the client truly needs; avoid secrets.                                                                                                                        |
 
 **Suggested workflow**
 
@@ -128,19 +128,19 @@ Document in your internal wiki who may access `gogocash-staging` and that this b
 
 > **Update:** The Firebase Hosting GitHub Actions workflow was **retired** (commit `4a445d3`). Day-to-day admin staging is **Railway**. The one-shot `deploy-admin-staging.yml` Cloud Run lane was later retired (#52); GCP rollback for admin is `build-staging.yml` + `release-staging.yml` only. The Firebase Hosting steps in this doc remain only as a **manual** static-export option for internal previews.
 
-| Piece | Location |
-|--------|-----------|
-| **GitHub Actions (Firebase)** | _Retired — `firebase-hosting-staging.yml` was removed; no Firebase Hosting workflow remains in `.github/workflows/`._ |
-| **GitHub Actions (admin deploy, current)** | Railway auto-deploy on `staging`; GCP rollback via `build-staging.yml` + `release-staging.yml`. |
+| Piece                                           | Location                                                                                                                             |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| **GitHub Actions (Firebase)**                   | _Retired — `firebase-hosting-staging.yml` was removed; no Firebase Hosting workflow remains in `.github/workflows/`._                |
+| **GitHub Actions (admin deploy, current)**      | Railway auto-deploy on `staging`; GCP rollback via `build-staging.yml` + `release-staging.yml`.                                      |
 | **Local scripted deploy (manual, still works)** | `npm run deploy:firebase:staging` → `scripts/deploy-firebase-staging.mjs` (requires `NEXTAUTH_SECRET`, `NEXTAUTH_URL` in the shell). |
 
 **Repository secrets** _(historical — these applied to the retired Firebase CI workflow; not used by the GCP Cloud Run deploy)_:
 
-| Secret | Description |
-|--------|--------------|
+| Secret                             | Description                                                                                                                                     |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `FIREBASE_SERVICE_ACCOUNT_STAGING` | Full JSON of a GCP service account key with permission to deploy Hosting on `gogocash-staging` (e.g. **Firebase Hosting Admin** or **Editor**). |
-| `NEXTAUTH_SECRET_STAGING` | Long random string for JWT encryption (same purpose as `NEXTAUTH_SECRET`). |
-| `NEXTAUTH_URL_STAGING` | Exact public URL, no trailing slash (e.g. `https://gogocash-staging-637d5.web.app`). |
+| `NEXTAUTH_SECRET_STAGING`          | Long random string for JWT encryption (same purpose as `NEXTAUTH_SECRET`).                                                                      |
+| `NEXTAUTH_URL_STAGING`             | Exact public URL, no trailing slash (e.g. `https://gogocash-staging-637d5.web.app`).                                                            |
 
 **Create the service account (GCP / Firebase):** IAM & Admin → Service Accounts → create key JSON; grant roles **Firebase Hosting Admin** (minimum for deploy) on project **729804769570** / `gogocash-staging`.
 
@@ -165,14 +165,14 @@ Hosting keeps previous releases in the console; you can **roll back** to a prior
 
 ## Reference (repo)
 
-| Item | Location |
-|------|-----------|
-| Firebase hosting config | `firebase.json` (includes basic security headers), `.firebaserc` |
-| Static export toggle | `next.config.ts` when `BUILD_FOR_FIREBASE=1` |
-| NPM scripts | `build:firebase`, `deploy:firebase`, `deploy:firebase:staging` |
-| GCP Cloud Run deploy config | `apps/admin/Dockerfile` (in-runner `docker build` → Artifact Registry → `gcloud run deploy`) — current automated deploy target |
-| CI workflow | Firebase Hosting CI retired; admin staging is Railway; GCP rollback is `build-staging.yml` + `release-staging.yml` (see §8). |
-| Local staging deploy script | `scripts/deploy-firebase-staging.mjs` |
-| NextAuth static export params | `src/app/api/auth/[...nextauth]/route.ts` (`generateStaticParams` when `BUILD_FOR_FIREBASE`) |
+| Item                          | Location                                                                                                                       |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Firebase hosting config       | `firebase.json` (includes basic security headers), `.firebaserc`                                                               |
+| Static export toggle          | `next.config.ts` when `BUILD_FOR_FIREBASE=1`                                                                                   |
+| NPM scripts                   | `build:firebase`, `deploy:firebase`, `deploy:firebase:staging`                                                                 |
+| GCP Cloud Run deploy config   | `apps/admin/Dockerfile` (in-runner `docker build` → Artifact Registry → `gcloud run deploy`) — current automated deploy target |
+| CI workflow                   | Firebase Hosting CI retired; admin staging is Railway; GCP rollback is `build-staging.yml` + `release-staging.yml` (see §8).   |
+| Local staging deploy script   | `scripts/deploy-firebase-staging.mjs`                                                                                          |
+| NextAuth static export params | `src/app/api/auth/[...nextauth]/route.ts` (`generateStaticParams` when `BUILD_FOR_FIREBASE`)                                   |
 
 Project number **729804769570** is for **GCP console** (billing, IAM, Cloud Armor, etc.) when you coordinate with infra; day-to-day deploy uses **project ID** `gogocash-staging`.

@@ -8,8 +8,7 @@ const OfferFormScrollToSectionContext = createContext<
 >(null);
 
 export function useOfferFormScrollToSection():
-  | ((sectionId: string) => void)
-  | null {
+  ((sectionId: string) => void) | null {
   return useContext(OfferFormScrollToSectionContext);
 }
 

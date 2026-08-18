@@ -26,9 +26,9 @@ describe("inspectTrackingUrl", () => {
       networkName: "Involve Asia",
       host: "invl.me",
     });
-    expect(inspectTrackingUrl("https://invol.co/aff_m?offer_id=42")).toMatchObject(
-      { status: "recognized", networkId: "involve_asia" },
-    );
+    expect(
+      inspectTrackingUrl("https://invol.co/aff_m?offer_id=42"),
+    ).toMatchObject({ status: "recognized", networkId: "involve_asia" });
   });
 
   it("recognizes AccessTrade links across its documented hosts", () => {

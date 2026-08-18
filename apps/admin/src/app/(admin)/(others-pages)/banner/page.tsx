@@ -2,7 +2,10 @@ import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import BannerSubNav from "@/components/banner/BannerSubNav";
 import BannerTable from "@/components/banner/BannerTable";
 import { Metadata } from "next";
-import { awaitPageDynamicProps, type DefaultAppPageProps } from "@/lib/nextAppPageProps";
+import {
+  awaitPageDynamicProps,
+  type DefaultAppPageProps,
+} from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
   title: "Category | TailAdmin - Next.js Dashboard Template",

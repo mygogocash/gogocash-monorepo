@@ -67,7 +67,9 @@ describe("resolveAffiliateNetworkIdForOffer precedence (#516)", () => {
     // id ending in a digit that % 3 lands on optimise/accesstrade must still
     // resolve by source, proving the mock no longer wins for real offers.
     const involveOffer = { _id: "o2", source: "involve" as const };
-    expect(resolveAffiliateNetworkIdForOffer(involveOffer)).toBe("involve_asia");
+    expect(resolveAffiliateNetworkIdForOffer(involveOffer)).toBe(
+      "involve_asia",
+    );
   });
 
   it("still resolves a pure-mock offer with no source via id rotation", () => {

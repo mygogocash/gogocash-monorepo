@@ -46,9 +46,9 @@ describe("withdrawPathWithStatus", () => {
   });
 
   it("clears status when undefined", () => {
-    expect(withdrawPathWithStatus("?status=pending&method=web3", undefined)).toBe(
-      "/withdraw?method=web3",
-    );
+    expect(
+      withdrawPathWithStatus("?status=pending&method=web3", undefined),
+    ).toBe("/withdraw?method=web3");
     expect(withdrawPathWithStatus("status=approved", undefined)).toBe(
       "/withdraw",
     );

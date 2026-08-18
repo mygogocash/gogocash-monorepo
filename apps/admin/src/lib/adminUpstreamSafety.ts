@@ -10,8 +10,7 @@ import { normalizeAdminApiUrl } from "@/lib/adminApiMode";
  */
 
 export type AdminUpstreamIssueCode =
-  | "ADMIN_UPSTREAM_MISSING"
-  | "ADMIN_UPSTREAM_UNSAFE_PUBLIC";
+  "ADMIN_UPSTREAM_MISSING" | "ADMIN_UPSTREAM_UNSAFE_PUBLIC";
 
 export type AdminUpstreamResolution =
   | { ok: true; url: string }
@@ -23,8 +22,8 @@ export function isRailwayRuntime(
 ): boolean {
   return Boolean(
     env.RAILWAY_ENVIRONMENT?.trim() ||
-      env.RAILWAY_SERVICE_NAME?.trim() ||
-      env.RAILWAY_PROJECT_ID?.trim(),
+    env.RAILWAY_SERVICE_NAME?.trim() ||
+    env.RAILWAY_PROJECT_ID?.trim(),
   );
 }
 
@@ -50,7 +49,10 @@ export function isUnsafePublicAdminUpstream(url: string): boolean {
   }
 
   // Public Railway TCP/HTTP proxy hosts (residual #407 hairpin).
-  if (hostname.endsWith(".up.railway.app") || hostname.endsWith(".railway.app")) {
+  if (
+    hostname.endsWith(".up.railway.app") ||
+    hostname.endsWith(".railway.app")
+  ) {
     return true;
   }
 

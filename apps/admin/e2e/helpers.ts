@@ -7,7 +7,7 @@ export async function adminSignIn(
 ): Promise<void> {
   await page.goto("/signin");
   await page.getByLabel(/email/i).fill(email);
-  await page.locator('#admin-signin-password').fill(password);
+  await page.locator("#admin-signin-password").fill(password);
   await page.getByRole("button", { name: /sign in|log in/i }).click();
   await page.waitForURL(/\/(dashboard|brands)/, { timeout: 45_000 });
 }

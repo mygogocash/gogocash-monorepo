@@ -555,10 +555,7 @@ export default function MissingOrdersManagement() {
                           </div>
                           <div className="flex items-center text-xs text-gray-500 dark:text-gray-400">
                             <span className="font-mono">{c.userId}</span>
-                            <CopyButton
-                              value={c.userId}
-                              title="Copy user ID"
-                            />
+                            <CopyButton value={c.userId} title="Copy user ID" />
                           </div>
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap sm:px-6 sm:py-4">

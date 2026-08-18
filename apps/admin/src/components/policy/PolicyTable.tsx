@@ -919,8 +919,7 @@ export default function PolicyTable() {
         category?: ResCategoryList;
         data?: { category?: ResCategoryList };
       };
-      let savedCategory =
-        responseBody.data?.category ?? responseBody.category;
+      let savedCategory = responseBody.data?.category ?? responseBody.category;
       if (!savedCategory?._id) {
         throw new Error("Policy save completed without category data.");
       }
@@ -1924,8 +1923,7 @@ export default function PolicyTable() {
                     Retiring <strong>{lifecycleDialog.category.name}</strong>{" "}
                     hides it from this Policy page, from category selection in
                     offer editing, and from the app&apos;s category list. Its
-                    name stays reserved and cannot be reused for a new
-                    category.
+                    name stays reserved and cannot be reused for a new category.
                   </p>
                   {/* The 30-day window mirrors CATEGORY_RETENTION_MS in
                       apps/api/src/policy/category-integrity.service.ts. */}
@@ -1960,8 +1958,8 @@ export default function PolicyTable() {
                 {typeof lifecycleDialog.category.revision === "number"
                   ? lifecycleDialog.category.revision
                   : "unavailable"}{" "}
-                — if this category changes before you confirm, you will be
-                asked to reload.
+                — if this category changes before you confirm, you will be asked
+                to reload.
               </p>
             </div>
 

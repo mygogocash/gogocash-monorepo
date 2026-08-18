@@ -92,10 +92,14 @@ describe("ConfirmDialog typed confirmation (checklist.design admin panel — dan
     const confirm = screen.getByRole("button", { name: "Confirm" });
     expect(confirm).toBeDisabled();
 
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "DELET" } });
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "DELET" },
+    });
     expect(confirm).toBeDisabled();
 
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "DELETE" } });
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "DELETE" },
+    });
     expect(confirm).toBeEnabled();
 
     fireEvent.click(confirm);

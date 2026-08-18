@@ -94,9 +94,13 @@ describe("resolveWithdrawAmountBreakdown", () => {
   });
 
   it("given missing or malformed amounts > then degrades to zeros rather than NaN", () => {
-    expect(
-      resolveWithdrawAmountBreakdown({ currency: "THB" }),
-    ).toEqual({ ggc: 0, mcb: null, fee: 0, total: 0, currency: "THB" });
+    expect(resolveWithdrawAmountBreakdown({ currency: "THB" })).toEqual({
+      ggc: 0,
+      mcb: null,
+      fee: 0,
+      total: 0,
+      currency: "THB",
+    });
   });
 
   // Floating-point guard: 0.1 + 0.2 style drift must not leak into a payout

@@ -2165,7 +2165,10 @@ describe("QuestTable management tabs", () => {
       screen.getAllByRole("combobox", { name: "Task type" })[2],
       "friend_referral",
     );
-    await user.type(screen.getAllByLabelText("English title")[2], "Invite a friend");
+    await user.type(
+      screen.getAllByLabelText("English title")[2],
+      "Invite a friend",
+    );
     dragTask(2, 1);
     dragTask(1, 0);
     fireEvent.change(screen.getByLabelText("Quest start date and time"), {

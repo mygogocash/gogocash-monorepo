@@ -50,12 +50,18 @@ export default function ResetPasswordForm() {
 
   if (invalidLink) {
     return (
-      <AuthShell title="Reset password" subtitle="This link is missing its token.">
+      <AuthShell
+        title="Reset password"
+        subtitle="This link is missing its token."
+      >
         <div className="text-left">
           <div className="mb-4 rounded-lg border border-red-300 bg-red-100 p-3 text-sm text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-400">
             Invalid reset link. Please request a new one.
           </div>
-          <Link href="/forgot-password" className="text-brand-500 hover:text-brand-600 dark:text-brand-400 text-sm">
+          <Link
+            href="/forgot-password"
+            className="text-brand-500 hover:text-brand-600 dark:text-brand-400 text-sm"
+          >
             Request a new reset link
           </Link>
         </div>
@@ -65,8 +71,14 @@ export default function ResetPasswordForm() {
 
   if (done) {
     return (
-      <AuthShell title="Password updated" subtitle="You can now sign in with your new password.">
-        <Link href="/signin" className="inline-block w-full rounded-lg bg-blue-600 px-4 py-3 text-center text-sm font-medium text-white hover:bg-blue-700">
+      <AuthShell
+        title="Password updated"
+        subtitle="You can now sign in with your new password."
+      >
+        <Link
+          href="/signin"
+          className="inline-block w-full rounded-lg bg-blue-600 px-4 py-3 text-center text-sm font-medium text-white hover:bg-blue-700"
+        >
           Go to sign in
         </Link>
       </AuthShell>
@@ -74,7 +86,10 @@ export default function ResetPasswordForm() {
   }
 
   return (
-    <AuthShell title="Reset password" subtitle={`Set a new password for ${email}.`}>
+    <AuthShell
+      title="Reset password"
+      subtitle={`Set a new password for ${email}.`}
+    >
       <form onSubmit={handleSubmit} className="text-left">
         {error && (
           <div className="mb-4 rounded-lg border border-red-300 bg-red-100 p-3 text-sm text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-400">
@@ -82,8 +97,20 @@ export default function ResetPasswordForm() {
           </div>
         )}
         <div className="space-y-6">
-          <PasswordField label="New password" value={password} onChange={setPassword} show={show} setShow={setShow} />
-          <PasswordField label="Confirm password" value={confirm} onChange={setConfirm} show={show} setShow={setShow} />
+          <PasswordField
+            label="New password"
+            value={password}
+            onChange={setPassword}
+            show={show}
+            setShow={setShow}
+          />
+          <PasswordField
+            label="Confirm password"
+            value={confirm}
+            onChange={setConfirm}
+            show={show}
+            setShow={setShow}
+          />
           <button
             type="submit"
             disabled={isLoading}

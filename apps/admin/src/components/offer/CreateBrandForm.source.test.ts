@@ -37,9 +37,7 @@ describe("CreateBrandForm — bug cluster #102–#105 (source signals)", () => {
     expect(formSource).toContain(
       'toast.error("Affiliate tracking URL is required.")',
     );
-    expect(formSource).toMatch(
-      /if \(!name\)[\s\S]*?if \(!link\)/,
-    );
+    expect(formSource).toMatch(/if \(!name\)[\s\S]*?if \(!link\)/);
   });
 
   it("#105 > API errors surface via getApiErrorMessage", () => {
@@ -108,9 +106,10 @@ describe("CreateBrandForm — #274/#275/#276 (source signals)", () => {
 });
 
 describe("PR #283 review fixes — fee-resolution race (HIGH-1) + fallback notice", () => {
-
   it("submit recomputes auto product-type rows with the submit-time fee", () => {
-    expect(formSource).toContain("finalizeProductTypeRows(productTypes, feePercent)");
+    expect(formSource).toContain(
+      "finalizeProductTypeRows(productTypes, feePercent)",
+    );
   });
 
   it("surfaces the fee fallback to the admin instead of silently using 30%", () => {

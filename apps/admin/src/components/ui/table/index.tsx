@@ -34,7 +34,7 @@ interface TableCellProps {
 
 // Table Component
 const Table: React.FC<TableProps> = ({ children, className }) => {
-  return <table className={`min-w-full  ${className}`}>{children}</table>;
+  return <table className={`min-w-full ${className}`}>{children}</table>;
 };
 
 // TableHeader Component
@@ -48,7 +48,11 @@ const TableBody: React.FC<TableBodyProps> = ({ children, className }) => {
 };
 
 // TableRow Component
-const TableRow: React.FC<TableRowProps> = ({ children, className, ...rest }) => {
+const TableRow: React.FC<TableRowProps> = ({
+  children,
+  className,
+  ...rest
+}) => {
   return (
     <tr className={className} {...rest}>
       {children}

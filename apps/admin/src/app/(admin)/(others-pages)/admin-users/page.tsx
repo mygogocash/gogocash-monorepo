@@ -2,7 +2,10 @@ import AdminUsersTable from "@/components/admin/AdminUsersTable";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import AdminManagementTabs from "@/components/admin/AdminManagementTabs";
 import { Metadata } from "next";
-import { awaitPageDynamicProps, type DefaultAppPageProps } from "@/lib/nextAppPageProps";
+import {
+  awaitPageDynamicProps,
+  type DefaultAppPageProps,
+} from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
   title: "Admin Users | TailAdmin - Next.js Dashboard Template",

@@ -27,9 +27,12 @@ export const OFFERS_MANAGEMENT_TABS = [
   },
 ] as const;
 
-export type OffersManagementTabId = (typeof OFFERS_MANAGEMENT_TABS)[number]["id"];
+export type OffersManagementTabId =
+  (typeof OFFERS_MANAGEMENT_TABS)[number]["id"];
 
-export function offersManagementTabFromSearch(tabParam: string | null): OffersManagementTabId {
+export function offersManagementTabFromSearch(
+  tabParam: string | null,
+): OffersManagementTabId {
   if (tabParam === "policy") return "policy";
   if (tabParam === "deeplink") return "deeplink";
   if (tabParam === "commission") return "commission";

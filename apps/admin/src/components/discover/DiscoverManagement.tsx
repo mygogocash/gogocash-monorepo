@@ -15,38 +15,62 @@ import { AdminTableSkeleton } from "@/components/common/AdminTableSkeleton";
 import toast from "react-hot-toast";
 import { useState } from "react";
 
-const TABS: DiscoverSectionType[] = ["hero_banner", "featured_merchant", "featured_category", "trending_offer"];
+const TABS: DiscoverSectionType[] = [
+  "hero_banner",
+  "featured_merchant",
+  "featured_category",
+  "trending_offer",
+];
 
 export default function DiscoverManagement() {
   const qc = useQueryClient();
   const [tab, setTab] = useState<DiscoverSectionType>("hero_banner");
   const [title, setTitle] = useState("");
 
-  const secQ = useQuery({ queryKey: ["admin", "discover", "sections"], queryFn: getDiscoverSections });
+  const secQ = useQuery({
+    queryKey: ["admin", "discover", "sections"],
+    queryFn: getDiscoverSections,
+  });
 
   const reorder = useMutation({
-    mutationFn: ({ type, order }: { type: DiscoverSectionType; order: string[] }) =>
-      putDiscoverReorder(type, order),
+    mutationFn: ({
+      type,
+      order,
+    }: {
+      type: DiscoverSectionType;
+      order: string[];
+    }) => putDiscoverReorder(type, order),
     onSuccess: () => {
       toast.success("Order saved");
-      void qc.invalidateQueries({ queryKey: ["admin", "discover", "sections"] });
+      void qc.invalidateQueries({
+        queryKey: ["admin", "discover", "sections"],
+      });
     },
   });
 
   const addItem = useMutation({
-    mutationFn: () => postDiscoverItem(tab, { title: title || "New item", referenceId: "ref_new" }),
+    mutationFn: () =>
+      postDiscoverItem(tab, {
+        title: title || "New item",
+        referenceId: "ref_new",
+      }),
     onSuccess: () => {
       toast.success("Added");
       setTitle("");
-      void qc.invalidateQueries({ queryKey: ["admin", "discover", "sections"] });
+      void qc.invalidateQueries({
+        queryKey: ["admin", "discover", "sections"],
+      });
     },
   });
 
   const del = useMutation({
-    mutationFn: ({ type, id }: { type: DiscoverSectionType; id: string }) => deleteDiscoverItem(type, id),
+    mutationFn: ({ type, id }: { type: DiscoverSectionType; id: string }) =>
+      deleteDiscoverItem(type, id),
     onSuccess: () => {
       toast.success("Removed");
-      void qc.invalidateQueries({ queryKey: ["admin", "discover", "sections"] });
+      void qc.invalidateQueries({
+        queryKey: ["admin", "discover", "sections"],
+      });
     },
   });
 
@@ -94,7 +118,12 @@ export default function DiscoverManagement() {
       </div>
 
       <div className="flex flex-wrap items-end gap-2">
-        <Input placeholder="New item title" value={title} onChange={(e) => setTitle(e.target.value)} className="max-w-xs" />
+        <Input
+          placeholder="New item title"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          className="max-w-xs"
+        />
         <Button size="sm" onClick={() => void addItem.mutateAsync()}>
           Add item
         </Button>
@@ -110,21 +139,32 @@ export default function DiscoverManagement() {
               className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-200 p-3 dark:border-gray-800"
             >
               <div>
-                <p className="font-medium text-gray-900 dark:text-white">{it.title}</p>
+                <p className="font-medium text-gray-900 dark:text-white">
+                  {it.title}
+                </p>
                 <p className="text-xs text-gray-500">{it.referenceId}</p>
               </div>
               <div className="flex gap-2">
-                <Button size="sm" variant="outline" onClick={() => move(idx, -1)}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => move(idx, -1)}
+                >
                   Up
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => move(idx, 1)}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => move(idx, 1)}
+                >
                   Down
                 </Button>
                 <Button
                   size="sm"
                   variant="outline"
                   onClick={() => {
-                    if (confirm("Delete item?")) void del.mutateAsync({ type: tab, id: it.id });
+                    if (confirm("Delete item?"))
+                      void del.mutateAsync({ type: tab, id: it.id });
                   }}
                 >
                   Delete

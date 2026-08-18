@@ -23,9 +23,9 @@
 
 ## 2. User Role
 
-| Role    | Access |
-|--------|--------|
-| Admin  | Full access: list categories, view and edit terms and conditions for each category. |
+| Role  | Access                                                                              |
+| ----- | ----------------------------------------------------------------------------------- |
+| Admin | Full access: list categories, view and edit terms and conditions for each category. |
 
 Only users who can access the GoGoCash Admin dashboard and the “Policy Management” menu item (under Brands Management) can manage policies.
 
@@ -62,17 +62,17 @@ Only users who can access the GoGoCash Admin dashboard and the “Policy Managem
 
 ## 4. Data Model (Conceptual)
 
-- **Category**  
+- **Category**
   - Same as in Category Management: e.g. `_id`, `name`, `image`, `createdAt`, `updatedAt`.
 
-- **Policy / Terms and conditions (per category)**  
+- **Policy / Terms and conditions (per category)**
   - **Category reference:** Link to one category (e.g. `categoryId` or `category_id`).
   - **Content:** The T&C text (plain or rich) for that category.
   - **Timestamps:** Optional `updatedAt` / `updatedBy` for audit.
 
 Backend may model this as:
 
-- A separate “policy” or “terms” resource with `categoryId` + `content`, or  
+- A separate “policy” or “terms” resource with `categoryId` + `content`, or
 - A field on the category entity (e.g. `termsAndConditions` or `policy_text`).
 
 The admin UI should align with whatever API the backend exposes (e.g. `GET/PUT /policy?categoryId=...` or `PATCH /category/:id` with a `termsAndConditions` field).
@@ -119,7 +119,7 @@ The admin UI should align with whatever API the backend exposes (e.g. `GET/PUT /
 
 - **Categories:** Reuse existing category list API (e.g. same as Category Management).
 - **Policies:** Either:
-  - `GET /policy?categoryId=:id` and `PUT /policy` (body: `categoryId`, `content`), or  
+  - `GET /policy?categoryId=:id` and `PUT /policy` (body: `categoryId`, `content`), or
   - `GET /category/:id` and `PATCH /category/:id` with `{ termsAndConditions: "..." }`.
 
 Until the backend is defined, the UI can be built with mock data keyed by `categoryId` and later wired to the real API.

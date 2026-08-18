@@ -44,9 +44,9 @@ It cannot see arbitrary values (`bg-[#fff]`), computed class names, or `.css`.
 
 Two conventions are live, and they are not interchangeable — pick by surface size:
 
-| Surface | Treatment | Reference |
-| --- | --- | --- |
-| Badge / pill | `dark:bg-error-500/15 dark:text-error-400` | `src/lib/adminPayoutStatus.ts` |
+| Surface               | Treatment                                                        | Reference                           |
+| --------------------- | ---------------------------------------------------------------- | ----------------------------------- |
+| Badge / pill          | `dark:bg-error-500/15 dark:text-error-400`                       | `src/lib/adminPayoutStatus.ts`      |
 | Bordered alert / tile | `dark:border-error-800 dark:bg-error-950/30 dark:text-error-200` | `src/lib/dashboardAlertSeverity.ts` |
 
 Keep such maps in `src/lib/` rather than inline in a component: a class map in a
@@ -151,31 +151,33 @@ Never hand-roll image fallbacks: use `pathImage()` (`src/utils/helper.ts`) for U
 `StatusTag` (`src/components/ui/StatusTag.tsx`) wraps `STATUS_BADGE_BASE` (see §6.1) — pass per-status color classes via `className`; children are the status text.
 
 **`src/components/ui/button/`** — design-system buttons (no barrel; import each directly). All fixed-height, flexible-width:
-| Component | Shape |
-|---|---|
-| `PrimaryButton` | 44px (`h-11`), `px-4`. `variant`: `default` (white outline + shadow), `blue` (brand-filled), `outline` (white fill + 2px `brand-500` border) |
-| `SecondaryButton` | 36px (`h-9`), `px-3`. `variant`: `default` / `blue` |
-| `SupportButton` | 28px (`h-7`), `text-xs` outline, rendered as a Next `Link` (also exports `SUPPORT_BUTTON_CLASS` for native `<button>`s, e.g. pagination) |
-| `TextButton` | 36px borderless brand-blue text-link (inline actions) |
-| `SearchBar` | 36px compact `text-xs` text input (`min-w-[200px]`) |
-| `SortByDropdown` | 36px compact `text-xs` `<select>` (`min-w-[124px]`) |
+
+| Component         | Shape                                                                                                                                        |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PrimaryButton`   | 44px (`h-11`), `px-4`. `variant`: `default` (white outline + shadow), `blue` (brand-filled), `outline` (white fill + 2px `brand-500` border) |
+| `SecondaryButton` | 36px (`h-9`), `px-3`. `variant`: `default` / `blue`                                                                                          |
+| `SupportButton`   | 28px (`h-7`), `text-xs` outline, rendered as a Next `Link` (also exports `SUPPORT_BUTTON_CLASS` for native `<button>`s, e.g. pagination)     |
+| `TextButton`      | 36px borderless brand-blue text-link (inline actions)                                                                                        |
+| `SearchBar`       | 36px compact `text-xs` text input (`min-w-[200px]`)                                                                                          |
+| `SortByDropdown`  | 36px compact `text-xs` `<select>` (`min-w-[124px]`)                                                                                          |
 
 **`src/components/common/`** — app building blocks:
-| Component | Purpose |
-|---|---|
-| `PageBreadCrumb` | Page title + breadcrumb row |
+
+| Component                | Purpose                                                                                                                                                                           |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PageBreadCrumb`         | Page title + breadcrumb row                                                                                                                                                       |
 | `ComponentCard` / `Card` | Card containers. **Note:** `ComponentCard` is a TailAdmin demo wrapper (renders a hardcoded sample table) — use the §5 card shell for real features. See `COMPONENTCARD_USAGE.md` |
-| `SectionTabs` | Reusable underlined sub-nav tab row (used by Users/Admin management tabs) |
-| `ChartTab` | Day/Week/Monthly/Quarterly/Annually chart toggle |
-| `AdminPaginationBar` | Standard list pagination |
-| `AdminTableSkeleton` | Loading state for tables |
-| `AdminQueryError` | Standard error state for queries |
-| `SearchTable` | Search input for tables |
-| `NoData` | Standard empty-state placeholder (dashed box, "No Data" headline + optional subtext) |
-| `StackedDateTime` | Two-line table cell: `dd/mm/yyyy` date over a lighter 24-hour time (invalid/empty → "—") |
-| `RemoteOrBlobImage` | Image that handles remote URLs + blob previews |
-| `ThemeToggleButton` | Light/dark toggle |
-| `GridShape` | Decorative background |
+| `SectionTabs`            | Reusable underlined sub-nav tab row (used by Users/Admin management tabs)                                                                                                         |
+| `ChartTab`               | Day/Week/Monthly/Quarterly/Annually chart toggle                                                                                                                                  |
+| `AdminPaginationBar`     | Standard list pagination                                                                                                                                                          |
+| `AdminTableSkeleton`     | Loading state for tables                                                                                                                                                          |
+| `AdminQueryError`        | Standard error state for queries                                                                                                                                                  |
+| `SearchTable`            | Search input for tables                                                                                                                                                           |
+| `NoData`                 | Standard empty-state placeholder (dashed box, "No Data" headline + optional subtext)                                                                                              |
+| `StackedDateTime`        | Two-line table cell: `dd/mm/yyyy` date over a lighter 24-hour time (invalid/empty → "—")                                                                                          |
+| `RemoteOrBlobImage`      | Image that handles remote URLs + blob previews                                                                                                                                    |
+| `ThemeToggleButton`      | Light/dark toggle                                                                                                                                                                 |
+| `GridShape`              | Decorative background                                                                                                                                                             |
 
 ### 6.1 Formatting conventions (always use these helpers)
 

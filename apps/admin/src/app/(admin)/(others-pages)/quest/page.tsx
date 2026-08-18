@@ -1,7 +1,10 @@
 import { Metadata } from "next";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import QuestSubNav from "@/components/quest/QuestSubNav";
-import { awaitPageDynamicProps, type DefaultAppPageProps } from "@/lib/nextAppPageProps";
+import {
+  awaitPageDynamicProps,
+  type DefaultAppPageProps,
+} from "@/lib/nextAppPageProps";
 import QuestPageClient from "./QuestPageClient";
 
 export const metadata: Metadata = {

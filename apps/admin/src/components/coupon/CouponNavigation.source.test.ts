@@ -26,9 +26,7 @@ describe("coupon history and per-coupon insight navigation", () => {
     expect(couponPage).toContain('pageTitle="Coupon History"');
     expect(couponPage).toContain("<CouponTable />");
     expect(couponPage).not.toContain("CouponSubNav");
-    expect(sidebar).toMatch(
-      /name:\s*"Coupon History",\s*path:\s*"\/coupon"/,
-    );
+    expect(sidebar).toMatch(/name:\s*"Coupon History",\s*path:\s*"\/coupon"/);
     expect(sidebar).not.toContain('path: "/coupon/history"');
   });
 

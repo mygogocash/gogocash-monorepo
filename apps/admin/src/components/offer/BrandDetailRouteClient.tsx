@@ -3,10 +3,7 @@
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import FormOffer from "@/components/offer/FormOffer";
 import { fetcher } from "@/lib/axios/client";
-import {
-  emptyOfferRequestForm,
-  offerToEditForm,
-} from "@/lib/offerEditForm";
+import { emptyOfferRequestForm, offerToEditForm } from "@/lib/offerEditForm";
 import type { Offer } from "@/types/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
@@ -45,7 +42,9 @@ export default function BrandDetailRouteClient({
   }
 
   const invalidateOffer = () => {
-    void queryClient.invalidateQueries({ queryKey: ["getOffersDetailData", offerId] });
+    void queryClient.invalidateQueries({
+      queryKey: ["getOffersDetailData", offerId],
+    });
     void queryClient.invalidateQueries({ queryKey: ["offers", "list"] });
   };
 

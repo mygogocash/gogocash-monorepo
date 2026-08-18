@@ -54,7 +54,7 @@ function ReferralConfigForm({
   };
 
   return (
-    <section className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03] sm:p-6">
+    <section className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
           Referral program
@@ -184,7 +184,10 @@ export default function ReferralManagement() {
     return () => clearTimeout(t);
   }, [search]);
 
-  const cfgQ = useQuery({ queryKey: ["admin", "ref", "cfg"], queryFn: getReferralConfig });
+  const cfgQ = useQuery({
+    queryKey: ["admin", "ref", "cfg"],
+    queryFn: getReferralConfig,
+  });
   const listQ = useQuery({
     queryKey: ["admin", "ref", "list", page, debouncedSearch, refStatus],
     queryFn: () =>
@@ -287,7 +290,11 @@ export default function ReferralManagement() {
   return (
     <div className="space-y-8">
       {cfgQ.data && (
-        <ReferralConfigForm key={cfgQ.dataUpdatedAt} initial={cfgQ.data} onSave={saveReferralConfig} />
+        <ReferralConfigForm
+          key={cfgQ.dataUpdatedAt}
+          initial={cfgQ.data}
+          onSave={saveReferralConfig}
+        />
       )}
 
       <section className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
@@ -472,10 +479,16 @@ export default function ReferralManagement() {
         )}
       </section>
 
-      <Modal isOpen={Boolean(treeUser)} onClose={() => setTreeUser(null)} className="max-w-md p-6">
+      <Modal
+        isOpen={Boolean(treeUser)}
+        onClose={() => setTreeUser(null)}
+        className="max-w-md p-6"
+      >
         {treeQ.data ? (
           <div className="text-sm text-gray-800 dark:text-gray-200">
-            <h4 className="font-semibold text-gray-900 dark:text-white">Referral tree</h4>
+            <h4 className="font-semibold text-gray-900 dark:text-white">
+              Referral tree
+            </h4>
             <pre className="mt-3 max-h-64 overflow-auto rounded bg-gray-50 p-3 text-xs dark:bg-gray-900">
               {JSON.stringify(treeQ.data, null, 2)}
             </pre>

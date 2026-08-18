@@ -333,9 +333,7 @@ export default function BrandFirstCreateForm() {
                   type="radio"
                   checked={integrationMode === mode}
                   onChange={() => setIntegrationMode(mode)}
-                  disabled={
-                    mode !== "none" && !canManageAffiliateRoutes
-                  }
+                  disabled={mode !== "none" && !canManageAffiliateRoutes}
                 />
                 {label}
               </label>

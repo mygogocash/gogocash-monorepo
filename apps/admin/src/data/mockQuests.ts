@@ -34,7 +34,12 @@ export const MOCK_QUESTS: QuestDetails[] = [
         offerName: "Adidas TH - CPS",
         points: 75,
         completionLimit: "once",
-        condition: { operator: ">=", metric: "sale", amount: 100, currency: "THB" },
+        condition: {
+          operator: ">=",
+          metric: "sale",
+          amount: 100,
+          currency: "THB",
+        },
         link: "https://www.adidas.co.th",
       },
       {

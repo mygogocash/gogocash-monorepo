@@ -3,9 +3,15 @@
 import { useQueries } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { fetcher } from "@/lib/axios/client";
-import { BANNER_ADMIN_SURFACE_ORDER, BANNER_ADMIN_SURFACES } from "@/lib/bannerAdminSurfaces";
+import {
+  BANNER_ADMIN_SURFACE_ORDER,
+  BANNER_ADMIN_SURFACES,
+} from "@/lib/bannerAdminSurfaces";
 import { getBannerSlotDescriptors } from "@/lib/bannerSlotDescriptors";
-import { listInactiveBannerSlots, type InactiveBannerSlotReason } from "@/lib/bannerSlotStatus";
+import {
+  listInactiveBannerSlots,
+  type InactiveBannerSlotReason,
+} from "@/lib/bannerSlotStatus";
 import type { BannerData } from "@/types/banner";
 import Link from "next/link";
 
@@ -52,26 +58,40 @@ export default function BannerInactiveSlotsSection() {
         );
 
         return (
-          <section key={surfaceId} aria-labelledby={`inactive-banner-${surfaceId}-title`}>
+          <section
+            key={surfaceId}
+            aria-labelledby={`inactive-banner-${surfaceId}-title`}
+          >
             <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-              <h4 id={`inactive-banner-${surfaceId}-title`} className="text-sm font-semibold text-gray-900 dark:text-white">
+              <h4
+                id={`inactive-banner-${surfaceId}-title`}
+                className="text-sm font-semibold text-gray-900 dark:text-white"
+              >
                 {surface.listTitle}
               </h4>
               <Link
                 href={surface.editHref}
-                className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-400"
+                className="text-brand-600 dark:text-brand-400 text-xs font-medium hover:underline"
               >
                 Edit on banner page
               </Link>
             </div>
             {q.isLoading ? (
-              <p className="text-sm text-gray-500 dark:text-gray-400">Loading…</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400">
+                Loading…
+              </p>
             ) : q.isError ? (
-              <p className="text-sm text-red-600 dark:text-red-400" role="alert">
+              <p
+                className="text-sm text-red-600 dark:text-red-400"
+                role="alert"
+              >
                 Could not load banner data.
               </p>
             ) : inactive.length === 0 ? (
-              <p className="text-sm text-gray-500 dark:text-gray-400">No inactive slots (empty, incomplete, disabled, or past end date).</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400">
+                No inactive slots (empty, incomplete, disabled, or past end
+                date).
+              </p>
             ) : (
               <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
                 <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
@@ -80,16 +100,28 @@ export default function BannerInactiveSlotsSection() {
                   </caption>
                   <thead className="bg-gray-50 dark:bg-gray-800">
                     <tr>
-                      <th scope="col" className="px-4 py-2 text-left text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                      <th
+                        scope="col"
+                        className="px-4 py-2 text-left text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400"
+                      >
                         Placement
                       </th>
-                      <th scope="col" className="px-4 py-2 text-left text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                      <th
+                        scope="col"
+                        className="px-4 py-2 text-left text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400"
+                      >
                         Status
                       </th>
-                      <th scope="col" className="px-4 py-2 text-left text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                      <th
+                        scope="col"
+                        className="px-4 py-2 text-left text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400"
+                      >
                         Link
                       </th>
-                      <th scope="col" className="px-4 py-2 text-left text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                      <th
+                        scope="col"
+                        className="px-4 py-2 text-left text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400"
+                      >
                         Image
                       </th>
                     </tr>
@@ -102,10 +134,11 @@ export default function BannerInactiveSlotsSection() {
                         className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/80"
                         onClick={() => router.push(surface.editHref)}
                       >
-                        <td className="whitespace-nowrap px-4 py-2 text-sm text-gray-900 dark:text-gray-100">
-                          {slotDescriptors.find(({ slot }) => slot === row.slot)?.label ?? row.slot}
+                        <td className="px-4 py-2 text-sm whitespace-nowrap text-gray-900 dark:text-gray-100">
+                          {slotDescriptors.find(({ slot }) => slot === row.slot)
+                            ?.label ?? row.slot}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-2 text-sm">
+                        <td className="px-4 py-2 text-sm whitespace-nowrap">
                           <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                             Inactive · {inactiveReasonLabel(row.reason)}
                           </span>
@@ -117,15 +150,17 @@ export default function BannerInactiveSlotsSection() {
                               target="_blank"
                               rel="noopener noreferrer"
                               onClick={(ev) => ev.stopPropagation()}
-                              className="break-all text-brand-600 hover:underline dark:text-brand-400"
+                              className="text-brand-600 dark:text-brand-400 break-all hover:underline"
                             >
                               {row.link}
                             </a>
                           ) : (
-                            <span className="text-gray-400 dark:text-gray-500">—</span>
+                            <span className="text-gray-400 dark:text-gray-500">
+                              —
+                            </span>
                           )}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-2 text-sm text-gray-600 dark:text-gray-400">
+                        <td className="px-4 py-2 text-sm whitespace-nowrap text-gray-600 dark:text-gray-400">
                           {row.hasImageId ? "Yes" : "No"}
                         </td>
                       </tr>

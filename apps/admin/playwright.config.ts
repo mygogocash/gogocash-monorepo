@@ -40,10 +40,13 @@ export default defineConfig({
           timeout: 120_000,
           reuseExistingServer: !process.env.CI,
           env: {
-            NEXT_PUBLIC_API_URL: process.env.E2E_API_URL ?? "http://localhost:8080",
+            NEXT_PUBLIC_API_URL:
+              process.env.E2E_API_URL ?? "http://localhost:8080",
             NEXTAUTH_URL: process.env.E2E_ADMIN_URL ?? "http://localhost:3000",
-            NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET ?? "e2e-local-nextauth-secret",
-            NEXT_PUBLIC_APP_URL: process.env.E2E_APP_URL ?? "http://localhost:8081",
+            NEXTAUTH_SECRET:
+              process.env.NEXTAUTH_SECRET ?? "e2e-local-nextauth-secret",
+            NEXT_PUBLIC_APP_URL:
+              process.env.E2E_APP_URL ?? "http://localhost:8081",
           },
         },
       }),

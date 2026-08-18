@@ -85,7 +85,11 @@ export default function ConfirmDialog({
         {typedConfirmation !== undefined ? (
           <div className="mt-4">
             <label className="text-xs font-medium text-gray-500 dark:text-gray-400">
-              Type <span className="font-semibold text-gray-900 dark:text-white">{typedConfirmation}</span> to confirm
+              Type{" "}
+              <span className="font-semibold text-gray-900 dark:text-white">
+                {typedConfirmation}
+              </span>{" "}
+              to confirm
             </label>
             <input
               type="text"

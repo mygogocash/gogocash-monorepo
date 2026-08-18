@@ -33,7 +33,9 @@ vi.mock("@/lib/api", () => ({
     getFee: vi.fn().mockResolvedValue([{ system: 30 }]),
   },
 }));
-vi.mock("@/lib/axios/client", () => ({ fetcher: vi.fn().mockResolvedValue([]) }));
+vi.mock("@/lib/axios/client", () => ({
+  fetcher: vi.fn().mockResolvedValue([]),
+}));
 
 function renderForm() {
   return render(<CreateBrandForm />);
@@ -45,9 +47,7 @@ describe("CreateBrandForm app-deeplink auto-generation (#517)", () => {
   it("no longer renders a manual GoGoCash app tracking link input", () => {
     renderForm();
     // The manual field carried this exact id; it must be gone.
-    expect(
-      document.getElementById("create-brand-app-deeplink"),
-    ).toBeNull();
+    expect(document.getElementById("create-brand-app-deeplink")).toBeNull();
   });
 
   it("keeps the required Affiliate tracking URL input", () => {

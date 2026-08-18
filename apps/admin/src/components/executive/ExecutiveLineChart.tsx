@@ -30,7 +30,10 @@ export function ExecutiveLineChart({
   dual,
   valueLabel = "Value",
   value2Label = "Series B",
-  formatY = (n) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : `${(n / 1000).toFixed(0)}k`),
+  formatY = (n) =>
+    n >= 1_000_000
+      ? `${(n / 1_000_000).toFixed(1)}M`
+      : `${(n / 1000).toFixed(0)}k`,
 }: Props) {
   const chartReady = useChartLayoutReady();
   const { theme: appTheme } = useTheme();
@@ -62,7 +65,9 @@ export function ExecutiveLineChart({
 
   return (
     <div className="rounded-xl border border-gray-200/90 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900/60">
-      <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{title}</h3>
+      <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+        {title}
+      </h3>
       <div className="mt-4 h-56 w-full min-w-[200px]">
         {!chartReady ? (
           <div
@@ -73,9 +78,16 @@ export function ExecutiveLineChart({
           </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%" debounce={50}>
-            <LineChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+            <LineChart
+              data={data}
+              margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+            >
               <CartesianGrid strokeDasharray="3 3" stroke={chartPalette.grid} />
-              <XAxis dataKey="label" tick={{ fontSize: 11, fill: chartPalette.axis }} stroke={chartPalette.axis} />
+              <XAxis
+                dataKey="label"
+                tick={{ fontSize: 11, fill: chartPalette.axis }}
+                stroke={chartPalette.axis}
+              />
               <YAxis
                 tickFormatter={formatY}
                 tick={{ fontSize: 11, fill: chartPalette.axis }}
@@ -83,7 +95,10 @@ export function ExecutiveLineChart({
                 stroke={chartPalette.axis}
               />
               <Tooltip
-                formatter={(value, name) => [safeFormat(value), typeof name === "string" && name ? name : valueLabel]}
+                formatter={(value, name) => [
+                  safeFormat(value),
+                  typeof name === "string" && name ? name : valueLabel,
+                ]}
                 contentStyle={{
                   borderRadius: 8,
                   border: `1px solid ${chartPalette.tooltipBorder}`,
@@ -93,7 +108,14 @@ export function ExecutiveLineChart({
                 }}
                 labelStyle={{ color: chartPalette.tooltipColor }}
               />
-              <Line type="monotone" dataKey="value" name={valueLabel} stroke="#465fff" strokeWidth={2} dot={false} />
+              <Line
+                type="monotone"
+                dataKey="value"
+                name={valueLabel}
+                stroke="#465fff"
+                strokeWidth={2}
+                dot={false}
+              />
               {dual ? (
                 <Line
                   type="monotone"

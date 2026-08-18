@@ -19,7 +19,8 @@ export default function ConversionSubNav() {
   const listTab = searchParams.get("tab") === "created" ? "created" : "lists";
 
   const listsActive = !isAddPage && !isTransactionsPage && listTab === "lists";
-  const createdActive = !isAddPage && !isTransactionsPage && listTab === "created";
+  const createdActive =
+    !isAddPage && !isTransactionsPage && listTab === "created";
   const addActive = isAddPage;
   const transactionsActive = isTransactionsPage;
 
