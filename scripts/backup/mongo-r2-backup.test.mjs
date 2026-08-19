@@ -218,6 +218,38 @@ test("backup image > pins MongoDB 8.3-compatible tools and copies only mongodump
   );
 });
 
+// aws-cli v2.23.0+ turns on default CRC checksums that Cloudflare R2 rejects
+// with 501 Not Implemented, crashing every backup. The producer image MUST pin
+// the CLI below 2.23.0; an unpinned `awscli-exe-linux-x86_64.zip` silently
+// re-breaks R2 on the next rebuild. See aws/aws-cli#9214.
+test("backup image > pins aws-cli below the 2.23.0 R2 checksum break", () => {
+  const pin = dockerfile.match(/AWSCLI_VERSION=(\d+)\.(\d+)\.(\d+)/);
+  assert.ok(pin, "Dockerfile must pin AWSCLI_VERSION (not the unversioned zip)");
+  const [major, minor] = [Number(pin[1]), Number(pin[2])];
+  assert.ok(
+    major === 2 && minor < 23,
+    `aws-cli must be pinned < 2.23.0 for R2; found ${pin[1]}.${pin[2]}.${pin[3]}`,
+  );
+  // The download URL must consume the pin, not fetch "latest".
+  assert.match(
+    dockerfile,
+    /awscli-exe-linux-x86_64-\$\{AWSCLI_VERSION\}\.zip/,
+    "the aws-cli download must use the pinned ${AWSCLI_VERSION}, never the unversioned latest zip",
+  );
+  assert.doesNotMatch(
+    dockerfile,
+    /awscli-exe-linux-x86_64\.zip/,
+    "must not download the unversioned (latest) aws-cli zip",
+  );
+});
+
+// The pin is the real fix, but keep the documented env workaround wired too so
+// the low-level s3api calls stay R2-safe if the pin is ever bumped.
+test("mongo-r2-backup.sh > disables default aws-cli upload checksums for R2", () => {
+  assert.match(script, /AWS_REQUEST_CHECKSUM_CALCULATION=when_required/);
+  assert.match(script, /AWS_RESPONSE_CHECKSUM_VALIDATION=when_required/);
+});
+
 test("local restore proof > is immutable, isolated, exact, and self-cleaning", () => {
   assert.match(
     localRestoreProof,

@@ -122,6 +122,14 @@ fi
 export AWS_ACCESS_KEY_ID="$MONGO_BACKUP_R2_ACCESS_KEY_ID"
 export AWS_SECRET_ACCESS_KEY="$MONGO_BACKUP_R2_SECRET_ACCESS_KEY"
 export AWS_DEFAULT_REGION=auto   # R2 ignores region; the aws cli demands one
+# aws-cli v2.23.0+ sends CRC integrity checksums on every upload by default;
+# Cloudflare R2 rejects them (501 Not Implemented). The Dockerfile pins the CLI
+# below that version, which is what actually fixes the high-level `aws s3 cp`
+# streaming upload. These only relax the low-level s3api calls (head/copy/delete/
+# list), and cost nothing on the pinned CLI — defense-in-depth if the pin ever
+# moves. See aws/aws-cli#9214.
+export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
+export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
 
 label="${BACKUP_LABEL:-railway}"
 stamp="$(date -u +%Y-%m-%dT%H%M%SZ)"
