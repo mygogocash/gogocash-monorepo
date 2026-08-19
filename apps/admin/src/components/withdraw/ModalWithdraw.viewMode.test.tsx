@@ -1,0 +1,266 @@
+// @vitest-environment happy-dom
+/**
+ * The withdraw modal has two versions:
+ *
+ *   Pending      — the editable form: decide, attach evidence, save.
+ *   Anything else — a read-only record of the decision already made.
+ *
+ * The read-only half is not cosmetic. The API's transition table is
+ * `approved -> approved` and `rejected -> rejected`, so an editable form on a
+ * settled request is a dead end: every save it offers is refused with a 409.
+ * The operator only discovers that after clicking Save.
+ *
+ * What each version shows differs by outcome, because the EVIDENCE differs:
+ * an approval is proven by a payment slip, a rejection by its reason.
+ */
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import React from "react";
+
+const mocks = vi.hoisted(() => ({
+  patch: vi.fn(),
+  fetchData: vi.fn(),
+  toastError: vi.fn(),
+}));
+
+vi.mock("@/lib/axios/client", () => ({ default: { patch: mocks.patch } }));
+vi.mock("react-hot-toast", () => ({
+  default: { error: mocks.toastError, success: vi.fn() },
+}));
+vi.mock("@/hooks/useDataSession", () => ({
+  useDataSession: () => ({ user: { email: "admin@gogocash.co" } }),
+}));
+vi.mock("./ManualWithdrawMarkPaid", () => ({
+  ManualWithdrawMarkPaid: () => null,
+}));
+// next/image needs a loader in this environment; the slip preview only has to
+// be present, not actually fetched.
+vi.mock("@/components/common/RemoteOrBlobImage", () => ({
+  RemoteOrBlobImage: (props: { alt?: string }) => (
+    <div data-testid="slip-image">{props.alt}</div>
+  ),
+}));
+
+import ModalWithdraw from "./ModalWithdraw";
+import type { WithdrawRequestForm } from "./types";
+
+const baseRow = {
+  _id: "w_1",
+  method: "bank_transfer",
+  amount_total: 500,
+  amount_net: 480,
+  percent_fee: 4,
+  currency: "THB",
+  account_name: "Somchai",
+  account_number: "1234567890",
+  bank_name: "SCB",
+  address: "",
+  tx_hash: "",
+  tx_hash_record: "",
+  slip_file: "",
+  createdAt: "2026-08-11T13:30:55.000Z",
+  user_id: {
+    _id: "u_1",
+    username: "somchai",
+    email: "somchai@example.com",
+    address: "",
+  },
+};
+
+type Row = Parameters<typeof ModalWithdraw>[0]["openModal"];
+const rowWith = (overrides: Record<string, unknown>) =>
+  ({ ...baseRow, ...overrides }) as unknown as Row;
+
+function Harness({ row }: { row: Row }) {
+  const [form, setForm] = React.useState<WithdrawRequestForm>({
+    id: "w_1",
+    file: null,
+    status: (row as { status: string }).status,
+    rejection_reason: "",
+  });
+  return (
+    <ModalWithdraw
+      openModal={row}
+      setOpenModal={() => {}}
+      form={form}
+      setForm={setForm}
+      fetchData={mocks.fetchData}
+    />
+  );
+}
+
+const saveButton = () =>
+  screen.queryByRole("button", { name: /save changes/i });
+const closeButton = () => screen.queryByRole("button", { name: /^close$/i });
+const statusSelect = () => screen.queryByRole("combobox");
+// The field's own label, anchored to the start of the text. A loose
+// /Payment slip/i match also hits the dialog's description paragraph, which
+// mentions the slip too — that made an earlier version of these assertions
+// read the wrong element and pass regardless of the label.
+const slipLabel = () =>
+  [...document.querySelectorAll('[role="dialog"] p')].find((el) =>
+    (el.textContent ?? "").startsWith("Payment slip"),
+  ) as HTMLElement | undefined;
+const body = () =>
+  (document.querySelector('[role="dialog"]') as HTMLElement).innerText;
+
+beforeEach(() => {
+  mocks.patch.mockReset().mockResolvedValue({ data: {} });
+  mocks.fetchData.mockReset();
+  mocks.toastError.mockReset();
+});
+
+afterEach(() => cleanup());
+
+describe("withdraw modal > version 1: pending", () => {
+  it("is editable — status can be changed and saved", () => {
+    render(<Harness row={rowWith({ status: "pending" })} />);
+
+    expect(statusSelect()).toBeTruthy();
+    expect(saveButton()).toBeTruthy();
+    expect(closeButton()).toBeTruthy();
+  });
+});
+
+describe("withdraw modal > version 2: already decided", () => {
+  it("an approved request is read-only, with no way to submit a change", () => {
+    render(
+      <Harness row={rowWith({ status: "approved", slip_file: "s.png" })} />,
+    );
+
+    // The dead end this removes: the API refuses approved -> anything.
+    expect(statusSelect()).toBeNull();
+    expect(saveButton()).toBeNull();
+    expect(closeButton()).toBeTruthy();
+  });
+
+  it("an approved request shows payout, slip and status — and no rejection reason", () => {
+    render(
+      <Harness
+        row={rowWith({
+          status: "approved",
+          slip_file: "slip.png",
+          rejection_reason: "should not appear",
+        })}
+      />,
+    );
+
+    expect(body()).toMatch(/Total Payout/);
+    expect(screen.getByTestId("slip-image")).toBeInTheDocument();
+    expect(body()).toMatch(/Status/);
+    expect(body()).toMatch(/Approved/i);
+    expect(body()).not.toMatch(/should not appear/);
+  });
+
+  it("a rejected request shows payout, status and the reason — and no slip section", () => {
+    render(
+      <Harness
+        row={rowWith({
+          status: "rejected",
+          rejection_reason: "Account name does not match.",
+        })}
+      />,
+    );
+
+    expect(body()).toMatch(/Total Payout/);
+    expect(body()).toMatch(/Status/);
+    expect(body()).toMatch(/Rejected/i);
+    expect(body()).toMatch(/Account name does not match\./);
+    // A rejection has no payout evidence — offering an empty slip slot would
+    // imply one was expected. Asserted on the slip SECTION, not the words
+    // "payment slip": the dialog's own description mentions them, so a plain
+    // text match fails while the layout is correct.
+    expect(screen.queryByTestId("slip-image")).toBeNull();
+    expect(body()).not.toMatch(/No payment slip attached/i);
+  });
+
+  // Paid is a settled payout proven by a transaction hash rather than a slip.
+  // It renders like an approval so it reads as "done" without the data being
+  // changed — merging the two statuses is a separate, money-path decision.
+  it("a paid request reads like an approved one", () => {
+    render(<Harness row={rowWith({ status: "paid", slip_file: "s.png" })} />);
+
+    expect(statusSelect()).toBeNull();
+    expect(saveButton()).toBeNull();
+    expect(body()).toMatch(/Total Payout/);
+    expect(body()).toMatch(/Paid/i);
+  });
+
+  it("says so when an approved request has no slip on file", () => {
+    render(<Harness row={rowWith({ status: "approved", slip_file: "" })} />);
+
+    // Absence has to be visible: "no proof was attached" and "I have not
+    // scrolled to it" must not look the same on a settled payout.
+    expect(body()).toMatch(/No payment slip attached/i);
+  });
+});
+
+describe("withdraw modal > approving requires payout evidence", () => {
+  it("blocks Save when approving a request with no slip", async () => {
+    const user = userEvent.setup();
+    render(<Harness row={rowWith({ status: "pending", slip_file: "" })} />);
+
+    await user.selectOptions(statusSelect()!, "approved");
+
+    // The API refuses this with a 409 anyway; the block only stops the operator
+    // finding out after clicking Save.
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it("allows Save when a slip is already on file", async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness row={rowWith({ status: "pending", slip_file: "stored.png" })} />,
+    );
+
+    await user.selectOptions(statusSelect()!, "approved");
+
+    // Evidence already attached — approval must not demand a fresh upload.
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+  });
+
+  // The label is the contract the operator reads before acting. It said
+  // "(optional)" while the API refused approvals without evidence — the field
+  // promised something the server would not honour.
+  it("presents the slip as required by default, not optional", () => {
+    render(<Harness row={rowWith({ status: "pending", slip_file: "" })} />);
+
+    const slipHeading = slipLabel()!;
+    expect(slipHeading.textContent).not.toMatch(/optional/i);
+  });
+
+  it("blocks Save on a pending request until a slip exists", async () => {
+    render(<Harness row={rowWith({ status: "pending", slip_file: "" })} />);
+
+    // Nothing changed yet, so Save is disabled on dirtiness alone; the point is
+    // that attaching evidence is the thing that unlocks it.
+    expect(saveButton()).toBeDisabled();
+  });
+
+  // A rejection sends no money, so there is no slip to attach. Requiring one
+  // here would make rejecting impossible — the operator would have to upload
+  // something meaningless to get past the block.
+  it("marks the slip optional when rejecting", async () => {
+    const user = userEvent.setup();
+    render(<Harness row={rowWith({ status: "pending", slip_file: "" })} />);
+
+    await user.selectOptions(statusSelect()!, "rejected");
+
+    const slipHeading = slipLabel()!;
+    expect(slipHeading.textContent).toMatch(/optional/i);
+  });
+
+  it("does not demand a slip for a rejection", async () => {
+    const user = userEvent.setup();
+    render(<Harness row={rowWith({ status: "pending", slip_file: "" })} />);
+
+    await user.selectOptions(statusSelect()!, "rejected");
+    await user.type(
+      screen.getByRole("textbox", { name: /reason/i }),
+      "Account closed",
+    );
+
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+  });
+});
