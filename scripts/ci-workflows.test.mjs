@@ -331,6 +331,29 @@ test('the security rotation contract runs in a gate, not only by hand', () => {
   );
 });
 
+test('ci.yml secret scan invokes gitleaks without npm', () => {
+  // Same failure mode as the rotation contract above. `secrets` has no
+  // setup-node, so `npm run secret-scan` dies on EBADDEVENGINES (image npm
+  // 10.9.8 vs `>=11.17.0 <13`) and the clean-tree scan never runs. DevSecOps
+  // already calls `gitleaks` directly; this job must match.
+  const secrets = jobBlock(read(CI), 'secrets');
+  assert.match(
+    secrets,
+    /gitleaks dir \./,
+    'clean-tree scan must invoke gitleaks directly',
+  );
+  assert.doesNotMatch(
+    secrets,
+    /npm run secret-scan/,
+    'secrets job must not depend on npm resolving the devEngines pin',
+  );
+  assert.doesNotMatch(
+    secrets,
+    /setup-node-monorepo/,
+    'secrets must stay a clean tree — installing node_modules trips fixture false positives',
+  );
+});
+
 test('GitHub Actions workflows are retired — no active pull_request/push/schedule', () => {
   assert.ok(exists(`${GH_WORKFLOWS_DIR}/README.md`), 'GH workflows README must explain the cutover');
   const yml = readdirSync(resolve(repoRoot, GH_WORKFLOWS_DIR)).filter((f) => f.endsWith('.yml'));

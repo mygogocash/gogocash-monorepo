@@ -327,10 +327,15 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # NO npm ci on purpose. `npm run secret-scan` is `gitleaks dir .`, which walks
-      # the whole filesystem; over an installed node_modules that trips on dependency
-      # test-fixtures (68 false positives). A clean checkout scans only tracked source
-      # — matching the pre-commit staged scan's intent.
+      # NO setup-node / npm ci on purpose. `gitleaks dir .` walks the whole
+      # filesystem; over an installed node_modules that trips on dependency
+      # test-fixtures (68 false positives). A clean checkout scans only tracked
+      # source — matching the pre-commit staged scan's intent.
+      #
+      # Invoke gitleaks directly, never `npm run secret-scan`. This job has no
+      # Node setup, and `npm run` enforces package.json's `devEngines` pin
+      # against the image's npm (10.9.8 on depot-ubuntu-24.04-4). That is how
+      # PR #1990's secrets job exited in 15s without scanning anything.
       - name: Install gitleaks
         run: |
           set -euo pipefail
@@ -345,7 +350,9 @@ jobs:
           sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
           gitleaks version
       - name: Secret scan (clean working tree — same config as the pre-commit hook)
-        run: npm run secret-scan
+        run: |
+          test -f .gitleaks.toml
+          gitleaks dir . --config .gitleaks.toml --redact --no-banner
 
   ci-gate:
     name: CI gate
