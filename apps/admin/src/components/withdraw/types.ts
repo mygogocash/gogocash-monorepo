@@ -6,4 +6,9 @@ export interface WithdrawRequestForm {
   file: File | null;
   id: string;
   status: string;
+  /**
+   * Why the request is being refused. Collected only when the status is being
+   * set to `rejected`, where the API requires it. Empty for every other status.
+   */
+  rejection_reason?: string;
 }

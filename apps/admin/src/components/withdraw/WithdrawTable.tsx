@@ -372,6 +372,10 @@ export default function WithdrawTable() {
                   id: list._id,
                   file: null,
                   status: list.status,
+                  // Starts empty: the operator types a reason only if they choose
+                  // Reject. Seeding it with the row's stored reason would re-submit
+                  // an old decision's text as if it were this one's.
+                  rejection_reason: "",
                 });
               }}
             >
@@ -527,6 +531,7 @@ export default function WithdrawTable() {
                             id: list._id,
                             file: null,
                             status: list.status,
+                            rejection_reason: "",
                           });
                           setOpenActionsId(null);
                         }}
@@ -830,7 +835,15 @@ export default function WithdrawTable() {
           setOpenModal={setOpenModal}
           form={form}
           setForm={setForm}
-          fetchData={fetchOffers}
+          // BOTH tables, not just the handled one. Approving or rejecting moves
+          // a row OUT of the Pending queue, so refreshing only the list the
+          // modal was opened from leaves the request sitting in the queue as
+          // though nothing happened — the operator's next action would be to
+          // handle it a second time.
+          fetchData={() => {
+            void fetchOffers();
+            void fetchPending();
+          }}
         />
       </div>
     </div>

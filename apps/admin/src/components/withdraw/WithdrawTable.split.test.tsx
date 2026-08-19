@@ -28,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   replace: vi.fn(),
   push: vi.fn(),
   searchParams: new URLSearchParams(),
+  /** Props the table hands the modal, so the refresh callback can be invoked. */
+  modalProps: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("@/hooks/useApi", () => ({
@@ -44,7 +46,14 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => mocks.searchParams,
 }));
 
-vi.mock("./ModalWithdraw", () => ({ default: () => null }));
+// Renders nothing, but records the props it was handed so the refresh callback
+// the table passes down can be invoked directly.
+vi.mock("./ModalWithdraw", () => ({
+  default: (props: Record<string, unknown>) => {
+    mocks.modalProps.push(props);
+    return null;
+  },
+}));
 
 import WithdrawTable from "./WithdrawTable";
 
@@ -105,6 +114,7 @@ beforeEach(() => {
   mocks.push.mockReset();
   mocks.getWithdraws.mockReset();
   mocks.searchParams = new URLSearchParams();
+  mocks.modalProps.length = 0;
 });
 
 afterEach(() => {
@@ -309,6 +319,33 @@ describe("withdraw screen > the two tables", () => {
     );
     expect(longLine.className).toContain("whitespace-normal");
     expect(longLine.className).not.toContain("max-w-[300px]");
+  });
+
+  // Handling a request moves it OUT of the queue, so a save has to refresh both
+  // lists. Refreshing only the one the modal was opened from left the row
+  // sitting in Pending as though nothing had happened — and the operator's next
+  // move is to handle it again. Found by driving a real rejection in the
+  // browser: the handled count went up while the queue count did not move.
+  it("refreshes both tables after a request is handled, not just the handled one", async () => {
+    serve([row("w_p", "pending")], [row("w_a", "approved")]);
+    render(<WithdrawTable />);
+
+    await waitFor(() => expect(mocks.getWithdraws).toHaveBeenCalledTimes(2));
+    mocks.getWithdraws.mockClear();
+
+    // The modal is mocked out at module level in the other suites; here we call
+    // the callback the table hands it, which is the contract under test.
+    const modalProps = mocks.modalProps.at(-1) as
+      { fetchData?: () => void } | undefined;
+    expect(modalProps?.fetchData).toBeTypeOf("function");
+    modalProps!.fetchData!();
+
+    await waitFor(() => expect(mocks.getWithdraws).toHaveBeenCalledTimes(2));
+    const statuses = mocks.getWithdraws.mock.calls.map(
+      ([q]) => (q as Query).status,
+    );
+    expect(statuses).toContain("pending"); // the queue
+    expect(statuses.some((s) => s !== "pending")).toBe(true); // the handled list
   });
 
   it("drops the exclusion when an exact status is chosen, so the filter still works", async () => {
