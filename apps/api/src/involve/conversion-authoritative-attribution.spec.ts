@@ -266,6 +266,43 @@ describe('ConversionIngestService authoritative pull attribution', () => {
     });
   });
 
+  it('does not let a mint issued for a different offer satisfy hasIssuedMint (#1874)', async () => {
+    // 45 of the 60 backlog rows had activity on another offer. The receipt
+    // predicate keys on the conversion's offer_id; a mint for 999 must not
+    // approve a conversion on 42. The sibling-brand mismatch theory measured
+    // 0 same-brand-other-offer — this is still the gate that would have
+    // fired if it had been.
+    const { service, deeplinkModel, persisted } = build(false);
+    deeplinkModel.exists.mockImplementation((filter: Record<string, unknown>) =>
+      Promise.resolve(filter.offer_id === 999 ? { _id: 'other-offer' } : null),
+    );
+
+    await service.upsertFromAuthoritativePull(
+      {
+        conversion_id: 508,
+        conversion_status: 'approved',
+        offer_id: 42,
+        merchant_id: 7,
+        offer_name: 'Sibling Offer Shop',
+        datetime_conversion: new Date('2026-08-03T00:00:00.000Z'),
+        currency: 'THB',
+        sale_amount: 100,
+        payout: 5,
+        aff_sub1: `user_id:${userId}`,
+        source: 'involve',
+      },
+      'involve',
+    );
+
+    expect(deeplinkModel.exists).toHaveBeenCalledWith(
+      expect.objectContaining({ offer_id: 42, merchant_id: 7 }),
+    );
+    expect(persisted[0]).toMatchObject({
+      conversion_status: 'quarantined',
+      flag_reason: 'unmatched_attribution',
+    });
+  });
+
   it('fails closed before querying when merchant identity is absent', async () => {
     const { service, deeplinkModel } = build(true);
 

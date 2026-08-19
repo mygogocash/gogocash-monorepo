@@ -1257,6 +1257,10 @@ export class AdminService {
             // (`approved`) or merely returns it to validation (`pending`)
             // BEFORE they click, rather than discovering it afterwards.
             original_conversion_status: '$raw.original_conversion_status',
+            // #1874 leftover honesty — hide Release after a reviewed refusal
+            // so the leftover 10 (4 network-rejected, 6 lifecycle-fenced)
+            // stop looking clickable.
+            release_refused_reason: '$raw.release_refused_reason',
             currency: 1,
             datetime_conversion: 1,
             merchant_id: 1,

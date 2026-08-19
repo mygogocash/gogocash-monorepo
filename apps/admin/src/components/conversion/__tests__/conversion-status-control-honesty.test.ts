@@ -21,6 +21,18 @@ const controllerSource = readFileSync(
   resolve(here, "../../../../../api/src/admin/admin.controller.ts"),
   "utf8",
 );
+const adminServiceSource = readFileSync(
+  resolve(here, "../../../../../api/src/admin/admin.service.ts"),
+  "utf8",
+);
+const statusLibSource = readFileSync(
+  resolve(here, "../../../lib/conversionStatus.ts"),
+  "utf8",
+);
+const apiStatusSource = readFileSync(
+  resolve(here, "../../../../../api/src/common/conversion-status.ts"),
+  "utf8",
+);
 
 /*
  * The conversion table used to render a status <select> whose onChange PATCHed
@@ -94,12 +106,42 @@ describe("conversion status control honesty", () => {
    * cannot act, and hiding that a release makes money payable.
    */
   it("the release control renders only where it can actually act", () => {
-    // Conditioned on BOTH the status and the reason. Rendering it on every row
-    // would mean a control that mostly refuses, which teaches operators to
-    // ignore its result — the same erosion the fake dropdown caused.
+    // Conditioned on status, reason, a releasable original, and no stamped
+    // refusal. Rendering it on the leftover 10 (4 network-rejected, 6
+    // lifecycle-fenced) is a control that always refuses — the same erosion
+    // the fake dropdown caused.
     expect(tableSource).toContain('list.conversion_status === "quarantined"');
     expect(tableSource).toContain(
       'list.flag_reason === "unmatched_attribution"',
+    );
+    expect(tableSource).toContain("isReleasableOriginalConversionStatus(");
+    expect(tableSource).toContain("!list.release_refused_reason");
+  });
+
+  it("admin and API share the same two-status release allowlist without admin importing the API", () => {
+    const adminAllowlist = statusLibSource.slice(
+      statusLibSource.indexOf("RELEASABLE_QUARANTINE_ORIGINAL_STATUSES"),
+      statusLibSource.indexOf("RELEASABLE_QUARANTINE_ORIGINAL_STATUSES") + 120,
+    );
+    const apiAllowlist = apiStatusSource.slice(
+      apiStatusSource.indexOf("RELEASABLE_QUARANTINE_ORIGINAL_STATUSES"),
+      apiStatusSource.indexOf("RELEASABLE_QUARANTINE_ORIGINAL_STATUSES") + 120,
+    );
+    expect(adminAllowlist).toContain('"approved"');
+    expect(adminAllowlist).toContain('"pending"');
+    expect(adminAllowlist).not.toContain("paid");
+    expect(apiAllowlist).toContain("'approved'");
+    expect(apiAllowlist).toContain("'pending'");
+    expect(apiAllowlist).not.toContain("paid");
+    // Admin must keep its own copy — a workspace import of apps/api would
+    // couple the Next bundle to Nest.
+    expect(statusLibSource).not.toMatch(/from\s+["'][^"']*apps\/api/);
+    expect(tableSource).not.toMatch(/from\s+["'][^"']*apps\/api/);
+  });
+
+  it("the conversion list projects the refusal stamp the Release control keys on", () => {
+    expect(adminServiceSource).toContain(
+      "release_refused_reason: '$raw.release_refused_reason'",
     );
   });
 

@@ -129,3 +129,35 @@ export function canonicalConversionStatus(value: unknown): string {
       .toLowerCase(),
   );
 }
+
+/**
+ * Statuses a reviewed `unmatched_attribution` quarantine may be restored TO
+ * (#1874).
+ *
+ * Allowlist, deliberately: the lifecycle treats `rejected`, `reversed`,
+ * `cancelled` and `declined` as rejected states, and 4 leftover rows were
+ * network-rejected BEFORE the attribution guard quarantined them. A denylist
+ * would let any status nobody enumerated through into a payable state.
+ *
+ * Do not add `paid`. Ingest folds `paid -> approved` before quarantine, and
+ * the measured #1874 originals were only pending / approved / rejected.
+ * Folding `paid` here would invent a restore target the row never stored.
+ */
+export const RELEASABLE_QUARANTINE_ORIGINAL_STATUSES = [
+  'approved',
+  'pending',
+] as const;
+
+export type ReleasableQuarantineOriginalStatus =
+  (typeof RELEASABLE_QUARANTINE_ORIGINAL_STATUSES)[number];
+
+export function isReleasableOriginalConversionStatus(
+  status: unknown,
+): status is ReleasableQuarantineOriginalStatus {
+  return (
+    typeof status === 'string' &&
+    (RELEASABLE_QUARANTINE_ORIGINAL_STATUSES as readonly string[]).includes(
+      status,
+    )
+  );
+}

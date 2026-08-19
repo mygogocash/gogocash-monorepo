@@ -53,6 +53,7 @@ import {
 import { ANALYTICS_SYSTEM_DISTINCT_ID } from 'src/withdraw/withdraw-analytics';
 import { QuestProvisionalScoreCoordinator } from 'src/quest-provisional-score/quest-provisional-score.coordinator';
 import { NetworkSource } from 'src/affiliate/affiliate-provider.interface';
+import { isReleasableOriginalConversionStatus } from 'src/common/conversion-status';
 
 /**
  * Phase D — Involve echoes back the aff_sub2 we stamp on the click as the
@@ -188,15 +189,6 @@ function resolveManualCatalogPolicy(
     catalog_policy_version: catalogPolicyVersion,
   };
 }
-
-/**
- * Statuses a quarantined row may be restored TO. An allowlist, deliberately:
- * the lifecycle counts `rejected`, `reversed`, `cancelled` and `declined` as
- * rejected states, and 4 rows in the #1874 backlog were network-rejected
- * BEFORE the attribution guard quarantined them. A denylist would let any
- * status nobody thought to enumerate through into a payable state.
- */
-const RELEASABLE_ORIGINAL_STATUSES = new Set(['approved', 'pending']);
 
 export type QuarantineReleaseRefusal =
   | 'reviewer_required'
@@ -1513,7 +1505,12 @@ export class ConversionIngestService {
     if (typeof originalStatus !== 'string' || originalStatus.trim() === '') {
       return { released: false, reason: 'original_status_missing' };
     }
-    if (!RELEASABLE_ORIGINAL_STATUSES.has(originalStatus)) {
+    if (!isReleasableOriginalConversionStatus(originalStatus)) {
+      await this.persistReleaseRefusal(conversionId, {
+        reason: 'original_status_not_releasable',
+        reviewedBy,
+        now: release.now ?? new Date(),
+      });
       return {
         released: false,
         reason: 'original_status_not_releasable',
@@ -1553,9 +1550,19 @@ export class ConversionIngestService {
     });
 
     if (outcome.outcome === 'quarantined') {
+      await this.persistReleaseRefusal(conversionId, {
+        reason: 'lifecycle_quarantined',
+        reviewedBy,
+        now,
+      });
       return { released: false, reason: 'lifecycle_quarantined' };
     }
     if (outcome.outcome === 'duplicate' || outcome.outcome === 'stale') {
+      await this.persistReleaseRefusal(conversionId, {
+        reason: 'lifecycle_rejected',
+        reviewedBy,
+        now,
+      });
       return { released: false, reason: 'lifecycle_rejected' };
     }
 
@@ -1570,5 +1577,38 @@ export class ConversionIngestService {
       restored_status: originalStatus,
       lifecycle_outcome: outcome.outcome,
     };
+  }
+
+  /**
+   * Additive forensic stamp for a reviewed release that must not retry from
+   * the admin table (#1874 leftover 10). Dotted `$set` only — never replace
+   * `raw` (it holds `original_conversion_status` and the release history)
+   * and never touch `conversion_status` / `flag_reason`.
+   *
+   * Stamp only the refusals that are about THIS row: a network-rejected
+   * original, or a lifecycle fence that will fail the same way on retry.
+   * Caller-input / not-found / already-released answers are not persisted.
+   */
+  private async persistReleaseRefusal(
+    conversionId: string,
+    refusal: {
+      reason:
+        | 'original_status_not_releasable'
+        | 'lifecycle_quarantined'
+        | 'lifecycle_rejected';
+      reviewedBy: string;
+      now: Date;
+    },
+  ): Promise<void> {
+    await this.conversionModel.updateOne(
+      { conversion_id: conversionId } as never,
+      {
+        $set: {
+          'raw.release_refused_at': refusal.now.toISOString(),
+          'raw.release_refused_reason': refusal.reason,
+          'raw.release_refused_by': refusal.reviewedBy,
+        },
+      } as never,
+    );
   }
 }

@@ -1165,6 +1165,13 @@ export interface DataConversion {
    * row payable (`approved`) or returns it to validation (`pending`).
    */
   original_conversion_status?: string | null;
+  /**
+   * #1874 leftover honesty — present after a reviewed release refused
+   * (`original_status_not_releasable`, `lifecycle_quarantined`, or
+   * `lifecycle_rejected`). The Release control must not offer a retry that
+   * will fail the same way.
+   */
+  release_refused_reason?: string | null;
   affiliate_remarks: string | null;
   currency: string;
   sale_amount: string;

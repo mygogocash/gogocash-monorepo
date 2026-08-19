@@ -817,6 +817,22 @@ describe('ConversionIngestService', () => {
       expect(captured[0].flag_reason).toBe('unmatched_attribution');
     });
 
+    it('given a late postback with a parsable member, no mint, and no Xtra click > stays unmatched_attribution (#1874)', async () => {
+      // The issue body blamed offer 4648 on 2026-08-03. Those six rows were
+      // late postbacks of older orders across several offers — not a new 4648
+      // wave. Pre-#711 Xtra reused a shared link and wrote no mint. Without a
+      // mint AND without an involve_xtra_click row, the receipt gate
+      // fail-closes. Pin that the Aug 3 window is this signature, not an
+      // offer-identity exception.
+      const { service, captured, deeplinkModel } = buildService(false);
+      await service.upsertFromPostback({
+        ...query,
+        datetime_conversion: '2026-08-03 12:00:00',
+      });
+      expect(deeplinkModel.exists).toHaveBeenCalled();
+      expect(captured[0].flag_reason).toBe('unmatched_attribution');
+    });
+
     it('given a forged postback > the quarantined row cannot match the approved balance filter', async () => {
       const { service, captured } = buildService(false);
       await service.upsertFromPostback(query);

@@ -4,6 +4,8 @@ import {
   CANONICAL_APPROVED_CONVERSION_STATUS,
   canonicalConversionStatus,
   foldPaidToApproved,
+  isReleasableOriginalConversionStatus,
+  RELEASABLE_QUARANTINE_ORIGINAL_STATUSES,
 } from './conversion-status';
 
 describe('foldPaidToApproved', () => {
@@ -203,4 +205,39 @@ describe('canonicalConversionStatus <-> approvedConversionStatusMongoMatch parit
       expect(mongoMatches(variant)).toBe(false);
     },
   );
+});
+
+/**
+ * #1874 leftover honesty. The release path restores the status the network
+ * already reported — never invents one. Only `approved` and `pending` may
+ * leave quarantine; everything else (including `paid`, which ingest already
+ * folded) stays put.
+ */
+describe('isReleasableOriginalConversionStatus (#1874 release allowlist)', () => {
+  it('allows only the two statuses a release may restore', () => {
+    expect([...RELEASABLE_QUARANTINE_ORIGINAL_STATUSES]).toEqual([
+      'approved',
+      'pending',
+    ]);
+    expect(isReleasableOriginalConversionStatus('approved')).toBe(true);
+    expect(isReleasableOriginalConversionStatus('pending')).toBe(true);
+  });
+
+  it.each([
+    'rejected',
+    'reversed',
+    'cancelled',
+    'declined',
+    'paid',
+    'quarantined',
+    'some_future_status',
+    '',
+    '   ',
+    'Approved',
+    'PENDING',
+    null,
+    undefined,
+  ])('refuses %p rather than passing it through', (status) => {
+    expect(isReleasableOriginalConversionStatus(status)).toBe(false);
+  });
 });

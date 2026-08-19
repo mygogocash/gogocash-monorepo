@@ -26,3 +26,26 @@ export function canonicalConversionStatus(value: unknown): string {
 export function isApprovedConversionStatus(value: unknown): boolean {
   return canonicalConversionStatus(value) === "approved";
 }
+
+/**
+ * Mirror of the API's `isReleasableOriginalConversionStatus`
+ * (`apps/api/src/common/conversion-status.ts`). Admin must not import the API
+ * package.
+ *
+ * Exact match only — do not fold `paid`, and do not trim/lowercase. A release
+ * restores the status the row already stored; inventing `approved` from
+ * `paid` (or from `Approved`) would move money the leftover policy refused.
+ */
+export const RELEASABLE_QUARANTINE_ORIGINAL_STATUSES = [
+  "approved",
+  "pending",
+] as const;
+
+export function isReleasableOriginalConversionStatus(status: unknown): boolean {
+  return (
+    typeof status === "string" &&
+    (RELEASABLE_QUARANTINE_ORIGINAL_STATUSES as readonly string[]).includes(
+      status,
+    )
+  );
+}

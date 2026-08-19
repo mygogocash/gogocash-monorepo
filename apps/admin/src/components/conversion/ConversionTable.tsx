@@ -16,7 +16,10 @@ import client from "@/lib/axios/client";
 import { Modal } from "@/components/ui/modal";
 import NoData from "@/components/common/NoData";
 import { devError } from "@/lib/devConsole";
-import { canonicalConversionStatus } from "@/lib/conversionStatus";
+import {
+  canonicalConversionStatus,
+  isReleasableOriginalConversionStatus,
+} from "@/lib/conversionStatus";
 import {
   MARKET_FILTER_OPTIONS,
   hasInvalidMarketParam,
@@ -810,7 +813,9 @@ export default function ConversionTable() {
                         </span>
                         {/*
                           Release control, shown ONLY on a row this endpoint can
-                          act on: quarantined for unmatched_attribution (#1874).
+                          act on: quarantined for unmatched_attribution, the
+                          recorded original is approved/pending, and no reviewed
+                          refusal is already stamped (#1874 leftover 10).
                           Rendering it on every row would invite clicking it on
                           quarantines raised for other threats, which the server
                           refuses anyway — but a control that mostly refuses
@@ -818,9 +823,16 @@ export default function ConversionTable() {
 
                           It restores the status the row carried BEFORE the
                           guard fired; the operator chooses whether, never what.
+                          `isReleasableOriginalConversionStatus` is duplicated
+                          in @/lib/conversionStatus — admin must not import the
+                          API package. Honesty test pins both sides.
                         */}
                         {list.conversion_status === "quarantined" &&
-                        list.flag_reason === "unmatched_attribution" ? (
+                        list.flag_reason === "unmatched_attribution" &&
+                        isReleasableOriginalConversionStatus(
+                          list.original_conversion_status,
+                        ) &&
+                        !list.release_refused_reason ? (
                           <button
                             type="button"
                             onClick={(e) => {

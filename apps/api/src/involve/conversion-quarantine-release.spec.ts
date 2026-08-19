@@ -36,6 +36,7 @@ describe('releaseQuarantinedAttribution', () => {
         lean: jest.fn().mockResolvedValue(row),
       }),
       findOneAndUpdate: jest.fn(),
+      updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
     };
     const lifecycle = {
       ingest: jest.fn().mockResolvedValue(lifecycleOutcome),
@@ -127,13 +128,14 @@ describe('releaseQuarantinedAttribution', () => {
   it.each(['rejected', 'reversed', 'cancelled', 'declined'])(
     'refuses to release a row the network had already %s',
     async (status) => {
-      const { service, lifecycle } = build({
+      const { service, lifecycle, conversionModel } = build({
         ...QUARANTINED_ROW,
         raw: { original_conversion_status: status },
       });
 
       const result = await service.releaseQuarantinedAttribution('4242', {
         reviewedBy: 'ops',
+        now: new Date('2026-08-19T00:00:00.000Z'),
       });
 
       expect(result).toEqual({
@@ -142,6 +144,27 @@ describe('releaseQuarantinedAttribution', () => {
         restored_status: status,
       });
       expect(lifecycle.ingest).not.toHaveBeenCalled();
+      expect(conversionModel.updateOne).toHaveBeenCalledWith(
+        { conversion_id: '4242' },
+        {
+          $set: {
+            'raw.release_refused_at': '2026-08-19T00:00:00.000Z',
+            'raw.release_refused_reason': 'original_status_not_releasable',
+            'raw.release_refused_by': 'ops',
+          },
+        },
+      );
+      const set = conversionModel.updateOne.mock.calls[0][1].$set as Record<
+        string,
+        unknown
+      >;
+      expect(set).not.toHaveProperty('conversion_status');
+      expect(set).not.toHaveProperty('flag_reason');
+      expect(Object.keys(set)).toEqual([
+        'raw.release_refused_at',
+        'raw.release_refused_reason',
+        'raw.release_refused_by',
+      ]);
     },
   );
 
@@ -247,12 +270,91 @@ describe('releaseQuarantinedAttribution', () => {
   });
 
   it('reports a lifecycle quarantine instead of claiming success', async () => {
-    const { service } = build(QUARANTINED_ROW, { outcome: 'quarantined' });
+    const { service, conversionModel } = build(QUARANTINED_ROW, {
+      outcome: 'quarantined',
+    });
 
     await expect(
-      service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' }),
+      service.releaseQuarantinedAttribution('4242', {
+        reviewedBy: 'ops',
+        now: new Date('2026-08-19T00:00:00.000Z'),
+      }),
     ).resolves.toEqual({ released: false, reason: 'lifecycle_quarantined' });
+    expect(conversionModel.updateOne).toHaveBeenCalledWith(
+      { conversion_id: '4242' },
+      {
+        $set: {
+          'raw.release_refused_at': '2026-08-19T00:00:00.000Z',
+          'raw.release_refused_reason': 'lifecycle_quarantined',
+          'raw.release_refused_by': 'ops',
+        },
+      },
+    );
   });
+
+  it.each(['duplicate', 'stale'])(
+    'reports a lifecycle %s as lifecycle_rejected and stamps the refusal',
+    async (outcome) => {
+      const { service, conversionModel } = build(QUARANTINED_ROW, { outcome });
+
+      await expect(
+        service.releaseQuarantinedAttribution('4242', {
+          reviewedBy: 'ops',
+          now: new Date('2026-08-19T00:00:00.000Z'),
+        }),
+      ).resolves.toEqual({ released: false, reason: 'lifecycle_rejected' });
+      expect(conversionModel.updateOne).toHaveBeenCalledWith(
+        { conversion_id: '4242' },
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            'raw.release_refused_reason': 'lifecycle_rejected',
+          }),
+        }),
+      );
+    },
+  );
+
+  it('does not stamp a refusal on a successful release', async () => {
+    const { service, conversionModel } = build(QUARANTINED_ROW);
+
+    await service.releaseQuarantinedAttribution('4242', { reviewedBy: 'ops' });
+
+    expect(conversionModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['reviewer_required', { reviewedBy: '   ' }, QUARANTINED_ROW],
+    [
+      'already_released',
+      { reviewedBy: 'ops' },
+      {
+        ...QUARANTINED_ROW,
+        conversion_status: 'pending',
+        raw: {
+          original_conversion_status: 'pending',
+          released_at: '2026-08-17T00:00:00.000Z',
+        },
+      },
+    ],
+    [
+      'not_quarantined',
+      { reviewedBy: 'ops' },
+      {
+        ...QUARANTINED_ROW,
+        conversion_status: 'approved',
+        raw: { original_conversion_status: 'pending' },
+      },
+    ],
+  ] as const)(
+    'does not stamp a %s refusal — that answer is not about leftover policy',
+    async (_reason, release, row) => {
+      const { service, conversionModel } = build(row);
+
+      await service.releaseQuarantinedAttribution('4242', release);
+
+      expect(conversionModel.updateOne).not.toHaveBeenCalled();
+    },
+  );
 
   it('passes the caller audit hook into the same transaction', async () => {
     const { service, lifecycle } = build(QUARANTINED_ROW);
