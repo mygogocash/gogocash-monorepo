@@ -27,6 +27,7 @@ import {
   parseMarketFilter,
   pathWithMarket,
 } from "@/lib/marketFilter";
+import { formatIngestFxRate, hasIngestFxPin } from "@/lib/conversionIngestFx";
 
 export default function ConversionTable() {
   const router = useRouter();
@@ -378,6 +379,66 @@ export default function ConversionTable() {
                       )}
                     </dd>
                   </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-gray-500 dark:text-gray-400">Market</dt>
+                    <dd className="font-medium text-gray-900 dark:text-gray-100">
+                      {marketCellLabel(viewConversion.market)}
+                    </dd>
+                  </div>
+                  {hasIngestFxPin(viewConversion) ? (
+                    <div className="border-t border-gray-200 pt-2 dark:border-gray-600">
+                      <dt className="text-xs text-gray-500 dark:text-gray-400">
+                        Ingest FX
+                      </dt>
+                      <dd className="mt-1 space-y-1 text-sm text-gray-900 dark:text-gray-100">
+                        {viewConversion.original_currency?.trim() ? (
+                          <div className="flex justify-between gap-4">
+                            <span className="text-gray-500 dark:text-gray-400">
+                              Original currency
+                            </span>
+                            <span className="font-medium">
+                              {viewConversion.original_currency.trim()}
+                            </span>
+                          </div>
+                        ) : null}
+                        {formatIngestFxRate(viewConversion.ingest_fx_rate) ? (
+                          <div className="flex justify-between gap-4">
+                            <span className="text-gray-500 dark:text-gray-400">
+                              Rate to USD
+                            </span>
+                            <span className="font-medium">
+                              {formatIngestFxRate(
+                                viewConversion.ingest_fx_rate,
+                              )}
+                            </span>
+                          </div>
+                        ) : null}
+                        {viewConversion.original_payout != null ? (
+                          <div className="flex justify-between gap-4">
+                            <span className="text-gray-500 dark:text-gray-400">
+                              Original payout
+                            </span>
+                            <span className="font-medium">
+                              {formatPrice(
+                                Number(viewConversion.original_payout),
+                                viewConversion.original_currency || "USD",
+                              )}
+                            </span>
+                          </div>
+                        ) : null}
+                        {viewConversion.ingest_fx_at ? (
+                          <div className="flex justify-between gap-4">
+                            <span className="text-gray-500 dark:text-gray-400">
+                              Pinned at
+                            </span>
+                            <span className="font-medium">
+                              {formatDate(String(viewConversion.ingest_fx_at))}
+                            </span>
+                          </div>
+                        ) : null}
+                      </dd>
+                    </div>
+                  ) : null}
                   {(viewConversion.adv_sub1 || viewConversion.adv_sub2) && (
                     <div className="border-t border-gray-200 pt-2 dark:border-gray-600">
                       <dt className="text-xs text-gray-500 dark:text-gray-400">

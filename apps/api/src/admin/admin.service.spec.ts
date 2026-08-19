@@ -1713,6 +1713,32 @@ describe('AdminService', () => {
       expect(Number.isFinite(limit)).toBe(true);
     });
 
+    it('getConversionAll > given the list projection > then it includes market and ingest FX audit fields', async () => {
+      feeRateModel.findOne.mockReturnValue(
+        makeQuery({ system: 10, max_cap: 100 }),
+      );
+      conversionModel.aggregate.mockReturnValue(makeQuery([]));
+      conversionModel.countDocuments.mockReturnValue(makeQuery(0));
+
+      await service.getConversionAll();
+
+      const pipeline = conversionModel.aggregate.mock.calls[0][0] as Array<
+        Record<string, unknown>
+      >;
+      const projectStage = pipeline.find(
+        (stage): stage is { $project: Record<string, unknown> } =>
+          typeof stage.$project === 'object' && stage.$project !== null,
+      );
+      expect(projectStage).toBeDefined();
+      const project = projectStage!.$project;
+      expect(project.market).toBe(1);
+      expect(project.original_currency).toBe(1);
+      expect(project.original_sale_amount).toBe(1);
+      expect(project.original_payout).toBe(1);
+      expect(project.ingest_fx_rate).toBe(1);
+      expect(project.ingest_fx_at).toBe(1);
+    });
+
     // #1890 — scope the conversion ledger to one launch market. Same
     // denormalisation as withdrawals: `market` is stamped on the row at ingest
     // so the $match stays a single indexed field test.

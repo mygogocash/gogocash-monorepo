@@ -1190,6 +1190,17 @@ export interface DataConversion {
    * could not attribute to a user; render those as unknown, not TH.
    */
   market?: string;
+  /**
+   * #1953 — ingest FX pin. Present only when a non-ledger currency was
+   * converted to USD at ingest. Ledger THB/USD rows omit these.
+   */
+  original_currency?: string | null;
+  original_sale_amount?: number | null;
+  original_payout?: number | null;
+  original_base_payout?: number | null;
+  original_bonus_payout?: number | null;
+  ingest_fx_rate?: number | null;
+  ingest_fx_at?: Date | string | null;
 }
 
 /** Max-cap mode for global or per-region fee rules. */

@@ -1268,6 +1268,19 @@ export class AdminService {
             offer_name: 1,
             payout: 1,
             sale_amount: 1,
+            // #1890 — the ledger Market column reads this. Dropping it left
+            // every row as "—" even when ingest stamped a launch market.
+            market: 1,
+            // #1953 — VN withdraw-leg receipt. Present only when ingest
+            // converted a non-ledger currency (VND, PHP, ...) to USD. The
+            // admin modal shows these so the pin can be proven without Mongo.
+            original_currency: 1,
+            original_sale_amount: 1,
+            original_payout: 1,
+            original_base_payout: 1,
+            original_bonus_payout: 1,
+            ingest_fx_rate: 1,
+            ingest_fx_at: 1,
             add_point: 1,
             payoutNew: 1,
             catalog_policy_resolved: 1,
