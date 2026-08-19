@@ -180,6 +180,16 @@ describe('defaultGototrackMerchants — #953 v1 launch catalog', () => {
     expect(trip?.supply_blocker).toMatch(/provider lookup|offer 4216/i);
     expect(klook).toMatchObject({ offer_id: 5164, enabled: false });
 
+    const kkday = defaultGototrackMerchants.find(
+      (merchant) => merchant.brand_slug === 'kkday',
+    );
+    expect(kkday).toMatchObject({
+      offer_id: 4217,
+      enabled: false,
+      supply_status: 'catalog_offer',
+      android_packages: ['com.kkday.member'],
+    });
+
     const tiktok = defaultGototrackMerchants.find(
       (merchant) => merchant.brand_slug === 'tiktok-shop',
     );

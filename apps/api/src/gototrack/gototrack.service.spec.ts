@@ -1676,9 +1676,9 @@ describe('GototrackService — kill switch (A1)', () => {
 
 describe('GoGoTrack merchant seed catalog', () => {
   it('merchant seed > given the TH-active catalogue > then payable and partner-gated rows are explicit', () => {
-    // 32 = 30 provider-verifiable TH offers with Play-Store-verified consumer
+    // 49 = 47 provider-verifiable offers with Play-Store-verified consumer
     // apps, plus TikTok Shop and Trip.com as disabled partner-gated identities.
-    expect(defaultGototrackMerchants).toHaveLength(32);
+    expect(defaultGototrackMerchants).toHaveLength(49);
 
     // Catalogue-linked rows must always name a real offer_id that the mapping
     // workflow can resolve. Apps awaiting commercial onboarding are represented
@@ -1692,7 +1692,7 @@ describe('GoGoTrack merchant seed catalog', () => {
       defaultGototrackMerchants.filter(
         (merchant) => merchant.supply_status === 'catalog_offer',
       ),
-    ).toHaveLength(30);
+    ).toHaveLength(47);
     const partnerRequired = defaultGototrackMerchants.filter(
       (merchant) => merchant.supply_status === 'partner_required',
     );

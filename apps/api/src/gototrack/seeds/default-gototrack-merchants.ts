@@ -80,10 +80,12 @@ const candidate = (
  * nudge renders, and then refused by `resolveMintIdentity`. Asserted by
  * "any enabled seed row carries real Involve ids" in the two specs.
  *
- * Scope: the original 29-brand review plus the production TH catalogue refresh
- * on 2026-08-13. The refresh added provider-verified Klook supply. TikTok Shop
- * and Trip.com remain explicit partner-required rows: TikTok has no GoGoCash
- * offer, while Involve no longer returns Trip.com's local offer 4216.
+ * Scope: the original 29-brand review, the production TH catalogue refresh
+ * on 2026-08-13 (Klook), and the 2026-08-19 international shopping/travel
+ * pass. That pass only added leftover Involve offers whose Play listing title
+ * AND developer match a consumer checkout surface. TikTok Shop and Trip.com
+ * remain explicit partner-required rows: TikTok has no GoGoCash offer, while
+ * Involve no longer returns Trip.com's local offer 4216.
  */
 export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
   // The only fully mapped row: ids proven against Involve and live on preview.
@@ -145,6 +147,7 @@ export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
     ['stylevana.com'],
     5004,
   ),
+  candidate('dhgate', 'DHGate', ['com.dhgate.buyermob'], ['dhgate.com'], 4583),
 
   // ── Travel ──────────────────────────────────────────────────────────────────
   candidate(
@@ -181,6 +184,63 @@ export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
     'Involve live provider lookup returned no row for local offer 4216 on 2026-08-13.',
   ),
   candidate('klook', 'Klook', ['com.klook'], ['klook.com'], 5164),
+  // Title "KKday - Everything travel", developer 酷遊天股份有限公司 / KKday.
+  // Not com.kkday.mobile — that id does not exist on Play.
+  candidate('kkday', 'KKday', ['com.kkday.member'], ['kkday.com'], 4217),
+  // Package bears no brand. Developer is Encounters Pte Ltd, website pelago.com.
+  candidate('pelago', 'Pelago', ['com.travellermobile'], ['pelago.com'], 4362),
+  candidate('tiqets', 'Tiqets', ['com.tiqets.tiqetsapp'], ['tiqets.com'], 1662),
+  // Same class of unguessable id as Charles & Keith. Developer is Airpaz Limited.
+  candidate(
+    'airpaz',
+    'Airpaz',
+    ['com.atnetwork.airpazdev'],
+    ['airpaz.com'],
+    4535,
+  ),
+  // Accor South Asia CPS (4485) owns the hotel-booking app. ALL Accor+ (5001)
+  // is a membership checkout on accorplus.com and is not seeded — one package
+  // cannot serve both offers.
+  candidate('accor', 'Accor', ['com.accor.appli.hybrid'], ['accor.com'], 4485),
+  candidate('ihg', 'IHG Hotels', ['com.ihg.apps.android'], ['ihg.com'], 4552),
+  // Still ships as com.goeuro.rosie after the GoEuro → Omio rename.
+  candidate('omio', 'Omio', ['com.goeuro.rosie'], ['omio.com'], 2087),
+  // Still ships as com.skypicker.main after the Skypicker → Kiwi rename.
+  candidate('kiwi', 'Kiwi', ['com.skypicker.main'], ['kiwi.com'], 4635),
+  // Mapped in production (offer 2060 / merchant 100911) but not enabled:
+  // `commission_store` is 100, so the customer label would read 100% cashback.
+  // Revisit after admin publishes an honest rate.
+  candidate(
+    'cheapoair',
+    'CheapOair',
+    ['com.fp.cheapoair'],
+    ['cheapoair.com'],
+    2060,
+  ),
+  candidate(
+    'zen-hotels',
+    'Zen Hotels',
+    ['com.zenhotels.android'],
+    ['zenhotels.com'],
+    4700,
+  ),
+  candidate(
+    'malaysia-airlines',
+    'Malaysia Airlines',
+    ['aero.sita.lab.resmobileweb.android.mh'],
+    ['malaysiaairlines.com'],
+    4618,
+  ),
+  // MTT Now white-label, but the package suffix is Etihad-specific — unlike
+  // Singapore Airlines' shared Amadeus `com.amadeus.merci.client.ui`.
+  candidate(
+    'etihad',
+    'Etihad Airways',
+    ['com.mttnow.android.etihad'],
+    ['etihad.com'],
+    4829,
+  ),
+  candidate('trainpal', 'TrainPal', ['com.pal.train'], ['trainpal.com'], 4672),
   // 3722 is the TH offer. 3719 (MY) shares this package and is deliberately not
   // seeded — one package cannot serve two market offers.
   candidate(
@@ -285,6 +345,16 @@ export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
     ['hungryhub.com'],
     3726,
   ),
+  // Agency-prefixed package; Play title is "Airalo: eSIM for travel & data".
+  candidate('airalo', 'Airalo', ['com.mobillium.airalo'], ['airalo.com'], 4119),
+  candidate(
+    'simoptions',
+    'SimOptions',
+    ['com.simoptions.app'],
+    ['simoptions.com'],
+    4707,
+  ),
+  candidate('seagm', 'SEAGM', ['com.seagm.store'], ['seagm.com'], 3868),
 ];
 
 /**
@@ -298,13 +368,30 @@ export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
  *    the TH storefront — th.puma.com links no Play app at all.
  *  - Juice Store (2963): package could not be independently confirmed.
  *  - Expedia MY (3719): shares `com.expedia.bookings` with the TH offer above.
+ *  - Olive Young Global (4337): the Cafe24 package is now the US storefront
+ *    (us.oliveyoung.com), not global.oliveyoung.com.
+ *  - Sasa Global (4302): Play only lists SaSa MY / HK apps, not sasa.com global.
+ *  - Singapore Airlines (3923): `com.amadeus.merci.client.ui` is a shared
+ *    Amadeus shell — matching it would fire on other airlines.
+ *  - Rakuten Travel (4286): `jp.co.rakuten.travel.andro` is the Japan-language
+ *    domestic app, not travel.rakuten.com.
+ *  - ALL Accor+ (5001): membership checkout on accorplus.com; the hotel app
+ *    already belongs to Accor 4485.
+ *  - SHEIN USD global (4949): shares `com.zzkko` with SEA 5043.
+ *  - Shopee TH CPS (5031): shares `com.shopee.th` with KOL 5030.
+ *  - Go City (2121): the Play app is a purchased-pass wallet, not checkout.
+ *  - FOREO (925): device-companion app with a shop tab — same trap as
+ *    adidas Running vs the adidas store.
  *
  * Reviewed offers with no consumer shopping app: Boonthavorn (B2B installer tool only),
  * Bro.Game (web checkout; its "app" is NVIDIA's shared GeForce NOW client),
  * Double A (a print-kiosk utility with no cart), FusionHome AI, HP Thailand,
  * Havaianas (Brazil/Philippines store apps only), Insurverse, KTC, KTC P BERM,
  * Kinokuniya (TH storefront is web-only), LG, Megatix, PanelPlace, Pepperstone,
- * Plaud.
+ * Plaud, Unipin (web checkout only), Ninja Wifi (web checkout only), byFood
+ * (no Play listing), Alibaba.com (B2B poseidon app — consumer Alibaba traffic
+ * already belongs to AliExpress), Taobao (two Involve offers share taobao.com
+ * and the only confirmed app is China-market com.taobao.taobao).
  *
  * Traps found while verifying, recorded because each one *looks* right:
  *  - Megatix: a package with the correct name AND the correct developer that is
