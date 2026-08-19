@@ -102,7 +102,8 @@ export function ShortcutCardGroup({
                 setOpenGuideUrl(learnCenterGuideLinks.shopping);
                 return;
               }
-              router.push(SHORTCUT_CARD_ROUTES[id]);
+              const route = SHORTCUT_CARD_ROUTES[id];
+              if (route) router.push(route);
             }}
             title={tc(card.title)}
           />

@@ -23,7 +23,7 @@ const read = (relativePath: string) =>
  * `shortcut-card-destinations` owns the rule that no card ships without a destination.
  * This suite owns these placements and catalog entries.
  */
-describe("withdraw + missing-orders shortcut cards", () => {
+describe("withdraw + missing-orders + invite-friends shortcut cards", () => {
   const NEW_CARDS = [
     {
       id: "withdraw",
@@ -83,12 +83,20 @@ describe("withdraw + missing-orders shortcut cards", () => {
       expect(translateCopy(card.title, "th"), `"${card.title}" has Thai`).not.toBe(
         card.title,
       );
+      if (id === "inviteFriends") {
+        expect(translateCopy("Invite Friends", "th")).toBe("ชวนเพื่อน");
+        expect(translateCopy("Share and", "th")).toBe("แชร์แล้ว");
+      }
     },
   );
 
   const PLACEMENTS = [
     { page: "Referral", file: "src/screens/CustomerReferralScreen.tsx", cards: ["withdraw"] },
-    { page: "My Wallet", file: "src/screens/CustomerWalletScreen.tsx", cards: ["missingOrders"] },
+    {
+      page: "My Wallet",
+      file: "src/screens/CustomerWalletScreen.tsx",
+      cards: ["missingOrders", "inviteFriends"],
+    },
     {
       page: "Withdraw",
       file: "src/screens/CustomerMoneyActionScreen.tsx",
@@ -112,11 +120,6 @@ describe("withdraw + missing-orders shortcut cards", () => {
     {
       page: "Favorite Brands",
       file: "src/screens/CustomerFavoriteBrandsScreen.tsx",
-      cards: ["inviteFriends"],
-    },
-    {
-      page: "My Wallet",
-      file: "src/screens/CustomerWalletScreen.tsx",
       cards: ["inviteFriends"],
     },
   ] as const;
