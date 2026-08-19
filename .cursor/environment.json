@@ -1,0 +1,29 @@
+{
+  "name": "GoGoCash monorepo",
+  "install": "bash .cursor/cloud-install.sh",
+  "start": "bash .cursor/cloud-start.sh",
+  "terminals": [
+    {
+      "name": "api",
+      "description": "NestJS API on :8080 (reads apps/api/.env: local Mongo + MinIO-backed R2).",
+      "command": "export NVM_DIR=\"$HOME/.nvm\"; . \"$NVM_DIR/nvm.sh\"; export PATH=\"$(dirname \"$(nvm which \"$(tr -dc 0-9 < .nvmrc)\")\"):$PATH\"; cd apps/api && npm run start:dev"
+    },
+    {
+      "name": "admin",
+      "description": "Next.js admin on :3000 (reads apps/admin/.env.local; sign in admin@gogocash.co / 1234).",
+      "command": "export NVM_DIR=\"$HOME/.nvm\"; . \"$NVM_DIR/nvm.sh\"; export PATH=\"$(dirname \"$(nvm which \"$(tr -dc 0-9 < .nvmrc)\")\"):$PATH\"; cd apps/admin && npm run dev"
+    },
+    {
+      "name": "app",
+      "description": "Expo web (customer app) on :8081 (reads apps/app/.env).",
+      "command": "export NVM_DIR=\"$HOME/.nvm\"; . \"$NVM_DIR/nvm.sh\"; export PATH=\"$(dirname \"$(nvm which \"$(tr -dc 0-9 < .nvmrc)\")\"):$PATH\"; cd apps/app && npx expo start --web --port 8081 --non-interactive"
+    }
+  ],
+  "ports": [
+    { "name": "api", "port": 8080 },
+    { "name": "admin", "port": 3000 },
+    { "name": "app", "port": 8081 },
+    { "name": "minio", "port": 9000 },
+    { "name": "minio-console", "port": 9001 }
+  ]
+}
