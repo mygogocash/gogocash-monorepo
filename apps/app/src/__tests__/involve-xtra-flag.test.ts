@@ -83,6 +83,13 @@ describe("involve-xtra flag wiring (source-pinned; stays dark until creds)", () 
     expect(s).toContain('normalizeRouteParam(xtra) === "1"');
   });
 
+  it("Shop Detail Shop Now also gates registerXtraClick behind the flag", () => {
+    const s = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+    expect(s).toContain("isInvolveXtraShopsEnabled");
+    expect(s).toContain("liveXtra");
+    expect(s).toContain("registerXtraClick");
+  });
+
   it("GoLink resolution and click-out gate Xtra lookup and registerXtraClick behind the flag", () => {
     const s = readMobileFile("src/features/useGoLinkResolution.ts");
     expect(s).toContain("isInvolveXtraShopsEnabled");

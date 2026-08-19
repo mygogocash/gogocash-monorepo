@@ -147,7 +147,8 @@ function isRejectedOriginalConversionStatus(raw: string): boolean {
     s === "rejected" ||
     s === "failed" ||
     s === "cancelled" ||
-    s === "declined"
+    s === "declined" ||
+    s === "reversed"
   );
 }
 

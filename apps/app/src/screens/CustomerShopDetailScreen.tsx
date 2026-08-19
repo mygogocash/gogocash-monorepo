@@ -63,6 +63,7 @@ import {
   type TrackingPeriodStep,
 } from "@mobile/api/merchantMapper";
 import { getMobileEnv } from "@mobile/config/env";
+import { isInvolveXtraShopsEnabled } from "@mobile/config/featureFlags";
 import {
   trackAffiliateLinkFailed,
   trackAffiliateLinkOpened,
@@ -188,6 +189,10 @@ export function CustomerShopDetailScreen({
   /** Exact Involve row, distinct from the parent Offer id in `shopId`. */
   xtraShopId?: number;
 }) {
+  // #1874 leftover — Explore is dark when the flag is off. The route already
+  // drops `?xtra=1`; Shop Now must not keep registering if a caller still
+  // passes `isXtra`.
+  const liveXtra = isXtra && isInvolveXtraShopsEnabled();
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -523,7 +528,7 @@ export function CustomerShopDetailScreen({
     // with a per-user `aff_sub` appended. No create-affiliate mint, so the Involve
     // 1,000-unique/30-day /deeplink/generate cap is never touched. Falls through to
     // the mint path only when the pre-minted link is missing.
-    if (isXtra && shop.trackingUrl) {
+    if (liveXtra && shop.trackingUrl) {
       // Xtra reuses a pre-minted URL, so this local receipt is the only durable
       // proof tying a later conversion to this member. The API returns the
       // tracked URL decorated from the same authenticated owner as the receipt.
@@ -631,7 +636,7 @@ export function CustomerShopDetailScreen({
       brandId: shop.id,
       offerId: shop.offerId,
       cashbackRate: shop.cashback,
-      source: isXtra ? "shop_detail_xtra" : "shop_detail",
+      source: liveXtra ? "shop_detail_xtra" : "shop_detail",
     });
 
     if (!isAuthed) {
@@ -647,7 +652,7 @@ export function CustomerShopDetailScreen({
       // Preserve the Xtra marker so the post-login redirect still takes the
       // pre-minted trackingLink + aff_sub path rather than minting (#711).
       const callback =
-        isXtra && xtraShopId
+        liveXtra && xtraShopId
           ? `/shop/${shop.id}?xtra=1&xtraShopId=${encodeURIComponent(String(xtraShopId))}`
           : `/shop/${shop.id}`;
       router.push(buildLoginRedirectWithCallback(callback) as never);

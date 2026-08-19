@@ -814,6 +814,38 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(openUrl).not.toHaveBeenCalled();
   });
 
+  it("#1874 leftover > dark Xtra flag + isXtra prop > Shop Now mints and never registerXtraClick", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS", "0");
+    try {
+      couponRedirectMocks.session.current = {
+        access_token: "backend-jwt",
+        _id: "6a49f3e6ce2e0da81d6dc375",
+      };
+      merchantResourceState.data = {
+        _id: "6a49f3e6ce2e0da81d6dc375-offer",
+        merchant_id: 7339,
+        offer_name: "Shopee Xtra Store",
+        offer_id: 339,
+        tracking_link: "https://invl.me/aff_m/shopee-xtra",
+      };
+      merchantResourceState.source = "backend";
+      const openUrl = webNavigationSpy();
+
+      renderScreen({ isXtra: true, xtraShopId: 2422275 });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Shop now at Shopee Xtra Store" }),
+      );
+
+      expect(couponRedirectMocks.registerXtraClick).not.toHaveBeenCalled();
+      expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalled();
+      await waitFor(() => {
+        expect(openUrl).toHaveBeenCalled();
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("shows the GoGoCash -> brand-partner logos on the redirect interstitial", () => {
     // Never-resolving mint keeps the overlay up so we can assert its content
     // (the real client caps this at 2.5s via AbortController).

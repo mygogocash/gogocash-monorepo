@@ -127,6 +127,22 @@ describe("resolveConversionProductTitle / resolveEarnInfo (#991)", () => {
     });
   });
 
+  it("resolveEarnInfo > given quarantined leftover whose original was reversed > then uses cancelled fallback", () => {
+    expect(
+      resolveEarnInfo(
+        {
+          conversion_status: "quarantined",
+          original_conversion_status: "reversed",
+        },
+        "failed",
+      ),
+    ).toEqual({
+      info: "Order cancelled",
+      infoIsOrderId: false,
+      infoIsStatusFallback: true,
+    });
+  });
+
   it("resolveConversionProductTitle > prefers affiliate_remarks over adv_sub", () => {
     expect(
       resolveConversionProductTitle({
@@ -290,6 +306,22 @@ describe("mapListCheckToWalletTxRows", () => {
           conversion_id: 9,
           conversion_status: "quarantined",
           original_conversion_status: "rejected",
+          datetime_conversion: "2026-07-13",
+        }),
+      ],
+      withdrawList: [],
+    });
+    expect(row.status).toBe("failed");
+    expect(row.statusLabel).toBe("Failed");
+  });
+
+  it("maps quarantined leftover rows whose original was reversed to Failed", () => {
+    const [row] = mapListCheckToWalletTxRows({
+      allConversions: [
+        conv({
+          conversion_id: 10,
+          conversion_status: "quarantined",
+          original_conversion_status: "reversed",
           datetime_conversion: "2026-07-13",
         }),
       ],
