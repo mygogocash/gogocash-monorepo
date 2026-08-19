@@ -528,6 +528,27 @@ export class AdminService {
     if (nextStatus === 'approved' || nextStatus === 'paid') {
       assertWithdrawalSettlementsEnabled();
     }
+    // A rejection ends a member's request with no money and, until this field,
+    // no explanation — support had only the status to answer "why was mine
+    // refused?". Checked HERE, before the upload and the transaction, for the
+    // same reason the settlement guard is: a request that cannot succeed should
+    // not first write a file or open a session.
+    //
+    // Enforced in the service rather than the admin form because the form is one
+    // caller. A rule that lives only in the UI is a habit, not a guarantee about
+    // what is in the database.
+    let rejectionReason: string | undefined;
+    if (nextStatus === 'rejected') {
+      const raw = updateRequestWithdrawDto.rejection_reason;
+      if (typeof raw !== 'string' || !raw.trim()) {
+        throw new BadRequestException(
+          'A reason is required when rejecting a withdrawal request.',
+        );
+      }
+      // Bounded like every other admin-authored string on this path: this is
+      // free text landing on a money record.
+      rejectionReason = requireTrimmedString(raw, 500, 'rejection reason');
+    }
     const actorId = requireTrimmedString(actor.id, 128, 'admin actor id');
     const actorLabel = requireTrimmedString(
       actor.label || actor.id,
@@ -663,6 +684,10 @@ export class AdminService {
               ...(statusChanged && nextStatus === 'approved'
                 ? { approved_by: actorId, approved_at: new Date() }
                 : {}),
+              // Written on the rejection itself so the reason and the status it
+              // explains land in the same atomic update — a separate write could
+              // leave a rejected request with no reason on it.
+              ...(rejectionReason ? { rejection_reason: rejectionReason } : {}),
             }),
             { returnDocument: 'after', session },
           )

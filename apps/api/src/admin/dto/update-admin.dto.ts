@@ -251,6 +251,17 @@ export class UpdateRequestWithdrawDto {
   @IsNotEmpty()
   @IsString()
   id: string;
+
+  /**
+   * Why the request was refused. Optional HERE and required in the service,
+   * because the requirement is conditional on `status === 'rejected'` — a DTO
+   * rule would either demand a reason for every approval or state nothing at
+   * all. The service checks it before any write.
+   */
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  rejection_reason?: string;
 }
 
 export class ProductTypeDto {

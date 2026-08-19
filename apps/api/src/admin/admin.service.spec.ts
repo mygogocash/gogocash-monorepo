@@ -916,6 +916,148 @@ describe('AdminService', () => {
       ...overrides,
     });
 
+    // A rejection is the one outcome that ends a member's request with no money
+    // and no explanation. Until now nothing was recorded about WHY, so support
+    // answering "my withdrawal was refused" had only the status to go on.
+    // Required server-side, not merely in the admin form: the form is one caller,
+    // and a reason enforced only there is not a guarantee about the data.
+    describe('rejection reason', () => {
+      const arrangeRejectable = (id: string) => {
+        const ownerId = new Types.ObjectId();
+        withdrawModel.findById.mockReturnValue(
+          makeQuery(bankWithdraw({ _id: id, user_id: ownerId })),
+        );
+        userModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({ _id: ownerId, wallet_frozen: false }),
+        );
+        withdrawModel.findOneAndUpdate.mockReturnValue(
+          makeQuery(
+            bankWithdraw({ _id: id, user_id: ownerId, status: 'rejected' }),
+          ),
+        );
+        withdrawModel.updateMany.mockReturnValue(
+          makeQuery({ acknowledged: true, matchedCount: 0, modifiedCount: 0 }),
+        );
+        goGoPassBenefitRedemptionModel.findOneAndDelete.mockReturnValue(
+          makeQuery(null),
+        );
+        return ownerId;
+      };
+
+      it('given a rejection with a reason > then it is persisted with the status', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeRejectable(id);
+
+        await service.updateRequestWithdraw(
+          {
+            id,
+            status: 'rejected',
+            rejection_reason: '  Account name does not match the member.  ',
+          },
+          undefined as never,
+          { id: 'admin-1', label: 'Reviewer' },
+        );
+
+        const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
+        expect(update.$set.status).toBe('rejected');
+        // Trimmed on write — an operator's stray whitespace must not become the
+        // stored record.
+        expect(update.$set.rejection_reason).toBe(
+          'Account name does not match the member.',
+        );
+      });
+
+      it('given a rejection with no reason > then it is refused before anything is written', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeRejectable(id);
+
+        await expect(
+          service.updateRequestWithdraw(
+            // Deliberately NO rejection_reason — that absence is the subject.
+            { id, status: 'rejected' } as never,
+            undefined as never,
+            { id: 'admin-1', label: 'Reviewer' },
+          ),
+        ).rejects.toMatchObject({
+          status: 400,
+          message: 'A reason is required when rejecting a withdrawal request.',
+        });
+
+        expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('given a rejection whose reason is only whitespace > then it is refused', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeRejectable(id);
+
+        await expect(
+          service.updateRequestWithdraw(
+            { id, status: 'rejected', rejection_reason: '    ' },
+            undefined as never,
+            { id: 'admin-1', label: 'Reviewer' },
+          ),
+        ).rejects.toMatchObject({
+          status: 400,
+          message: 'A reason is required when rejecting a withdrawal request.',
+        });
+
+        expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      });
+
+      // Approval is unchanged: requiring a reason there would block the
+      // ordinary path, and the $set must not carry an empty field.
+      it('given an approval > then no rejection reason is required or written', async () => {
+        const id = new Types.ObjectId().toString();
+        const ownerId = new Types.ObjectId();
+        withdrawModel.findById.mockReturnValue(
+          makeQuery(
+            bankWithdraw({
+              _id: id,
+              user_id: ownerId,
+              slip_file: 'stored-evidence',
+            }),
+          ),
+        );
+        userModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({ _id: ownerId, wallet_frozen: false }),
+        );
+        withdrawModel.findOneAndUpdate.mockReturnValue(
+          makeQuery(
+            bankWithdraw({ _id: id, user_id: ownerId, status: 'approved' }),
+          ),
+        );
+        withdrawModel.updateMany.mockReturnValue(
+          makeQuery({ acknowledged: true, matchedCount: 0, modifiedCount: 0 }),
+        );
+
+        await service.updateRequestWithdraw(
+          { id, status: 'approved' },
+          undefined as never,
+          { id: 'admin-1', label: 'Approver' },
+        );
+
+        const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
+        expect(update.$set).not.toHaveProperty('rejection_reason');
+      });
+
+      // Unbounded free text reaches Mongo on a money record; every other admin
+      // string on this path is length-checked, and this one must be too.
+      it('given an over-long reason > then it is refused', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeRejectable(id);
+
+        await expect(
+          service.updateRequestWithdraw(
+            { id, status: 'rejected', rejection_reason: 'x'.repeat(5000) },
+            undefined as never,
+            { id: 'admin-1', label: 'Reviewer' },
+          ),
+        ).rejects.toMatchObject({ status: 400 });
+
+        expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      });
+    });
+
     it('given settlement is paused > rejects approval before uploads or database work', async () => {
       const previousFlag = process.env.WITHDRAWAL_SETTLEMENTS_ENABLED;
       process.env.WITHDRAWAL_SETTLEMENTS_ENABLED = 'false';
@@ -1083,7 +1225,11 @@ describe('AdminService', () => {
 
       await expect(
         service.updateRequestWithdraw(
-          { id, status: 'rejected' },
+          {
+            id,
+            status: 'rejected',
+            rejection_reason: 'Reason recorded for the audit trail.',
+          },
           undefined as never,
           { id: 'admin-1', label: 'Approver' },
         ),
@@ -1259,7 +1405,11 @@ describe('AdminService', () => {
       );
 
       await service.updateRequestWithdraw(
-        { id, status: 'rejected' },
+        {
+          id,
+          status: 'rejected',
+          rejection_reason: 'Reason recorded for the audit trail.',
+        },
         undefined as never,
         { id: 'admin-1', label: 'Approver' },
       );
@@ -1312,7 +1462,11 @@ describe('AdminService', () => {
       );
 
       await service.updateRequestWithdraw(
-        { id, status: 'rejected' },
+        {
+          id,
+          status: 'rejected',
+          rejection_reason: 'Reason recorded for the audit trail.',
+        },
         undefined as never,
         { id: 'admin-1', label: 'Approver' },
       );
@@ -1359,7 +1513,11 @@ describe('AdminService', () => {
       );
 
       await service.updateRequestWithdraw(
-        { id, status: 'rejected' },
+        {
+          id,
+          status: 'rejected',
+          rejection_reason: 'Reason recorded for the audit trail.',
+        },
         undefined as never,
         { id: 'admin-1', label: 'Approver' },
       );
@@ -1393,7 +1551,11 @@ describe('AdminService', () => {
       );
 
       await service.updateRequestWithdraw(
-        { id, status: 'rejected' },
+        {
+          id,
+          status: 'rejected',
+          rejection_reason: 'Reason recorded for the audit trail.',
+        },
         undefined as never,
         { id: 'admin-1', label: 'Approver' },
       );
@@ -1414,7 +1576,11 @@ describe('AdminService', () => {
 
         await expect(
           service.updateRequestWithdraw(
-            { id, status: 'rejected' },
+            {
+              id,
+              status: 'rejected',
+              rejection_reason: 'Reason recorded for the audit trail.',
+            },
             undefined as never,
             { id: 'admin-1', label: 'Approver' },
           ),
@@ -1433,7 +1599,11 @@ describe('AdminService', () => {
         makeQuery(bankWithdraw({ status: 'rejected', coupon_id: couponId })),
       );
       await service.updateRequestWithdraw(
-        { id, status: 'rejected' },
+        {
+          id,
+          status: 'rejected',
+          rejection_reason: 'Reason recorded for the audit trail.',
+        },
         undefined as never,
         { id: 'admin-1', label: 'Approver' },
       );
@@ -1528,7 +1698,11 @@ describe('AdminService', () => {
 
       await expect(
         service.updateRequestWithdraw(
-          { id, status: 'rejected' },
+          {
+            id,
+            status: 'rejected',
+            rejection_reason: 'Reason recorded for the audit trail.',
+          },
           undefined as never,
           actor,
         ),
@@ -1557,7 +1731,11 @@ describe('AdminService', () => {
       );
 
       await service.updateRequestWithdraw(
-        { id, status: 'rejected' },
+        {
+          id,
+          status: 'rejected',
+          rejection_reason: 'Reason recorded for the audit trail.',
+        },
         undefined as never,
         actor,
       );
@@ -1615,7 +1793,11 @@ describe('AdminService', () => {
       );
 
       await service.updateRequestWithdraw(
-        { id, status: 'rejected' },
+        {
+          id,
+          status: 'rejected',
+          rejection_reason: 'Reason recorded for the audit trail.',
+        },
         undefined as never,
         actor,
       );

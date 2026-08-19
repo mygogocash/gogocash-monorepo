@@ -192,6 +192,24 @@ export class Withdraw {
   admin_flag_reason: string;
 
   /**
+   * Why an admin refused this withdrawal. Written only on the transition to
+   * `rejected`, where the API requires it.
+   *
+   * Separate from `flag_reason` (machine-owned quarantine data) and from
+   * `admin_flag_reason` (an admin note about a FLAGGED request): a rejection is
+   * a different event from a flag, and folding them together would leave no way
+   * to tell "refused because the account name did not match" from "flagged for
+   * review" once both are just text on the same record.
+   *
+   * Admin-facing for now. Deliberately stored as its own field so the customer
+   * app can surface it later without a migration — but operators are not yet
+   * writing for customers, so nothing outside admin should render it until that
+   * is a decision someone has actually made.
+   */
+  @Prop({ type: String, required: false })
+  rejection_reason?: string;
+
+  /**
    * `"auto"` (default) — user signed an on-chain tx themselves; `tx_hash` is
    * populated immediately. `"manual"` — user submitted a request from a
    * custodial context (e.g. MiniPay); admin sends the payout externally and
