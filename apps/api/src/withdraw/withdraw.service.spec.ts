@@ -5352,6 +5352,22 @@ describe('WithdrawService', () => {
       // Involve network name stays available as fallback for unjoined rows.
       expect(project?.offer_name).toBe(1);
     });
+
+    it('listCheckWithdrawNew > given $project > then it exposes original_conversion_status and never flag_reason', async () => {
+      primeListCheckWithdrawNew(mocks);
+
+      await mocks.service.listCheckWithdrawNew(VALID_USER_ID);
+
+      const pipeline = mocks.conversionModel.aggregate.mock
+        .calls[0][0] as Array<Record<string, any>>;
+      const project = pipeline.find((s) => s.$project)?.$project as
+        Record<string, unknown> | undefined;
+      expect(project?.original_conversion_status).toBe(
+        '$raw.original_conversion_status',
+      );
+      expect(project?.flag_reason).toBeUndefined();
+      expect(project?.raw).toBeUndefined();
+    });
   });
 
   // ---------------------------------------------------------------------------

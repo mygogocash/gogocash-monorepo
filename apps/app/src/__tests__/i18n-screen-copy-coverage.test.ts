@@ -62,6 +62,9 @@ describe("i18n screen copy coverage — CustomerWalletScreen", () => {
       "Next page",
       "Transaction pages",
       WALLET_TX_PAGE_SUMMARY_TEMPLATE,
+      // #1874 leftover — quarantined rows render these via tc(statusLabel / earn fallback)
+      "On hold",
+      "Cashback under review",
     ]);
   });
 

@@ -104,11 +104,22 @@ function isRejectedConversionStatus(status: string): boolean {
   return s === "rejected" || s === "failed" || s === "cancelled";
 }
 
+/**
+ * #1874 leftover — `quarantined` is an app-owned hold, not a store-pending
+ * earning. Pending cashback means "can still become withdrawable." These rows
+ * cannot. They share the Failed / rejected summary bucket so the money does
+ * not vanish from both accumulators the way a missed `paid` once did.
+ */
+function isQuarantinedConversionStatus(status: string): boolean {
+  return status.trim().toLowerCase() === "quarantined";
+}
+
 /** Same vocabulary as wallet tx rows — pending = not success and not failed. */
 function isPendingConversionStatus(status: string): boolean {
   const s = status.trim().toLowerCase();
   if (isApprovedConversionStatus(s)) return false;
   if (isRejectedConversionStatus(s)) return false;
+  if (isQuarantinedConversionStatus(s)) return false;
   return true;
 }
 
@@ -135,7 +146,10 @@ export function resolveWalletListCheckMetricExtras(
       approvedAmountTHB += num(row.totalTHB);
       continue;
     }
-    if (isRejectedConversionStatus(status)) {
+    if (
+      isRejectedConversionStatus(status) ||
+      isQuarantinedConversionStatus(status)
+    ) {
       rejectedAmountTHB += num(row.totalTHB);
       continue;
     }

@@ -705,5 +705,7 @@
   "privacyCenterHeroState": "Đang bật {on} / {total} mục tùy chọn",
   "referralInvitePages": "Trang lời mời",
   "referralInvitePageSummary": "Trang {page} / {pageCount} · {total} lời mời",
-  "mobileQuestTasksDailyReset": "Nhiệm vụ đặt lại mỗi ngày vào {time}"
+  "mobileQuestTasksDailyReset": "Nhiệm vụ đặt lại mỗi ngày vào {time}",
+  "walletTxOnHold": "Tạm giữ",
+  "walletTxCashbackUnderReview": "Đang xét hoàn tiền"
 }

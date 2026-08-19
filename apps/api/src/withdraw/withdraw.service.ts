@@ -2218,6 +2218,9 @@ export class WithdrawService {
             base_payout: 1,
             bonus_payout: 1,
             conversion_status: 1,
+            // #1874 leftover — wallet labels On hold vs Failed from the
+            // pre-quarantine network status. Do not project flag_reason.
+            original_conversion_status: '$raw.original_conversion_status',
             currency: 1,
             datetime_conversion: 1,
             merchant_id: 1,

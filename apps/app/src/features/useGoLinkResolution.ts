@@ -25,6 +25,7 @@ import {
   resolveGoLinkMintTarget,
 } from "@mobile/features/goLinkMintTarget";
 import { getMobileEnv } from "@mobile/config/env";
+import { isInvolveXtraShopsEnabled } from "@mobile/config/featureFlags";
 import { normalizeGoLinkUrl } from "@mobile/features/golink";
 import {
   buildGoLinkCatalogQuery,
@@ -51,6 +52,15 @@ function goLinkBrandId(offer: GoLinkOfferLike): string {
   if (offer.offer_id != null) return String(offer.offer_id);
   if (offer.merchant_id != null) return String(offer.merchant_id);
   return "unknown";
+}
+
+/**
+ * Catalog `isXtra` is only live while the Involve Xtra rollout flag is on.
+ * Explore already hides the rail when the flag is off; GoLink paste and a
+ * bookmarked `?xtra=1` must not keep registering clicks against a dark surface.
+ */
+function isLiveXtraOffer(offer: Pick<GoLinkOfferLike, "isXtra">): boolean {
+  return Boolean(offer.isXtra) && isInvolveXtraShopsEnabled();
 }
 
 export type GoLinkResolutionState = {
@@ -210,7 +220,11 @@ export function useGoLinkResolution(
           failed: boolean;
         }> = Promise.resolve({ row: null, failed: false });
         const shopId = parseShopeeShopIdFromUrl(matchUrl);
-        if (shopId && shouldLookupGoLinkXtraShop({ brandToken, region })) {
+        if (
+          shopId &&
+          shouldLookupGoLinkXtraShop({ brandToken, region }) &&
+          isInvolveXtraShopsEnabled()
+        ) {
           const xtraParams = buildGoLinkXtraShopQuery({ shopId });
           xtraPromise = fetch(
             `${env.apiUrl}/explore/shops?${xtraParams.toString()}`,
@@ -441,7 +455,7 @@ export async function openGoLinkTracked(
    * branch is reachable only by a non-short marketing redirect or a fast tap.
    */
   if (
-    !offer.isXtra &&
+    !isLiveXtraOffer(offer) &&
     goLinkProductRequiresXtraCoverage({
       brandToken: goLinkBrandTokenFromUrl(clickTarget),
       url: clickTarget,
@@ -509,7 +523,7 @@ export async function openGoLinkTracked(
     return { attributed: true };
   }
 
-  if (offer.isXtra && offer.tracking_link) {
+  if (isLiveXtraOffer(offer) && offer.tracking_link) {
     const attributed = await registerXtraClick({
       apiUrl,
       offerId: offer.offer_id,

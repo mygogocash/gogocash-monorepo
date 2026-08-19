@@ -131,7 +131,24 @@ function mapStatus(raw: string): WalletTxStatus {
   // "pending": never claim a payout arrived on a status we do not understand.
   if (s === "approved" || s === "paid" || s === "completed") return "success";
   if (s === "rejected" || s === "failed" || s === "cancelled") return "failed";
+  // #1874 leftover — quarantined cashback cannot become withdrawable. Map to
+  // the Failed filter (no fourth status) and label separately below.
+  if (s === "quarantined") return "failed";
   return "pending";
+}
+
+function isQuarantinedConversionStatus(raw: string): boolean {
+  return raw.trim().toLowerCase() === "quarantined";
+}
+
+function isRejectedOriginalConversionStatus(raw: string): boolean {
+  const s = raw.trim().toLowerCase();
+  return (
+    s === "rejected" ||
+    s === "failed" ||
+    s === "cancelled" ||
+    s === "declined"
+  );
 }
 
 const STATUS_LABEL: Record<WalletTxStatus, string> = {
@@ -139,6 +156,18 @@ const STATUS_LABEL: Record<WalletTxStatus, string> = {
   pending: "Pending",
   success: "Success",
 };
+
+function mapConversionStatusLabel(
+  conversionStatus: string,
+  originalConversionStatus: string,
+): string {
+  if (isQuarantinedConversionStatus(conversionStatus)) {
+    return isRejectedOriginalConversionStatus(originalConversionStatus)
+      ? "Failed"
+      : "On hold";
+  }
+  return STATUS_LABEL[mapStatus(conversionStatus)];
+}
 
 const EARN_INFO: Record<WalletTxStatus, string> = {
   failed: "Order cancelled",
@@ -265,6 +294,17 @@ export function resolveEarnInfo(
   if (identifiers.length > 0) {
     return { info: "", infoIsOrderId: false, infoIsStatusFallback: false };
   }
+  if (isQuarantinedConversionStatus(str(conversion.conversion_status))) {
+    return {
+      info: isRejectedOriginalConversionStatus(
+        str(conversion.original_conversion_status),
+      )
+        ? "Order cancelled"
+        : "Cashback under review",
+      infoIsOrderId: false,
+      infoIsStatusFallback: true,
+    };
+  }
   return {
     info: EARN_INFO[status],
     infoIsOrderId: false,
@@ -310,7 +350,10 @@ function mapConversion(raw: unknown, i: number): WalletTxRow {
     infoIsStatusFallback: earnInfo.infoIsStatusFallback,
     kind: "earn",
     status,
-    statusLabel: STATUS_LABEL[status],
+    statusLabel: mapConversionStatusLabel(
+      str(c.conversion_status),
+      str(c.original_conversion_status),
+    ),
     ts,
   };
 }

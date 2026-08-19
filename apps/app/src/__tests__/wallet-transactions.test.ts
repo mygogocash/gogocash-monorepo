@@ -98,6 +98,35 @@ describe("resolveConversionProductTitle / resolveEarnInfo (#991)", () => {
     });
   });
 
+  it("resolveEarnInfo > given quarantined leftover without identifiers > then uses review fallback", () => {
+    expect(
+      resolveEarnInfo(
+        { conversion_status: "quarantined", original_conversion_status: "pending" },
+        "failed",
+      ),
+    ).toEqual({
+      info: "Cashback under review",
+      infoIsOrderId: false,
+      infoIsStatusFallback: true,
+    });
+  });
+
+  it("resolveEarnInfo > given quarantined leftover whose original was rejected > then uses cancelled fallback", () => {
+    expect(
+      resolveEarnInfo(
+        {
+          conversion_status: "quarantined",
+          original_conversion_status: "declined",
+        },
+        "failed",
+      ),
+    ).toEqual({
+      info: "Order cancelled",
+      infoIsOrderId: false,
+      infoIsStatusFallback: true,
+    });
+  });
+
   it("resolveConversionProductTitle > prefers affiliate_remarks over adv_sub", () => {
     expect(
       resolveConversionProductTitle({
@@ -229,6 +258,45 @@ describe("mapListCheckToWalletTxRows", () => {
       withdrawList: [],
     });
     expect(rows.map((r) => r.status)).toEqual(["success", "pending", "failed", "success"]);
+  });
+
+  /**
+   * #1874 leftover — quarantined rows used to fall through mapStatus to
+   * pending, so the wallet promised cashback that can still become
+   * withdrawable. They cannot. Keep the three-status vocabulary: Failed
+   * filter, "On hold" pill, review fallback — unless the original network
+   * status was already a rejection.
+   */
+  it("maps quarantined leftover rows to failed / On hold, not pending", () => {
+    const [held] = mapListCheckToWalletTxRows({
+      allConversions: [
+        conv({
+          conversion_id: 8,
+          conversion_status: "quarantined",
+          original_conversion_status: "pending",
+          datetime_conversion: "2026-07-13",
+        }),
+      ],
+      withdrawList: [],
+    });
+    expect(held.status).toBe("failed");
+    expect(held.statusLabel).toBe("On hold");
+  });
+
+  it("maps quarantined leftover rows whose original was rejected to Failed", () => {
+    const [row] = mapListCheckToWalletTxRows({
+      allConversions: [
+        conv({
+          conversion_id: 9,
+          conversion_status: "quarantined",
+          original_conversion_status: "rejected",
+          datetime_conversion: "2026-07-13",
+        }),
+      ],
+      withdrawList: [],
+    });
+    expect(row.status).toBe("failed");
+    expect(row.statusLabel).toBe("Failed");
   });
 
   // #1351. Every status assertion above is on a CONVERSION. Withdrawal rows go

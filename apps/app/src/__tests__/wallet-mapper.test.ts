@@ -87,6 +87,29 @@ describe("resolveWalletListCheckMetricExtras", () => {
   });
 
   /**
+   * #1874 leftover — quarantined is an app-owned hold, not store-pending
+   * cashback. Pending means "can still become withdrawable." These rows cannot,
+   * so they leave the pending accumulator and sit with rejected so the Failed
+   * filter / rejected metric still account for the money.
+   */
+  it("given quarantined leftover rows > then they leave pending and sum into rejected", () => {
+    const extras = resolveWalletListCheckMetricExtras({
+      allConversions: [],
+      withdrawList: [],
+      totalsByStatusAndCurrency: [
+        { status: "pending", totalTHB: 2 },
+        { status: "quarantined", totalTHB: 5.5 },
+        { status: "Quarantined", totalTHB: 0.5 },
+        { status: "rejected", totalTHB: 1 },
+      ],
+      withdrawSumThbApproved: { netAmount: 0, count: 0 },
+    });
+
+    expect(extras.pendingAmountTHB).toBeCloseTo(2, 5);
+    expect(extras.rejectedAmountTHB).toBeCloseTo(7, 5);
+  });
+
+  /**
    * Regression: `paid` is the same settled state as `approved`. It used to be
    * excluded from the approved bucket AND from the pending bucket, so its money
    * vanished from the wallet summary entirely — while the transaction list

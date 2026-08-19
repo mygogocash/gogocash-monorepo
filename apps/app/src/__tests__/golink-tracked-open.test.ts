@@ -512,6 +512,40 @@ describe("openGoLinkTracked", () => {
     });
   });
 
+  /*
+   * #1874 leftover — Explore is dark (`EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS=0`)
+   * but GoLink still treated catalog `isXtra` as live and called
+   * registerXtraClick. When the flag is off, an isXtra Shopee TH product must
+   * fail closed as product_not_covered (do not mint the parent campaign).
+   */
+  it("given the Xtra flag is off and an isXtra Shopee TH product > then refuses without registerXtraClick", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS", "0");
+    try {
+      const result = await openGoLinkTracked(
+        {
+          tracking_link: "https://invl.me/aff_m?offer_id=xtra",
+          merchant_id: 103876,
+          offer_id: 5030,
+          isXtra: true,
+          xtraShopId: 33910323,
+        },
+        RESOLVED_PRODUCT,
+        CALL_ARGS,
+      );
+
+      expect(registerXtraClick).not.toHaveBeenCalled();
+      expect(mintUserTrackingLink).not.toHaveBeenCalled();
+      expect(result).toEqual({
+        attributed: false,
+        reason: "product_not_covered",
+      });
+      expect(navigate).not.toHaveBeenCalled();
+      expect(openURL).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("given a manual offer > then opens only the server-activated member link", async () => {
     openURL.mockClear();
     activateManualTrackingLink.mockResolvedValueOnce(
