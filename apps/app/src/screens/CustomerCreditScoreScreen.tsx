@@ -12,6 +12,7 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-na
 import { LinearGradientFill } from "@mobile/components/GradientFill";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
+import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
 import { isCreditScoreEnabled } from "@mobile/config/featureFlags";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { haptics } from "@mobile/lib/haptics";
@@ -89,6 +90,7 @@ export function CustomerCreditScoreScreen() {
               <CreditScoreBoostCard />
             </>
           )}
+          <ShortcutCardGroup cards={["inviteFriends"]} />
         </>
       </ProfileSubPageFrame>
     </RatingViewContext.Provider>

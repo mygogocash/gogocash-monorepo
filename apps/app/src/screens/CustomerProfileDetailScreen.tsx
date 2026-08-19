@@ -128,7 +128,7 @@ export function CustomerProfileDetailScreen({ mode }: { mode: ProfileDetailMode 
         {/* Owner placement 2026-08-15. Below the form, never above it: someone here
             came to correct their details, and the shortcuts are what they might want
             NEXT. Same position the Missing Orders cards hold under its claim form. */}
-        <ShortcutCardGroup cards={["terms"]} />
+        <ShortcutCardGroup cards={["terms", "inviteFriends"]} />
       </ProfileSubPageFrame>
     );
   }

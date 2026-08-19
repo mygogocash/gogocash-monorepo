@@ -299,7 +299,7 @@ export function CustomerWalletScreen() {
       {/* Owner placement 2026-08-15. Directly under the transaction list on purpose:
           a member who came looking for cashback that is not there has just finished
           scanning that list, and this is the page where they notice it is missing. */}
-      <ShortcutCardGroup cards={["missingOrders"]} />
+      <ShortcutCardGroup cards={["missingOrders", "inviteFriends"]} />
       {/* #1343 — support follows the self-service content instead of heading the
           page. It used to be the first thing above the cashback overview. */}
       <ContactSupportSection />

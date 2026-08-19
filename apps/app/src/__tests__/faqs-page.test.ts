@@ -247,7 +247,7 @@ describe("FAQs page — the shortcut cards under the answers", () => {
       string,
       { accent: string; title: string }
     >;
-    const lines = ["cashback", "missingOrders", "withdraw", "terms"].flatMap((id) => [
+    const lines = ["cashback", "missingOrders", "withdraw", "terms", "inviteFriends"].flatMap((id) => [
       catalog[id]!.title,
       catalog[id]!.accent,
     ]);

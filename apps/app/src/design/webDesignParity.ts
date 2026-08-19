@@ -1569,6 +1569,15 @@ export const shortcutCardCatalog = {
     accent: "Missing Orders",
     icon: "missingOrders",
   },
+  /*
+   * Fourth card of the 2026-08-15 set (#1887). Accent names the destination
+   * (`Invite Friends` → `/referral`), matching the terms/withdraw/missing-orders rule.
+   */
+  inviteFriends: {
+    title: "Share and",
+    accent: "Invite Friends",
+    icon: "inviteFriends",
+  },
 } as const;
 
 /**

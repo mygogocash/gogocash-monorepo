@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
+import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
 import { ListFilterBar } from "@mobile/components/ListFilterBar";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
@@ -112,6 +113,7 @@ export function CustomerFavoriteBrandsScreen() {
           <RecentlyVisitedBrandsGrid brands={brands} />
         </>
       )}
+      <ShortcutCardGroup cards={["inviteFriends"]} />
     </ProfileSubPageFrame>
   );
 }

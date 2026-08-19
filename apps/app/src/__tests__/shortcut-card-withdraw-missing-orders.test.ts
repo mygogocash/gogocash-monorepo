@@ -11,17 +11,17 @@ const read = (relativePath: string) =>
   fs.readFileSync(path.join(mobileRoot, relativePath), "utf8");
 
 /**
- * The second and third cards from the owner's 2026-08-15 set: "bring user to withdraw
- * page" and "bring user to missing order submission". The fourth — Invite Friends — is
- * NOT here: it has no artwork yet, and a card with no picture is not a card.
+ * The 2026-08-15 shortcut-card set. Invite Friends was blocked on artwork (#1887);
+ * the PNG is now in assets/ so the card is a real destination, not a placeholder.
  *
  * Placement, from the plan the owner approved and extended:
  *   · Withdraw       → Referral
  *   · Missing Orders → My Wallet, Withdraw
  *   · Terms          → Account Settings (the owner's own addition)
+ *   · Invite Friends → Personal Information, My Rating Score, Favorite Brands, My Wallet
  *
  * `shortcut-card-destinations` owns the rule that no card ships without a destination.
- * This suite owns these three placements and the two new catalog entries.
+ * This suite owns these placements and catalog entries.
  */
 describe("withdraw + missing-orders shortcut cards", () => {
   const NEW_CARDS = [
@@ -36,6 +36,12 @@ describe("withdraw + missing-orders shortcut cards", () => {
       accent: "Missing Orders",
       route: "/missing-orders",
       art: "assets/shortcut-card-track-order.png",
+    },
+    {
+      id: "inviteFriends",
+      accent: "Invite Friends",
+      route: "/referral",
+      art: "assets/shortcut-card-invite-friends.png",
     },
   ] as const;
 
@@ -93,6 +99,26 @@ describe("withdraw + missing-orders shortcut cards", () => {
       file: "src/screens/CustomerAccountSettingsScreen.tsx",
       cards: ["terms"],
     },
+    {
+      page: "Personal Information",
+      file: "src/screens/CustomerProfileDetailScreen.tsx",
+      cards: ["inviteFriends"],
+    },
+    {
+      page: "My Rating Score",
+      file: "src/screens/CustomerCreditScoreScreen.tsx",
+      cards: ["inviteFriends"],
+    },
+    {
+      page: "Favorite Brands",
+      file: "src/screens/CustomerFavoriteBrandsScreen.tsx",
+      cards: ["inviteFriends"],
+    },
+    {
+      page: "My Wallet",
+      file: "src/screens/CustomerWalletScreen.tsx",
+      cards: ["inviteFriends"],
+    },
   ] as const;
 
   it.each(PLACEMENTS)("$page > given the approved plan > then it carries $cards", ({ file, cards }) => {
@@ -105,22 +131,4 @@ describe("withdraw + missing-orders shortcut cards", () => {
     }
   });
 
-  it("invite friends > given no artwork exists > then no half-built card ships", () => {
-    /*
-     * The fourth card the owner asked for. Blocked on artwork, and deliberately absent
-     * rather than shipped with a placeholder: #1435 already shipped cards that drew a
-     * link arrow and did nothing, which is what `shortcut-card-destinations` exists for.
-     *
-     * When the art lands, this expectation is what should fail first.
-     */
-    const hasArt = fs
-      .readdirSync(path.join(mobileRoot, "assets"))
-      .some((f) => /^shortcut-card-(invite|referral|friend)/.test(f));
-    expect(
-      "inviteFriends" in shortcutCardCatalog,
-      hasArt
-        ? "artwork has landed — wire the invite-friends card and delete this guard"
-        : "no invite-friends card until its artwork exists",
-    ).toBe(hasArt);
-  });
 });
