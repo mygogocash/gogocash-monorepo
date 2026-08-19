@@ -32,20 +32,43 @@ export const GRADIENT_DIRECTIONS = {
 
 export function LinearGradientFill({
   direction,
+  heightScale = 1,
+  size,
   stops,
 }: {
   direction: keyof typeof GRADIENT_DIRECTIONS;
+  /**
+   * Extra height as a factor of `size.height`, top-aligned. Use when the
+   * parent box can grow/shrink and a stale `"100%"` SVG would expose the
+   * flat fallback colour underneath.
+   */
+  heightScale?: number;
+  /** Numeric box from the parent's `onLayout`. Omit to fill `"100%"`. */
+  size?: { readonly height: number; readonly width: number };
   stops: ReadonlyArray<GradientFillStop>;
 }) {
   // Unique per mount: on web every Svg shares one document, so a repeated
   // constant id would make one instance's gradient paint all of them.
   const id = `gradientFill${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const line = GRADIENT_DIRECTIONS[direction];
+  const svgWidth = size ? size.width : "100%";
+  const svgHeight = size ? size.height * heightScale : "100%";
+  const sizedStyle = size
+    ? {
+        height: size.height * heightScale,
+        left: 0,
+        pointerEvents: "none" as const,
+        position: "absolute" as const,
+        top: 0,
+        width: size.width,
+      }
+    : null;
+
   return (
     <Svg
-      height="100%"
-      style={[StyleSheet.absoluteFill, { pointerEvents: "none" }]}
-      width="100%"
+      height={svgHeight}
+      style={sizedStyle ?? [StyleSheet.absoluteFill, { pointerEvents: "none" }]}
+      width={svgWidth}
     >
       <Defs>
         <LinearGradient id={id} x1={line.x1} x2={line.x2} y1={line.y1} y2={line.y2}>

@@ -1035,7 +1035,7 @@ describe("Expo home design parity", () => {
     expect(homeSource).toContain('pickThemed(colors, "#303846", "rgba(255, 255, 255, 0.92)")');
   });
 
-  it("mobile/tablet GoLink banner collapse > given covered state > then banner unmounts immediately (#1122)", () => {
+  it("mobile/tablet GoLink banner collapse > given covered state > then measured height collapses and unmounts at 0 (#1122)", () => {
     const collapseSource = fs.readFileSync(
       path.resolve(mobileRoot, "src/screens/home/MobileTabletGoLinkBannerCollapse.tsx"),
       "utf8"
@@ -1043,10 +1043,36 @@ describe("Expo home design parity", () => {
 
     expect(collapseSource).toContain("isCovered");
     expect(collapseSource).toContain("bannerMounted");
-    // Cover must release Yoga height immediately (#1122).
+    expect(collapseSource).toContain("onLayout");
+    expect(collapseSource).toContain("measuredHeight");
+    expect(collapseSource).toContain("runAccordionMotion");
+    expect(collapseSource).toContain('overflow: "hidden"');
+    // Unmount only after the height flight finishes — never leave a 0-opacity
+    // full-height wrapper, and never snap the wrapper away mid-flight.
+    expect(collapseSource).toMatch(/if \(!finished \|\| !isCoveredRef\.current\)/);
     expect(collapseSource).toContain("setBannerMounted(false)");
     expect(collapseSource).not.toMatch(/scaleY\s*:/);
-    expect(collapseSource).toContain("runOpacityTiming");
+  });
+
+  it("mobile/tablet colored header > given GoLink height changes > then the gradient uses numeric onLayout size", () => {
+    const headerSource = readMobileFile("src/screens/home/MobileTabletHomeHeader.tsx");
+    const fillSource = readMobileFile("src/components/GradientFill.tsx");
+    const glowStyle =
+      readHomeFile().match(/mobileTabletGoLinkAccentGlow:\s*\{[\s\S]*?\n  \}/)?.[0] ?? "";
+    const desktopGlowStyle =
+      readHomeFile().match(/desktopGoLinkAccentGlow:\s*\{[\s\S]*?\n  \}/)?.[0] ?? "";
+
+    expect(headerSource).toContain("onLayout");
+    expect(headerSource).toContain("heightScale={1.2}");
+    expect(headerSource).toContain("size={fillSize ?? undefined}");
+    expect(fillSource).toContain("heightScale");
+    expect(fillSource).toContain("size?");
+    expect(glowStyle).toContain("height: 88");
+    expect(glowStyle).toContain("width: 120");
+    expect(glowStyle).not.toContain("bottom: -220");
+    expect(glowStyle).not.toContain("width: 520");
+    expect(desktopGlowStyle).toContain("width: 520");
+    expect(desktopGlowStyle).toContain("height: 420");
   });
 
   it("mobile search screen > given suggestion cards > then it renders the shared compact BrandCard", () => {

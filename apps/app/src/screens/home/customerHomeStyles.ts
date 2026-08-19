@@ -630,6 +630,17 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     right: -40,
     width: 520,
   },
+  // Mobile/tablet header card only — contained inside the 24pt radius so the
+  // dark-mode mint ellipse cannot clip into a torn wave on the green hero.
+  mobileTabletGoLinkAccentGlow: {
+    backgroundColor: "rgba(0, 204, 153, 0.12)",
+    borderRadius: 999,
+    bottom: 20,
+    height: 88,
+    position: "absolute",
+    right: 20,
+    width: 120,
+  },
   desktopGoLinkInfoButton: {
     alignItems: "center",
     borderRadius: radii.chip,

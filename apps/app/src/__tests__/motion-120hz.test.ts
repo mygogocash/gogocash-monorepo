@@ -45,19 +45,22 @@ describe("motion 120Hz compositor contract", () => {
 
     expect(source).toContain("runOpacityTiming");
     expect(source).toContain("runTransformTiming");
+    expect(source).toContain("runLayoutTiming");
+    expect(source).toContain("runAccordionMotion");
     expect(source).toContain("runFadeSlideTiming");
     expect(source).toContain("useNativeDriver: config.useNativeDriver ?? motion.useNativeDriver");
   });
 
-  it("GoLink banner collapse > given cover > then unmounts immediately and expands with opacity (#1122)", () => {
+  it("GoLink banner collapse > given cover > then height-true accordion unmounts at 0 (#1122)", () => {
     const source = readMobileFile("src/screens/home/MobileTabletGoLinkBannerCollapse.tsx");
 
     expect(source).toContain("bannerMounted");
+    expect(source).toContain("measuredHeight");
+    expect(source).toContain("runAccordionMotion");
     expect(source).toContain("setBannerMounted(false)");
-    expect(source).toContain("runOpacityTiming");
+    expect(source).toMatch(/if \(!finished \|\| !isCoveredRef\.current\)/);
     expect(source).not.toMatch(/scaleY\s*:/);
     expect(source).not.toContain("useLayoutNativeDriver");
-    expect(source).not.toContain("animatedHeight");
   });
 
   it("GoLink sheet toggle > given a cover/uncover press > then the whole reflow rides one native LayoutAnimation", () => {

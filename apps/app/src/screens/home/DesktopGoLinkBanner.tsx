@@ -92,7 +92,9 @@ export function DesktopGoLinkBanner({
       </View>
       <View
         style={[
-          styles.desktopGoLinkAccentGlow,
+          isMobileTabletHeader
+            ? styles.mobileTabletGoLinkAccentGlow
+            : styles.desktopGoLinkAccentGlow,
           { pointerEvents: "none" },
         ]}
       />

@@ -45,9 +45,23 @@ export function MobileTabletHomeHeader({
   const headerPaddingTop = resolveMobileTabletHomeHeaderPaddingTop(insets.top, {
     isTabletFrame,
   });
+  const [fillSize, setFillSize] = useState<{ height: number; width: number } | null>(
+    null,
+  );
 
   return (
     <View
+      onLayout={(event) => {
+        const { height, width } = event.nativeEvent.layout;
+        if (width <= 0 || height <= 0) {
+          return;
+        }
+        setFillSize((prev) =>
+          prev && prev.width === width && prev.height === height
+            ? prev
+            : { height, width },
+        );
+      }}
       style={[
         styles.mobileTabletHomeHeader,
         isTabletFrame ? styles.mobileTabletHomeHeaderTablet : null,
@@ -58,9 +72,14 @@ export function MobileTabletHomeHeader({
       ]}
     >
       {/* Painted with svg so the PHONE gets the fade too — backgroundImage was
-          web-only and native fell back to the flat #009D78 beneath it. */}
+          web-only and native fell back to the flat #009D78 beneath it.
+          Numeric onLayout size (not a stale 100%) so the fade still covers
+          after GoLink height changes; 1.2 overscan hides the mint fallback. */}
       <LinearGradientFill
+        key={fillSize ? `${fillSize.width}x${fillSize.height}` : "pending"}
         direction="diagonal135"
+        heightScale={1.2}
+        size={fillSize ?? undefined}
         stops={mobileTabletHeaderGradientStops}
       />
       <View style={styles.mobileTabletHeaderTopRow}>
