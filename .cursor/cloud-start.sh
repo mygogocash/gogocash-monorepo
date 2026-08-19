@@ -44,6 +44,7 @@ done
 log "mongod ready (PRIMARY)"
 
 # ── MinIO + public media bucket ───────────────────────────────────────────────
+mkdir -p "$HOME/minio-data"
 if ! pgrep -x minio >/dev/null 2>&1; then
   log "starting MinIO on :9000"
   MINIO_ROOT_USER=minioadmin MINIO_ROOT_PASSWORD=minioadmin \
@@ -51,14 +52,22 @@ if ! pgrep -x minio >/dev/null 2>&1; then
     --address :9000 --console-address :9001 \
     >"$HOME/minio-data/minio.log" 2>&1 &
 fi
+minio_up=""
 for _ in $(seq 1 30); do
-  curl -fsS http://localhost:9000/minio/health/live >/dev/null 2>&1 && break
+  if curl -fsS http://localhost:9000/minio/health/live >/dev/null 2>&1; then
+    minio_up=1
+    break
+  fi
   sleep 1
 done
-mc alias set local http://localhost:9000 minioadmin minioadmin >/dev/null 2>&1 || true
-mc mb -p local/gogocash-media >/dev/null 2>&1 || true
-mc anonymous set download local/gogocash-media >/dev/null 2>&1 || true
-log "MinIO ready (bucket gogocash-media, public read)"
+if [ -n "$minio_up" ]; then
+  mc alias set local http://localhost:9000 minioadmin minioadmin >/dev/null 2>&1 || true
+  mc mb -p local/gogocash-media >/dev/null 2>&1 || true
+  mc anonymous set download local/gogocash-media >/dev/null 2>&1 || true
+  log "MinIO ready (bucket gogocash-media, public read)"
+else
+  log "WARN: MinIO did not become healthy on :9000 — admin media uploads will fail (see $HOME/minio-data/minio.log)"
+fi
 
 # ── Seed throwaway local admin (admin@gogocash.co / 1234) ─────────────────────
 # Signing secrets come from apps/api/.env (written per-install), never hardcoded.
