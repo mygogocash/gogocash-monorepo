@@ -180,7 +180,7 @@ describe('ConversionIngestService', () => {
       expect(analytics.capture).not.toHaveBeenCalled();
     });
 
-    it('captures conversion_recorded on authoritative-pull when lifecycle applies', async () => {
+    it('lets lifecycle own conversion_recorded on authoritative-pull when it applies (#1944)', async () => {
       const lifecycle = {
         ingest: jest.fn().mockResolvedValue({ outcome: 'applied' }),
       };
@@ -204,15 +204,61 @@ describe('ConversionIngestService', () => {
       });
 
       expect(lifecycle.ingest).toHaveBeenCalled();
-      expect(analytics.capture).toHaveBeenCalledWith(
+      expect(analytics.capture).not.toHaveBeenCalledWith(
         'conversion_recorded',
-        expect.objectContaining({ userId: HEX24 }),
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
+    it('does not re-emit conversion_recorded on a postback once lifecycle is wired (#1944)', async () => {
+      const lifecycle = {
+        ingest: jest.fn().mockResolvedValue({ outcome: 'applied' }),
+      };
+      const postbackService = new ConversionIngestService(
+        conversionModel as never,
+        offerModel as never,
+        deeplinkModel as never,
+        userModel as never,
+        lifecycle as never,
+        analytics as never,
+        notifications as never,
+      );
+
+      await postbackService.upsertFromPostback(postback());
+
+      expect(lifecycle.ingest).toHaveBeenCalled();
+      expect(analytics.capture).not.toHaveBeenCalledWith(
+        'conversion_recorded',
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
+    it('still emits conversion_orphaned when lifecycle is wired and aff_sub is unresolvable', async () => {
+      const lifecycle = {
+        ingest: jest.fn().mockResolvedValue({ outcome: 'applied' }),
+      };
+      const postbackService = new ConversionIngestService(
+        conversionModel as never,
+        offerModel as never,
+        deeplinkModel as never,
+        userModel as never,
+        lifecycle as never,
+        analytics as never,
+        notifications as never,
+      );
+
+      await postbackService.upsertFromPostback(
+        postback({ aff_sub: 'no-user-here' }),
+      );
+
+      expect(analytics.capture).toHaveBeenCalledWith(
+        'conversion_orphaned',
+        expect.objectContaining({ requestDistinctId: 'system' }),
         expect.objectContaining({
-          source: 'involve',
-          status: 'pending',
-          offer_id: 100,
-          amount_band: '0-100',
-          has_user: true,
+          network: 'involve',
+          reason: 'unattributed_manual_link',
         }),
       );
     });

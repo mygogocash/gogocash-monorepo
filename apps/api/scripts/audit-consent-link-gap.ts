@@ -24,11 +24,12 @@
  * `audit-payout-identifier-validation.ts`.
  *
  * Reading the result:
- *   linked_users == distinct_users_with_decision -> no gap; look elsewhere.
- *   unlinked_users large                         -> the backfill population,
- *                                                   and the expected drop in
- *                                                   `missing_link_row` once
- *                                                   repaired.
+ *   earning_members_without_account_link == 0
+ *     -> NO GAP; missing_link_row has another cause.
+ *   unlinked_imported_buyer_floor ≈ leftover, unlinked_app_residue == 0
+ *     -> close this; fail-closed is correct for imported buyers.
+ *   unlinked_app_residue > 0
+ *     -> real leftover; those should heal on next session.
  *
  * Usage:
  *   MONGO_URI='<read-only uri>' npm run audit:consent-link-gap
@@ -40,9 +41,43 @@ import mongoose from 'mongoose';
 const ACCOUNT_LINK = 'ACCOUNT_LINK';
 
 /** Last 6 of the id — enough to look up, not enough to identify. */
-function maskId(id: unknown): string {
+export function maskConsentAuditId(id: unknown): string {
   const raw = String(id ?? '');
   return raw.length <= 6 ? raw : `...${raw.slice(-6)}`;
+}
+
+export type UnlinkedEarnerFlags = {
+  hasMycashbackLink: boolean;
+};
+
+export type UnlinkedEarnerSplit = {
+  imported_buyer_floor: number;
+  app_session_residue: number;
+};
+
+/**
+ * Split leftover earners so the close criterion is a count, not a guess.
+ * A MyCashback-linked account with no ACCOUNT_LINK is the import floor —
+ * there is no honest consentId to mint. Everyone else is an app member
+ * who should heal on the next refresh.
+ */
+export function splitUnlinkedEarners(
+  flags: readonly UnlinkedEarnerFlags[],
+): UnlinkedEarnerSplit {
+  let imported_buyer_floor = 0;
+  let app_session_residue = 0;
+  for (const row of flags) {
+    if (row.hasMycashbackLink) {
+      imported_buyer_floor += 1;
+    } else {
+      app_session_residue += 1;
+    }
+  }
+  return { imported_buyer_floor, app_session_residue };
+}
+
+function hasMycashbackLink(ids: unknown): boolean {
+  return Array.isArray(ids) && ids.length > 0;
 }
 
 async function main(): Promise<void> {
@@ -112,6 +147,48 @@ async function main(): Promise<void> {
       (row) => !linkedSet.has(String(row._id)),
     );
 
+    const unlinkedRawIds = earningMembersWithoutLink.map((row) => row._id);
+    const unlinkedObjectIds = unlinkedRawIds
+      .filter((id) => mongoose.Types.ObjectId.isValid(String(id)))
+      .map((id) => new mongoose.Types.ObjectId(String(id)));
+
+    const unlinkedUserDocs = unlinkedObjectIds.length
+      ? ((await users
+          .find(
+            { _id: { $in: unlinkedObjectIds } },
+            { projection: { mycashback_linked_ids: 1 } },
+          )
+          .toArray()) as { mycashback_linked_ids?: unknown }[])
+      : [];
+
+    const foundSplit = splitUnlinkedEarners(
+      unlinkedUserDocs.map((row) => ({
+        hasMycashbackLink: hasMycashbackLink(row.mycashback_linked_ids),
+      })),
+    );
+    // Users deleted after they earned still count as residue — do not
+    // pretend the missing docs are the import floor.
+    const split: UnlinkedEarnerSplit = {
+      imported_buyer_floor: foundSplit.imported_buyer_floor,
+      app_session_residue:
+        foundSplit.app_session_residue +
+        Math.max(0, earningMembersWithoutLink.length - unlinkedUserDocs.length),
+    };
+
+    const conversionRowsForUnlinked =
+      unlinkedRawIds.length === 0
+        ? 0
+        : await conversions.countDocuments({
+            user_id: { $in: unlinkedRawIds },
+          });
+
+    const verdict =
+      earningMembersWithoutLink.length === 0
+        ? 'NO GAP: every earning member has an ACCOUNT_LINK row. missing_link_row has another cause.'
+        : split.app_session_residue === 0
+          ? `IMPORT FLOOR: ${split.imported_buyer_floor} unlinked earner(s) are MyCashback-linked imports with no app consent trail. Fail-closed is correct — close #1944.`
+          : `LINK GAP: ${earningMembersWithoutLink.length} of ${usersWithConversion.length} earning member(s) have no ACCOUNT_LINK row (${split.imported_buyer_floor} imported-buyer floor, ${split.app_session_residue} app residue). Residue should heal on the next session. Do not backfill a consentId that was never stored.`;
+
     console.log(
       JSON.stringify(
         {
@@ -127,14 +204,14 @@ async function main(): Promise<void> {
           members_with_a_conversion: usersWithConversion.length,
           earning_members_without_account_link:
             earningMembersWithoutLink.length,
+          unlinked_imported_buyer_floor: split.imported_buyer_floor,
+          unlinked_app_residue: split.app_session_residue,
+          conversion_rows_for_unlinked_earners: conversionRowsForUnlinked,
           // Masked only — look the row up by id, never from this output.
           sample_unlinked_earner_refs: earningMembersWithoutLink
             .slice(0, 20)
-            .map((row) => maskId(row._id)),
-          verdict:
-            earningMembersWithoutLink.length === 0
-              ? 'NO GAP: every earning member has an ACCOUNT_LINK row. missing_link_row has another cause.'
-              : `LINK GAP: ${earningMembersWithoutLink.length} of ${usersWithConversion.length} earning member(s) have no ACCOUNT_LINK row, so their money-path events are gated as unconsented. Note decision rows are anonymous by design — there is no userId on them to backfill FROM, so the repair is to mint the link (linkConsentToUser) where a consentId association can be established, NOT to copy a userId that was never stored.`,
+            .map((row) => maskConsentAuditId(row._id)),
+          verdict,
         },
         null,
         2,
@@ -145,7 +222,9 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}

@@ -771,6 +771,12 @@ export class ConversionIngestService {
    *
    * When aff_sub is unresolvable, emit `conversion_orphaned` under the shared
    * system distinct id instead — never mint a synthetic per-conversion person.
+   *
+   * #1944: when the lifecycle service is wired (production), it already emits
+   * `conversion_recorded` once on first insert and `conversion_status_changed`
+   * on later writes. This helper must not fire `conversion_recorded` again —
+   * Involve retries and status pings were multiplying the consent-suppression
+   * counter for the same stock. Orphans stay here; lifecycle cannot see them.
    */
   private captureConversionRecorded(
     sanitized: InvolvePostbackQuery,
@@ -823,6 +829,9 @@ export class ConversionIngestService {
         );
       return;
     }
+    if (this.lifecycleService) {
+      return;
+    }
     this.analytics
       .capture(
         'conversion_recorded',
@@ -852,7 +861,8 @@ export class ConversionIngestService {
 
   /**
    * Authoritative-pull / cron path. Emits `conversion_recorded` only when the
-   * lifecycle actually applied a write (not duplicate/stale/quarantine abort).
+   * lifecycle actually applied a write (not duplicate/stale/quarantine abort)
+   * AND the lifecycle service is not already emitting that event itself.
    */
   private captureAuthoritativeConversionRecorded(
     payload: Record<string, unknown>,
@@ -902,6 +912,9 @@ export class ConversionIngestService {
             }`,
           ),
         );
+      return;
+    }
+    if (this.lifecycleService) {
       return;
     }
     this.analytics
