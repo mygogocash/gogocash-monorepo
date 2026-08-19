@@ -464,6 +464,7 @@
   "mobileAppearanceLight": "สว่าง",
   "mobileAppearanceDark": "มืด",
   "mobileHomeGreetingHi": "สวัสดี!",
+  "mobileHomeGreetingHiName": "สวัสดี {name}!",
   "mobileHomeGoLinkSubcopy": "รับเงินคืนด้วย GoGoLink",
   "mobileHomeGoLinkLead": "รับเงินคืนง่ายๆ แค่",
   "mobileSearchLoading": "กำลังค้นหาแบรนด์และร้านค้า…",

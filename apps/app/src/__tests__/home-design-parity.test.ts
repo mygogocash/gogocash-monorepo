@@ -933,7 +933,10 @@ describe("Expo home design parity", () => {
     expect(homeScreenSource).toContain("const mobileTabletGreetingName =");
     expect(homeScreenSource).toContain("session?.username");
     expect(homeScreenSource).toContain("greetingName={mobileTabletGreetingName}");
-    expect(homeScreenSource).toContain('greetingName ? `Hi ${greetingName}!` : tc("Hi!")');
+    expect(homeScreenSource).toContain('tc("Hi {name}!")');
+    expect(homeScreenSource).toContain('.replaceAll("{name}", greetingName)');
+    expect(homeScreenSource).toContain('tc("Hi!")');
+    expect(homeScreenSource).not.toContain("`Hi ${greetingName}!`");
   });
 
   it("home hero banners > given main and side promos render > then they are wrapped as one visual section", () => {

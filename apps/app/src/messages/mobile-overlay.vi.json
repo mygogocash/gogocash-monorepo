@@ -435,6 +435,7 @@
   "mobileAppearanceLight": "Sáng",
   "mobileAppearanceDark": "Tối",
   "mobileHomeGreetingHi": "Chào bạn!",
+  "mobileHomeGreetingHiName": "Chào {name}!",
   "mobileHomeGoLinkSubcopy": "Nhận hoàn tiền với GoGoLink",
   "mobileHomeGoLinkLead": "Nhận hoàn tiền dễ dàng chỉ với",
   "mobileSearchLoading": "Đang tìm thương hiệu và cửa hàng…",

@@ -264,7 +264,10 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     ],
     routeId: "linkMycashback",
     routeMarkers: ["CustomerLinkCashbackScreen", 'mode="link"'],
-    screenFiles: ["src/screens/CustomerLinkCashbackScreen.tsx"],
+    screenFiles: [
+      "src/screens/CustomerLinkCashbackScreen.tsx",
+      "src/components/LinkMyCashbackConnectorRow.tsx",
+    ],
     userFlow:
       "Customer in fixture mode can exercise the MyCashback link intro; live customers redirect to payment setup.",
   },

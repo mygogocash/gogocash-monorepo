@@ -8,12 +8,10 @@ import {
   View,
 } from "react-native";
 
-import linkGoGoCashImage from "../../assets/link-mycashback-gogocash.png";
-import linkMyCashbackImage from "../../assets/link-mycashback-shop.png";
 import logoMarkImage from "../../assets/nav/logo.png";
 import { isMyCashbackLinkFlowAvailable } from "@mobile/account/myCashbackSurfaces";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
-import { LinkMyCashbackConnectorDots } from "@mobile/components/LinkMyCashbackConnectorDots";
+import { LinkMyCashbackConnectorRow } from "@mobile/components/LinkMyCashbackConnectorRow";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { mobileShellLayout, webLinkMyCashbackIntro } from "@mobile/design/webDesignParity";
@@ -62,34 +60,7 @@ export function CustomerLinkCashbackScreen({ mode }: { mode: "link" | "signIn" }
           <Text style={styles.title}>{tc(webLinkMyCashbackIntro.title)}</Text>
           <Text style={styles.subtitle}>{tc(webLinkMyCashbackIntro.subtitle)}</Text>
 
-          <View style={styles.connectorRow}>
-            <View style={styles.connectorImageFrame}>
-              <Image
-                alt={webLinkMyCashbackIntro.goGoCashImageLabel}
-                accessibilityIgnoresInvertColors
-                accessibilityLabel={webLinkMyCashbackIntro.goGoCashImageLabel}
-                resizeMode="contain"
-                source={linkGoGoCashImage}
-                style={styles.connectorImage}
-              />
-            </View>
-
-            <LinkMyCashbackConnectorDots
-              colors={webLinkMyCashbackIntro.connectorDots}
-              testID="link-mycashback-connector-dots"
-            />
-
-            <View style={styles.connectorImageFrame}>
-              <Image
-                alt={webLinkMyCashbackIntro.myCashbackImageAlt}
-                accessibilityIgnoresInvertColors
-                accessibilityLabel={webLinkMyCashbackIntro.myCashbackImageAlt}
-                resizeMode="contain"
-                source={linkMyCashbackImage}
-                style={styles.connectorImage}
-              />
-            </View>
-          </View>
+          <LinkMyCashbackConnectorRow />
 
           <Text style={styles.cardTitle}>{tc(webLinkMyCashbackIntro.cardTitle)}</Text>
           <Text style={styles.cardDescription}>{tc(webLinkMyCashbackIntro.cardDescription)}</Text>
@@ -168,24 +139,6 @@ function createLinkCashbackScreenStyles(colors: ThemeColors) {
     lineHeight: typography.bodyLineHeight,
     marginTop: 10,
     textAlign: "center",
-  },
-  connectorRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 18,
-    justifyContent: "center",
-    marginTop: 36,
-  },
-  connectorImageFrame: {
-    borderRadius: 32,
-    boxShadow: "0 1px 4px rgba(16, 34, 23, 0.06)",
-    height: 64,
-    overflow: "hidden",
-    width: 64,
-  },
-  connectorImage: {
-    height: "100%",
-    width: "100%",
   },
   cardTitle: {
     color: pickThemed(colors, "#103522", colors.accent),

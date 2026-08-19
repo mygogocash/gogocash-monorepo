@@ -13,8 +13,6 @@ import {
   type ViewStyle,
 } from "react-native";
 
-import linkGoGoCashImage from "../../assets/link-mycashback-gogocash.png";
-import linkMyCashbackImage from "../../assets/link-mycashback-shop.png";
 import logoMarkImage from "../../assets/nav/logo.png";
 import { invalidateLinkedMyCashbackQueries } from "@mobile/account/invalidateLinkedMyCashbackQueries";
 import {
@@ -38,7 +36,7 @@ import { useFirebasePhoneRecaptcha } from "@mobile/auth/useFirebasePhoneRecaptch
 import { getMobileEnv } from "@mobile/config/env";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
-import { LinkMyCashbackConnectorDots } from "@mobile/components/LinkMyCashbackConnectorDots";
+import { LinkMyCashbackConnectorRow } from "@mobile/components/LinkMyCashbackConnectorRow";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { haptics } from "@mobile/lib/haptics";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -545,32 +543,7 @@ export function CustomerMyCashbackSignInScreen() {
               <Text style={styles.title}>{tc(webLinkMyCashbackIntro.title)}</Text>
               <Text style={styles.subtitle}>{tc(webLinkMyCashbackIntro.subtitle)}</Text>
 
-              <View style={styles.connectorRow}>
-                <View style={styles.connectorImageFrame}>
-                  <Image
-                    alt={webLinkMyCashbackIntro.goGoCashImageLabel}
-                    accessibilityIgnoresInvertColors
-                    accessibilityLabel={webLinkMyCashbackIntro.goGoCashImageLabel}
-                    resizeMode="contain"
-                    source={linkGoGoCashImage}
-                    style={styles.connectorImage}
-                  />
-                </View>
-                <LinkMyCashbackConnectorDots
-                  colors={webLinkMyCashbackIntro.connectorDots}
-                  testID="link-mycashback-connector-dots"
-                />
-                <View style={styles.connectorImageFrame}>
-                  <Image
-                    alt={webLinkMyCashbackIntro.myCashbackImageAlt}
-                    accessibilityIgnoresInvertColors
-                    accessibilityLabel={webLinkMyCashbackIntro.myCashbackImageAlt}
-                    resizeMode="contain"
-                    source={linkMyCashbackImage}
-                    style={styles.connectorImage}
-                  />
-                </View>
-              </View>
+              <LinkMyCashbackConnectorRow />
 
               {linkStep === "method" && linkFlowAvailable ? (
                 <View style={styles.stepBody}>
@@ -933,24 +906,6 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
     lineHeight: typography.bodyLineHeight,
     marginTop: 10,
     textAlign: "center",
-  },
-  connectorRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 18,
-    justifyContent: "center",
-    marginTop: 36,
-  },
-  connectorImageFrame: {
-    borderRadius: 32,
-    boxShadow: "0 1px 4px rgba(16, 34, 23, 0.06)",
-    height: 64,
-    overflow: "hidden",
-    width: 64,
-  },
-  connectorImage: {
-    height: "100%",
-    width: "100%",
   },
   stepBody: {
     gap: 20,

@@ -803,6 +803,7 @@ export const webLinkMyCashbackIntro = {
   skipLabel: "Skip",
   linkAccountLabel: "Link Account",
   connectorDots: ["#5E8F9C", "#3BAFAA", "#55D5CE", "#83F2D6"],
+  connectorDotsDark: ["#8EC8D4", "#5ED4CF", "#7AEEE6", "#B6FFF0"],
 } as const;
 
 export const webAccountSetupFlow = {

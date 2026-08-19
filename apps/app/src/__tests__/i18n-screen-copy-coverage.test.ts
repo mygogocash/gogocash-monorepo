@@ -420,6 +420,14 @@ describe("i18n screen copy coverage — CustomerAuthCallbackScreen", () => {
   });
 });
 
+describe("i18n screen copy coverage — mobile/tablet home header greeting", () => {
+  it("translates the nameless and named Hi templates and keeps the name placeholder", () => {
+    expectAllTranslatedToThai(["Hi!", "Hi {name}!"]);
+    expect(translateCopy("Hi {name}!", "th")).toContain("{name}");
+    expect(translateCopy("Hi {name}!", "vi")).toContain("{name}");
+  });
+});
+
 describe("i18n screen copy coverage — CustomerLinkCashbackScreen", () => {
   it("translates all link-cashback prose copy to Thai", () => {
     // goGoCashImageLabel ("GoGoCash") + myCashbackImageAlt ("MyCashBack") are brand names — excluded.

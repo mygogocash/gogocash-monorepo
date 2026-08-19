@@ -66,7 +66,9 @@ export function MobileTabletHomeHeader({
       <View style={styles.mobileTabletHeaderTopRow}>
         <View style={styles.mobileTabletHeaderCopy}>
           <Text style={styles.mobileTabletHeaderGreeting}>
-            {greetingName ? `Hi ${greetingName}!` : tc("Hi!")}
+            {greetingName
+              ? tc("Hi {name}!").replaceAll("{name}", greetingName)
+              : tc("Hi!")}
           </Text>
           <Text style={styles.mobileTabletHeaderSubcopy}>{tc("Earn cashback with GoGoLink")}</Text>
         </View>
