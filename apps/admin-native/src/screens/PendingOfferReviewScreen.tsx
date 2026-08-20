@@ -45,14 +45,18 @@ type Decision = { offer: PendingOffer; action: "approve" | "reject" };
 
 export function PendingOfferReviewScreen() {
   const styles = useThemedStyles(createPendingOfferStyles);
+  const { state: sessionState } = useSharedAdminSession();
+  const countrySet =
+    sessionState.status === "signed-in"
+      ? sessionState.identity.countrySet
+      : undefined;
   const fetcher = useCallback(
     async (args: { page: number; pageSize: number; search: string }) =>
-      listPendingOffers(await getSharedAdminApiClient(), args),
-    [],
+      listPendingOffers(await getSharedAdminApiClient(), args, countrySet),
+    [countrySet],
   );
   const list = useListQuery<PendingOffer>(fetcher);
   const [decision, setDecision] = useState<Decision | null>(null);
-  const { state: sessionState } = useSharedAdminSession();
   // Both routes are @Roles('approver'). The server refuses a viewer anyway;
   // this stops the UI offering the button in the first place.
   const mayApprove =

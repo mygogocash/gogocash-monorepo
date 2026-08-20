@@ -49,6 +49,26 @@ describe("pendingOfferApi", () => {
     expect(url).toContain("status=pending_review");
     // useListQuery is 0-indexed; the endpoint is 1-indexed.
     expect(url).toContain("page=1");
+    // HQ / omitted countrySet does not invent a market filter.
+    expect(url).not.toContain("market=");
+  });
+
+  it("clamps market onto the pending queue and skips an empty assignment", async () => {
+    request.mockResolvedValueOnce({ data: [OFFER], total: 1 });
+    await listPendingOffers(
+      client,
+      { page: 0, pageSize: 20, search: "" },
+      ["TH"],
+    );
+    expect(request).toHaveBeenCalledWith(
+      "/offer/admin?status=pending_review&page=1&limit=20&market=TH",
+    );
+
+    request.mockClear();
+    await expect(
+      listPendingOffers(client, { page: 0, pageSize: 20, search: "" }, []),
+    ).resolves.toEqual({ rows: [], total: 0 });
+    expect(request).not.toHaveBeenCalled();
   });
 
   it("POSTs to the approve route", async () => {

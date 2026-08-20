@@ -10,6 +10,10 @@
  * decides, the UI only reflects it.
  */
 import type { AdminApiClient } from "./client";
+import {
+  applyClampedMarket,
+  type AdminCountrySet,
+} from "@admin/auth/adminGeoScope";
 
 export type PendingOffer = {
   _id: string;
@@ -30,12 +34,18 @@ type OfferListResponse = { data?: PendingOffer[]; total?: number };
 export async function listPendingOffers(
   client: AdminApiClient,
   query: { page: number; pageSize: number; search: string },
+  countrySet?: AdminCountrySet,
 ): Promise<{ rows: PendingOffer[]; total: number }> {
   const params = new URLSearchParams();
   params.set("status", "pending_review");
   params.set("page", String(query.page + 1));
   params.set("limit", String(query.pageSize));
   if (query.search.trim()) params.set("search", query.search.trim());
+  // Same `/offer/admin` clamp as `listOffers`. Empty assignment → empty page,
+  // not a silent worldwide queue.
+  if (!applyClampedMarket(params, countrySet)) {
+    return { rows: [], total: 0 };
+  }
 
   const body = await client.request<OfferListResponse>(
     `/offer/admin?${params.toString()}`,
