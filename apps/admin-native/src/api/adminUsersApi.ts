@@ -13,6 +13,10 @@
  * version imports the axios singleton whose interceptor deletes Authorization.
  */
 import type { AdminApiClient } from "./client";
+import {
+  canFetchForCountrySet,
+  type AdminCountrySet,
+} from "@admin/auth/adminGeoScope";
 
 export type AdminAccountRow = {
   _id: string;
@@ -36,7 +40,13 @@ type AdminAccountsResponse = {
 export async function listAdminAccounts(
   client: AdminApiClient,
   query: { page: number; pageSize: number; search: string },
+  countrySet?: AdminCountrySet,
 ): Promise<{ rows: AdminAccountRow[]; total: number }> {
+  // Empty assignment → empty list. Do not send ?market= — GET /admin has no
+  // market field, and we do not invent admin-account geo.
+  if (!canFetchForCountrySet(countrySet)) {
+    return { rows: [], total: 0 };
+  }
   const params = new URLSearchParams();
   // useListQuery is 0-indexed, the endpoint is 1-indexed.
   params.set("page", String(query.page + 1));

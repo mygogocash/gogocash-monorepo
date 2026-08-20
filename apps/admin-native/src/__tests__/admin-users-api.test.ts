@@ -29,7 +29,28 @@ describe("listAdminAccounts", () => {
     // Either wrong guess is a silent 404 that renders as "no admins".
     const client = clientReturning({ data: admins });
     await listAdminAccounts(client, { page: 0, pageSize: 20, search: "" });
-    expect((client.request.mock.calls[0] as [string])[0]).toMatch(/^\/admin\?/);
+    const path = (client.request.mock.calls[0] as [string])[0];
+    expect(path).toMatch(/^\/admin\?/);
+    // HQ / omitted countrySet does not invent a market filter.
+    expect(path).not.toContain("market=");
+  });
+
+  it("does not fetch when the country assignment is empty", async () => {
+    const client = clientReturning({ data: admins });
+    await expect(
+      listAdminAccounts(client, { page: 0, pageSize: 20, search: "" }, []),
+    ).resolves.toEqual({ rows: [], total: 0 });
+    expect(client.request).not.toHaveBeenCalled();
+  });
+
+  it("does not send market for a country assignment", async () => {
+    const client = clientReturning({ data: admins });
+    await listAdminAccounts(client, { page: 0, pageSize: 20, search: "" }, [
+      "TH",
+    ]);
+    const path = (client.request.mock.calls[0] as [string])[0];
+    expect(path).toMatch(/^\/admin\?/);
+    expect(path).not.toContain("market=");
   });
 
   it("converts the 0-indexed page to the API's 1-indexed page", async () => {
