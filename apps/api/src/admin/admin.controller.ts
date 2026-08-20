@@ -414,13 +414,18 @@ export class AdminController {
   @ApiBearerAuth()
   @Roles('viewer')
   @Get('created-conversions')
-  getCreatedConversions(
+  async getCreatedConversions(
     @Query('limit') limit?: number,
     @Query('page') page?: number,
+    @Req() req?: Request,
   ) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
     return this.adminService.getCreatedConversions(
       Number(limit) || 10,
       Number(page) || 1,
+      access,
     );
   }
 
@@ -452,7 +457,12 @@ export class AdminController {
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
-    return this.adminService.saveTopBrands(body, market, access);
+    return this.adminService.saveTopBrands(
+      body,
+      market,
+      access,
+      req ? requireAdminActor(req) : undefined,
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -486,7 +496,12 @@ export class AdminController {
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
-    return this.adminService.saveLandingRails(body, market, access);
+    return this.adminService.saveLandingRails(
+      body,
+      market,
+      access,
+      req ? requireAdminActor(req) : undefined,
+    );
   }
 
   // Creating an admin account is a superadmin action (parallels the gated
@@ -602,8 +617,14 @@ export class AdminController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('getConversionInWithdraw')
-  getConversionInWithdraw(@Body() body: GetConversionInWithdrawDto) {
-    return this.adminService.getConversionInWithdraw(body.data);
+  async getConversionInWithdraw(
+    @Body() body: GetConversionInWithdrawDto,
+    @Req() req?: Request,
+  ) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    return this.adminService.getConversionInWithdraw(body.data, access);
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -721,7 +742,7 @@ export class AdminController {
   // offer content — raised from approver to superadmin per the Phase-2 review.
   @Roles('superadmin')
   @Patch('update-offer/:id')
-  updateOffer(
+  async updateOffer(
     @Param('id') id: string,
     @Body() updateAdminDto: UpdateOfferAdminDto,
     @UploadedFiles()
@@ -732,8 +753,9 @@ export class AdminController {
       banner?: Express.Multer.File[];
       logo_circle?: Express.Multer.File[];
     },
+    @Req() req?: Request,
   ) {
-    return this.adminService.updateOffer(id, {
+    const updateData = {
       logo_desktop: files?.logo_desktop ? files?.logo_desktop?.[0] : null,
       logo_mobile: files?.logo_mobile ? files?.logo_mobile?.[0] : null,
       banner: files?.banner ? files?.banner?.[0] : null,
@@ -827,7 +849,11 @@ export class AdminController {
       ),
       custom_terms: coerceOptionalText(updateAdminDto.custom_terms),
       note_to_user: coerceOptionalText(updateAdminDto.note_to_user),
-    });
+    };
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    return this.adminService.updateOffer(id, updateData, access);
   }
 
   @UseGuards(AuthAdminGuard)
@@ -837,14 +863,17 @@ export class AdminController {
   @Roles('approver')
   @RequirePermission('brands:manage')
   @Post('offer/:id/approve')
-  approveOffer(
+  async approveOffer(
     @Param('id') id: string,
     @Body() _body: ApproveOfferDto,
     @Req() req: Request,
   ) {
     const user = req['user'] as { sub?: string } | undefined;
     const adminId = user?.sub ?? 'unknown';
-    return this.adminService.approveOffer(id, adminId);
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
+    return this.adminService.approveOffer(id, adminId, access);
   }
 
   @UseGuards(AuthAdminGuard)
@@ -854,14 +883,17 @@ export class AdminController {
   @Roles('approver')
   @RequirePermission('brands:manage')
   @Post('offer/:id/reject')
-  rejectOffer(
+  async rejectOffer(
     @Param('id') id: string,
     @Body() body: RejectOfferDto,
     @Req() req: Request,
   ) {
     const user = req['user'] as { sub?: string } | undefined;
     const adminId = user?.sub ?? 'unknown';
-    return this.adminService.rejectOffer(id, adminId, body.reason);
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
+    return this.adminService.rejectOffer(id, adminId, body.reason, access);
   }
 
   @UseGuards(AuthAdminGuard)
@@ -871,14 +903,21 @@ export class AdminController {
   @Roles('support')
   @RequirePermission('brands:manage')
   @Post('create-category')
-  createCategory(@Body() body: CreateCategoryDto) {
+  async createCategory(@Body() body: CreateCategoryDto, @Req() req?: Request) {
     // fetcherPost's tuple quirk sends `{ data: { name } }`; accept flat too.
     const rawName = body?.data?.name ?? body?.name;
     const name = typeof rawName === 'string' ? rawName.trim() : '';
     if (!name) {
       throw new BadRequestException('name is required');
     }
-    return this.adminService.createCategory(name);
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
+    return this.adminService.createCategory(
+      name,
+      req ? requireAdminActor(req) : undefined,
+      access,
+    );
   }
 
   @UseInterceptors(
@@ -1128,13 +1167,17 @@ export class AdminController {
    * rejected row into a payable state.
    */
   @Roles('approver')
+  @RequirePermission('conversion:manage')
   @Post('release-quarantined-conversion')
   async releaseQuarantinedConversion(
     @Body() body: ReleaseQuarantinedConversionDto,
     @Req() request: Request,
   ) {
     const actor = requireAdminActor(request);
-    return this.adminService.releaseQuarantinedConversion(body, actor);
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(request)
+      : HQ_ACCESS;
+    return this.adminService.releaseQuarantinedConversion(body, actor, access);
   }
 
   /**

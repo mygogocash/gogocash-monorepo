@@ -5,6 +5,7 @@ import {
   HQ_ACCESS,
   HQ_SCOPE,
   SEA_ADMIN_REGION,
+  activityGeoMetadata,
   assertActorCanInvite,
   assertInScope,
   assertOfferWritable,
@@ -16,6 +17,8 @@ import {
   countrySetInClause,
   marketScopeFilter,
   mergeMarketScope,
+  isEmptyCountryAssignment,
+  marketCodesOf,
   defaultCountryLabelForAccess,
   formatAdminScopeLabel,
   offerIsReadable,
@@ -203,6 +206,15 @@ describe('admin geo scope helpers', () => {
         market: { $in: ['VN'] },
       });
     });
+
+    it('treats an assigned country scope with no codes as empty, not HQ', () => {
+      expect(isEmptyCountryAssignment('all')).toBe(false);
+      expect(isEmptyCountryAssignment(['TH'])).toBe(false);
+      expect(isEmptyCountryAssignment([])).toBe(true);
+      expect(marketCodesOf({ market: 'TH' })).toEqual(['TH']);
+      expect(marketCodesOf({ market: '  ' })).toEqual([]);
+      expect(marketCodesOf({})).toEqual([]);
+    });
   });
 
   describe('labels', () => {
@@ -282,6 +294,23 @@ describe('admin geo scope helpers', () => {
           countryCodes: ['TH'],
         }),
       ).toThrow(ForbiddenException);
+    });
+  });
+
+  describe('activityGeoMetadata', () => {
+    it('stores a single launch market so country teams can see the event', () => {
+      expect(
+        activityGeoMetadata(['Thailand'], {
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH'],
+        }),
+      ).toEqual({ market: 'TH', scope_kind: 'country' });
+    });
+
+    it('omits market on worldwide writes so country lists stay fail-closed', () => {
+      expect(activityGeoMetadata(['GLOBAL'], HQ_ACCESS)).toEqual({
+        scope_kind: 'hq',
+      });
     });
   });
 });

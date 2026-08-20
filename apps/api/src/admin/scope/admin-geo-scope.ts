@@ -155,6 +155,11 @@ export function isHqCountrySet(
   return countrySet === 'all';
 }
 
+/** Assigned country scope with no ISO-2 codes — lists must return empty. */
+export function isEmptyCountryAssignment(countrySet: AdminCountrySet): boolean {
+  return !isHqCountrySet(countrySet) && countrySet.length === 0;
+}
+
 function countrySetIncludes(
   countrySet: AdminCountrySet,
   code: string | null | undefined,
@@ -445,6 +450,41 @@ export function resolveAccessFromUser(
     scope,
     countrySet: resolveCountrySet(scope, regions),
   };
+}
+
+/**
+ * Activity list filters `metadata.market` for country teams. Global / missing
+ * market is fail-closed (those events stay HQ-visible only).
+ */
+export function activityGeoMetadata(
+  markets: readonly string[] | undefined,
+  access: AdminGeoAccess,
+): Record<string, unknown> {
+  const codes = [
+    ...new Set(
+      (markets ?? [])
+        .map((market) => toIso2Server(market))
+        .filter(
+          (code): code is string =>
+            Boolean(code) && code !== 'INTERNATIONAL' && code !== 'GLOBAL',
+        ),
+    ),
+  ];
+  return {
+    ...(codes.length === 1
+      ? { market: codes[0] }
+      : codes.length > 1
+        ? { market: codes }
+        : {}),
+    scope_kind: access.scope.kind,
+  };
+}
+
+/** Launch-market on users / conversions / withdraws. Missing market is fail-closed. */
+export function marketCodesOf(row: { market?: unknown }): string[] {
+  return typeof row.market === 'string' && row.market.trim()
+    ? [row.market]
+    : [];
 }
 
 export function tokensFromOffer(offer: {

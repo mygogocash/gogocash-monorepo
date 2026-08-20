@@ -110,10 +110,14 @@ import { marketListFilterMatch, parseMarketListFilter } from 'src/utils/market';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
+  activityGeoMetadata,
   assertCanMutateGlobal,
+  assertInScope,
   assertOfferWritable,
   clampRequestedMarket,
+  isEmptyCountryAssignment,
   isHqCountrySet,
+  marketCodesOf,
   mergeMarketScope,
   tokensFromOffer,
   type AdminGeoAccess,
@@ -1457,15 +1461,26 @@ export class AdminService {
     };
   }
 
-  async getConversionInWithdraw(body: number[]) {
+  async getConversionInWithdraw(
+    body: number[],
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return [];
+    }
     const conversionIds = body.map((id) =>
       requireFiniteNumber(id, 'conversion id'),
     );
     return this.conversionModel
       .find(
-        mongoFilter({
-          conversion_id: mongoIn(conversionIds),
-        }),
+        mongoFilter(
+          mergeMarketScope(
+            {
+              conversion_id: mongoIn(conversionIds),
+            },
+            access.countrySet,
+          ),
+        ),
       )
       .sort({ datetime_conversion: -1 })
       .lean();
@@ -1516,7 +1531,11 @@ export class AdminService {
     return newFeeRate.save();
   }
 
-  async updateOffer(id: string, updateData: AdminOfferUpdateData) {
+  async updateOffer(
+    id: string,
+    updateData: AdminOfferUpdateData,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     // Reject an unsafe tracking_link before any side effect (top-brand sync,
     // media upload, persistence) — admins can paste this field directly and
     // it is the fallback openURL target on every mint timeout, so a
@@ -1526,6 +1545,13 @@ export class AdminService {
       updateData.tracking_link.trim()
     ) {
       assertSafeTrackingLink(updateData.tracking_link);
+    }
+    if (!isHqCountrySet(access.countrySet)) {
+      const existingOffer = await this.offerModel.findById(id).lean().exec();
+      if (!existingOffer) {
+        throw new HttpException('Offer not found', 404);
+      }
+      assertOfferWritable(tokensFromOffer(existingOffer), access);
     }
     if (updateData.merchant_domains !== undefined) {
       updateData = {
@@ -2204,12 +2230,29 @@ export class AdminService {
    * duplicate-key error is translated into a 400 the admin UI can toast
    * verbatim. Returns the bare created document (the UI reads `_id`/`name`).
    */
-  async createCategory(name: string) {
+  async createCategory(
+    name: string,
+    actor?: AdminActor,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const trimmed = typeof name === 'string' ? name.trim() : '';
     if (!trimmed) {
       throw new BadRequestException('name is required');
     }
-    return this.categoryIntegrity.createLegacyCategory(trimmed);
+    const created = await this.categoryIntegrity.createLegacyCategory(trimmed);
+    if (actor?.id) {
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'category.created',
+        entity_type: 'category',
+        entity_id: String((created as { _id?: unknown })?._id ?? ''),
+        summary: 'Created category',
+        metadata: activityGeoMetadata([], access),
+      });
+    }
+    return created;
   }
 
   async updateCategory(id: string, updateData: AdminCategoryUpdateData) {
@@ -3005,14 +3048,32 @@ export class AdminService {
   }
 
   /** Return conversions manually created by admins, including legacy quest rewards. */
-  async getCreatedConversions(limit = 10, page = 1) {
+  async getCreatedConversions(
+    limit = 10,
+    page = 1,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const skip = (page - 1) * limit;
-    const query = {
-      $or: [
-        { 'raw.source': 'admin_manual' },
-        { offer_name: 'reward_conversion_quest' },
-      ],
-    };
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return {
+        data: [],
+        pagination: {
+          page,
+          limit,
+          total: 0,
+          totalPages: 0,
+        },
+      };
+    }
+    const query = mergeMarketScope(
+      {
+        $or: [
+          { 'raw.source': 'admin_manual' },
+          { offer_name: 'reward_conversion_quest' },
+        ],
+      },
+      access.countrySet,
+    );
 
     const [data, total] = await Promise.all([
       this.conversionModel
@@ -3161,6 +3222,7 @@ export class AdminService {
       | undefined,
     market?: string,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
     const body: Partial<SaveTopBrandsDto> = Array.isArray(input)
       ? { brands: input }
@@ -3209,6 +3271,20 @@ export class AdminService {
         this.offerModel,
         topBrandMemberIds(brandsDesktop, brandsMobile),
       );
+      if (actor?.id) {
+        await this.adminActivity.append({
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'top_brands.saved',
+          entity_type: 'top_brands',
+          summary: 'Saved top brands',
+          metadata: activityGeoMetadata(
+            resolved.kind === 'market' ? [resolved.market] : [],
+            access,
+          ),
+        });
+      }
       return {
         success: true,
         brands: persistedDesktop,
@@ -3250,6 +3326,20 @@ export class AdminService {
       this.offerModel,
       topBrandMemberIds(normalizedBrands, normalizedBrands),
     );
+    if (actor?.id) {
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'top_brands.saved',
+        entity_type: 'top_brands',
+        summary: 'Saved top brands',
+        metadata: activityGeoMetadata(
+          resolved.kind === 'market' ? [resolved.market] : [],
+          access,
+        ),
+      });
+    }
     return {
       success: true,
       brands: persistedBrands,
@@ -3350,6 +3440,7 @@ export class AdminService {
     input: SaveLandingRailsDto | null | undefined,
     market?: string,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: AdminActor,
   ) {
     const resolved = this.resolveMerchandisingMarket(market, access);
     if (resolved.kind === 'empty') {
@@ -3425,6 +3516,20 @@ export class AdminService {
       }
     }
 
+    if (actor?.id) {
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'landing_rails.saved',
+        entity_type: 'landing_rails',
+        summary: 'Saved landing rails',
+        metadata: activityGeoMetadata(
+          resolved.kind === 'market' ? [resolved.market] : [],
+          access,
+        ),
+      });
+    }
     return { success: true, rails };
   }
 
@@ -3432,10 +3537,19 @@ export class AdminService {
    * Approve an offer for display on the customer app. Clears any prior
    * rejection reason so an un-reject / re-approve cycle leaves a clean record.
    */
-  async approveOffer(offerId: string, adminId: string) {
+  async approveOffer(
+    offerId: string,
+    adminId: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     if (!Types.ObjectId.isValid(offerId)) {
       throw new HttpException('Invalid offer id', 400);
     }
+    const existing = await this.offerModel.findById(offerId).lean().exec();
+    if (!existing) {
+      throw new HttpException('Offer not found', 404);
+    }
+    assertOfferWritable(tokensFromOffer(existing), access);
     const updated = await this.offerModel
       .findByIdAndUpdate(
         offerId,
@@ -3453,11 +3567,26 @@ export class AdminService {
     if (!updated) {
       throw new HttpException('Offer not found', 404);
     }
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: adminId,
+      actor_label: adminId,
+      action: 'offer.approved',
+      entity_type: 'offer',
+      entity_id: offerId,
+      summary: 'Approved offer',
+      metadata: activityGeoMetadata(tokensFromOffer(existing), access),
+    });
     return updated;
   }
 
   /** Reject an offer. Reason is required for audit and is surfaced on the detail view. */
-  async rejectOffer(offerId: string, adminId: string, reason: string) {
+  async rejectOffer(
+    offerId: string,
+    adminId: string,
+    reason: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     if (!Types.ObjectId.isValid(offerId)) {
       throw new HttpException('Invalid offer id', 400);
     }
@@ -3465,6 +3594,11 @@ export class AdminService {
     if (!trimmed) {
       throw new HttpException('Rejection reason is required', 400);
     }
+    const existing = await this.offerModel.findById(offerId).lean().exec();
+    if (!existing) {
+      throw new HttpException('Offer not found', 404);
+    }
+    assertOfferWritable(tokensFromOffer(existing), access);
     const updated = await this.offerModel
       .findByIdAndUpdate(
         offerId,
@@ -3482,6 +3616,16 @@ export class AdminService {
     if (!updated) {
       throw new HttpException('Offer not found', 404);
     }
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: adminId,
+      actor_label: adminId,
+      action: 'offer.rejected',
+      entity_type: 'offer',
+      entity_id: offerId,
+      summary: 'Rejected offer',
+      metadata: activityGeoMetadata(tokensFromOffer(existing), access),
+    });
     return updated;
   }
 
@@ -3582,10 +3726,18 @@ export class AdminService {
   async releaseQuarantinedConversion(
     input: { conversion_id: string; note?: string },
     actor: { id: string; label: string },
+    access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const conversionId = String(input.conversion_id ?? '').trim();
     if (!conversionId) {
       throw new BadRequestException('conversion_id is required.');
+    }
+    const existing = await this.conversionModel
+      .findOne({ conversion_id: conversionId } as never)
+      .lean()
+      .exec();
+    if (existing) {
+      assertInScope(marketCodesOf(existing), access.countrySet);
     }
     const note = input.note?.trim();
 

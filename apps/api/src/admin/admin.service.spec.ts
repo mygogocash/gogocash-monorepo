@@ -237,6 +237,7 @@ describe('AdminService', () => {
     };
     conversionModel = {
       find: jest.fn(),
+      findOne: jest.fn().mockReturnValue(makeQuery(null)),
       countDocuments: jest.fn(),
       aggregate: jest.fn(),
     };
@@ -5004,6 +5005,11 @@ describe('AdminService', () => {
   });
 
   describe('approveOffer', () => {
+    const TH_ACCESS = {
+      scope: { kind: 'country' as const, countryCodes: ['TH'] },
+      countrySet: ['TH'] as const,
+    };
+
     it('approveOffer > given an invalid offer id > then it throws HttpException 400', async () => {
       await expect(
         service.approveOffer('not-an-objectid', 'admin-1'),
@@ -5013,17 +5019,21 @@ describe('AdminService', () => {
 
     it('approveOffer > given a valid id with no matching offer > then it throws HttpException 404', async () => {
       const offerId = new Types.ObjectId().toString();
-      offerModel.findByIdAndUpdate.mockReturnValue(makeQuery(null));
+      offerModel.findById.mockReturnValue(makeQuery(null));
 
       await expect(
         service.approveOffer(offerId, 'admin-1'),
       ).rejects.toMatchObject({ status: 404 });
+      expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
 
     // Approving must clear any prior rejection_reason so an un-reject / re-approve
     // cycle leaves a clean audit record (no stale rejection text on a live offer).
     it('approveOffer > given a valid offer > then it sets approved status and $unsets the rejection reason', async () => {
       const offerId = new Types.ObjectId().toString();
+      offerModel.findById.mockReturnValue(
+        makeQuery({ _id: offerId, countries_iso: ['TH'] }),
+      );
       offerModel.findByIdAndUpdate.mockReturnValue(
         makeQuery({ _id: offerId, status: 'approved' }),
       );
@@ -5038,9 +5048,28 @@ describe('AdminService', () => {
       expect(update.$set.reviewed_at).toBeInstanceOf(Date);
       expect(update.$unset).toEqual({ rejection_reason: '' });
     });
+
+    it('approveOffer > given a country-TH actor and a VN offer > then it does not update', async () => {
+      const offerId = new Types.ObjectId().toString();
+      offerModel.findById.mockReturnValue(
+        makeQuery({ _id: offerId, countries_iso: ['VN'] }),
+      );
+
+      await expect(
+        service.approveOffer(offerId, 'admin-1', TH_ACCESS),
+      ).rejects.toMatchObject({
+        message: 'This record is outside your assigned markets.',
+      });
+      expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
   });
 
   describe('rejectOffer', () => {
+    const TH_ACCESS = {
+      scope: { kind: 'country' as const, countryCodes: ['TH'] },
+      countrySet: ['TH'] as const,
+    };
+
     it('rejectOffer > given an invalid offer id > then it throws HttpException 400', async () => {
       await expect(
         service.rejectOffer('bad-id', 'admin-1', 'spam'),
@@ -5060,15 +5089,19 @@ describe('AdminService', () => {
 
     it('rejectOffer > given a valid id with no matching offer > then it throws HttpException 404', async () => {
       const offerId = new Types.ObjectId().toString();
-      offerModel.findByIdAndUpdate.mockReturnValue(makeQuery(null));
+      offerModel.findById.mockReturnValue(makeQuery(null));
 
       await expect(
         service.rejectOffer(offerId, 'admin-1', 'duplicate'),
       ).rejects.toMatchObject({ status: 404 });
+      expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
 
     it('rejectOffer > given a valid reason > then it trims the reason and stores it with rejected status', async () => {
       const offerId = new Types.ObjectId().toString();
+      offerModel.findById.mockReturnValue(
+        makeQuery({ _id: offerId, countries_iso: ['TH'] }),
+      );
       offerModel.findByIdAndUpdate.mockReturnValue(
         makeQuery({ _id: offerId, status: 'rejected' }),
       );
@@ -5081,6 +5114,20 @@ describe('AdminService', () => {
         reviewed_by: 'admin-9',
         rejection_reason: 'bad content',
       });
+    });
+
+    it('rejectOffer > given a country-TH actor and a VN offer > then it does not update', async () => {
+      const offerId = new Types.ObjectId().toString();
+      offerModel.findById.mockReturnValue(
+        makeQuery({ _id: offerId, countries_iso: ['VN'] }),
+      );
+
+      await expect(
+        service.rejectOffer(offerId, 'admin-1', 'spam', TH_ACCESS),
+      ).rejects.toMatchObject({
+        message: 'This record is outside your assigned markets.',
+      });
+      expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
   });
 
