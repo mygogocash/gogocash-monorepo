@@ -284,14 +284,17 @@ describe('PointController', () => {
   });
 
   describe('getQuestRankList', () => {
-    it('getQuestRankList > given a start and end date > then it forwards both to PointService.getQuestRankList', () => {
-      const result = controller.getQuestRankList('2024-01-01', '2024-01-31');
+    it('getQuestRankList > given a start and end date > then it forwards both to PointService.getQuestRankList', async () => {
+      await expect(
+        controller.getQuestRankList('2024-01-01', '2024-01-31'),
+      ).resolves.toBe(RESULT);
 
       expect(pointService.getQuestRankList).toHaveBeenCalledWith(
         '2024-01-01',
         '2024-01-31',
+        undefined,
+        HQ_ACCESS,
       );
-      expect(result).toBe(RESULT);
     });
   });
 
@@ -516,12 +519,13 @@ describe('PointController', () => {
   describe('getQuestEndToRound', () => {
     // Admin-only round aggregation that returns user PII; verify it forwards the
     // window to the (correctly spelled) service method.
-    it('getQuestEndToRound > given a date range > then it forwards both dates to PointService.getQuestEndTRound', () => {
-      controller.getQuestEndToRound('2024-04-01', '2024-04-30');
+    it('getQuestEndToRound > given a date range > then it forwards both dates to PointService.getQuestEndTRound', async () => {
+      await controller.getQuestEndToRound('2024-04-01', '2024-04-30');
 
       expect(pointService.getQuestEndTRound).toHaveBeenCalledWith(
         '2024-04-01',
         '2024-04-30',
+        HQ_ACCESS,
       );
     });
   });
@@ -592,12 +596,13 @@ describe('PointController', () => {
   });
 
   describe('getSpacialPointNextRound', () => {
-    it('getSpacialPointNextRound > given a date range > then it forwards both dates to PointService.getSpacialPointNextRound', () => {
-      controller.getSpacialPointNextRound('2024-05-01', '2024-05-31');
+    it('getSpacialPointNextRound > given a date range > then it forwards both dates to PointService.getSpacialPointNextRound', async () => {
+      await controller.getSpacialPointNextRound('2024-05-01', '2024-05-31');
 
       expect(pointService.getSpacialPointNextRound).toHaveBeenCalledWith(
         '2024-05-01',
         '2024-05-31',
+        HQ_ACCESS,
       );
     });
   });

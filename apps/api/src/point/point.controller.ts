@@ -125,11 +125,17 @@ export class PointController {
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('viewer')
   @Get('quest-list/:startDate/:endDate')
-  getQuestRankList(
+  async getQuestRankList(
     @Param('startDate') startDate: string,
     @Param('endDate') endDate: string,
+    @Req() req?: Request,
   ) {
-    return this.pointService.getQuestRankList(startDate, endDate);
+    return this.pointService.getQuestRankList(
+      startDate,
+      endDate,
+      undefined,
+      await this.resolveAccess(req),
+    );
     // return this.pointService.getQuestRankListOfPoint(startDate, endDate);
   }
 
@@ -505,11 +511,16 @@ export class PointController {
   @ApiBearerAuth()
   @Roles('viewer')
   @Get('get-quest-all/:startDate/:endDate')
-  getQuestEndToRound(
+  async getQuestEndToRound(
     @Param('startDate') startDate: string,
     @Param('endDate') endDate: string,
+    @Req() req?: Request,
   ) {
-    return this.pointService.getQuestEndTRound(startDate, endDate);
+    return this.pointService.getQuestEndTRound(
+      startDate,
+      endDate,
+      await this.resolveAccess(req),
+    );
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
@@ -555,10 +566,15 @@ export class PointController {
   @ApiBearerAuth()
   @Roles('viewer')
   @Get('get-spacial-point-next-round/:startDate/:endDate')
-  getSpacialPointNextRound(
+  async getSpacialPointNextRound(
     @Param('startDate') startDate: string,
     @Param('endDate') endDate: string,
+    @Req() req?: Request,
   ) {
-    return this.pointService.getSpacialPointNextRound(startDate, endDate);
+    return this.pointService.getSpacialPointNextRound(
+      startDate,
+      endDate,
+      await this.resolveAccess(req),
+    );
   }
 }

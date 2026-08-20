@@ -108,7 +108,9 @@ import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { assertGoGoPassQuestCompatible } from 'src/customer-billing/gogopass-quest-compatibility';
 import {
   HQ_ACCESS,
+  isEmptyCountryAssignment,
   isHqCountrySet,
+  mergeMarketScope,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import {
@@ -844,7 +846,15 @@ export class PointService {
       .exec();
   }
 
-  async getQuestRankList(startDate: string, endDate: string, userId?: string) {
+  async getQuestRankList(
+    startDate: string,
+    endDate: string,
+    userId?: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return [];
+    }
     let filter: Record<string, unknown> = {};
     if (userId) {
       filter = buildApprovedUserConversionsFilter(userId);
@@ -856,6 +866,7 @@ export class PointService {
         user_id: { $exists: true, $ne: null },
       };
     }
+    filter = mergeMarketScope(filter, access.countrySet);
 
     if (startDate && endDate) {
       filter['datetime_conversion'] = {
@@ -3368,16 +3379,28 @@ export class PointService {
     );
   }
 
-  async getQuestEndTRound(startDate: string, endDate: string) {
+  async getQuestEndTRound(
+    startDate: string,
+    endDate: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return [];
+    }
     const consversion = await this.conversionModel
-      .find({
-        // datetime_conversion: {
-        //   $gte: new Date(startDate),
-        //   $lte: new Date(endDate),
-        // },
-        offer_name: 'reward_conversion_quest',
-        adv_sub2: `Reward Quest ${startDate} - ${endDate}`,
-      })
+      .find(
+        mergeMarketScope(
+          {
+            // datetime_conversion: {
+            //   $gte: new Date(startDate),
+            //   $lte: new Date(endDate),
+            // },
+            offer_name: 'reward_conversion_quest',
+            adv_sub2: `Reward Quest ${startDate} - ${endDate}`,
+          },
+          access.countrySet,
+        ),
+      )
       .sort({ createdAt: 1 })
       .lean();
     if (!consversion || consversion.length === 0) {
@@ -3479,9 +3502,21 @@ export class PointService {
     };
   }
 
-  async getSpacialPointNextRound(startDate: string, endDate: string) {
-    // ดึง leaderboard ของ round ปัจจุบัน (เรียงจากมากไปน้อยแล้ว)
+  async getSpacialPointNextRound(
+    startDate: string,
+    endDate: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return [];
+    }
+    // Worldwide ranks first. Country tokens only drop out-of-scope PII —
+    // they must not re-rank. Minting cron omits access and stays HQ.
     const leaderboard = await this.getQuestRankListOfPoint(startDate, endDate);
+    const allowedUserIds = await this.userIdsInMarketScope(
+      leaderboard.map((row) => String(row.user_id ?? row._id ?? '')),
+      access,
+    );
 
     const result = leaderboard.map((user, index) => {
       const rank = index + 1;
@@ -3522,6 +3557,28 @@ export class PointService {
     });
 
     // กรองเฉพาะคนที่ได้ special point
-    return result.filter((item) => item.special_point_next_round > 0);
+    return result.filter((item) => {
+      if (item.special_point_next_round <= 0) return false;
+      return (
+        allowedUserIds === null || allowedUserIds.has(String(item.user_id))
+      );
+    });
+  }
+
+  /** HQ → null (no filter). Country → in-scope user ids. Missing market is fail-closed. */
+  private async userIdsInMarketScope(
+    userIds: readonly string[],
+    access: AdminGeoAccess,
+  ): Promise<Set<string> | null> {
+    if (isHqCountrySet(access.countrySet)) return null;
+    const objectIds = [
+      ...new Set(userIds.filter((id) => Types.ObjectId.isValid(id))),
+    ].map((id) => new Types.ObjectId(id));
+    if (objectIds.length === 0) return new Set();
+    const users = await this.userModel
+      .find(mergeMarketScope({ _id: { $in: objectIds } }, access.countrySet))
+      .select('_id')
+      .lean();
+    return new Set(users.map((user) => String(user._id)));
   }
 }
