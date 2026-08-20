@@ -126,7 +126,9 @@ export class ReferralsService {
 
     const referrers = referrerIds.length
       ? await this.userModel
-          .find({ _id: { $in: referrerIds } })
+          .find(
+            mergeMarketScope({ _id: { $in: referrerIds } }, access.countrySet),
+          )
           .select('email username')
           .lean()
           .exec()
@@ -169,7 +171,12 @@ export class ReferralsService {
     assertInScope(marketCodesOf(user), access.countrySet);
 
     const referredUsers = await this.userModel
-      .find({ referred_by: userObjectId.toHexString() })
+      .find(
+        mergeMarketScope(
+          { referred_by: userObjectId.toHexString() },
+          access.countrySet,
+        ),
+      )
       .select('email username referral_code createdAt')
       .sort({ createdAt: -1 })
       .lean()
