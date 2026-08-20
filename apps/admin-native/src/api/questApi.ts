@@ -5,6 +5,10 @@
  * not /admin/quests. Returns a bare array.
  */
 import type { AdminApiClient } from "./client";
+import {
+  canFetchForCountrySet,
+  type AdminCountrySet,
+} from "@admin/auth/adminGeoScope";
 
 export type QuestRow = {
   _id: string;
@@ -19,7 +23,11 @@ export type QuestRow = {
 
 export async function listQuests(
   client: AdminApiClient,
+  countrySet?: AdminCountrySet,
 ): Promise<{ rows: QuestRow[]; total: number }> {
+  if (!canFetchForCountrySet(countrySet)) {
+    return { rows: [], total: 0 };
+  }
   const body = await client.request<QuestRow[] | { data?: QuestRow[] }>(
     "/point/admin-get-quest",
   );

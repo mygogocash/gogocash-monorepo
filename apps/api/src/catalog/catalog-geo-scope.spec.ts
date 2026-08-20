@@ -107,4 +107,38 @@ describe('CatalogService geo scope', () => {
       ),
     ).rejects.toThrow(ADMIN_GEO_OUT_OF_SCOPE);
   });
+
+  it('blocks country teams from writing worldwide catalog banners', async () => {
+    const bannerModel = {
+      create: jest.fn(),
+      findByIdAndUpdate: jest.fn(),
+    };
+    const service = new CatalogService(
+      bannerModel as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(
+      service.createBanner(
+        {
+          title: 'Hero',
+          image_url: 'https://cdn.example/hero.webp',
+        } as never,
+        undefined,
+        TH_ACCESS,
+      ),
+    ).rejects.toThrow('Country teams cannot change worldwide brand settings.');
+    expect(bannerModel.create).not.toHaveBeenCalled();
+
+    await expect(
+      service.updateBanner(
+        '507f1f77bcf86cd799439011',
+        { title: 'Hero' } as never,
+        undefined,
+        TH_ACCESS,
+      ),
+    ).rejects.toThrow('Country teams cannot change worldwide brand settings.');
+    expect(bannerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+  });
 });

@@ -76,8 +76,10 @@ function EmptyState({ label }: { label: string }) {
 
 export default function CatalogManagementClient({ section }: Props) {
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
+  const { can, canMutateGlobal } = usePermissions();
+  const mayMutateGlobal = canMutateGlobal ?? true;
   const canManageCatalog = can("catalog:manage");
+  const canWriteBanners = canManageCatalog && mayMutateGlobal;
   const canManageOrders = can("orders:manage");
   const canRefund = can("payments:refund");
   const [draftBannerTitle, setDraftBannerTitle] = useState("");
@@ -224,7 +226,7 @@ export default function CatalogManagementClient({ section }: Props) {
         <Panel
           title="Banners"
           action={
-            canManageCatalog ? (
+            canWriteBanners ? (
               <InlineCreate
                 value={draftBannerTitle}
                 onChange={setDraftBannerTitle}
@@ -235,6 +237,12 @@ export default function CatalogManagementClient({ section }: Props) {
             ) : null
           }
         >
+          {!mayMutateGlobal ? (
+            <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
+              You have read-only access. Country teams cannot change worldwide
+              catalog banners. Ask HQ or a region lead with Catalog permission.
+            </p>
+          ) : null}
           <BannerTable banners={banners} />
         </Panel>
       ) : null}

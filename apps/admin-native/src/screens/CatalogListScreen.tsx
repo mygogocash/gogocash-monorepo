@@ -2,6 +2,8 @@ import { useCallback } from "react";
 import { ActivityIndicator, FlatList, Text, View } from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import type { AdminCountrySet } from "@admin/auth/adminGeoScope";
+import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
 import { QueryError } from "@admin/states/QueryError";
 import type { AdminApiClient } from "@admin/api/client";
 import { useListQuery } from "@admin/lists/useListQuery";
@@ -9,7 +11,10 @@ import { createListScreenStyles, useThemedStyles } from "@admin/theme";
 
 export type CatalogListScreenProps<T> = {
   /** Fetches the whole (unpaginated) collection. */
-  fetchAll: (client: AdminApiClient) => Promise<{ rows: T[]; total: number }>;
+  fetchAll: (
+    client: AdminApiClient,
+    countrySet?: AdminCountrySet,
+  ) => Promise<{ rows: T[]; total: number }>;
   keyOf: (row: T) => string;
   primary: (row: T) => string;
   secondary: (row: T) => string;
@@ -33,9 +38,12 @@ export function CatalogListScreen<T>({
   emptyLabel,
 }: CatalogListScreenProps<T>) {
   const styles = useThemedStyles(createListScreenStyles);
+  const { state } = useSharedAdminSession();
+  const countrySet =
+    state.status === "signed-in" ? state.identity.countrySet : undefined;
   const fetcher = useCallback(
-    async () => fetchAll(await getSharedAdminApiClient()),
-    [fetchAll],
+    async () => fetchAll(await getSharedAdminApiClient(), countrySet),
+    [countrySet, fetchAll],
   );
   const list = useListQuery<T>(fetcher);
 

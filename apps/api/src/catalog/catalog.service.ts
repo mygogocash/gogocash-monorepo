@@ -37,6 +37,7 @@ import {
   HQ_ACCESS,
   activityGeoMetadata,
   assertBrandMutable,
+  assertCanMutateGlobal,
   countrySetInClause,
   isHqCountrySet,
   tokensFromOffer,
@@ -166,7 +167,12 @@ export class CatalogService {
       .exec();
   }
 
-  async createBanner(dto: CreateCatalogBannerDto, actor?: Actor) {
+  async createBanner(
+    dto: CreateCatalogBannerDto,
+    actor?: Actor,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    assertCanMutateGlobal(access);
     this.assertValidSchedule(dto.starts_at, dto.ends_at);
     return this.bannerModel.create({
       ...dto,
@@ -177,7 +183,13 @@ export class CatalogService {
     });
   }
 
-  async updateBanner(id: string, dto: UpdateCatalogBannerDto, actor?: Actor) {
+  async updateBanner(
+    id: string,
+    dto: UpdateCatalogBannerDto,
+    actor?: Actor,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    assertCanMutateGlobal(access);
     this.assertObjectId(id);
     this.assertValidSchedule(dto.starts_at, dto.ends_at);
     const updated = await this.bannerModel
@@ -192,11 +204,12 @@ export class CatalogService {
     return updated;
   }
 
-  archiveBanner(id: string, actor?: Actor) {
+  archiveBanner(id: string, actor?: Actor, access: AdminGeoAccess = HQ_ACCESS) {
     return this.updateBanner(
       id,
       { status: 'archived' } as UpdateCatalogBannerDto,
       actor,
+      access,
     );
   }
 

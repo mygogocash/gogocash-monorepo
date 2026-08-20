@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  canFetchForCountrySet,
   clampedListMarket,
   filterBrandCountries,
   formatAdminScopeLabel,
@@ -37,6 +38,10 @@ describe("adminGeoScope", () => {
       kind: "value",
       value: "VN",
     });
+    expect(canFetchForCountrySet(undefined)).toBe(true);
+    expect(canFetchForCountrySet("all")).toBe(true);
+    expect(canFetchForCountrySet(["TH"])).toBe(true);
+    expect(canFetchForCountrySet([])).toBe(false);
   });
 
   it("filters brand country chips to the assigned launch markets", () => {

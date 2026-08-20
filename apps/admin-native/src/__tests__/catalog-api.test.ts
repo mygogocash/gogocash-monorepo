@@ -86,4 +86,26 @@ describe("bare array responses", () => {
     } as unknown as AdminApiClient;
     await expect(listCommerceOrders(client)).rejects.toThrow(/not signed in/i);
   });
+
+  it("does not fetch when the country assignment is empty", async () => {
+    const client = clientReturning([{ _id: "leak" }]);
+    await expect(listCatalogShops(client, [])).resolves.toEqual({
+      rows: [],
+      total: 0,
+    });
+    await expect(listCommerceOrders(client, [])).resolves.toEqual({
+      rows: [],
+      total: 0,
+    });
+    expect(client.request).not.toHaveBeenCalled();
+  });
+
+  it("still fetches worldwide banners for a country assignment", async () => {
+    const client = clientReturning([{ _id: "b1" }]);
+    await expect(listCatalogBanners(client, ["TH"])).resolves.toEqual({
+      rows: [{ _id: "b1" }],
+      total: 1,
+    });
+    expect(client.request).toHaveBeenCalledWith("/admin/catalog/banners");
+  });
 });

@@ -112,7 +112,11 @@ export class AdminCatalogController {
     @Body() dto: CreateCatalogBannerDto,
     @Req() req: { user?: RequestUser },
   ) {
-    return this.catalogService.createBanner(dto, requestActor(req));
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) =>
+        this.catalogService.createBanner(dto, requestActor(req), access),
+      );
   }
 
   @Put('banners/:id')
@@ -123,14 +127,22 @@ export class AdminCatalogController {
     @Body() dto: UpdateCatalogBannerDto,
     @Req() req: { user?: RequestUser },
   ) {
-    return this.catalogService.updateBanner(id, dto, requestActor(req));
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) =>
+        this.catalogService.updateBanner(id, dto, requestActor(req), access),
+      );
   }
 
   @Delete('banners/:id')
   @Roles('approver')
   @RequirePermission('catalog:manage')
   archiveBanner(@Param('id') id: string, @Req() req: { user?: RequestUser }) {
-    return this.catalogService.archiveBanner(id, requestActor(req));
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) =>
+        this.catalogService.archiveBanner(id, requestActor(req), access),
+      );
   }
 
   @Get('brands')

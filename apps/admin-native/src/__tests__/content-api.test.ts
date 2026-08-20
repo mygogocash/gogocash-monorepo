@@ -105,4 +105,23 @@ describe("degenerate responses", () => {
     await expect(listSearchRules(failing)).rejects.toThrow(/not signed in/i);
     await expect(listLegalRevisions(failing)).rejects.toThrow(/not signed in/i);
   });
+
+  it("does not fetch worldwide CMS lists when the country assignment is empty", async () => {
+    const client = clientReturning({
+      sections: [{ id: "s1", items: [1] }],
+    });
+    await expect(listDiscoverSections(client, [])).resolves.toEqual({
+      rows: [],
+      total: 0,
+    });
+    await expect(listSearchRules(client, [])).resolves.toEqual({
+      rows: [],
+      total: 0,
+    });
+    await expect(listLegalRevisions(client, [])).resolves.toEqual({
+      rows: [],
+      total: 0,
+    });
+    expect(client.request).not.toHaveBeenCalled();
+  });
 });

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ActivityIndicator, ScrollView, StyleSheet, Text } from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
 import {
   listCatalogBanners,
   listCatalogProducts,
@@ -33,22 +34,25 @@ import {
  */
 export function CatalogOverviewScreen() {
   const styles = useThemedStyles(createCatalogOverviewStyles);
+  const { state } = useSharedAdminSession();
+  const countrySet =
+    state.status === "signed-in" ? state.identity.countrySet : undefined;
   const client = () => getSharedAdminApiClient();
   const banners = useQuery({
-    queryKey: ["catalog", "banners"],
-    queryFn: async () => listCatalogBanners(await client()),
+    queryKey: ["catalog", "banners", countrySet],
+    queryFn: async () => listCatalogBanners(await client(), countrySet),
   });
   const shops = useQuery({
-    queryKey: ["catalog", "shops"],
-    queryFn: async () => listCatalogShops(await client()),
+    queryKey: ["catalog", "shops", countrySet],
+    queryFn: async () => listCatalogShops(await client(), countrySet),
   });
   const products = useQuery({
-    queryKey: ["catalog", "products"],
-    queryFn: async () => listCatalogProducts(await client()),
+    queryKey: ["catalog", "products", countrySet],
+    queryFn: async () => listCatalogProducts(await client(), countrySet),
   });
   const orders = useQuery({
-    queryKey: ["commerce", "orders"],
-    queryFn: async () => listCommerceOrders(await client()),
+    queryKey: ["commerce", "orders", countrySet],
+    queryFn: async () => listCommerceOrders(await client(), countrySet),
   });
 
   const all = [banners, shops, products, orders];

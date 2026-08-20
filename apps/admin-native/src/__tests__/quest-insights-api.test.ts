@@ -37,6 +37,15 @@ describe("listQuests", () => {
       total: 0,
     });
   });
+
+  it("does not fetch when the country assignment is empty", async () => {
+    const client = clientReturning([{ _id: "q1" }]);
+    await expect(listQuests(client, [])).resolves.toEqual({
+      rows: [],
+      total: 0,
+    });
+    expect(client.request).not.toHaveBeenCalled();
+  });
 });
 
 describe("getOffer", () => {

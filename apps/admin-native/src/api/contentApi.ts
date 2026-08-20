@@ -13,6 +13,10 @@
  * is an empty screen with no error — the failure mode this app keeps meeting.
  */
 import type { AdminApiClient } from "./client";
+import {
+  canFetchForCountrySet,
+  type AdminCountrySet,
+} from "@admin/auth/adminGeoScope";
 
 export type DiscoverSectionRow = {
   id: string;
@@ -35,7 +39,11 @@ export type LegalRevisionRow = {
 
 export async function listDiscoverSections(
   client: AdminApiClient,
+  countrySet?: AdminCountrySet,
 ): Promise<{ rows: DiscoverSectionRow[]; total: number }> {
+  if (!canFetchForCountrySet(countrySet)) {
+    return { rows: [], total: 0 };
+  }
   const body = await client.request<{
     sections?: { id: string; type?: string; items?: unknown[] }[];
   }>("/admin/discover/sections");
@@ -51,7 +59,11 @@ export async function listDiscoverSections(
 
 export async function listSearchRules(
   client: AdminApiClient,
+  countrySet?: AdminCountrySet,
 ): Promise<{ rows: SearchRuleRow[]; total: number }> {
+  if (!canFetchForCountrySet(countrySet)) {
+    return { rows: [], total: 0 };
+  }
   const body = await client.request<{ data?: SearchRuleRow[] }>(
     "/admin/search/rules",
   );
@@ -61,7 +73,11 @@ export async function listSearchRules(
 
 export async function listLegalRevisions(
   client: AdminApiClient,
+  countrySet?: AdminCountrySet,
 ): Promise<{ rows: LegalRevisionRow[]; total: number }> {
+  if (!canFetchForCountrySet(countrySet)) {
+    return { rows: [], total: 0 };
+  }
   const body = await client.request<
     LegalRevisionRow[] | { data?: LegalRevisionRow[] }
   >("/admin/legal-documents");

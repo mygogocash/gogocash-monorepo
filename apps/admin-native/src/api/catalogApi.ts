@@ -19,8 +19,16 @@
  *
  * Unpaginated upstream: `total` is the row count. Inventing a page envelope the
  * server does not send would be a lie the UI then paginates against.
+ *
+ * Do not send `?market=` here. ListCatalogDto and the commerce admin list
+ * reject unknown query fields, and shops/products/orders are already scoped
+ * from the JWT. Empty country assignment still must not fetch.
  */
 import type { AdminApiClient } from "./client";
+import {
+  canFetchForCountrySet,
+  type AdminCountrySet,
+} from "@admin/auth/adminGeoScope";
 
 export type CatalogBannerRow = {
   _id: string;
@@ -47,7 +55,11 @@ export type CommerceOrderRow = {
 async function listBare<T>(
   client: AdminApiClient,
   path: string,
+  countrySet?: AdminCountrySet,
 ): Promise<{ rows: T[]; total: number }> {
+  if (!canFetchForCountrySet(countrySet)) {
+    return { rows: [], total: 0 };
+  }
   const body = await client.request<T[] | { data?: T[] }>(path);
   // Tolerate an envelope appearing later without breaking the screen, but do
   // not require one.
@@ -55,15 +67,23 @@ async function listBare<T>(
   return { rows, total: rows.length };
 }
 
-export const listCatalogBanners = (c: AdminApiClient) =>
-  listBare<CatalogBannerRow>(c, "/admin/catalog/banners");
+export const listCatalogBanners = (
+  c: AdminApiClient,
+  countrySet?: AdminCountrySet,
+) => listBare<CatalogBannerRow>(c, "/admin/catalog/banners", countrySet);
 
-export const listCatalogShops = (c: AdminApiClient) =>
-  listBare<CatalogShopRow>(c, "/admin/catalog/shops");
+export const listCatalogShops = (
+  c: AdminApiClient,
+  countrySet?: AdminCountrySet,
+) => listBare<CatalogShopRow>(c, "/admin/catalog/shops", countrySet);
 
-export const listCatalogProducts = (c: AdminApiClient) =>
-  listBare<CatalogProductRow>(c, "/admin/catalog/products");
+export const listCatalogProducts = (
+  c: AdminApiClient,
+  countrySet?: AdminCountrySet,
+) => listBare<CatalogProductRow>(c, "/admin/catalog/products", countrySet);
 
 /** NOTE the namespace: commerce, not catalog. */
-export const listCommerceOrders = (c: AdminApiClient) =>
-  listBare<CommerceOrderRow>(c, "/admin/commerce/orders");
+export const listCommerceOrders = (
+  c: AdminApiClient,
+  countrySet?: AdminCountrySet,
+) => listBare<CommerceOrderRow>(c, "/admin/commerce/orders", countrySet);

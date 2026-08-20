@@ -131,6 +131,16 @@ export function applyClampedMarket(
   return true;
 }
 
+/**
+ * Endpoints that do not accept `?market=` still must skip an empty assignment
+ * instead of fetching the HQ-wide list.
+ */
+export function canFetchForCountrySet(
+  countrySet: AdminCountrySet | undefined,
+): boolean {
+  return clampedListMarket(countrySet).kind !== "empty";
+}
+
 const COUNTRY_NAME_TO_CODE: Record<string, string> = {
   Thailand: "TH",
   Vietnam: "VN",
