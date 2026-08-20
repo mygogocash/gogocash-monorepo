@@ -9,6 +9,10 @@
  * the same shape as /admin/referrals and unlike /user's nested `pagination`.
  */
 import type { AdminApiClient } from "./client";
+import {
+  applyClampedMarket,
+  type AdminCountrySet,
+} from "@admin/auth/adminGeoScope";
 
 export type OfferRow = {
   _id: string;
@@ -22,12 +26,16 @@ type FlatPage<T> = { data?: T[]; total?: number };
 export async function listOffers(
   client: AdminApiClient,
   query: { page: number; pageSize: number; search: string },
+  countrySet?: AdminCountrySet,
 ): Promise<{ rows: OfferRow[]; total: number }> {
   const params = new URLSearchParams();
   // useListQuery is 0-indexed; the endpoint is 1-indexed.
   params.set("page", String(query.page + 1));
   params.set("limit", String(query.pageSize));
   if (query.search.trim()) params.set("search", query.search.trim());
+  if (!applyClampedMarket(params, countrySet)) {
+    return { rows: [], total: 0 };
+  }
 
   const body = await client.request<FlatPage<OfferRow>>(
     `/offer/admin?${params.toString()}`,

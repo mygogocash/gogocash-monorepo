@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  clampedListMarket,
+  filterBrandCountries,
   formatAdminScopeLabel,
   parseAdminCountrySet,
   parseAdminGeoScope,
@@ -26,5 +28,22 @@ describe("adminGeoScope", () => {
         countrySet: ["TH"],
       }),
     ).toBe("Viewing: Thailand");
+  });
+
+  it("clamps list market to the assignment and does not fold out-of-scope into TH", () => {
+    expect(clampedListMarket(["TH"])).toEqual({ kind: "value", value: "TH" });
+    expect(clampedListMarket(["TH"], "VN")).toEqual({ kind: "empty" });
+    expect(clampedListMarket("all", "VN")).toEqual({
+      kind: "value",
+      value: "VN",
+    });
+  });
+
+  it("filters brand country chips to the assigned launch markets", () => {
+    expect(
+      filterBrandCountries(["Thailand", "Vietnam", "Indonesia"] as const, [
+        "TH",
+      ]),
+    ).toEqual(["Thailand"]);
   });
 });

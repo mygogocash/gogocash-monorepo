@@ -8,6 +8,10 @@
  * the Authorization header.
  */
 import type { AdminApiClient } from "./client";
+import {
+  applyClampedMarket,
+  type AdminCountrySet,
+} from "@admin/auth/adminGeoScope";
 
 export type AdminUserRow = {
   _id: string;
@@ -31,6 +35,7 @@ export type UsersListResponse = {
 export async function listUsers(
   client: AdminApiClient,
   query: { page: number; pageSize: number; search: string },
+  countrySet?: AdminCountrySet,
 ): Promise<{ rows: AdminUserRow[]; total: number }> {
   const params = new URLSearchParams();
   // useListQuery is 0-indexed; this endpoint is 1-indexed. Sending the raw
@@ -41,6 +46,9 @@ export async function listUsers(
   // Omit rather than send an empty `search`: the API treats a present-but-empty
   // filter differently from an absent one.
   if (query.search.trim()) params.set("search", query.search.trim());
+  if (!applyClampedMarket(params, countrySet)) {
+    return { rows: [], total: 0 };
+  }
 
   const body = await client.request<UsersListResponse>(
     `/user?${params.toString()}`,

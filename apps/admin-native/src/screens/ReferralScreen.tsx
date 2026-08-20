@@ -8,6 +8,7 @@ import {
 } from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
 import { QueryError } from "@admin/states/QueryError";
 import { type ReferralRow, listReferrals } from "@admin/api/adminModulesApi";
 import { useListQuery } from "@admin/lists/useListQuery";
@@ -15,10 +16,13 @@ import { createListScreenStyles, useThemedStyles } from "@admin/theme";
 
 export function ReferralScreen() {
   const styles = useThemedStyles(createListScreenStyles);
+  const { state } = useSharedAdminSession();
+  const countrySet =
+    state.status === "signed-in" ? state.identity.countrySet : undefined;
   const fetcher = useCallback(
     async (args: { page: number; pageSize: number; search: string }) =>
-      listReferrals(await getSharedAdminApiClient(), args),
-    [],
+      listReferrals(await getSharedAdminApiClient(), args, countrySet),
+    [countrySet],
   );
   const list = useListQuery<ReferralRow>(fetcher);
 
@@ -60,4 +64,3 @@ export function ReferralScreen() {
     </View>
   );
 }
-

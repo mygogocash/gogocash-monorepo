@@ -46,7 +46,9 @@ export function parseAdminGeoScope(value: unknown): AdminGeoScope {
   return {
     kind: "country",
     countryCodes: Array.isArray(raw.countryCodes)
-      ? raw.countryCodes.filter((code): code is string => typeof code === "string")
+      ? raw.countryCodes.filter(
+          (code): code is string => typeof code === "string",
+        )
       : [],
   };
 }
@@ -64,10 +66,15 @@ const COUNTRY_LABEL: Record<string, string> = {
   LA: "Laos",
 };
 
-export function formatAdminScopeLabel(access: {
-  scope?: AdminGeoScope;
-  countrySet?: AdminCountrySet;
-} | null | undefined): string | null {
+export function formatAdminScopeLabel(
+  access:
+    | {
+        scope?: AdminGeoScope;
+        countrySet?: AdminCountrySet;
+      }
+    | null
+    | undefined,
+): string | null {
   if (!access || access.countrySet === undefined) return null;
   if (access.countrySet === "all") return "All markets";
   if (access.scope?.kind === "region") {
@@ -80,4 +87,64 @@ export function formatAdminScopeLabel(access: {
     .map((code) => COUNTRY_LABEL[code] ?? code)
     .join(", ");
   return names ? `Viewing: ${names}` : null;
+}
+
+export function isHqCountrySet(
+  countrySet: AdminCountrySet | undefined,
+): countrySet is "all" | undefined {
+  return countrySet === "all" || countrySet === undefined;
+}
+
+export function canMutateGlobalBrand(
+  kind: AdminGeoScopeKind | undefined,
+): boolean {
+  return kind === "hq" || kind === "region";
+}
+
+export type ClampedListMarket =
+  { kind: "omit" } | { kind: "value"; value: string } | { kind: "empty" };
+
+/** Clamp a list `?market=` to the signed-in countrySet. Empty means do not fetch. */
+export function clampedListMarket(
+  countrySet: AdminCountrySet | undefined,
+  requested?: string,
+): ClampedListMarket {
+  const market = requested?.trim() ?? "";
+  if (isHqCountrySet(countrySet)) {
+    return market ? { kind: "value", value: market } : { kind: "omit" };
+  }
+  if (countrySet.length === 0) return { kind: "empty" };
+  if (!market) return { kind: "value", value: countrySet[0]! };
+  return countrySet.includes(market)
+    ? { kind: "value", value: market }
+    : { kind: "empty" };
+}
+
+export function applyClampedMarket(
+  params: URLSearchParams,
+  countrySet: AdminCountrySet | undefined,
+  requested?: string,
+): boolean {
+  const clamp = clampedListMarket(countrySet, requested);
+  if (clamp.kind === "empty") return false;
+  if (clamp.kind === "value") params.set("market", clamp.value);
+  return true;
+}
+
+const COUNTRY_NAME_TO_CODE: Record<string, string> = {
+  Thailand: "TH",
+  Vietnam: "VN",
+  Philippines: "PH",
+  Laos: "LA",
+};
+
+export function filterBrandCountries<T extends string>(
+  options: readonly T[],
+  countrySet: AdminCountrySet | undefined,
+): T[] {
+  if (isHqCountrySet(countrySet)) return [...options];
+  return options.filter((name) => {
+    const code = COUNTRY_NAME_TO_CODE[name];
+    return Boolean(code && countrySet.includes(code));
+  });
 }

@@ -8,6 +8,7 @@ import {
 } from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
 import {
   getDashboardInsights,
   getDashboardStats,
@@ -66,22 +67,26 @@ const TOP_OFFER_ROWS = 5;
 
 export function ExecutiveScreen() {
   const styles = useThemedStyles(createExecutiveStyles);
+  const { state } = useSharedAdminSession();
+  const countrySet =
+    state.status === "signed-in" ? state.identity.countrySet : undefined;
   const client = () => getSharedAdminApiClient();
   const stats = useQuery({
-    queryKey: ["dashboard", "stats"],
-    queryFn: async () => getDashboardStats(await client()),
+    queryKey: ["dashboard", "stats", countrySet],
+    queryFn: async () => getDashboardStats(await client(), countrySet),
   });
   const summary = useQuery({
-    queryKey: ["dashboard", "summary"],
-    queryFn: async () => getDashboardSummary(await client()),
+    queryKey: ["dashboard", "summary", countrySet],
+    queryFn: async () => getDashboardSummary(await client(), countrySet),
   });
   const partners = useQuery({
     queryKey: ["partners", "list"],
     queryFn: async () => listPartners(await client()),
   });
   const insights = useQuery({
-    queryKey: ["dashboard", "insights"],
-    queryFn: async () => getDashboardInsights(await client()),
+    queryKey: ["dashboard", "insights", countrySet],
+    queryFn: async () =>
+      getDashboardInsights(await client(), undefined, countrySet),
   });
 
   if (

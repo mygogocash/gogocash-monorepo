@@ -8,6 +8,7 @@ import {
 } from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
 import {
   type DashboardStats,
   type DashboardSummary,
@@ -35,13 +36,18 @@ import {
  */
 export function DashboardScreen() {
   const styles = useThemedStyles(createDashboardStyles);
+  const { state } = useSharedAdminSession();
+  const countrySet =
+    state.status === "signed-in" ? state.identity.countrySet : undefined;
   const stats = useQuery<DashboardStats>({
-    queryKey: ["dashboard", "stats"],
-    queryFn: async () => getDashboardStats(await getSharedAdminApiClient()),
+    queryKey: ["dashboard", "stats", countrySet],
+    queryFn: async () =>
+      getDashboardStats(await getSharedAdminApiClient(), countrySet),
   });
   const summary = useQuery<DashboardSummary>({
-    queryKey: ["dashboard", "summary"],
-    queryFn: async () => getDashboardSummary(await getSharedAdminApiClient()),
+    queryKey: ["dashboard", "summary", countrySet],
+    queryFn: async () =>
+      getDashboardSummary(await getSharedAdminApiClient(), countrySet),
   });
 
   if (stats.isPending && summary.isPending) {

@@ -12,6 +12,10 @@
  * is the review signal we want.
  */
 import type { AdminApiClient } from "./client";
+import {
+  applyClampedMarket,
+  type AdminCountrySet,
+} from "@admin/auth/adminGeoScope";
 
 export type AdminActivityEvent = {
   _id: string;
@@ -38,7 +42,10 @@ export type ActivityQuery = {
   search: string;
 };
 
-function toQueryString(query: ActivityQuery): string {
+function toQueryString(
+  query: ActivityQuery,
+  countrySet?: AdminCountrySet,
+): string | null {
   const params = new URLSearchParams();
   // The API is 1-indexed; useListQuery is 0-indexed. Getting this wrong shows
   // page 2 when the operator asked for page 1 and silently hides the first
@@ -46,15 +53,19 @@ function toQueryString(query: ActivityQuery): string {
   params.set("page", String(query.page + 1));
   params.set("limit", String(query.pageSize));
   if (query.search) params.set("search", query.search);
+  if (!applyClampedMarket(params, countrySet)) return null;
   return params.toString();
 }
 
 export async function listAdminActivity(
   client: AdminApiClient,
   query: ActivityQuery,
+  countrySet?: AdminCountrySet,
 ): Promise<{ rows: AdminActivityEvent[]; total: number }> {
+  const qs = toQueryString(query, countrySet);
+  if (!qs) return { rows: [], total: 0 };
   const body = await client.request<ActivityListResponse>(
-    `/admin/activity?${toQueryString(query)}`,
+    `/admin/activity?${qs}`,
   );
   return { rows: body.data ?? [], total: body.total ?? 0 };
 }

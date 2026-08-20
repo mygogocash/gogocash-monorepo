@@ -40,6 +40,7 @@ import {
   updateWithdrawRegions,
 } from "@admin/api/feeRateApi";
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import { canMutateGlobalBrand } from "@admin/auth/adminGeoScope";
 import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
 import { ConfirmWriteSheet } from "@admin/mutations/ConfirmWriteSheet";
 import { useConfirmedMutation } from "@admin/mutations/useConfirmedMutation";
@@ -173,7 +174,9 @@ export function FeeRateScreen() {
   // Default deny: the server has to say yes, and it re-says it every refresh.
 
   const writesEnabled =
-    sessionState.status === "signed-in" && sessionState.identity.writesEnabled;
+    sessionState.status === "signed-in" &&
+    sessionState.identity.writesEnabled &&
+    canMutateGlobalBrand(sessionState.identity.scope?.kind ?? "hq");
 
   const mutation = useConfirmedMutation(run, { writesEnabled });
 

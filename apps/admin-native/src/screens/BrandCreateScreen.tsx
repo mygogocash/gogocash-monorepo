@@ -17,6 +17,10 @@ import {
 } from "@admin/api/brandCreateApi";
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
 import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
+import {
+  canMutateGlobalBrand,
+  filterBrandCountries,
+} from "@admin/auth/adminGeoScope";
 import type { AdminPickedImage } from "@admin/media/adminMediaTypes";
 import { type ImagePickerLike, pickImage } from "@admin/media/pickImage";
 import { ConfirmWriteSheet } from "@admin/mutations/ConfirmWriteSheet";
@@ -56,14 +60,27 @@ export function BrandCreateScreen({ picker }: { picker: ImagePickerLike }) {
   const [created, setCreated] = useState<string | null>(null);
 
   const { state: sessionState } = useSharedAdminSession();
+  const countrySet =
+    sessionState.status === "signed-in"
+      ? sessionState.identity.countrySet
+      : undefined;
+  const countryOptions = filterBrandCountries(BRAND_COUNTRIES, countrySet);
+  const selectedCountry = countryOptions.includes(country)
+    ? country
+    : (countryOptions[0] ?? "Thailand");
+  const mayMutateGlobal = canMutateGlobalBrand(
+    sessionState.status === "signed-in"
+      ? (sessionState.identity.scope?.kind ?? "hq")
+      : "hq",
+  );
 
   const run = useCallback(async () => {
     const logo = images.logo;
     if (!logo) return; // request() already refused this path
     const brand = await createBrand(await getSharedAdminApiClient(), {
       name,
-      country,
-      isGlobal,
+      country: selectedCountry,
+      isGlobal: mayMutateGlobal && isGlobal,
       categories: categories.split(","),
       shopSlug,
       shopVisible,
@@ -73,7 +90,16 @@ export function BrandCreateScreen({ picker }: { picker: ImagePickerLike }) {
     });
     // Server truth: the derived slug is what customers will see in URLs.
     setCreated(brand.brand_slug ?? brand._id);
-  }, [name, country, isGlobal, categories, shopSlug, shopVisible, images]);
+  }, [
+    name,
+    selectedCountry,
+    mayMutateGlobal,
+    isGlobal,
+    categories,
+    shopSlug,
+    shopVisible,
+    images,
+  ]);
 
   // Default deny: the server has to say yes, and it re-says it every refresh.
   const writesEnabled =
@@ -121,20 +147,24 @@ export function BrandCreateScreen({ picker }: { picker: ImagePickerLike }) {
 
       {/* Six fixed markets — free text here would mint typo-countries. */}
       <View style={styles.countries}>
-        {BRAND_COUNTRIES.map((option) => (
+        {countryOptions.map((option) => (
           <Pressable
             accessibilityLabel={`Country ${option}`}
             accessibilityRole="button"
-            accessibilityState={{ selected: country === option }}
+            accessibilityState={{ selected: selectedCountry === option }}
             key={option}
             onPress={() => setCountry(option)}
             style={
-              country === option ? styles.countryOnButton : styles.countryButton
+              selectedCountry === option
+                ? styles.countryOnButton
+                : styles.countryButton
             }
           >
             <Text
               style={
-                country === option ? styles.countryOnText : styles.countryText
+                selectedCountry === option
+                  ? styles.countryOnText
+                  : styles.countryText
               }
             >
               {option}
@@ -143,15 +173,17 @@ export function BrandCreateScreen({ picker }: { picker: ImagePickerLike }) {
         ))}
       </View>
 
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => setIsGlobal((v) => !v)}
-        style={styles.toggleButton}
-      >
-        <Text style={styles.toggleText}>
-          {isGlobal ? "Global brand: yes" : "Global brand: no"}
-        </Text>
-      </Pressable>
+      {mayMutateGlobal ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setIsGlobal((v) => !v)}
+          style={styles.toggleButton}
+        >
+          <Text style={styles.toggleText}>
+            {isGlobal ? "Global brand: yes" : "Global brand: no"}
+          </Text>
+        </Pressable>
+      ) : null}
 
       <TextInput
         accessibilityLabel="Categories"

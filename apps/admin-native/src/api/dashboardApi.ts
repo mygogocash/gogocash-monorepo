@@ -7,6 +7,18 @@
  * expensive one must not blank the cheap one.
  */
 import type { AdminApiClient } from "./client";
+import {
+  applyClampedMarket,
+  type AdminCountrySet,
+} from "@admin/auth/adminGeoScope";
+
+function withMarket(path: string, countrySet?: AdminCountrySet): string | null {
+  const params = new URLSearchParams();
+  if (!applyClampedMarket(params, countrySet)) return null;
+  const qs = params.toString();
+  if (!qs) return path;
+  return `${path}${path.includes("?") ? "&" : "?"}${qs}`;
+}
 
 export type DashboardStats = {
   gogocashUsers: number;
@@ -36,11 +48,7 @@ export type DashboardSummary = {
  * consumed.
  */
 export type StatisticsGranularity =
-  | "day"
-  | "week"
-  | "month"
-  | "quarter"
-  | "year";
+  "day" | "week" | "month" | "quarter" | "year";
 
 /**
  * One bucket of the statistics series.
@@ -166,10 +174,13 @@ function bucket(value: unknown): WithdrawBucket {
 
 export async function getDashboardStats(
   client: AdminApiClient,
+  countrySet?: AdminCountrySet,
 ): Promise<DashboardStats> {
-  const body = await client.request<Partial<DashboardStats>>(
-    "/admin/dashboard/stats",
-  );
+  const path = withMarket("/admin/dashboard/stats", countrySet);
+  if (!path) {
+    return { gogocashUsers: 0, mycashbackUsers: 0 };
+  }
+  const body = await client.request<Partial<DashboardStats>>(path);
   return {
     gogocashUsers:
       typeof body.gogocashUsers === "number" ? body.gogocashUsers : 0,
@@ -180,10 +191,24 @@ export async function getDashboardStats(
 
 export async function getDashboardSummary(
   client: AdminApiClient,
+  countrySet?: AdminCountrySet,
 ): Promise<DashboardSummary> {
-  const body = await client.request<Record<string, unknown>>(
-    "/admin/dashboard/summary",
-  );
+  const path = withMarket("/admin/dashboard/summary", countrySet);
+  if (!path) {
+    return {
+      currency: "",
+      conversionCount: 0,
+      conversionTotalPayout: 0,
+      conversionTotalSaleAmount: 0,
+      lastUpdated: "",
+      withdrawByStatus: {
+        pending: EMPTY_BUCKET,
+        approved: EMPTY_BUCKET,
+        rejected: EMPTY_BUCKET,
+      },
+    };
+  }
+  const body = await client.request<Record<string, unknown>>(path);
   const byStatus = (body.withdrawByStatus ?? {}) as Record<string, unknown>;
   return {
     // Never assume THB. The field exists precisely because the API declares
@@ -216,10 +241,24 @@ function num(value: unknown): number {
 export async function getDashboardInsights(
   client: AdminApiClient,
   range?: string,
+  countrySet?: AdminCountrySet,
 ): Promise<DashboardInsights> {
-  const path = range
+  const base = range
     ? `/admin/dashboard/insights?range=${encodeURIComponent(range)}`
     : "/admin/dashboard/insights";
+  const path = withMarket(base, countrySet);
+  if (!path) {
+    return {
+      currency: "",
+      lastUpdated: "",
+      range: "",
+      saleAmount: 0,
+      pointsIssued: 0,
+      registrations: [],
+      statistics: statisticsRecord({}),
+      topOffers: [],
+    };
+  }
   const body = await client.request<Record<string, unknown>>(path);
 
   const kpis = (body.kpis ?? {}) as Record<string, unknown>;
