@@ -65,6 +65,18 @@ export function isHqCountrySet(
   return countrySet === "all" || countrySet === undefined;
 }
 
+/**
+ * Empty assignment → do not fetch. HQ / omitted still fetches. A country or
+ * region assignment still fetches — JWT scopes the list; do not invent
+ * `?market=` from the first code (that would hide the rest of a region).
+ */
+export function canFetchForCountrySet(
+  countrySet: AdminCountrySet | undefined,
+): boolean {
+  if (isHqCountrySet(countrySet)) return true;
+  return Array.isArray(countrySet) && countrySet.length > 0;
+}
+
 export function canMutateGlobalBrand(
   kind: AdminGeoScopeKind | undefined,
 ): boolean {

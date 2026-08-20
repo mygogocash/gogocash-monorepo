@@ -1,16 +1,16 @@
 "use client";
 
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
+import { usePermissions } from "@/hooks/usePermissions";
 import { apiClient } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { canFetchForCountrySet } from "@/lib/rbac/geoScope";
 import { toPendingOfferRow, type PendingOfferRow } from "@/types/pendingOffer";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import toast from "react-hot-toast";
 import { PendingOfferReviewPage } from "./PendingOfferReviewContent";
-
-const PENDING_OFFERS_QUERY_KEY = ["offers", "pending_review"] as const;
 
 /**
  * Review screen for one offer awaiting approval, backed by the real API.
@@ -32,11 +32,19 @@ export default function PendingOfferReviewRouteClient({
   const router = useRouter();
   const queryClient = useQueryClient();
   const [actionError, setActionError] = useState<string | null>(null);
+  const { countrySet = "all" } = usePermissions();
+  const canFetch = canFetchForCountrySet(countrySet);
+  const pendingOffersQueryKey = [
+    "offers",
+    "pending_review",
+    countrySet,
+  ] as const;
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: PENDING_OFFERS_QUERY_KEY,
+    queryKey: pendingOffersQueryKey,
     queryFn: () =>
       apiClient.getOffers({ status: "pending_review", limit: 200 }),
+    enabled: canFetch,
     staleTime: 30_000,
   });
 
@@ -48,7 +56,7 @@ export default function PendingOfferReviewRouteClient({
   })();
 
   const invalidate = () => {
-    void queryClient.invalidateQueries({ queryKey: PENDING_OFFERS_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: pendingOffersQueryKey });
     // The bell derives from the same pending_review rows, so it must re-read too.
     void queryClient.invalidateQueries({
       queryKey: ["admin", "notifications"],

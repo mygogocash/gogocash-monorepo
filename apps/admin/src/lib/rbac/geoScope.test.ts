@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  canFetchForCountrySet,
   filterCountryOptions,
   filterMarketOptions,
   formatAdminScopeLabel,
@@ -9,6 +10,14 @@ import {
 } from "./geoScope";
 
 describe("admin geo scope helpers", () => {
+  it("skips a fetch only when the country assignment is empty", () => {
+    expect(canFetchForCountrySet(undefined)).toBe(true);
+    expect(canFetchForCountrySet("all")).toBe(true);
+    expect(canFetchForCountrySet(["TH"])).toBe(true);
+    expect(canFetchForCountrySet(["TH", "VN"])).toBe(true);
+    expect(canFetchForCountrySet([])).toBe(false);
+  });
+
   it("treats a missing session scope as HQ", () => {
     expect(resolveAccessFromSession({})).toEqual({
       scope: { kind: "hq" },
