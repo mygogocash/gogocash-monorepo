@@ -84,6 +84,23 @@ describe("issue #611 Brands Management navigation", () => {
     expect(createProductTab.getAttribute("href")).toBe("/catalog/products");
   });
 
+  it("exposes Category and Discover links in Brands Management", () => {
+    render(<OffersManagementTabs />);
+
+    const tablist = screen.getByRole("tablist", {
+      name: "Brands management sections",
+    });
+    const categoryTab = within(tablist).getByRole("tab", {
+      name: /^Category$/,
+    });
+    const discoverTab = within(tablist).getByRole("tab", {
+      name: /^Discover$/,
+    });
+
+    expect(categoryTab.getAttribute("href")).toBe("/category");
+    expect(discoverTab.getAttribute("href")).toBe("/discover");
+  });
+
   it("marks the Create shop tab selected on the catalog shops route", () => {
     navigation.pathname = "/catalog/shops";
     navigation.searchParams = new URLSearchParams();

@@ -9,8 +9,11 @@ import { fetcher } from "@/lib/axios/client";
 import { useQuery } from "@tanstack/react-query";
 import { pathImage } from "@/utils/helper";
 import { CategoryRequestForm, ResCategoryList } from "@/types/category";
+import { usePermissions } from "@/hooks/usePermissions";
 
 export default function CategoryTable() {
+  const { canMutateGlobal } = usePermissions();
+  const mayMutateGlobal = canMutateGlobal ?? true;
   const [openModal, setOpenModal] = useState<ResCategoryList | boolean>(false);
   const [openActionsId, setOpenActionsId] = useState<string | null>(null);
   const actionsDropdownRef = useRef<HTMLDivElement>(null);
@@ -81,11 +84,16 @@ export default function CategoryTable() {
       <div className="flex items-center justify-between px-6 py-5">
         <div>
           <h3 className="text-base font-medium text-gray-800 dark:text-white/90">
-            Brands
+            Categories
           </h3>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            Total: {categoryData?.length} brands
+            Total: {categoryData?.length} categories
           </p>
+          {!mayMutateGlobal ? (
+            <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+              Country teams cannot change worldwide categories.
+            </p>
+          ) : null}
         </div>
         <div className="flex items-center gap-4">
           <input
@@ -122,18 +130,30 @@ export default function CategoryTable() {
                     <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
                       Banner
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Actions
-                    </th>
+                    {mayMutateGlobal ? (
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Actions
+                      </th>
+                    ) : null}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
                   {categoryData?.map((offer, index) => (
                     <tr
                       key={offer._id}
-                      title="Click row for quick view"
-                      className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800"
-                      onClick={() => openCategoryQuickView(offer)}
+                      title={
+                        mayMutateGlobal ? "Click row for quick view" : undefined
+                      }
+                      className={
+                        mayMutateGlobal
+                          ? "cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800"
+                          : "hover:bg-gray-50 dark:hover:bg-gray-800"
+                      }
+                      onClick={
+                        mayMutateGlobal
+                          ? () => openCategoryQuickView(offer)
+                          : undefined
+                      }
                     >
                       <td className="px-6 py-4 whitespace-nowrap">
                         {index + 1}
@@ -179,71 +199,73 @@ export default function CategoryTable() {
                           </span>
                         )}
                       </td>
-                      <td className="relative px-6 py-4 text-sm font-medium whitespace-nowrap">
-                        <div
-                          ref={
-                            openActionsId === offer._id
-                              ? actionsDropdownRef
-                              : undefined
-                          }
-                          className="relative inline-block"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenActionsId((id) =>
-                                id === offer._id ? null : offer._id,
-                              );
-                            }}
-                            className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-                            aria-expanded={openActionsId === offer._id}
-                            aria-haspopup="true"
+                      {mayMutateGlobal ? (
+                        <td className="relative px-6 py-4 text-sm font-medium whitespace-nowrap">
+                          <div
+                            ref={
+                              openActionsId === offer._id
+                                ? actionsDropdownRef
+                                : undefined
+                            }
+                            className="relative inline-block"
+                            onClick={(e) => e.stopPropagation()}
                           >
-                            Actions
-                            <svg
-                              className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-                              fill="none"
-                              viewBox="0 0 24 24"
-                              stroke="currentColor"
-                              aria-hidden
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenActionsId((id) =>
+                                  id === offer._id ? null : offer._id,
+                                );
+                              }}
+                              className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                              aria-expanded={openActionsId === offer._id}
+                              aria-haspopup="true"
                             >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={2}
-                                d="M19 9l-7 7-7-7"
-                              />
-                            </svg>
-                          </button>
-                          {openActionsId === offer._id && (
-                            <div
-                              className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
-                              role="menu"
-                            >
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openCategoryQuickView(offer);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                              Actions
+                              <svg
+                                className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
+                                fill="none"
+                                viewBox="0 0 24 24"
+                                stroke="currentColor"
+                                aria-hidden
                               >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
+                                <path
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  strokeWidth={2}
+                                  d="M19 9l-7 7-7-7"
+                                />
+                              </svg>
+                            </button>
+                            {openActionsId === offer._id && (
+                              <div
+                                className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
+                                role="menu"
                               >
-                                Delete
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </td>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openCategoryQuickView(offer);
+                                  }}
+                                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                      ) : null}
                     </tr>
                   ))}
                 </tbody>

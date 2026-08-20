@@ -8,6 +8,7 @@ import { pathImage } from "@/utils/helper";
 import { devError } from "@/lib/devConsole";
 import { CategoryRequestForm, ResCategoryList } from "@/types/category";
 import { useLayoutEffect, useState } from "react";
+import { usePermissions } from "@/hooks/usePermissions";
 
 interface IProp {
   fetchOffers: () => void;
@@ -28,6 +29,8 @@ const FormCategory = ({
   isLoading,
   setIsLoading,
 }: IProp) => {
+  const { canMutateGlobal } = usePermissions();
+  const mayMutateGlobal = canMutateGlobal ?? true;
   const category =
     openModal && typeof openModal === "object" ? openModal : null;
   const [iconObjectUrl, setIconObjectUrl] = useState<string | null>(null);
@@ -64,7 +67,7 @@ const FormCategory = ({
   };
 
   const handleSave = () => {
-    if (!category) return;
+    if (!category || !mayMutateGlobal) return;
     if (!form.image && !form.banner) {
       toast.error("Select a new category icon and/or banner to upload.");
       return;
@@ -142,7 +145,7 @@ const FormCategory = ({
             </Button>
             <Button
               size="sm"
-              disabled={isLoading}
+              disabled={isLoading || !mayMutateGlobal}
               onClick={() => handleSave()}
               startIcon={
                 isLoading ? (
@@ -155,6 +158,13 @@ const FormCategory = ({
           </div>
         </div>
         <div className="min-h-0 flex-1 space-y-8 overflow-y-auto pb-4">
+          {!mayMutateGlobal ? (
+            <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
+              You have read-only access. Country teams cannot change worldwide
+              categories. Ask HQ or a region lead with Brands Management
+              permission.
+            </p>
+          ) : null}
           <section>
             <h5 className="text-sm font-semibold text-gray-800 dark:text-white/90">
               Category icon
@@ -167,6 +177,7 @@ const FormCategory = ({
               <Input
                 type="file"
                 name="image"
+                disabled={!mayMutateGlobal}
                 onChange={(event) => handleFileChange(event, "image")}
               />
             </div>
@@ -202,6 +213,7 @@ const FormCategory = ({
               <Input
                 type="file"
                 name="banner"
+                disabled={!mayMutateGlobal}
                 onChange={(event) => handleFileChange(event, "banner")}
               />
             </div>

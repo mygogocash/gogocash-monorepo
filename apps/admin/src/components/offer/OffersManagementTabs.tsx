@@ -62,6 +62,8 @@ export default function OffersManagementTabs() {
   const onBrandsListWithTabs = pathname === "/brands";
   const missingOrdersActive = pathname === "/missing-orders";
   const searchConfigActive = pathname === "/search-config";
+  const categoryActive = pathname === "/category";
+  const discoverActive = pathname === "/discover";
   const createShopActive = pathname === "/catalog/shops";
   const createProductActive = pathname === "/catalog/products";
 
@@ -127,6 +129,22 @@ export default function OffersManagementTabs() {
         className={tabButtonClass(searchConfigActive)}
       >
         Search Management
+      </Link>
+      <Link
+        href="/category"
+        role="tab"
+        aria-selected={categoryActive}
+        className={tabButtonClass(categoryActive)}
+      >
+        Category
+      </Link>
+      <Link
+        href="/discover"
+        role="tab"
+        aria-selected={discoverActive}
+        className={tabButtonClass(discoverActive)}
+      >
+        Discover
       </Link>
     </div>
   );

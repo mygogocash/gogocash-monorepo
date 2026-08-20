@@ -103,6 +103,13 @@ export default function DiscoverManagement() {
 
   return (
     <div className="space-y-6">
+      {!mayMutateGlobal ? (
+        <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
+          You have read-only access. Country teams cannot change worldwide
+          Discover sections. Ask HQ or a region lead with Brands Management
+          permission.
+        </p>
+      ) : null}
       <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-2 dark:border-gray-800">
         {TABS.map((t) => (
           <button

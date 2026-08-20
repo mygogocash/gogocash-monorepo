@@ -202,6 +202,18 @@ export const navItems: NavItem[] = [
         pro: false,
         permission: "brands:view",
       },
+      {
+        name: "Category",
+        path: "/category",
+        pro: false,
+        permission: "brands:view",
+      },
+      {
+        name: "Discover",
+        path: "/discover",
+        pro: false,
+        permission: "brands:view",
+      },
     ],
   },
   {
