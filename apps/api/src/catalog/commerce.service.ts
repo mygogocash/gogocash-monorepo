@@ -1,12 +1,24 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, QueryFilter, Types } from 'mongoose';
+import { User } from 'src/user/schemas/user.schema';
+import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  HQ_ACCESS,
+  assertInScope,
+  isEmptyCountryAssignment,
+  isHqCountrySet,
+  mergeMarketScope,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
 
 import {
   COMMERCE_PAYMENT_PROVIDER,
@@ -54,7 +66,33 @@ export class CommerceService {
     private readonly paymentAttemptModel: Model<PaymentAttempt>,
     @Inject(COMMERCE_PAYMENT_PROVIDER)
     private readonly paymentProvider: CommercePaymentProvider,
+    @Optional()
+    @InjectModel(User.name)
+    private readonly userModel?: Model<User>,
   ) {}
+
+  private async assertOrderInScope(
+    userId: string,
+    access: AdminGeoAccess,
+  ): Promise<void> {
+    if (isHqCountrySet(access.countrySet)) return;
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+    }
+    if (!this.userModel) {
+      throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+    }
+    const user = await this.userModel
+      .findById(userId)
+      .select('market')
+      .lean()
+      .exec();
+    const market = typeof user?.market === 'string' ? user.market : '';
+    if (!market) {
+      throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+    }
+    assertInScope([market], access.countrySet);
+  }
 
   getCart(userId: string) {
     return this.getOrCreateActiveCart(userId);
@@ -279,8 +317,14 @@ export class CommerceService {
       .exec();
   }
 
-  listAdminOrders(query: { status?: string; limit?: number } = {}) {
-    const filter: Record<string, string> = {};
+  async listAdminOrders(
+    query: { status?: string; limit?: number } = {},
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return [];
+    }
+    const filter: Record<string, unknown> = {};
     if (query.status) {
       filter.status = requireOneOf(
         query.status,
@@ -295,6 +339,17 @@ export class CommerceService {
         'status',
       );
     }
+    if (!isHqCountrySet(access.countrySet)) {
+      if (!this.userModel) return [];
+      const matchingUsers = await this.userModel
+        .find(mongoFilter(mergeMarketScope({}, access.countrySet)))
+        .select('_id')
+        .lean()
+        .exec();
+      filter.user_id = {
+        $in: matchingUsers.map((user) => String(user._id)),
+      };
+    }
     return this.orderModel
       .find(mongoFilter(filter))
       .sort({ createdAt: -1 })
@@ -303,11 +358,16 @@ export class CommerceService {
       .exec();
   }
 
-  async updateOrderStatus(id: string, dto: UpdateOrderStatusDto) {
+  async updateOrderStatus(
+    id: string,
+    dto: UpdateOrderStatusDto,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const orderId = requireObjectId(id, 'order id');
 
     const order = await this.orderModel.findById(orderId).lean().exec();
     if (!order) throw new NotFoundException('Order not found');
+    await this.assertOrderInScope(order.user_id, access);
 
     validateAdminOrderStatusTransition(
       { status: order.status, payment_status: order.payment_status },

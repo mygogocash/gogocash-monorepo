@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Headers,
+  Optional,
   Param,
   Post,
   Put,
@@ -11,6 +12,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
@@ -25,6 +27,7 @@ import { TermsAccess } from '../legal-documents/terms-access.decorator';
 import { CatalogMediaService } from './media.service';
 import { CatalogService } from './catalog.service';
 import { AdminScopeService } from '../admin/scope/admin-scope.service';
+import { HQ_ACCESS } from '../admin/scope/admin-geo-scope';
 import { CommerceService } from './commerce.service';
 import {
   CreateCatalogBannerDto,
@@ -292,21 +295,41 @@ export class CommerceController {
 @ApiBearerAuth()
 @ApiSecurity('access-token')
 export class AdminCommerceController {
-  constructor(private readonly commerceService: CommerceService) {}
+  constructor(
+    private readonly commerceService: CommerceService,
+    @Optional() private readonly adminScope?: AdminScopeService,
+  ) {}
+
+  private resolveAccess(req?: Request) {
+    return this.adminScope
+      ? this.adminScope.resolveFromRequest(req ?? {})
+      : Promise.resolve(HQ_ACCESS);
+  }
 
   @Get('orders')
-  listOrders(@Query() query: { status?: string; limit?: number }) {
-    return this.commerceService.listAdminOrders(query);
+  async listOrders(
+    @Query() query: { status?: string; limit?: number },
+    @Req() req?: Request,
+  ) {
+    return this.commerceService.listAdminOrders(
+      query,
+      await this.resolveAccess(req),
+    );
   }
 
   @Put('orders/:id/status')
   @Roles('approver')
   @RequirePermission('orders:manage')
-  updateOrderStatus(
+  async updateOrderStatus(
     @Param('id') id: string,
     @Body() dto: UpdateOrderStatusDto,
+    @Req() req?: Request,
   ) {
-    return this.commerceService.updateOrderStatus(id, dto);
+    return this.commerceService.updateOrderStatus(
+      id,
+      dto,
+      await this.resolveAccess(req),
+    );
   }
 }
 
