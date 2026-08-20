@@ -672,15 +672,19 @@ export class AdminController {
   @Roles('approver')
   @RequirePermission('withdraw:manage')
   @Patch('update-request-withdraw')
-  updateRequestWithdraw(
+  async updateRequestWithdraw(
     @UploadedFile() file: Express.Multer.File,
     @Body() updateAdminDto: UpdateRequestWithdrawDto,
     @Req() req: Request,
   ) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
     return this.adminService.updateRequestWithdraw(
       updateAdminDto,
       file,
       requireAdminActor(req),
+      access,
     );
   }
 

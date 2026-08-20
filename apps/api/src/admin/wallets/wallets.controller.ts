@@ -110,7 +110,7 @@ export class WalletsController {
   @Roles('superadmin')
   @AdminNativeWriteCapability(ADMIN_NATIVE_WRITE_CAPABILITIES.CASHBACK_RESOLVE)
   @Post('cashback-request/:conversionId')
-  resolveCashbackRequest(
+  async resolveCashbackRequest(
     @Param('conversionId') conversionId: string,
     @Body() dto: ResolveCashbackRequestDto,
     @Req() req: Request,
@@ -119,13 +119,14 @@ export class WalletsController {
       conversionId,
       dto,
       requireAdminActor(req),
+      await this.resolveAccess(req),
     );
   }
 
   // Direct balance credit/debit — highest-trust money action.
   @Roles('superadmin')
   @Post(':userId/adjust')
-  adjust(
+  async adjust(
     @Param('userId') userId: string,
     @Body() dto: WalletAdjustDto,
     @Req() req: Request,
@@ -136,6 +137,7 @@ export class WalletsController {
       dto,
       requireAdminActor(req),
       idempotencyKey,
+      await this.resolveAccess(req),
     );
   }
 }

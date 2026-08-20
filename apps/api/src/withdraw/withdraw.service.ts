@@ -4269,6 +4269,7 @@ export class WithdrawService {
     withdrawId: string,
     dto: MarkWithdrawPaidDto,
     actor: AdminActor,
+    access: AdminGeoAccess = HQ_ACCESS,
   ) {
     assertWithdrawalSettlementsEnabled();
     if (!Types.ObjectId.isValid(withdrawId)) {
@@ -4280,6 +4281,12 @@ export class WithdrawService {
     if (!before) {
       throw new HttpException({ message: 'Withdraw not found' }, 404);
     }
+    assertInScope(
+      marketCodesOf({
+        market: await this.resolveUserMarket(String(before.user_id ?? '')),
+      }),
+      access.countrySet,
+    );
     if (before.withdraw_mode !== 'manual') {
       throw new HttpException(
         { message: 'Only manual withdrawals can be marked paid' },
@@ -4458,7 +4465,11 @@ export class WithdrawService {
    * 'approved' self-promotion. Idempotent on already-approved; refuses any other
    * terminal state so a paid/rejected row cannot be flipped back to approved.
    */
-  async approveWithdrawRequest(withdrawId: string, actor: AdminActor) {
+  async approveWithdrawRequest(
+    withdrawId: string,
+    actor: AdminActor,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     assertWithdrawalSettlementsEnabled();
     if (!isValidObjectId(withdrawId)) {
       throw new HttpException({ message: 'Invalid withdraw id' }, 400);
@@ -4468,6 +4479,12 @@ export class WithdrawService {
     if (!before) {
       throw new HttpException({ message: 'Withdraw not found' }, 404);
     }
+    assertInScope(
+      marketCodesOf({
+        market: await this.resolveUserMarket(String(before.user_id ?? '')),
+      }),
+      access.countrySet,
+    );
     if (before.withdraw_mode === 'manual') {
       throw new HttpException(
         { message: 'Manual withdrawals must be completed with mark-paid.' },

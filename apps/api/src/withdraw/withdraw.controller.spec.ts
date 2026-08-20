@@ -395,12 +395,16 @@ describe('WithdrawController', () => {
   });
 
   describe('approveWithdraw (admin, V-2b)', () => {
-    it('approveWithdraw > given a withdraw id + admin > then service.approveWithdrawRequest is called with (id, adminSub)', () => {
-      controller.approveWithdraw(reqWithUser('admin-9'), 'w-1');
-      expect(service.approveWithdrawRequest).toHaveBeenCalledWith('w-1', {
-        id: 'admin-9',
-        label: 'admin-9',
-      });
+    it('approveWithdraw > given a withdraw id + admin > then service.approveWithdrawRequest is called with (id, adminSub)', async () => {
+      await controller.approveWithdraw(reqWithUser('admin-9'), 'w-1');
+      expect(service.approveWithdrawRequest).toHaveBeenCalledWith(
+        'w-1',
+        {
+          id: 'admin-9',
+          label: 'admin-9',
+        },
+        HQ_ACCESS,
+      );
     });
 
     it('approveWithdraw > requires current approver authorization', () => {
@@ -454,7 +458,7 @@ describe('WithdrawController', () => {
   describe('markPaid (admin audit stamp)', () => {
     // The admin who confirms a payout is recorded for audit. When the request
     // carries an admin sub it must be forwarded as-is.
-    it('markPaid > given an admin sub > then service.markWithdrawPaid records that admin id', () => {
+    it('markPaid > given an admin sub > then service.markWithdrawPaid records that admin id', async () => {
       const body: MarkWithdrawPaidDto = {
         tx_hash: '0x' + 'b'.repeat(64),
         acknowledged_chain: 'CELO',
@@ -463,16 +467,17 @@ describe('WithdrawController', () => {
         acknowledged_recipient: '0x' + 'a'.repeat(40),
       };
 
-      controller.markPaid(reqWithUser('admin-7'), 'withdraw-1', body);
+      await controller.markPaid(reqWithUser('admin-7'), 'withdraw-1', body);
 
       expect(service.markWithdrawPaid).toHaveBeenCalledWith(
         'withdraw-1',
         body,
         { id: 'admin-7', label: 'admin-7' },
+        HQ_ACCESS,
       );
     });
 
-    it('markPaid > given no admin identity > then it fails closed', () => {
+    it('markPaid > given no admin identity > then it fails closed', async () => {
       const body: MarkWithdrawPaidDto = {
         tx_hash: '0x' + 'b'.repeat(64),
         acknowledged_chain: 'CELO',
@@ -481,9 +486,9 @@ describe('WithdrawController', () => {
         acknowledged_recipient: '0x' + 'a'.repeat(40),
       };
 
-      expect(() =>
+      await expect(
         controller.markPaid(reqWithUser(undefined), 'withdraw-1', body),
-      ).toThrow(UnauthorizedException);
+      ).rejects.toThrow(UnauthorizedException);
       expect(service.markWithdrawPaid).not.toHaveBeenCalled();
     });
 

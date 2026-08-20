@@ -55,6 +55,16 @@ function makeService(
       }),
       lean: () => ({ exec: async () => over.existing ?? null }),
     }),
+    session: () => ({
+      lean: () => ({
+        exec: async () =>
+          over.updated === undefined ? defaultUpdated : over.updated,
+      }),
+    }),
+    lean: () => ({
+      exec: async () =>
+        over.updated === undefined ? defaultUpdated : over.updated,
+    }),
   }));
   const countDocuments = jest.fn((_filter: Record<string, unknown>) => ({
     session: () => ({ exec: async () => over.pendingMatches ?? 1 }),
@@ -67,6 +77,18 @@ function makeService(
   const service = Object.create(WalletsService.prototype) as WalletsService;
   const stub = service as unknown as Record<string, unknown>;
   stub['conversionModel'] = { findOneAndUpdate, findOne, countDocuments };
+  stub['userModel'] = {
+    findById: jest.fn(() => ({
+      session: () => ({
+        lean: () => ({
+          exec: async () => ({ market: 'TH' }),
+        }),
+      }),
+      lean: () => ({
+        exec: async () => ({ market: 'TH' }),
+      }),
+    })),
+  };
   stub['adminActivity'] = { appendRequired: append };
   stub['connection'] = {
     startSession: async () => ({ withTransaction, endSession }),

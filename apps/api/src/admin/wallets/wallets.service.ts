@@ -287,6 +287,7 @@ export class WalletsService {
     dto: WalletAdjustDto,
     actor: AdminActor,
     idempotencyKeyRaw?: string,
+    access: AdminGeoAccess = HQ_ACCESS,
   ) {
     if (!Types.ObjectId.isValid(userId)) {
       throw new NotFoundException(`User ${userId} not found`);
@@ -329,6 +330,12 @@ export class WalletsService {
     const idempotencyEffectHash = createHash('sha256')
       .update(JSON.stringify({ amount, currency, reason, type }))
       .digest('hex');
+
+    const existing = await this.userModel.findById(userId).lean().exec();
+    if (!existing) {
+      throw new NotFoundException(`User ${userId} not found`);
+    }
+    assertInScope(marketCodesOf(existing), access.countrySet);
 
     const session = await this.connection.startSession();
     let adjustment:
@@ -461,6 +468,7 @@ export class WalletsService {
     conversionIdRaw: unknown,
     dto: ResolveCashbackRequestDto,
     actor: AdminActor,
+    access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const conversionId = requireCashbackRequestConversionId(conversionIdRaw);
     const action = requireCashbackRequestAction(dto?.action);
@@ -489,6 +497,28 @@ export class WalletsService {
     let resolved: Record<string, unknown> | undefined;
     try {
       await session.withTransaction(async () => {
+        const scopedRequest = (await this.conversionModel
+          .findOne({
+            conversion_id: conversionId,
+            offer_name: EXTRA_CASHBACK_OFFER_NAME,
+          })
+          .session(session)
+          .lean()
+          .exec()) as unknown as { user_id?: unknown; market?: unknown } | null;
+        if (scopedRequest) {
+          const owner = scopedRequest.user_id
+            ? ((await this.userModel
+                .findById(scopedRequest.user_id)
+                .session(session)
+                .lean()
+                .exec()) as { market?: unknown } | null)
+            : null;
+          assertInScope(
+            marketCodesOf(owner ?? scopedRequest),
+            access.countrySet,
+          );
+        }
+
         const pendingMatches = await this.conversionModel
           .countDocuments(pendingRequestFilter)
           .session(session)

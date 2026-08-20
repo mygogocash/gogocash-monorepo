@@ -280,7 +280,7 @@ export class WithdrawController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Patch(':id/mark-paid')
-  markPaid(
+  async markPaid(
     @Req() req: Request,
     @Param('id') id: string,
     @Body() body: MarkWithdrawPaidDto,
@@ -289,6 +289,7 @@ export class WithdrawController {
       id,
       body,
       requireAdminActor(req),
+      await this.resolveAccess(req),
     );
   }
 
@@ -303,10 +304,11 @@ export class WithdrawController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Patch(':id/approve')
-  approveWithdraw(@Req() req: Request, @Param('id') id: string) {
+  async approveWithdraw(@Req() req: Request, @Param('id') id: string) {
     return this.withdrawService.approveWithdrawRequest(
       id,
       requireAdminActor(req),
+      await this.resolveAccess(req),
     );
   }
 

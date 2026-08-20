@@ -196,7 +196,7 @@ describe('AdminService', () => {
       }),
     };
     userModel = {
-      findById: jest.fn(),
+      findById: jest.fn().mockReturnValue(makeQuery({ market: 'TH' })),
       findOne: jest.fn(),
       findOneAndUpdate: jest.fn(),
       findByIdAndUpdate: jest.fn(),
