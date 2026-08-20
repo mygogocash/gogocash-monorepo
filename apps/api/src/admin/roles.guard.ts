@@ -9,7 +9,10 @@ import { Reflector } from '@nestjs/core';
 import { ROLES_KEY } from './roles.decorator';
 import { PERMISSIONS_KEY } from './permissions.decorator';
 import { AdminRoleService } from './roles/admin-role.service';
-import { permissionsForAdminRole } from './roles/built-in-admin-roles';
+import {
+  isBuiltInAdminRole,
+  permissionsForAdminRole,
+} from './roles/built-in-admin-roles';
 import {
   AdminRole,
   roleHasAccess,
@@ -62,6 +65,9 @@ function hasEveryPermission(
  *
  * Custom role ids also fail rank. When the route also declares
  * `@RequirePermission(...)`, a matching catalog string can still pass.
+ * Built-in ranks cannot use that bypass — `@Roles` stays their floor even
+ * when the catalog lists the same permission (admin has `fee:manage` but
+ * still cannot hit a `@Roles('superadmin')` money write).
  */
 @Injectable()
 export class RolesGuard implements CanActivate {
@@ -90,6 +96,10 @@ export class RolesGuard implements CanActivate {
       string[] | undefined
     >(PERMISSIONS_KEY, [context.getHandler(), context.getClass()]);
     if (!requiredPermissions || requiredPermissions.length === 0) {
+      deny();
+    }
+
+    if (isBuiltInAdminRole(user?.role)) {
       deny();
     }
 

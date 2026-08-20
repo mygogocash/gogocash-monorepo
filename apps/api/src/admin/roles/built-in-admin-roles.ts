@@ -112,6 +112,12 @@ export function toUiRoleId(role: string | null | undefined): string {
   return API_ROLE_TO_UI[role] ?? role;
 }
 
+/** True for the four system tiers in either API or UI vocabulary. */
+export function isBuiltInAdminRole(role: string | null | undefined): boolean {
+  const id = toUiRoleId(role);
+  return BUILT_IN_ADMIN_ROLES.some((entry) => entry.id === id);
+}
+
 export function permissionsForAdminRole(
   role: string | null | undefined,
 ): string[] {

@@ -143,4 +143,31 @@ describe('RolesGuard', () => {
       ForbiddenException,
     );
   });
+
+  it('does not let a built-in admin skip a superadmin floor via fee:manage', () => {
+    const guard = guardRequiring(['superadmin'], ['fee:manage']);
+    expect(() => guard.canActivate(makeContext({ role: 'approver' }))).toThrow(
+      ForbiddenException,
+    );
+    expect(() =>
+      guard.canActivate(
+        makeContext({ role: 'admin', permissions: ['fee:manage'] }),
+      ),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('does not let a built-in editor skip an approver floor via brands:manage', () => {
+    const guard = guardRequiring(['approver'], ['brands:manage']);
+    expect(() => guard.canActivate(makeContext({ role: 'support' }))).toThrow(
+      ForbiddenException,
+    );
+    expect(() =>
+      guard.canActivate(
+        makeContext({
+          role: 'editor',
+          permissions: ['brands:manage', 'banner:manage'],
+        }),
+      ),
+    ).toThrow(ForbiddenException);
+  });
 });

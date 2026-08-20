@@ -1,4 +1,5 @@
 import {
+  isBuiltInAdminRole,
   permissionsForAdminRole,
   presentBuiltInAdminRoles,
   toUiRoleId,
@@ -12,6 +13,14 @@ describe('built-in admin roles', () => {
     expect(toUiRoleId('viewer')).toBe('viewer');
     expect(toUiRoleId('ops_lead')).toBe('ops_lead');
     expect(toUiRoleId(undefined)).toBe('viewer');
+  });
+
+  it('treats both vocabularies as built-in and leaves custom ids out', () => {
+    expect(isBuiltInAdminRole('approver')).toBe(true);
+    expect(isBuiltInAdminRole('admin')).toBe(true);
+    expect(isBuiltInAdminRole('support')).toBe(true);
+    expect(isBuiltInAdminRole(undefined)).toBe(true);
+    expect(isBuiltInAdminRole('ops_lead')).toBe(false);
   });
 
   it('includes partner and legal permissions on built-in roles', () => {

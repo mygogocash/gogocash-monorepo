@@ -7,9 +7,10 @@ export const PERMISSIONS_KEY = 'admin-permissions:required';
  * Pair with `RolesGuard` (applied after `AuthAdminGuard`).
  *
  * Built-in ranks that already meet `@Roles` still pass without this list.
- * Custom role ids fail rank (they normalize to viewer), so this is the
- * path that lets a catalog permission through — every listed string must
- * be present.
+ * Built-in ranks that fail `@Roles` still fail — catalog strings do not
+ * let `admin` skip a `superadmin` floor. Custom role ids fail rank (they
+ * normalize to viewer), so this is the path that lets a catalog permission
+ * through — every listed string must be present.
  *
  * Example:
  *   @UseGuards(AuthAdminGuard, RolesGuard)
