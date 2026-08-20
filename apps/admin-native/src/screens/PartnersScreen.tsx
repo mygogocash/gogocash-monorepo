@@ -8,6 +8,7 @@ import {
 } from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
 import { type PartnerAppSummary, listPartners } from "@admin/api/partnersApi";
 import {
   insetStyle,
@@ -20,9 +21,13 @@ import {
 
 export function PartnersScreen() {
   const styles = useThemedStyles(createPartnersStyles);
+  const { state } = useSharedAdminSession();
+  const countrySet =
+    state.status === "signed-in" ? state.identity.countrySet : undefined;
   const { data, isPending, error } = useQuery<PartnerAppSummary[]>({
-    queryKey: ["partners", "list"],
-    queryFn: async () => listPartners(await getSharedAdminApiClient()),
+    queryKey: ["partners", "list", countrySet],
+    queryFn: async () =>
+      listPartners(await getSharedAdminApiClient(), countrySet),
   });
 
   if (isPending)

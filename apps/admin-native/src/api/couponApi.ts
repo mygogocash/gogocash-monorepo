@@ -10,6 +10,10 @@
  * `total` is read defensively rather than trusted to stay numeric.
  */
 import type { AdminApiClient } from "./client";
+import {
+  canFetchForCountrySet,
+  type AdminCountrySet,
+} from "@admin/auth/adminGeoScope";
 
 export type CouponRow = {
   _id: string;
@@ -23,7 +27,11 @@ type CouponPage = { data?: CouponRow[]; total?: number | string };
 export async function listCoupons(
   client: AdminApiClient,
   query: { page: number; pageSize: number; search: string },
+  countrySet?: AdminCountrySet,
 ): Promise<{ rows: CouponRow[]; total: number }> {
+  if (!canFetchForCountrySet(countrySet)) {
+    return { rows: [], total: 0 };
+  }
   const params = new URLSearchParams();
   // useListQuery is 0-indexed; the endpoint is 1-indexed.
   params.set("page", String(query.page + 1));

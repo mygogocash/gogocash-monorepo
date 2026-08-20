@@ -7,6 +7,10 @@
  * interceptor deletes the Authorization header.
  */
 import type { AdminApiClient } from "./client";
+import {
+  canFetchForCountrySet,
+  type AdminCountrySet,
+} from "@admin/auth/adminGeoScope";
 
 export type MyCashbackUser = {
   _id: string;
@@ -29,7 +33,11 @@ export type MyCashbackListResponse = {
 export async function listMyCashbackUsers(
   client: AdminApiClient,
   query: { page: number; pageSize: number; search: string },
+  countrySet?: AdminCountrySet,
 ): Promise<{ rows: MyCashbackUser[]; total: number }> {
+  if (!canFetchForCountrySet(countrySet)) {
+    return { rows: [], total: 0 };
+  }
   const body = await client.request<MyCashbackListResponse>(
     "/admin/list-mycashback-users",
     {

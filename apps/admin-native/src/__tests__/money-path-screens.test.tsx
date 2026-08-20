@@ -9,6 +9,15 @@ vi.mock("@admin/api/sharedClient", () => ({
   getSharedAdminApiClient: async () => ({}) as never,
 }));
 
+vi.mock("@admin/auth/AdminSessionProvider", () => ({
+  useSharedAdminSession: () => ({
+    state: {
+      status: "signed-in",
+      identity: { countrySet: "all" },
+    },
+  }),
+}));
+
 import { MoneyPathListScreen } from "@admin/money-path/MoneyPathListScreen";
 import * as moneyPathScreens from "@admin/money-path/screens";
 import { SCREEN_REGISTRY } from "@admin/migration/screenRegistry";

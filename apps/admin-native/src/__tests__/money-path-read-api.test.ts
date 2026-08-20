@@ -130,6 +130,32 @@ describe("totals", () => {
     });
   });
 
+  it("clamps market onto conversion-all only", async () => {
+    const conversions = client();
+    await listConversions(conversions, q, ["TH"]);
+    expect((conversions.request.mock.calls[0] as [string])[0]).toBe(
+      "/admin/conversion-all?page=1&limit=20&market=TH",
+    );
+    const transactions = client();
+    await listTransactions(transactions, q, ["TH"]);
+    expect((transactions.request.mock.calls[0] as [string])[0]).toBe(
+      "/admin/transactions?page=1&limit=20",
+    );
+  });
+
+  it("does not fetch when the country assignment is empty", async () => {
+    const c = client({ data: [{ _id: "t1" }] });
+    await expect(listTransactions(c, q, [])).resolves.toEqual({
+      rows: [],
+      total: 0,
+    });
+    await expect(listConversions(c, q, [])).resolves.toEqual({
+      rows: [],
+      total: 0,
+    });
+    expect(c.request).not.toHaveBeenCalled();
+  });
+
   it("propagates auth failure rather than showing an empty ledger", async () => {
     const failing = {
       request: vi.fn().mockRejectedValue(new Error("Not signed in.")),

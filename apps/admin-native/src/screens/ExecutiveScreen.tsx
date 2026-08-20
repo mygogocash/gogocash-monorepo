@@ -80,8 +80,8 @@ export function ExecutiveScreen() {
     queryFn: async () => getDashboardSummary(await client(), countrySet),
   });
   const partners = useQuery({
-    queryKey: ["partners", "list"],
-    queryFn: async () => listPartners(await client()),
+    queryKey: ["partners", "list", countrySet],
+    queryFn: async () => listPartners(await client(), countrySet),
   });
   const insights = useQuery({
     queryKey: ["dashboard", "insights", countrySet],

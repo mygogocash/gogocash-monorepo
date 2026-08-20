@@ -8,6 +8,7 @@ import {
 } from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
 import { QueryError } from "@admin/states/QueryError";
 import {
   type MyCashbackUser,
@@ -18,10 +19,13 @@ import { createListScreenStyles, useThemedStyles } from "@admin/theme";
 
 export function MyCashbackScreen() {
   const styles = useThemedStyles(createListScreenStyles);
+  const { state } = useSharedAdminSession();
+  const countrySet =
+    state.status === "signed-in" ? state.identity.countrySet : undefined;
   const fetcher = useCallback(
     async (args: { page: number; pageSize: number; search: string }) =>
-      listMyCashbackUsers(await getSharedAdminApiClient(), args),
-    [],
+      listMyCashbackUsers(await getSharedAdminApiClient(), args, countrySet),
+    [countrySet],
   );
   const list = useListQuery<MyCashbackUser>(fetcher);
 
@@ -59,4 +63,3 @@ export function MyCashbackScreen() {
     </View>
   );
 }
-

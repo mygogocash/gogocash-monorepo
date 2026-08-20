@@ -37,6 +37,8 @@ import {
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
 import type { AdminApiClient } from "@admin/api/client";
+import type { AdminCountrySet } from "@admin/auth/adminGeoScope";
+import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
 import { type ListQueryArgs, useListQuery } from "@admin/lists/useListQuery";
 import {
   buttonStyle,
@@ -72,6 +74,7 @@ export type MoneyPathListScreenProps<T> = {
   fetch(
     client: AdminApiClient,
     args: ListQueryArgs,
+    countrySet?: AdminCountrySet,
   ): Promise<{ rows: readonly T[]; total: number }>;
   columns: readonly MoneyPathColumn<T>[];
   keyOf(row: T): string;
@@ -84,9 +87,13 @@ export function MoneyPathListScreen<T>({
   keyOf,
 }: MoneyPathListScreenProps<T>) {
   const styles = useThemedStyles(createMoneyPathStyles);
+  const { state } = useSharedAdminSession();
+  const countrySet =
+    state.status === "signed-in" ? state.identity.countrySet : undefined;
   const fetcher = useCallback(
-    async (args: ListQueryArgs) => fetch(await getSharedAdminApiClient(), args),
-    [fetch],
+    async (args: ListQueryArgs) =>
+      fetch(await getSharedAdminApiClient(), args, countrySet),
+    [countrySet, fetch],
   );
 
   const list = useListQuery<T>(fetcher);

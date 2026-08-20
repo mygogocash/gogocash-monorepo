@@ -17,6 +17,11 @@
  * on this band a wrong write moves money.
  */
 import type { AdminApiClient } from "./client";
+import {
+  applyClampedMarket,
+  canFetchForCountrySet,
+  type AdminCountrySet,
+} from "@admin/auth/adminGeoScope";
 
 export type TransactionRow = {
   _id: string;
@@ -43,12 +48,21 @@ export type StuckReservationRow = {
 
 type Page<T> = { data?: T[]; total?: number | string };
 
-function pageQuery(q: { page: number; pageSize: number; search: string }) {
+function pageQuery(
+  q: { page: number; pageSize: number; search: string },
+  countrySet: AdminCountrySet | undefined,
+  sendMarket: boolean,
+): string | null {
   const params = new URLSearchParams();
   // useListQuery is 0-indexed; these endpoints are 1-indexed.
   params.set("page", String(q.page + 1));
   params.set("limit", String(q.pageSize));
   if (q.search.trim()) params.set("search", q.search.trim());
+  if (sendMarket) {
+    if (!applyClampedMarket(params, countrySet)) return null;
+  } else if (!canFetchForCountrySet(countrySet)) {
+    return null;
+  }
   return params.toString();
 }
 
@@ -56,8 +70,12 @@ async function readPage<T>(
   client: AdminApiClient,
   path: string,
   q: { page: number; pageSize: number; search: string },
+  countrySet?: AdminCountrySet,
+  sendMarket = false,
 ): Promise<{ rows: T[]; total: number }> {
-  const body = await client.request<Page<T>>(`${path}?${pageQuery(q)}`);
+  const qs = pageQuery(q, countrySet, sendMarket);
+  if (!qs) return { rows: [], total: 0 };
+  const body = await client.request<Page<T>>(`${path}?${qs}`);
   const rows = Array.isArray(body?.data) ? body.data : [];
   // Some money-path endpoints echo `total` as a string, as /offer/get-coupon
   // does. Coerce with a finite check rather than rendering "NaN" beside a
@@ -69,18 +87,27 @@ async function readPage<T>(
 export const listTransactions = (
   c: AdminApiClient,
   q: { page: number; pageSize: number; search: string },
-) => readPage<TransactionRow>(c, "/admin/transactions", q);
+  countrySet?: AdminCountrySet,
+) => readPage<TransactionRow>(c, "/admin/transactions", q, countrySet);
 
 export const listMissingOrders = (
   c: AdminApiClient,
   q: { page: number; pageSize: number; search: string },
-) => readPage<MissingOrderRow>(c, "/admin/missing-orders", q);
+  countrySet?: AdminCountrySet,
+) => readPage<MissingOrderRow>(c, "/admin/missing-orders", q, countrySet);
 
 /** Affiliate namespace, not a top-level /admin/stuck-reservations route. */
 export const listStuckReservations = (
   c: AdminApiClient,
   q: { page: number; pageSize: number; search: string },
-) => readPage<StuckReservationRow>(c, "/admin/affiliate/stuck-reservations", q);
+  countrySet?: AdminCountrySet,
+) =>
+  readPage<StuckReservationRow>(
+    c,
+    "/admin/affiliate/stuck-reservations",
+    q,
+    countrySet,
+  );
 
 export type ConversionRow = {
   _id: string;
@@ -108,7 +135,8 @@ export type SubscriptionRow = {
 export const listConversions = (
   c: AdminApiClient,
   q: { page: number; pageSize: number; search: string },
-) => readPage<ConversionRow>(c, "/admin/conversion-all", q);
+  countrySet?: AdminCountrySet,
+) => readPage<ConversionRow>(c, "/admin/conversion-all", q, countrySet, true);
 
 /**
  * Fee rates are a small unpaginated set, but read through the same helper so
@@ -117,18 +145,27 @@ export const listConversions = (
 export const listFeeRates = (
   c: AdminApiClient,
   q: { page: number; pageSize: number; search: string },
-) => readPage<FeeRateRow>(c, "/admin/get-fee-rate", q);
+  countrySet?: AdminCountrySet,
+) => readPage<FeeRateRow>(c, "/admin/get-fee-rate", q, countrySet);
 
 export const listMembershipUsers = (
   c: AdminApiClient,
   q: { page: number; pageSize: number; search: string },
-) => readPage<MembershipUserRow>(c, "/admin/membership/users", q);
+  countrySet?: AdminCountrySet,
+) => readPage<MembershipUserRow>(c, "/admin/membership/users", q, countrySet);
 
 /** Nested under the subscription namespace, twice: /subscription/subscriptions. */
 export const listSubscriptions = (
   c: AdminApiClient,
   q: { page: number; pageSize: number; search: string },
-) => readPage<SubscriptionRow>(c, "/admin/subscription/subscriptions", q);
+  countrySet?: AdminCountrySet,
+) =>
+  readPage<SubscriptionRow>(
+    c,
+    "/admin/subscription/subscriptions",
+    q,
+    countrySet,
+  );
 
 export type WithdrawFeeCouponRow = {
   _id: string;
@@ -145,4 +182,11 @@ export type WithdrawFeeCouponRow = {
 export const listWithdrawFeeCoupons = (
   c: AdminApiClient,
   q: { page: number; pageSize: number; search: string },
-) => readPage<WithdrawFeeCouponRow>(c, "/admin/withdraw-fee-coupons", q);
+  countrySet?: AdminCountrySet,
+) =>
+  readPage<WithdrawFeeCouponRow>(
+    c,
+    "/admin/withdraw-fee-coupons",
+    q,
+    countrySet,
+  );

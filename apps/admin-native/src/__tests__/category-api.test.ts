@@ -43,6 +43,14 @@ describe("listCategories", () => {
     ).resolves.toEqual({ rows, total: 2 });
   });
 
+  it("does not fetch when the country assignment is empty", async () => {
+    const c = client([{ _id: "1" }]);
+    await expect(
+      listCategories(c, { page: 0, pageSize: 20, search: "" }, []),
+    ).resolves.toEqual({ rows: [], total: 0 });
+    expect(c.request).not.toHaveBeenCalled();
+  });
+
   it("propagates auth failure", async () => {
     const c = {
       login: vi.fn(),

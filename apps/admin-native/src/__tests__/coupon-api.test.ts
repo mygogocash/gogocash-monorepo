@@ -62,6 +62,15 @@ describe("listCoupons", () => {
     });
   });
 
+  it("does not fetch when the country assignment is empty", async () => {
+    const client = clientReturning({ data: rows });
+    await expect(listCoupons(client, q, [])).resolves.toEqual({
+      rows: [],
+      total: 0,
+    });
+    expect(client.request).not.toHaveBeenCalled();
+  });
+
   it("propagates auth failure", async () => {
     const client = {
       request: vi.fn().mockRejectedValue(new Error("Not signed in.")),

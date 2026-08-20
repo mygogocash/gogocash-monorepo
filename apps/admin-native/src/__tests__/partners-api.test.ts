@@ -37,6 +37,12 @@ describe("listPartners", () => {
     await expect(listPartners(clientReturning({}))).resolves.toEqual([]);
   });
 
+  it("does not fetch when the country assignment is empty", async () => {
+    const client = clientReturning({ data: rows });
+    await expect(listPartners(client, [])).resolves.toEqual([]);
+    expect(client.request).not.toHaveBeenCalled();
+  });
+
   it("propagates auth failures instead of rendering an empty table", async () => {
     const client = {
       login: vi.fn(),

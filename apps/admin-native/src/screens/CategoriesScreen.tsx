@@ -8,6 +8,7 @@ import {
 } from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
 import { QueryError } from "@admin/states/QueryError";
 import { type AdminCategory, listCategories } from "@admin/api/categoryApi";
 import { useListQuery } from "@admin/lists/useListQuery";
@@ -15,10 +16,13 @@ import { createListScreenStyles, useThemedStyles } from "@admin/theme";
 
 export function CategoriesScreen() {
   const styles = useThemedStyles(createListScreenStyles);
+  const { state } = useSharedAdminSession();
+  const countrySet =
+    state.status === "signed-in" ? state.identity.countrySet : undefined;
   const fetcher = useCallback(
     async (args: { page: number; pageSize: number; search: string }) =>
-      listCategories(await getSharedAdminApiClient(), args),
-    [],
+      listCategories(await getSharedAdminApiClient(), args, countrySet),
+    [countrySet],
   );
   const list = useListQuery<AdminCategory>(fetcher);
 

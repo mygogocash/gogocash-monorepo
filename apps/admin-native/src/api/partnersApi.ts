@@ -13,6 +13,10 @@
  * shapes are kept structural so an API tightening breaks tsc and forces review.
  */
 import type { AdminApiClient } from "./client";
+import {
+  canFetchForCountrySet,
+  type AdminCountrySet,
+} from "@admin/auth/adminGeoScope";
 
 export type PartnerStatus = "active" | "suspended" | "pending" | "revoked";
 
@@ -29,7 +33,11 @@ export type PartnersListResponse = {
 
 export async function listPartners(
   client: AdminApiClient,
+  countrySet?: AdminCountrySet,
 ): Promise<PartnerAppSummary[]> {
+  if (!canFetchForCountrySet(countrySet)) {
+    return [];
+  }
   const body = await client.request<PartnersListResponse | PartnerAppSummary[]>(
     "/admin/partners",
   );

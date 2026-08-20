@@ -11,6 +11,10 @@
  * route is a higher role and stays unported.
  */
 import type { AdminApiClient } from "./client";
+import {
+  applyClampedMarket,
+  type AdminCountrySet,
+} from "@admin/auth/adminGeoScope";
 
 export type AdminWithdrawal = {
   _id: string;
@@ -31,11 +35,15 @@ export type WithdrawListResponse = {
 export async function listWithdrawals(
   client: AdminApiClient,
   query: { page: number; pageSize: number; search: string },
+  countrySet?: AdminCountrySet,
 ): Promise<{ rows: AdminWithdrawal[]; total: number }> {
   const params = new URLSearchParams();
   params.set("page", String(query.page + 1));
   params.set("limit", String(query.pageSize));
   if (query.search) params.set("search", query.search);
+  if (!applyClampedMarket(params, countrySet)) {
+    return { rows: [], total: 0 };
+  }
 
   const body = await client.request<WithdrawListResponse>(
     `/admin/withdraw-all?${params.toString()}`,

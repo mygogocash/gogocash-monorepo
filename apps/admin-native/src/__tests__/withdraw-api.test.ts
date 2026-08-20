@@ -52,6 +52,19 @@ describe("listWithdrawals", () => {
     ).resolves.toEqual({ rows, total: 99 });
   });
 
+  it("clamps market onto withdraw-all and skips an empty assignment", async () => {
+    const c = client();
+    await listWithdrawals(c, { page: 0, pageSize: 20, search: "" }, ["TH"]);
+    expect(c.request).toHaveBeenCalledWith(
+      "/admin/withdraw-all?page=1&limit=20&market=TH",
+    );
+    const empty = client();
+    await expect(
+      listWithdrawals(empty, { page: 0, pageSize: 20, search: "" }, []),
+    ).resolves.toEqual({ rows: [], total: 0 });
+    expect(empty.request).not.toHaveBeenCalled();
+  });
+
   it("exposes no mutating operation", async () => {
     const api = await import("@admin/api/withdrawApi");
     // Approve/reject/retry must not exist here until the parallel-run gate has

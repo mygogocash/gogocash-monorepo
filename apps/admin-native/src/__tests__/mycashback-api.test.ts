@@ -47,6 +47,14 @@ describe("listMyCashbackUsers", () => {
     ).resolves.toEqual({ rows: [], total: 0 });
   });
 
+  it("does not fetch when the country assignment is empty", async () => {
+    const c = client({ data: [{ _id: "1" }] });
+    await expect(
+      listMyCashbackUsers(c, { page: 0, pageSize: 20, search: "" }, []),
+    ).resolves.toEqual({ rows: [], total: 0 });
+    expect(c.request).not.toHaveBeenCalled();
+  });
+
   it("propagates auth failure rather than rendering an empty list", async () => {
     const c = {
       login: vi.fn(),
