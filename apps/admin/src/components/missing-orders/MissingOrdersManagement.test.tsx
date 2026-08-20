@@ -24,9 +24,20 @@ const api = vi.hoisted(() => ({
   putMissingOrderReject: vi.fn(),
 }));
 
+const permissionMocks = vi.hoisted(() => ({
+  countrySet: "all" as "all" | readonly string[],
+}));
+
 const fetchOffersListMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/api/adminModulesApi", () => api);
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    countrySet: permissionMocks.countrySet,
+    can: () => true,
+    isHq: permissionMocks.countrySet === "all",
+  }),
+}));
 vi.mock("@/lib/query/offersQueries", () => ({
   fetchOffersList: fetchOffersListMock,
   offersListQueryKey: (query: {
@@ -136,6 +147,7 @@ describe("MissingOrdersManagement real API states", () => {
 
   afterEach(() => {
     cleanup();
+    permissionMocks.countrySet = "all";
     vi.clearAllMocks();
   });
 
@@ -284,6 +296,35 @@ describe("MissingOrdersManagement real API states", () => {
     ).toBeInTheDocument();
     expect(orderFrame).not.toContainElement(
       screen.getByRole("button", { name: "Add note" }),
+    );
+  });
+
+  it("does not fetch when the country assignment is empty", async () => {
+    permissionMocks.countrySet = [];
+    renderManagement();
+
+    expect(
+      await screen.findByText("No missing conversions."),
+    ).toBeInTheDocument();
+    expect(api.getMissingOrders).not.toHaveBeenCalled();
+    expect(api.getMissingOrderStats).not.toHaveBeenCalled();
+    expect(fetchOffersListMock).not.toHaveBeenCalled();
+  });
+
+  it("still fetches for a country assignment and does not send market", async () => {
+    permissionMocks.countrySet = ["TH"];
+    renderManagement();
+
+    expect(await screen.findByText("ORDER-9")).toBeInTheDocument();
+    expect(api.getMissingOrders).toHaveBeenCalledWith({
+      page: 1,
+      limit: 10,
+      from: undefined,
+      to: undefined,
+      offerId: undefined,
+    });
+    expect(api.getMissingOrders.mock.calls[0]?.[0]).not.toHaveProperty(
+      "market",
     );
   });
 

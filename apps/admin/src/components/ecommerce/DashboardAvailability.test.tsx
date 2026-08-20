@@ -16,6 +16,10 @@ const queryState = vi.hoisted(() => ({
   },
 }));
 
+const permissionMocks = vi.hoisted(() => ({
+  countrySet: "all" as "all" | readonly string[],
+}));
+
 const chartRenderState = vi.hoisted(() => ({
   options: undefined as
     | {
@@ -31,6 +35,14 @@ const chartRenderState = vi.hoisted(() => ({
 
 vi.mock("@tanstack/react-query", () => ({
   useQuery: () => queryState.value,
+}));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    countrySet: permissionMocks.countrySet,
+    can: () => true,
+    isHq: permissionMocks.countrySet === "all",
+  }),
 }));
 
 vi.mock("next/link", () => ({
@@ -64,6 +76,7 @@ vi.mock("@/hooks/useHtmlDarkClass", () => ({
 }));
 
 import { unpairedLightTokens } from "../../../scripts/dark-pairing.mjs";
+import { DASHBOARD_INSIGHTS_EMPTY_MESSAGE } from "@/lib/query/dashboardQueries";
 import { DashboardInsightDetails } from "./DashboardInsightDetails";
 import { DashboardActionCenter } from "./DashboardActionCenter";
 import { DashboardQuestAnalyticsSection } from "./DashboardQuestAnalyticsSection";
@@ -243,6 +256,7 @@ const fixture: DashboardInsightsResponse = {
 afterEach(() => {
   cleanup();
   chartRenderState.options = undefined;
+  permissionMocks.countrySet = "all";
 });
 
 describe("dashboard unavailable analytics", () => {
@@ -418,6 +432,16 @@ describe("dashboard unavailable analytics", () => {
     expect(
       screen.getByText("Catalog media needs attention").closest("a"),
     ).toHaveAttribute("href", "/brands");
+  });
+
+  it("does not render worldwide insights when the country assignment is empty", () => {
+    permissionMocks.countrySet = [];
+    queryState.value = { data: fixture, isLoading: false, isError: false };
+
+    render(<ExecutiveSummary range="30d" />);
+
+    expect(screen.getByText(DASHBOARD_INSIGHTS_EMPTY_MESSAGE)).toBeTruthy();
+    expect(screen.queryByText("GoGoCash users")).toBeNull();
   });
 });
 

@@ -116,12 +116,41 @@ describe("fetchDashboardInsights", () => {
 
     const options = dashboardInsightsQueryOptions("90d");
 
-    expect(options.queryKey).toEqual(["dashboard", "insights", "90d"]);
+    expect(options.queryKey).toEqual(["dashboard", "insights", "90d", "all"]);
+    expect(options.enabled).toBe(true);
     expect(options.staleTime).toBe(60_000);
     expect(options.refetchOnMount).toBe("always");
     await expect(options.queryFn()).resolves.toEqual(INSIGHTS);
     expect(apiClientMock.getDashboardInsights).toHaveBeenCalledWith({
       range: "90d",
     });
+  });
+
+  it("does not enable the query when the country assignment is empty", async () => {
+    const { dashboardInsightsQueryOptions } =
+      await import("./dashboardQueries");
+
+    const options = dashboardInsightsQueryOptions("30d", []);
+
+    expect(options.enabled).toBe(false);
+    expect(options.queryKey).toEqual(["dashboard", "insights", "30d", []]);
+  });
+
+  it("still enables the query for a country assignment without inventing market", async () => {
+    process.env.NEXT_PUBLIC_API_URL = "http://localhost:8080";
+    apiClientMock.getDashboardInsights.mockResolvedValue(INSIGHTS);
+    const { dashboardInsightsQueryOptions } =
+      await import("./dashboardQueries");
+
+    const options = dashboardInsightsQueryOptions("7d", ["TH"]);
+
+    expect(options.enabled).toBe(true);
+    await expect(options.queryFn()).resolves.toEqual(INSIGHTS);
+    expect(apiClientMock.getDashboardInsights).toHaveBeenCalledWith({
+      range: "7d",
+    });
+    expect(
+      apiClientMock.getDashboardInsights.mock.calls[0]?.[0],
+    ).not.toHaveProperty("market");
   });
 });

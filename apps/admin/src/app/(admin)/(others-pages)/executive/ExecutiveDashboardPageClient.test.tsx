@@ -22,6 +22,14 @@ vi.mock("@tanstack/react-query", () => ({
   useQuery: () => queryState.value,
 }));
 
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    countrySet: "all",
+    can: () => true,
+    isHq: true,
+  }),
+}));
+
 // `toCsv` stays REAL — the CSV contents are the thing under test. Only the
 // download side effect is stubbed, since happy-dom has no URL.createObjectURL.
 const downloadCsvSpy = vi.hoisted(() => vi.fn());

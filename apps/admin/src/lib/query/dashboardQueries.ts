@@ -1,5 +1,9 @@
 import { apiClient } from "@/lib/api";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
+import {
+  canFetchForCountrySet,
+  type AdminCountrySet,
+} from "@/lib/rbac/geoScope";
 import type {
   DashboardInsightRangeValue,
   DashboardInsightsResponse,
@@ -23,6 +27,8 @@ function assertDashboardApiConfiguration(): void {
 
 export const DASHBOARD_INSIGHTS_QUERY_KEY = ["dashboard", "insights"] as const;
 
+export const DASHBOARD_INSIGHTS_EMPTY_MESSAGE = "No dashboard insights.";
+
 export async function fetchDashboardInsights(
   range: DashboardInsightRangeValue = "30d",
 ): Promise<DashboardInsightsResponse> {
@@ -30,12 +36,19 @@ export async function fetchDashboardInsights(
   return apiClient.getDashboardInsights({ range });
 }
 
+/**
+ * JWT already scopes non-empty assignments. Do not invent `?market=` from the
+ * first country — that would hide a region lead’s other markets. Empty
+ * assignment must not fetch: `mergeMarketScope([])` is a no-op (same as HQ).
+ */
 export function dashboardInsightsQueryOptions(
   range: DashboardInsightRangeValue = "30d",
+  countrySet: AdminCountrySet | undefined = "all",
 ) {
   return {
-    queryKey: [...DASHBOARD_INSIGHTS_QUERY_KEY, range] as const,
+    queryKey: [...DASHBOARD_INSIGHTS_QUERY_KEY, range, countrySet] as const,
     queryFn: () => fetchDashboardInsights(range),
+    enabled: canFetchForCountrySet(countrySet),
     staleTime: 60_000,
     refetchOnMount: "always" as const,
   };

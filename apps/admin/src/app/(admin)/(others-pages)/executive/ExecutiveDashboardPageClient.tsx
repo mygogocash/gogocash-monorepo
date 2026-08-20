@@ -39,7 +39,12 @@ import type { TrendPoint } from "@/data/executive/types";
 import { downloadCsv } from "@/lib/csvExport";
 import { formatMoney } from "@/lib/currencyFormat";
 import { formatDate, formatDateTime } from "@/lib/dateFormat";
-import { dashboardInsightsQueryOptions } from "@/lib/query/dashboardQueries";
+import { usePermissions } from "@/hooks/usePermissions";
+import {
+  DASHBOARD_INSIGHTS_EMPTY_MESSAGE,
+  dashboardInsightsQueryOptions,
+} from "@/lib/query/dashboardQueries";
+import { canFetchForCountrySet } from "@/lib/rbac";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import type {
   DashboardInsightRangeValue,
@@ -625,8 +630,10 @@ function ExecutiveDashboardContent({
 
 export default function ExecutiveDashboardPageClient() {
   const [range, setRange] = useState<DashboardInsightRangeValue>("30d");
+  const { countrySet = "all" } = usePermissions();
+  const canFetch = canFetchForCountrySet(countrySet);
   const { data, isLoading, isError, error } = useQuery({
-    ...dashboardInsightsQueryOptions(range),
+    ...dashboardInsightsQueryOptions(range, countrySet),
   });
 
   return (
@@ -660,7 +667,11 @@ export default function ExecutiveDashboardPageClient() {
         </div>
       </div>
 
-      {isLoading ? (
+      {!canFetch ? (
+        <p className="text-sm text-gray-500 dark:text-gray-400">
+          {DASHBOARD_INSIGHTS_EMPTY_MESSAGE}
+        </p>
+      ) : isLoading ? (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
           {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => (
             <div

@@ -45,6 +45,8 @@ import { AdminTableSkeleton } from "@/components/common/AdminTableSkeleton";
 import toast from "react-hot-toast";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { usePermissions } from "@/hooks/usePermissions";
+import { canFetchForCountrySet } from "@/lib/rbac";
 
 const PICKER_RESULTS_LIMIT = 30;
 
@@ -118,6 +120,8 @@ function MoneyCell({ amount }: { amount: number }) {
 
 export default function MissingOrdersManagement() {
   const qc = useQueryClient();
+  const { countrySet = "all" } = usePermissions();
+  const canFetch = canFetchForCountrySet(countrySet);
   const [page, setPage] = useState(1);
   const [range, setRange] = useState<DashboardInsightRangeValue>("all");
   const { from: rangeFrom, to: rangeTo } = presetRangeDates(range, new Date());
@@ -142,8 +146,9 @@ export default function MissingOrdersManagement() {
     [pickerSearch],
   );
   const { data: offersPick, isFetching: offersPickLoading } = useQuery({
-    queryKey: offersListQueryKey(pickerQuery),
+    queryKey: [...offersListQueryKey(pickerQuery), countrySet],
     queryFn: () => fetchOffersList(pickerQuery),
+    enabled: canFetch,
     placeholderData: keepPreviousData,
     staleTime: 30_000,
   });
@@ -159,11 +164,21 @@ export default function MissingOrdersManagement() {
   }, [offersPick?.data, selectedOffer]);
 
   const statsQ = useQuery({
-    queryKey: ["admin", "mo", "stats"],
+    queryKey: ["admin", "mo", "stats", countrySet],
     queryFn: getMissingOrderStats,
+    enabled: canFetch,
   });
   const listQ = useQuery({
-    queryKey: ["admin", "mo", "list", page, rangeFrom, rangeTo, offerId],
+    queryKey: [
+      "admin",
+      "mo",
+      "list",
+      page,
+      rangeFrom,
+      rangeTo,
+      offerId,
+      countrySet,
+    ],
     queryFn: () =>
       getMissingOrders({
         page,
@@ -172,11 +187,12 @@ export default function MissingOrdersManagement() {
         to: range === "all" ? undefined : rangeTo,
         offerId,
       }),
+    enabled: canFetch,
   });
   const detailQ = useQuery({
-    queryKey: ["admin", "mo", "detail", claimId],
+    queryKey: ["admin", "mo", "detail", claimId, countrySet],
     queryFn: () => getMissingOrderDetail(claimId!),
-    enabled: Boolean(claimId),
+    enabled: canFetch && Boolean(claimId),
   });
 
   const assign = useMutation({

@@ -3,7 +3,12 @@
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRightIcon } from "@/icons";
-import { dashboardInsightsQueryOptions } from "@/lib/query/dashboardQueries";
+import { usePermissions } from "@/hooks/usePermissions";
+import {
+  DASHBOARD_INSIGHTS_EMPTY_MESSAGE,
+  dashboardInsightsQueryOptions,
+} from "@/lib/query/dashboardQueries";
+import { canFetchForCountrySet } from "@/lib/rbac";
 import type { DashboardInsightRangeValue } from "@/types/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { dashboardAlertSeverityClass } from "@/lib/dashboardAlertSeverity";
@@ -13,9 +18,19 @@ export function DashboardActionCenter({
 }: {
   range?: DashboardInsightRangeValue;
 }) {
+  const { countrySet = "all" } = usePermissions();
+  const canFetch = canFetchForCountrySet(countrySet);
   const { data, isLoading, isError, error } = useQuery({
-    ...dashboardInsightsQueryOptions(range),
+    ...dashboardInsightsQueryOptions(range, countrySet),
   });
+
+  if (!canFetch) {
+    return (
+      <p className="text-sm text-gray-500 dark:text-gray-400">
+        {DASHBOARD_INSIGHTS_EMPTY_MESSAGE}
+      </p>
+    );
+  }
 
   if (isLoading) {
     return (
