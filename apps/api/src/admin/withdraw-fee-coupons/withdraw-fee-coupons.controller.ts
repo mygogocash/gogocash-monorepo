@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Optional,
   Param,
   Patch,
   Post,
@@ -15,6 +16,8 @@ import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
 import { RequirePermission } from '../permissions.decorator';
+import { AdminScopeService } from '../scope/admin-scope.service';
+import { HQ_ACCESS, assertCanMutateGlobal } from '../scope/admin-geo-scope';
 import { WithdrawFeeCouponsService } from './withdraw-fee-coupons.service';
 import {
   CreateWithdrawFeeCouponDto,
@@ -28,7 +31,17 @@ import { requireAdminActor } from '../activity/admin-activity.actor';
 @ApiSecurity('access-token')
 @ApiBearerAuth()
 export class WithdrawFeeCouponsController {
-  constructor(private readonly service: WithdrawFeeCouponsService) {}
+  constructor(
+    private readonly service: WithdrawFeeCouponsService,
+    @Optional() private readonly adminScope?: AdminScopeService,
+  ) {}
+
+  private async requireGlobalWrite(req?: Request): Promise<void> {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    assertCanMutateGlobal(access);
+  }
 
   @Roles('viewer')
   @Get()
@@ -47,18 +60,20 @@ export class WithdrawFeeCouponsController {
   @Post()
   @Roles('support')
   @RequirePermission('coupon:manage')
-  create(@Body() dto: CreateWithdrawFeeCouponDto, @Req() req: Request) {
+  async create(@Body() dto: CreateWithdrawFeeCouponDto, @Req() req: Request) {
+    await this.requireGlobalWrite(req);
     return this.service.create(dto, requireAdminActor(req));
   }
 
   @Patch(':id')
   @Roles('support')
   @RequirePermission('coupon:manage')
-  update(
+  async update(
     @Param('id') id: string,
     @Body() dto: UpdateWithdrawFeeCouponDto,
     @Req() req: Request,
   ) {
+    await this.requireGlobalWrite(req);
     return this.service.update(id, dto, requireAdminActor(req));
   }
 }

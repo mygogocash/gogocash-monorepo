@@ -59,7 +59,7 @@ describe('WithdrawFeeCouponsController RBAC wiring', () => {
     expect(rolesOf('list')).toEqual(['viewer']);
   });
 
-  it('passes the guard-populated role to the service and ignores a body role', () => {
+  it('passes the guard-populated role to the service and ignores a body role', async () => {
     const create = jest.fn();
     const controller = new WithdrawFeeCouponsController({
       create,
@@ -83,7 +83,7 @@ describe('WithdrawFeeCouponsController RBAC wiring', () => {
       },
     } as unknown as Request;
 
-    controller.create(dto, request);
+    await controller.create(dto, request);
 
     expect(create).toHaveBeenCalledWith(
       dto,

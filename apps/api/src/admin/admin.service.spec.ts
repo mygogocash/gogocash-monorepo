@@ -3548,6 +3548,18 @@ describe('AdminService', () => {
   });
 
   describe('createCategory', () => {
+    it('blocks a country team from creating a worldwide category', async () => {
+      await expect(
+        service.createCategory('Fashion', undefined, {
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH'],
+        }),
+      ).rejects.toThrow(
+        'Country teams cannot change worldwide brand settings.',
+      );
+      expect(categoryIntegrity.createLegacyCategory).not.toHaveBeenCalled();
+    });
+
     it('createCategory > given a name > then it creates the category and returns the created document', async () => {
       const created = { _id: 'cat-1', name: 'Fashion', image: '' };
       categoryIntegrity.createLegacyCategory.mockResolvedValue(created);
@@ -3589,6 +3601,22 @@ describe('AdminService', () => {
 
   describe('updateCategory', () => {
     const categoryId = new Types.ObjectId().toHexString();
+
+    it('blocks a country team from changing a worldwide category', async () => {
+      await expect(
+        service.updateCategory(
+          categoryId,
+          { name: 'Travel' },
+          {
+            scope: { kind: 'country', countryCodes: ['TH'] },
+            countrySet: ['TH'],
+          },
+        ),
+      ).rejects.toThrow(
+        'Country teams cannot change worldwide brand settings.',
+      );
+      expect(categoryIntegrity.withNormalWrite).not.toHaveBeenCalled();
+    });
 
     it('updateCategory > before activation > preserves the standalone legacy media update', async () => {
       categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>

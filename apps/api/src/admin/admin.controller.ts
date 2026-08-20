@@ -933,7 +933,7 @@ export class AdminController {
   @Roles('support')
   @RequirePermission('brands:manage')
   @Patch('update-category/:id')
-  updateCategory(
+  async updateCategory(
     @Param('id') id: string,
     @Body() body: UpdateCategoryBodyDto,
     @UploadedFiles()
@@ -941,15 +941,23 @@ export class AdminController {
       image?: Express.Multer.File[];
       banner?: Express.Multer.File[];
     },
+    @Req() req?: Request,
   ) {
     // Optional rename; works for both the JSON PATCH the UI sends and
     // multipart. Absent/blank/"undefined" sentinel = keep the current name.
     const name = coerceOptionalText(body?.name)?.trim() || undefined;
-    return this.adminService.updateCategory(id, {
-      name,
-      image: files?.image ? files?.image?.[0] : null,
-      banner: files?.banner ? files?.banner?.[0] : null,
-    });
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    return this.adminService.updateCategory(
+      id,
+      {
+        name,
+        image: files?.image ? files?.image?.[0] : null,
+        banner: files?.banner ? files?.banner?.[0] : null,
+      },
+      access,
+    );
   }
 
   @UseGuards(AuthAdminGuard)

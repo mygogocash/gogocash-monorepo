@@ -103,9 +103,10 @@ function StatusBadge({ status }: { status: LegalRevision["status"] }) {
 
 export default function LegalManagement() {
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
-  const canManage = can("legal:manage");
-  const canPublish = can("legal:publish");
+  const { can, canMutateGlobal } = usePermissions();
+  const mayMutateGlobal = canMutateGlobal ?? true;
+  const canManage = can("legal:manage") && mayMutateGlobal;
+  const canPublish = can("legal:publish") && mayMutateGlobal;
   const [selectedSlug, setSelectedSlug] = useState("");
   const [selectedRevisionId, setSelectedRevisionId] = useState("");
   const [isEditing, setIsEditing] = useState(false);

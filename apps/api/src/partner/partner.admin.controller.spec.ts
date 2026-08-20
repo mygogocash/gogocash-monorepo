@@ -75,6 +75,27 @@ describe('PartnerAdminController', () => {
     expect(registry.create).toHaveBeenCalledWith(dto);
   });
 
+  it('blocks a country team from changing worldwide partner config', async () => {
+    const scoped = new PartnerAdminController(
+      registry as unknown as PartnerRegistryService,
+      credentials as unknown as PartnerCredentialService,
+      {
+        resolveFromRequest: jest.fn().mockResolvedValue({
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH'],
+        }),
+      } as never,
+    );
+
+    await expect(
+      scoped.create({
+        partner_key: 'newpartner',
+        display_name: 'New Partner',
+      } as never),
+    ).rejects.toThrow('Country teams cannot change worldwide brand settings.');
+    expect(registry.create).not.toHaveBeenCalled();
+  });
+
   it('PATCH /admin/partners/:key forwards key + DTO', async () => {
     const dto = { display_name: 'Renamed' };
     await expect(controller.update('minipay', dto as never)).resolves.toBe(

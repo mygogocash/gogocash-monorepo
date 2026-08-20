@@ -3,6 +3,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
+import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
@@ -34,6 +35,7 @@ import {
   imports: [
     AdminActivityModule,
     AdminRoleModule,
+    AdminScopeModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: LegalDocument.name, schema: LegalDocumentSchema },

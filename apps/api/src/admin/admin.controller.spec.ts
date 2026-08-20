@@ -1089,52 +1089,66 @@ describe('AdminController', () => {
   // ─── Category + banner multipart unwrapping ─────────────────────────────
 
   describe('updateCategory', () => {
-    it('updateCategory > given uploaded icon and banner arrays > then it unwraps both first files', () => {
+    const hqAccess = { scope: { kind: 'hq' }, countrySet: 'all' };
+
+    it('updateCategory > given uploaded icon and banner arrays > then it unwraps both first files', async () => {
       const image = { originalname: 'cat.png' } as Express.Multer.File;
       const banner = { originalname: 'cat-wide.png' } as Express.Multer.File;
-      controller.updateCategory('cat-1', {} as never, {
+      await controller.updateCategory('cat-1', {} as never, {
         image: [image],
         banner: [banner],
       });
 
-      expect(adminService.updateCategory).toHaveBeenCalledWith('cat-1', {
-        image,
-        banner,
-      });
+      expect(adminService.updateCategory).toHaveBeenCalledWith(
+        'cat-1',
+        {
+          image,
+          banner,
+        },
+        hqAccess,
+      );
     });
 
-    it('updateCategory > given no image > then image is null', () => {
-      controller.updateCategory('cat-1', {} as never, {});
+    it('updateCategory > given no image > then image is null', async () => {
+      await controller.updateCategory('cat-1', {} as never, {});
 
-      expect(adminService.updateCategory).toHaveBeenCalledWith('cat-1', {
-        image: null,
-        banner: null,
-      });
+      expect(adminService.updateCategory).toHaveBeenCalledWith(
+        'cat-1',
+        {
+          image: null,
+          banner: null,
+        },
+        hqAccess,
+      );
     });
 
     // The rename bug: PolicyTable PATCHes `{ name }` as JSON, but the
     // controller used to ignore the body entirely, silently dropping renames.
-    it('updateCategory > given a JSON body with name > then it forwards the trimmed name', () => {
-      controller.updateCategory('cat-1', { name: '  Electronics  ' }, {});
+    it('updateCategory > given a JSON body with name > then it forwards the trimmed name', async () => {
+      await controller.updateCategory('cat-1', { name: '  Electronics  ' }, {});
 
-      expect(adminService.updateCategory).toHaveBeenCalledWith('cat-1', {
-        name: 'Electronics',
-        image: null,
-        banner: null,
-      });
+      expect(adminService.updateCategory).toHaveBeenCalledWith(
+        'cat-1',
+        {
+          name: 'Electronics',
+          image: null,
+          banner: null,
+        },
+        hqAccess,
+      );
     });
 
-    it('updateCategory > given an image-only payload > then name stays undefined (no accidental rename)', () => {
+    it('updateCategory > given an image-only payload > then name stays undefined (no accidental rename)', async () => {
       const image = { originalname: 'cat.png' } as Express.Multer.File;
-      controller.updateCategory('cat-1', {} as never, { image: [image] });
+      await controller.updateCategory('cat-1', {} as never, { image: [image] });
 
       const arg = adminService.updateCategory.mock.calls[0][1];
       expect(arg.name).toBeUndefined();
     });
 
-    it('updateCategory > given the multipart "undefined" sentinel or blank name > then name stays undefined', () => {
-      controller.updateCategory('cat-1', { name: 'undefined' }, {});
-      controller.updateCategory('cat-2', { name: '   ' }, {});
+    it('updateCategory > given the multipart "undefined" sentinel or blank name > then name stays undefined', async () => {
+      await controller.updateCategory('cat-1', { name: 'undefined' }, {});
+      await controller.updateCategory('cat-2', { name: '   ' }, {});
 
       expect(adminService.updateCategory.mock.calls[0][1].name).toBeUndefined();
       expect(adminService.updateCategory.mock.calls[1][1].name).toBeUndefined();

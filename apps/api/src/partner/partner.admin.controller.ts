@@ -2,12 +2,15 @@ import {
   Body,
   Controller,
   Get,
+  Optional,
   Param,
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -19,6 +22,11 @@ import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { Roles } from 'src/admin/roles.decorator';
 import { RequirePermission } from 'src/admin/permissions.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
+import {
+  HQ_ACCESS,
+  assertCanMutateGlobal,
+} from 'src/admin/scope/admin-geo-scope';
 
 import {
   CreatePartnerAppDto,
@@ -64,7 +72,15 @@ export class PartnerAdminController {
   constructor(
     private readonly registry: PartnerRegistryService,
     private readonly credentials: PartnerCredentialService,
+    @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
+
+  private async requireGlobalWrite(req?: Request): Promise<void> {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    assertCanMutateGlobal(access);
+  }
 
   @Get()
   @Roles('support')
@@ -86,10 +102,11 @@ export class PartnerAdminController {
     summary:
       'Create or refresh the canonical MiniPay draft partner. Idempotent.',
   })
-  seedMiniPay(): Promise<{
+  async seedMiniPay(@Req() req?: Request): Promise<{
     partner: PartnerAppSummary;
     created: boolean;
   }> {
+    await this.requireGlobalWrite(req);
     return this.registry.seedMiniPayDraft();
   }
 
@@ -103,7 +120,11 @@ export class PartnerAdminController {
   @Roles('approver')
   @RequirePermission('partner:manage')
   @ApiOperation({ summary: 'Register a new partner app in draft state.' })
-  create(@Body() dto: CreatePartnerAppDto): Promise<PartnerAppSummary> {
+  async create(
+    @Body() dto: CreatePartnerAppDto,
+    @Req() req?: Request,
+  ): Promise<PartnerAppSummary> {
+    await this.requireGlobalWrite(req);
     return this.registry.create(dto);
   }
 
@@ -114,10 +135,12 @@ export class PartnerAdminController {
     summary:
       'Update a partner. Whole config is re-canonicalized on every save.',
   })
-  update(
+  async update(
     @Param('key') key: string,
     @Body() dto: UpdatePartnerAppDto,
+    @Req() req?: Request,
   ): Promise<PartnerAppSummary> {
+    await this.requireGlobalWrite(req);
     return this.registry.update(key, dto);
   }
 
@@ -142,10 +165,12 @@ export class PartnerAdminController {
     summary:
       'Issue a fresh credential. The plaintext secret is returned ONCE and never again.',
   })
-  issueCredential(
+  async issueCredential(
     @Param('key') key: string,
     @Body() dto: IssuePartnerCredentialDto,
+    @Req() req?: Request,
   ): Promise<IssuedPartnerCredential> {
+    await this.requireGlobalWrite(req);
     return this.credentials.issue(key, dto.env);
   }
 
@@ -155,10 +180,12 @@ export class PartnerAdminController {
   @ApiOperation({
     summary: 'Revoke a credential immediately. Idempotent.',
   })
-  revokeCredential(
+  async revokeCredential(
     @Param('key') key: string,
     @Param('id') credentialId: string,
+    @Req() req?: Request,
   ): Promise<PartnerCredentialMetadata> {
+    await this.requireGlobalWrite(req);
     return this.credentials.revoke(key, credentialId);
   }
 }

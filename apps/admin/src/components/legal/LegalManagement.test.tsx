@@ -27,6 +27,7 @@ vi.mock("@/lib/api/legalApi", async () => {
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     can: (permission: string) => allowed.has(permission),
+    canMutateGlobal: true,
     ready: true,
   }),
 }));

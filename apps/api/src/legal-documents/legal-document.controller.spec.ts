@@ -107,6 +107,26 @@ describe('legal document route security contract', () => {
     ).toBeUndefined();
   });
 
+  it('blocks a country team from drafting worldwide legal documents', async () => {
+    const service = {
+      createDocument: jest.fn(),
+    };
+    const controller = new LegalDocumentAdminController(
+      service as never,
+      {
+        resolveFromRequest: jest.fn().mockResolvedValue({
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH'],
+        }),
+      } as never,
+    );
+
+    await expect(
+      controller.create({ slug: 'terms-of-service' } as never, {} as never),
+    ).rejects.toThrow('Country teams cannot change worldwide brand settings.');
+    expect(service.createDocument).not.toHaveBeenCalled();
+  });
+
   it('returns the readiness payload when both legal baselines are effective', async () => {
     const readiness = {
       ready: true,

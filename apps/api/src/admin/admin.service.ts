@@ -2235,6 +2235,7 @@ export class AdminService {
     actor?: AdminActor,
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
+    assertCanMutateGlobal(access);
     const trimmed = typeof name === 'string' ? name.trim() : '';
     if (!trimmed) {
       throw new BadRequestException('name is required');
@@ -2255,7 +2256,12 @@ export class AdminService {
     return created;
   }
 
-  async updateCategory(id: string, updateData: AdminCategoryUpdateData) {
+  async updateCategory(
+    id: string,
+    updateData: AdminCategoryUpdateData,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    assertCanMutateGlobal(access);
     return this.categoryIntegrity.withNormalWrite({
       legacy: () => this.updateCategoryLegacy(id, updateData),
       enforced: () => this.updateCategoryWithIntegrity(id, updateData),

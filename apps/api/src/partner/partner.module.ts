@@ -3,6 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
+import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { AuthModule } from 'src/auth/auth.module';
@@ -78,6 +79,7 @@ import {
   imports: [
     AuthModule,
     AdminRoleModule,
+    AdminScopeModule,
     UserModule,
     MongooseModule.forFeature([
       { name: PartnerApp.name, schema: PartnerAppSchema },
