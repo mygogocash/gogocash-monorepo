@@ -42,6 +42,13 @@ describe("adminGeoScope", () => {
     expect(canFetchForCountrySet("all")).toBe(true);
     expect(canFetchForCountrySet(["TH"])).toBe(true);
     expect(canFetchForCountrySet([])).toBe(false);
+    expect(clampedListMarket(["TH", "VN"])).toEqual({ kind: "omit" });
+    expect(canFetchForCountrySet(["TH", "VN"])).toBe(true);
+    expect(clampedListMarket(["TH", "VN"], "VN")).toEqual({
+      kind: "value",
+      value: "VN",
+    });
+    expect(clampedListMarket(["TH", "VN"], "SG")).toEqual({ kind: "empty" });
   });
 
   it("filters brand country chips to the assigned launch markets", () => {

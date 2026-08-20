@@ -104,7 +104,11 @@ export function canMutateGlobalBrand(
 export type ClampedListMarket =
   { kind: "omit" } | { kind: "value"; value: string } | { kind: "empty" };
 
-/** Clamp a list `?market=` to the signed-in countrySet. Empty means do not fetch. */
+/**
+ * Clamp a list `?market=` to the signed-in countrySet. Empty means do not
+ * fetch. A multi-country region omits `market=` so the server countrySet
+ * keeps every assigned market — do not invent the first country.
+ */
 export function clampedListMarket(
   countrySet: AdminCountrySet | undefined,
   requested?: string,
@@ -114,7 +118,11 @@ export function clampedListMarket(
     return market ? { kind: "value", value: market } : { kind: "omit" };
   }
   if (countrySet.length === 0) return { kind: "empty" };
-  if (!market) return { kind: "value", value: countrySet[0]! };
+  if (!market) {
+    return countrySet.length === 1
+      ? { kind: "value", value: countrySet[0]! }
+      : { kind: "omit" };
+  }
   return countrySet.includes(market)
     ? { kind: "value", value: market }
     : { kind: "empty" };
