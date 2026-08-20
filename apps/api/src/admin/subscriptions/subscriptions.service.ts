@@ -12,6 +12,15 @@ import {
   requireOneOf,
 } from 'src/common/mongo-query';
 import { User } from 'src/user/schemas/user.schema';
+import {
+  HQ_ACCESS,
+  assertInScope,
+  isEmptyCountryAssignment,
+  isHqCountrySet,
+  marketCodesOf,
+  mergeMarketScope,
+  type AdminGeoAccess,
+} from '../scope/admin-geo-scope';
 import { SubscriptionPlan } from './schemas/subscription-plan.schema';
 import { Subscription } from './schemas/subscription.schema';
 import {
@@ -116,16 +125,25 @@ export class SubscriptionsService {
     return { deleted: true };
   }
 
-  async getSubscriptions(query: {
-    page?: string;
-    limit?: string;
-    search?: string;
-    status?: string;
-    planId?: string;
-  }) {
+  async getSubscriptions(
+    query: {
+      page?: string;
+      limit?: string;
+      search?: string;
+      status?: string;
+      planId?: string;
+    },
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
     const skip = (page - 1) * limit;
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return {
+        data: [],
+        meta: { total: 0, page, limit, totalPages: 0 },
+      };
+    }
 
     const filter: Record<string, any> = {};
 
@@ -141,18 +159,19 @@ export class SubscriptionsService {
       filter.plan_id = requireObjectId(query.planId, 'plan id');
     }
 
-    if (query.search) {
-      const searchRegex = mongoCaseInsensitiveRegex(query.search);
+    const needsUserScope =
+      Boolean(query.search) || !isHqCountrySet(access.countrySet);
+    if (needsUserScope) {
+      const userMatch: Record<string, unknown> = {};
+      if (query.search) {
+        const searchRegex = mongoCaseInsensitiveRegex(query.search);
+        userMatch.$or = [{ email: searchRegex }, { username: searchRegex }];
+      }
       const matchingUsers = await this.userModel
-        .find(
-          mongoFilter({
-            $or: [{ email: searchRegex }, { username: searchRegex }],
-          }),
-        )
+        .find(mongoFilter(mergeMarketScope(userMatch, access.countrySet)))
         .select('_id')
         .lean()
         .exec();
-
       filter.user_id = {
         $in: matchingUsers.map((u) => new Types.ObjectId(u._id?.toString())),
       };
@@ -182,12 +201,12 @@ export class SubscriptionsService {
     };
   }
 
-  async getDetail(id: string) {
+  async getDetail(id: string, access: AdminGeoAccess = HQ_ACCESS) {
     const subscriptionId = requireObjectId(id, 'subscription id');
 
     const subscription = await this.subscriptionModel
       .findById(subscriptionId)
-      .populate('user_id', 'email username')
+      .populate('user_id', 'email username market')
       .populate(
         'plan_id',
         'name description price currency billing_cycle features',
@@ -197,6 +216,24 @@ export class SubscriptionsService {
 
     if (!subscription) {
       throw new NotFoundException(`Subscription ${id} not found`);
+    }
+
+    const populatedUser = subscription.user_id as
+      { market?: unknown } | Types.ObjectId | null;
+    if (
+      populatedUser &&
+      typeof populatedUser === 'object' &&
+      'market' in populatedUser
+    ) {
+      assertInScope(marketCodesOf(populatedUser), access.countrySet);
+    } else if (subscription.user_id) {
+      const user = await this.userModel
+        .findById(subscription.user_id)
+        .lean()
+        .exec();
+      if (user) {
+        assertInScope(marketCodesOf(user), access.countrySet);
+      }
     }
 
     return subscription;

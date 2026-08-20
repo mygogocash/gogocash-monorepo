@@ -27,7 +27,9 @@ import { toIso2Server } from 'src/utils/country';
 import { marketListFilterMatch, parseMarketListFilter } from 'src/utils/market';
 import {
   HQ_ACCESS,
+  assertInScope,
   clampRequestedMarket,
+  marketCodesOf,
   mergeMarketScope,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
@@ -699,7 +701,10 @@ export class UserService {
     );
   }
 
-  async getBalanceMyCashback(userId: string) {
+  async getBalanceMyCashback(
+    userId: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const user = await this.userModel.findOne({
       _id: new Types.ObjectId(userId),
     });
@@ -707,6 +712,7 @@ export class UserService {
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
+    assertInScope(marketCodesOf(user), access.countrySet);
     // The old "no email AND no mobile => no match" guard is gone with the
     // heuristic it protected (#810). It existed because a phone-OTP customer has
     // no email and the email lookup then built `$regex: undefined`, which

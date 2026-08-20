@@ -12,6 +12,13 @@ import {
   requireOneOf,
 } from 'src/common/mongo-query';
 import { User } from 'src/user/schemas/user.schema';
+import {
+  HQ_ACCESS,
+  isEmptyCountryAssignment,
+  isHqCountrySet,
+  mergeMarketScope,
+  type AdminGeoAccess,
+} from '../scope/admin-geo-scope';
 import { MembershipTier } from './schemas/membership-tier.schema';
 import { Membership } from './schemas/membership.schema';
 import {
@@ -101,16 +108,25 @@ export class MembershipService {
     return { deleted: true };
   }
 
-  async getMembers(query: {
-    page?: string;
-    limit?: string;
-    search?: string;
-    tierId?: string;
-    status?: string;
-  }) {
+  async getMembers(
+    query: {
+      page?: string;
+      limit?: string;
+      search?: string;
+      tierId?: string;
+      status?: string;
+    },
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
     const skip = (page - 1) * limit;
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return {
+        data: [],
+        meta: { total: 0, page, limit, totalPages: 0 },
+      };
+    }
 
     const filter: Record<string, any> = {};
 
@@ -126,24 +142,22 @@ export class MembershipService {
       filter.tier_id = requireObjectId(query.tierId, 'tier id');
     }
 
-    // If searching by email/username, we need to find matching user IDs first
-    let userFilter: Types.ObjectId[] | null = null;
-    if (query.search) {
-      const searchRegex = mongoCaseInsensitiveRegex(query.search);
+    const needsUserScope =
+      Boolean(query.search) || !isHqCountrySet(access.countrySet);
+    if (needsUserScope) {
+      const userMatch: Record<string, unknown> = {};
+      if (query.search) {
+        const searchRegex = mongoCaseInsensitiveRegex(query.search);
+        userMatch.$or = [{ email: searchRegex }, { username: searchRegex }];
+      }
       const matchingUsers = await this.userModel
-        .find(
-          mongoFilter({
-            $or: [{ email: searchRegex }, { username: searchRegex }],
-          }),
-        )
+        .find(mongoFilter(mergeMarketScope(userMatch, access.countrySet)))
         .select('_id')
         .lean()
         .exec();
-
-      userFilter = matchingUsers.map(
-        (u) => new Types.ObjectId(u._id?.toString()),
-      );
-      filter.user_id = { $in: userFilter };
+      filter.user_id = {
+        $in: matchingUsers.map((u) => new Types.ObjectId(u._id?.toString())),
+      };
     }
 
     const [memberships, total] = await Promise.all([

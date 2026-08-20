@@ -223,8 +223,11 @@ export class UserController {
   @ApiBearerAuth()
   @Roles('viewer')
   @Get('balance/me/mycashback/admin/:id')
-  balanceMyCashbackAdmin(@Param('id') id: string) {
-    return this.userService.getBalanceMyCashback(id);
+  async balanceMyCashbackAdmin(@Param('id') id: string, @Req() req: Request) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
+    return this.userService.getBalanceMyCashback(id, access);
   }
 
   // #810 — claim a MyCashback account by PROVING possession of the contact

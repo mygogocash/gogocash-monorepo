@@ -3,6 +3,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
 import { AdminActivityModule } from '../admin/activity/admin-activity.module';
+import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { AdminAuthProviderAvailabilityController } from './admin-auth-provider-availability.controller';
@@ -29,6 +30,7 @@ import {
       },
     ]),
     AdminActivityModule,
+    AdminScopeModule,
   ],
   controllers: [
     AdminAuthProviderAvailabilityController,

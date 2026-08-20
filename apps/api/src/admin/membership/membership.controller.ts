@@ -1,19 +1,24 @@
 import {
   Controller,
   Get,
+  Optional,
   Post,
   Put,
   Delete,
   Param,
   Query,
   Body,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
 import { MembershipService } from './membership.service';
+import { AdminScopeService } from '../scope/admin-scope.service';
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import {
   MembershipQueryDto,
   CreateMembershipTierDto,
@@ -29,7 +34,16 @@ import {
 @ApiSecurity('access-token')
 @ApiBearerAuth()
 export class MembershipController {
-  constructor(private readonly membershipService: MembershipService) {}
+  constructor(
+    private readonly membershipService: MembershipService,
+    @Optional() private readonly adminScope?: AdminScopeService,
+  ) {}
+
+  private resolveAccess(req?: Request) {
+    return this.adminScope
+      ? this.adminScope.resolveFromRequest(req ?? {})
+      : Promise.resolve(HQ_ACCESS);
+  }
 
   @Get('stats')
   getStats() {
@@ -57,8 +71,11 @@ export class MembershipController {
   }
 
   @Get('users')
-  getMembers(@Query() query: MembershipQueryDto) {
-    return this.membershipService.getMembers(query);
+  async getMembers(@Query() query: MembershipQueryDto, @Req() req?: Request) {
+    return this.membershipService.getMembers(
+      query,
+      await this.resolveAccess(req),
+    );
   }
 
   @Put('users/:userId/tier')

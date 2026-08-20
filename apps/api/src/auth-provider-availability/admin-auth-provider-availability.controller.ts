@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Optional,
   Patch,
   Query,
   Req,
@@ -19,6 +20,13 @@ import {
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { Roles } from '../admin/roles.decorator';
 import { RolesGuard } from '../admin/roles.guard';
+import { AdminScopeService } from '../admin/scope/admin-scope.service';
+import {
+  HQ_ACCESS,
+  clampRequestedMarket,
+  isEmptyCountryAssignment,
+  isHqCountrySet,
+} from '../admin/scope/admin-geo-scope';
 import { AuthProviderAvailabilityService } from './auth-provider-availability.service';
 import { UpdateAuthProviderAvailabilityDto } from './dto/update-auth-provider-availability.dto';
 
@@ -30,14 +38,31 @@ import { UpdateAuthProviderAvailabilityDto } from './dto/update-auth-provider-av
 export class AdminAuthProviderAvailabilityController {
   constructor(
     private readonly availabilityService: AuthProviderAvailabilityService,
+    @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
   /** The full recorded matrix. Reveals no secret, so it sits at the read tier. */
   @Get()
   @Roles('viewer')
-  read(@Query('market') market?: string) {
+  async read(@Query('market') market?: string, @Req() req?: Request) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return {};
+    }
+    const requested = market?.trim();
+    if (!requested && !isHqCountrySet(access.countrySet)) {
+      return this.availabilityService.getMatrix(access.countrySet[0]);
+    }
+    const clamped = clampRequestedMarket(requested, access.countrySet);
+    if (clamped.kind === 'empty') {
+      return {};
+    }
     // ?market shows that market's RESOLVED matrix (base ⊕ overlay, M2).
-    return this.availabilityService.getMatrix(market);
+    return this.availabilityService.getMatrix(
+      clamped.kind === 'value' ? clamped.value : requested,
+    );
   }
 
   /**

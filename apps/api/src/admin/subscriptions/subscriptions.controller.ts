@@ -1,19 +1,24 @@
 import {
   Controller,
   Get,
+  Optional,
   Post,
   Put,
   Delete,
   Param,
   Query,
   Body,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
 import { SubscriptionsService } from './subscriptions.service';
+import { AdminScopeService } from '../scope/admin-scope.service';
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import {
   SubscriptionQueryDto,
   CreateSubscriptionPlanDto,
@@ -28,7 +33,16 @@ import {
 @ApiSecurity('access-token')
 @ApiBearerAuth()
 export class SubscriptionsController {
-  constructor(private readonly subscriptionsService: SubscriptionsService) {}
+  constructor(
+    private readonly subscriptionsService: SubscriptionsService,
+    @Optional() private readonly adminScope?: AdminScopeService,
+  ) {}
+
+  private resolveAccess(req?: Request) {
+    return this.adminScope
+      ? this.adminScope.resolveFromRequest(req ?? {})
+      : Promise.resolve(HQ_ACCESS);
+  }
 
   @Get('stats')
   getStats() {
@@ -56,13 +70,22 @@ export class SubscriptionsController {
   }
 
   @Get('subscriptions')
-  getSubscriptions(@Query() query: SubscriptionQueryDto) {
-    return this.subscriptionsService.getSubscriptions(query);
+  async getSubscriptions(
+    @Query() query: SubscriptionQueryDto,
+    @Req() req?: Request,
+  ) {
+    return this.subscriptionsService.getSubscriptions(
+      query,
+      await this.resolveAccess(req),
+    );
   }
 
   @Get('subscriptions/:id')
-  getDetail(@Param('id') id: string) {
-    return this.subscriptionsService.getDetail(id);
+  async getDetail(@Param('id') id: string, @Req() req?: Request) {
+    return this.subscriptionsService.getDetail(
+      id,
+      await this.resolveAccess(req),
+    );
   }
 
   @Put('subscriptions/:id/:action')
