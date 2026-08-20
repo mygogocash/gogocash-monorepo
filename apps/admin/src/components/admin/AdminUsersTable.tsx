@@ -15,6 +15,7 @@ import {
   LAUNCH_COUNTRY_CODES,
   LAUNCH_COUNTRY_LABEL,
   SEA_ADMIN_REGION,
+  canFetchForCountrySet,
   formatAdminScopeLabel,
   inviteScopeFromKind,
   parseAdminGeoScope,
@@ -125,8 +126,22 @@ export default function AdminUsersTable() {
   const reqIdRef = useRef(0);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Fetch admin users
+  // Fetch admin users. Empty assignment → empty list. Do not send ?market=
+  // — GET /admin has no market field, and we do not invent admin-account geo.
   const fetchUsers = async (newQuery?: AdminUsersQuery) => {
+    if (!canFetchForCountrySet(countrySet)) {
+      ++reqIdRef.current;
+      setUsers([]);
+      setPagination({
+        currentPage: 1,
+        totalPages: 0,
+        totalUsers: 0,
+        limit: newQuery?.limit ?? query.limit ?? 12,
+        hasNextPage: false,
+        hasPrevPage: false,
+      });
+      return;
+    }
     const reqId = ++reqIdRef.current;
     try {
       const queryToUse = newQuery || query;

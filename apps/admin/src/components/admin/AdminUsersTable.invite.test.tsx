@@ -178,6 +178,24 @@ describe("AdminUsersTable invitation delivery", () => {
     ).toBeInTheDocument();
   });
 
+  it("does not fetch admin accounts when the country assignment is empty", async () => {
+    permissionMocks.countrySet = [];
+    render(<AdminUsersTable />);
+
+    expect(await screen.findByText(/no users found/i)).toBeInTheDocument();
+    expect(apiMocks.getAdminUsers).not.toHaveBeenCalled();
+  });
+
+  it("still fetches for a country assignment and does not send market", async () => {
+    permissionMocks.countrySet = ["TH"];
+    render(<AdminUsersTable />);
+
+    await waitFor(() => expect(apiMocks.getAdminUsers).toHaveBeenCalled());
+    expect(apiMocks.getAdminUsers.mock.calls[0]?.[0]).not.toHaveProperty(
+      "market",
+    );
+  });
+
   it("lets a region lead invite a country user and hides HQ/region", async () => {
     const user = userEvent.setup();
     permissionMocks.can.mockReturnValue(false);

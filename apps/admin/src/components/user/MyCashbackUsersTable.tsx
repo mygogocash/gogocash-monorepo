@@ -13,6 +13,8 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { devError } from "@/lib/devConsole";
 import type { MyCashbackResponse } from "@/types/user";
 import { formatPhoneDisplay } from "@/utils/helper";
+import { usePermissions } from "@/hooks/usePermissions";
+import { canFetchForCountrySet } from "@/lib/rbac";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -36,6 +38,8 @@ type ListQuery = {
 
 export default function MyCashbackUsersTable() {
   const router = useRouter();
+  const { countrySet = "all" } = usePermissions();
+  const canFetch = canFetchForCountrySet(countrySet);
   const [searchInput, setSearchInput] = useState("");
   const [{ page, search: searchQuery, sort, status, banned }, setListQuery] =
     useState<ListQuery>({
@@ -60,7 +64,15 @@ export default function MyCashbackUsersTable() {
   }, [searchInput]);
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ["myCashbackUsers", page, searchQuery, sort, status, banned],
+    queryKey: [
+      "myCashbackUsers",
+      page,
+      searchQuery,
+      sort,
+      status,
+      banned,
+      countrySet,
+    ],
     queryFn: () =>
       listMyCashbackUsers({
         page,
@@ -70,6 +82,7 @@ export default function MyCashbackUsersTable() {
         status,
         banned,
       }),
+    enabled: canFetch,
   });
 
   const rows: MyCashbackResponse[] = data?.data ?? [];
