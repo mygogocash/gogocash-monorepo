@@ -109,11 +109,9 @@ import { assertGoGoPassQuestCompatible } from 'src/customer-billing/gogopass-que
 import {
   HQ_ACCESS,
   isHqCountrySet,
-  offerIsReadable,
-  tokensFromOffer,
-  type AdminCountrySet,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
+import { questVisibleToCountrySet } from './quest-geo-scope';
 
 const ACTIVE_OFFER_FILTER = {
   disabled: { $ne: true },
@@ -155,22 +153,6 @@ const PUBLIC_QUEST_TASK_OFFER_FIELDS = [
 
 const QUEST_TASK_OFFER_SELECT =
   'offer_id merchant_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop tracking_link preview_url disabled status extra_point countries_iso countries';
-
-function questVisibleToCountrySet(
-  quest: { tasks?: Array<{ offer?: unknown }> },
-  countrySet: AdminCountrySet,
-): boolean {
-  const offers = (quest.tasks ?? [])
-    .map((task) => task.offer)
-    .filter(
-      (offer): offer is { countries_iso?: string[]; countries?: string } =>
-        Boolean(offer) && typeof offer === 'object',
-    );
-  if (offers.length === 0) return false;
-  return offers.some((offer) =>
-    offerIsReadable(tokensFromOffer(offer), countrySet),
-  );
-}
 
 type NormalizedQuestTask = CanonicalQuestTask;
 

@@ -1,8 +1,20 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  HQ_ACCESS,
+  isHqCountrySet,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
 import type { AnalyticsActor } from 'src/analytics/actor-key';
 import { requireObjectId } from 'src/common/mongo-query';
+import { questVisibleToCountrySet } from './quest-geo-scope';
 import {
   QuestTaskActivityEventDto,
   RecordQuestTaskActivityDto,
@@ -139,8 +151,25 @@ export class QuestTaskInsightsService {
     return { recorded, skipped };
   }
 
-  async getInsights(questId: string, from?: string, to?: string) {
+  async getInsights(
+    questId: string,
+    from?: string,
+    to?: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const oid = requireObjectId(questId, 'quest id');
+    if (!isHqCountrySet(access.countrySet)) {
+      const quest = await this.questModel
+        .findById(oid)
+        .populate({ path: 'tasks.offer', select: 'countries_iso countries' })
+        .lean();
+      if (!quest) {
+        throw new NotFoundException('Quest not found.');
+      }
+      if (!questVisibleToCountrySet(quest, access.countrySet)) {
+        throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+      }
+    }
     const match: Record<string, unknown> = { quest_id: oid };
     const fromDate = parseRangeBound(from, false);
     const toDate = parseRangeBound(to, true);

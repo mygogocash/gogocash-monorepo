@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Optional,
   Param,
   Post,
   Query,
@@ -18,6 +19,8 @@ import type { Request } from 'express';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { resolveAnalyticsActor } from 'src/analytics/actor-key';
 import { OptionalFirebaseAuthGuard } from 'src/auth/optional-firebase-auth.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
@@ -31,7 +34,16 @@ import { QuestTaskInsightsService } from './quest-task-insights.service';
 @ApiTags('Quest task insights')
 @Controller('point/quest-tasks')
 export class QuestTaskInsightsController {
-  constructor(private readonly insights: QuestTaskInsightsService) {}
+  constructor(
+    private readonly insights: QuestTaskInsightsService,
+    @Optional() private readonly adminScope?: AdminScopeService,
+  ) {}
+
+  private resolveAccess(req?: Request) {
+    return this.adminScope
+      ? this.adminScope.resolveFromRequest(req ?? {})
+      : Promise.resolve(HQ_ACCESS);
+  }
 
   @Post('events')
   @UseGuards(RateLimitGuard, OptionalFirebaseAuthGuard)
@@ -54,10 +66,16 @@ export class QuestTaskInsightsController {
     summary:
       'Load per-task people and clicks (per person/day) for a quest window.',
   })
-  getInsights(
+  async getInsights(
     @Param('questId') questId: string,
     @Query() query: QuestTaskInsightsQueryDto,
+    @Req() request?: Request,
   ) {
-    return this.insights.getInsights(questId, query.from, query.to);
+    return this.insights.getInsights(
+      questId,
+      query.from,
+      query.to,
+      await this.resolveAccess(request),
+    );
   }
 }
