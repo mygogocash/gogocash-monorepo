@@ -45,6 +45,7 @@ import {
 } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
+import { RequirePermission } from 'src/admin/permissions.decorator';
 import { requireAdminActor } from 'src/admin/activity/admin-activity.actor';
 import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-reward.dto';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
@@ -88,6 +89,7 @@ export class WithdrawController {
   // can start the flow but not finish it, which is worse than either bound.
   @UseGuards(AuthAdminGuard, RolesGuard, RateLimitGuard)
   @Roles('approver')
+  @RequirePermission('withdraw:approve')
   @RateLimit({ windowMs: 60_000, max: 5 })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -99,6 +101,7 @@ export class WithdrawController {
 
   @UseGuards(AuthAdminGuard, RolesGuard, RateLimitGuard)
   @Roles('approver')
+  @RequirePermission('withdraw:approve')
   @RateLimit({ windowMs: 60_000, max: 10 })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -110,6 +113,7 @@ export class WithdrawController {
 
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('approver')
+  @RequirePermission('withdraw:approve')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiBody({ type: UpdateWithdrawUserDto })
@@ -245,6 +249,7 @@ export class WithdrawController {
    */
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('approver')
+  @RequirePermission('withdraw:approve')
   @ApiBody({ type: MarkWithdrawPaidDto })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -268,6 +273,7 @@ export class WithdrawController {
    */
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('approver')
+  @RequirePermission('withdraw:approve')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Patch(':id/approve')

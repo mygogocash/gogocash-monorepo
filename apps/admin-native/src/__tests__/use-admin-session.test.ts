@@ -183,6 +183,41 @@ describe("signIn", () => {
     });
   });
 
+  it("copies login geo scope onto the in-memory identity", async () => {
+    const login = vi.fn().mockResolvedValue({
+      access_token: "secret-access",
+      refresh_token: "secret-refresh",
+      access_expires_at: 1,
+      _id: "admin-1",
+      role: "support",
+      writes_enabled: false,
+      scope: { kind: "country", countryCodes: ["VN"] },
+      countrySet: ["VN"],
+    });
+    const { result } = renderHook(() =>
+      useAdminSession({
+        getClient: async () => client({ login }),
+        readIdentity: async () => null,
+      }),
+    );
+    await waitFor(() => expect(result.current.state.status).toBe("signed-out"));
+
+    await act(async () => {
+      await result.current.signIn("vn@gogocash.co", "pw");
+    });
+
+    expect(result.current.state).toEqual({
+      status: "signed-in",
+      identity: {
+        _id: "admin-1",
+        role: "support",
+        writesEnabled: false,
+        scope: { kind: "country", countryCodes: ["VN"] },
+        countrySet: ["VN"],
+      },
+    });
+  });
+
   it("reports the flag being off in the operator's own words", async () => {
     const login = vi
       .fn()

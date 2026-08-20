@@ -57,6 +57,8 @@ import { CommissionManagementService } from './commission-management/commission-
 import { WithdrawFeeCouponsController } from './withdraw-fee-coupons/withdraw-fee-coupons.controller';
 import { WithdrawFeeCouponsService } from './withdraw-fee-coupons/withdraw-fee-coupons.service';
 import { AdminActivityModule } from './activity/admin-activity.module';
+import { AdminScopeModule } from './scope/admin-scope.module';
+import { AdminRoleModule } from './roles/admin-role.module';
 import { AdminNotificationModule } from './notifications/admin-notification.module';
 import { StuckReservationAdminController } from './stuck-reservations/stuck-reservation-admin.controller';
 import { AdminSessionController } from './session/admin-session.controller';
@@ -305,6 +307,8 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
       signOptions: { expiresIn: '7d' },
     }),
     AdminActivityModule,
+    AdminScopeModule,
+    AdminRoleModule,
     AdminNotificationModule,
   ],
   controllers: [

@@ -82,6 +82,20 @@ import {
   countryEligibilityClause,
 } from 'src/utils/country';
 import { parseMarketListFilter, toMarket } from 'src/utils/market';
+import {
+  HQ_ACCESS,
+  assertCanMutateGlobal,
+  assertOfferReadable,
+  assertOfferWritable,
+  clampRequestedCountry,
+  clampRequestedMarket,
+  countrySetInClause,
+  defaultCountryLabelForAccess,
+  isHqCountrySet,
+  tokensFromOffer,
+  type AdminCountrySet,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
 import { requireObjectId, mongoSetUpdate } from 'src/common/mongo-query';
 import {
   coerceOptionalDayCount,
@@ -850,9 +864,37 @@ export class OfferService implements OnApplicationBootstrap {
     country?: string,
     admin = false,
     /** Admin-only curation filters. Ignored on public (`admin=false`) calls. */
-    adminFilters: { status?: string; source?: string; market?: string } = {},
+    adminFilters: {
+      status?: string;
+      source?: string;
+      market?: string;
+      countrySet?: AdminCountrySet;
+    } = {},
   ) {
     const filter: any = {};
+    let listCountry = country;
+    if (
+      admin &&
+      adminFilters.countrySet &&
+      !isHqCountrySet(adminFilters.countrySet)
+    ) {
+      const countryClamp = clampRequestedCountry(
+        country,
+        adminFilters.countrySet,
+      );
+      const marketClamp = clampRequestedMarket(
+        adminFilters.market,
+        adminFilters.countrySet,
+      );
+      if (
+        countryClamp.kind === 'empty' ||
+        marketClamp.kind === 'empty' ||
+        adminFilters.countrySet.length === 0
+      ) {
+        return { page, limit, total: 0, totalPages: 0, data: [] };
+      }
+      if (countryClamp.kind === 'value') listCountry = countryClamp.value;
+    }
     if (search) {
       const safeSearch = escapeRegexLiteral(search);
       const trimmedSearch = search.trim();
@@ -908,7 +950,7 @@ export class OfferService implements OnApplicationBootstrap {
     // through `toIso2Server`, folding in the International/Global markers so
     // those offers still match every market (#728). See
     // `countryEligibilityClause`.
-    const countryClause = countryEligibilityClause(country);
+    const countryClause = countryEligibilityClause(listCountry);
     if (countryClause) {
       if (!Array.isArray(filter.$and)) {
         filter.$and = [];
@@ -934,6 +976,13 @@ export class OfferService implements OnApplicationBootstrap {
       // gone as of the #1891 contract phase: the backfill reached 262/262 rows,
       // both shapes returned identical result sets on live data, and the arm was
       // what kept the query off the index entirely (`keysExamined: 0`).
+      const scopeClause = countrySetInClause(adminFilters.countrySet ?? 'all');
+      if (scopeClause) {
+        if (!Array.isArray(filter.$and)) {
+          filter.$and = [];
+        }
+        filter.$and.push(scopeClause);
+      }
       const marketFilter = parseMarketListFilter(adminFilters.market);
       if (marketFilter) {
         if (!Array.isArray(filter.$and)) {
@@ -1150,7 +1199,7 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   /** Full offer detail for authenticated admin editors only. */
-  async findOneAdmin(id: string) {
+  async findOneAdmin(id: string, access: AdminGeoAccess = HQ_ACCESS) {
     if (!Types.ObjectId.isValid(id)) {
       return null;
     }
@@ -1158,6 +1207,7 @@ export class OfferService implements OnApplicationBootstrap {
     if (!offer) {
       return offer;
     }
+    assertOfferReadable(tokensFromOffer(offer), access.countrySet);
     // The brand edit screen fetches this route, not the list, so the badge there
     // depends on this call site carrying the field.
     const [withMintability] = await this.attachMintability([offer]);
@@ -1165,13 +1215,23 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   /** Permanent delete with a durable, globally fenced media cleanup replay. */
-  async removeOffer(id: string): Promise<{
+  async removeOffer(
+    id: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<{
     message: string;
     media_cleanup_pending?: boolean;
     media_cleanup_request_key?: string;
   }> {
     if (!Types.ObjectId.isValid(id)) {
       throw new NotFoundException('Offer not found');
+    }
+    if (!isHqCountrySet(access.countrySet)) {
+      const existing = await this.offerModel.findById(id).lean();
+      if (!existing) {
+        throw new NotFoundException('Offer not found');
+      }
+      assertOfferWritable(tokensFromOffer(existing), access);
     }
     return this.categoryIntegrity.withNormalWrite({
       legacy: async () => {
@@ -1355,6 +1415,7 @@ export class OfferService implements OnApplicationBootstrap {
       banner?: Express.Multer.File[];
       logo_circle?: Express.Multer.File[];
     } = {},
+    access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const brandName = String(
       body.brand_name ?? body.offer_name_display ?? '',
@@ -1393,6 +1454,14 @@ export class OfferService implements OnApplicationBootstrap {
     );
     const trackingPeriodFields = parseTrackingPeriodCreateFields(body);
     const wantsTopBrand = parseBoolean(body.extra_store, false);
+    const fallbackCountry = defaultCountryLabelForAccess(access);
+    const countries =
+      String(body.countries ?? fallbackCountry).trim() || fallbackCountry;
+    const countriesIso = countriesToIso2Tokens(countries);
+    if (parseBoolean(body.is_global, false)) {
+      assertCanMutateGlobal(access);
+    }
+    assertOfferWritable(countriesIso, access);
 
     const created = await this.categoryIntegrity.withNormalWrite({
       legacy: async () => {
@@ -1446,10 +1515,8 @@ export class OfferService implements OnApplicationBootstrap {
           marketplace_store_offer: true,
           categories:
             String(body.categories ?? 'Shopping').trim() || 'Shopping',
-          countries: String(body.countries ?? 'Thailand').trim() || 'Thailand',
-          countries_iso: countriesToIso2Tokens(
-            String(body.countries ?? 'Thailand').trim() || 'Thailand',
-          ),
+          countries,
+          countries_iso: countriesIso,
           commissions: [
             {
               Commission:
@@ -1546,10 +1613,8 @@ export class OfferService implements OnApplicationBootstrap {
           datetime_created: now,
           marketplace_store_offer: true,
           categories,
-          countries: String(body.countries ?? 'Thailand').trim() || 'Thailand',
-          countries_iso: countriesToIso2Tokens(
-            String(body.countries ?? 'Thailand').trim() || 'Thailand',
-          ),
+          countries,
+          countries_iso: countriesIso,
           commissions: [
             {
               Commission:
@@ -2215,9 +2280,23 @@ export class OfferService implements OnApplicationBootstrap {
     return { data };
   }
 
-  async updateCoupon(body: UpdateCouponDto) {
+  async updateCoupon(
+    body: UpdateCouponDto,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     assertCouponUpdateRuntimeShape(body);
     const offerId = requireObjectId(String(body.offer_id), 'offer_id');
+    if (!isHqCountrySet(access.countrySet)) {
+      const offer = await this.offerModel
+        .findById(offerId)
+        .select('countries_iso countries')
+        .lean()
+        .exec();
+      if (!offer) {
+        throw new NotFoundException('Offer not found');
+      }
+      assertOfferWritable(tokensFromOffer(offer), access);
+    }
     const discount = body.discount ? Number(body.discount) : 0;
     const quantity = body.quantity ? Number(body.quantity) : 0;
     const disabled = parseBoolean(body.disabled);
@@ -2295,10 +2374,26 @@ export class OfferService implements OnApplicationBootstrap {
     });
   }
 
-  async getCoupon(page: number, limit: number, search: string) {
+  async getCoupon(
+    page: number,
+    limit: number,
+    search: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const filter: Record<string, unknown> = {
       archived_at: { $exists: false },
     };
+    if (!isHqCountrySet(access.countrySet)) {
+      const clause = countrySetInClause(access.countrySet);
+      if (!clause) {
+        return { page, limit, total: 0, totalPages: 0, data: [] };
+      }
+      const offerIds = await this.offerModel.distinct('_id', clause);
+      if (offerIds.length === 0) {
+        return { page, limit, total: 0, totalPages: 0, data: [] };
+      }
+      filter.offer_id = { $in: offerIds };
+    }
     if (search.trim().length > 0) {
       filter.$or = [
         {
@@ -2331,8 +2426,28 @@ export class OfferService implements OnApplicationBootstrap {
   async archiveCoupon(
     id: string,
     actor: { adminEmail?: string; adminId: string },
+    access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const couponId = requireObjectId(id, 'coupon id');
+    if (!isHqCountrySet(access.countrySet)) {
+      const coupon = await this.couponModel
+        .findById(couponId)
+        .select('offer_id')
+        .lean()
+        .exec();
+      if (!coupon) {
+        throw new NotFoundException('Coupon not found.');
+      }
+      const offer = await this.offerModel
+        .findById(coupon.offer_id)
+        .select('countries_iso countries')
+        .lean()
+        .exec();
+      if (!offer) {
+        throw new NotFoundException('Offer not found');
+      }
+      assertOfferWritable(tokensFromOffer(offer), access);
+    }
     const archivedAt = new Date();
     const archived = await this.couponModel.findOneAndUpdate(
       {

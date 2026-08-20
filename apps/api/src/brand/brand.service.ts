@@ -61,6 +61,20 @@ import {
   type ManagedAffiliateSource,
 } from 'src/affiliate/affiliate-commercial-sync';
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
+import {
+  HQ_ACCESS,
+  assertBrandMutable,
+  assertBrandReadable,
+  assertCanMutateGlobal,
+  assertInScope,
+  brandIsReadable,
+  clampRequestedCountry,
+  countrySetInClause,
+  isHqCountrySet,
+  offerIsReadable,
+  tokensFromOffer,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
 
 /**
  * Plain-object shapes used by the controller. Kept explicit so the
@@ -275,6 +289,36 @@ export class BrandService {
     private readonly affiliateProviders: AffiliateProviderRegistry,
   ) {}
 
+  private assertBrandCreateAccess(
+    dto: Pick<CreateBrandDto, 'is_global' | 'default_country'>,
+    access: AdminGeoAccess,
+  ): void {
+    if (dto.is_global) assertCanMutateGlobal(access);
+    if (dto.default_country) {
+      assertInScope([dto.default_country], access.countrySet);
+    }
+  }
+
+  private async assertExistingBrandMutable(
+    id: string,
+    access: AdminGeoAccess,
+  ): Promise<void> {
+    if (isHqCountrySet(access.countrySet)) return;
+    const brandId = requireObjectId(id, 'brand id');
+    const brand = await this.brandModel.findById(brandId).lean();
+    if (!brand) throw new NotFoundException('Brand not found.');
+    const variants = await this.offerModel
+      .find({ brand_id: brand._id })
+      .select('countries_iso countries')
+      .lean();
+    assertBrandMutable({
+      isGlobal: brand.is_global,
+      defaultCountry: brand.default_country,
+      variantTokens: variants.flatMap((variant) => tokensFromOffer(variant)),
+      access,
+    });
+  }
+
   private requireMutationActor(actor: BrandMutationActor): BrandMutationActor {
     const id = actor?.id?.trim();
     if (!id) {
@@ -319,7 +363,11 @@ export class BrandService {
   }
 
   /** Create a new parent brand. Auto-generates `brand_slug` if omitted. */
-  async create(dto: CreateBrandDto): Promise<BrandDocument> {
+  async create(
+    dto: CreateBrandDto,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<BrandDocument> {
+    this.assertBrandCreateAccess(dto, access);
     assertNoDirectBrandMedia(dto);
     const slug = (dto.brand_slug || slugifyBrand(dto.brand_name)).trim();
     if (!slug) {
@@ -379,12 +427,16 @@ export class BrandService {
   async createWithMedia(
     dto: CreateBrandDto,
     files: BrandMediaFiles = {},
+    access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<BrandDocument> {
+    this.assertBrandCreateAccess(dto, access);
     assertNoDirectBrandMedia(dto);
     const logoFile = files.logo?.[0];
     const logoCircleFile = files.logo_circle?.[0];
     const bannerFile = files.banner?.[0];
-    if (!logoFile && !logoCircleFile && !bannerFile) return this.create(dto);
+    if (!logoFile && !logoCircleFile && !bannerFile) {
+      return this.create(dto, access);
+    }
 
     const slug = (dto.brand_slug || slugifyBrand(dto.brand_name)).trim();
     if (!slug) {
@@ -484,7 +536,9 @@ export class BrandService {
     id: string,
     files: BrandMediaFiles = {},
     idempotencyKey?: string,
+    access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<Brand> {
+    await this.assertExistingBrandMutable(id, access);
     const brandId = requireObjectId(id, 'brand id');
     const logoFile = files.logo?.[0];
     const logoCircleFile = files.logo_circle?.[0];
@@ -569,7 +623,10 @@ export class BrandService {
    * Paginated brand list with each brand's country variants (offer rows) embedded.
    * The admin grouped table calls this once and renders both layers without extra queries.
    */
-  async list(dto: ListBrandsDto): Promise<BrandListResponse> {
+  async list(
+    dto: ListBrandsDto,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<BrandListResponse> {
     const page = dto.page ?? 1;
     const limit = Math.min(dto.limit ?? 20, 200);
     const filter: QueryFilter<Brand> = { disabled: false };
@@ -579,13 +636,23 @@ export class BrandService {
     if (dto.is_global === 'true') filter.is_global = true;
     if (dto.is_global === 'false') filter.is_global = false;
 
+    const countryClamp = clampRequestedCountry(dto.country, access.countrySet);
+    if (countryClamp.kind === 'empty') {
+      return { data: [], page, limit, total: 0, totalPages: 1 };
+    }
+    if (!isHqCountrySet(access.countrySet) && access.countrySet.length === 0) {
+      return { data: [], page, limit, total: 0, totalPages: 1 };
+    }
+    const listCountry =
+      countryClamp.kind === 'value' ? countryClamp.value : undefined;
+
     // Resolve country eligibility before pagination. Filtering only the rows on
     // a fetched Brand page makes total/page counts lie when matches land later.
     // #1891 switch — the indexed `countries_iso` $in (canonical iso2 plus the
     // International/Global wildcards) replaces the unindexable `countries`
     // regex.
-    const variantCountryTokens = countryIsoInTokens(dto.country);
-    const countryClause = countryEligibilityClause(dto.country);
+    const variantCountryTokens = countryIsoInTokens(listCountry);
+    const countryClause = countryEligibilityClause(listCountry);
     if (countryClause) {
       // Both arms, never `countries_iso` alone. This `distinct` runs against
       // the SAME offers collection, so an un-backfilled catalogue yields an
@@ -599,6 +666,17 @@ export class BrandService {
         return { data: [], page, limit, total: 0, totalPages: 1 };
       }
       filter._id = { $in: eligibleBrandIds };
+    } else if (!isHqCountrySet(access.countrySet)) {
+      const scopeClause = countrySetInClause(access.countrySet);
+      const eligibleBrandIds = scopeClause
+        ? await this.offerModel.distinct('brand_id', scopeClause)
+        : [];
+      filter.$or = [
+        { is_global: true },
+        ...(eligibleBrandIds.length > 0
+          ? [{ _id: { $in: eligibleBrandIds } }]
+          : []),
+      ];
     }
 
     const [brandsRaw, totalAll] = await Promise.all([
@@ -645,7 +723,27 @@ export class BrandService {
           ),
         ) as VariantLean[],
       }))
-      .filter((b) => (variantCountryTokens ? b.variants.length > 0 : true));
+      .filter((b) => (variantCountryTokens ? b.variants.length > 0 : true))
+      .map((b) =>
+        isHqCountrySet(access.countrySet)
+          ? b
+          : {
+              ...b,
+              variants: b.variants.filter((variant) =>
+                offerIsReadable(tokensFromOffer(variant), access.countrySet),
+              ),
+            },
+      )
+      .filter((b) =>
+        brandIsReadable({
+          isGlobal: b.is_global,
+          defaultCountry: b.default_country,
+          variantTokens: b.variants.flatMap((variant) =>
+            tokensFromOffer(variant),
+          ),
+          countrySet: access.countrySet,
+        }),
+      );
 
     // Country mode is defined by the APPLIED filter (null for blank/whitespace
     // input), so the zero-variant drop and totals can't diverge from it.
@@ -659,7 +757,10 @@ export class BrandService {
   }
 
   /** Single brand with all variants populated (for the admin edit drawer). */
-  async findOne(id: string): Promise<BrandWithVariants> {
+  async findOne(
+    id: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<BrandWithVariants> {
     if (!Types.ObjectId.isValid(id))
       throw new BadRequestException('Invalid brand id.');
     const brand = await this.brandModel.findById(id).lean();
@@ -671,9 +772,23 @@ export class BrandService {
         .sort({ country: 1, priority: 1, createdAt: 1 })
         .lean(),
     ]);
+    const variantTokens = variants.flatMap((variant) =>
+      tokensFromOffer(variant),
+    );
+    assertBrandReadable({
+      isGlobal: brand.is_global,
+      defaultCountry: brand.default_country,
+      variantTokens,
+      countrySet: access.countrySet,
+    });
+    const visibleVariants = isHqCountrySet(access.countrySet)
+      ? variants
+      : variants.filter((variant) =>
+          offerIsReadable(tokensFromOffer(variant), access.countrySet),
+        );
     return {
       ...projectBrandPresentation(brand as BrandLean),
-      variants: variants.map((variant) =>
+      variants: visibleVariants.map((variant) =>
         projectIntegrationWithBrandPresentation(
           brand as BrandLean,
           variant as VariantLean,
@@ -1803,9 +1918,26 @@ export class BrandService {
     return approved;
   }
 
-  async update(id: string, dto: UpdateBrandDto): Promise<Brand> {
+  async update(
+    id: string,
+    dto: UpdateBrandDto,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<Brand> {
+    await this.assertExistingBrandMutable(id, access);
     const brandId = requireObjectId(id, 'brand id');
     assertNoDirectBrandMedia(dto);
+    if (
+      !isHqCountrySet(access.countrySet) &&
+      (dto.is_global !== undefined || dto.default_country !== undefined)
+    ) {
+      const existing = await this.brandModel.findById(brandId).lean();
+      if (existing?.is_global || dto.is_global === true) {
+        assertCanMutateGlobal(access);
+      }
+      if (dto.default_country) {
+        assertInScope([dto.default_country], access.countrySet);
+      }
+    }
     if (dto.is_global === true && dto.default_country === '') {
       throw new BadRequestException(
         'Cannot enable is_global without a default_country. Set the fallback country first.',
@@ -1920,7 +2052,11 @@ export class BrandService {
    * Soft-delete: marks the brand `disabled=true` and disables every variant.
    * Variants stay in the offers collection so historical orders/conversions remain valid.
    */
-  async softDelete(id: string): Promise<{ id: string; disabled: true }> {
+  async softDelete(
+    id: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<{ id: string; disabled: true }> {
+    await this.assertExistingBrandMutable(id, access);
     const brandId = requireObjectId(id, 'brand id');
     return this.categoryIntegrity.withNormalWrite({
       legacy: async () => {

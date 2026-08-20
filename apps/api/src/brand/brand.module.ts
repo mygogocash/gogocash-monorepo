@@ -18,6 +18,7 @@ import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { CatalogModule } from 'src/catalog/catalog.module';
 import { AffiliateModule } from 'src/affiliate/affiliate.module';
+import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 
 /**
  * Brand parent collection + admin CRUD endpoints + customer variant resolver.
@@ -30,6 +31,7 @@ import { AffiliateModule } from 'src/affiliate/affiliate.module';
     AdminActivityModule,
     CatalogModule,
     AffiliateModule,
+    AdminScopeModule,
     MongooseModule.forFeature([
       { name: Brand.name, schema: BrandSchema },
       { name: Offer.name, schema: OfferSchema },

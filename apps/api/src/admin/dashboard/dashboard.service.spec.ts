@@ -1288,6 +1288,41 @@ describe('DashboardService response contract', () => {
       expect(cacheManager.set).not.toHaveBeenCalled();
     });
   });
+
+  it('scopes user and conversion totals to the caller countrySet', async () => {
+    userModel.countDocuments.mockResolvedValue(4);
+    myCashbackModel.countDocuments.mockResolvedValue(0);
+    conversionModel.aggregate.mockResolvedValueOnce([{}]);
+    withdrawModel.aggregate.mockResolvedValueOnce([]);
+
+    await service.getStats({
+      scope: { kind: 'country', countryCodes: ['TH'] },
+      countrySet: ['TH'],
+    });
+    expect(userModel.countDocuments).toHaveBeenCalledWith({
+      market: { $in: ['TH'] },
+    });
+
+    await service.getSummary({
+      scope: { kind: 'country', countryCodes: ['TH'] },
+      countrySet: ['TH'],
+    });
+    expect(conversionModel.aggregate).toHaveBeenCalledWith([
+      {
+        $match: {
+          quest_synthetic_reward: { $ne: true },
+          offer_name: { $ne: 'reward_conversion_quest' },
+          market: { $in: ['TH'] },
+        },
+      },
+      expect.any(Object),
+    ]);
+    expect(withdrawModel.aggregate).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        { $match: { currency: 'THB', market: { $in: ['TH'] } } },
+      ]),
+    );
+  });
 });
 
 describe('buildQuestCountsPipeline', () => {

@@ -10,6 +10,20 @@ import { devError } from "@/lib/devConsole";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useRolesQuery } from "@/hooks/useRoles";
 import { roleBadgeClass } from "@/lib/rbac";
+import {
+  HQ_SCOPE,
+  LAUNCH_COUNTRY_CODES,
+  LAUNCH_COUNTRY_LABEL,
+  SEA_ADMIN_REGION,
+  formatAdminScopeLabel,
+  inviteScopeFromKind,
+  parseAdminGeoScope,
+  resolveAccessFromSession,
+  type AdminGeoScope,
+  type AdminGeoScopeKind,
+  type AdminRegionRecord,
+  type LaunchCountryCode,
+} from "@/lib/rbac/geoScope";
 import { isDirty } from "@/lib/isDirty";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
@@ -21,11 +35,19 @@ export default function AdminUsersTable() {
     deleteAdminUser,
     updateAdminUser,
     inviteAdminUser,
+    getAdminRegions,
     clearError,
   } = useApi();
   const { requestPasswordReset } = useAuth();
-  const { can } = usePermissions();
+  const { can, scope, countrySet } = usePermissions();
   const canManage = can("adminUsers:manage");
+  const canInvite = canManage || scope.kind === "region";
+  const inviteAllowedKinds: AdminGeoScopeKind[] =
+    scope.kind === "region" ? ["country"] : ["hq", "region", "country"];
+  const inviteAllowedCountryCodes =
+    scope.kind === "region" && countrySet !== "all"
+      ? [...countrySet]
+      : undefined;
 
   const { data: rolesData } = useRolesQuery();
   const roleDefs = rolesData?.data ?? [];
@@ -38,6 +60,22 @@ export default function AdminUsersTable() {
   const [inviteSuccess, setInviteSuccess] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [inviteRole, setInviteRole] = useState<string>("editor");
+  const [inviteScopeKind, setInviteScopeKind] =
+    useState<AdminGeoScopeKind>("hq");
+  const [inviteRegionIds, setInviteRegionIds] = useState<string[]>([
+    SEA_ADMIN_REGION.slug,
+  ]);
+  const [inviteCountryCodes, setInviteCountryCodes] = useState<string[]>([
+    "TH",
+  ]);
+  const [regions, setRegions] = useState<AdminRegionRecord[]>([
+    SEA_ADMIN_REGION,
+  ]);
+  const [newScopeKind, setNewScopeKind] = useState<AdminGeoScopeKind>("hq");
+  const [newRegionIds, setNewRegionIds] = useState<string[]>([
+    SEA_ADMIN_REGION.slug,
+  ]);
+  const [newCountryCodes, setNewCountryCodes] = useState<string[]>(["TH"]);
 
   const [openActionsId, setOpenActionsId] = useState<string | null>(null);
   const actionsDropdownRef = useRef<HTMLDivElement>(null);
@@ -62,6 +100,7 @@ export default function AdminUsersTable() {
     _id: string;
     username: string;
     role: string;
+    scope: AdminGeoScope;
   } | null>(null);
   const [newRole, setNewRole] = useState<string>("editor");
   const [roleSubmitting, setRoleSubmitting] = useState(false);
@@ -112,8 +151,21 @@ export default function AdminUsersTable() {
   useEffect(() => {
     queueMicrotask(() => {
       void fetchUsers();
+      void getAdminRegions()
+        .then((rows) => {
+          if (rows.length > 0) setRegions(rows);
+        })
+        .catch((err) => {
+          devError("Failed to fetch admin regions:", err);
+        });
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const draftScope = (
+    kind: AdminGeoScopeKind,
+    regionIds: string[],
+    countryCodes: string[],
+  ): AdminGeoScope => inviteScopeFromKind({ kind, regionIds, countryCodes });
 
   useEffect(() => {
     if (!openActionsId) return;
@@ -208,12 +260,17 @@ export default function AdminUsersTable() {
   // Open change-role dialog
   const openChangeRole = (user: DataAdminUsers) => {
     const current = user.role ?? "viewer";
+    const currentScope = parseAdminGeoScope(user.scope);
     setUserToChangeRole({
       _id: user._id,
       username: user.username ?? "",
       role: current,
+      scope: currentScope,
     });
     setNewRole(current);
+    setNewScopeKind(currentScope.kind);
+    setNewRegionIds(currentScope.regionIds ?? [SEA_ADMIN_REGION.slug]);
+    setNewCountryCodes(currentScope.countryCodes ?? ["TH"]);
     setRoleModalOpen(true);
     clearError();
   };
@@ -224,7 +281,10 @@ export default function AdminUsersTable() {
     setRoleSubmitting(true);
     clearError();
     try {
-      await updateAdminUser(userToChangeRole._id, { role: newRole });
+      await updateAdminUser(userToChangeRole._id, {
+        role: newRole,
+        scope: draftScope(newScopeKind, newRegionIds, newCountryCodes),
+      });
       setRoleModalOpen(false);
       setUserToChangeRole(null);
       await fetchUsers();
@@ -244,7 +304,11 @@ export default function AdminUsersTable() {
     setInviteSuccess(null);
     setInviteError(null);
     try {
-      await inviteAdminUser(email, inviteRole);
+      await inviteAdminUser(
+        email,
+        inviteRole,
+        draftScope(inviteScopeKind, inviteRegionIds, inviteCountryCodes),
+      );
       setInviteSuccess(`Invitation accepted for delivery to ${email}`);
       setInviteEmail("");
       setTimeout(() => {
@@ -283,7 +347,7 @@ export default function AdminUsersTable() {
           </p>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
-          {canManage && (
+          {canInvite && (
             <button
               type="button"
               onClick={() => {
@@ -291,6 +355,16 @@ export default function AdminUsersTable() {
                 setInviteEmail("");
                 setInviteSuccess(null);
                 setInviteError(null);
+                if (scope.kind === "region") {
+                  setInviteScopeKind("country");
+                  setInviteCountryCodes(
+                    countrySet === "all" ? ["TH"] : [...countrySet],
+                  );
+                } else {
+                  setInviteScopeKind("hq");
+                  setInviteRegionIds([SEA_ADMIN_REGION.slug]);
+                  setInviteCountryCodes(["TH"]);
+                }
                 clearError();
               }}
               className="inline-flex h-11 shrink-0 items-center justify-center rounded-lg border border-blue-600 bg-blue-600 px-4 text-sm font-medium whitespace-nowrap text-white transition-colors hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:outline-none dark:border-blue-500 dark:bg-blue-600 dark:hover:bg-blue-700"
@@ -363,6 +437,19 @@ export default function AdminUsersTable() {
               )}
             </select>
           </div>
+          <ScopeFields
+            idPrefix="invite"
+            kind={inviteScopeKind}
+            regionIds={inviteRegionIds}
+            countryCodes={inviteCountryCodes}
+            regions={regions}
+            disabled={inviteSubmitting}
+            allowedKinds={inviteAllowedKinds}
+            allowedCountryCodes={inviteAllowedCountryCodes}
+            onKindChange={setInviteScopeKind}
+            onRegionIdsChange={setInviteRegionIds}
+            onCountryCodesChange={setInviteCountryCodes}
+          />
           {inviteSuccess && (
             <p className="text-sm text-green-600 dark:text-green-400">
               {inviteSuccess}
@@ -567,6 +654,19 @@ export default function AdminUsersTable() {
               )}
             </select>
           </div>
+          <div className="mt-4 text-left">
+            <ScopeFields
+              idPrefix="change"
+              kind={newScopeKind}
+              regionIds={newRegionIds}
+              countryCodes={newCountryCodes}
+              regions={regions}
+              disabled={roleSubmitting}
+              onKindChange={setNewScopeKind}
+              onRegionIdsChange={setNewRegionIds}
+              onCountryCodesChange={setNewCountryCodes}
+            />
+          </div>
           <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <button
               type="button"
@@ -586,7 +686,20 @@ export default function AdminUsersTable() {
               onClick={handleConfirmChangeRole}
               disabled={
                 roleSubmitting ||
-                !isDirty({ role: newRole }, { role: userToChangeRole?.role })
+                !isDirty(
+                  {
+                    role: newRole,
+                    scope: draftScope(
+                      newScopeKind,
+                      newRegionIds,
+                      newCountryCodes,
+                    ),
+                  },
+                  {
+                    role: userToChangeRole?.role,
+                    scope: userToChangeRole?.scope ?? HQ_SCOPE,
+                  },
+                )
               }
               className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-500 dark:hover:bg-blue-600"
             >
@@ -682,6 +795,12 @@ export default function AdminUsersTable() {
                               className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${roleBadgeClass(user.role ?? "")}`}
                             >
                               {roleLabel(user.role)}
+                            </span>
+                            <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                              {formatAdminScopeLabel(
+                                resolveAccessFromSession(user),
+                                regions,
+                              )}
                             </span>
                             {user.status === "pending" && (
                               <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">
@@ -828,6 +947,125 @@ export default function AdminUsersTable() {
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+function ScopeFields({
+  idPrefix,
+  kind,
+  regionIds,
+  countryCodes,
+  regions,
+  disabled,
+  allowedKinds = ["hq", "region", "country"],
+  allowedCountryCodes,
+  onKindChange,
+  onRegionIdsChange,
+  onCountryCodesChange,
+}: {
+  idPrefix: string;
+  kind: AdminGeoScopeKind;
+  regionIds: string[];
+  countryCodes: string[];
+  regions: AdminRegionRecord[];
+  disabled: boolean;
+  allowedKinds?: AdminGeoScopeKind[];
+  allowedCountryCodes?: string[];
+  onKindChange: (kind: AdminGeoScopeKind) => void;
+  onRegionIdsChange: (ids: string[]) => void;
+  onCountryCodesChange: (codes: string[]) => void;
+}) {
+  const countryOptions = allowedCountryCodes ?? [...LAUNCH_COUNTRY_CODES];
+  const kindLabels: Record<AdminGeoScopeKind, string> = {
+    hq: "HQ — all markets",
+    region: "Region",
+    country: "Country",
+  };
+  return (
+    <div className="space-y-3">
+      <div>
+        <label
+          htmlFor={`${idPrefix}-scope-kind`}
+          className="block text-sm font-medium text-gray-700 dark:text-gray-300"
+        >
+          Data scope
+        </label>
+        <select
+          id={`${idPrefix}-scope-kind`}
+          value={kind}
+          onChange={(e) => onKindChange(e.target.value as AdminGeoScopeKind)}
+          disabled={disabled || allowedKinds.length === 1}
+          className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none dark:border-gray-600 dark:bg-gray-800 dark:text-white"
+        >
+          {allowedKinds.map((option) => (
+            <option key={option} value={option}>
+              {kindLabels[option]}
+            </option>
+          ))}
+        </select>
+        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          Scope is assigned per user. Roles stay the same across markets.
+        </p>
+      </div>
+      {kind === "region" && (
+        <fieldset>
+          <legend className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+            Regions
+          </legend>
+          <div className="mt-1 space-y-1">
+            {regions.map((region) => (
+              <label
+                key={region.slug}
+                className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300"
+              >
+                <input
+                  type="checkbox"
+                  checked={regionIds.includes(region.slug)}
+                  disabled={disabled}
+                  onChange={(e) =>
+                    onRegionIdsChange(
+                      e.target.checked
+                        ? [...regionIds, region.slug]
+                        : regionIds.filter((id) => id !== region.slug),
+                    )
+                  }
+                />
+                {region.label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {kind === "country" && (
+        <fieldset>
+          <legend className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+            Countries
+          </legend>
+          <div className="mt-1 space-y-1">
+            {countryOptions.map((code) => (
+              <label
+                key={code}
+                className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300"
+              >
+                <input
+                  type="checkbox"
+                  checked={countryCodes.includes(code)}
+                  disabled={disabled}
+                  onChange={(e) =>
+                    onCountryCodesChange(
+                      e.target.checked
+                        ? [...countryCodes, code]
+                        : countryCodes.filter((item) => item !== code),
+                    )
+                  }
+                />
+                {LAUNCH_COUNTRY_LABEL[code as LaunchCountryCode] ?? code}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
     </div>
   );
 }

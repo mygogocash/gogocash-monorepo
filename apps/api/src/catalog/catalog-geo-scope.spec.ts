@@ -1,0 +1,110 @@
+import { Types } from 'mongoose';
+
+import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
+
+import { CatalogService } from './catalog.service';
+
+const TH_ACCESS: AdminGeoAccess = {
+  scope: { kind: 'country', countryCodes: ['TH'] },
+  countrySet: ['TH'],
+};
+
+const TH_BRAND_ID = new Types.ObjectId('507f1f77bcf86cd799439011');
+const VN_BRAND_ID = '507f1f77bcf86cd799439012';
+
+function brandListQuery(value: unknown) {
+  const query = {
+    sort: jest.fn(),
+    limit: jest.fn(),
+    lean: jest.fn(),
+    exec: jest.fn().mockResolvedValue(value),
+  };
+  query.sort.mockReturnValue(query);
+  query.limit.mockReturnValue(query);
+  query.lean.mockReturnValue(query);
+  return query;
+}
+
+describe('CatalogService geo scope', () => {
+  it('lists only global shops plus brands with an in-scope offer variant', async () => {
+    const offerModel = {
+      distinct: jest.fn().mockResolvedValue([TH_BRAND_ID]),
+    };
+    const brandModel = {
+      find: jest.fn().mockReturnValue(
+        brandListQuery([
+          {
+            _id: String(TH_BRAND_ID),
+            brand_name: 'Shopee TH',
+            is_global: false,
+          },
+        ]),
+      ),
+    };
+    const service = new CatalogService(
+      {} as never,
+      {} as never,
+      brandModel as never,
+      offerModel as never,
+    );
+
+    await service.listAdminShops({}, TH_ACCESS);
+
+    expect(offerModel.distinct).toHaveBeenCalledWith(
+      'brand_id',
+      expect.objectContaining({
+        countries_iso: { $in: ['TH', 'INTERNATIONAL', 'GLOBAL'] },
+      }),
+    );
+    expect(brandModel.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        $or: [{ is_global: true }, { _id: { $in: [TH_BRAND_ID] } }],
+      }),
+    );
+  });
+
+  it('blocks updating a shop whose variants are outside countrySet', async () => {
+    const brandModel = {
+      findById: jest.fn().mockReturnValue({
+        lean: () => ({
+          exec: () =>
+            Promise.resolve({
+              _id: VN_BRAND_ID,
+              is_global: false,
+              default_country: 'Vietnam',
+            }),
+        }),
+      }),
+    };
+    const offerModel = {
+      find: jest.fn().mockReturnValue({
+        select: () => ({
+          lean: () => ({
+            exec: () =>
+              Promise.resolve([
+                { countries_iso: ['VN'], countries: 'Vietnam' },
+              ]),
+          }),
+        }),
+      }),
+    };
+    const service = new CatalogService(
+      {} as never,
+      {} as never,
+      brandModel as never,
+      offerModel as never,
+    );
+
+    await expect(
+      service.updateShop(
+        VN_BRAND_ID,
+        { shop_visible: true },
+        undefined,
+        TH_ACCESS,
+      ),
+    ).rejects.toThrow(ADMIN_GEO_OUT_OF_SCOPE);
+  });
+});

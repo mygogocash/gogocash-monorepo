@@ -1,6 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import {
+  HQ_ACCESS,
+  assertCanMutateGlobal,
+  type AdminGeoAccess,
+} from '../scope/admin-geo-scope';
 import { DiscoverSection } from './schemas/discover-section.schema';
 
 @Injectable()
@@ -14,7 +19,12 @@ export class DiscoverService {
     return this.sectionModel.find().sort({ sort_order: 1 }).lean();
   }
 
-  async reorderItems(type: string, order: string[]) {
+  async reorderItems(
+    type: string,
+    order: string[],
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    assertCanMutateGlobal(access);
     const section = await this.sectionModel.findOne({ type });
     if (!section) return { success: false, message: 'Section not found' };
     const reordered = order
@@ -33,7 +43,9 @@ export class DiscoverService {
   async addItem(
     type: string,
     item: { offer_id: string; custom_title?: string },
+    access: AdminGeoAccess = HQ_ACCESS,
   ) {
+    assertCanMutateGlobal(access);
     const result = await this.sectionModel.findOneAndUpdate(
       { type },
       {
@@ -55,7 +67,9 @@ export class DiscoverService {
     type: string,
     itemId: string,
     data: { custom_title?: string; sort_order?: number },
+    access: AdminGeoAccess = HQ_ACCESS,
   ) {
+    assertCanMutateGlobal(access);
     const update: Record<string, any> = {};
     if (data.custom_title !== undefined)
       update['items.$.custom_title'] = data.custom_title;
@@ -68,7 +82,12 @@ export class DiscoverService {
     );
   }
 
-  async deleteItem(type: string, itemId: string) {
+  async deleteItem(
+    type: string,
+    itemId: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    assertCanMutateGlobal(access);
     return this.sectionModel.findOneAndUpdate(
       { type },
       { $pull: { items: { _id: itemId } } },

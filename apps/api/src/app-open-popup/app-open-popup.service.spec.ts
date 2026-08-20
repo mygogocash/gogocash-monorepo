@@ -294,5 +294,21 @@ describe('AppOpenPopupService', () => {
       ).rejects.toThrow(/file/i);
       expect(upload).not.toHaveBeenCalled();
     });
+
+    it('blocks a country team from uploading worldwide popup artwork', async () => {
+      const service = await buildService();
+      await expect(
+        service.uploadArtwork(
+          { originalname: 'x.png' } as Express.Multer.File,
+          {
+            scope: { kind: 'country', countryCodes: ['TH'] },
+            countrySet: ['TH'],
+          },
+        ),
+      ).rejects.toThrow(
+        'Country teams cannot change worldwide brand settings.',
+      );
+      expect(upload).not.toHaveBeenCalled();
+    });
   });
 });

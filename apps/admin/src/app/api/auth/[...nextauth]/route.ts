@@ -8,7 +8,9 @@ import { devError } from "@/lib/devConsole";
 import { isMockAdminPasswordAllowed } from "@/lib/mockAuthPolicy";
 import { DEFAULT_MOCK_ACCESS_TOKEN } from "@/lib/authTokens";
 import { resolveAdminAuthRoleClaims } from "@/lib/adminAuthRoleClaims";
+import { resolveAdminAuthScopeClaims } from "@/lib/adminAuthScopeClaims";
 import { mockRoleForEmail, resolveTokenRole } from "@/lib/mockAdminRole";
+import { isRole, ROLE_PERMISSIONS } from "@/lib/rbac";
 
 const authOptions: NextAuthOptions = {
   providers: [
@@ -30,9 +32,15 @@ const authOptions: NextAuthOptions = {
         if (password === "1234" && isMockAdminPasswordAllowed()) {
           const mockEmail =
             (email ?? "").trim().toLowerCase() || "admin@gogocash.co";
+          const mockRole = mockRoleForEmail(mockEmail);
           const roleClaims = resolveAdminAuthRoleClaims(
-            mockRoleForEmail(mockEmail),
+            mockRole,
+            isRole(mockRole) ? ROLE_PERMISSIONS[mockRole] : undefined,
           );
+          const scopeClaims = resolveAdminAuthScopeClaims({
+            scope: { kind: "hq" },
+            countrySet: "all",
+          });
           return {
             id: "a1",
             name: "admin",
@@ -41,6 +49,7 @@ const authOptions: NextAuthOptions = {
             accessToken: DEFAULT_MOCK_ACCESS_TOKEN,
             rememberMe,
             ...roleClaims,
+            ...scopeClaims,
           };
         }
 
@@ -52,7 +61,11 @@ const authOptions: NextAuthOptions = {
             rememberMe,
           });
           const apiRole = (userData as { role?: string }).role;
-          const roleClaims = resolveAdminAuthRoleClaims(apiRole);
+          const roleClaims = resolveAdminAuthRoleClaims(
+            apiRole,
+            (userData as { permissions?: unknown }).permissions,
+          );
+          const scopeClaims = resolveAdminAuthScopeClaims(userData);
           return {
             id: userData._id,
             name: userData.username,
@@ -64,6 +77,7 @@ const authOptions: NextAuthOptions = {
             // into the frontend Role the UI gates on. The API token above still
             // carries the original role for API-side guards.
             ...roleClaims,
+            ...scopeClaims,
           };
         } catch (error) {
           const message =
@@ -94,6 +108,9 @@ const authOptions: NextAuthOptions = {
         token.email = user.email;
         token.rememberMe = user.rememberMe === true;
         if (user.role) token.role = user.role;
+        if (user.permissions) token.permissions = user.permissions;
+        if (user.scope) token.scope = user.scope;
+        if (user.countrySet !== undefined) token.countrySet = user.countrySet;
       }
       // Backfill a role only when missing (preserves custom role ids). Against
       // a real backend, fail to least-privilege rather than the email-derived
@@ -117,6 +134,11 @@ const authOptions: NextAuthOptions = {
       }
       session.user.role =
         typeof token.role === "string" ? token.role : "viewer";
+      if (token.permissions) session.user.permissions = token.permissions;
+      if (token.scope) session.user.scope = token.scope;
+      if (token.countrySet !== undefined) {
+        session.user.countrySet = token.countrySet;
+      }
       return session;
     },
   },

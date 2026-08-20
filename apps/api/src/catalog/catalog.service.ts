@@ -30,6 +30,15 @@ import {
 import { CatalogBanner } from './schemas/catalog-banner.schema';
 import type { CatalogBannerPlacement } from './schemas/catalog-banner.schema';
 import { CatalogProduct } from './schemas/catalog-product.schema';
+import { Offer } from '../offer/schemas/offer.schema';
+import {
+  HQ_ACCESS,
+  assertBrandMutable,
+  countrySetInClause,
+  isHqCountrySet,
+  tokensFromOffer,
+  type AdminGeoAccess,
+} from '../admin/scope/admin-geo-scope';
 
 type Actor = { userId?: string; email?: string };
 
@@ -41,6 +50,8 @@ export class CatalogService {
     @InjectModel(CatalogProduct.name)
     private readonly productModel: Model<CatalogProduct>,
     @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
+    @InjectModel(Offer.name)
+    private readonly offerModel?: Model<Offer>,
   ) {}
 
   async getHome(query: ListCatalogDto) {
@@ -185,12 +196,20 @@ export class CatalogService {
     );
   }
 
-  listAdminProducts(query: ListCatalogDto = {}) {
+  async listAdminProducts(
+    query: ListCatalogDto = {},
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const filter: QueryFilter<CatalogProduct> = {};
     if (query.shop_slug)
       filter.shop_slug = mongoEq(normalizeSlugSegment(query.shop_slug));
     if (query.search) {
       filter.title = mongoCaseInsensitiveRegex(query.search);
+    }
+    const brandScope = await this.scopedCatalogBrandIds(access);
+    if (brandScope === 'empty') return [];
+    if (brandScope !== 'all') {
+      filter.brand_id = { $in: brandScope };
     }
     return this.productModel
       .find(mongoFilter(filter))
@@ -200,8 +219,12 @@ export class CatalogService {
       .exec();
   }
 
-  async createProduct(dto: CreateCatalogProductDto, actor?: Actor) {
-    return this.createProductInSession(dto, actor);
+  async createProduct(
+    dto: CreateCatalogProductDto,
+    actor?: Actor,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    return this.createProductInSession(dto, actor, undefined, access);
   }
 
   /**
@@ -212,8 +235,10 @@ export class CatalogService {
     dto: CreateCatalogProductDto,
     actor?: Actor,
     session?: ClientSession,
+    access: AdminGeoAccess = HQ_ACCESS,
   ) {
     await this.assertBrandExists(dto.brand_id, session);
+    await this.assertCatalogBrandMutable(dto.brand_id, access, session);
     await this.assertSlugAvailable(dto.slug, undefined, session);
     this.assertValidSchedule(dto.scheduled_start_at, dto.scheduled_end_at);
     const document = {
@@ -239,9 +264,23 @@ export class CatalogService {
     return this.productModel.create(document);
   }
 
-  async updateProduct(id: string, dto: UpdateCatalogProductDto, actor?: Actor) {
+  async updateProduct(
+    id: string,
+    dto: UpdateCatalogProductDto,
+    actor?: Actor,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     this.assertObjectId(id);
-    if (dto.brand_id) await this.assertBrandExists(dto.brand_id);
+    const existing = await this.productModel
+      .findById(requireObjectId(id))
+      .lean()
+      .exec();
+    if (!existing) throw new NotFoundException('Product not found');
+    await this.assertCatalogBrandMutable(String(existing.brand_id), access);
+    if (dto.brand_id) {
+      await this.assertBrandExists(dto.brand_id);
+      await this.assertCatalogBrandMutable(dto.brand_id, access);
+    }
     if (dto.slug) await this.assertSlugAvailable(dto.slug, id);
     this.assertValidSchedule(dto.scheduled_start_at, dto.scheduled_end_at);
 
@@ -257,18 +296,31 @@ export class CatalogService {
     return updated;
   }
 
-  archiveProduct(id: string, actor?: Actor) {
+  archiveProduct(
+    id: string,
+    actor?: Actor,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     return this.updateProduct(
       id,
       { status: 'archived' } as UpdateCatalogProductDto,
       actor,
+      access,
     );
   }
 
-  async listAdminShops(query: ListCatalogDto = {}) {
+  async listAdminShops(
+    query: ListCatalogDto = {},
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const filter: QueryFilter<Brand> = { disabled: false };
     if (query.search) {
       filter.brand_name = mongoCaseInsensitiveRegex(query.search);
+    }
+    const brandScope = await this.scopedCatalogBrandIds(access);
+    if (brandScope === 'empty') return [];
+    if (brandScope !== 'all') {
+      filter.$or = [{ is_global: true }, { _id: { $in: brandScope } }];
     }
     const shops = await this.brandModel
       .find(mongoFilter(filter))
@@ -279,12 +331,21 @@ export class CatalogService {
     return shops.map((shop) => projectBrandPresentation(shop as Brand));
   }
 
-  async listAdminBrands(query: ListCatalogDto = {}) {
-    return this.listAdminShops(query);
+  async listAdminBrands(
+    query: ListCatalogDto = {},
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    return this.listAdminShops(query, access);
   }
 
-  async updateShop(brandId: string, dto: UpdateShopDto, actor?: Actor) {
+  async updateShop(
+    brandId: string,
+    dto: UpdateShopDto,
+    actor?: Actor,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     this.assertObjectId(brandId);
+    await this.assertCatalogBrandMutable(brandId, access);
     if (dto.shop_slug) {
       const existing = await this.brandModel
         .findOne(
@@ -309,6 +370,45 @@ export class CatalogService {
 
     if (!updated) throw new NotFoundException('Brand not found');
     return projectBrandPresentation(updated as Brand);
+  }
+
+  private async scopedCatalogBrandIds(
+    access: AdminGeoAccess,
+  ): Promise<'all' | 'empty' | Types.ObjectId[]> {
+    if (isHqCountrySet(access.countrySet)) return 'all';
+    if (access.countrySet.length === 0 || !this.offerModel) return 'empty';
+    const scopeClause = countrySetInClause(access.countrySet);
+    if (!scopeClause) return 'empty';
+    const eligible = await this.offerModel.distinct('brand_id', scopeClause);
+    return eligible.filter((id): id is Types.ObjectId => Boolean(id));
+  }
+
+  private async assertCatalogBrandMutable(
+    brandId: string,
+    access: AdminGeoAccess,
+    session?: ClientSession,
+  ) {
+    if (isHqCountrySet(access.countrySet)) return;
+    this.assertObjectId(brandId);
+    let brandQuery = this.brandModel.findById(requireObjectId(brandId));
+    if (session) brandQuery = brandQuery.session(session);
+    const brand = await brandQuery.lean().exec();
+    if (!brand) throw new NotFoundException('Brand not found');
+    let variantTokens: string[] = [];
+    if (this.offerModel) {
+      let offersQuery = this.offerModel
+        .find({ brand_id: requireObjectId(brandId) })
+        .select('countries_iso countries');
+      if (session) offersQuery = offersQuery.session(session);
+      const variants = await offersQuery.lean().exec();
+      variantTokens = variants.flatMap((offer) => tokensFromOffer(offer));
+    }
+    assertBrandMutable({
+      isGlobal: brand.is_global,
+      defaultCountry: brand.default_country,
+      variantTokens,
+      access,
+    });
   }
 
   private async assertBrandExists(id: string, session?: ClientSession) {

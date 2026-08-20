@@ -159,6 +159,10 @@ export default function RoleManagement() {
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
             Define what each role can see and do. Assign roles in Admin Users.
           </p>
+          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            Market scope (HQ, region, or country) is assigned per user in Admin
+            Users, not on the role.
+          </p>
         </div>
         {mutationUnavailable && (
           <p className="max-w-xs shrink-0 text-xs leading-snug text-gray-500 dark:text-gray-400">

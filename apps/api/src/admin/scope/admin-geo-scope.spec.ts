@@ -1,0 +1,287 @@
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
+
+import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  HQ_ACCESS,
+  HQ_SCOPE,
+  SEA_ADMIN_REGION,
+  assertActorCanInvite,
+  assertInScope,
+  assertOfferWritable,
+  brandIsMutable,
+  brandIsReadable,
+  clampRequestedCountry,
+  clampRequestedMarket,
+  canMutateGlobalBrand,
+  countrySetInClause,
+  marketScopeFilter,
+  mergeMarketScope,
+  defaultCountryLabelForAccess,
+  formatAdminScopeLabel,
+  offerIsReadable,
+  offerIsWritable,
+  parseAdminGeoScope,
+  requireInviteAdminGeoScope,
+  resolveAccessFromUser,
+  resolveCountrySet,
+} from './admin-geo-scope';
+
+const sea = [SEA_ADMIN_REGION];
+
+describe('admin geo scope helpers', () => {
+  describe('parseAdminGeoScope', () => {
+    it('treats a missing field as HQ so legacy admins keep working', () => {
+      expect(parseAdminGeoScope(undefined)).toEqual(HQ_SCOPE);
+      expect(parseAdminGeoScope(null)).toEqual(HQ_SCOPE);
+      expect(parseAdminGeoScope({ kind: 'unknown' })).toEqual(HQ_SCOPE);
+    });
+
+    it('keeps an incomplete country assignment as country with no codes', () => {
+      expect(parseAdminGeoScope({ kind: 'country' })).toEqual({
+        kind: 'country',
+        countryCodes: [],
+      });
+    });
+  });
+
+  describe('requireInviteAdminGeoScope', () => {
+    it('rejects an incomplete country invite instead of minting HQ', () => {
+      expect(() => requireInviteAdminGeoScope({ kind: 'country' })).toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('accepts a country invite and uppercases ISO-2 codes', () => {
+      expect(
+        requireInviteAdminGeoScope({
+          kind: 'country',
+          countryCodes: ['th', 'Vietnam'],
+        }),
+      ).toEqual({ kind: 'country', countryCodes: ['TH', 'VN'] });
+    });
+  });
+
+  describe('resolveCountrySet', () => {
+    it('returns all for HQ', () => {
+      expect(resolveCountrySet(HQ_SCOPE, sea)).toBe('all');
+    });
+
+    it('unions region slugs from admin_regions', () => {
+      expect(
+        resolveCountrySet({ kind: 'region', regionIds: ['sea'] }, sea),
+      ).toEqual(['TH', 'VN', 'PH', 'LA']);
+    });
+
+    it('returns the assigned country codes', () => {
+      expect(
+        resolveCountrySet({ kind: 'country', countryCodes: ['TH'] }, sea),
+      ).toEqual(['TH']);
+    });
+
+    it('fails closed to an empty set when the region is unknown', () => {
+      expect(
+        resolveCountrySet({ kind: 'region', regionIds: ['eu'] }, sea),
+      ).toEqual([]);
+    });
+  });
+
+  describe('clampRequestedCountry / market', () => {
+    const th = ['TH'] as const;
+
+    it('lets HQ keep an explicit country filter', () => {
+      expect(clampRequestedCountry('Vietnam', 'all')).toEqual({
+        kind: 'value',
+        value: 'Vietnam',
+      });
+    });
+
+    it('does not let a TH token widen to VN via ?country=', () => {
+      expect(clampRequestedCountry('Vietnam', th)).toEqual({ kind: 'empty' });
+      expect(clampRequestedCountry('VN', th)).toEqual({ kind: 'empty' });
+    });
+
+    it('keeps a TH request inside a TH assignment', () => {
+      expect(clampRequestedCountry('Thailand', th)).toEqual({
+        kind: 'value',
+        value: 'Thailand',
+      });
+    });
+
+    it('does not let a TH token widen to VN via ?market=', () => {
+      expect(clampRequestedMarket('VN', th)).toEqual({ kind: 'empty' });
+      expect(clampRequestedMarket('TH', th)).toEqual({
+        kind: 'value',
+        value: 'TH',
+      });
+    });
+  });
+
+  describe('brand and offer predicates', () => {
+    const thAccess = resolveAccessFromUser(
+      { scope: { kind: 'country', countryCodes: ['TH'] } },
+      sea,
+    );
+
+    it('lets a country team view a global brand but not mutate it', () => {
+      expect(
+        brandIsReadable({
+          isGlobal: true,
+          defaultCountry: 'Singapore',
+          variantTokens: ['SG'],
+          countrySet: thAccess.countrySet,
+        }),
+      ).toBe(true);
+      expect(
+        brandIsMutable({
+          isGlobal: true,
+          defaultCountry: 'Singapore',
+          variantTokens: ['SG'],
+          access: thAccess,
+        }),
+      ).toBe(false);
+    });
+
+    it('lets a country team mutate a brand that has a TH variant', () => {
+      expect(
+        brandIsMutable({
+          isGlobal: false,
+          defaultCountry: 'Thailand',
+          variantTokens: ['TH'],
+          access: thAccess,
+        }),
+      ).toBe(true);
+    });
+
+    it('hides a VN-only offer from a TH token', () => {
+      expect(offerIsReadable(['VN'], thAccess.countrySet)).toBe(false);
+      expect(offerIsWritable(['VN'], thAccess)).toBe(false);
+    });
+
+    it('lets a TH team edit a TH-only offer and not a global one', () => {
+      expect(offerIsWritable(['TH'], thAccess)).toBe(true);
+      expect(offerIsWritable(['INTERNATIONAL'], thAccess)).toBe(false);
+    });
+
+    it('lets HQ mutate global brands', () => {
+      expect(canMutateGlobalBrand('hq')).toBe(true);
+      expect(canMutateGlobalBrand('region')).toBe(true);
+      expect(canMutateGlobalBrand('country')).toBe(false);
+    });
+  });
+
+  describe('assert helpers', () => {
+    it('throws the same out-of-scope message for a widened write', () => {
+      expect(() => assertInScope(['VN'], ['TH'])).toThrow(ForbiddenException);
+      expect(() => assertInScope(['VN'], ['TH'])).toThrow(
+        ADMIN_GEO_OUT_OF_SCOPE,
+      );
+      expect(() => assertOfferWritable(['VN'], HQ_ACCESS)).not.toThrow();
+    });
+  });
+
+  describe('countrySetInClause', () => {
+    it('does not add a filter for HQ', () => {
+      expect(countrySetInClause('all')).toBeNull();
+    });
+
+    it('includes International/Global so country teams can still view those offers', () => {
+      expect(countrySetInClause(['TH'])).toEqual({
+        countries_iso: { $in: ['TH', 'INTERNATIONAL', 'GLOBAL'] },
+      });
+    });
+  });
+
+  describe('marketScopeFilter', () => {
+    it('does not add a filter for HQ', () => {
+      expect(marketScopeFilter('all')).toBeNull();
+    });
+
+    it('clamps launch-market documents to the assignment', () => {
+      expect(marketScopeFilter(['TH'])).toEqual({ market: { $in: ['TH'] } });
+      expect(mergeMarketScope({ currency: 'THB' }, ['VN'])).toEqual({
+        currency: 'THB',
+        market: { $in: ['VN'] },
+      });
+    });
+  });
+
+  describe('labels', () => {
+    it('names HQ, SEA, and a single country', () => {
+      expect(formatAdminScopeLabel(HQ_ACCESS)).toBe('All markets');
+      expect(
+        formatAdminScopeLabel({
+          scope: { kind: 'region', regionIds: ['sea'] },
+          countrySet: ['TH', 'VN', 'PH', 'LA'],
+        }),
+      ).toBe('Viewing: Southeast Asia (4 countries)');
+      expect(
+        formatAdminScopeLabel({
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH'],
+        }),
+      ).toBe('Viewing: Thailand');
+    });
+
+    it('defaults a country-team create to their first assigned country', () => {
+      expect(
+        defaultCountryLabelForAccess({
+          scope: { kind: 'country', countryCodes: ['VN'] },
+          countrySet: ['VN'],
+        }),
+      ).toBe('Vietnam');
+    });
+  });
+
+  describe('assertActorCanInvite', () => {
+    const seaAccess = {
+      scope: { kind: 'region' as const, regionIds: ['sea'] },
+      countrySet: ['TH', 'VN', 'PH', 'LA'] as const,
+    };
+    const thAccess = {
+      scope: { kind: 'country' as const, countryCodes: ['TH'] },
+      countrySet: ['TH'] as const,
+    };
+
+    it('lets HQ assign any valid scope', () => {
+      expect(() =>
+        assertActorCanInvite(HQ_ACCESS, { kind: 'hq' }),
+      ).not.toThrow();
+      expect(() =>
+        assertActorCanInvite(HQ_ACCESS, {
+          kind: 'country',
+          countryCodes: ['VN'],
+        }),
+      ).not.toThrow();
+    });
+
+    it('lets a region lead invite a country user inside the region', () => {
+      expect(() =>
+        assertActorCanInvite(seaAccess, {
+          kind: 'country',
+          countryCodes: ['VN'],
+        }),
+      ).not.toThrow();
+    });
+
+    it('rejects a region lead minting HQ or a country outside the region', () => {
+      expect(() => assertActorCanInvite(seaAccess, { kind: 'hq' })).toThrow(
+        ForbiddenException,
+      );
+      expect(() =>
+        assertActorCanInvite(seaAccess, {
+          kind: 'country',
+          countryCodes: ['SG'],
+        }),
+      ).toThrow(ForbiddenException);
+    });
+
+    it('rejects a country actor inviting anyone', () => {
+      expect(() =>
+        assertActorCanInvite(thAccess, {
+          kind: 'country',
+          countryCodes: ['TH'],
+        }),
+      ).toThrow(ForbiddenException);
+    });
+  });
+});

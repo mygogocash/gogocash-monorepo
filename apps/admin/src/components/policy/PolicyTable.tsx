@@ -32,6 +32,7 @@ import {
 import { pathImage } from "@/utils/helper";
 import { validateCategoryName } from "./categoryNameValidation";
 import toast from "react-hot-toast";
+import { usePermissions } from "@/hooks/usePermissions";
 import {
   DEFAULT_POLICY_TEMPLATES,
   NEW_CATEGORY_BANNER_REQUIRED_MESSAGE,
@@ -394,6 +395,8 @@ function PolicyBannerTextEditor(cfg: PolicyBannerTextEditorConfig) {
 
 export default function PolicyTable() {
   const queryClient = useQueryClient();
+  const { canMutateGlobal } = usePermissions();
+  const mayMutateGlobal = canMutateGlobal ?? true;
   const [selectedCategory, setSelectedCategory] =
     useState<ResCategoryList | null>(null);
   const [contentSource, setContentSource] = useState<ContentSource>("custom");
@@ -1398,6 +1401,7 @@ export default function PolicyTable() {
                 onClick={() => void handleSave()}
                 disabled={
                   saving ||
+                  !mayMutateGlobal ||
                   Boolean(categoryNameError) ||
                   ((isNewPolicy || termsDirty) && isOverLength) ||
                   !hasUnsavedChanges
@@ -1722,7 +1726,11 @@ export default function PolicyTable() {
               </p>
             </div>
             <div className="flex items-center gap-4">
-              <PrimaryButton variant="blue" onClick={handleCreateCategory}>
+              <PrimaryButton
+                variant="blue"
+                onClick={handleCreateCategory}
+                disabled={!mayMutateGlobal}
+              >
                 Create New
               </PrimaryButton>
             </div>
@@ -1840,6 +1848,7 @@ export default function PolicyTable() {
                                 <button
                                   type="button"
                                   aria-label={`Delete policy content for ${category.name}`}
+                                  disabled={!mayMutateGlobal}
                                   onClick={(event) =>
                                     openLifecycleDialog(
                                       event,
@@ -1848,13 +1857,14 @@ export default function PolicyTable() {
                                     )
                                   }
                                   onKeyDown={(event) => event.stopPropagation()}
-                                  className="inline-flex h-7 items-center justify-center rounded-lg border border-amber-300 bg-white px-3 text-xs text-amber-700 hover:bg-amber-50 focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:outline-none dark:border-amber-700 dark:bg-gray-900 dark:text-amber-300 dark:hover:bg-amber-950/30"
+                                  className="inline-flex h-7 items-center justify-center rounded-lg border border-amber-300 bg-white px-3 text-xs text-amber-700 hover:bg-amber-50 focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-700 dark:bg-gray-900 dark:text-amber-300 dark:hover:bg-amber-950/30"
                                 >
                                   Delete content
                                 </button>
                                 <button
                                   type="button"
                                   aria-label={`Retire ${category.name}`}
+                                  disabled={!mayMutateGlobal}
                                   onClick={(event) =>
                                     openLifecycleDialog(
                                       event,
@@ -1863,7 +1873,7 @@ export default function PolicyTable() {
                                     )
                                   }
                                   onKeyDown={(event) => event.stopPropagation()}
-                                  className="inline-flex h-7 items-center justify-center rounded-lg border border-red-300 bg-white px-3 text-xs text-red-700 hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:outline-none dark:border-red-700 dark:bg-gray-900 dark:text-red-300 dark:hover:bg-red-950/30"
+                                  className="inline-flex h-7 items-center justify-center rounded-lg border border-red-300 bg-white px-3 text-xs text-red-700 hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-700 dark:bg-gray-900 dark:text-red-300 dark:hover:bg-red-950/30"
                                 >
                                   Retire
                                 </button>

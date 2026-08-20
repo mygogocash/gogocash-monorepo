@@ -35,6 +35,26 @@ export const INVITABLE_ROLES = [
   'editor',
 ] as const;
 
+export const ADMIN_GEO_SCOPE_KINDS = ['hq', 'region', 'country'] as const;
+
+export class AdminGeoScopeDto {
+  @ApiProperty({ enum: ADMIN_GEO_SCOPE_KINDS })
+  @IsIn(ADMIN_GEO_SCOPE_KINDS as unknown as string[])
+  kind: (typeof ADMIN_GEO_SCOPE_KINDS)[number];
+
+  @ApiProperty({ required: false, type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  regionIds?: string[];
+
+  @ApiProperty({ required: false, type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  countryCodes?: string[];
+}
+
 export class InviteAdminUserDto {
   @ApiProperty()
   @IsEmail()
@@ -47,6 +67,12 @@ export class InviteAdminUserDto {
   })
   @IsIn(INVITABLE_ROLES as unknown as string[])
   role: string;
+
+  @ApiProperty({ required: false, type: AdminGeoScopeDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => AdminGeoScopeDto)
+  scope?: AdminGeoScopeDto;
 }
 
 export class AcceptInviteDto {

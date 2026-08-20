@@ -293,6 +293,40 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
     });
   });
 
+  it('filters claims by offerId when a valid Mongo id is provided', async () => {
+    const model = makeModel();
+    const service = new MissingOrdersService(
+      model as never,
+      makeOfferModel() as never,
+    );
+
+    await service.findAll({
+      page: '1',
+      limit: '20',
+      offerId: OFFER_ID.toHexString(),
+    });
+
+    expect(model.find).toHaveBeenCalledWith({
+      offer_id: OFFER_ID,
+    });
+  });
+
+  it('rejects an invalid offerId instead of silently dropping the filter', async () => {
+    const model = makeModel();
+    const service = new MissingOrdersService(
+      model as never,
+      makeOfferModel() as never,
+    );
+
+    await expect(
+      service.findAll({ page: '1', limit: '20', offerId: 'not-an-id' }),
+    ).rejects.toMatchObject({
+      status: 400,
+      message: 'The offerId you provided is not valid.',
+    });
+    expect(model.find).not.toHaveBeenCalled();
+  });
+
   it('normalizes investigating in stats and exposes the shape consumed by Admin', async () => {
     const model = makeModel();
     const service = new MissingOrdersService(

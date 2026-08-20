@@ -495,6 +495,35 @@ describe('UserService', () => {
         },
       );
     });
+
+    describe('geo scope', () => {
+      const TH_ACCESS = {
+        scope: { kind: 'country' as const, countryCodes: ['TH'] },
+        countrySet: ['TH'] as const,
+      };
+
+      it('findAll > given a TH token and market=VN > then it returns an empty page', async () => {
+        const result = await service.findAll(1, 10, undefined, 'VN', TH_ACCESS);
+
+        expect(result).toEqual({
+          data: [],
+          pagination: { page: 1, limit: 10, total: 0, totalPages: 0 },
+        });
+        expect(find).not.toHaveBeenCalled();
+      });
+
+      it('findAll > given a TH token and no market > then it scopes to TH', async () => {
+        await service.findAll(1, 10, undefined, undefined, TH_ACCESS);
+
+        expect(find).toHaveBeenCalledWith({ market: { $in: ['TH'] } });
+      });
+
+      it('findAll > given HQ and market=VN > then the HQ filter is unchanged', async () => {
+        await service.findAll(1, 10, undefined, 'VN');
+
+        expect(find).toHaveBeenCalledWith({ market: 'VN' });
+      });
+    });
   });
 
   describe('getBalanceMyCashback', () => {

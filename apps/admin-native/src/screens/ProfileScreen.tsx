@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -6,7 +7,13 @@ import {
   View,
 } from "react-native";
 
-import type { AdminSessionState } from "@admin/auth/useAdminSession";
+import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import {
+  formatAdminScopeLabel,
+  parseAdminCountrySet,
+  parseAdminGeoScope,
+} from "@admin/auth/adminGeoScope";
+import type { AdminIdentity, AdminSessionState } from "@admin/auth/useAdminSession";
 import { ThemePicker } from "@admin/settings/ThemePicker";
 import {
   buttonStyle,
@@ -38,6 +45,39 @@ export type ProfileScreenProps = {
  */
 export function ProfileScreen({ state, onSignOut }: ProfileScreenProps) {
   const styles = useThemedStyles(createProfileStyles);
+  const [profileAccess, setProfileAccess] = useState<
+    Pick<AdminIdentity, "scope" | "countrySet"> | null
+  >(null);
+
+  const signedInId = state.status === "signed-in" ? state.identity._id : "";
+  useEffect(() => {
+    if (state.status !== "signed-in") {
+      setProfileAccess(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const client = await getSharedAdminApiClient();
+        const profile = await client.request<{
+          scope?: unknown;
+          countrySet?: unknown;
+        }>("/admin/profile");
+        if (cancelled) return;
+        setProfileAccess({
+          scope: parseAdminGeoScope(profile.scope),
+          countrySet: parseAdminCountrySet(profile.countrySet),
+        });
+      } catch {
+        // Scope is display-only. A failed profile fetch must not sign the
+        // operator out or hide the rest of the identity.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [state.status, signedInId]);
+
   if (state.status === "loading") {
     return <ActivityIndicator accessibilityLabel="Loading profile" />;
   }
@@ -50,6 +90,11 @@ export function ProfileScreen({ state, onSignOut }: ProfileScreenProps) {
     );
   }
 
+  const scopeLabel =
+    formatAdminScopeLabel(profileAccess) ??
+    formatAdminScopeLabel(state.identity) ??
+    "—";
+
   return (
     <View style={styles.container}>
       <Text style={styles.label}>Admin ID</Text>
@@ -57,6 +102,9 @@ export function ProfileScreen({ state, onSignOut }: ProfileScreenProps) {
 
       <Text style={styles.label}>Role</Text>
       <Text style={styles.value}>{state.identity.role || "—"}</Text>
+
+      <Text style={styles.label}>Markets</Text>
+      <Text style={styles.value}>{scopeLabel}</Text>
 
       <Text style={styles.note}>
         Role is enforced by the API on every request. What you can see here is

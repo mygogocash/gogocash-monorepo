@@ -4,6 +4,7 @@ import type {
   AdminNotificationUnreadCountResponse,
   MarketAvailability,
 } from "@gogocash/contracts";
+import type { AdminGeoScope, AdminRegionRecord } from "@/lib/rbac/geoScope";
 import {
   LoginRequest,
   LoginResponse,
@@ -1226,6 +1227,7 @@ class ApiClient {
   async inviteAdminUser(
     email: string,
     role?: string,
+    scope: AdminGeoScope = { kind: "hq" },
     token?: string,
   ): Promise<{ message: string }> {
     const headers: Record<string, string> = {};
@@ -1236,7 +1238,16 @@ class ApiClient {
     return this.request<{ message: string }>("/admin/invite", {
       method: "POST",
       headers,
-      body: JSON.stringify({ email, role }),
+      body: JSON.stringify({ email, role, scope }),
+    });
+  }
+
+  async getAdminRegions(token?: string): Promise<AdminRegionRecord[]> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request<AdminRegionRecord[]>("/admin/regions", {
+      method: "GET",
+      headers,
     });
   }
 
@@ -1493,14 +1504,16 @@ class ApiClient {
     });
   }
 
-  async getTopBrands(): Promise<TopBrandsAdminResponse> {
-    return this.request<TopBrandsAdminResponse>("/admin/top-brands", {
+  async getTopBrands(market?: string): Promise<TopBrandsAdminResponse> {
+    const query = market ? `?market=${encodeURIComponent(market)}` : "";
+    return this.request<TopBrandsAdminResponse>(`/admin/top-brands${query}`, {
       method: "GET",
     });
   }
 
   async saveTopBrands(
     payload: SaveTopBrandsPayload | TopBrandConfigEntry[],
+    market?: string,
   ): Promise<SaveTopBrandsResponse> {
     const body = Array.isArray(payload)
       ? { brands: payload }
@@ -1509,25 +1522,35 @@ class ApiClient {
           brandsMobile: payload.brandsMobile,
           brands: payload.brandsDesktop,
         };
-    return this.request<SaveTopBrandsResponse>("/admin/top-brands", {
+    const query = market ? `?market=${encodeURIComponent(market)}` : "";
+    return this.request<SaveTopBrandsResponse>(`/admin/top-brands${query}`, {
       method: "PUT",
       body: JSON.stringify(body),
     });
   }
 
-  async getLandingRails(): Promise<LandingRailsAdminResponse> {
-    return this.request<LandingRailsAdminResponse>("/admin/landing-rails", {
-      method: "GET",
-    });
+  async getLandingRails(market?: string): Promise<LandingRailsAdminResponse> {
+    const query = market ? `?market=${encodeURIComponent(market)}` : "";
+    return this.request<LandingRailsAdminResponse>(
+      `/admin/landing-rails${query}`,
+      {
+        method: "GET",
+      },
+    );
   }
 
   async saveLandingRails(
     payload: SaveLandingRailsPayload,
+    market?: string,
   ): Promise<SaveLandingRailsResponse> {
-    return this.request<SaveLandingRailsResponse>("/admin/landing-rails", {
-      method: "PUT",
-      body: JSON.stringify(payload),
-    });
+    const query = market ? `?market=${encodeURIComponent(market)}` : "";
+    return this.request<SaveLandingRailsResponse>(
+      `/admin/landing-rails${query}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      },
+    );
   }
 
   async getWithdraws(

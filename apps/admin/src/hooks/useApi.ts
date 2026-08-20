@@ -3,6 +3,7 @@
 import { useState, useCallback } from "react";
 import { useSession } from "next-auth/react";
 import { apiClient } from "@/lib/api";
+import type { AdminGeoScope, AdminRegionRecord } from "@/lib/rbac/geoScope";
 import {
   ApiError,
   RegisterRequest,
@@ -207,9 +208,16 @@ export function useApi() {
   const inviteAdminUser = async (
     email: string,
     role?: string,
+    scope: AdminGeoScope = { kind: "hq" },
   ): Promise<{ message: string }> => {
-    return apiCall(() => apiClient.inviteAdminUser(email, role));
+    return apiCall(() => apiClient.inviteAdminUser(email, role, scope));
   };
+
+  const getAdminRegions = useCallback(async (): Promise<
+    AdminRegionRecord[]
+  > => {
+    return apiClient.getAdminRegions();
+  }, []);
 
   const getRoles = useCallback(async (): Promise<RolesResponse> => {
     return apiClient.getRoles();
@@ -357,6 +365,7 @@ export function useApi() {
     updateAdminUser,
     deleteAdminUser,
     inviteAdminUser,
+    getAdminRegions,
     getRoles,
     createRole,
     updateRole,

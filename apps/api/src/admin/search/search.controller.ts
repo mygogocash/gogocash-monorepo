@@ -6,12 +6,15 @@ import {
   Delete,
   Param,
   Body,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
+import { AdminScopeService } from '../scope/admin-scope.service';
 import { SearchService } from './search.service';
 import {
   CreateFeaturedTermDto,
@@ -34,31 +37,50 @@ import {
 @ApiSecurity('access-token')
 @ApiBearerAuth()
 export class SearchController {
-  constructor(private readonly searchService: SearchService) {}
+  constructor(
+    private readonly searchService: SearchService,
+    private readonly adminScope: AdminScopeService,
+  ) {}
+
+  private resolveAccess(req?: Request) {
+    return this.adminScope.resolveFromRequest(req ?? {});
+  }
 
   // ── Persistent, offer-targeted rules ──
   @Roles('viewer')
   @Get('rules')
-  getRules() {
-    return this.searchService.getRules();
+  getRules(@Req() req: Request) {
+    return this.resolveAccess(req).then((access) =>
+      this.searchService.getRules(access),
+    );
   }
 
   @Post('rules')
   @Roles('support')
-  createRule(@Body() dto: CreateSearchRuleDto) {
-    return this.searchService.createRule(dto);
+  createRule(@Body() dto: CreateSearchRuleDto, @Req() req: Request) {
+    return this.resolveAccess(req).then((access) =>
+      this.searchService.createRule(dto, access),
+    );
   }
 
   @Put('rules/:id')
   @Roles('support')
-  updateRule(@Param('id') id: string, @Body() dto: UpdateSearchRuleDto) {
-    return this.searchService.updateRule(id, dto);
+  updateRule(
+    @Param('id') id: string,
+    @Body() dto: UpdateSearchRuleDto,
+    @Req() req: Request,
+  ) {
+    return this.resolveAccess(req).then((access) =>
+      this.searchService.updateRule(id, dto, access),
+    );
   }
 
   @Delete('rules/:id')
   @Roles('support')
-  deleteRule(@Param('id') id: string) {
-    return this.searchService.deleteRule(id);
+  deleteRule(@Param('id') id: string, @Req() req: Request) {
+    return this.resolveAccess(req).then((access) =>
+      this.searchService.deleteRule(id, access),
+    );
   }
 
   // ── Featured Terms ──
@@ -70,14 +92,18 @@ export class SearchController {
 
   @Post('featured-terms')
   @Roles('support')
-  createFeaturedTerm(@Body() dto: CreateFeaturedTermDto) {
-    return this.searchService.createFeaturedTerm(dto);
+  createFeaturedTerm(@Body() dto: CreateFeaturedTermDto, @Req() req: Request) {
+    return this.resolveAccess(req).then((access) =>
+      this.searchService.createFeaturedTerm(dto, access),
+    );
   }
 
   @Put('featured-terms/reorder')
   @Roles('support')
-  reorderFeaturedTerms(@Body() dto: ReorderTermsDto) {
-    return this.searchService.reorderFeaturedTerms(dto.order);
+  reorderFeaturedTerms(@Body() dto: ReorderTermsDto, @Req() req: Request) {
+    return this.resolveAccess(req).then((access) =>
+      this.searchService.reorderFeaturedTerms(dto.order, access),
+    );
   }
 
   @Put('featured-terms/:id')
@@ -85,39 +111,56 @@ export class SearchController {
   updateFeaturedTerm(
     @Param('id') id: string,
     @Body() dto: UpdateFeaturedTermDto,
+    @Req() req: Request,
   ) {
-    return this.searchService.updateFeaturedTerm(id, dto);
+    return this.resolveAccess(req).then((access) =>
+      this.searchService.updateFeaturedTerm(id, dto, access),
+    );
   }
 
   @Delete('featured-terms/:id')
   @Roles('support')
-  deleteFeaturedTerm(@Param('id') id: string) {
-    return this.searchService.deleteFeaturedTerm(id);
+  deleteFeaturedTerm(@Param('id') id: string, @Req() req: Request) {
+    return this.resolveAccess(req).then((access) =>
+      this.searchService.deleteFeaturedTerm(id, access),
+    );
   }
 
   // ── Boost Rules ──
   @Roles('viewer')
   @Get('boost-rules')
-  getBoostRules() {
-    return this.searchService.getBoostRules();
+  getBoostRules(@Req() req: Request) {
+    return this.resolveAccess(req).then((access) =>
+      this.searchService.getBoostRules(access),
+    );
   }
 
   @Post('boost-rules')
   @Roles('support')
-  createBoostRule(@Body() dto: CreateBoostRuleDto) {
-    return this.searchService.createBoostRule(dto);
+  createBoostRule(@Body() dto: CreateBoostRuleDto, @Req() req: Request) {
+    return this.resolveAccess(req).then((access) =>
+      this.searchService.createBoostRule(dto, access),
+    );
   }
 
   @Put('boost-rules/:id')
   @Roles('support')
-  updateBoostRule(@Param('id') id: string, @Body() dto: UpdateBoostRuleDto) {
-    return this.searchService.updateBoostRule(id, dto);
+  updateBoostRule(
+    @Param('id') id: string,
+    @Body() dto: UpdateBoostRuleDto,
+    @Req() req: Request,
+  ) {
+    return this.resolveAccess(req).then((access) =>
+      this.searchService.updateBoostRule(id, dto, access),
+    );
   }
 
   @Delete('boost-rules/:id')
   @Roles('support')
-  deleteBoostRule(@Param('id') id: string) {
-    return this.searchService.deleteBoostRule(id);
+  deleteBoostRule(@Param('id') id: string, @Req() req: Request) {
+    return this.resolveAccess(req).then((access) =>
+      this.searchService.deleteBoostRule(id, access),
+    );
   }
 
   // ── Blacklist ──
@@ -129,19 +172,28 @@ export class SearchController {
 
   @Post('blacklist')
   @Roles('support')
-  createBlacklistEntry(@Body() dto: CreateBlacklistDto) {
-    return this.searchService.createBlacklistEntry(dto);
+  createBlacklistEntry(@Body() dto: CreateBlacklistDto, @Req() req: Request) {
+    return this.resolveAccess(req).then((access) =>
+      this.searchService.createBlacklistEntry(dto, access),
+    );
   }
 
   @Delete('blacklist/:id')
   @Roles('support')
-  deleteBlacklistEntry(@Param('id') id: string) {
-    return this.searchService.deleteBlacklistEntry(id);
+  deleteBlacklistEntry(@Param('id') id: string, @Req() req: Request) {
+    return this.resolveAccess(req).then((access) =>
+      this.searchService.deleteBlacklistEntry(id, access),
+    );
   }
 
   @Post('blacklist/import')
   @Roles('support')
-  bulkImportBlacklist(@Body() dto: BulkImportBlacklistDto) {
-    return this.searchService.bulkImportBlacklist(dto.keywords);
+  bulkImportBlacklist(
+    @Body() dto: BulkImportBlacklistDto,
+    @Req() req: Request,
+  ) {
+    return this.resolveAccess(req).then((access) =>
+      this.searchService.bulkImportBlacklist(dto.keywords, access),
+    );
   }
 }

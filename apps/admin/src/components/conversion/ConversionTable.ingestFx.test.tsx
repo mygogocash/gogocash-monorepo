@@ -26,6 +26,15 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => mocks.searchParams,
 }));
 
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: () => true,
+    countrySet: "all",
+    canMutateGlobal: true,
+    isHq: true,
+  }),
+}));
+
 vi.mock("@/lib/axios/client", () => ({
   default: { patch: mocks.patch },
 }));

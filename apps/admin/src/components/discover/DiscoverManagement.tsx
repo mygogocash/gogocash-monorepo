@@ -14,6 +14,7 @@ import { AdminQueryError } from "@/components/common/AdminQueryError";
 import { AdminTableSkeleton } from "@/components/common/AdminTableSkeleton";
 import toast from "react-hot-toast";
 import { useState } from "react";
+import { usePermissions } from "@/hooks/usePermissions";
 
 const TABS: DiscoverSectionType[] = [
   "hero_banner",
@@ -24,6 +25,8 @@ const TABS: DiscoverSectionType[] = [
 
 export default function DiscoverManagement() {
   const qc = useQueryClient();
+  const { canMutateGlobal } = usePermissions();
+  const mayMutateGlobal = canMutateGlobal ?? true;
   const [tab, setTab] = useState<DiscoverSectionType>("hero_banner");
   const [title, setTitle] = useState("");
 
@@ -124,7 +127,11 @@ export default function DiscoverManagement() {
           onChange={(e) => setTitle(e.target.value)}
           className="max-w-xs"
         />
-        <Button size="sm" onClick={() => void addItem.mutateAsync()}>
+        <Button
+          size="sm"
+          disabled={!mayMutateGlobal}
+          onClick={() => void addItem.mutateAsync()}
+        >
           Add item
         </Button>
       </div>
@@ -148,6 +155,7 @@ export default function DiscoverManagement() {
                 <Button
                   size="sm"
                   variant="outline"
+                  disabled={!mayMutateGlobal}
                   onClick={() => move(idx, -1)}
                 >
                   Up
@@ -155,6 +163,7 @@ export default function DiscoverManagement() {
                 <Button
                   size="sm"
                   variant="outline"
+                  disabled={!mayMutateGlobal}
                   onClick={() => move(idx, 1)}
                 >
                   Down
@@ -162,6 +171,7 @@ export default function DiscoverManagement() {
                 <Button
                   size="sm"
                   variant="outline"
+                  disabled={!mayMutateGlobal}
                   onClick={() => {
                     if (confirm("Delete item?"))
                       void del.mutateAsync({ type: tab, id: it.id });

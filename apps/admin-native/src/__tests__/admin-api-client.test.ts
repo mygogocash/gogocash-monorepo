@@ -75,11 +75,14 @@ describe("login", () => {
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(`${BASE}/admin/session/native/login`);
     expect(init.credentials).toBe("omit");
-    await expect(store.read()).resolves.toMatchObject({
+    const stored = await store.read();
+    expect(stored).toMatchObject({
       access_token: "a",
       refresh_token: "r",
       _id: "admin-1",
     });
+    expect(stored).not.toHaveProperty("scope");
+    expect(stored).not.toHaveProperty("countrySet");
   });
 
   it("applies the renewal skew so a token is stale before it truly expires", async () => {
@@ -136,6 +139,8 @@ describe("login", () => {
       _id: "admin-1",
       role: "support",
       writesEnabled: true,
+      scope: { kind: "hq" },
+      countrySet: "all",
     });
     expect(JSON.stringify(notifyIdentity.mock.calls)).not.toContain(
       "secret-access",
@@ -143,6 +148,63 @@ describe("login", () => {
     expect(JSON.stringify(notifyIdentity.mock.calls)).not.toContain(
       "secret-refresh",
     );
+  });
+
+  it("keeps login geo scope in memory across refresh", async () => {
+    const store = await storeWith();
+    const notifyIdentity = vi.fn();
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(
+        json({
+          token: "access-1",
+          refresh_token: "refresh-1",
+          expires_in: 900,
+          writes_enabled: true,
+          admin: {
+            _id: "admin-1",
+            role: "support",
+            scope: { kind: "country", countryCodes: ["TH"] },
+            countrySet: ["TH"],
+          },
+        }),
+      )
+      .mockResolvedValueOnce(json({}, 401))
+      .mockResolvedValueOnce(
+        json({
+          token: "access-2",
+          refresh_token: "refresh-2",
+          expires_in: 900,
+          writes_enabled: true,
+        }),
+      )
+      .mockResolvedValueOnce(json({ ok: true }));
+    const client = createAdminApiClient({
+      baseUrl: BASE,
+      store,
+      fetchImpl,
+      notifyIdentity,
+      now: () => 0,
+    });
+
+    await client.login("th@gogocash.co", "pw");
+    expect(notifyIdentity).toHaveBeenLastCalledWith({
+      _id: "admin-1",
+      role: "support",
+      writesEnabled: true,
+      scope: { kind: "country", countryCodes: ["TH"] },
+      countrySet: ["TH"],
+    });
+    await expect(store.read()).resolves.not.toHaveProperty("scope");
+
+    await client.request("/admin/partners");
+    expect(notifyIdentity).toHaveBeenLastCalledWith({
+      _id: "admin-1",
+      role: "support",
+      writesEnabled: true,
+      scope: { kind: "country", countryCodes: ["TH"] },
+      countrySet: ["TH"],
+    });
   });
 });
 

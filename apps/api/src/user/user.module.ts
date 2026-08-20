@@ -26,6 +26,7 @@ import {
 import { UserIdentityService } from './user-identity.service';
 import { MyCashbackLinkingClosedGuard } from './mycashback-linking-closed.guard';
 import { LegalDocumentModule } from 'src/legal-documents/legal-document.module';
+import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import {
   Membership,
   MembershipSchema,
@@ -53,6 +54,7 @@ import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.se
     MediaModule,
     EmailModule,
     LegalDocumentModule,
+    AdminScopeModule,
   ],
   controllers: [UserController],
   providers: [

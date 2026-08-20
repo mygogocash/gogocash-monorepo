@@ -33,7 +33,9 @@ import { TablePagination } from "@/components/common/TablePagination";
 import SortByDropdown from "@/components/ui/button/SortByDropdown";
 import MintabilityBadge from "./MintabilityBadge";
 import { OFFER_THUMB_SIZES } from "./offerMedia";
+import { usePermissions } from "@/hooks/usePermissions";
 import { OFFERS_COUNTRY_FILTER_OPTIONS } from "@/lib/offerCountries";
+import { filterCountryOptions, filterMarketOptions } from "@/lib/rbac/geoScope";
 import {
   MARKET_FILTER_OPTIONS,
   hasInvalidMarketParam,
@@ -94,6 +96,15 @@ export default function OffersTable({
   // "Now" captured once at mount — drives the live "Upsize" status tag.
   const [nowMs] = useState(() => Date.now());
   const [isLoading, setIsLoading] = useState(false);
+  const { countrySet = "all" } = usePermissions();
+  const countryFilterOptions = filterCountryOptions(
+    OFFERS_COUNTRY_FILTER_OPTIONS,
+    countrySet,
+  );
+  const marketFilterOptions = filterMarketOptions(
+    MARKET_FILTER_OPTIONS,
+    countrySet,
+  );
   const router = useRouter();
   const [form, setForm] = useState<OfferRequestForm>(emptyOfferRequestForm());
   const queryClient = useQueryClient();
@@ -403,7 +414,7 @@ export default function OffersTable({
               }
             >
               <option value="">All countries</option>
-              {OFFERS_COUNTRY_FILTER_OPTIONS.map((opt) => (
+              {countryFilterOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>
@@ -420,7 +431,7 @@ export default function OffersTable({
               value={query.market ?? ""}
               onChange={(e) => handleMarketFilter(e.target.value)}
             >
-              {MARKET_FILTER_OPTIONS.map((opt) => (
+              {marketFilterOptions.map((opt) => (
                 <option key={opt.label} value={opt.value}>
                   {opt.label}
                 </option>

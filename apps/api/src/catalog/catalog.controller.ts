@@ -23,6 +23,7 @@ import { TermsAcceptanceGuard } from '../legal-documents/terms-acceptance.guard'
 import { TermsAccess } from '../legal-documents/terms-access.decorator';
 import { CatalogMediaService } from './media.service';
 import { CatalogService } from './catalog.service';
+import { AdminScopeService } from '../admin/scope/admin-scope.service';
 import { CommerceService } from './commerce.service';
 import {
   CreateCatalogBannerDto,
@@ -92,6 +93,7 @@ export class AdminCatalogController {
   constructor(
     private readonly catalogService: CatalogService,
     private readonly mediaService: CatalogMediaService,
+    private readonly adminScope: AdminScopeService,
   ) {}
 
   @Get('banners')
@@ -125,13 +127,23 @@ export class AdminCatalogController {
   }
 
   @Get('brands')
-  listBrands(@Query() query: ListCatalogDto) {
-    return this.catalogService.listAdminBrands(query);
+  listBrands(
+    @Query() query: ListCatalogDto,
+    @Req() req: { user?: RequestUser },
+  ) {
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) => this.catalogService.listAdminBrands(query, access));
   }
 
   @Get('shops')
-  listShops(@Query() query: ListCatalogDto) {
-    return this.catalogService.listAdminShops(query);
+  listShops(
+    @Query() query: ListCatalogDto,
+    @Req() req: { user?: RequestUser },
+  ) {
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) => this.catalogService.listAdminShops(query, access));
   }
 
   @Put('shops/:brandId')
@@ -141,12 +153,21 @@ export class AdminCatalogController {
     @Body() dto: UpdateShopDto,
     @Req() req: { user?: RequestUser },
   ) {
-    return this.catalogService.updateShop(brandId, dto, requestActor(req));
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) =>
+        this.catalogService.updateShop(brandId, dto, requestActor(req), access),
+      );
   }
 
   @Get('products')
-  listProducts(@Query() query: ListCatalogDto) {
-    return this.catalogService.listAdminProducts(query);
+  listProducts(
+    @Query() query: ListCatalogDto,
+    @Req() req: { user?: RequestUser },
+  ) {
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) => this.catalogService.listAdminProducts(query, access));
   }
 
   @Post('products')
@@ -155,7 +176,11 @@ export class AdminCatalogController {
     @Body() dto: CreateCatalogProductDto,
     @Req() req: { user?: RequestUser },
   ) {
-    return this.catalogService.createProduct(dto, requestActor(req));
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) =>
+        this.catalogService.createProduct(dto, requestActor(req), access),
+      );
   }
 
   @Put('products/:id')
@@ -165,13 +190,21 @@ export class AdminCatalogController {
     @Body() dto: UpdateCatalogProductDto,
     @Req() req: { user?: RequestUser },
   ) {
-    return this.catalogService.updateProduct(id, dto, requestActor(req));
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) =>
+        this.catalogService.updateProduct(id, dto, requestActor(req), access),
+      );
   }
 
   @Delete('products/:id')
   @Roles('approver')
   archiveProduct(@Param('id') id: string, @Req() req: { user?: RequestUser }) {
-    return this.catalogService.archiveProduct(id, requestActor(req));
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) =>
+        this.catalogService.archiveProduct(id, requestActor(req), access),
+      );
   }
 
   @Post('media/uploads')

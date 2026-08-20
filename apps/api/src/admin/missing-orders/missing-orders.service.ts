@@ -1,7 +1,9 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -13,6 +15,15 @@ import {
 } from 'src/common/mongo-query';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { User } from 'src/user/schemas/user.schema';
+import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  HQ_ACCESS,
+  assertInScope,
+  isHqCountrySet,
+  mergeMarketScope,
+  type AdminGeoAccess,
+} from '../scope/admin-geo-scope';
 import {
   toMissingOrderClaim,
   type MissingOrderClaimDto,
@@ -26,7 +37,54 @@ export class MissingOrdersService {
     private readonly missingOrderModel: Model<MissionOrder>,
     @InjectModel(Offer.name)
     private readonly offerModel: Model<Offer>,
+    @Optional()
+    @InjectModel(User.name)
+    private readonly userModel?: Model<User>,
   ) {}
+
+  private async userIdsInScope(
+    access: AdminGeoAccess,
+  ): Promise<Types.ObjectId[] | null> {
+    if (isHqCountrySet(access.countrySet)) return null;
+    if (!this.userModel) return [];
+    const users = await this.userModel
+      .find(mergeMarketScope({}, access.countrySet))
+      .select('_id')
+      .lean()
+      .exec();
+    return users.map((user) => user._id as Types.ObjectId);
+  }
+
+  private async assertClaimInScope(
+    userId: unknown,
+    access: AdminGeoAccess,
+  ): Promise<void> {
+    if (isHqCountrySet(access.countrySet)) return;
+    if (!this.userModel || !userId) {
+      throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+    }
+    const user = await this.userModel
+      .findById(userId)
+      .select('market')
+      .lean()
+      .exec();
+    const market = (user as { market?: string } | null)?.market;
+    if (!market) {
+      throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+    }
+    assertInScope([market], access.countrySet);
+  }
+
+  private emptyStats() {
+    return {
+      byStatus: {} as Record<string, number>,
+      totalOpen: 0,
+      pendingReview: 0,
+      approvedWeek: 0,
+      rejectedWeek: 0,
+      avgResolutionHours: null as number | null,
+    };
+  }
 
   /**
    * #474 — when `offer_snapshot.name` is blank (legacy/migrated rows), fill
@@ -72,15 +130,21 @@ export class MissingOrdersService {
     });
   }
 
-  async getStats() {
+  async getStats(access: AdminGeoAccess = HQ_ACCESS) {
+    const userIds = await this.userIdsInScope(access);
+    if (userIds && userIds.length === 0) {
+      return this.emptyStats();
+    }
+    const userMatch = userIds === null ? {} : { user_id: { $in: userIds } };
     const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
     const [statusCounts, avgResolution, approvedWeek, rejectedWeek] =
       await Promise.all([
         this.missingOrderModel.aggregate([
+          ...(Object.keys(userMatch).length ? [{ $match: userMatch }] : []),
           { $group: { _id: '$status', count: { $sum: 1 } } },
         ]),
         this.missingOrderModel.aggregate([
-          { $match: { resolved_at: { $ne: null } } },
+          { $match: { ...userMatch, resolved_at: { $ne: null } } },
           {
             $project: {
               resolutionHours: {
@@ -100,12 +164,14 @@ export class MissingOrdersService {
         ]),
         this.missingOrderModel
           .countDocuments({
+            ...userMatch,
             status: 'approved',
             resolved_at: { $gte: oneWeekAgo },
           })
           .exec(),
         this.missingOrderModel
           .countDocuments({
+            ...userMatch,
             status: 'rejected',
             resolved_at: { $gte: oneWeekAgo },
           })
@@ -131,19 +197,36 @@ export class MissingOrdersService {
     };
   }
 
-  async findAll(query: {
-    page?: string;
-    limit?: string;
-    status?: string;
-    search?: string;
-    from?: string;
-    to?: string;
-  }) {
+  async findAll(
+    query: {
+      page?: string;
+      limit?: string;
+      status?: string;
+      search?: string;
+      from?: string;
+      to?: string;
+      offerId?: string;
+    },
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
     const skip = (page - 1) * limit;
+    const userIds = await this.userIdsInScope(access);
+    if (userIds && userIds.length === 0) {
+      return {
+        data: [],
+        meta: { total: 0, page, limit, totalPages: 0 },
+      };
+    }
 
     const filter: Record<string, any> = {};
+    if (userIds) {
+      filter.user_id = { $in: userIds };
+    }
+    if (query.offerId) {
+      filter.offer_id = requireObjectId(query.offerId, 'offerId');
+    }
     if (query.status) {
       filter.status = requireOneOf(
         query.status,
@@ -213,13 +296,17 @@ export class MissingOrdersService {
     };
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, access: AdminGeoAccess = HQ_ACCESS) {
     const orderId = requireObjectId(id, 'missing order id');
 
     const order = await this.missingOrderModel.findById(orderId).lean().exec();
     if (!order) {
       throw new NotFoundException(`Missing order ${id} not found`);
     }
+    await this.assertClaimInScope(
+      (order as { user_id?: unknown }).user_id,
+      access,
+    );
 
     const [claim] = await this.enrichMerchantNames([
       toMissingOrderClaim(order as unknown as Record<string, unknown>),
@@ -227,8 +314,19 @@ export class MissingOrdersService {
     return claim;
   }
 
-  async approve(id: string, note?: string) {
+  async approve(id: string, note?: string, access: AdminGeoAccess = HQ_ACCESS) {
     const orderId = requireObjectId(id, 'missing order id');
+    const existing = await this.missingOrderModel
+      .findById(orderId)
+      .lean()
+      .exec();
+    if (!existing) {
+      throw new NotFoundException(`Missing order ${id} not found`);
+    }
+    await this.assertClaimInScope(
+      (existing as { user_id?: unknown }).user_id,
+      access,
+    );
 
     const update: Record<string, any> = {
       status: 'approved',
@@ -250,8 +348,19 @@ export class MissingOrdersService {
     return toMissingOrderClaim(order as unknown as Record<string, unknown>);
   }
 
-  async reject(id: string, note?: string) {
+  async reject(id: string, note?: string, access: AdminGeoAccess = HQ_ACCESS) {
     const orderId = requireObjectId(id, 'missing order id');
+    const existing = await this.missingOrderModel
+      .findById(orderId)
+      .lean()
+      .exec();
+    if (!existing) {
+      throw new NotFoundException(`Missing order ${id} not found`);
+    }
+    await this.assertClaimInScope(
+      (existing as { user_id?: unknown }).user_id,
+      access,
+    );
 
     const update: Record<string, any> = {
       status: 'rejected',
@@ -274,8 +383,23 @@ export class MissingOrdersService {
     return toMissingOrderClaim(order as unknown as Record<string, unknown>);
   }
 
-  async assign(id: string, adminId: string) {
+  async assign(
+    id: string,
+    adminId: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const orderId = requireObjectId(id, 'missing order id');
+    const existing = await this.missingOrderModel
+      .findById(orderId)
+      .lean()
+      .exec();
+    if (!existing) {
+      throw new NotFoundException(`Missing order ${id} not found`);
+    }
+    await this.assertClaimInScope(
+      (existing as { user_id?: unknown }).user_id,
+      access,
+    );
 
     const order = await this.missingOrderModel
       .findByIdAndUpdate(
@@ -298,8 +422,25 @@ export class MissingOrdersService {
     return toMissingOrderClaim(order as unknown as Record<string, unknown>);
   }
 
-  async addNote(id: string, adminId: string, adminName: string, text: string) {
+  async addNote(
+    id: string,
+    adminId: string,
+    adminName: string,
+    text: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const orderId = requireObjectId(id, 'missing order id');
+    const existing = await this.missingOrderModel
+      .findById(orderId)
+      .lean()
+      .exec();
+    if (!existing) {
+      throw new NotFoundException(`Missing order ${id} not found`);
+    }
+    await this.assertClaimInScope(
+      (existing as { user_id?: unknown }).user_id,
+      access,
+    );
 
     const order = await this.missingOrderModel
       .findByIdAndUpdate(

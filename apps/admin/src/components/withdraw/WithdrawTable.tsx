@@ -29,10 +29,17 @@ import {
   parseMarketFilter,
   pathWithMarket,
 } from "@/lib/marketFilter";
+import { usePermissions } from "@/hooks/usePermissions";
+import { filterMarketOptions } from "@/lib/rbac";
 import type { WithdrawRequestForm } from "./types";
 
 export default function WithdrawTable() {
   const { loading, error, getWithdraws, clearError } = useApi();
+  const { countrySet = "all" } = usePermissions();
+  const marketFilterOptions = filterMarketOptions(
+    MARKET_FILTER_OPTIONS,
+    countrySet,
+  );
   const [openModal, setOpenModal] = useState<DataWithdrawsList | boolean>(
     false,
   );
@@ -669,7 +676,7 @@ export default function WithdrawTable() {
                 onChange={(e) => handleMarketFilter(e.target.value)}
                 className="shadow-theme-xs h-11 w-full min-w-0 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
               >
-                {MARKET_FILTER_OPTIONS.map((opt) => (
+                {marketFilterOptions.map((opt) => (
                   <option key={opt.label} value={opt.value}>
                     {opt.label}
                   </option>

@@ -16,6 +16,14 @@ import {
   ADMIN_ACCESS_TOKEN_TYPE,
   ADMIN_WEB_SESSION_CHANNEL,
 } from '../session/admin-session.service';
+import { AdminScopeService } from '../scope/admin-scope.service';
+import {
+  HQ_ACCESS,
+  presentAdminGeo,
+  requireInviteAdminGeoScope,
+} from '../scope/admin-geo-scope';
+import { AdminRoleService } from '../roles/admin-role.service';
+import { permissionsForAdminRole } from '../roles/built-in-admin-roles';
 
 @Injectable()
 export class UserAdminService {
@@ -23,11 +31,15 @@ export class UserAdminService {
     @InjectModel('UserAdmin') private readonly userAdmin: Model<UserAdmin>,
     private readonly jwtService: JwtService,
     private readonly adminActivity: AdminActivityService,
+    private readonly adminScope?: AdminScopeService,
+    private readonly adminRoles?: AdminRoleService,
   ) {}
 
   async login(
     createUserAdminDto: LoginAdminDto,
-  ): Promise<Omit<UserAdmin, 'password'> & { token: string }> {
+  ): Promise<
+    Omit<UserAdmin, 'password'> & { token: string; permissions: string[] }
+  > {
     // Match on email only: usernames are not unique (invite flow derives
     // them from email local-parts), so a username lookup can resolve to the
     // wrong account (#374). $eq + String() pin the filter to literal string
@@ -68,9 +80,17 @@ export class UserAdminService {
       // default (this overrides the JwtModule signOptions default explicitly).
       expiresIn: createUserAdminDto.rememberMe ? '30d' : '7d',
     });
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromUser(user)
+      : HQ_ACCESS;
+    const permissions = this.adminRoles
+      ? await this.adminRoles.permissionsForRole(user.role)
+      : permissionsForAdminRole(user.role);
     return {
       ...this.withoutPassword(user),
+      ...presentAdminGeo(access),
       token,
+      permissions,
     };
   }
 
@@ -137,8 +157,15 @@ export class UserAdminService {
     actor: AdminActor,
   ): Promise<UserAdmin | null> {
     const previous = await this.userAdmin.findById(id).exec();
+    const patch =
+      updateUserAdminDto.scope !== undefined
+        ? {
+            ...updateUserAdminDto,
+            scope: requireInviteAdminGeoScope(updateUserAdminDto.scope),
+          }
+        : updateUserAdminDto;
     const updated = await this.userAdmin
-      .findByIdAndUpdate(id, updateUserAdminDto, { returnDocument: 'after' })
+      .findByIdAndUpdate(id, patch, { returnDocument: 'after' })
       .exec();
     if (updated) {
       await this.adminActivity.append({

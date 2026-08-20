@@ -56,6 +56,14 @@ vi.mock("@/components/common/ConfirmDialog", () => ({
 
 vi.mock("./FormOffer", () => ({ default: () => null }));
 
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    countrySet: "all" as const,
+    canMutateGlobal: true,
+    isHq: true,
+  }),
+}));
+
 const testOffer: Offer = {
   _id: "offer-348",
   offer_id: 348,

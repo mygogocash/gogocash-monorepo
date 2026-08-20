@@ -1,6 +1,13 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Autocomplete from "@mui/material/Autocomplete";
+import TextField from "@mui/material/TextField";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { formatMoney } from "@/lib/currencyFormat";
 import { formatDate, formatDateTime } from "@/lib/dateFormat";
 import {
@@ -13,9 +20,19 @@ import {
   putMissingOrderReject,
 } from "@/lib/api/adminModulesApi";
 import type { MissingOrderClaim } from "@/types/adminModules";
-import type { DashboardInsightRangeValue } from "@/types/api";
+import type { DashboardInsightRangeValue, Offer } from "@/types/api";
 import { DashboardInsightRangeControl } from "@/components/ecommerce/DashboardInsightRangeControl";
 import { presetRangeDates } from "@/lib/insightRange";
+import {
+  brandSearchOptionLabel,
+  getOfferDisplayName,
+} from "@/lib/offerDisplay";
+import {
+  mergeAutocompleteTextFieldSlotProps,
+  offerAutocompletePopperSlotProps,
+  syncAutocompleteSearchInput,
+} from "@/lib/offerAutocompleteUi";
+import { fetchOffersList, offersListQueryKey } from "@/lib/query/offersQueries";
 import Button from "@/components/ui/button/Button";
 import SecondaryButton from "@/components/ui/button/SecondaryButton";
 import { SUPPORT_BUTTON_CLASS } from "@/components/ui/button/SupportButton";
@@ -26,8 +43,10 @@ import { AdminPaginationBar } from "@/components/common/AdminPaginationBar";
 import { AdminQueryError } from "@/components/common/AdminQueryError";
 import { AdminTableSkeleton } from "@/components/common/AdminTableSkeleton";
 import toast from "react-hot-toast";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+
+const PICKER_RESULTS_LIMIT = 30;
 
 function missingOrderApiError(error: unknown): string {
   const status =
@@ -102,25 +121,56 @@ export default function MissingOrdersManagement() {
   const [page, setPage] = useState(1);
   const [range, setRange] = useState<DashboardInsightRangeValue>("all");
   const { from: rangeFrom, to: rangeTo } = presetRangeDates(range, new Date());
+  const [selectedOffer, setSelectedOffer] = useState<Offer | null>(null);
+  const [pickerSearch, setPickerSearch] = useState("");
   const [claimId, setClaimId] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [noteType, setNoteType] = useState<"admin" | "rejection">("admin");
   const [rejNote, setRejNote] = useState("");
   const [openActionsId, setOpenActionsId] = useState<string | null>(null);
   const actionsDropdownRef = useRef<HTMLDivElement>(null);
+  const offerId = selectedOffer?._id.trim() || undefined;
+
+  const pickerQuery = useMemo(
+    () => ({
+      search: pickerSearch.trim(),
+      page: 1,
+      limit: PICKER_RESULTS_LIMIT,
+      country: "",
+      market: "",
+    }),
+    [pickerSearch],
+  );
+  const { data: offersPick, isFetching: offersPickLoading } = useQuery({
+    queryKey: offersListQueryKey(pickerQuery),
+    queryFn: () => fetchOffersList(pickerQuery),
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+  });
+  const pickerOptions = useMemo(() => {
+    const rows = offersPick?.data ?? [];
+    if (
+      selectedOffer &&
+      !rows.some((offer) => offer._id === selectedOffer._id)
+    ) {
+      return [selectedOffer, ...rows];
+    }
+    return rows;
+  }, [offersPick?.data, selectedOffer]);
 
   const statsQ = useQuery({
     queryKey: ["admin", "mo", "stats"],
     queryFn: getMissingOrderStats,
   });
   const listQ = useQuery({
-    queryKey: ["admin", "mo", "list", page, rangeFrom, rangeTo],
+    queryKey: ["admin", "mo", "list", page, rangeFrom, rangeTo, offerId],
     queryFn: () =>
       getMissingOrders({
         page,
         limit: 10,
         from: range === "all" ? undefined : rangeFrom,
         to: range === "all" ? undefined : rangeTo,
+        offerId,
       }),
   });
   const detailQ = useQuery({
@@ -506,7 +556,61 @@ export default function MissingOrdersManagement() {
             </div>
           )}
 
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-end justify-end gap-3">
+            <div className="w-full min-w-[16rem] sm:max-w-sm sm:flex-1">
+              <Autocomplete
+                id="missing-orders-brand"
+                options={pickerOptions}
+                value={selectedOffer}
+                inputValue={pickerSearch}
+                loading={offersPickLoading}
+                openOnFocus
+                filterOptions={(items) => items}
+                getOptionLabel={(offer) => getOfferDisplayName(offer)}
+                getOptionKey={(offer) => offer._id}
+                isOptionEqualToValue={(left, right) => left._id === right._id}
+                noOptionsText={
+                  pickerSearch.trim()
+                    ? "No matching brands"
+                    : "Type to search brands"
+                }
+                slotProps={offerAutocompletePopperSlotProps}
+                sx={{ width: "100%" }}
+                renderInput={(params) => (
+                  <TextField
+                    {...params}
+                    placeholder="Filter by brand…"
+                    slotProps={mergeAutocompleteTextFieldSlotProps(
+                      params,
+                      "Filter missing conversions by brand",
+                    )}
+                  />
+                )}
+                renderOption={(props, offer) => {
+                  const { key: _key, ...optionProps } = props;
+                  return (
+                    <li {...optionProps} key={offer._id}>
+                      <div className="flex min-w-0 flex-col">
+                        <span className="truncate">
+                          {getOfferDisplayName(offer)}
+                        </span>
+                        <span className="truncate text-xs text-gray-500">
+                          {brandSearchOptionLabel(offer)}
+                        </span>
+                      </div>
+                    </li>
+                  );
+                }}
+                onInputChange={(_event, value, reason) => {
+                  syncAutocompleteSearchInput(reason, value, setPickerSearch);
+                }}
+                onChange={(_event, offer) => {
+                  setSelectedOffer(offer);
+                  setPickerSearch(offer ? getOfferDisplayName(offer) : "");
+                  setPage(1);
+                }}
+              />
+            </div>
             <DashboardInsightRangeControl
               value={range}
               onChange={(v) => {

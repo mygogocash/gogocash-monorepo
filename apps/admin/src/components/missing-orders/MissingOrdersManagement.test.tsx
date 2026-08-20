@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ThemeProvider, createTheme } from "@mui/material/styles";
 import {
   cleanup,
   fireEvent,
@@ -7,9 +8,11 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import MissingOrdersManagement from "./MissingOrdersManagement";
+import type { Offer } from "@/types/api";
 
 const api = vi.hoisted(() => ({
   getMissingOrderDetail: vi.fn(),
@@ -21,10 +24,47 @@ const api = vi.hoisted(() => ({
   putMissingOrderReject: vi.fn(),
 }));
 
+const fetchOffersListMock = vi.hoisted(() => vi.fn());
+
 vi.mock("@/lib/api/adminModulesApi", () => api);
+vi.mock("@/lib/query/offersQueries", () => ({
+  fetchOffersList: fetchOffersListMock,
+  offersListQueryKey: (query: {
+    search?: string;
+    page?: number;
+    limit?: number;
+    country?: string;
+    market?: string;
+  }) => [
+    "offers",
+    "list",
+    query.search ?? "",
+    query.page ?? 1,
+    query.limit ?? 10,
+    query.country ?? "",
+    "",
+    "",
+    "",
+    query.market ?? "",
+  ],
+}));
 vi.mock("react-hot-toast", () => ({
   default: { error: vi.fn(), success: vi.fn() },
 }));
+
+const shopeeOffer = {
+  _id: "507f1f77bcf86cd799439012",
+  disabled: false,
+  extra_store: false,
+  logo_circle: "",
+  logo_desktop: "",
+  logo_mobile: "",
+  offer_id: 2001,
+  offer_name: "Shopee TH - CPS",
+  offer_name_display: "Shopee",
+  commission_store: 5.6,
+  countries: "TH",
+} as Offer;
 
 const claim = {
   id: "claim-1",
@@ -62,9 +102,11 @@ function renderManagement() {
     },
   });
   return render(
-    <QueryClientProvider client={queryClient}>
-      <MissingOrdersManagement />
-    </QueryClientProvider>,
+    <ThemeProvider theme={createTheme()}>
+      <QueryClientProvider client={queryClient}>
+        <MissingOrdersManagement />
+      </QueryClientProvider>
+    </ThemeProvider>,
   );
 }
 
@@ -89,6 +131,7 @@ describe("MissingOrdersManagement real API states", () => {
       status: "rejected",
       rejectionReason: "Provider did not confirm order",
     });
+    fetchOffersListMock.mockResolvedValue({ data: [shopeeOffer], total: 1 });
   });
 
   afterEach(() => {
@@ -107,7 +150,35 @@ describe("MissingOrdersManagement real API states", () => {
       limit: 10,
       from: undefined,
       to: undefined,
+      offerId: undefined,
     });
+  });
+
+  it("filters the claim list by the selected brand offer id", async () => {
+    const user = userEvent.setup();
+    renderManagement();
+
+    expect(await screen.findByText("ORDER-9")).toBeInTheDocument();
+    const picker = screen.getByLabelText("Filter missing conversions by brand");
+    await user.click(picker);
+    await user.type(picker, "Shopee");
+    await user.click(await screen.findByRole("option", { name: /Shopee/i }));
+
+    await waitFor(() => {
+      expect(api.getMissingOrders).toHaveBeenCalledWith({
+        page: 1,
+        limit: 10,
+        from: undefined,
+        to: undefined,
+        offerId: "507f1f77bcf86cd799439012",
+      });
+    });
+    expect(fetchOffersListMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        country: "",
+        market: "",
+      }),
+    );
   });
 
   it("#379 table > shows Username + copyable User ID and Brand + Order ID + purchase date", async () => {

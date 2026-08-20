@@ -20,6 +20,7 @@ import {
   uploadAppOpenPopupMedia,
 } from "@/lib/appOpenPopupApi";
 import { resolveAppOpenPopupUiStatus } from "@/lib/appOpenPopupUiStatus";
+import { usePermissions } from "@/hooks/usePermissions";
 import {
   APP_OPEN_POPUP_DURATIONS,
   MAX_APP_OPEN_POPUPS,
@@ -169,6 +170,8 @@ export default function AppOpenPopupSettingsForm({
   onSaved,
   className = "",
 }: Props) {
+  const { canMutateGlobal } = usePermissions();
+  const mayMutateGlobal = canMutateGlobal ?? true;
   const [items, setItems] = useState<AppOpenPopupFormItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -288,6 +291,7 @@ export default function AppOpenPopupSettingsForm({
   };
 
   const handleSave = async () => {
+    if (!mayMutateGlobal) return;
     const blocked = enabledWithoutArtworkIndexes(items);
     if (blocked.length > 0) {
       const list = blocked.join(", ");
@@ -364,6 +368,11 @@ export default function AppOpenPopupSettingsForm({
           configuration is stored on the server and reaches the customer app on
           the next cold start. An empty or disabled set means nothing shows.
         </p>
+        {!mayMutateGlobal ? (
+          <p className="mt-3 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
+            Country teams cannot change worldwide app-open popups.
+          </p>
+        ) : null}
       </div>
 
       {loading ? (
@@ -611,7 +620,7 @@ export default function AppOpenPopupSettingsForm({
         <button
           type="button"
           onClick={addItem}
-          disabled={!canAdd || loading}
+          disabled={!canAdd || loading || !mayMutateGlobal}
           className="hover:border-brand-500 hover:text-brand-600 dark:hover:border-brand-400 dark:hover:text-brand-400 inline-flex items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800"
         >
           <svg
@@ -638,7 +647,9 @@ export default function AppOpenPopupSettingsForm({
           <Button
             size="sm"
             onClick={() => void handleSave()}
-            disabled={saving || loading || uploadsInFlight || !dirty}
+            disabled={
+              saving || loading || uploadsInFlight || !dirty || !mayMutateGlobal
+            }
           >
             {saving ? "Saving…" : "Save configuration"}
           </Button>

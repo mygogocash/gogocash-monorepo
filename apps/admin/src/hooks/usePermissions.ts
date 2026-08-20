@@ -1,7 +1,14 @@
 import { useCallback } from "react";
 import { useSession } from "next-auth/react";
 import { useRolesQuery } from "@/hooks/useRoles";
-import { canWithDynamicPermissions, type Permission } from "@/lib/rbac";
+import {
+  canMutateGlobalBrand,
+  canWithDynamicPermissions,
+  HQ_ACCESS,
+  isHqCountrySet,
+  resolveAccessFromSession,
+  type Permission,
+} from "@/lib/rbac";
 
 /**
  * Resolves the current user's role + permission checks from the dynamic role
@@ -16,7 +23,11 @@ export function usePermissions() {
   const rolesQuery = useRolesQuery();
   const rolesLoaded = rolesQuery.data !== undefined;
   const settled = rolesQuery.isSuccess || rolesQuery.isError;
-  const perms = rolesQuery.data?.data.find((r) => r.id === roleId)?.permissions;
+  const sessionPerms = session?.user?.permissions;
+  const catalogPerms = rolesQuery.data?.data.find(
+    (r) => r.id === roleId,
+  )?.permissions;
+  const perms = sessionPerms ?? catalogPerms;
 
   const can = useCallback(
     (permission: Permission): boolean =>
@@ -27,13 +38,20 @@ export function usePermissions() {
     (permissions: Permission[]) => permissions.some((p) => can(p)),
     [can],
   );
+  const access = session?.user
+    ? resolveAccessFromSession(session.user)
+    : HQ_ACCESS;
 
   return {
     /** Original API role, retained for routes whose backend minimum role is explicit. */
     apiRole: session?.user?.apiRole,
     role: roleId,
+    scope: access.scope,
+    countrySet: access.countrySet,
+    isHq: isHqCountrySet(access.countrySet),
+    canMutateGlobal: canMutateGlobalBrand(access.scope.kind),
     /** True once the session is known and the role list has settled (success or error). */
-    ready: status !== "loading" && settled,
+    ready: status !== "loading" && (sessionPerms != null || settled),
     /** True only when the role list actually loaded (false on fetch error). */
     rolesLoaded,
     can,

@@ -1,11 +1,19 @@
 // @vitest-environment happy-dom
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 // Themed components need a provider: useThemedStyles throws without one so
 // that unstyled UI fails loudly rather than silently.
 import { renderWithTheme as render } from "@admin/test-support/renderWithTheme";
 import { describe, expect, it, vi } from "vitest";
 
 import { ProfileScreen } from "@admin/screens/ProfileScreen";
+
+const request = vi.hoisted(() =>
+  vi.fn().mockRejectedValue(new Error("profile unavailable")),
+);
+
+vi.mock("@admin/api/sharedClient", () => ({
+  getSharedAdminApiClient: async () => ({ request }),
+}));
 
 describe("ProfileScreen", () => {
   it("shows the signed-in admin's real identity", () => {
@@ -46,7 +54,26 @@ describe("ProfileScreen", () => {
         onSignOut={vi.fn()}
       />,
     );
-    expect(screen.getAllByText("—")).toHaveLength(2);
+    expect(screen.getAllByText("—")).toHaveLength(3);
+  });
+
+  it("shows the /profile geo scope when the request succeeds", async () => {
+    request.mockResolvedValueOnce({
+      scope: { kind: "country", countryCodes: ["TH"] },
+      countrySet: ["TH"],
+    });
+    render(
+      <ProfileScreen
+        state={{
+          status: "signed-in",
+          identity: { _id: "admin-1", role: "support", writesEnabled: false },
+        }}
+        onSignOut={vi.fn()}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByText("Viewing: Thailand")).toBeTruthy(),
+    );
   });
 
   it("says so plainly when signed out", () => {

@@ -6,12 +6,17 @@ import {
   Delete,
   Param,
   Body,
+  Optional,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
+import { AdminScopeService } from '../scope/admin-scope.service';
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { DiscoverService } from './discover.service';
 import {
   DiscoverAddItemDto,
@@ -26,7 +31,16 @@ import {
 @ApiSecurity('access-token')
 @ApiBearerAuth()
 export class DiscoverController {
-  constructor(private readonly discoverService: DiscoverService) {}
+  constructor(
+    private readonly discoverService: DiscoverService,
+    @Optional() private readonly adminScope?: AdminScopeService,
+  ) {}
+
+  private resolveAccess(req?: Request) {
+    return this.adminScope
+      ? this.adminScope.resolveFromRequest(req ?? {})
+      : Promise.resolve(HQ_ACCESS);
+  }
 
   @Get('sections')
   getSections() {
@@ -34,26 +48,56 @@ export class DiscoverController {
   }
 
   @Put('sections/:type/reorder')
-  reorderItems(@Param('type') type: string, @Body() body: DiscoverReorderDto) {
-    return this.discoverService.reorderItems(type, body.order);
+  async reorderItems(
+    @Param('type') type: string,
+    @Body() body: DiscoverReorderDto,
+    @Req() req?: Request,
+  ) {
+    return this.discoverService.reorderItems(
+      type,
+      body.order,
+      await this.resolveAccess(req),
+    );
   }
 
   @Post('sections/:type/items')
-  addItem(@Param('type') type: string, @Body() body: DiscoverAddItemDto) {
-    return this.discoverService.addItem(type, body);
+  async addItem(
+    @Param('type') type: string,
+    @Body() body: DiscoverAddItemDto,
+    @Req() req?: Request,
+  ) {
+    return this.discoverService.addItem(
+      type,
+      body,
+      await this.resolveAccess(req),
+    );
   }
 
   @Put('sections/:type/items/:id')
-  updateItem(
+  async updateItem(
     @Param('type') type: string,
     @Param('id') id: string,
     @Body() body: DiscoverUpdateItemDto,
+    @Req() req?: Request,
   ) {
-    return this.discoverService.updateItem(type, id, body);
+    return this.discoverService.updateItem(
+      type,
+      id,
+      body,
+      await this.resolveAccess(req),
+    );
   }
 
   @Delete('sections/:type/items/:id')
-  deleteItem(@Param('type') type: string, @Param('id') id: string) {
-    return this.discoverService.deleteItem(type, id);
+  async deleteItem(
+    @Param('type') type: string,
+    @Param('id') id: string,
+    @Req() req?: Request,
+  ) {
+    return this.discoverService.deleteItem(
+      type,
+      id,
+      await this.resolveAccess(req),
+    );
   }
 }

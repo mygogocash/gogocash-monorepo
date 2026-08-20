@@ -21,6 +21,13 @@ import {
   distinctIdSet,
   growthTruthWindows,
 } from './growth-truth';
+import {
+  HQ_ACCESS,
+  marketScopeFilter,
+  mergeMarketScope,
+  type AdminCountrySet,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
 
 type DashboardBucket = {
   count: number;
@@ -405,19 +412,25 @@ function conversionMatch(window: { from: Date; to: Date }) {
   };
 }
 
-function dashboardCommercialConversionScope(window?: { from: Date; to: Date }) {
+function dashboardCommercialConversionScope(
+  window?: { from: Date; to: Date },
+  countrySet: AdminCountrySet = 'all',
+) {
   return {
-    $match: {
-      quest_synthetic_reward: { $ne: true },
-      // The legacy admin reward writer pre-dates the explicit marker. Keep its
-      // stable reserved identity out of commercial analytics as well.
-      offer_name: { $ne: 'reward_conversion_quest' },
-      ...(window
-        ? {
-            datetime_conversion: { $gte: window.from, $lte: window.to },
-          }
-        : {}),
-    },
+    $match: mergeMarketScope(
+      {
+        quest_synthetic_reward: { $ne: true },
+        // The legacy admin reward writer pre-dates the explicit marker. Keep its
+        // stable reserved identity out of commercial analytics as well.
+        offer_name: { $ne: 'reward_conversion_quest' },
+        ...(window
+          ? {
+              datetime_conversion: { $gte: window.from, $lte: window.to },
+            }
+          : {}),
+      },
+      countrySet,
+    ),
   };
 }
 
@@ -810,22 +823,23 @@ export class DashboardService {
 
   private readonly logger = new Logger(DashboardService.name);
 
-  async getStats() {
+  async getStats(access: AdminGeoAccess = HQ_ACCESS) {
+    const userFilter = marketScopeFilter(access.countrySet) ?? {};
     const [gogocashUsers, mycashbackUsers] = await Promise.all([
-      this.userModel.countDocuments(),
+      this.userModel.countDocuments(userFilter),
       this.myCashbackModel.countDocuments(),
     ]);
     return { gogocashUsers, mycashbackUsers };
   }
 
-  async getSummary() {
+  async getSummary(access: AdminGeoAccess = HQ_ACCESS) {
     const now = new Date();
     const [conversionRows, withdrawRows] = await Promise.all([
       this.conversionModel.aggregate([
-        dashboardCommercialConversionScope(),
+        dashboardCommercialConversionScope(undefined, access.countrySet),
         totalsGroup(),
       ]),
-      this.aggregateWithdraws(now),
+      this.aggregateWithdraws(now, access.countrySet),
     ]);
     const conversions = conversionTotals(conversionRows[0]);
     const withdrawals = aggregateWithdrawBuckets(withdrawRows);
@@ -839,7 +853,7 @@ export class DashboardService {
     };
   }
 
-  async getInsights(rawRange = '30d') {
+  async getInsights(rawRange = '30d', access: AdminGeoAccess = HQ_ACCESS) {
     const now = new Date();
     // Kicked off first so the growth queries overlap the main aggregation
     // fan-out below. Always trailing-30d from now — deliberately independent
@@ -850,15 +864,23 @@ export class DashboardService {
     const window = dashboardRange(rawRange, now);
     const earliestConversionBoundary =
       window.prior?.from ?? window.current.from;
+    const countrySet = access.countrySet;
+    const userMarket = marketScopeFilter(countrySet);
     const priorUserFilter = window.prior
-      ? { createdAt: { $lte: window.prior.to } }
+      ? mergeMarketScope({ createdAt: { $lte: window.prior.to } }, countrySet)
       : null;
-    const periodUserFilter = {
-      createdAt: { $gte: window.current.from, $lte: window.current.to },
-    };
-    const missingCreatedAtFilter = {
-      $or: [{ createdAt: { $exists: false } }, { createdAt: null }],
-    };
+    const periodUserFilter = mergeMarketScope(
+      {
+        createdAt: { $gte: window.current.from, $lte: window.current.to },
+      },
+      countrySet,
+    );
+    const missingCreatedAtFilter = mergeMarketScope(
+      {
+        $or: [{ createdAt: { $exists: false } }, { createdAt: null }],
+      },
+      countrySet,
+    );
     const priorTotals = window.prior
       ? [conversionMatch(window.prior), totalsGroup()]
       : [{ $match: { $expr: { $eq: [1, 0] } } }, totalsGroup()];
@@ -881,19 +903,26 @@ export class DashboardService {
       favoriteRows,
       pointFacetRows,
     ] = await Promise.all([
-      this.userModel.countDocuments({}),
+      this.userModel.countDocuments(mergeMarketScope({}, countrySet)),
       this.myCashbackModel.countDocuments({}),
       priorUserFilter
         ? this.userModel.countDocuments(priorUserFilter)
         : Promise.resolve<number | null>(null),
-      priorUserFilter
-        ? this.myCashbackModel.countDocuments(priorUserFilter)
+      window.prior
+        ? this.myCashbackModel.countDocuments({
+            createdAt: { $lte: window.prior.to },
+          })
         : Promise.resolve<number | null>(null),
       this.userModel.countDocuments(periodUserFilter),
-      this.myCashbackModel.countDocuments(periodUserFilter),
+      this.myCashbackModel.countDocuments({
+        createdAt: { $gte: window.current.from, $lte: window.current.to },
+      }),
       this.userModel.countDocuments(missingCreatedAtFilter),
-      this.userModel.countDocuments({ createdAt: { $gt: now } }),
+      this.userModel.countDocuments(
+        mergeMarketScope({ createdAt: { $gt: now } }, countrySet),
+      ),
       this.userModel.aggregate([
+        ...(userMarket ? [{ $match: userMarket }] : []),
         {
           $project: {
             createdAt: 1,
@@ -966,10 +995,13 @@ export class DashboardService {
         },
       ]),
       this.conversionModel.aggregate([
-        dashboardCommercialConversionScope({
-          from: earliestConversionBoundary,
-          to: window.current.to,
-        }),
+        dashboardCommercialConversionScope(
+          {
+            from: earliestConversionBoundary,
+            to: window.current.to,
+          },
+          countrySet,
+        ),
         {
           // Keep the all-history facet bounded to fields its reduced outputs
           // actually need. In particular, raw provider payloads never enter it.
@@ -1130,7 +1162,7 @@ export class DashboardService {
           },
         },
       ]),
-      this.aggregateWithdraws(now),
+      this.aggregateWithdraws(now, countrySet),
       this.questModel.aggregate(
         buildQuestCountsPipeline(now, window.current.from, window.current.to),
       ),
@@ -2154,11 +2186,16 @@ export class DashboardService {
     ]);
   }
 
-  private aggregateWithdraws(now = new Date()) {
+  private aggregateWithdraws(
+    now = new Date(),
+    countrySet: AdminCountrySet = 'all',
+  ) {
     const oneDayAgo = new Date(now.getTime() - MS_DAY);
     const twoDaysAgo = new Date(now.getTime() - 2 * MS_DAY);
     return this.withdrawModel.aggregate([
-      { $match: { currency: DASHBOARD_CURRENCY } },
+      {
+        $match: mergeMarketScope({ currency: DASHBOARD_CURRENCY }, countrySet),
+      },
       {
         $group: {
           _id: { $toLower: { $ifNull: ['$status', 'unknown'] } },

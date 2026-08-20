@@ -1,4 +1,9 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  HQ_ACCESS,
+  isHqCountrySet,
+  type AdminGeoAccess,
+} from '../scope/admin-geo-scope';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model } from 'mongoose';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
@@ -83,7 +88,7 @@ export class AdminActivityService {
     await this.activityModel.create([this.toDocument(input)], { session });
   }
 
-  async list(query: ListActivityQuery) {
+  async list(query: ListActivityQuery, access: AdminGeoAccess = HQ_ACCESS) {
     const page = this.boundedInteger(
       query.page,
       1,
@@ -162,6 +167,9 @@ export class AdminActivityService {
         { actor_label: { $regex: q, $options: 'i' } },
         { action: { $regex: q, $options: 'i' } },
       ];
+    }
+    if (!isHqCountrySet(access.countrySet)) {
+      filter['metadata.market'] = { $in: [...access.countrySet] };
     }
 
     const [rows, total] = await Promise.all([

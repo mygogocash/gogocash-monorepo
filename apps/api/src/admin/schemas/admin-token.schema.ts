@@ -1,6 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
+import type { AdminGeoScope } from '../scope/admin-geo-scope';
 
 export type AdminTokenDocument = HydratedDocument<AdminToken>;
 
@@ -40,6 +41,10 @@ export class AdminToken {
   /** Role to assign when an invite is accepted (invite tokens only). */
   @Prop({ required: false })
   role?: string;
+
+  /** Geo scope to assign when an invite is accepted (invite tokens only). */
+  @Prop({ type: Object, required: false })
+  scope?: AdminGeoScope;
 
   @Prop({ required: true })
   expiresAt: Date;

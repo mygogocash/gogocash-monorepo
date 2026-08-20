@@ -176,6 +176,20 @@ describe('AdminActivityService', () => {
     expect(result).toMatchObject({ page: 2, limit: 10 });
   });
 
+  it('list > given a country token > then only events tagged with that market remain', async () => {
+    await service.list(
+      { page: 1, limit: 20 },
+      {
+        scope: { kind: 'country', countryCodes: ['TH'] },
+        countrySet: ['TH'],
+      },
+    );
+
+    expect(activityModel.find).toHaveBeenCalledWith({
+      'metadata.market': { $in: ['TH'] },
+    });
+  });
+
   it.each([
     [{ page: 0 }, 'page'],
     [{ limit: 101 }, 'limit'],

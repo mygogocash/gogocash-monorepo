@@ -30,6 +30,15 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("./ModalWithdraw", () => ({ default: () => null }));
 
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: () => true,
+    countrySet: "all",
+    canMutateGlobal: true,
+    isHq: true,
+  }),
+}));
+
 import WithdrawTable from "./WithdrawTable";
 
 const emptyPage = {

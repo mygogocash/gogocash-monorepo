@@ -45,16 +45,15 @@ export function isRole(value: unknown): value is Role {
  * The NestJS API uses a different role vocabulary than this UI:
  *   API:      viewer | support | approver | superadmin
  *   Frontend: super_admin | admin | editor | viewer
- * Known API tiers that have no exact frontend equivalent map to least
- * privilege — the UI must never over-grant. API-side guards still enforce
- * each admin's real rights via the separate API token, so under-granting in
- * the UI is safe.
+ * API ranks map onto the closest UI tier so country leads granted
+ * `approver`/`admin` see the operational shell, not a read-only viewer menu.
+ * Custom role ids pass through unchanged.
  */
 const API_ROLE_TO_FRONTEND: Record<string, Role> = {
   superadmin: "super_admin",
   viewer: "viewer",
-  support: "viewer",
-  approver: "viewer",
+  support: "editor",
+  approver: "admin",
 };
 
 /**

@@ -3,6 +3,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
+import { AdminScopeModule } from '../scope/admin-scope.module';
 import {
   AdminActivityEvent,
   AdminActivityEventSchema,
@@ -13,6 +14,7 @@ import { AdminActivityController } from './admin-activity.controller';
 @Module({
   imports: [
     JwtModule.register({ secret: process.env.JWT_ADMIN_SECRET }),
+    AdminScopeModule,
     MongooseModule.forFeature([
       { name: AdminActivityEvent.name, schema: AdminActivityEventSchema },
     ]),

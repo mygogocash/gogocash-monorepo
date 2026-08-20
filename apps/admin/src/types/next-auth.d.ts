@@ -1,4 +1,5 @@
 import type { DefaultSession } from "next-auth";
+import type { AdminCountrySet, AdminGeoScope } from "@/lib/rbac/geoScope";
 
 declare module "next-auth" {
   interface Session {
@@ -9,6 +10,9 @@ declare module "next-auth" {
       image?: string | null;
       apiRole?: string;
       role?: string;
+      permissions?: string[];
+      scope?: AdminGeoScope;
+      countrySet?: AdminCountrySet;
     } & DefaultSession["user"];
     expires: string;
   }
@@ -18,7 +22,10 @@ declare module "next-auth" {
     accessToken?: string;
     apiRole?: string;
     role?: string;
+    permissions?: string[];
     rememberMe?: boolean;
+    scope?: AdminGeoScope;
+    countrySet?: AdminCountrySet;
   }
 }
 
@@ -28,6 +35,9 @@ declare module "next-auth/jwt" {
     accessToken?: string;
     apiRole?: string;
     role?: string;
+    permissions?: string[];
     rememberMe?: boolean;
+    scope?: AdminGeoScope;
+    countrySet?: AdminCountrySet;
   }
 }

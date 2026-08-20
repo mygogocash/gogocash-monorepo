@@ -20,8 +20,13 @@ const apiSource = readFileSync(
 
 describe("LandingRailsManagementPanel wiring", () => {
   it("reads and writes the landing-rails admin endpoints via apiClient", () => {
-    expect(panelSource).toContain("apiClient.getLandingRails()");
+    expect(panelSource).toContain(
+      "apiClient.getLandingRails(market || undefined)",
+    );
     expect(panelSource).toContain("apiClient.saveLandingRails(");
+    expect(panelSource).toContain("market || undefined");
+    expect(panelSource).toContain("filterMarketOptions");
+    expect(panelSource).toContain("landing-rails-market");
   });
 
   it("reuses the Top brands drag preview for per-device ordering", () => {
@@ -46,8 +51,8 @@ describe("LandingRailsManagementPanel wiring", () => {
   });
 
   it("exposes the landing-rails api client methods", () => {
-    expect(apiSource).toContain("async getLandingRails()");
+    expect(apiSource).toContain("async getLandingRails(market?: string)");
     expect(apiSource).toContain("async saveLandingRails(");
-    expect(apiSource).toContain('"/admin/landing-rails"');
+    expect(apiSource).toContain("/admin/landing-rails");
   });
 });

@@ -470,6 +470,7 @@ export async function getMissingOrders(params: {
   status?: string;
   from?: string;
   to?: string;
+  offerId?: string;
 }) {
   const { data } = await client.get<Paginated<MissingOrderClaim>>(
     "/admin/missing-orders",

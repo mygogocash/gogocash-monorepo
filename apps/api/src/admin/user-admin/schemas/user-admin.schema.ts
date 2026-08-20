@@ -1,5 +1,9 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
+import {
+  ADMIN_GEO_SCOPE_KINDS,
+  type AdminGeoScope,
+} from '../../scope/admin-geo-scope';
 
 export type UserAdminDocument = HydratedDocument<UserAdmin>;
 export const USER_ADMIN_COLLECTION = 'useradmins';
@@ -89,6 +93,21 @@ export class UserAdmin {
     default: 'viewer',
   })
   role: AdminRole | string;
+
+  /**
+   * Organizational data scope. Missing on legacy rows — read path treats that
+   * as HQ so the current team is not locked out during the expand phase.
+   */
+  @Prop({
+    type: {
+      kind: { type: String, enum: ADMIN_GEO_SCOPE_KINDS },
+      regionIds: { type: [String], required: false },
+      countryCodes: { type: [String], required: false },
+    },
+    required: false,
+    _id: false,
+  })
+  scope?: AdminGeoScope;
 }
 
 export const UserAdminSchema = SchemaFactory.createForClass(UserAdmin);

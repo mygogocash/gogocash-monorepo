@@ -58,8 +58,9 @@ const FormUpdate = ({
   uploadImageHint = "Choose a banner image (PNG, JPG, or WebP). Recommended artwork: 1920×1080 (16:9) — other sizes are accepted and fitted to the hero frame. Max upload 32 MB (large PNGs are optimized on save).",
   surfaceLabel = "Home Page Banner",
 }: IProp) => {
-  const { can } = usePermissions();
-  const canManageBanners = can("banner:manage");
+  const { can, canMutateGlobal } = usePermissions();
+  const mayMutateGlobal = canMutateGlobal ?? true;
+  const canManageBanners = can("banner:manage") && mayMutateGlobal;
 
   // Snapshot of the loaded values, captured when the modal opens, so we can
   // disable "Save Changes" until the user actually edits something. File fields
@@ -290,8 +291,8 @@ const FormUpdate = ({
         </div>
         {!canManageBanners ? (
           <p className="mb-4 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
-            You have read-only access. Ask an admin with Banner Management
-            permission to update this banner.
+            You have read-only access. Country teams cannot change worldwide
+            banners. Ask HQ or a region lead with Banner Management permission.
           </p>
         ) : null}
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">

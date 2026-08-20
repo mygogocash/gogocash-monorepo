@@ -12,6 +12,8 @@ import {
 import { apiClient } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { usePermissions } from "@/hooks/usePermissions";
+import { filterMarketOptions } from "@/lib/rbac";
+import { MARKET_FILTER_OPTIONS } from "@/lib/marketFilter";
 import type { Offer, TopBrandConfigEntry } from "@/types/api";
 import {
   brandSearchOptionLabel,
@@ -70,8 +72,13 @@ function ordersEqual(a: string[], b: string[]): boolean {
 
 export default function TopBrandManagementPanel() {
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
+  const { can, countrySet = "all" } = usePermissions();
   const canManageBrands = can("brands:manage");
+  const marketFilterOptions = filterMarketOptions(
+    MARKET_FILTER_OPTIONS,
+    countrySet,
+  );
+  const [market, setMarket] = useState("");
   /** When non-null, unsaved edits for that device; otherwise use server order. */
   const [draftOrderDesktop, setDraftOrderDesktop] = useState<string[] | null>(
     null,
@@ -82,8 +89,8 @@ export default function TopBrandManagementPanel() {
   const [pickerSearch, setPickerSearch] = useState("");
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: TOP_BRANDS_QUERY_KEY,
-    queryFn: () => apiClient.getTopBrands(),
+    queryKey: [...TOP_BRANDS_QUERY_KEY, market],
+    queryFn: () => apiClient.getTopBrands(market || undefined),
   });
 
   const serverOrderDesktop = useMemo(
@@ -118,8 +125,9 @@ export default function TopBrandManagementPanel() {
       page: 1,
       limit: PICKER_RESULTS_LIMIT,
       country: "",
+      market,
     }),
-    [pickerSearch],
+    [pickerSearch, market],
   );
 
   const {
@@ -226,14 +234,19 @@ export default function TopBrandManagementPanel() {
 
   const saveMutation = useMutation({
     mutationFn: () =>
-      apiClient.saveTopBrands({
-        brandsDesktop,
-        brandsMobile,
-      }),
+      apiClient.saveTopBrands(
+        {
+          brandsDesktop,
+          brandsMobile,
+        },
+        market || undefined,
+      ),
     onSuccess: () => {
       setDraftOrderDesktop(null);
       setDraftOrderMobile(null);
-      void queryClient.invalidateQueries({ queryKey: TOP_BRANDS_QUERY_KEY });
+      void queryClient.invalidateQueries({
+        queryKey: [...TOP_BRANDS_QUERY_KEY, market],
+      });
       toast.success("Top brands saved.");
     },
     onError: (err) => {
@@ -345,6 +358,30 @@ export default function TopBrandManagementPanel() {
           <strong className="font-medium">Top Brands</strong> on each offer;
           this screen controls the curated homepage sequence consumers see.
         </p>
+        <div className="pt-2">
+          <label
+            htmlFor="top-brands-market"
+            className="mb-1.5 block text-xs font-medium text-gray-600 dark:text-gray-300"
+          >
+            Market
+          </label>
+          <select
+            id="top-brands-market"
+            value={market}
+            onChange={(event) => {
+              setMarket(event.target.value);
+              setDraftOrderDesktop(null);
+              setDraftOrderMobile(null);
+            }}
+            className="shadow-theme-xs h-11 w-full max-w-xs rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
+          >
+            {marketFilterOptions.map((opt) => (
+              <option key={opt.label} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
         {!canManageBrands ? (
           <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
             You have read-only access. Ask an admin with Brands Management

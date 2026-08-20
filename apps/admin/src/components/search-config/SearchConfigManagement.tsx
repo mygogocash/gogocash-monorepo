@@ -19,6 +19,7 @@ import { pathImage } from "@/utils/helper";
 import toast from "react-hot-toast";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePermissions } from "@/hooks/usePermissions";
+import { filterCountryOptions } from "@/lib/rbac/geoScope";
 import SearchRulesSummary from "./SearchRulesSummary";
 import {
   normalizeSearchRuleKeywords,
@@ -52,6 +53,10 @@ export default function SearchConfigManagement() {
   const qc = useQueryClient();
   const permissions = usePermissions();
   const canManage = permissions.ready && permissions.can("brands:manage");
+  const countryOptions = filterCountryOptions(
+    OFFERS_COUNTRY_FILTER_OPTIONS,
+    permissions.countrySet ?? "all",
+  );
 
   // Rule builder state.
   const [pickerSearch, setPickerSearch] = useState("");
@@ -112,17 +117,17 @@ export default function SearchConfigManagement() {
 
   // Country combobox — type to filter the list; "All countries" clears it.
   const countryLabel = pickerCountry
-    ? (OFFERS_COUNTRY_FILTER_OPTIONS.find((o) => o.value === pickerCountry)
-        ?.label ?? pickerCountry)
+    ? (countryOptions.find((o) => o.value === pickerCountry)?.label ??
+      pickerCountry)
     : "";
   const countryMatches = useMemo(() => {
     const q = countryQuery.trim().toLowerCase();
-    if (!q) return OFFERS_COUNTRY_FILTER_OPTIONS;
-    return OFFERS_COUNTRY_FILTER_OPTIONS.filter(
+    if (!q) return countryOptions;
+    return countryOptions.filter(
       (o) =>
         o.label.toLowerCase().includes(q) || o.value.toLowerCase().includes(q),
     );
-  }, [countryQuery]);
+  }, [countryOptions, countryQuery]);
   function selectCountry(value: string) {
     setPickerCountry(value);
     setCountryQuery("");

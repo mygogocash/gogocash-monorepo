@@ -118,6 +118,12 @@ export function useAdminSession(deps: Deps = {}): UseAdminSession {
             _id: session._id,
             role: session.role,
             writesEnabled: session.writes_enabled === true,
+            ...("scope" in session && session.scope
+              ? { scope: session.scope }
+              : {}),
+            ...("countrySet" in session && session.countrySet !== undefined
+              ? { countrySet: session.countrySet }
+              : {}),
           },
         });
       } catch (error) {

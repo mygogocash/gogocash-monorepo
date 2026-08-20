@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   push: vi.fn(),
   patch: vi.fn(),
   searchParams: new URLSearchParams(),
+  countrySet: "all" as "all" | readonly string[],
 }));
 
 vi.mock("@/hooks/useApi", () => ({
@@ -38,6 +39,15 @@ vi.mock("@/hooks/useApi", () => ({
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mocks.push, replace: mocks.replace }),
   useSearchParams: () => mocks.searchParams,
+}));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: () => true,
+    countrySet: mocks.countrySet,
+    canMutateGlobal: true,
+    isHq: mocks.countrySet === "all",
+  }),
 }));
 
 vi.mock("@/lib/axios/client", () => ({
@@ -99,6 +109,7 @@ describe("ConversionTable market filter", () => {
     mocks.patch.mockReset();
     mocks.getConversion.mockReset().mockResolvedValue(page());
     mocks.searchParams = new URLSearchParams();
+    mocks.countrySet = "all";
   });
 
   afterEach(() => {
@@ -175,6 +186,18 @@ describe("ConversionTable market filter", () => {
 
     await screen.findByText(/Shopee/);
     expect(marketCellText()).toBe("PH");
+  });
+
+  it("given a TH country set > then Vietnam is not a market option", async () => {
+    mocks.countrySet = ["TH"];
+    render(<ConversionTable />);
+
+    await waitFor(() => expect(mocks.getConversion).toHaveBeenCalledTimes(1));
+    const options = within(marketSelect())
+      .getAllByRole("option")
+      .map((option) => option.getAttribute("value"));
+    expect(options).toEqual(["", "TH"]);
+    expect(options).not.toContain("VN");
   });
 
   it("renders an unattributed conversion as a dash, not TH", async () => {

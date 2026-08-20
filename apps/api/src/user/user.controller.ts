@@ -13,6 +13,7 @@ import {
   UseInterceptors,
   Res,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
 import { UserService } from './user.service';
 import { MyCashbackClaimService } from './mycashback-claim.service';
@@ -25,6 +26,8 @@ import { UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { Types } from 'mongoose';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
 import { ApiBearerAuth, ApiSecurity } from '@nestjs/swagger';
@@ -40,6 +43,7 @@ export class UserController {
   constructor(
     private readonly userService: UserService,
     private readonly myCashbackClaimService: MyCashbackClaimService,
+    @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
@@ -166,7 +170,7 @@ export class UserController {
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('viewer')
   @Get()
-  findAll(
+  async findAll(
     @Query('limit') limit?: number,
     @Query('page') page?: number,
     @Query('search') search?: string,
@@ -176,8 +180,12 @@ export class UserController {
     // cannot reject it anyway. Ignoring beats a hard failure on a bookmarked
     // admin URL from before a market was retired.
     @Query('market') market?: string,
+    @Req() req?: Request,
   ) {
-    return this.userService.findAll(page, limit, search, market);
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    return this.userService.findAll(page, limit, search, market, access);
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)

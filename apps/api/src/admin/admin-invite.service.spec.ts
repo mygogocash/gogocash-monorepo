@@ -159,6 +159,7 @@ describe('AdminInviteService', () => {
           email: 'new@gogocash.co',
           purpose: 'invite',
           role: 'editor',
+          scope: { kind: 'hq' },
         }),
       );
       const mail = sendEmail.mock.calls[0][0];
@@ -195,6 +196,84 @@ describe('AdminInviteService', () => {
           deliveryStatus: 'accepted',
         }),
       );
+    });
+
+    it('stores an explicit country scope on the invite token', async () => {
+      const { service, tokenModel } = makeService({});
+
+      await service.invite('vn-lead@gogocash.co', 'admin', actor, {
+        kind: 'country',
+        countryCodes: ['VN'],
+      });
+
+      expect(
+        (tokenModel as unknown as { create: jest.Mock }).create,
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({
+          email: 'vn-lead@gogocash.co',
+          role: 'admin',
+          scope: { kind: 'country', countryCodes: ['VN'] },
+        }),
+      );
+    });
+
+    const SEA_ACCESS = {
+      scope: { kind: 'region' as const, regionIds: ['sea'] },
+      countrySet: ['TH', 'VN', 'PH', 'LA'] as const,
+    };
+    const TH_ACCESS = {
+      scope: { kind: 'country' as const, countryCodes: ['TH'] },
+      countrySet: ['TH'] as const,
+    };
+
+    it('requires an explicit scope from a region lead', async () => {
+      const { service } = makeService({});
+
+      await expect(
+        service.invite(
+          'vn-lead@gogocash.co',
+          'admin',
+          actor,
+          undefined,
+          SEA_ACCESS,
+        ),
+      ).rejects.toMatchObject({ message: 'Invite scope is required' });
+    });
+
+    it('lets a region lead invite a country user inside the region', async () => {
+      const { service, tokenModel } = makeService({});
+
+      await service.invite(
+        'vn-lead@gogocash.co',
+        'admin',
+        actor,
+        { kind: 'country', countryCodes: ['VN'] },
+        SEA_ACCESS,
+      );
+
+      expect(
+        (tokenModel as unknown as { create: jest.Mock }).create,
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({
+          scope: { kind: 'country', countryCodes: ['VN'] },
+        }),
+      );
+    });
+
+    it('rejects a country team inviting another admin', async () => {
+      const { service } = makeService({});
+
+      await expect(
+        service.invite(
+          'peer@gogocash.co',
+          'editor',
+          actor,
+          { kind: 'country', countryCodes: ['TH'] },
+          TH_ACCESS,
+        ),
+      ).rejects.toMatchObject({
+        message: 'Country teams cannot invite admin users.',
+      });
     });
 
     it('when two resends overlap > only the lease owner sends and the loser gets actionable 409', async () => {

@@ -8,6 +8,9 @@ const yesterday = new Date(Date.now() - 86400000).toISOString();
 const lastWeek = new Date(Date.now() - 7 * 86400000).toISOString();
 const nextWeek = new Date(Date.now() + 7 * 86400000).toISOString();
 
+const MOCK_HQ_SCOPE = { kind: "hq" as const };
+const MOCK_HQ_COUNTRY_SET = "all" as const;
+
 export const mockAdminUsers: Array<{
   _id: string;
   username: string;
@@ -19,6 +22,12 @@ export const mockAdminUsers: Array<{
   createdAt: string;
   updatedAt: string;
   __v: number;
+  scope?: {
+    kind: "hq" | "region" | "country";
+    regionIds?: string[];
+    countryCodes?: string[];
+  };
+  countrySet?: "all" | string[];
 }> = [
   {
     _id: "a1",
@@ -30,6 +39,8 @@ export const mockAdminUsers: Array<{
     createdAt: lastWeek,
     updatedAt: now,
     __v: 0,
+    scope: MOCK_HQ_SCOPE,
+    countrySet: MOCK_HQ_COUNTRY_SET,
   },
   {
     _id: "a2",
@@ -41,6 +52,8 @@ export const mockAdminUsers: Array<{
     createdAt: lastWeek,
     updatedAt: now,
     __v: 0,
+    scope: MOCK_HQ_SCOPE,
+    countrySet: MOCK_HQ_COUNTRY_SET,
   },
   {
     _id: "a3",
@@ -52,6 +65,8 @@ export const mockAdminUsers: Array<{
     createdAt: lastWeek,
     updatedAt: yesterday,
     __v: 0,
+    scope: MOCK_HQ_SCOPE,
+    countrySet: MOCK_HQ_COUNTRY_SET,
   },
   {
     _id: "a4",
@@ -63,6 +78,8 @@ export const mockAdminUsers: Array<{
     createdAt: lastWeek,
     updatedAt: yesterday,
     __v: 0,
+    scope: MOCK_HQ_SCOPE,
+    countrySet: MOCK_HQ_COUNTRY_SET,
   },
 ];
 

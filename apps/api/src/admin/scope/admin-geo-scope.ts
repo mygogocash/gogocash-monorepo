@@ -1,0 +1,458 @@
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
+
+import { countriesToIso2Tokens, toIso2Server } from 'src/utils/country';
+import { parseMarketListFilter } from 'src/utils/market';
+
+export const ADMIN_GEO_SCOPE_KINDS = ['hq', 'region', 'country'] as const;
+export type AdminGeoScopeKind = (typeof ADMIN_GEO_SCOPE_KINDS)[number];
+
+export type AdminGeoScope = {
+  kind: AdminGeoScopeKind;
+  regionIds?: string[];
+  countryCodes?: string[];
+};
+
+export type AdminRegionRecord = {
+  slug: string;
+  label: string;
+  countryCodes: string[];
+};
+
+export const HQ_SCOPE: AdminGeoScope = { kind: 'hq' };
+
+export const SEA_ADMIN_REGION: AdminRegionRecord = {
+  slug: 'sea',
+  label: 'Southeast Asia',
+  countryCodes: ['TH', 'VN', 'PH', 'LA'],
+};
+
+export type AdminCountrySet = 'all' | readonly string[];
+
+export type AdminGeoAccess = {
+  scope: AdminGeoScope;
+  countrySet: AdminCountrySet;
+};
+
+export const HQ_ACCESS: AdminGeoAccess = {
+  scope: HQ_SCOPE,
+  countrySet: 'all',
+};
+
+export const ADMIN_GEO_OUT_OF_SCOPE =
+  'This record is outside your assigned markets.';
+
+const LAUNCH_COUNTRY_LABEL: Record<string, string> = {
+  TH: 'Thailand',
+  VN: 'Vietnam',
+  PH: 'Philippines',
+  LA: 'Laos',
+};
+
+function isAdminGeoScopeKind(value: unknown): value is AdminGeoScopeKind {
+  return (
+    typeof value === 'string' &&
+    (ADMIN_GEO_SCOPE_KINDS as readonly string[]).includes(value)
+  );
+}
+
+function normalizeIso2Codes(values: readonly string[]): string[] {
+  const codes: string[] = [];
+  for (const value of values) {
+    const code = toIso2Server(value);
+    if (code && !codes.includes(code)) codes.push(code);
+  }
+  return codes;
+}
+
+function readScopeFields(value: unknown): {
+  kind?: unknown;
+  regionIds?: unknown;
+  countryCodes?: unknown;
+} {
+  if (value == null || typeof value !== 'object') return {};
+  return value as {
+    kind?: unknown;
+    regionIds?: unknown;
+    countryCodes?: unknown;
+  };
+}
+
+function readRegionIds(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((id): id is string => typeof id === 'string')
+    .map((id) => id.trim())
+    .filter(Boolean);
+}
+
+function readCountryCodes(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return normalizeIso2Codes(
+    value.filter((code): code is string => typeof code === 'string'),
+  );
+}
+
+/** Stored / missing scope. Never throws — missing or unknown kind is HQ. */
+export function parseAdminGeoScope(value: unknown): AdminGeoScope {
+  const raw = readScopeFields(value);
+  if (!isAdminGeoScopeKind(raw.kind) || raw.kind === 'hq') return HQ_SCOPE;
+  if (raw.kind === 'region') {
+    return { kind: 'region', regionIds: readRegionIds(raw.regionIds) };
+  }
+  return { kind: 'country', countryCodes: readCountryCodes(raw.countryCodes) };
+}
+
+/** Invite / PATCH payload. Rejects incomplete assignments instead of defaulting to HQ. */
+export function requireInviteAdminGeoScope(value: unknown): AdminGeoScope {
+  const raw = readScopeFields(value);
+  if (!isAdminGeoScopeKind(raw.kind)) {
+    throw new BadRequestException(
+      'Invite scope must be hq, region, or country',
+    );
+  }
+  if (raw.kind === 'hq') return { kind: 'hq' };
+  if (raw.kind === 'region') {
+    const regionIds = readRegionIds(raw.regionIds);
+    if (regionIds.length === 0) {
+      throw new BadRequestException(
+        'A region scope requires at least one region',
+      );
+    }
+    return { kind: 'region', regionIds };
+  }
+  const countryCodes = readCountryCodes(raw.countryCodes);
+  if (countryCodes.length === 0) {
+    throw new BadRequestException(
+      'A country scope requires at least one ISO-2 country',
+    );
+  }
+  return { kind: 'country', countryCodes };
+}
+
+export function resolveCountrySet(
+  scope: AdminGeoScope | null | undefined,
+  regions: readonly AdminRegionRecord[],
+): AdminCountrySet {
+  const resolved = scope ?? HQ_SCOPE;
+  if (resolved.kind === 'hq') return 'all';
+  if (resolved.kind === 'country') {
+    return normalizeIso2Codes(resolved.countryCodes ?? []);
+  }
+  const codes: string[] = [];
+  const slugs = new Set((resolved.regionIds ?? []).map((id) => id.trim()));
+  for (const region of regions) {
+    if (!slugs.has(region.slug)) continue;
+    for (const code of normalizeIso2Codes(region.countryCodes)) {
+      if (!codes.includes(code)) codes.push(code);
+    }
+  }
+  return codes;
+}
+
+export function isHqCountrySet(
+  countrySet: AdminCountrySet,
+): countrySet is 'all' {
+  return countrySet === 'all';
+}
+
+function countrySetIncludes(
+  countrySet: AdminCountrySet,
+  code: string | null | undefined,
+): boolean {
+  if (isHqCountrySet(countrySet)) return true;
+  const iso2 = toIso2Server(code);
+  return Boolean(iso2 && countrySet.includes(iso2));
+}
+
+function tokensIntersectCountrySet(
+  tokens: readonly string[] | null | undefined,
+  countrySet: AdminCountrySet,
+): boolean {
+  if (isHqCountrySet(countrySet)) return true;
+  return (tokens ?? []).some((token) => {
+    const iso2 = toIso2Server(token);
+    return (
+      iso2 === 'INTERNATIONAL' || iso2 === 'GLOBAL' || countrySet.includes(iso2)
+    );
+  });
+}
+
+function tokensSubsetOfCountrySet(
+  tokens: readonly string[] | null | undefined,
+  countrySet: AdminCountrySet,
+): boolean {
+  if (isHqCountrySet(countrySet)) return true;
+  const meaningful = (tokens ?? [])
+    .map((token) => toIso2Server(token))
+    .filter(
+      (token) => token && token !== 'INTERNATIONAL' && token !== 'GLOBAL',
+    );
+  if (meaningful.length === 0) return false;
+  return meaningful.every((token) => countrySet.includes(token));
+}
+
+export function canMutateGlobalBrand(kind: AdminGeoScopeKind): boolean {
+  return kind === 'hq' || kind === 'region';
+}
+
+export type ClampResult =
+  | { kind: 'unrestricted' }
+  | { kind: 'value'; value: string }
+  | { kind: 'empty' };
+
+export function clampRequestedCountry(
+  requested: string | null | undefined,
+  countrySet: AdminCountrySet,
+): ClampResult {
+  const trimmed = requested?.trim() ?? '';
+  if (isHqCountrySet(countrySet)) {
+    return trimmed
+      ? { kind: 'value', value: trimmed }
+      : { kind: 'unrestricted' };
+  }
+  if (!trimmed) return { kind: 'unrestricted' };
+  return countrySetIncludes(countrySet, trimmed)
+    ? { kind: 'value', value: trimmed }
+    : { kind: 'empty' };
+}
+
+export function clampRequestedMarket(
+  requested: string | null | undefined,
+  countrySet: AdminCountrySet,
+): ClampResult {
+  const market = parseMarketListFilter(requested);
+  if (isHqCountrySet(countrySet)) {
+    return market ? { kind: 'value', value: market } : { kind: 'unrestricted' };
+  }
+  if (!requested?.trim()) return { kind: 'unrestricted' };
+  if (!market) return { kind: 'empty' };
+  return countrySetIncludes(countrySet, market)
+    ? { kind: 'value', value: market }
+    : { kind: 'empty' };
+}
+
+export function defaultCountryLabelForAccess(access: AdminGeoAccess): string {
+  if (isHqCountrySet(access.countrySet)) return 'Thailand';
+  const first = access.countrySet[0];
+  return (first && LAUNCH_COUNTRY_LABEL[first]) || first || 'Thailand';
+}
+
+export function assertInScope(
+  countryCodes: readonly string[],
+  countrySet: AdminCountrySet,
+): void {
+  if (isHqCountrySet(countrySet)) return;
+  if (!tokensSubsetOfCountrySet(countryCodes, countrySet)) {
+    throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+  }
+}
+
+export function assertCanMutateGlobal(access: AdminGeoAccess): void {
+  if (!canMutateGlobalBrand(access.scope.kind)) {
+    throw new ForbiddenException(
+      'Country teams cannot change worldwide brand settings.',
+    );
+  }
+}
+
+/**
+ * HQ may assign any valid invite scope (omitted scope still defaults to HQ
+ * at the invite service). Region leads may only mint country scopes inside
+ * their countrySet. Country teams cannot invite.
+ */
+export function assertActorCanInvite(
+  actorAccess: AdminGeoAccess,
+  assigned: AdminGeoScope,
+): void {
+  if (isHqCountrySet(actorAccess.countrySet)) return;
+  if (actorAccess.scope.kind === 'country') {
+    throw new ForbiddenException('Country teams cannot invite admin users.');
+  }
+  if (assigned.kind !== 'country') {
+    throw new ForbiddenException(
+      'Region leads can only invite country-scoped users.',
+    );
+  }
+  const assignedCodes = assigned.countryCodes ?? [];
+  if (
+    assignedCodes.length === 0 ||
+    !assignedCodes.every((code) =>
+      countrySetIncludes(actorAccess.countrySet, code),
+    )
+  ) {
+    throw new ForbiddenException(
+      'Invite countries must stay inside your region.',
+    );
+  }
+}
+
+export function brandIsReadable(input: {
+  isGlobal?: boolean;
+  defaultCountry?: string;
+  variantTokens: readonly string[];
+  countrySet: AdminCountrySet;
+}): boolean {
+  if (isHqCountrySet(input.countrySet)) return true;
+  if (input.isGlobal) return true;
+  if (countrySetIncludes(input.countrySet, input.defaultCountry)) return true;
+  return tokensIntersectCountrySet(input.variantTokens, input.countrySet);
+}
+
+export function brandIsMutable(input: {
+  isGlobal?: boolean;
+  defaultCountry?: string;
+  variantTokens: readonly string[];
+  access: AdminGeoAccess;
+}): boolean {
+  if (isHqCountrySet(input.access.countrySet)) return true;
+  if (input.isGlobal && !canMutateGlobalBrand(input.access.scope.kind)) {
+    return false;
+  }
+  if (countrySetIncludes(input.access.countrySet, input.defaultCountry)) {
+    return true;
+  }
+  return tokensIntersectCountrySet(
+    input.variantTokens,
+    input.access.countrySet,
+  );
+}
+
+export function offerIsReadable(
+  tokens: readonly string[] | null | undefined,
+  countrySet: AdminCountrySet,
+): boolean {
+  return tokensIntersectCountrySet(tokens, countrySet);
+}
+
+export function offerIsWritable(
+  tokens: readonly string[] | null | undefined,
+  access: AdminGeoAccess,
+): boolean {
+  if (isHqCountrySet(access.countrySet)) return true;
+  const normalized = (tokens ?? []).map((token) => toIso2Server(token));
+  if (normalized.includes('INTERNATIONAL') || normalized.includes('GLOBAL')) {
+    return canMutateGlobalBrand(access.scope.kind);
+  }
+  return tokensSubsetOfCountrySet(normalized, access.countrySet);
+}
+
+export function assertBrandReadable(input: {
+  isGlobal?: boolean;
+  defaultCountry?: string;
+  variantTokens: readonly string[];
+  countrySet: AdminCountrySet;
+}): void {
+  if (!brandIsReadable(input)) {
+    throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+  }
+}
+
+export function assertBrandMutable(input: {
+  isGlobal?: boolean;
+  defaultCountry?: string;
+  variantTokens: readonly string[];
+  access: AdminGeoAccess;
+}): void {
+  if (!brandIsMutable(input)) {
+    throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+  }
+}
+
+export function assertOfferReadable(
+  tokens: readonly string[] | null | undefined,
+  countrySet: AdminCountrySet,
+): void {
+  if (!offerIsReadable(tokens, countrySet)) {
+    throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+  }
+}
+
+export function assertOfferWritable(
+  tokens: readonly string[] | null | undefined,
+  access: AdminGeoAccess,
+): void {
+  if (!offerIsWritable(tokens, access)) {
+    throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+  }
+}
+
+export function countrySetInClause(
+  countrySet: AdminCountrySet,
+): { countries_iso: { $in: string[] } } | null {
+  if (isHqCountrySet(countrySet) || countrySet.length === 0) return null;
+  return {
+    countries_iso: {
+      $in: [...countrySet, 'INTERNATIONAL', 'GLOBAL'],
+    },
+  };
+}
+
+/** Launch-market field on users / conversions / withdraws. */
+export function marketScopeFilter(
+  countrySet: AdminCountrySet,
+): { market: { $in: string[] } } | null {
+  if (isHqCountrySet(countrySet) || countrySet.length === 0) return null;
+  return { market: { $in: [...countrySet] } };
+}
+
+export function mergeMarketScope<T extends Record<string, unknown>>(
+  filter: T,
+  countrySet: AdminCountrySet,
+): T {
+  const market = marketScopeFilter(countrySet);
+  return market ? ({ ...filter, ...market } as T) : filter;
+}
+
+export function formatAdminScopeLabel(
+  access: AdminGeoAccess,
+  regions: readonly AdminRegionRecord[] = [SEA_ADMIN_REGION],
+): string {
+  if (isHqCountrySet(access.countrySet)) return 'All markets';
+  if (access.scope.kind === 'region') {
+    const labels = (access.scope.regionIds ?? [])
+      .map(
+        (slug) => regions.find((region) => region.slug === slug)?.label ?? slug,
+      )
+      .join(', ');
+    return `Viewing: ${labels} (${access.countrySet.length} countries)`;
+  }
+  const names = access.countrySet
+    .map((code) => LAUNCH_COUNTRY_LABEL[code] ?? code)
+    .join(', ');
+  return `Viewing: ${names}`;
+}
+
+export type AdminGeoPresentation = {
+  scope: AdminGeoScope;
+  countrySet: 'all' | string[];
+};
+
+export function presentAdminGeo(access: AdminGeoAccess): AdminGeoPresentation {
+  return {
+    scope: access.scope,
+    countrySet: isHqCountrySet(access.countrySet)
+      ? 'all'
+      : [...access.countrySet],
+  };
+}
+
+export function resolveAccessFromUser(
+  user: { scope?: unknown } | null | undefined,
+  regions: readonly AdminRegionRecord[],
+): AdminGeoAccess {
+  const scope = parseAdminGeoScope(user?.scope);
+  return {
+    scope,
+    countrySet: resolveCountrySet(scope, regions),
+  };
+}
+
+export function tokensFromOffer(offer: {
+  countries_iso?: readonly string[] | null;
+  countries?: string | null;
+}): string[] {
+  if (offer.countries_iso && offer.countries_iso.length > 0) {
+    return [...offer.countries_iso];
+  }
+  return countriesToIso2Tokens(offer.countries);
+}

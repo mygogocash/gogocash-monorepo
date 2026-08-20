@@ -107,6 +107,17 @@ import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { anomalousApprovedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { marketListFilterMatch, parseMarketListFilter } from 'src/utils/market';
+import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  HQ_ACCESS,
+  assertCanMutateGlobal,
+  assertOfferWritable,
+  clampRequestedMarket,
+  isHqCountrySet,
+  mergeMarketScope,
+  tokensFromOffer,
+  type AdminGeoAccess,
+} from './scope/admin-geo-scope';
 import { normalizeConversionStatus } from 'src/involve/involve-postback.mapper';
 import {
   mongoCaseInsensitiveRegex,
@@ -121,6 +132,13 @@ import {
   requireTrimmedString,
 } from 'src/common/mongo-query';
 import { resolveAdminOfferLinkFields } from './admin-offer-link-fields';
+import {
+  presentAdminGeo,
+  requireInviteAdminGeoScope,
+  resolveAccessFromUser,
+  SEA_ADMIN_REGION,
+  type AdminGeoScope,
+} from './scope/admin-geo-scope';
 import { buildFeeRateUpdate } from './fee-rate-update';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import { PolicyMediaCleanupService } from 'src/policy/policy-media-cleanup.service';
@@ -314,6 +332,17 @@ function isSuperadminRole(role: unknown): boolean {
   );
 }
 
+function adminGeoScopesEqual(left: unknown, right: AdminGeoScope): boolean {
+  const a = resolveAccessFromUser({ scope: left }, [SEA_ADMIN_REGION]).scope;
+  return (
+    a.kind === right.kind &&
+    JSON.stringify(a.regionIds ?? []) ===
+      JSON.stringify(right.regionIds ?? []) &&
+    JSON.stringify(a.countryCodes ?? []) ===
+      JSON.stringify(right.countryCodes ?? [])
+  );
+}
+
 @Injectable()
 export class AdminService {
   /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
@@ -415,6 +444,7 @@ export class AdminService {
         .select('-password')
         .skip(skip)
         .limit(limit)
+        .lean()
         .exec(),
       this.userAdminModel.countDocuments(query).exec(),
     ]);
@@ -422,7 +452,10 @@ export class AdminService {
     const totalPages = Math.ceil(total / limit);
 
     return {
-      data,
+      data: data.map((row) => ({
+        ...row,
+        ...presentAdminGeo(resolveAccessFromUser(row, [SEA_ADMIN_REGION])),
+      })),
       pagination: {
         page,
         limit,
@@ -462,17 +495,33 @@ export class AdminService {
         if (!previous) {
           throw new NotFoundException('Admin user not found.');
         }
-        if (String(previous.role) === role) {
+        const nextScope =
+          updateAdminDto.scope !== undefined
+            ? requireInviteAdminGeoScope(updateAdminDto.scope)
+            : undefined;
+        const roleUnchanged = String(previous.role) === role;
+        const scopeUnchanged =
+          nextScope === undefined ||
+          adminGeoScopesEqual(previous.scope, nextScope);
+        if (roleUnchanged && scopeUnchanged) {
           return { previous, updated: previous, changed: false };
         }
-        if (isSuperadminRole(previous.role) && !isSuperadminRole(role)) {
+        if (
+          !roleUnchanged &&
+          isSuperadminRole(previous.role) &&
+          !isSuperadminRole(role)
+        ) {
           await this.assertAnotherSuperadminExists(session);
         }
+
+        const patch: { role?: string; scope?: AdminGeoScope } = {};
+        if (!roleUnchanged) patch.role = role;
+        if (nextScope !== undefined) patch.scope = nextScope;
 
         const updated = await this.userAdminModel
           .findOneAndUpdate(
             { _id: adminId, role: previous.role },
-            mongoSetUpdate({ role }),
+            mongoSetUpdate(patch),
             { returnDocument: 'after', session },
           )
           .select('-password')
@@ -487,14 +536,19 @@ export class AdminService {
             actor_type: 'admin',
             actor_id: actorId,
             actor_label: actorLabel,
-            action: 'admin_role.changed',
+            action: roleUnchanged
+              ? 'admin_scope.changed'
+              : 'admin_role.changed',
             entity_type: 'admin_user',
             entity_id: String(updated._id),
-            summary: `Admin role ${previous.role} → ${updated.role}`,
+            summary: roleUnchanged
+              ? `Admin scope updated for ${updated.email}`
+              : `Admin role ${previous.role} → ${updated.role}`,
             metadata: {
               email: updated.email,
               previous_role: previous.role,
               role: updated.role,
+              ...(nextScope !== undefined ? { scope: nextScope } : {}),
             },
           },
           session,
@@ -1056,7 +1110,21 @@ export class AdminService {
      * same query string.
      */
     excludeStatus?: string,
+    access: AdminGeoAccess = HQ_ACCESS,
   ) {
+    const clamped = clampRequestedMarket(market, access.countrySet);
+    if (clamped.kind === 'empty') {
+      return {
+        data: [],
+        pagination: {
+          page,
+          limit,
+          total: 0,
+          totalPages: 0,
+        },
+      };
+    }
+    const requestedMarket = clamped.kind === 'value' ? clamped.value : market;
     const skip = (page - 1) * limit;
     // Status/method are exact-match filters (from the admin table dropdowns);
     // search is a free-text regex that narrows *within* the selected filters.
@@ -1084,7 +1152,7 @@ export class AdminService {
     // Parsed, never interpolated — `parseMarketListFilter` only ever returns a
     // member of SUPPORTED_MARKETS or undefined, so this clause cannot carry a
     // caller-controlled operator either.
-    const marketFilter = parseMarketListFilter(market);
+    const marketFilter = parseMarketListFilter(requestedMarket);
     if (marketFilter) query.market = marketListFilterMatch(marketFilter);
     if (search) {
       const safeSearch = escapeRegexLiteral(String(search));
@@ -1102,16 +1170,17 @@ export class AdminService {
     // a MISSING field too, so every row written before companions existed (and
     // any legacy MyCashback row that never got a parent) still lists normally.
     query.parent_withdraw_id = null;
+    const scopedQuery = mergeMarketScope(query, access.countrySet);
 
     const [data, total] = await Promise.all([
       this.withdrawModel
-        .find(query)
+        .find(scopedQuery)
         .populate('user_id', 'username email address _id')
         .skip(skip)
         .limit(limit)
         .sort({ createdAt: -1 })
         .exec(),
-      this.withdrawModel.countDocuments(query).exec(),
+      this.withdrawModel.countDocuments(scopedQuery).exec(),
     ]);
 
     const parentIds = (data ?? []).map((row) => row?._id).filter(Boolean);
@@ -1199,12 +1268,29 @@ export class AdminService {
     status?: string,
     /** #1890 — optional launch-market scope; see `getWithdrawAll`. */
     market?: string,
+    access: AdminGeoAccess = HQ_ACCESS,
   ) {
+    const clamped = clampRequestedMarket(market, access.countrySet);
+    if (clamped.kind === 'empty') {
+      return {
+        data: [],
+        pagination: {
+          page,
+          limit,
+          total: 0,
+          totalPages: 0,
+        },
+      };
+    }
+    const requestedMarket = clamped.kind === 'value' ? clamped.value : market;
     const fee = await this.feeRateModel.findOne().exec();
     if (!fee) {
       throw new HttpException({ message: 'Fee rate not found' }, 400);
     }
-    const filter = this.buildConversionListFilter(search, key, status, market);
+    const filter = mergeMarketScope(
+      this.buildConversionListFilter(search, key, status, requestedMarket),
+      access.countrySet,
+    );
 
     const skip = (page - 1) * limit;
 
@@ -1409,7 +1495,12 @@ export class AdminService {
     };
   }
 
-  async updateFeeRate(updateFeeRateDto: UpdateFeeRateDto, id: string) {
+  async updateFeeRate(
+    updateFeeRateDto: UpdateFeeRateDto,
+    id: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    assertCanMutateGlobal(access);
     const objectId = requireObjectId(id);
     const update = buildFeeRateUpdate(updateFeeRateDto);
     const feeRate = await this.feeRateModel.findOne({ _id: objectId }).exec();
@@ -1492,9 +1583,29 @@ export class AdminService {
     }
   }
 
+  private resolveMerchandisingMarket(
+    market: string | undefined,
+    access: AdminGeoAccess,
+  ):
+    | { kind: 'legacy' }
+    | { kind: 'empty' }
+    | { kind: 'market'; market: string } {
+    if (isHqCountrySet(access.countrySet) && !market?.trim()) {
+      return { kind: 'legacy' };
+    }
+    const clamped = clampRequestedMarket(market, access.countrySet);
+    if (clamped.kind === 'empty') return { kind: 'empty' };
+    if (clamped.kind === 'value') {
+      return { kind: 'market', market: clamped.value };
+    }
+    const first = access.countrySet[0];
+    return first ? { kind: 'market', market: first } : { kind: 'empty' };
+  }
+
   /** #479 — Top brands may only reference active (non-disabled) offers. */
   private async assertTopBrandOffersEligible(
     offerIds: readonly string[],
+    access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<void> {
     const unique = [
       ...new Set(
@@ -1507,7 +1618,7 @@ export class AdminService {
 
     const offers = await this.offerModel
       .find({ _id: { $in: unique } })
-      .select('_id disabled status')
+      .select('_id disabled status countries_iso countries')
       .lean()
       .exec();
     const byId = new Map(
@@ -1525,6 +1636,10 @@ export class AdminService {
         .toLowerCase();
       if (status === 'pending_review' || status === 'rejected') {
         bad.push(id);
+        continue;
+      }
+      if (!isHqCountrySet(access.countrySet)) {
+        assertOfferWritable(tokensFromOffer(offer), access);
       }
     }
     if (bad.length > 0) {
@@ -2777,7 +2892,11 @@ export class AdminService {
     return { message: successMessage };
   }
 
-  updateBannerHome(updateData: UpdateBannerHomeDto) {
+  updateBannerHome(
+    updateData: UpdateBannerHomeDto,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    assertCanMutateGlobal(access);
     return this.updateBanner(
       updateData,
       this.bannerModel,
@@ -2786,14 +2905,19 @@ export class AdminService {
     );
   }
 
-  updateAllBrandBanner(updateData: UpdateBannerHomeDto) {
-    return this.updateSpecificPageBanner('all-brands', updateData);
+  updateAllBrandBanner(
+    updateData: UpdateBannerHomeDto,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    return this.updateSpecificPageBanner('all-brands', updateData, access);
   }
 
   async updateSpecificPageBanner(
     targetValue: string,
     updateData: UpdateSpecificPageBannerDto | UpdateBannerHomeDto,
+    access: AdminGeoAccess = HQ_ACCESS,
   ) {
+    assertCanMutateGlobal(access);
     const target = requireSpecificPageBannerTarget(targetValue);
     return this.updateBanner(
       updateData,
@@ -2915,8 +3039,27 @@ export class AdminService {
   }
 
   /** Saved homepage top-brand config for the admin editor. */
-  async getTopBrands() {
-    const config = await this.topBrandConfigModel.findOne().lean().exec();
+  async getTopBrands(market?: string, access: AdminGeoAccess = HQ_ACCESS) {
+    const resolved = this.resolveMerchandisingMarket(market, access);
+    if (resolved.kind === 'empty') {
+      return {
+        order: [],
+        orderDesktop: [],
+        orderMobile: [],
+        brands: [],
+        brandsDesktop: [],
+        brandsMobile: [],
+        items: [],
+        maxBrands: MAX_TOP_BRANDS,
+      };
+    }
+    const config =
+      resolved.kind === 'legacy'
+        ? await this.topBrandConfigModel.findOne().lean().exec()
+        : await this.topBrandConfigModel
+            .findOne({ market: resolved.market })
+            .lean()
+            .exec();
     const brandsDesktop = resolveDeviceBrandEntries(config, 'desktop');
     const brandsMobile = resolveDeviceBrandEntries(config, 'mobile');
     const orderDesktop = brandsDesktop.map((entry) => entry.offerId);
@@ -3016,6 +3159,8 @@ export class AdminService {
       | SaveTopBrandsDto
       | null
       | undefined,
+    market?: string,
+    access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const body: Partial<SaveTopBrandsDto> = Array.isArray(input)
       ? { brands: input }
@@ -3040,16 +3185,22 @@ export class AdminService {
       );
       await this.assertTopBrandOffersEligible(
         topBrandMemberIds(brandsDesktop, brandsMobile),
+        access,
       );
       const [persistedDesktop, persistedMobile] =
         await this.attachCanonicalTopBrandIds(brandsDesktop, brandsMobile);
+      const resolved = this.resolveMerchandisingMarket(market, access);
+      if (resolved.kind === 'empty') {
+        throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+      }
       await this.topBrandConfigModel.updateOne(
-        {},
+        resolved.kind === 'legacy' ? {} : { market: resolved.market },
         {
           $set: {
             brands: persistedDesktop,
             brandsDesktop: persistedDesktop,
             brandsMobile: persistedMobile,
+            ...(resolved.kind === 'market' ? { market: resolved.market } : {}),
           },
         },
         { upsert: true },
@@ -3074,17 +3225,23 @@ export class AdminService {
     }
     await this.assertTopBrandOffersEligible(
       topBrandMemberIds(normalizedBrands, normalizedBrands),
+      access,
     );
     const [persistedBrands] =
       await this.attachCanonicalTopBrandIds(normalizedBrands);
+    const resolved = this.resolveMerchandisingMarket(market, access);
+    if (resolved.kind === 'empty') {
+      throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+    }
 
     await this.topBrandConfigModel.updateOne(
-      {},
+      resolved.kind === 'legacy' ? {} : { market: resolved.market },
       {
         $set: {
           brands: persistedBrands,
           brandsDesktop: persistedBrands,
           brandsMobile: persistedBrands,
+          ...(resolved.kind === 'market' ? { market: resolved.market } : {}),
         },
       },
       { upsert: true },
@@ -3107,9 +3264,23 @@ export class AdminService {
    * rail's device lists are returned with live-recomputed cashback, and a
    * shared `items` offer catalog lets the panel render brand names/logos.
    */
-  async getLandingRails() {
+  async getLandingRails(market?: string, access: AdminGeoAccess = HQ_ACCESS) {
+    const resolved = this.resolveMerchandisingMarket(market, access);
+    if (resolved.kind === 'empty') {
+      return {
+        rails: [],
+        items: [],
+        maxRails: MAX_LANDING_RAILS,
+        maxBrands: MAX_LANDING_RAIL_BRANDS,
+      };
+    }
     const rails = sortLandingRails(
-      await this.landingRailConfigModel.find().lean().exec(),
+      resolved.kind === 'legacy'
+        ? await this.landingRailConfigModel.find().lean().exec()
+        : await this.landingRailConfigModel
+            .find({ market: resolved.market })
+            .lean()
+            .exec(),
     );
 
     const unionIds = [
@@ -3175,7 +3346,15 @@ export class AdminService {
    * `railId`. Each rail's curated offers are validated for eligibility exactly
    * like Top brands. Cashback is never trusted from the client.
    */
-  async saveLandingRails(input: SaveLandingRailsDto | null | undefined) {
+  async saveLandingRails(
+    input: SaveLandingRailsDto | null | undefined,
+    market?: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    const resolved = this.resolveMerchandisingMarket(market, access);
+    if (resolved.kind === 'empty') {
+      throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+    }
     const rails = normalizeLandingRailsForSave(input?.rails);
 
     for (const rail of rails) {
@@ -3189,33 +3368,61 @@ export class AdminService {
       }
     }
 
-    await this.assertTopBrandOffersEligible(landingRailMemberIds(rails));
+    await this.assertTopBrandOffersEligible(
+      landingRailMemberIds(rails),
+      access,
+    );
 
     const keepRailIds = rails.map((rail) => rail.railId);
     // Remove rails the admin dropped from the list (replace-set semantics).
+    // Country / explicit-market writes must not delete HQ rails that share
+    // a railId — the unique key is still global this pass.
     await this.landingRailConfigModel
-      .deleteMany({ railId: { $nin: keepRailIds } })
+      .deleteMany(
+        resolved.kind === 'legacy'
+          ? { railId: { $nin: keepRailIds } }
+          : { market: resolved.market, railId: { $nin: keepRailIds } },
+      )
       .exec();
 
     for (const rail of rails) {
-      await this.landingRailConfigModel.updateOne(
-        { railId: rail.railId },
-        {
-          $set: {
-            railId: rail.railId,
-            title: rail.title,
-            emoji: rail.emoji,
-            link: rail.link,
-            cardVariant: rail.cardVariant,
-            position: rail.position,
-            enabled: rail.enabled,
-            brands: rail.brands,
-            brandsDesktop: rail.brandsDesktop,
-            brandsMobile: rail.brandsMobile,
+      try {
+        await this.landingRailConfigModel.updateOne(
+          resolved.kind === 'legacy'
+            ? { railId: rail.railId }
+            : { railId: rail.railId, market: resolved.market },
+          {
+            $set: {
+              railId: rail.railId,
+              title: rail.title,
+              emoji: rail.emoji,
+              link: rail.link,
+              cardVariant: rail.cardVariant,
+              position: rail.position,
+              enabled: rail.enabled,
+              brands: rail.brands,
+              brandsDesktop: rail.brandsDesktop,
+              brandsMobile: rail.brandsMobile,
+              ...(resolved.kind === 'market'
+                ? { market: resolved.market }
+                : {}),
+            },
           },
-        },
-        { upsert: true },
-      );
+          { upsert: true },
+        );
+      } catch (error) {
+        if (
+          error &&
+          typeof error === 'object' &&
+          'code' in error &&
+          error.code === 11000
+        ) {
+          throw new BadRequestException(
+            'A landing rail with this id already exists in another market.',
+          );
+        }
+        throw error;
+      }
     }
 
     return { success: true, rails };

@@ -31,6 +31,7 @@ import {
 } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { ROLES_KEY } from 'src/admin/roles.decorator';
+import { PERMISSIONS_KEY } from 'src/admin/permissions.decorator';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 
 /**
@@ -401,6 +402,12 @@ describe('WithdrawController', () => {
           WithdrawController.prototype.approveWithdraw,
         ),
       ).toEqual(['approver']);
+      expect(
+        Reflect.getMetadata(
+          PERMISSIONS_KEY,
+          WithdrawController.prototype.approveWithdraw,
+        ),
+      ).toEqual(['withdraw:approve']);
     });
   });
 
@@ -477,7 +484,41 @@ describe('WithdrawController', () => {
       expect(
         Reflect.getMetadata(ROLES_KEY, WithdrawController.prototype.markPaid),
       ).toEqual(['approver']);
+      expect(
+        Reflect.getMetadata(
+          PERMISSIONS_KEY,
+          WithdrawController.prototype.markPaid,
+        ),
+      ).toEqual(['withdraw:approve']);
     });
+  });
+
+  describe('withdraw contact-change flow (account takeover)', () => {
+    it.each([
+      'sendUserContactOtp',
+      'verifyUserContactOtp',
+      'updateWithdrawUser',
+    ] as const)(
+      '%s > requires current approver authorization plus withdraw:approve',
+      (method) => {
+        const guards =
+          (Reflect.getMetadata(
+            '__guards__',
+            WithdrawController.prototype[method],
+          ) as unknown[]) ?? [];
+        expect(guards).toContain(AuthAdminGuard);
+        expect(guards).toContain(RolesGuard);
+        expect(
+          Reflect.getMetadata(ROLES_KEY, WithdrawController.prototype[method]),
+        ).toEqual(['approver']);
+        expect(
+          Reflect.getMetadata(
+            PERMISSIONS_KEY,
+            WithdrawController.prototype[method],
+          ),
+        ).toEqual(['withdraw:approve']);
+      },
+    );
   });
 
   describe('createBankTransfer', () => {

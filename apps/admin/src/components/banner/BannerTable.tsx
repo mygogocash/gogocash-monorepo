@@ -38,8 +38,9 @@ type BannerTableProps = {
 
 export default function BannerTable({ surfaceId = "home" }: BannerTableProps) {
   const cfg = BANNER_ADMIN_SURFACES[surfaceId];
-  const { can } = usePermissions();
-  const canManageBanners = can("banner:manage");
+  const { can, canMutateGlobal } = usePermissions();
+  const mayMutateGlobal = canMutateGlobal ?? true;
+  const canManageBanners = can("banner:manage") && mayMutateGlobal;
   const [openModal, setOpenModal] = useState<boolean>(false);
   const [openActionsId, setOpenActionsId] = useState<string | null>(null);
   const [clearingSlot, setClearingSlot] = useState<BannerSlotId | null>(null);

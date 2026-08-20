@@ -5,6 +5,8 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { Brand, BrandSchema } from '../brand/schemas/brand.schema';
+import { Offer, OfferSchema } from '../offer/schemas/offer.schema';
+import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
 import { User, UserSchema } from '../user/schemas/user.schema';
@@ -42,8 +44,10 @@ import {
 @Module({
   imports: [
     JwtModule.register({ secret: process.env.JWT_ADMIN_SECRET }),
+    AdminScopeModule,
     MongooseModule.forFeature([
       { name: Brand.name, schema: BrandSchema },
+      { name: Offer.name, schema: OfferSchema },
       { name: User.name, schema: UserSchema },
       { name: CatalogBanner.name, schema: CatalogBannerSchema },
       { name: CatalogProduct.name, schema: CatalogProductSchema },

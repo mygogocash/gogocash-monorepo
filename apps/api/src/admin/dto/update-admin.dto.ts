@@ -6,6 +6,7 @@ import {
 } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { CreateAdminDto } from './create-admin.dto';
+import { AdminGeoScopeDto } from './admin-auth.dto';
 import {
   registerDecorator,
   ValidationArguments,
@@ -60,6 +61,12 @@ export class UpdateAdminDto extends PartialType(CreateAdminDto) {
   @IsOptional()
   @IsIn(ADMIN_ASSIGNABLE_ROLES)
   role?: AdminAssignableRole;
+
+  @ApiPropertyOptional({ type: AdminGeoScopeDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => AdminGeoScopeDto)
+  scope?: AdminGeoScopeDto;
 }
 
 export const FEE_MAX_CAP_MODES = ['percent', 'fixed'] as const;

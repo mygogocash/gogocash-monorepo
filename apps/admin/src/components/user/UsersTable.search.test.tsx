@@ -24,6 +24,15 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: () => true,
+    countrySet: "all",
+    canMutateGlobal: true,
+    isHq: true,
+  }),
+}));
+
 vi.mock("./FormUpdate", () => ({ default: () => null }));
 vi.mock("./ViewMyCashback", () => ({ default: () => null }));
 

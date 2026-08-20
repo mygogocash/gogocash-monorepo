@@ -41,6 +41,11 @@ export class MissingOrderQueryDto {
   @IsOptional()
   @IsDateString()
   to?: string;
+
+  @ApiPropertyOptional({ description: 'Filter by offer / brand Mongo id' })
+  @IsOptional()
+  @IsString()
+  offerId?: string;
 }
 
 export class ApproveRejectDto {

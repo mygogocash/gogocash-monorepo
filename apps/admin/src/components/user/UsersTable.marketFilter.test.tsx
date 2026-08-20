@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   replace: vi.fn(),
   push: vi.fn(),
   searchParams: new URLSearchParams(),
+  countrySet: "all" as "all" | readonly string[],
 }));
 
 vi.mock("@/hooks/useApi", () => ({
@@ -38,6 +39,15 @@ vi.mock("@/hooks/useApi", () => ({
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mocks.push, replace: mocks.replace }),
   useSearchParams: () => mocks.searchParams,
+}));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: () => true,
+    countrySet: mocks.countrySet,
+    canMutateGlobal: true,
+    isHq: mocks.countrySet === "all",
+  }),
 }));
 
 vi.mock("./FormUpdate", () => ({ default: () => null }));
@@ -92,6 +102,7 @@ describe("UsersTable market filter", () => {
     mocks.push.mockReset();
     mocks.getUsers.mockReset().mockResolvedValue(page());
     mocks.searchParams = new URLSearchParams();
+    mocks.countrySet = "all";
   });
 
   afterEach(() => {
@@ -175,6 +186,18 @@ describe("UsersTable market filter", () => {
   // A user row written before the field existed carries no market. The API's
   // read filter folds those into the TH view, but the cell must not assert TH
   // for a record that never carried it.
+  it("given a TH country set > then Vietnam is not a market option", async () => {
+    mocks.countrySet = ["TH"];
+    render(<UsersTable />);
+
+    await waitFor(() => expect(mocks.getUsers).toHaveBeenCalledTimes(1));
+    const options = within(marketSelect())
+      .getAllByRole("option")
+      .map((option) => option.getAttribute("value"));
+    expect(options).toEqual(["", "TH"]);
+    expect(options).not.toContain("VN");
+  });
+
   it("renders an unmarked user as a dash, not TH", async () => {
     mocks.getUsers.mockResolvedValue(page([{ ...USER, market: undefined }]));
     render(<UsersTable />);

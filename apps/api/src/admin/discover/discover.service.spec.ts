@@ -65,4 +65,21 @@ describe('DiscoverService', () => {
       { returnDocument: 'after' },
     );
   });
+
+  it('blocks a country team from changing worldwide discover rails', async () => {
+    model.findOneAndUpdate.mockClear();
+    await expect(
+      service.addItem(
+        'trending',
+        { offer_id: '10' },
+        {
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH'],
+        },
+      ),
+    ).rejects.toMatchObject({
+      message: 'Country teams cannot change worldwide brand settings.',
+    });
+    expect(model.findOneAndUpdate).not.toHaveBeenCalled();
+  });
 });

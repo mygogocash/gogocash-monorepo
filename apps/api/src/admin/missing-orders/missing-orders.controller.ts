@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Optional,
   Post,
   Put,
   Param,
@@ -14,6 +15,8 @@ import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
+import { AdminScopeService } from '../scope/admin-scope.service';
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { MissingOrdersService } from './missing-orders.service';
 import {
   MissingOrderQueryDto,
@@ -27,50 +30,82 @@ import {
 @ApiSecurity('access-token')
 @ApiBearerAuth()
 export class MissingOrdersController {
-  constructor(private readonly missingOrdersService: MissingOrdersService) {}
+  constructor(
+    private readonly missingOrdersService: MissingOrdersService,
+    @Optional() private readonly adminScope?: AdminScopeService,
+  ) {}
+
+  private resolveAccess(req?: Request) {
+    return this.adminScope
+      ? this.adminScope.resolveFromRequest(req ?? {})
+      : Promise.resolve(HQ_ACCESS);
+  }
 
   @Roles('viewer')
   @Get('stats')
-  getStats() {
-    return this.missingOrdersService.getStats();
+  async getStats(@Req() req?: Request) {
+    return this.missingOrdersService.getStats(await this.resolveAccess(req));
   }
 
   @Roles('viewer')
   @Get()
-  findAll(@Query() query: MissingOrderQueryDto) {
-    return this.missingOrdersService.findAll(query);
+  async findAll(@Query() query: MissingOrderQueryDto, @Req() req?: Request) {
+    return this.missingOrdersService.findAll(
+      query,
+      await this.resolveAccess(req),
+    );
   }
 
   @Roles('viewer')
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.missingOrdersService.findOne(id);
+  async findOne(@Param('id') id: string, @Req() req?: Request) {
+    return this.missingOrdersService.findOne(id, await this.resolveAccess(req));
   }
 
   // Approval is workflow-only. It never posts cashback, wallet, or points.
   @Roles('approver')
   @Put(':id/approve')
-  approve(@Param('id') id: string, @Body() dto: ApproveRejectDto) {
-    return this.missingOrdersService.approve(id, dto.note);
+  async approve(
+    @Param('id') id: string,
+    @Body() dto: ApproveRejectDto,
+    @Req() req?: Request,
+  ) {
+    return this.missingOrdersService.approve(
+      id,
+      dto.note,
+      await this.resolveAccess(req),
+    );
   }
 
   @Roles('approver')
   @Put(':id/reject')
-  reject(@Param('id') id: string, @Body() dto: ApproveRejectDto) {
-    return this.missingOrdersService.reject(id, dto.note);
+  async reject(
+    @Param('id') id: string,
+    @Body() dto: ApproveRejectDto,
+    @Req() req?: Request,
+  ) {
+    return this.missingOrdersService.reject(
+      id,
+      dto.note,
+      await this.resolveAccess(req),
+    );
   }
 
   @Roles('approver')
   @Put(':id/assign')
-  assign(@Param('id') id: string, @Req() req: Request) {
+  async assign(@Param('id') id: string, @Req() req: Request) {
     const admin = req['user'] as { sub?: string } | undefined;
-    return this.missingOrdersService.assign(id, admin?.sub ?? '');
+    return this.missingOrdersService.assign(
+      id,
+      admin?.sub ?? '',
+      await this.resolveAccess(req),
+    );
   }
 
   // Writing a case note is a mutation — exclude read-only viewers.
   @Roles('support')
   @Post(':id/notes')
-  addNote(
+  async addNote(
     @Param('id') id: string,
     @Body() dto: AddNoteDto,
     @Req() req: Request,
@@ -78,6 +113,12 @@ export class MissingOrdersController {
     const admin = req['user'] as any;
     const adminId = admin?.sub ?? '';
     const adminName = admin?.username ?? admin?.email ?? '';
-    return this.missingOrdersService.addNote(id, adminId, adminName, dto.text);
+    return this.missingOrdersService.addNote(
+      id,
+      adminId,
+      adminName,
+      dto.text,
+      await this.resolveAccess(req),
+    );
   }
 }

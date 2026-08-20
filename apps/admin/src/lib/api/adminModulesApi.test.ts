@@ -193,6 +193,27 @@ describe("adminModulesApi", () => {
     });
   });
 
+  it("getMissingOrders__given_offerId__then_forwards_it_as_a_query_param", async () => {
+    mockClient.get.mockResolvedValueOnce({
+      data: {
+        data: [],
+        meta: { total: 0, page: 1, limit: 10, totalPages: 0 },
+      },
+    });
+
+    await getMissingOrders({
+      page: 1,
+      limit: 10,
+      offerId: "507f1f77bcf86cd799439012",
+    });
+
+    const [, options] = mockClient.get.mock.calls[0] as [
+      string,
+      { params: URLSearchParams },
+    ];
+    expect(options.params.get("offerId")).toBe("507f1f77bcf86cd799439012");
+  });
+
   it("missing-order mutations send the exact DTO fields accepted by Nest", async () => {
     mockClient.put.mockResolvedValueOnce({ data: { status: "under_review" } });
     mockClient.put.mockResolvedValueOnce({ data: { status: "rejected" } });

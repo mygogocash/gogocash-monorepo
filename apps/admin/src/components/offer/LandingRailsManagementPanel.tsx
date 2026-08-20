@@ -12,6 +12,8 @@ import {
 import { apiClient } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { usePermissions } from "@/hooks/usePermissions";
+import { filterMarketOptions } from "@/lib/rbac";
+import { MARKET_FILTER_OPTIONS } from "@/lib/marketFilter";
 import type { LandingRailAdmin, Offer } from "@/types/api";
 import {
   brandSearchOptionLabel,
@@ -81,6 +83,7 @@ function railFromServer(rail: LandingRailAdmin): RailDraft {
 
 type RailEditorProps = {
   rail: RailDraft;
+  market: string;
   canEdit: boolean;
   maxBrands: number;
   offerById: Map<string, Offer>;
@@ -92,6 +95,7 @@ type RailEditorProps = {
 /** Per-rail editor: presentation fields + a device-aware brand order preview. */
 function RailEditor({
   rail,
+  market,
   canEdit,
   maxBrands,
   offerById,
@@ -107,8 +111,9 @@ function RailEditor({
       page: 1,
       limit: PICKER_RESULTS_LIMIT,
       country: "",
+      market,
     }),
-    [pickerSearch],
+    [pickerSearch, market],
   );
 
   const { data: offersPick, isFetching: offersPickLoading } = useQuery({
@@ -335,8 +340,13 @@ function RailEditor({
 
 export default function LandingRailsManagementPanel() {
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
+  const { can, countrySet = "all" } = usePermissions();
   const canManageBrands = can("brands:manage");
+  const marketFilterOptions = filterMarketOptions(
+    MARKET_FILTER_OPTIONS,
+    countrySet,
+  );
+  const [market, setMarket] = useState("");
 
   const [draft, setDraft] = useState<RailDraft[] | null>(null);
   const [extraOffers, setExtraOffers] = useState<Map<string, Offer>>(
@@ -344,8 +354,8 @@ export default function LandingRailsManagementPanel() {
   );
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: LANDING_RAILS_QUERY_KEY,
-    queryFn: () => apiClient.getLandingRails(),
+    queryKey: [...LANDING_RAILS_QUERY_KEY, market],
+    queryFn: () => apiClient.getLandingRails(market || undefined),
   });
 
   const serverRails = useMemo(
@@ -425,28 +435,33 @@ export default function LandingRailsManagementPanel() {
 
   const saveMutation = useMutation({
     mutationFn: () =>
-      apiClient.saveLandingRails({
-        rails: rails.map((rail) => ({
-          railId: rail.railId,
-          title: rail.title,
-          emoji: rail.emoji,
-          link: rail.link,
-          cardVariant: rail.cardVariant,
-          position: rail.position,
-          enabled: rail.enabled,
-          brandsDesktop: rail.orderDesktop.map((offerId) => ({
-            offerId,
-            cashback: "",
+      apiClient.saveLandingRails(
+        {
+          rails: rails.map((rail) => ({
+            railId: rail.railId,
+            title: rail.title,
+            emoji: rail.emoji,
+            link: rail.link,
+            cardVariant: rail.cardVariant,
+            position: rail.position,
+            enabled: rail.enabled,
+            brandsDesktop: rail.orderDesktop.map((offerId) => ({
+              offerId,
+              cashback: "",
+            })),
+            brandsMobile: rail.orderMobile.map((offerId) => ({
+              offerId,
+              cashback: "",
+            })),
           })),
-          brandsMobile: rail.orderMobile.map((offerId) => ({
-            offerId,
-            cashback: "",
-          })),
-        })),
-      }),
+        },
+        market || undefined,
+      ),
     onSuccess: () => {
       setDraft(null);
-      void queryClient.invalidateQueries({ queryKey: LANDING_RAILS_QUERY_KEY });
+      void queryClient.invalidateQueries({
+        queryKey: [...LANDING_RAILS_QUERY_KEY, market],
+      });
       toast.success("Landing rails saved.");
     },
     onError: (err) => {
@@ -489,6 +504,30 @@ export default function LandingRailsManagementPanel() {
           link, order, and which offers appear — with independent desktop and
           mobile ordering. Empty rails fall back to the app fixture.
         </p>
+        <div className="pt-2">
+          <label
+            htmlFor="landing-rails-market"
+            className="mb-1.5 block text-xs font-medium text-gray-600 dark:text-gray-300"
+          >
+            Market
+          </label>
+          <select
+            id="landing-rails-market"
+            value={market}
+            onChange={(event) => {
+              setMarket(event.target.value);
+              setDraft(null);
+              setExtraOffers(new Map());
+            }}
+            className="shadow-theme-xs h-11 w-full max-w-xs rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
+          >
+            {marketFilterOptions.map((opt) => (
+              <option key={opt.label} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
         {!canManageBrands ? (
           <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
             You have read-only access. Ask an admin with Brands Management
@@ -502,6 +541,7 @@ export default function LandingRailsManagementPanel() {
           <RailEditor
             key={rail.railId}
             rail={rail}
+            market={market}
             canEdit={canManageBrands}
             maxBrands={maxBrands}
             offerById={offerById}

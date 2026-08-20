@@ -70,6 +70,7 @@ import {
 } from 'src/admin/membership/schemas/membership.schema';
 import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-configuration.module';
 import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
+import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 
 @Module({
   imports: [
@@ -85,6 +86,7 @@ import { MarketAvailabilityModule } from 'src/market-availability/market-availab
     OptimiseModule,
     AccesstradeModule,
     AdminActivityModule,
+    AdminRoleModule,
     EmailModule,
     NotificationModule,
     OpsAlertModule,

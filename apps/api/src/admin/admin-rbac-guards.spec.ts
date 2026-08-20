@@ -29,11 +29,16 @@ describe('AdminController RBAC wiring', () => {
   });
 
   describe("superadmin-only routes require @Roles('superadmin')", () => {
-    for (const method of ['update', 'remove', 'register', 'invite']) {
+    for (const method of ['update', 'remove', 'register']) {
       it(`${method}`, () => {
         expect(rolesOf(method)).toContain('superadmin');
       });
     }
+
+    it('invite stays approver+ so region leads can mint country users', () => {
+      expect(rolesOf('invite')).toContain('approver');
+      expect(rolesOf('invite')).not.toContain('superadmin');
+    });
   });
 
   describe('public routes are @Public (token/credential authenticated, no admin JWT)', () => {

@@ -24,6 +24,8 @@ import {
   parseMarketFilter,
   pathWithMarket,
 } from "@/lib/marketFilter";
+import { usePermissions } from "@/hooks/usePermissions";
+import { filterMarketOptions } from "@/lib/rbac";
 
 /** Users-table filter dimension; each maps to a second-dropdown value set. */
 type FilterDim = "tier" | "membership" | "subscription";
@@ -88,6 +90,11 @@ export default function UsersTable() {
   const [openActionsId, setOpenActionsId] = useState<string | null>(null);
   const actionsDropdownRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
+  const { countrySet = "all" } = usePermissions();
+  const marketFilterOptions = filterMarketOptions(
+    MARKET_FILTER_OPTIONS,
+    countrySet,
+  );
   const [users, setUsers] = useState<RegularUser[]>([]);
   const [pagination, setPagination] = useState({
     page: 1,
@@ -317,7 +324,7 @@ export default function UsersTable() {
             value={query.market ?? ""}
             onChange={(e) => handleMarketFilter(e.target.value)}
           >
-            {MARKET_FILTER_OPTIONS.map((opt) => (
+            {marketFilterOptions.map((opt) => (
               <option key={opt.label} value={opt.value}>
                 {opt.label}
               </option>

@@ -51,6 +51,7 @@ import { resolveDeploymentProof } from './deployment-proof';
 import { resolveIsolationAttestation } from './isolation-attestation';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 
 /**
  * Public browse paging bounds.
@@ -79,7 +80,10 @@ function clampPositiveInt(raw: unknown, fallback: number, max: number): number {
 @Controller('offer')
 @TermsAccess('current_required')
 export class OfferController {
-  constructor(private readonly offerService: OfferService) {}
+  constructor(
+    private readonly offerService: OfferService,
+    private readonly adminScope: AdminScopeService,
+  ) {}
 
   @Get('deployment-proof')
   getDeploymentProof() {
@@ -154,8 +158,13 @@ export class OfferController {
       banner?: Express.Multer.File[];
       logo_circle?: Express.Multer.File[];
     } = {},
+    @Req() req: Request,
   ) {
-    return this.offerService.createAdminOffer(body, files);
+    return this.adminScope
+      .resolveFromRequest(req ?? {})
+      .then((access) =>
+        this.offerService.createAdminOffer(body, files, access),
+      );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -171,7 +180,11 @@ export class OfferController {
   ) {
     // const user = request['user'] as any;
     // const id = user?.sub;
-    return this.offerService.getCoupon(page, limit, search);
+    return this.adminScope
+      .resolveFromRequest(request ?? {})
+      .then((access) =>
+        this.offerService.getCoupon(page, limit, search, access),
+      );
   }
 
   @Get('get-coupon-id/:offerId')
@@ -196,7 +209,9 @@ export class OfferController {
     // const user = request.user as any;
     // console.log('user', request);
     // const id = user.sub;
-    return this.offerService.updateCoupon(body);
+    return this.adminScope
+      .resolveFromRequest(request ?? {})
+      .then((access) => this.offerService.updateCoupon(body, access));
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -213,10 +228,16 @@ export class OfferController {
       );
     }
 
-    return this.offerService.archiveCoupon(id, {
-      adminEmail: user.email,
-      adminId: user.sub,
-    });
+    return this.adminScope.resolveFromRequest(request ?? {}).then((access) =>
+      this.offerService.archiveCoupon(
+        id,
+        {
+          adminEmail: user.email,
+          adminId: user.sub,
+        },
+        access,
+      ),
+    );
   }
 
   @Get()
@@ -382,14 +403,13 @@ export class OfferController {
       ? request.query.market?.toString()
       : undefined;
 
-    return this.offerService.findAll(
-      page,
-      limit,
-      search,
-      category,
-      country,
-      true,
-      { status, source, market },
+    return this.adminScope.resolveFromRequest(request).then((access) =>
+      this.offerService.findAll(page, limit, search, category, country, true, {
+        status,
+        source,
+        market,
+        countrySet: access.countrySet,
+      }),
     );
   }
 
@@ -398,8 +418,10 @@ export class OfferController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Get('admin/:id')
-  findOneAdmin(@Param('id') id: string) {
-    return this.offerService.findOneAdmin(id);
+  findOneAdmin(@Param('id') id: string, @Req() req: Request) {
+    return this.adminScope
+      .resolveFromRequest(req ?? {})
+      .then((access) => this.offerService.findOneAdmin(id, access));
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -407,8 +429,10 @@ export class OfferController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Delete(':id')
-  removeOffer(@Param('id') id: string) {
-    return this.offerService.removeOffer(id);
+  removeOffer(@Param('id') id: string, @Req() req: Request) {
+    return this.adminScope
+      .resolveFromRequest(req ?? {})
+      .then((access) => this.offerService.removeOffer(id, access));
   }
 
   @Get(':id')

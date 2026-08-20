@@ -67,6 +67,7 @@ import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-p
 // (no @Optional()) so a future composition that drops this import trips DI
 // at boot rather than silently downgrading the money-path partner guard.
 import { PartnerModule } from 'src/partner/partner.module';
+import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 
 @Module({
   imports: [
@@ -78,6 +79,7 @@ import { PartnerModule } from 'src/partner/partner.module';
     QuestTaskEngineModule,
     QuestProvisionalScoreModule,
     PartnerModule,
+    AdminScopeModule,
     // The point TasksService cron dispatches cashback/referral notifications;
     // without this import Nest fails bootstrap with UnknownDependenciesException
     // (i.e. a failed deploy health check, not a local error).

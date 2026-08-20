@@ -1,5 +1,11 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   replace: vi.fn(),
   push: vi.fn(),
   searchParams: new URLSearchParams(),
+  countrySet: "all" as "all" | readonly string[],
 }));
 
 vi.mock("@/hooks/useApi", () => ({
@@ -39,6 +46,15 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("./ModalWithdraw", () => ({ default: () => null }));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: () => true,
+    countrySet: mocks.countrySet,
+    canMutateGlobal: true,
+    isHq: mocks.countrySet === "all",
+  }),
+}));
 
 import WithdrawTable from "./WithdrawTable";
 
@@ -79,6 +95,7 @@ describe("WithdrawTable market filter", () => {
     mocks.push.mockReset();
     mocks.getWithdraws.mockReset().mockResolvedValue(page());
     mocks.searchParams = new URLSearchParams();
+    mocks.countrySet = "all";
   });
 
   afterEach(() => {
@@ -172,5 +189,17 @@ describe("WithdrawTable market filter", () => {
     // Market now reads as a labelled line in that column, not a bare cell.
     expect(await screen.findByText(/^Market:\s*VN$/)).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "Market" })).toBeNull();
+  });
+
+  it("given a TH country set > then Vietnam is not a market option", async () => {
+    mocks.countrySet = ["TH"];
+    render(<WithdrawTable />);
+
+    await waitFor(() => expect(mocks.getWithdraws).toHaveBeenCalledTimes(2));
+    const options = within(marketSelect())
+      .getAllByRole("option")
+      .map((option) => option.getAttribute("value"));
+    expect(options).toEqual(["", "TH"]);
+    expect(options).not.toContain("VN");
   });
 });

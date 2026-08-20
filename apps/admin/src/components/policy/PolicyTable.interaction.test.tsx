@@ -31,6 +31,15 @@ vi.mock("@/lib/axios/client", () => ({
 
 vi.mock("react-hot-toast", () => ({ default: toastMock }));
 
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: () => true,
+    canMutateGlobal: true,
+    countrySet: "all",
+    isHq: true,
+  }),
+}));
+
 vi.mock("@/components/common/RemoteOrBlobImage", () => ({
   RemoteOrBlobImage: ({ alt, src }: { alt: string; src: string }) => (
     // eslint-disable-next-line @next/next/no-img-element

@@ -151,6 +151,7 @@ export class AuthAdminGuard implements CanActivate {
       username?: string;
       role?: string;
       session_version?: number;
+      scope?: unknown;
     } | null;
     try {
       admin = await this.connection
@@ -160,6 +161,7 @@ export class AuthAdminGuard implements CanActivate {
           username?: string;
           role?: string;
           session_version?: number;
+          scope?: unknown;
         }>(USER_ADMIN_COLLECTION)
         .findOne(
           { _id: new Types.ObjectId(subject) },
@@ -169,6 +171,7 @@ export class AuthAdminGuard implements CanActivate {
               username: 1,
               role: 1,
               session_version: 1,
+              scope: 1,
             },
           },
         );
@@ -208,6 +211,7 @@ export class AuthAdminGuard implements CanActivate {
       username: admin.username,
       role: admin.role,
       session_version: currentSessionVersion,
+      scope: admin.scope,
     };
 
     this.assertOperationAllowed(

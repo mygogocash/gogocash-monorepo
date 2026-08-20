@@ -15,6 +15,7 @@ describe('SearchService persistent rules', () => {
   };
   const offerModel = {
     find: jest.fn(),
+    findById: jest.fn(),
   };
 
   let service: SearchService;
@@ -154,5 +155,33 @@ describe('SearchService persistent rules', () => {
     expect(boostModel.findByIdAndDelete).toHaveBeenCalledWith(
       expect.anything(),
     );
+  });
+
+  it('blocks a Thailand token from creating a Vietnam search rule', async () => {
+    offerModel.findById.mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue({
+          _id: OFFER_ID,
+          countries_iso: ['VN'],
+        }),
+      }),
+    });
+
+    await expect(
+      service.createRule(
+        {
+          offer_id: OFFER_ID,
+          treatment: 'boost',
+          keywords: ['hotel'],
+          weight: 2,
+          is_active: true,
+        },
+        {
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH'],
+        },
+      ),
+    ).rejects.toThrow('This record is outside your assigned markets.');
+    expect(boostModel.create).not.toHaveBeenCalled();
   });
 });

@@ -6,8 +6,11 @@ import { UserAdminService } from './user-admin/user-admin-service';
 import { AdminInviteService } from './admin-invite.service';
 import { ClosedBetaInviteService } from './closed-beta-invite.service';
 import { AdminSessionService } from './session/admin-session.service';
+import { AdminScopeService } from './scope/admin-scope.service';
 import { ADMIN_READ_OPERATION_KEY } from './jwt-auth-admin.guard';
 import { ListMyCashbackUsersDto } from './dto/update-admin.dto';
+import { ROLES_KEY } from './roles.decorator';
+import { PERMISSIONS_KEY } from './permissions.decorator';
 
 /**
  * AdminController is a thin delegation layer over three injected services. The
@@ -30,6 +33,7 @@ describe('AdminController', () => {
   let adminInviteService: Record<string, jest.Mock>;
   let closedBetaInviteService: Record<string, jest.Mock>;
   let adminSessions: Record<string, jest.Mock>;
+  let adminScope: Record<string, jest.Mock>;
 
   const RETURN = Symbol('service-return');
   const adminRequest = (user?: Record<string, unknown>) =>
@@ -103,12 +107,22 @@ describe('AdminController', () => {
         .mockResolvedValue({ accessToken: 'a', refreshToken: 'r' }),
     };
 
+    adminScope = {
+      presentUser: jest.fn(async (user: unknown) => user),
+      listRegions: jest.fn().mockResolvedValue([]),
+      resolveFromRequest: jest.fn().mockResolvedValue({
+        scope: { kind: 'hq' },
+        countrySet: 'all',
+      }),
+    };
+
     controller = new AdminController(
       adminService as unknown as AdminService,
       userAdminService as unknown as UserAdminService,
       adminInviteService as unknown as AdminInviteService,
       closedBetaInviteService as unknown as ClosedBetaInviteService,
       adminSessions as unknown as AdminSessionService,
+      adminScope as unknown as AdminScopeService,
     );
   });
 
@@ -134,6 +148,26 @@ describe('AdminController', () => {
       // /admin/session/refresh, so reshaping or shortening it here would sign
       // every operator out mid-session.
       expect(result).toBe(RETURN);
+    });
+
+    it('login > given a user payload > then it attaches permissions for the role', async () => {
+      userAdminService.login.mockResolvedValue({
+        email: 'lead@gogocash.co',
+        role: 'approver',
+        token: 't',
+      });
+
+      const result = await controller.login(
+        { email: 'lead@gogocash.co', password: 'secret' } as never,
+        responseSpy(),
+      );
+
+      expect(result).toEqual(
+        expect.objectContaining({
+          role: 'approver',
+          permissions: expect.arrayContaining(['brands:manage', 'legal:view']),
+        }),
+      );
     });
 
     it('login > then it also sets the httpOnly refresh cookie the SPA will use', async () => {
@@ -185,8 +219,8 @@ describe('AdminController', () => {
     // The invite route is the privilege-escalation seam: the controller must
     // forward exactly the email + role the (already superadmin-gated) caller
     // supplied, not a reshaped or defaulted value.
-    it('invite > given an email and role > then it forwards both to AdminInviteService.invite', () => {
-      controller.invite(
+    it('invite > given an email and role > then it forwards both to AdminInviteService.invite', async () => {
+      await controller.invite(
         { email: 'new@gogocash.co', role: 'support' } as never,
         adminRequest(),
       );
@@ -195,6 +229,8 @@ describe('AdminController', () => {
         'new@gogocash.co',
         'support',
         { id: 'admin-root', label: 'root@gogocash.co' },
+        undefined,
+        { scope: { kind: 'hq' }, countrySet: 'all' },
       );
     });
   });
@@ -254,24 +290,25 @@ describe('AdminController', () => {
   describe('getProfile', () => {
     // The profile endpoint must resolve the admin from the *authenticated*
     // token subject, never from a client-supplied id.
-    it('getProfile > given an authenticated request > then it looks up by the token subject (req.user.sub)', () => {
+    it('getProfile > given an authenticated request > then it looks up by the token subject (req.user.sub)', async () => {
       const req = { user: { sub: 'admin-123' } } as unknown as Request;
-      controller.getProfile(req);
+      await controller.getProfile(req);
 
       expect(userAdminService.findById).toHaveBeenCalledWith('admin-123');
+      expect(adminScope.presentUser).toHaveBeenCalled();
     });
 
-    it('getProfile > given a request with no user > then it looks up with undefined (no crash)', () => {
+    it('getProfile > given a request with no user > then it looks up with undefined (no crash)', async () => {
       const req = {} as unknown as Request;
-      controller.getProfile(req);
+      await controller.getProfile(req);
 
       expect(userAdminService.findById).toHaveBeenCalledWith(undefined);
     });
   });
 
   describe('getRoles', () => {
-    it('getRoles > given an authenticated admin > then it returns built-in admin role metadata', () => {
-      const result = controller.getRoles();
+    it('getRoles > given an authenticated admin > then it returns built-in admin role metadata', async () => {
+      const result = await controller.getRoles();
 
       expect(result.data).toEqual(
         expect.arrayContaining([
@@ -289,8 +326,8 @@ describe('AdminController', () => {
       );
     });
 
-    it('getRoles > given built-in roles > then catalog/inventory/orders permissions are present', () => {
-      const result = controller.getRoles();
+    it('getRoles > given built-in roles > then catalog/inventory/orders permissions are present', async () => {
+      const result = await controller.getRoles();
       const viewer = result.data.find((role) => role.id === 'viewer');
       const superAdmin = result.data.find((role) => role.id === 'super_admin');
 
@@ -308,7 +345,22 @@ describe('AdminController', () => {
           'catalog:manage',
           'payments:refund',
           'withdraw:approve',
+          'partner:credentials',
+          'legal:publish',
         ]),
+      );
+    });
+
+    it('getRoles > given built-in roles > then partner and legal view are present', async () => {
+      const result = await controller.getRoles();
+      const viewer = result.data.find((role) => role.id === 'viewer');
+      const admin = result.data.find((role) => role.id === 'admin');
+
+      expect(viewer?.permissions).toEqual(
+        expect.arrayContaining(['partner:view']),
+      );
+      expect(admin?.permissions).toEqual(
+        expect.arrayContaining(['legal:view', 'partner:view']),
       );
     });
   });
@@ -355,8 +407,8 @@ describe('AdminController', () => {
     // service signature is (page, limit, search, key, status) but the query is
     // declared (page, limit, search, status, key). A re-ordering regression here
     // would silently filter by the wrong field.
-    it('getConversionAll > given all query params > then page/limit are numeric and key/status are passed in service order', () => {
-      controller.getConversionAll('2', '50', 'nike', 'approved', 'mykey');
+    it('getConversionAll > given all query params > then page/limit are numeric and key/status are passed in service order', async () => {
+      await controller.getConversionAll('2', '50', 'nike', 'approved', 'mykey');
 
       expect(adminService.getConversionAll).toHaveBeenCalledWith(
         2,
@@ -365,6 +417,7 @@ describe('AdminController', () => {
         'mykey',
         'approved',
         undefined,
+        { scope: { kind: 'hq' }, countrySet: 'all' },
       );
     });
 
@@ -372,8 +425,8 @@ describe('AdminController', () => {
     // pinned here because the query-param order and the service order already
     // disagree once (search/status/key), so an appended argument is exactly the
     // kind of thing a later edit slides into the wrong position.
-    it('getConversionAll > given a market param > then it is forwarded last, after status', () => {
-      controller.getConversionAll(
+    it('getConversionAll > given a market param > then it is forwarded last, after status', async () => {
+      await controller.getConversionAll(
         '1',
         '10',
         undefined,
@@ -389,6 +442,7 @@ describe('AdminController', () => {
         undefined,
         'approved',
         'VN',
+        { scope: { kind: 'hq' }, countrySet: 'all' },
       );
     });
 
@@ -396,8 +450,8 @@ describe('AdminController', () => {
     // === NaN, which DEFEATS the service's default parameters and reaches the
     // aggregation as { $skip: NaN } → Mongo 500. Absent params must resolve to
     // the same defaults the service declares (page 1, limit 10).
-    it('getConversionAll > given no query params > then the service receives numeric defaults, never NaN', () => {
-      controller.getConversionAll();
+    it('getConversionAll > given no query params > then the service receives numeric defaults, never NaN', async () => {
+      await controller.getConversionAll();
 
       expect(adminService.getConversionAll).toHaveBeenCalledWith(
         1,
@@ -406,6 +460,7 @@ describe('AdminController', () => {
         undefined,
         undefined,
         undefined,
+        { scope: { kind: 'hq' }, countrySet: 'all' },
       );
     });
   });
@@ -414,8 +469,8 @@ describe('AdminController', () => {
     // The query is declared (limit, page, search) but the service expects
     // (page, limit, search) — the controller swaps the first two. This pins
     // that order so a regression doesn't paginate by the wrong axis.
-    it('withdrawAll > given (limit, page, search) > then getWithdrawAll receives (page, limit, search)', () => {
-      controller.withdrawAll(20 as never, 2 as never, 'term');
+    it('withdrawAll > given (limit, page, search) > then getWithdrawAll receives (page, limit, search)', async () => {
+      await controller.withdrawAll(20 as never, 2 as never, 'term');
 
       expect(adminService.getWithdrawAll).toHaveBeenCalledWith(
         2,
@@ -425,14 +480,15 @@ describe('AdminController', () => {
         undefined,
         undefined,
         undefined,
+        { scope: { kind: 'hq' }, countrySet: 'all' },
       );
     });
 
     // The admin UI's Status/Method dropdowns send `status`/`method` query
     // params; without binding them here they are silently dropped and the
     // filter appears to do nothing (#25).
-    it('withdrawAll > given status + method > then getWithdrawAll receives them', () => {
-      controller.withdrawAll(
+    it('withdrawAll > given status + method > then getWithdrawAll receives them', async () => {
+      await controller.withdrawAll(
         20 as never,
         2 as never,
         'term',
@@ -448,14 +504,15 @@ describe('AdminController', () => {
         'bank_transfer',
         undefined,
         undefined,
+        { scope: { kind: 'hq' }, countrySet: 'all' },
       );
     });
 
     // The withdraw screen's "already handled" table asks for everything except
     // pending. Unbound, the param is silently dropped and that table shows the
     // pending rows a second time, duplicating the queue above it.
-    it('withdrawAll > given excludeStatus > then getWithdrawAll receives it after market', () => {
-      controller.withdrawAll(
+    it('withdrawAll > given excludeStatus > then getWithdrawAll receives it after market', async () => {
+      await controller.withdrawAll(
         20 as never,
         2 as never,
         'term',
@@ -473,12 +530,13 @@ describe('AdminController', () => {
         'bank_transfer',
         'VN',
         'pending',
+        { scope: { kind: 'hq' }, countrySet: 'all' },
       );
     });
 
     // #1890 — the market <select> must reach the service, in the last slot.
-    it('withdrawAll > given a market param > then getWithdrawAll receives it after method', () => {
-      controller.withdrawAll(
+    it('withdrawAll > given a market param > then getWithdrawAll receives it after method', async () => {
+      await controller.withdrawAll(
         20 as never,
         2 as never,
         'term',
@@ -495,6 +553,7 @@ describe('AdminController', () => {
         'bank_transfer',
         'VN',
         undefined,
+        { scope: { kind: 'hq' }, countrySet: 'all' },
       );
     });
   });
@@ -522,35 +581,56 @@ describe('AdminController', () => {
   describe('updateFeeRate', () => {
     // Fee-rate is money config; the controller must pass the dto + the path id
     // (in that order) so the right fee document is updated.
-    it('updateFeeRate > given an id and dto > then it forwards (dto, id)', () => {
+    it('updateFeeRate > given an id and dto > then it forwards (dto, id, access)', async () => {
       const dto = { system: 5, store: 2 };
-      controller.updateFeeRate('fee-1', dto as never);
+      await controller.updateFeeRate('fee-1', dto as never);
 
-      expect(adminService.updateFeeRate).toHaveBeenCalledWith(dto, 'fee-1');
+      expect(adminService.updateFeeRate).toHaveBeenCalledWith(dto, 'fee-1', {
+        scope: { kind: 'hq' },
+        countrySet: 'all',
+      });
+    });
+
+    it('updateFeeRate > requires superadmin rank plus fee:manage', () => {
+      expect(
+        Reflect.getMetadata(ROLES_KEY, AdminController.prototype.updateFeeRate),
+      ).toEqual(['superadmin']);
+      expect(
+        Reflect.getMetadata(
+          PERMISSIONS_KEY,
+          AdminController.prototype.updateFeeRate,
+        ),
+      ).toEqual(['fee:manage']);
     });
   });
 
   describe('saveTopBrands', () => {
-    it('saveTopBrands > given a brands body > then it forwards the full DTO', () => {
+    it('saveTopBrands > given a brands body > then it forwards the full DTO', async () => {
       const body = {
         brands: [{ offerId: 'offer-1', cashback: '5%' }],
         brandsDesktop: [{ offerId: 'offer-1', cashback: '5%' }],
         brandsMobile: [{ offerId: 'offer-2', cashback: '5%' }],
       };
-      controller.saveTopBrands(body);
+      await controller.saveTopBrands(body);
 
-      expect(adminService.saveTopBrands).toHaveBeenCalledWith(body);
+      expect(adminService.saveTopBrands).toHaveBeenCalledWith(body, undefined, {
+        scope: { kind: 'hq' },
+        countrySet: 'all',
+      });
     });
   });
 
   describe('landing rails', () => {
-    it('getLandingRails > then it delegates to the service', () => {
+    it('getLandingRails > then it delegates to the service', async () => {
       adminService.getLandingRails.mockReturnValue(RETURN);
-      expect(controller.getLandingRails()).toBe(RETURN);
-      expect(adminService.getLandingRails).toHaveBeenCalledTimes(1);
+      await expect(controller.getLandingRails()).resolves.toBe(RETURN);
+      expect(adminService.getLandingRails).toHaveBeenCalledWith(undefined, {
+        scope: { kind: 'hq' },
+        countrySet: 'all',
+      });
     });
 
-    it('saveLandingRails > given a rails body > then it forwards the full DTO', () => {
+    it('saveLandingRails > given a rails body > then it forwards the full DTO', async () => {
       const body = {
         rails: [
           {
@@ -560,9 +640,13 @@ describe('AdminController', () => {
           },
         ],
       };
-      controller.saveLandingRails(body);
+      await controller.saveLandingRails(body);
 
-      expect(adminService.saveLandingRails).toHaveBeenCalledWith(body);
+      expect(adminService.saveLandingRails).toHaveBeenCalledWith(
+        body,
+        undefined,
+        { scope: { kind: 'hq' }, countrySet: 'all' },
+      );
     });
   });
 
@@ -1033,9 +1117,9 @@ describe('AdminController', () => {
     // The home banner mixes uploaded files (per-slot arrays, unwrapped to [0])
     // with text links. Present slots use the file/link; absent ones must be
     // null so an empty submission clears rather than corrupts the slot.
-    it('updateBannerHome > given a mix of files and links > then files are unwrapped and missing slots are null', () => {
+    it('updateBannerHome > given a mix of files and links > then files are unwrapped and missing slots are null', async () => {
       const image1 = { originalname: '1.png' } as Express.Multer.File;
-      controller.updateBannerHome({ image_1: [image1] }, {
+      await controller.updateBannerHome({ image_1: [image1] }, {
         link_1: 'https://a.co',
         link_3: 'https://c.co',
       } as never);
@@ -1051,8 +1135,8 @@ describe('AdminController', () => {
       expect(dto.link_5).toBeNull();
     });
 
-    it('updateBannerHome > given schedule controls > then enabled and window fields pass through as-is', () => {
-      controller.updateBannerHome({}, {
+    it('updateBannerHome > given schedule controls > then enabled and window fields pass through as-is', async () => {
+      await controller.updateBannerHome({}, {
         enabled_1: false,
         enabled_2: true,
         start_date_1: '2026-06-01',
@@ -1072,8 +1156,8 @@ describe('AdminController', () => {
       expect(dto.end_date_5).toBeUndefined();
     });
 
-    it('updateBannerHome > given multipart boolean strings > then enabled controls are coerced', () => {
-      controller.updateBannerHome({}, {
+    it('updateBannerHome > given multipart boolean strings > then enabled controls are coerced', async () => {
+      await controller.updateBannerHome({}, {
         enabled_1: 'false',
         enabled_2: 'true',
       } as never);
@@ -1083,8 +1167,8 @@ describe('AdminController', () => {
       expect(dto.enabled_2).toBe(true);
     });
 
-    it('updateBannerHome > given an empty submitted link > then the clear intent is forwarded', () => {
-      controller.updateBannerHome({}, { link_1: '' } as never);
+    it('updateBannerHome > given an empty submitted link > then the clear intent is forwarded', async () => {
+      await controller.updateBannerHome({}, { link_1: '' } as never);
 
       const dto = adminService.updateBannerHome.mock.calls[0][0];
       expect(dto.link_1).toBe('');
@@ -1093,10 +1177,10 @@ describe('AdminController', () => {
   });
 
   describe('updateAllBrandBanner', () => {
-    it('given multipart slot data > then delegates the same banner contract to the all-brand service', () => {
+    it('given multipart slot data > then delegates the same banner contract to the all-brand service', async () => {
       const image1 = { originalname: 'brands.png' } as Express.Multer.File;
 
-      controller.updateAllBrandBanner({ image_1: [image1] }, {
+      await controller.updateAllBrandBanner({ image_1: [image1] }, {
         link_1: '/brand/promo',
         enabled_1: 'true',
       } as never);
@@ -1107,16 +1191,17 @@ describe('AdminController', () => {
           link_1: '/brand/promo',
           enabled_1: true,
         }),
+        expect.objectContaining({ countrySet: 'all' }),
       );
     });
   });
 
   describe('specific page banners', () => {
-    it('given multipart slot data > then delegates target and slots 1-3 only', () => {
+    it('given multipart slot data > then delegates target and slots 1-3 only', async () => {
       const image1 = { originalname: 'shops.png' } as Express.Multer.File;
       const image4 = { originalname: 'hidden.png' } as Express.Multer.File;
 
-      controller.updateSpecificPageBanner(
+      await controller.updateSpecificPageBanner(
         'all-shops',
         { image_1: [image1], image_4: [image4] } as never,
         {
@@ -1133,6 +1218,7 @@ describe('AdminController', () => {
           link_1: '/shops/promo',
           enabled_1: true,
         }),
+        expect.objectContaining({ countrySet: 'all' }),
       );
       const dto = adminService.updateSpecificPageBanner.mock.calls[0][1];
       expect(dto.image_4).toBeUndefined();
@@ -1152,9 +1238,12 @@ describe('AdminController', () => {
   // ─── Remaining read/passthrough endpoints ───────────────────────────────
 
   describe('passthrough read endpoints', () => {
-    it('getTopBrands > then it delegates to the service', () => {
-      expect(controller.getTopBrands()).toBe(RETURN);
-      expect(adminService.getTopBrands).toHaveBeenCalledTimes(1);
+    it('getTopBrands > then it delegates to the service', async () => {
+      await expect(controller.getTopBrands()).resolves.toBe(RETURN);
+      expect(adminService.getTopBrands).toHaveBeenCalledWith(undefined, {
+        scope: { kind: 'hq' },
+        countrySet: 'all',
+      });
     });
 
     it('getFeeRate > then it delegates to the service', () => {
@@ -1243,6 +1332,21 @@ describe('AdminController', () => {
         file,
         { id: 'admin-7', label: 'Approver' },
       );
+    });
+
+    it('updateRequestWithdraw > requires approver rank plus withdraw:manage', () => {
+      expect(
+        Reflect.getMetadata(
+          ROLES_KEY,
+          AdminController.prototype.updateRequestWithdraw,
+        ),
+      ).toEqual(['approver']);
+      expect(
+        Reflect.getMetadata(
+          PERMISSIONS_KEY,
+          AdminController.prototype.updateRequestWithdraw,
+        ),
+      ).toEqual(['withdraw:manage']);
     });
 
     it('update admin role > given an authenticated superadmin > then it forwards actor identity', () => {

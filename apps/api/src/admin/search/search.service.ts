@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { isValidObjectId, type Model } from 'mongoose';
 import { requireObjectId } from 'src/common/mongo-query';
@@ -6,6 +6,16 @@ import { FeaturedSearchTerm } from './schemas/featured-term.schema';
 import { SearchBoostRule } from './schemas/boost-rule.schema';
 import { SearchBlacklist } from './schemas/blacklist.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  HQ_ACCESS,
+  assertCanMutateGlobal,
+  assertOfferWritable,
+  isHqCountrySet,
+  offerIsReadable,
+  tokensFromOffer,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
 import {
   normalizeSearchRuleKeywords,
   type SearchRuleTreatment,
@@ -25,8 +35,45 @@ export class SearchService {
     private readonly offerModel: Model<Offer>,
   ) {}
 
+  private async assertOfferAccess(
+    offerId: string | undefined,
+    access: AdminGeoAccess,
+  ) {
+    if (isHqCountrySet(access.countrySet)) return;
+    if (!offerId || !isValidObjectId(offerId)) {
+      throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+    }
+    const offer = await this.offerModel
+      .findById(offerId)
+      .select('countries_iso countries')
+      .lean();
+    if (!offer) {
+      throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+    }
+    assertOfferWritable(tokensFromOffer(offer), access);
+  }
+
+  private async assertExistingRuleOffer(
+    id: string,
+    access: AdminGeoAccess,
+    nextOfferId?: string,
+  ) {
+    if (isHqCountrySet(access.countrySet)) return;
+    const offerId =
+      nextOfferId ??
+      String(
+        (
+          await this.boostModel
+            .findById(requireObjectId(id, 'search rule id'))
+            .select('offer_id')
+            .lean()
+        )?.offer_id ?? '',
+      );
+    await this.assertOfferAccess(offerId, access);
+  }
+
   // ── Persistent, offer-targeted rules ──
-  async getRules() {
+  async getRules(access: AdminGeoAccess = HQ_ACCESS) {
     const rows = await this.boostModel
       .find()
       .sort({ updatedAt: -1, createdAt: -1 })
@@ -38,9 +85,18 @@ export class SearchService {
     const offers = objectIdOfferIds.length
       ? await this.offerModel
           .find({ _id: { $in: objectIdOfferIds } })
-          .select('offer_name offer_name_display')
+          .select('offer_name offer_name_display countries_iso countries')
           .lean()
       : [];
+    const visibleOfferIds = isHqCountrySet(access.countrySet)
+      ? null
+      : new Set(
+          offers
+            .filter((offer) =>
+              offerIsReadable(tokensFromOffer(offer), access.countrySet),
+            )
+            .map((offer) => String(offer._id)),
+        );
     const offerNames = new Map(
       offers.map((offer) => [
         String(offer._id),
@@ -49,30 +105,38 @@ export class SearchService {
     );
 
     return {
-      data: rows.map((row) => {
-        const legacyWeight = Number(row.boost_weight ?? 1);
-        const treatment = (row.treatment ?? 'boost') as SearchRuleTreatment;
-        return {
-          id: String(row._id),
-          offer_id: String(row.offer_id),
-          offer_name: offerNames.get(String(row.offer_id)),
-          treatment,
-          keywords: normalizeSearchRuleKeywords(row.keywords),
-          weight:
-            treatment === 'boost'
-              ? row.weight !== undefined
-                ? Number(row.weight)
-                : legacyWeight
-              : undefined,
-          is_active: row.is_active !== false,
-          createdAt: (row as { createdAt?: Date }).createdAt,
-          updatedAt: (row as { updatedAt?: Date }).updatedAt,
-        };
-      }),
+      data: rows
+        .filter((row) =>
+          visibleOfferIds ? visibleOfferIds.has(String(row.offer_id)) : true,
+        )
+        .map((row) => {
+          const legacyWeight = Number(row.boost_weight ?? 1);
+          const treatment = (row.treatment ?? 'boost') as SearchRuleTreatment;
+          return {
+            id: String(row._id),
+            offer_id: String(row.offer_id),
+            offer_name: offerNames.get(String(row.offer_id)),
+            treatment,
+            keywords: normalizeSearchRuleKeywords(row.keywords),
+            weight:
+              treatment === 'boost'
+                ? row.weight !== undefined
+                  ? Number(row.weight)
+                  : legacyWeight
+                : undefined,
+            is_active: row.is_active !== false,
+            createdAt: (row as { createdAt?: Date }).createdAt,
+            updatedAt: (row as { updatedAt?: Date }).updatedAt,
+          };
+        }),
     };
   }
 
-  async createRule(data: CreateSearchRuleDto) {
+  async createRule(
+    data: CreateSearchRuleDto,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    await this.assertOfferAccess(data.offer_id, access);
     return this.boostModel.create({
       offer_id: data.offer_id,
       treatment: data.treatment,
@@ -83,7 +147,12 @@ export class SearchService {
     });
   }
 
-  async updateRule(id: string, data: UpdateSearchRuleDto) {
+  async updateRule(
+    id: string,
+    data: UpdateSearchRuleDto,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    await this.assertExistingRuleOffer(id, access, data.offer_id);
     const patch: Partial<SearchBoostRule> = {};
     if (data.offer_id !== undefined) patch.offer_id = data.offer_id;
     if (data.treatment !== undefined) patch.treatment = data.treatment;
@@ -102,7 +171,8 @@ export class SearchService {
     );
   }
 
-  async deleteRule(id: string) {
+  async deleteRule(id: string, access: AdminGeoAccess = HQ_ACCESS) {
+    await this.assertExistingRuleOffer(id, access);
     await this.boostModel.findByIdAndDelete(
       requireObjectId(id, 'search rule id'),
     );
@@ -116,11 +186,20 @@ export class SearchService {
     };
   }
 
-  async createFeaturedTerm(data: Partial<FeaturedSearchTerm>) {
+  async createFeaturedTerm(
+    data: Partial<FeaturedSearchTerm>,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    assertCanMutateGlobal(access);
     return this.featuredModel.create(data);
   }
 
-  async updateFeaturedTerm(id: string, data: Partial<FeaturedSearchTerm>) {
+  async updateFeaturedTerm(
+    id: string,
+    data: Partial<FeaturedSearchTerm>,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    assertCanMutateGlobal(access);
     const patch: Partial<FeaturedSearchTerm> = {};
     if (data.term !== undefined) patch.term = data.term;
     if (data.sort_order !== undefined) patch.sort_order = data.sort_order;
@@ -132,14 +211,19 @@ export class SearchService {
     );
   }
 
-  async deleteFeaturedTerm(id: string) {
+  async deleteFeaturedTerm(id: string, access: AdminGeoAccess = HQ_ACCESS) {
+    assertCanMutateGlobal(access);
     await this.featuredModel.findByIdAndDelete(
       requireObjectId(id, 'featured term id'),
     );
     return { success: true };
   }
 
-  async reorderFeaturedTerms(order: string[]) {
+  async reorderFeaturedTerms(
+    order: string[],
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    assertCanMutateGlobal(access);
     const ops = order.map((id, i) => ({
       updateOne: {
         filter: { _id: requireObjectId(id, 'featured term id') },
@@ -151,18 +235,45 @@ export class SearchService {
   }
 
   // ── Boost Rules ──
-  async getBoostRules() {
+  async getBoostRules(access: AdminGeoAccess = HQ_ACCESS) {
+    const rows = await this.boostModel
+      .find({
+        $or: [{ treatment: 'boost' }, { treatment: { $exists: false } }],
+      })
+      .sort({ boost_weight: -1 })
+      .lean();
+    if (isHqCountrySet(access.countrySet)) {
+      return { data: rows };
+    }
+    const offerIds = [
+      ...new Set(rows.map((row) => String(row.offer_id)).filter(Boolean)),
+    ].filter((id) => isValidObjectId(id));
+    const offers = offerIds.length
+      ? await this.offerModel
+          .find({ _id: { $in: offerIds } })
+          .select('countries_iso countries')
+          .lean()
+      : [];
+    const visibleOfferIds = new Set(
+      offers
+        .filter((offer) =>
+          offerIsReadable(tokensFromOffer(offer), access.countrySet),
+        )
+        .map((offer) => String(offer._id)),
+    );
     return {
-      data: await this.boostModel
-        .find({
-          $or: [{ treatment: 'boost' }, { treatment: { $exists: false } }],
-        })
-        .sort({ boost_weight: -1 })
-        .lean(),
+      data: rows.filter((row) => visibleOfferIds.has(String(row.offer_id))),
     };
   }
 
-  async createBoostRule(data: Partial<SearchBoostRule>) {
+  async createBoostRule(
+    data: Partial<SearchBoostRule>,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    await this.assertOfferAccess(
+      data.offer_id ? String(data.offer_id) : undefined,
+      access,
+    );
     return this.boostModel.create({
       ...data,
       treatment: 'boost',
@@ -170,7 +281,16 @@ export class SearchService {
     });
   }
 
-  async updateBoostRule(id: string, data: Partial<SearchBoostRule>) {
+  async updateBoostRule(
+    id: string,
+    data: Partial<SearchBoostRule>,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    await this.assertExistingRuleOffer(
+      id,
+      access,
+      data.offer_id ? String(data.offer_id) : undefined,
+    );
     const patch: Partial<SearchBoostRule> = {};
     if (data.offer_id !== undefined) patch.offer_id = data.offer_id;
     if (data.boost_weight !== undefined) patch.boost_weight = data.boost_weight;
@@ -184,7 +304,8 @@ export class SearchService {
     );
   }
 
-  async deleteBoostRule(id: string) {
+  async deleteBoostRule(id: string, access: AdminGeoAccess = HQ_ACCESS) {
+    await this.assertExistingRuleOffer(id, access);
     await this.boostModel.findByIdAndDelete(
       requireObjectId(id, 'boost rule id'),
     );
@@ -198,18 +319,27 @@ export class SearchService {
     };
   }
 
-  async createBlacklistEntry(data: { term: string; reason?: string }) {
+  async createBlacklistEntry(
+    data: { term: string; reason?: string },
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    assertCanMutateGlobal(access);
     return this.blacklistModel.create(data);
   }
 
-  async deleteBlacklistEntry(id: string) {
+  async deleteBlacklistEntry(id: string, access: AdminGeoAccess = HQ_ACCESS) {
+    assertCanMutateGlobal(access);
     await this.blacklistModel.findByIdAndDelete(
       requireObjectId(id, 'blacklist id'),
     );
     return { success: true };
   }
 
-  async bulkImportBlacklist(keywords: string[]) {
+  async bulkImportBlacklist(
+    keywords: string[],
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    assertCanMutateGlobal(access);
     const ops = keywords.map((term) => ({
       updateOne: {
         filter: { term },

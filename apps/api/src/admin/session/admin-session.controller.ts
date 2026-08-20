@@ -33,6 +33,7 @@ import {
   AdminSessionService,
 } from './admin-session.service';
 import { UserAdminService } from '../user-admin/user-admin-service';
+import { HQ_ACCESS, presentAdminGeo } from '../scope/admin-geo-scope';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { requireAdminActor } from '../activity/admin-activity.actor';
 import { RolesGuard } from '../roles.guard';
@@ -206,6 +207,14 @@ export class AdminSessionController {
         email: (admin as { email?: string }).email,
         username: (admin as { username?: string }).username,
         role: (admin as { role?: string }).role,
+        ...presentAdminGeo({
+          scope:
+            (admin as { scope?: typeof HQ_ACCESS.scope }).scope ??
+            HQ_ACCESS.scope,
+          countrySet:
+            (admin as { countrySet?: typeof HQ_ACCESS.countrySet })
+              .countrySet ?? HQ_ACCESS.countrySet,
+        }),
       },
     };
   }

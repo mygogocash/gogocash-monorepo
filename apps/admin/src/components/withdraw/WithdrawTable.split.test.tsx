@@ -55,6 +55,15 @@ vi.mock("./ModalWithdraw", () => ({
   },
 }));
 
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: () => true,
+    countrySet: "all",
+    canMutateGlobal: true,
+    isHq: true,
+  }),
+}));
+
 import WithdrawTable from "./WithdrawTable";
 
 type Query = { status?: string; excludeStatus?: string; limit?: number };

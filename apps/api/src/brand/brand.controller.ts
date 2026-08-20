@@ -34,6 +34,7 @@ import {
   StageAffiliateProductImportDto,
 } from './dto/affiliate-product-import.dto';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
+import { AdminScopeService } from '../admin/scope/admin-scope.service';
 
 type AdminRequest = Request & {
   user?: { sub?: string; email?: string; username?: string };
@@ -60,7 +61,10 @@ const BRAND_MEDIA_INTERCEPTOR = FileFieldsInterceptor(
 @ApiTags('Brand')
 @Controller('brand')
 export class BrandController {
-  constructor(private readonly brandService: BrandService) {}
+  constructor(
+    private readonly brandService: BrandService,
+    private readonly adminScope: AdminScopeService,
+  ) {}
 
   /**
    * Customer-facing variant resolver.
@@ -86,8 +90,10 @@ export class BrandController {
   @ApiSecurity('access-token')
   @Roles('viewer')
   @Get()
-  list(@Query() query: ListBrandsDto) {
-    return this.brandService.list(query);
+  list(@Query() query: ListBrandsDto, @Req() req: AdminRequest) {
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) => this.brandService.list(query, access));
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -107,8 +113,10 @@ export class BrandController {
   @ApiSecurity('access-token')
   @Roles('viewer')
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.brandService.findOne(id);
+  findOne(@Param('id') id: string, @Req() req: AdminRequest) {
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) => this.brandService.findOne(id, access));
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -126,8 +134,11 @@ export class BrandController {
       logo_circle?: Express.Multer.File[];
       banner?: Express.Multer.File[];
     } = {},
+    @Req() req: AdminRequest,
   ) {
-    return this.brandService.createWithMedia(dto, files);
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) => this.brandService.createWithMedia(dto, files, access));
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -136,8 +147,14 @@ export class BrandController {
   @ApiBody({ type: UpdateBrandDto })
   @Roles('support')
   @Patch(':id')
-  update(@Param('id') id: string, @Body() dto: UpdateBrandDto) {
-    return this.brandService.update(id, dto);
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateBrandDto,
+    @Req() req: AdminRequest,
+  ) {
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) => this.brandService.update(id, dto, access));
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -155,8 +172,13 @@ export class BrandController {
       logo_circle?: Express.Multer.File[];
       banner?: Express.Multer.File[];
     } = {},
+    @Req() req: AdminRequest,
   ) {
-    return this.brandService.updateMedia(id, files, idempotencyKey);
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) =>
+        this.brandService.updateMedia(id, files, idempotencyKey, access),
+      );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -274,7 +296,9 @@ export class BrandController {
   @ApiSecurity('access-token')
   @Roles('support')
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.brandService.softDelete(id);
+  remove(@Param('id') id: string, @Req() req: AdminRequest) {
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) => this.brandService.softDelete(id, access));
   }
 }

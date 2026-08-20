@@ -325,9 +325,41 @@ describe('AdminSessionController.nativeLogin', () => {
       email: 'ops@gogocash.co',
       username: 'ops',
       role: 'support',
+      scope: { kind: 'hq' },
+      countrySet: 'all',
     });
     expect(result.admin).not.toHaveProperty('session_version');
     expect(result.admin).not.toHaveProperty('password');
+  });
+
+  it('forwards login() geo scope instead of defaulting a country lead to HQ', async () => {
+    process.env[ADMIN_NATIVE_SESSION_FLAG] = 'true';
+    const login = jest.fn().mockResolvedValue({
+      ...adminRow,
+      token: 'seven-day-token',
+      scope: { kind: 'country', countryCodes: ['TH'] },
+      countrySet: ['TH'],
+    });
+    const sessions = {
+      startSession: jest.fn().mockResolvedValue({
+        accessToken: 'a',
+        refreshToken: 'b',
+        refreshTtlSeconds: 1,
+      }),
+    } as unknown as ConstructorParameters<typeof AdminSessionController>[0];
+    const userAdmins = { login } as unknown as ConstructorParameters<
+      typeof AdminSessionController
+    >[1];
+    const controller = new AdminSessionController(sessions, userAdmins);
+
+    const result = await controller.nativeLogin({
+      email: 'th@gogocash.co',
+      password: 'pw',
+    });
+    expect(result.admin).toMatchObject({
+      scope: { kind: 'country', countryCodes: ['TH'] },
+      countrySet: ['TH'],
+    });
   });
 
   it('never sets a cookie — no @Res(), so Set-Cookie is impossible', () => {

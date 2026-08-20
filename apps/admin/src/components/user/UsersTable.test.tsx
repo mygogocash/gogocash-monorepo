@@ -41,6 +41,15 @@ vi.mock("@/hooks/useApi", () => ({
   }),
 }));
 
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: () => true,
+    countrySet: "all",
+    canMutateGlobal: true,
+    isHq: true,
+  }),
+}));
+
 // Modal children pull in heavy runtime deps (axios, react-query) that are
 // irrelevant to gating; stub them to null.
 vi.mock("@/components/user/FormUpdate", () => ({ default: () => null }));

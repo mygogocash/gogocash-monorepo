@@ -4,6 +4,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { Category, CategorySchema } from 'src/offer/schemas/category.schema';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
+import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { MediaModule } from 'src/media/media.module';
 import { PolicyController } from './policy.controller';
@@ -39,6 +40,7 @@ import { PolicyQaFailureInjectionHook } from './policy-qa-failure-injection.hook
   imports: [
     MediaModule,
     CategoryIntegrityModule,
+    AdminScopeModule,
     MongooseModule.forFeature([
       { name: Policy.name, schema: PolicySchema },
       { name: Category.name, schema: CategorySchema },

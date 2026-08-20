@@ -93,9 +93,8 @@ describe("permissionForRoute", () => {
    */
   it("keeps the mock-data executive page off every role but super_admin", () => {
     expect(permissionForRoute("/executive")).toBe("adminUsers:manage");
-    // API `support` and `approver` both collapse into the frontend `viewer`
-    // role (apps/admin/src/lib/rbac/roles.ts), so these four are every non-
-    // superadmin role the admin UI can hold.
+    // API `support` → editor and `approver` → admin, so these three are every
+    // non-superadmin built-in the admin UI can hold.
     for (const role of ["viewer", "editor", "admin"] as const) {
       expect(can(role, "adminUsers:manage")).toBe(false);
     }

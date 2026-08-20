@@ -89,6 +89,8 @@ vi.mock("@/hooks/usePermissions", () => ({
     ready: true,
     role: permissionsMock.canManageBrands ? "editor" : "viewer",
     rolesLoaded: true,
+    countrySet: "all",
+    isHq: true,
   }),
 }));
 
@@ -184,10 +186,13 @@ describe("TopBrandManagementPanel", () => {
     await user.click(screen.getByRole("button", { name: "Save top brands" }));
 
     await waitFor(() => {
-      expect(apiClientMock.saveTopBrands).toHaveBeenCalledWith({
-        brandsDesktop: [],
-        brandsMobile: [],
-      });
+      expect(apiClientMock.saveTopBrands).toHaveBeenCalledWith(
+        {
+          brandsDesktop: [],
+          brandsMobile: [],
+        },
+        undefined,
+      );
     });
   });
 
@@ -324,10 +329,13 @@ describe("TopBrandManagementPanel", () => {
 
     await user.click(screen.getByRole("button", { name: "Save top brands" }));
     await waitFor(() => {
-      expect(apiClientMock.saveTopBrands).toHaveBeenCalledWith({
-        brandsDesktop: [{ offerId: "o1", cashback: expect.any(String) }],
-        brandsMobile: [{ offerId: "o1", cashback: expect.any(String) }],
-      });
+      expect(apiClientMock.saveTopBrands).toHaveBeenCalledWith(
+        {
+          brandsDesktop: [{ offerId: "o1", cashback: expect.any(String) }],
+          brandsMobile: [{ offerId: "o1", cashback: expect.any(String) }],
+        },
+        undefined,
+      );
     });
   });
 
@@ -563,10 +571,13 @@ describe("TopBrandManagementPanel", () => {
     await user.click(screen.getByRole("button", { name: "Save top brands" }));
 
     await waitFor(() => {
-      expect(apiClientMock.saveTopBrands).toHaveBeenCalledWith({
-        brandsDesktop: [{ offerId: "o-shopee", cashback: "5.6%" }],
-        brandsMobile: [{ offerId: "o-shopee", cashback: "5.6%" }],
-      });
+      expect(apiClientMock.saveTopBrands).toHaveBeenCalledWith(
+        {
+          brandsDesktop: [{ offerId: "o-shopee", cashback: "5.6%" }],
+          brandsMobile: [{ offerId: "o-shopee", cashback: "5.6%" }],
+        },
+        undefined,
+      );
     });
   });
 });

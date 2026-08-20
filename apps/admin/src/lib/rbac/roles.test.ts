@@ -18,11 +18,9 @@ describe("fromApiRole", () => {
     expect(fromApiRole("viewer")).toBe("viewer");
   });
 
-  it("maps API tiers without a frontend equivalent to least privilege", () => {
-    // 'support' and 'approver' have no exact frontend tier; the UI must not
-    // over-grant. API-side guards still enforce their real rights via the API token.
-    expect(fromApiRole("support")).toBe("viewer");
-    expect(fromApiRole("approver")).toBe("viewer");
+  it("maps API operational ranks onto the matching UI tiers", () => {
+    expect(fromApiRole("support")).toBe("editor");
+    expect(fromApiRole("approver")).toBe("admin");
   });
 
   it("falls back to the default role for missing/empty values", () => {

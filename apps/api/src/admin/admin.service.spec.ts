@@ -847,6 +847,55 @@ describe('AdminService', () => {
           });
         },
       );
+
+      const TH_ACCESS = {
+        scope: { kind: 'country' as const, countryCodes: ['TH'] },
+        countrySet: ['TH'] as const,
+      };
+
+      it('getWithdrawAll > given a TH token and market=VN > then it returns an empty page', async () => {
+        withdrawModel.find.mockClear();
+        const result = await service.getWithdrawAll(
+          1,
+          10,
+          undefined,
+          undefined,
+          undefined,
+          'VN',
+          undefined,
+          TH_ACCESS,
+        );
+
+        expect(result).toEqual({
+          data: [],
+          pagination: { page: 1, limit: 10, total: 0, totalPages: 0 },
+        });
+        expect(withdrawModel.find).not.toHaveBeenCalled();
+      });
+
+      it('getWithdrawAll > given a TH token and no market > then it scopes to TH', async () => {
+        arrangeEmptyList();
+
+        await service.getWithdrawAll(
+          1,
+          10,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          TH_ACCESS,
+        );
+
+        expect(withdrawModel.find).toHaveBeenCalledWith({
+          market: { $in: ['TH'] },
+          parent_withdraw_id: null,
+        });
+        expect(withdrawModel.countDocuments).toHaveBeenCalledWith({
+          market: { $in: ['TH'] },
+          parent_withdraw_id: null,
+        });
+      });
     });
 
     // A MyCashback companion is a SEPARATE withdraw row. Listing it top-level
@@ -2171,6 +2220,46 @@ describe('AdminService', () => {
           expect(firstMatchStage()).toEqual({});
         },
       );
+
+      const TH_ACCESS = {
+        scope: { kind: 'country' as const, countryCodes: ['TH'] },
+        countrySet: ['TH'] as const,
+      };
+
+      it('getConversionAll > given a TH token and market=VN > then it returns an empty page', async () => {
+        conversionModel.aggregate.mockClear();
+        const result = await service.getConversionAll(
+          1,
+          10,
+          undefined,
+          undefined,
+          undefined,
+          'VN',
+          TH_ACCESS,
+        );
+
+        expect(result).toEqual({
+          data: [],
+          pagination: { page: 1, limit: 10, total: 0, totalPages: 0 },
+        });
+        expect(conversionModel.aggregate).not.toHaveBeenCalled();
+      });
+
+      it('getConversionAll > given a TH token and no market > then it scopes to TH', async () => {
+        arrangeEmptyLedger();
+
+        await service.getConversionAll(
+          1,
+          10,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          TH_ACCESS,
+        );
+
+        expect(firstMatchStage()).toEqual({ market: { $in: ['TH'] } });
+      });
     });
 
     it('getConversionAll > given a conversion_id search key > then it filters by exact conversion_id', async () => {
@@ -2374,6 +2463,17 @@ describe('AdminService', () => {
       expect(save).toHaveBeenCalledTimes(1);
       expect(result).toEqual({ _id: 'new-fee' });
       expect(feeRateModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('blocks a country team from changing the worldwide fee singleton', async () => {
+      await expect(
+        service.updateFeeRate({ system: 7 } as never, 'fee-1', {
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH'],
+        }),
+      ).rejects.toThrow(
+        'Country teams cannot change worldwide brand settings.',
+      );
     });
   });
 
@@ -3953,6 +4053,24 @@ describe('AdminService', () => {
   });
 
   describe('updateBannerHome', () => {
+    it('blocks a country team from changing worldwide home banners', () => {
+      expect(() =>
+        service.updateBannerHome(
+          {
+            link_1: '/slot-1',
+            link_2: '',
+            link_3: '',
+            link_4: '',
+            link_5: '',
+          } as never,
+          {
+            scope: { kind: 'country', countryCodes: ['TH'] },
+            countrySet: ['TH'],
+          },
+        ),
+      ).toThrow('Country teams cannot change worldwide brand settings.');
+    });
+
     it('updateBannerHome > given no existing banner doc > then it upserts with new slot controls and does not delete files', async () => {
       bannerModel.findOne.mockReturnValue(makeQuery(null));
       bannerModel.findOneAndUpdate.mockReturnValue(

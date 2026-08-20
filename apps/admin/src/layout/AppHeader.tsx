@@ -1,4 +1,5 @@
 "use client";
+import AdminScopeChip from "@/components/admin/AdminScopeChip";
 import { ThemeToggleButton } from "@/components/common/ThemeToggleButton";
 import { GlobalSearchForm } from "@/components/header/GlobalSearchForm";
 import NotificationDropdown from "@/components/header/NotificationDropdown";
@@ -273,6 +274,7 @@ const AppHeader: React.FC = () => {
           } shadow-theme-md w-full items-center justify-between gap-4 px-5 py-4 lg:flex lg:justify-end lg:px-0 lg:shadow-none`}
         >
           <div className="2xsm:gap-3 flex items-center gap-2">
+            <AdminScopeChip />
             <ThemeToggleButton />
             <NotificationDropdown />
             {/* <!-- Notification Menu Area --> */}

@@ -106,6 +106,14 @@ import { PUBLIC_QUEST_FIELDS } from './quest-public-fields';
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { assertGoGoPassQuestCompatible } from 'src/customer-billing/gogopass-quest-compatibility';
+import {
+  HQ_ACCESS,
+  isHqCountrySet,
+  offerIsReadable,
+  tokensFromOffer,
+  type AdminCountrySet,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
 
 const ACTIVE_OFFER_FILTER = {
   disabled: { $ne: true },
@@ -146,7 +154,23 @@ const PUBLIC_QUEST_TASK_OFFER_FIELDS = [
 ] as const;
 
 const QUEST_TASK_OFFER_SELECT =
-  'offer_id merchant_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop tracking_link preview_url disabled status extra_point';
+  'offer_id merchant_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop tracking_link preview_url disabled status extra_point countries_iso countries';
+
+function questVisibleToCountrySet(
+  quest: { tasks?: Array<{ offer?: unknown }> },
+  countrySet: AdminCountrySet,
+): boolean {
+  const offers = (quest.tasks ?? [])
+    .map((task) => task.offer)
+    .filter(
+      (offer): offer is { countries_iso?: string[]; countries?: string } =>
+        Boolean(offer) && typeof offer === 'object',
+    );
+  if (offers.length === 0) return false;
+  return offers.some((offer) =>
+    offerIsReadable(tokensFromOffer(offer), countrySet),
+  );
+}
 
 type NormalizedQuestTask = CanonicalQuestTask;
 
@@ -3114,7 +3138,7 @@ export class PointService {
     return this.questProvisionalScore.adminStatus(id);
   }
 
-  async getQuestAdmin() {
+  async getQuestAdmin(access: AdminGeoAccess = HQ_ACCESS) {
     const filter = {
       // status: 'open',
       // start_date: {
@@ -3126,7 +3150,12 @@ export class PointService {
       .find(filter)
       .populate({ path: 'tasks.offer', select: QUEST_TASK_OFFER_SELECT })
       .lean();
-    return quests.map((quest) =>
+    const visible = isHqCountrySet(access.countrySet)
+      ? quests
+      : quests.filter((quest) =>
+          questVisibleToCountrySet(quest, access.countrySet),
+        );
+    return visible.map((quest) =>
       this.adminQuestRecord(
         this.withEffectiveQuestStatus(
           this.withCanonicalQuestTasks(quest as any),

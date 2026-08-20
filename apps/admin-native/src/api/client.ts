@@ -28,6 +28,12 @@ import {
   type AdminIdentity,
   sharedAdminIdentityUpdates,
 } from "@admin/auth/adminIdentityUpdates";
+import {
+  type AdminCountrySet,
+  type AdminGeoScope,
+  parseAdminCountrySet,
+  parseAdminGeoScope,
+} from "@admin/auth/adminGeoScope";
 
 const LOGIN_PATH = "/admin/session/native/login";
 const REFRESH_PATH = "/admin/session/native/refresh";
@@ -53,8 +59,13 @@ export class AdminApiError extends Error {
   }
 }
 
+export type AdminLoginResult = AdminSession & {
+  scope: AdminGeoScope;
+  countrySet: AdminCountrySet;
+};
+
 export type AdminApiClient = {
-  login(email: string, password: string): Promise<AdminSession>;
+  login(email: string, password: string): Promise<AdminLoginResult>;
   request<T>(
     path: string,
     init?: RequestInit,
@@ -77,18 +88,41 @@ type TokenResponse = {
   refresh_token?: unknown;
   expires_in?: unknown;
   writes_enabled?: unknown;
-  admin?: { _id?: unknown; role?: unknown };
+  admin?: {
+    _id?: unknown;
+    role?: unknown;
+    scope?: unknown;
+    countrySet?: unknown;
+  };
 };
 
 type ErrorResponse = { code?: unknown };
 
 function sessionIdentity(
   session: Pick<AdminSession, "_id" | "role" | "writes_enabled">,
+  previous?: AdminIdentity | null,
 ): AdminIdentity {
   return {
     _id: session._id,
     role: session.role,
     writesEnabled: session.writes_enabled === true,
+    ...(previous?.scope ? { scope: previous.scope } : {}),
+    ...(previous?.countrySet !== undefined
+      ? { countrySet: previous.countrySet }
+      : {}),
+  };
+}
+
+function identityFromLogin(
+  body: TokenResponse,
+  session: Pick<AdminSession, "_id" | "role" | "writes_enabled">,
+): AdminIdentity {
+  return {
+    _id: session._id,
+    role: session.role,
+    writesEnabled: session.writes_enabled === true,
+    scope: parseAdminGeoScope(body.admin?.scope),
+    countrySet: parseAdminCountrySet(body.admin?.countrySet),
   };
 }
 
@@ -128,7 +162,9 @@ export function createAdminApiClient(deps: Deps): AdminApiClient {
   const base = deps.baseUrl.replace(/\/+$/, "");
   const notifyIdentity =
     deps.notifyIdentity ?? sharedAdminIdentityUpdates.publish;
+  let lastIdentity: AdminIdentity | null = null;
   const emitIdentity = (identity: AdminIdentity | null): void => {
+    lastIdentity = identity;
     try {
       notifyIdentity(identity);
     } catch {
@@ -148,7 +184,7 @@ export function createAdminApiClient(deps: Deps): AdminApiClient {
       failed.access_token,
       denied,
     );
-    if (committed) emitIdentity(sessionIdentity(denied));
+    if (committed) emitIdentity(sessionIdentity(denied, lastIdentity));
     return committed;
   }
 
@@ -217,7 +253,7 @@ export function createAdminApiClient(deps: Deps): AdminApiClient {
       }
       // The refusal belongs to an older token. Preserve the newer login and
       // let the original request retry with it.
-      emitIdentity(sessionIdentity(current));
+      emitIdentity(sessionIdentity(current, lastIdentity));
       return current;
     } catch {
       return handleTransientRefreshFailure(failed);
@@ -268,11 +304,11 @@ export function createAdminApiClient(deps: Deps): AdminApiClient {
         merged,
       );
       if (committed) {
-        emitIdentity(sessionIdentity(merged));
+        emitIdentity(sessionIdentity(merged, lastIdentity));
         return merged;
       }
       const current = await deps.store.read();
-      if (current) emitIdentity(sessionIdentity(current));
+      if (current) emitIdentity(sessionIdentity(current, lastIdentity));
       return current;
     } catch {
       return handleTransientRefreshFailure(failed);
@@ -398,14 +434,17 @@ export function createAdminApiClient(deps: Deps): AdminApiClient {
             : "Sign-in failed.",
         );
       }
-      const session = toSession(
-        (await response.json()) as TokenResponse,
-        now(),
-      );
+      const body = (await response.json()) as TokenResponse;
+      const session = toSession(body, now());
       if (!session) throw new AdminApiError(502, "Malformed sign-in response.");
+      const identity = identityFromLogin(body, session);
       await deps.store.write(session);
-      emitIdentity(sessionIdentity(session));
-      return session;
+      emitIdentity(identity);
+      return {
+        ...session,
+        scope: identity.scope ?? parseAdminGeoScope(undefined),
+        countrySet: identity.countrySet ?? parseAdminCountrySet(undefined),
+      };
     },
 
     async request<T>(

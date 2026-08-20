@@ -271,6 +271,13 @@ describe('UserAdminService login identity', () => {
 
     expect(result.token).toBe('signed-token');
     expect(result.email).toBe(storedAdmin.email);
+    expect(result).toEqual(
+      expect.objectContaining({
+        scope: { kind: 'hq' },
+        countrySet: 'all',
+        permissions: expect.arrayContaining(['brands:manage', 'legal:view']),
+      }),
+    );
   });
 
   it('login > given an identifier matching only the username of an account > then rejects with the generic invalid-credentials error', async () => {

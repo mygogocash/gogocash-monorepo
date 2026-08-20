@@ -17,6 +17,16 @@ import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { adminEmailEquals, normalizeAdminEmail } from './normalize-admin-email';
 import { AdminActivityService } from './activity/admin-activity.service';
 import { AdminActor } from './activity/admin-activity.actor';
+import {
+  HQ_ACCESS,
+  HQ_SCOPE,
+  assertActorCanInvite,
+  isHqCountrySet,
+  parseAdminGeoScope,
+  requireInviteAdminGeoScope,
+  type AdminGeoAccess,
+  type AdminGeoScope,
+} from './scope/admin-geo-scope';
 
 const BCRYPT_ROUNDS = 10;
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -141,6 +151,8 @@ export class AdminInviteService {
     email: string,
     role: string,
     actor: AdminActor,
+    scope?: unknown,
+    access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<{
     message: string;
     deliveryStatus: 'accepted';
@@ -158,6 +170,13 @@ export class AdminInviteService {
       throw new BadRequestException('An admin with this email already exists');
     }
 
+    if (scope === undefined && !isHqCountrySet(access.countrySet)) {
+      throw new BadRequestException('Invite scope is required');
+    }
+    const assignedScope: AdminGeoScope =
+      scope === undefined ? HQ_SCOPE : requireInviteAdminGeoScope(scope);
+    assertActorCanInvite(access, assignedScope);
+
     const { leaseOwner, previousActiveTokenHash } =
       await this.acquireInviteLease(normalizedEmail);
     const raw = this.freshToken();
@@ -171,6 +190,7 @@ export class AdminInviteService {
         email: normalizedEmail,
         purpose: 'invite',
         role,
+        scope: assignedScope,
         tokenHash: candidateTokenHash,
         expiresAt: new Date(Date.now() + INVITE_TTL_MS),
         usedAt: null,
@@ -246,7 +266,7 @@ export class AdminInviteService {
       entity_type: 'admin_user',
       entity_id: normalizedEmail,
       summary: `Invited admin user ${normalizedEmail}`,
-      metadata: { email: normalizedEmail, role },
+      metadata: { email: normalizedEmail, role, scope: assignedScope },
     });
 
     return {
@@ -304,6 +324,7 @@ export class AdminInviteService {
       email: normalizedEmail,
       password,
       role: rec.role,
+      scope: parseAdminGeoScope(rec.scope),
     });
     await this.tokenModel
       .updateOne({ _id: rec._id }, { usedAt: new Date() })
@@ -317,7 +338,11 @@ export class AdminInviteService {
       entity_type: 'admin_user',
       entity_id: String(created._id),
       summary: `Activated admin user ${normalizedEmail}`,
-      metadata: { email: normalizedEmail, role: rec.role },
+      metadata: {
+        email: normalizedEmail,
+        role: rec.role,
+        scope: parseAdminGeoScope(rec.scope),
+      },
     });
 
     return { message: 'Account created. You can now sign in.' };

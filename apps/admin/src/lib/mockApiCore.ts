@@ -46,6 +46,7 @@ import {
   type TopBrandConfigEntry,
 } from "@/types/api";
 import { DEFAULT_MOCK_ACCESS_TOKEN } from "@/lib/authTokens";
+import type { AdminGeoScope } from "@/lib/rbac/geoScope";
 import { sortUsers, type UserSort } from "@/lib/userSort";
 import { filterUsers } from "@/lib/userFilter";
 import {
@@ -1298,8 +1299,20 @@ function handleMockGET(
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       __v: 0,
+      scope: { kind: "hq" },
+      countrySet: "all",
       token: DEFAULT_MOCK_ACCESS_TOKEN,
     });
+  }
+
+  if (joined === "admin/regions") {
+    return ok([
+      {
+        slug: "sea",
+        label: "Southeast Asia",
+        countryCodes: ["TH", "VN", "PH", "LA"],
+      },
+    ]);
   }
 
   if (joined === "admin") {
@@ -1982,6 +1995,8 @@ function handleMockGET(
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       __v: 0,
+      scope: { kind: "hq" },
+      countrySet: "all",
       token: DEFAULT_MOCK_ACCESS_TOKEN,
     });
   }
@@ -2130,6 +2145,9 @@ async function handleMockPOST(
       createdAt: admin.createdAt,
       updatedAt: admin.updatedAt,
       __v: 0,
+      role: admin.role,
+      scope: admin.scope ?? { kind: "hq" },
+      countrySet: admin.countrySet ?? "all",
       token: DEFAULT_MOCK_ACCESS_TOKEN,
     });
   }
@@ -3084,7 +3102,15 @@ async function handleMockPOST(
   }
 
   if (joined === "admin/invite") {
-    const b = body as { email?: string; role?: string };
+    const b = body as {
+      email?: string;
+      role?: string;
+      scope?: {
+        kind?: string;
+        regionIds?: string[];
+        countryCodes?: string[];
+      };
+    };
     const email = (b?.email || "").trim();
     if (!email) {
       return jsonErr(400, { message: "Email is required" });
@@ -3097,6 +3123,19 @@ async function handleMockPOST(
     }
     const inviteId = `inv_${Date.now()}`;
     const username = email.split("@")[0] || "Pending";
+    const scopeKind = b.scope?.kind;
+    const scope: AdminGeoScope =
+      scopeKind === "region" || scopeKind === "country" || scopeKind === "hq"
+        ? {
+            kind: scopeKind,
+            ...(Array.isArray(b.scope?.regionIds)
+              ? { regionIds: b.scope.regionIds }
+              : {}),
+            ...(Array.isArray(b.scope?.countryCodes)
+              ? { countryCodes: b.scope.countryCodes }
+              : {}),
+          }
+        : { kind: "hq" };
     mockAdminUsers.push({
       _id: inviteId,
       username,
@@ -3107,6 +3146,13 @@ async function handleMockPOST(
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       __v: 0,
+      scope,
+      countrySet:
+        scope.kind === "hq"
+          ? "all"
+          : scope.kind === "country"
+            ? (scope.countryCodes ?? [])
+            : "all",
     });
     return ok({ message: `Invitation sent to ${email}` });
   }
@@ -3514,6 +3560,14 @@ async function handleMockPUT(
     if (typeof b.email === "string") patch.email = b.email;
     if (typeof b.status === "string")
       patch.status = b.status as "active" | "pending";
+    if (b.scope && typeof b.scope === "object") {
+      const nextScope = b.scope as (typeof mockAdminUsers)[number]["scope"];
+      patch.scope = nextScope;
+      if (nextScope?.kind === "hq") patch.countrySet = "all";
+      if (nextScope?.kind === "country") {
+        patch.countrySet = nextScope.countryCodes ?? [];
+      }
+    }
     mockAdminUsers[idx] = {
       ...mockAdminUsers[idx],
       ...patch,
@@ -4313,6 +4367,31 @@ async function handleMockPATCH(
     }
     commissionAppDeeplinkByOfferId.set(id, deeplink);
     return ok({ success: true, data: { offerId: id, deeplink } });
+  }
+
+  if (path[0] === "admin" && path.length === 2) {
+    const idx = mockAdminUsers.findIndex((u) => u._id === path[1]);
+    if (idx === -1) return jsonErr(404, { message: "Admin user not found" });
+    const patch: Partial<(typeof mockAdminUsers)[number]> = {};
+    if (typeof b.role === "string") patch.role = b.role;
+    if (typeof b.username === "string") patch.username = b.username;
+    if (typeof b.email === "string") patch.email = b.email;
+    if (typeof b.status === "string")
+      patch.status = b.status as "active" | "pending";
+    if (b.scope && typeof b.scope === "object") {
+      const nextScope = b.scope as (typeof mockAdminUsers)[number]["scope"];
+      patch.scope = nextScope;
+      if (nextScope?.kind === "hq") patch.countrySet = "all";
+      if (nextScope?.kind === "country") {
+        patch.countrySet = nextScope.countryCodes ?? [];
+      }
+    }
+    mockAdminUsers[idx] = {
+      ...mockAdminUsers[idx],
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    };
+    return ok(mockAdminUsers[idx]);
   }
 
   return jsonErr(404, { message: `Mock endpoint not found: PATCH /${joined}` });

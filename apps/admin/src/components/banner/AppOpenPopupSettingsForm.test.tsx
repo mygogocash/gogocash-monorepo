@@ -30,6 +30,17 @@ vi.mock("react-hot-toast", () => ({
   default: { success: vi.fn(), error: vi.fn() },
 }));
 
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: () => true,
+    canMutateGlobal: true,
+    countrySet: "all",
+    ready: true,
+    role: "editor",
+    rolesLoaded: true,
+  }),
+}));
+
 const fetchMock = vi.mocked(fetchAdminAppOpenPopups);
 const saveMock = vi.mocked(saveAdminAppOpenPopups);
 const uploadMock = vi.mocked(uploadAppOpenPopupMedia);

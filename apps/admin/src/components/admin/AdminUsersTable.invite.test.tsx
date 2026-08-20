@@ -9,6 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { AdminGeoScope } from "@/lib/rbac/geoScope";
 import AdminUsersTable from "./AdminUsersTable";
 
 const apiMocks = vi.hoisted(() => ({
@@ -16,6 +17,7 @@ const apiMocks = vi.hoisted(() => ({
   deleteAdminUser: vi.fn(),
   getAdminUsers: vi.fn(),
   inviteAdminUser: vi.fn(),
+  getAdminRegions: vi.fn(),
   requestPasswordReset: vi.fn(),
   updateAdminUser: vi.fn(),
 }));
@@ -28,18 +30,27 @@ vi.mock("@/hooks/useApi", () => ({
     deleteAdminUser: apiMocks.deleteAdminUser,
     updateAdminUser: apiMocks.updateAdminUser,
     inviteAdminUser: apiMocks.inviteAdminUser,
+    getAdminRegions: apiMocks.getAdminRegions,
     clearError: apiMocks.clearError,
   }),
   useAuth: () => ({ requestPasswordReset: apiMocks.requestPasswordReset }),
 }));
 
+const permissionMocks = vi.hoisted(() => ({
+  can: vi.fn(() => true),
+  scope: { kind: "hq" } as AdminGeoScope,
+  countrySet: "all" as "all" | readonly string[],
+}));
+
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
-    can: () => true,
+    can: permissionMocks.can,
     canAny: () => true,
     ready: true,
     role: "super_admin",
     rolesLoaded: true,
+    scope: permissionMocks.scope,
+    countrySet: permissionMocks.countrySet,
   }),
 }));
 
@@ -74,6 +85,9 @@ vi.mock("@/lib/devConsole", () => ({ devError: vi.fn() }));
 describe("AdminUsersTable invitation delivery", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    permissionMocks.can.mockReturnValue(true);
+    permissionMocks.scope = { kind: "hq" };
+    permissionMocks.countrySet = "all";
     apiMocks.getAdminUsers.mockResolvedValue({
       data: [],
       pagination: { page: 1, totalPages: 1, total: 0, limit: 12 },
@@ -82,6 +96,13 @@ describe("AdminUsersTable invitation delivery", () => {
       message: "Invitation accepted for delivery",
       deliveryStatus: "accepted",
     });
+    apiMocks.getAdminRegions.mockResolvedValue([
+      {
+        slug: "sea",
+        label: "Southeast Asia",
+        countryCodes: ["TH", "VN", "PH", "LA"],
+      },
+    ]);
   });
 
   afterEach(() => cleanup());
@@ -148,11 +169,31 @@ describe("AdminUsersTable invitation delivery", () => {
     expect(apiMocks.inviteAdminUser).toHaveBeenLastCalledWith(
       "new-admin@example.com",
       "editor",
+      { kind: "hq" },
     );
     expect(
       await within(dialog).findByText(
         "Invitation accepted for delivery to new-admin@example.com",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("lets a region lead invite a country user and hides HQ/region", async () => {
+    const user = userEvent.setup();
+    permissionMocks.can.mockReturnValue(false);
+    permissionMocks.scope = { kind: "region" };
+    permissionMocks.countrySet = ["TH", "VN"];
+    render(<AdminUsersTable />);
+
+    await user.click(screen.getByRole("button", { name: "Send invitation" }));
+    const dialog = screen.getByRole("dialog");
+    const kindSelect = within(dialog).getByLabelText("Data scope");
+    expect(kindSelect).toHaveValue("country");
+    expect(kindSelect).toBeDisabled();
+    const countryOptions = within(dialog)
+      .getAllByRole("checkbox")
+      .map((box) => box.parentElement?.textContent?.trim());
+    expect(countryOptions).toEqual(["Thailand", "Vietnam"]);
+    expect(countryOptions).not.toContain("Philippines");
   });
 });

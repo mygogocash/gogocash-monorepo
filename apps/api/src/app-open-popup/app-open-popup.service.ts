@@ -1,4 +1,9 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  HQ_ACCESS,
+  assertCanMutateGlobal,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
 import { InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
 import { Model } from 'mongoose';
@@ -125,7 +130,9 @@ export class AppOpenPopupService {
   /** Replace-set. The posted array IS the new list; anything absent is gone. */
   async replaceAll(
     dto: ReplaceAppOpenPopupsDto,
+    access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<AppOpenPopupSetResponse> {
+    assertCanMutateGlobal(access);
     const popups = dto.popups.slice(0, MAX_APP_OPEN_POPUPS).map(toStored);
     const doc = await this.setModel
       .findOneAndUpdate(
@@ -158,7 +165,9 @@ export class AppOpenPopupService {
    */
   async uploadArtwork(
     file: Express.Multer.File,
+    access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<AppOpenPopupMediaUploadResponse> {
+    assertCanMutateGlobal(access);
     if (!file) {
       throw new BadRequestException('An image file is required');
     }

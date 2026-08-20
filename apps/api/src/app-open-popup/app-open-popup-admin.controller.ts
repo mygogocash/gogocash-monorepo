@@ -4,10 +4,13 @@ import {
   Get,
   Post,
   Put,
+  Optional,
+  Req,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
@@ -19,6 +22,7 @@ import {
 } from '@nestjs/swagger';
 
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { Roles } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
@@ -44,7 +48,16 @@ import { ReplaceAppOpenPopupsDto } from './dto/app-open-popup.dto';
 @ApiSecurity('access-token')
 @ApiBearerAuth()
 export class AppOpenPopupAdminController {
-  constructor(private readonly service: AppOpenPopupService) {}
+  constructor(
+    private readonly service: AppOpenPopupService,
+    @Optional() private readonly adminScope?: AdminScopeService,
+  ) {}
+
+  private resolveAccess(req?: Request) {
+    return this.adminScope
+      ? this.adminScope.resolveFromRequest(req ?? {})
+      : Promise.resolve(undefined);
+  }
 
   @Get()
   @Roles('viewer')
@@ -65,8 +78,13 @@ export class AppOpenPopupAdminController {
   @ApiBody({ type: ReplaceAppOpenPopupsDto })
   replace(
     @Body() dto: ReplaceAppOpenPopupsDto,
+    @Req() req?: Request,
   ): Promise<AppOpenPopupSetResponse> {
-    return this.service.replaceAll(dto);
+    return this.resolveAccess(req).then((access) =>
+      access
+        ? this.service.replaceAll(dto, access)
+        : this.service.replaceAll(dto),
+    );
   }
 
   @Post('media')
@@ -87,7 +105,12 @@ export class AppOpenPopupAdminController {
   })
   uploadArtwork(
     @UploadedFile() file: Express.Multer.File,
+    @Req() req?: Request,
   ): Promise<AppOpenPopupMediaUploadResponse> {
-    return this.service.uploadArtwork(file);
+    return this.resolveAccess(req).then((access) =>
+      access
+        ? this.service.uploadArtwork(file, access)
+        : this.service.uploadArtwork(file),
+    );
   }
 }

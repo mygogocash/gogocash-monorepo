@@ -11,6 +11,7 @@ import {
   UploadedFiles,
   Header,
   Headers,
+  Optional,
 } from '@nestjs/common';
 import { PointService } from './point.service';
 import { AdminCreatePointDto, CreatePointDto } from './dto/create-point.dto';
@@ -52,6 +53,7 @@ import {
   QuestBannerFiles,
 } from './quest-media.validation';
 import { requireAdminActor } from '../admin/activity/admin-activity.actor';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 
 interface AuthenticatedCustomerRequest extends Request {
   user: { sub: string };
@@ -66,6 +68,7 @@ export class PointController {
     private readonly questMediaQa: QuestMediaQaService,
     private readonly questTaskCatalog: QuestTaskCatalogService,
     private readonly questRevision: QuestRevisionService,
+    @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
   @Post()
@@ -296,8 +299,13 @@ export class PointController {
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('viewer')
   @Get('admin-get-quest')
-  getAdminQuestOpen() {
-    return this.pointService.getQuestAdmin();
+  getAdminQuestOpen(@Req() req?: Request) {
+    if (!this.adminScope) {
+      return this.pointService.getQuestAdmin();
+    }
+    return this.adminScope
+      .resolveFromRequest(req ?? {})
+      .then((access) => this.pointService.getQuestAdmin(access));
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)

@@ -7,6 +7,7 @@ import toast from "react-hot-toast";
 
 import Button from "@/components/ui/button/Button";
 import { usePermissions } from "@/hooks/usePermissions";
+import { filterCountryOptions } from "@/lib/rbac/geoScope";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { apiClient, type AffiliateIntegrationCandidate } from "@/lib/api";
 import { COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY } from "@/lib/query/offersQueries";
@@ -16,6 +17,7 @@ const COUNTRIES = [
   "Indonesia",
   "Vietnam",
   "Philippines",
+  "Laos",
   "Malaysia",
   "Singapore",
 ] as const;
@@ -39,15 +41,25 @@ function candidateLabel(candidate: AffiliateIntegrationCandidate) {
 export default function BrandFirstCreateForm() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { apiRole, can } = usePermissions();
+  const { apiRole, can, canMutateGlobal, countrySet } = usePermissions();
+  const mayMutateGlobal = canMutateGlobal ?? true;
+  const scopedCountrySet = countrySet ?? "all";
+  const countryOptions = filterCountryOptions(
+    COUNTRIES.map((value) => ({ value })),
+    scopedCountrySet,
+  ).map((option) => option.value as (typeof COUNTRIES)[number]);
   const canManageBrands = can("brands:manage");
   const canManageAffiliateRoutes =
     apiRole === "superadmin" || apiRole === "super_admin";
   const [submitting, setSubmitting] = useState(false);
   const [brandName, setBrandName] = useState("");
   const [categories, setCategories] = useState("Shopping");
-  const [country, setCountry] =
-    useState<(typeof COUNTRIES)[number]>("Thailand");
+  const [country, setCountry] = useState<(typeof COUNTRIES)[number]>(
+    () => countryOptions[0] ?? "Thailand",
+  );
+  const selectedCountry = countryOptions.includes(country)
+    ? country
+    : (countryOptions[0] ?? "Thailand");
   const [isGlobal, setIsGlobal] = useState(false);
   const [shopSlug, setShopSlug] = useState("");
   const [shopVisible, setShopVisible] = useState(false);
@@ -105,8 +117,8 @@ export default function BrandFirstCreateForm() {
       .filter(Boolean);
     const formData = new FormData();
     formData.append("brand_name", name);
-    formData.append("default_country", country);
-    formData.append("is_global", String(isGlobal));
+    formData.append("default_country", selectedCountry);
+    formData.append("is_global", String(mayMutateGlobal && isGlobal));
     formData.append("categories", JSON.stringify(categoryList));
     if (shopSlug.trim()) formData.append("shop_slug", shopSlug.trim());
     formData.append("shop_visible", String(shopVisible));
@@ -129,7 +141,7 @@ export default function BrandFirstCreateForm() {
                     partner === "involve" ? "involve_asia" : partner,
                 }
               : { integration_id: candidateId }),
-            countries: [country],
+            countries: [selectedCountry],
             priority: parsedPriority,
             route_enabled: true,
           });
@@ -214,25 +226,27 @@ export default function BrandFirstCreateForm() {
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
               Default country
               <select
-                value={country}
+                value={selectedCountry}
                 onChange={(event) =>
                   setCountry(event.target.value as (typeof COUNTRIES)[number])
                 }
                 className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
               >
-                {COUNTRIES.map((option) => (
+                {countryOptions.map((option) => (
                   <option key={option}>{option}</option>
                 ))}
               </select>
             </label>
-            <label className="flex items-center gap-3 pt-7 text-sm text-gray-700 dark:text-gray-300">
-              <input
-                type="checkbox"
-                checked={isGlobal}
-                onChange={(event) => setIsGlobal(event.target.checked)}
-              />
-              Available worldwide (falls back to default country)
-            </label>
+            {mayMutateGlobal ? (
+              <label className="flex items-center gap-3 pt-7 text-sm text-gray-700 dark:text-gray-300">
+                <input
+                  type="checkbox"
+                  checked={isGlobal}
+                  onChange={(event) => setIsGlobal(event.target.checked)}
+                />
+                Available worldwide (falls back to default country)
+              </label>
+            ) : null}
           </div>
         </section>
 

@@ -1,4 +1,5 @@
 import type { Permission } from "@/lib/rbac/permissions";
+import type { AdminCountrySet, AdminGeoScope } from "@/lib/rbac/geoScope";
 
 // API Types
 export interface LoginRequest {
@@ -17,6 +18,10 @@ export interface LoginResponse {
   updatedAt: string;
   __v: number;
   token: string;
+  role?: string;
+  permissions?: Permission[];
+  scope?: AdminGeoScope;
+  countrySet?: AdminCountrySet;
 }
 
 export interface ApiError {
@@ -71,6 +76,8 @@ export interface DataAdminUsers {
   /** Role id — a built-in tier (`super_admin`…) or a custom role id. */
   role?: string;
   status?: "active" | "pending";
+  scope?: AdminGeoScope;
+  countrySet?: AdminCountrySet;
   createdAt: Date;
   updatedAt: Date;
   __v: number;
