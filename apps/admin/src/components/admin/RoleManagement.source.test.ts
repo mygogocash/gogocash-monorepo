@@ -38,4 +38,9 @@ describe("RoleManagement — permission descriptions UX", () => {
     expect(source).toContain("per user");
     expect(source).toContain("not on the role");
   });
+
+  it("surfaces a GET /admin/roles failure instead of an empty catalog", () => {
+    expect(source).toContain("isError");
+    expect(source).toContain("Could not load roles from the API");
+  });
 });

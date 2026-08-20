@@ -40,7 +40,7 @@ export default function RoleManagement() {
     can("adminUsers:manage") && !isRoleMutationEnabled();
   const qc = useQueryClient();
 
-  const { data, isLoading } = useRolesQuery();
+  const { data, isLoading, isError } = useRolesQuery();
   const roles = data?.data ?? [];
 
   const permissionGroups = useMemo(() => permissionsGroupedByCategory(), []);
@@ -189,6 +189,10 @@ export default function RoleManagement() {
         {isLoading ? (
           <p className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">
             Loading roles…
+          </p>
+        ) : isError ? (
+          <p className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">
+            Could not load roles from the API. Refresh and try again.
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
