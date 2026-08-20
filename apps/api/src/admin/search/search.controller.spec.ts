@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { PERMISSIONS_KEY } from '../permissions.decorator';
 import { ROLES_KEY } from '../roles.decorator';
 import { RolesGuard } from '../roles.guard';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
@@ -70,6 +71,19 @@ describe('SearchController RBAC (#279)', () => {
     'mutation handler %s > effective required role is support',
     (handler) => {
       expect(effectiveRoles(SearchController, handler)).toContain('support');
+    },
+  );
+
+  it.each(MUTATION_HANDLERS)(
+    'mutation handler %s > requires brands:manage for a custom role',
+    (handler) => {
+      const proto = SearchController.prototype as unknown as Record<
+        string,
+        unknown
+      >;
+      expect(
+        Reflect.getMetadata(PERMISSIONS_KEY, proto[handler] as object),
+      ).toEqual(['brands:manage']);
     },
   );
 });

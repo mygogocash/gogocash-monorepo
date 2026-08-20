@@ -4,6 +4,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
+import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { MediaModule } from 'src/media/media.module';
 
@@ -19,6 +20,7 @@ import {
   imports: [
     // MediaModule brings StoredMediaService (R2 upload + optimiser + archive)
     // so popup artwork travels the exact same path as banner artwork.
+    AdminRoleModule,
     AdminScopeModule,
     MediaModule,
     MongooseModule.forFeature([

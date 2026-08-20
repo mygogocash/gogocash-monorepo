@@ -442,6 +442,7 @@ export class AdminController {
   // Homepage merchandising config (writes the banner config doc) — a mutation,
   // so it must not be reachable by a read-only viewer.
   @Roles('approver')
+  @RequirePermission('brands:manage')
   @Put('top-brands')
   async saveTopBrands(
     @Body() body: SaveTopBrandsDto,
@@ -475,6 +476,7 @@ export class AdminController {
   // Homepage curated rails — a mutation, so it must not be reachable by a
   // read-only viewer (mirrors the Top brands write gate).
   @Roles('approver')
+  @RequirePermission('brands:manage')
   @Put('landing-rails')
   async saveLandingRails(
     @Body() body: SaveLandingRailsDto,
@@ -833,6 +835,7 @@ export class AdminController {
   @ApiBearerAuth()
   @ApiBody({ type: ApproveOfferDto })
   @Roles('approver')
+  @RequirePermission('brands:manage')
   @Post('offer/:id/approve')
   approveOffer(
     @Param('id') id: string,
@@ -849,6 +852,7 @@ export class AdminController {
   @ApiBearerAuth()
   @ApiBody({ type: RejectOfferDto })
   @Roles('approver')
+  @RequirePermission('brands:manage')
   @Post('offer/:id/reject')
   rejectOffer(
     @Param('id') id: string,
@@ -865,6 +869,7 @@ export class AdminController {
   @ApiBearerAuth()
   @ApiBody({ type: CreateCategoryDto })
   @Roles('support')
+  @RequirePermission('brands:manage')
   @Post('create-category')
   createCategory(@Body() body: CreateCategoryDto) {
     // fetcherPost's tuple quirk sends `{ data: { name } }`; accept flat too.
@@ -887,6 +892,7 @@ export class AdminController {
   @ApiBearerAuth()
   @ApiBody({ type: UpdateCategoryBodyDto })
   @Roles('support')
+  @RequirePermission('brands:manage')
   @Patch('update-category/:id')
   updateCategory(
     @Param('id') id: string,
@@ -965,6 +971,7 @@ export class AdminController {
   @ApiBearerAuth() // This directly applies Bearer authentication
   @ApiBody({ type: UpdateBannerHomeBodyDto })
   @Roles('support')
+  @RequirePermission('banner:manage')
   @Post('banner-home')
   updateBannerHome(
     @UploadedFiles()
@@ -1003,6 +1010,7 @@ export class AdminController {
   @ApiBearerAuth()
   @ApiBody({ type: UpdateSpecificPageBannerBodyDto })
   @Roles('support')
+  @RequirePermission('banner:manage')
   @Post('banner-specific-page/:target')
   updateSpecificPageBanner(
     @Param('target') target: string,
@@ -1044,6 +1052,7 @@ export class AdminController {
   @ApiBearerAuth()
   @ApiBody({ type: UpdateBannerHomeBodyDto })
   @Roles('support')
+  @RequirePermission('banner:manage')
   @Post('banner-all-brand-page')
   updateAllBrandBanner(
     @UploadedFiles() files: BannerUploadFiles,

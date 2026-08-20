@@ -24,6 +24,7 @@ import {
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { Roles } from 'src/admin/roles.decorator';
+import { RequirePermission } from 'src/admin/permissions.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 
@@ -71,6 +72,7 @@ export class AppOpenPopupAdminController {
 
   @Put()
   @Roles('support')
+  @RequirePermission('banner:manage')
   @ApiOperation({
     summary:
       'Replace the whole ordered popup set (<=3). Send { popups: [] } to clear.',
@@ -89,6 +91,7 @@ export class AppOpenPopupAdminController {
 
   @Post('media')
   @Roles('support')
+  @RequirePermission('banner:manage')
   @UseInterceptors(
     FileInterceptor('file', { limits: { fileSize: resolveMaxUploadBytes() } }),
   )

@@ -23,6 +23,7 @@ import {
 } from '@nestjs/swagger';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { Roles } from 'src/admin/roles.decorator';
+import { RequirePermission } from 'src/admin/permissions.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import {
@@ -107,6 +108,7 @@ export class PolicyController {
     CategoryIntegrityReadinessGuard,
   )
   @Roles('support')
+  @RequirePermission('brands:manage')
   @UseInterceptors(
     FileInterceptor('default_banner', {
       limits: { fileSize: 10 * 1024 * 1024 },
@@ -133,6 +135,7 @@ export class PolicyController {
   @Put()
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('support')
+  @RequirePermission('brands:manage')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiOperation({
@@ -155,6 +158,7 @@ export class PolicyController {
   // Approver+: hard-deletes every locale's policy content with no revision
   // history (#377), matching the offer-delete tier.
   @Roles('approver')
+  @RequirePermission('brands:manage')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiOperation({
@@ -172,6 +176,7 @@ export class PolicyController {
   @Post('category/:id/retire')
   @UseGuards(AuthAdminGuard, RolesGuard, CategoryIntegrityReadinessGuard)
   @Roles('support')
+  @RequirePermission('brands:manage')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Admin — retire an unused policy category.' })
@@ -206,6 +211,7 @@ export class PolicyController {
   // Same content deletion as delete-content, so the tier moves in lockstep
   // (#377).
   @Roles('approver')
+  @RequirePermission('brands:manage')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiOperation({

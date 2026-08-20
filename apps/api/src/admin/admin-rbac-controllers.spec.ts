@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { PERMISSIONS_KEY } from './permissions.decorator';
 import { ROLES_KEY } from './roles.decorator';
 import { RolesGuard } from './roles.guard';
 import { WalletsController } from './wallets/wallets.controller';
@@ -24,6 +25,12 @@ const GUARDS = '__guards__';
 const rolesOnMethod = (C: unknown, m: string): string[] => {
   const proto = (C as { prototype: Record<string, unknown> }).prototype;
   return (Reflect.getMetadata(ROLES_KEY, proto[m] as object) as string[]) ?? [];
+};
+const permissionsOnMethod = (C: unknown, m: string): string[] => {
+  const proto = (C as { prototype: Record<string, unknown> }).prototype;
+  return (
+    (Reflect.getMetadata(PERMISSIONS_KEY, proto[m] as object) as string[]) ?? []
+  );
 };
 const rolesOnClass = (C: unknown): string[] =>
   (Reflect.getMetadata(ROLES_KEY, C as object) as string[]) ?? [];
@@ -242,6 +249,28 @@ describe('Admin Phase-2 RBAC gap closures', () => {
     expect(
       rolesOnMethod(CommissionManagementController, 'updateDeeplink'),
     ).toContain('approver');
+  });
+
+  it('requires catalog permissions on remaining merchandising writes', () => {
+    expect(permissionsOnMethod(AdminController, 'saveTopBrands')).toEqual([
+      'brands:manage',
+    ]);
+    expect(permissionsOnMethod(AdminController, 'saveLandingRails')).toEqual([
+      'brands:manage',
+    ]);
+    expect(permissionsOnMethod(AdminController, 'updateBannerHome')).toEqual([
+      'banner:manage',
+    ]);
+    expect(permissionsOnMethod(AdminController, 'createCategory')).toEqual([
+      'brands:manage',
+    ]);
+    expect(permissionsOnMethod(DiscoverController, 'addItem')).toEqual([
+      'brands:manage',
+    ]);
+    expect(permissionsOnMethod(PolicyController, 'upsert')).toEqual([
+      'brands:manage',
+    ]);
+    expect(permissionsOnMethod(PolicyController, 'purge')).toEqual([]);
   });
 
   it('#377: policy authoring routes attach RolesGuard and require support+', () => {

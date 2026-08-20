@@ -15,6 +15,7 @@ import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
+import { RequirePermission } from '../permissions.decorator';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { DiscoverService } from './discover.service';
@@ -48,6 +49,7 @@ export class DiscoverController {
   }
 
   @Put('sections/:type/reorder')
+  @RequirePermission('brands:manage')
   async reorderItems(
     @Param('type') type: string,
     @Body() body: DiscoverReorderDto,
@@ -61,6 +63,7 @@ export class DiscoverController {
   }
 
   @Post('sections/:type/items')
+  @RequirePermission('brands:manage')
   async addItem(
     @Param('type') type: string,
     @Body() body: DiscoverAddItemDto,
@@ -74,6 +77,7 @@ export class DiscoverController {
   }
 
   @Put('sections/:type/items/:id')
+  @RequirePermission('brands:manage')
   async updateItem(
     @Param('type') type: string,
     @Param('id') id: string,
@@ -89,6 +93,7 @@ export class DiscoverController {
   }
 
   @Delete('sections/:type/items/:id')
+  @RequirePermission('brands:manage')
   async deleteItem(
     @Param('type') type: string,
     @Param('id') id: string,

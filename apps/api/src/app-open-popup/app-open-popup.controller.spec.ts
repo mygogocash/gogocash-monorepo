@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { PERMISSIONS_KEY } from 'src/admin/permissions.decorator';
 import { ROLES_KEY } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 
@@ -55,6 +56,18 @@ describe('AppOpenPopupAdminController wiring', () => {
     expect(
       rolesOf(AppOpenPopupAdminController.prototype, 'uploadArtwork'),
     ).toEqual(['support']);
+    expect(
+      Reflect.getMetadata(
+        PERMISSIONS_KEY,
+        AppOpenPopupAdminController.prototype.replace,
+      ),
+    ).toEqual(['banner:manage']);
+    expect(
+      Reflect.getMetadata(
+        PERMISSIONS_KEY,
+        AppOpenPopupAdminController.prototype.uploadArtwork,
+      ),
+    ).toEqual(['banner:manage']);
   });
 
   it('leaves reads open to any authenticated admin', () => {
