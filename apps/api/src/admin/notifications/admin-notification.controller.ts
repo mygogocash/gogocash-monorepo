@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Optional,
   Post,
   Query,
   Req,
@@ -13,6 +14,8 @@ import type { Request } from 'express';
 
 import { requireAdminActor } from '../activity/admin-activity.actor';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
+import { AdminScopeService } from '../scope/admin-scope.service';
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { Roles } from '../roles.decorator';
 import { RolesGuard } from '../roles.guard';
 import { AdminNotificationService } from './admin-notification.service';
@@ -44,11 +47,20 @@ import { MarkAdminNotificationsReadDto } from './dto/mark-admin-notifications-re
 @ApiSecurity('access-token')
 @ApiBearerAuth()
 export class AdminNotificationController {
-  constructor(private readonly service: AdminNotificationService) {}
+  constructor(
+    private readonly service: AdminNotificationService,
+    @Optional() private readonly adminScope?: AdminScopeService,
+  ) {}
+
+  private resolveAccess(req?: Request) {
+    return this.adminScope
+      ? this.adminScope.resolveFromRequest(req ?? {})
+      : Promise.resolve(HQ_ACCESS);
+  }
 
   @Get()
   @Roles('viewer')
-  list(
+  async list(
     @Query(
       new ValidationPipe({
         transform: true,
@@ -59,14 +71,21 @@ export class AdminNotificationController {
     query: ListAdminNotificationsQueryDto,
     @Req() req: Request,
   ) {
-    return this.service.list(query, requireAdminActor(req).id);
+    return this.service.list(
+      query,
+      requireAdminActor(req).id,
+      await this.resolveAccess(req),
+    );
   }
 
   /** Cheap badge poll: same derivation, counts only. */
   @Get('unread-count')
   @Roles('viewer')
-  unreadCount(@Req() req: Request) {
-    return this.service.unreadCount(requireAdminActor(req).id);
+  async unreadCount(@Req() req: Request) {
+    return this.service.unreadCount(
+      requireAdminActor(req).id,
+      await this.resolveAccess(req),
+    );
   }
 
   @Post('read')
@@ -77,7 +96,10 @@ export class AdminNotificationController {
 
   @Post('read-all')
   @Roles('viewer')
-  markAllRead(@Req() req: Request) {
-    return this.service.markAllRead(requireAdminActor(req).id);
+  async markAllRead(@Req() req: Request) {
+    return this.service.markAllRead(
+      requireAdminActor(req).id,
+      await this.resolveAccess(req),
+    );
   }
 }

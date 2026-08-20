@@ -21,6 +21,12 @@ import {
 } from './commission-partner.util';
 import { FetchBestCommissionDto } from './dto/fetch-best.dto';
 import { UpdateCommissionDeeplinkDto } from './dto/update-deeplink.dto';
+import {
+  HQ_ACCESS,
+  countrySetInClause,
+  isEmptyCountryAssignment,
+  type AdminGeoAccess,
+} from '../scope/admin-geo-scope';
 
 export type CommissionBrandRowDto = {
   id: string;
@@ -50,7 +56,11 @@ export class CommissionManagementService {
 
   async listBrands(
     networkId?: string,
+    access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<{ data: CommissionBrandRowDto[] }> {
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return { data: [] };
+    }
     const filterNetwork = networkId?.trim() || null;
     const source = filterNetwork
       ? sourceForAffiliateNetwork(filterNetwork)
@@ -67,6 +77,10 @@ export class CommissionManagementService {
       query.source = source;
     } else {
       query.source = { $in: ['involve', 'optimise'] };
+    }
+    const countryClause = countrySetInClause(access.countrySet);
+    if (countryClause) {
+      Object.assign(query, countryClause);
     }
 
     const offers = await this.offerModel

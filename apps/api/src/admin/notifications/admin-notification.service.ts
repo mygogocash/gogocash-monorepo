@@ -15,6 +15,13 @@ import {
   parseAdminNotificationKey,
 } from './admin-notification-key';
 import { AdminNotificationRead } from './schemas/admin-notification-read.schema';
+import {
+  HQ_ACCESS,
+  countrySetInClause,
+  isEmptyCountryAssignment,
+  mergeMarketScope,
+  type AdminGeoAccess,
+} from '../scope/admin-geo-scope';
 
 /** Per-bucket read cap. Two buckets, so at most 100 documents are examined. */
 const BUCKET_LIMIT = 50;
@@ -72,13 +79,29 @@ export class AdminNotificationService {
       limit?: number;
     },
     adminId: string,
+    access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<AdminNotificationInboxResponse> {
     const filter = query.filter ?? 'unread';
     const limit = query.limit ?? DEFAULT_LIMIT;
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return { items: [], unreadCount: 0, hasMore: false };
+    }
+
+    const withdrawFilter = mergeMarketScope(
+      { status: 'pending' },
+      access.countrySet,
+    );
+    const offerCountry = countrySetInClause(access.countrySet);
+    const offerFilter: Record<string, unknown> = {
+      status: 'pending_review',
+    };
+    if (offerCountry) {
+      Object.assign(offerFilter, offerCountry);
+    }
 
     const [withdrawRows, offerRows] = await Promise.all([
       this.withdrawModel
-        .find({ status: 'pending' })
+        .find(withdrawFilter)
         .select({
           _id: 1,
           user_id: 1,
@@ -91,7 +114,7 @@ export class AdminNotificationService {
         .limit(BUCKET_LIMIT)
         .lean() as unknown as Promise<WithdrawRow[]>,
       this.offerModel
-        .find({ status: 'pending_review' })
+        .find(offerFilter)
         .select({
           _id: 1,
           offer_name: 1,
@@ -138,10 +161,12 @@ export class AdminNotificationService {
 
   async unreadCount(
     adminId: string,
+    access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<AdminNotificationUnreadCountResponse> {
     const { unreadCount, hasMore } = await this.list(
       { filter: 'unread', limit: DEFAULT_LIMIT },
       adminId,
+      access,
     );
     return { unreadCount, hasMore };
   }
@@ -183,13 +208,17 @@ export class AdminNotificationService {
   }
 
   /** Mark every item currently unread FOR THIS ADMIN read. */
-  async markAllRead(adminId: string): Promise<{ marked: number }> {
+  async markAllRead(
+    adminId: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<{ marked: number }> {
     // Deliberately the derived unread set rather than a timestamp watermark: a
     // watermark is one document cheaper but cannot support the per-row "Read"
     // chip or the All tab's read/unread split, both of which the UI renders.
     const { items } = await this.list(
       { filter: 'unread', limit: 200 },
       adminId,
+      access,
     );
     return this.markRead(
       items.map((item) => item.key),

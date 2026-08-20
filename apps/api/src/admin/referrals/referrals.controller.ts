@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Optional,
   Put,
   Param,
   Query,
@@ -14,6 +15,8 @@ import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
 import { requireAdminActor } from '../activity/admin-activity.actor';
+import { AdminScopeService } from '../scope/admin-scope.service';
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { ReferralsService } from './referrals.service';
 import { ReferralQueryDto, UpdateReferralConfigDto } from './dto/referral.dto';
 
@@ -23,7 +26,16 @@ import { ReferralQueryDto, UpdateReferralConfigDto } from './dto/referral.dto';
 @ApiSecurity('access-token')
 @ApiBearerAuth()
 export class ReferralsController {
-  constructor(private readonly referralsService: ReferralsService) {}
+  constructor(
+    private readonly referralsService: ReferralsService,
+    @Optional() private readonly adminScope?: AdminScopeService,
+  ) {}
+
+  private resolveAccess(req?: Request) {
+    return this.adminScope
+      ? this.adminScope.resolveFromRequest(req ?? {})
+      : Promise.resolve(HQ_ACCESS);
+  }
 
   @Roles('viewer')
   @Get('referral/config')
@@ -39,26 +51,34 @@ export class ReferralsController {
 
   @Roles('viewer')
   @Get('referrals')
-  findAll(@Query() query: ReferralQueryDto) {
-    return this.referralsService.findAll(query);
+  async findAll(@Query() query: ReferralQueryDto, @Req() req?: Request) {
+    return this.referralsService.findAll(query, await this.resolveAccess(req));
   }
 
   @Roles('viewer')
   @Get('referrals/:userId/tree')
-  getTree(@Param('userId') userId: string) {
-    return this.referralsService.getTree(userId);
+  async getTree(@Param('userId') userId: string, @Req() req?: Request) {
+    return this.referralsService.getTree(userId, await this.resolveAccess(req));
   }
 
   // Approving a referral grants the referral payout (money decision).
   @Roles('approver')
   @Put('referrals/:id/approve')
-  approve(@Param('id') id: string, @Req() req: Request) {
-    return this.referralsService.approve(id, requireAdminActor(req));
+  async approve(@Param('id') id: string, @Req() req: Request) {
+    return this.referralsService.approve(
+      id,
+      requireAdminActor(req),
+      await this.resolveAccess(req),
+    );
   }
 
   @Roles('approver')
   @Put('referrals/:id/reject')
-  reject(@Param('id') id: string, @Req() req: Request) {
-    return this.referralsService.reject(id, requireAdminActor(req));
+  async reject(@Param('id') id: string, @Req() req: Request) {
+    return this.referralsService.reject(
+      id,
+      requireAdminActor(req),
+      await this.resolveAccess(req),
+    );
   }
 }

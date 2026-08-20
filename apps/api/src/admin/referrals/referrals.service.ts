@@ -11,6 +11,14 @@ import { Point } from 'src/point/schemas/point.schema';
 import { UpdateReferralConfigDto } from './dto/referral.dto';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import type { AdminActor } from '../activity/admin-activity.actor';
+import {
+  HQ_ACCESS,
+  assertInScope,
+  isEmptyCountryAssignment,
+  marketCodesOf,
+  mergeMarketScope,
+  type AdminGeoAccess,
+} from '../scope/admin-geo-scope';
 
 @Injectable()
 export class ReferralsService {
@@ -70,10 +78,19 @@ export class ReferralsService {
     return config;
   }
 
-  async findAll(query: { page?: string; limit?: string; search?: string }) {
+  async findAll(
+    query: { page?: string; limit?: string; search?: string },
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
     const skip = (page - 1) * limit;
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return {
+        data: [],
+        meta: { total: 0, page, limit, totalPages: 0 },
+      };
+    }
 
     const filter: Record<string, any> = {
       referred_by: { $exists: true, $nin: [null, ''] },
@@ -84,16 +101,18 @@ export class ReferralsService {
       filter.$or = [{ email: searchRegex }, { username: searchRegex }];
     }
 
+    const scopedFilter = mergeMarketScope(filter, access.countrySet);
+
     const [users, total] = await Promise.all([
       this.userModel
-        .find(filter)
+        .find(scopedFilter)
         .select('email username referred_by referral_code createdAt')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
         .lean()
         .exec(),
-      this.userModel.countDocuments(filter).exec(),
+      this.userModel.countDocuments(scopedFilter).exec(),
     ]);
 
     // Gather referrer IDs to look up referrer info
@@ -140,13 +159,14 @@ export class ReferralsService {
     };
   }
 
-  async getTree(userId: string) {
+  async getTree(userId: string, access: AdminGeoAccess = HQ_ACCESS) {
     const userObjectId = requireObjectId(userId, 'user id');
 
     const user = await this.userModel.findById(userObjectId).lean().exec();
     if (!user) {
       throw new NotFoundException(`User ${userId} not found`);
     }
+    assertInScope(marketCodesOf(user), access.countrySet);
 
     const referredUsers = await this.userModel
       .find({ referred_by: userObjectId.toHexString() })
@@ -173,8 +193,28 @@ export class ReferralsService {
     };
   }
 
-  async approve(id: string, actor: AdminActor) {
+  async approve(
+    id: string,
+    actor: AdminActor,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const pointId = requireObjectId(id, 'record id');
+    const existing = await this.pointModel
+      .findOne({ _id: pointId, action: 'referral' })
+      .lean()
+      .exec();
+    if (!existing) {
+      throw new NotFoundException(`Referral point record ${id} not found`);
+    }
+    if (existing.user_id) {
+      const user = await this.userModel
+        .findById(existing.user_id)
+        .lean()
+        .exec();
+      if (user) {
+        assertInScope(marketCodesOf(user), access.countrySet);
+      }
+    }
 
     const point = await this.pointModel
       .findOneAndUpdate(
@@ -206,8 +246,28 @@ export class ReferralsService {
     return point;
   }
 
-  async reject(id: string, actor: AdminActor) {
+  async reject(
+    id: string,
+    actor: AdminActor,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const pointId = requireObjectId(id, 'record id');
+    const existing = await this.pointModel
+      .findOne({ _id: pointId, action: 'referral' })
+      .lean()
+      .exec();
+    if (!existing) {
+      throw new NotFoundException(`Referral point record ${id} not found`);
+    }
+    if (existing.user_id) {
+      const user = await this.userModel
+        .findById(existing.user_id)
+        .lean()
+        .exec();
+      if (user) {
+        assertInScope(marketCodesOf(user), access.countrySet);
+      }
+    }
 
     const point = await this.pointModel
       .findOneAndUpdate(

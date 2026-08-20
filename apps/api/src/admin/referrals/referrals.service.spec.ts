@@ -40,6 +40,7 @@ describe('ReferralsService', () => {
     };
 
     pointModel = {
+      findOne: jest.fn().mockReturnThis(),
       findOneAndUpdate: jest.fn().mockReturnThis(),
       lean: jest.fn().mockReturnThis(),
       exec: jest.fn().mockResolvedValue(null),

@@ -7,6 +7,7 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
+import { AdminScopeModule } from '../scope/admin-scope.module';
 import { AdminNotificationController } from './admin-notification.controller';
 import { AdminNotificationService } from './admin-notification.service';
 import {
@@ -27,6 +28,7 @@ import {
 @Module({
   imports: [
     JwtModule.register({ secret: process.env.JWT_ADMIN_SECRET }),
+    AdminScopeModule,
     MongooseModule.forFeature([
       { name: AdminNotificationRead.name, schema: AdminNotificationReadSchema },
       { name: Withdraw.name, schema: WithdrawSchema },
