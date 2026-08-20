@@ -2,6 +2,7 @@ import {
   ConflictException,
   Controller,
   Get,
+  Optional,
   Post,
   Body,
   Patch,
@@ -50,6 +51,8 @@ import { requireAdminActor } from 'src/admin/activity/admin-activity.actor';
 import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-reward.dto';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 
 const ADMIN_ACTOR_PRECONDITION_FAILED = 'ADMIN_ACTOR_PRECONDITION_FAILED';
 
@@ -77,7 +80,14 @@ export class WithdrawController {
   constructor(
     private readonly withdrawService: WithdrawService,
     private readonly userContactOtpService: UserContactOtpService,
+    @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
+
+  private resolveAccess(req?: Request) {
+    return this.adminScope
+      ? this.adminScope.resolveFromRequest(req ?? {})
+      : Promise.resolve(HQ_ACCESS);
+  }
 
   // #424 — admin withdraw-detail contact OTP (was mock-only → Cannot POST on beta).
   //
@@ -150,8 +160,14 @@ export class WithdrawController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('check-admin/:userId')
-  checkWithdrawGGCAdmin(@Req() req: Request, @Param('userId') userId: string) {
-    return this.withdrawService.checkWithdraw(userId);
+  async checkWithdrawGGCAdmin(
+    @Req() req: Request,
+    @Param('userId') userId: string,
+  ) {
+    return this.withdrawService.checkWithdraw(
+      userId,
+      await this.resolveAccess(req),
+    );
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
@@ -169,8 +185,14 @@ export class WithdrawController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('list-check-admin/:userId')
-  listCheckWithdrawAdmin(@Req() req: Request, @Param('userId') userId: string) {
-    return this.withdrawService.listCheckWithdrawNew(userId);
+  async listCheckWithdrawAdmin(
+    @Req() req: Request,
+    @Param('userId') userId: string,
+  ) {
+    return this.withdrawService.listCheckWithdrawNew(
+      userId,
+      await this.resolveAccess(req),
+    );
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
@@ -189,11 +211,15 @@ export class WithdrawController {
   @ApiBearerAuth()
   @AdminReadOperation()
   @Post('check-my-cashback-admin/:userId')
-  checkWithdrawMyCashbackAdmin(
+  async checkWithdrawMyCashbackAdmin(
     @Req() req: Request,
     @Param('userId') userId: string,
   ) {
-    return this.withdrawService.checkWithdrawMyCashback(userId);
+    return this.withdrawService.checkWithdrawMyCashback(
+      userId,
+      undefined,
+      await this.resolveAccess(req),
+    );
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)

@@ -33,6 +33,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { ROLES_KEY } from 'src/admin/roles.decorator';
 import { PERMISSIONS_KEY } from 'src/admin/permissions.decorator';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 
 /**
  * The controller is a thin authorization/identity boundary in front of
@@ -320,10 +321,16 @@ describe('WithdrawController', () => {
   describe('checkWithdrawGGCAdmin (admin)', () => {
     // The admin variant must act on the PATH userId, not the admin's own sub —
     // otherwise admins could never inspect another member's balance.
-    it('checkWithdrawGGCAdmin > given a target userId param > then it queries that userId, ignoring the admin sub', () => {
-      controller.checkWithdrawGGCAdmin(reqWithUser('admin-1'), 'target-user');
+    it('checkWithdrawGGCAdmin > given a target userId param > then it queries that userId, ignoring the admin sub', async () => {
+      await controller.checkWithdrawGGCAdmin(
+        reqWithUser('admin-1'),
+        'target-user',
+      );
 
-      expect(service.checkWithdraw).toHaveBeenCalledWith('target-user');
+      expect(service.checkWithdraw).toHaveBeenCalledWith(
+        'target-user',
+        HQ_ACCESS,
+      );
       expect(service.checkWithdraw).not.toHaveBeenCalledWith('admin-1');
     });
   });
@@ -334,9 +341,15 @@ describe('WithdrawController', () => {
       expect(service.listCheckWithdrawNew).toHaveBeenCalledWith('user-self');
     });
 
-    it('listCheckWithdrawAdmin > given a target userId > then it uses the path userId', () => {
-      controller.listCheckWithdrawAdmin(reqWithUser('admin-1'), 'target-user');
-      expect(service.listCheckWithdrawNew).toHaveBeenCalledWith('target-user');
+    it('listCheckWithdrawAdmin > given a target userId > then it uses the path userId', async () => {
+      await controller.listCheckWithdrawAdmin(
+        reqWithUser('admin-1'),
+        'target-user',
+      );
+      expect(service.listCheckWithdrawNew).toHaveBeenCalledWith(
+        'target-user',
+        HQ_ACCESS,
+      );
     });
   });
 
@@ -346,13 +359,15 @@ describe('WithdrawController', () => {
       expect(service.checkWithdrawMyCashback).toHaveBeenCalledWith('user-self');
     });
 
-    it('checkWithdrawMyCashbackAdmin > given a target userId > then it uses the path userId', () => {
-      controller.checkWithdrawMyCashbackAdmin(
+    it('checkWithdrawMyCashbackAdmin > given a target userId > then it uses the path userId', async () => {
+      await controller.checkWithdrawMyCashbackAdmin(
         reqWithUser('admin-1'),
         'target-user',
       );
       expect(service.checkWithdrawMyCashback).toHaveBeenCalledWith(
         'target-user',
+        undefined,
+        HQ_ACCESS,
       );
     });
   });

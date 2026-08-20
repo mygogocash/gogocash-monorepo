@@ -108,6 +108,12 @@ import {
 } from './schemas/conversion.schema';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
+import {
+  HQ_ACCESS,
+  assertInScope,
+  marketCodesOf,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { RewardList } from './schemas/rewardList.schema';
 import { NotificationService } from 'src/notification/notification.service';
@@ -1585,7 +1591,7 @@ export class WithdrawService {
     };
   }
 
-  async checkWithdraw(id: string) {
+  async checkWithdraw(id: string, access: AdminGeoAccess = HQ_ACCESS) {
     if (!id || !isValidObjectId(id)) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
@@ -1599,6 +1605,7 @@ export class WithdrawService {
     if (!user) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
+    assertInScope(marketCodesOf(user), access.countrySet);
     if (!fee) {
       this.logger.error('Withdrawal blocked: no FeeRate document configured.');
       throw new HttpException(
@@ -2043,7 +2050,7 @@ export class WithdrawService {
     };
   }
 
-  async listCheckWithdrawNew(id: string) {
+  async listCheckWithdrawNew(id: string, access: AdminGeoAccess = HQ_ACCESS) {
     if (!isValidObjectId(id)) {
       throw new BadRequestException({ message: 'User not found' });
     }
@@ -2068,6 +2075,8 @@ export class WithdrawService {
         // whenever its (recycled) number matched some other user's `mobile`.
         user = await this.findUserByLinkedMyCashbackId(myCashbackOnly._id);
         if (!user) {
+          // Unlinked MyCashback has no users.market — country tokens fail closed.
+          assertInScope([], access.countrySet);
           return this.emptyAdminWithdrawDetailFromMyCashback(myCashbackOnly);
         }
       }
@@ -2077,6 +2086,7 @@ export class WithdrawService {
       // 404 (not 401): admin axios treats any 401 as session expiry → /signin.
       throw new NotFoundException({ message: 'User not found' });
     }
+    assertInScope(marketCodesOf(user), access.countrySet);
     const fee = await this.feeRateModel.findOne().exec();
     if (!fee) {
       this.logger.error('Withdrawal blocked: no FeeRate document configured.');
@@ -2626,8 +2636,10 @@ export class WithdrawService {
       _id: Types.ObjectId;
       email?: string;
       mobile?: string;
+      market?: string;
       mycashback_linked_ids?: Types.ObjectId[];
     },
+    access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<MyCashbackBalanceSnapshot> {
     let user =
       existingUser ??
@@ -2674,6 +2686,7 @@ export class WithdrawService {
       // Prefer 404 over 401 so admin BFF clients do not treat this as logout.
       throw new NotFoundException({ message: 'User not found' });
     }
+    assertInScope(marketCodesOf(user ?? {}), access.countrySet);
 
     // if(!user?.mobile) {
     //   throw new UnauthorizedException({ message: 'User mobile not found' });

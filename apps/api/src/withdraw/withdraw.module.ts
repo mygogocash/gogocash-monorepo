@@ -71,6 +71,7 @@ import {
 import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-configuration.module';
 import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
+import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 
 @Module({
   imports: [
@@ -87,6 +88,7 @@ import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
     AccesstradeModule,
     AdminActivityModule,
     AdminRoleModule,
+    AdminScopeModule,
     EmailModule,
     NotificationModule,
     OpsAlertModule,
