@@ -1,7 +1,11 @@
+import { ForbiddenException } from '@nestjs/common';
 import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  isHqCountrySet,
   offerIsReadable,
   tokensFromOffer,
   type AdminCountrySet,
+  type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 
 /**
@@ -22,4 +26,15 @@ export function questVisibleToCountrySet(
   return offers.some((offer) =>
     offerIsReadable(tokensFromOffer(offer), countrySet),
   );
+}
+
+/** Caller already 404'd a missing quest. HQ is a no-op. */
+export function assertQuestVisible(
+  quest: { tasks?: Array<{ offer?: unknown }> },
+  access: AdminGeoAccess,
+): void {
+  if (isHqCountrySet(access.countrySet)) return;
+  if (!questVisibleToCountrySet(quest, access.countrySet)) {
+    throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+  }
 }

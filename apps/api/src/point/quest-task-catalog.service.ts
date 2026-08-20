@@ -5,6 +5,12 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import {
+  HQ_ACCESS,
+  isHqCountrySet,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
+import { assertQuestVisible } from './quest-geo-scope';
 
 import { resolvePublicOfferLogo } from 'src/offer/offer-logo.util';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -306,16 +312,25 @@ export class QuestTaskCatalogService {
     return this.publicResponse(resolved);
   }
 
-  async getAdminCatalog(id: string): Promise<AdminQuestTaskCatalog> {
+  async getAdminCatalog(
+    id: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<AdminQuestTaskCatalog> {
     if (!Types.ObjectId.isValid(id)) {
       throw new HttpException('Invalid quest id', 400);
     }
-    const quest = (await this.questModel
-      .findById(new Types.ObjectId(id))
-      .lean()) as QuestRecord | null;
+    const questQuery = this.questModel.findById(new Types.ObjectId(id));
+    if (!isHqCountrySet(access.countrySet)) {
+      questQuery.populate({
+        path: 'tasks.offer',
+        select: 'countries_iso countries',
+      });
+    }
+    const quest = (await questQuery.lean()) as QuestRecord | null;
     if (!quest) {
       throw new HttpException('Quest not found', 404);
     }
+    assertQuestVisible(quest, access);
 
     const resolved = await this.resolveQuestCatalog(
       quest,

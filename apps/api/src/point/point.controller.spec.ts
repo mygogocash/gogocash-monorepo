@@ -14,6 +14,7 @@ import { ROLES_KEY } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 
 /**
  * PointController is a thin HTTP delegator: it forwards each route to the right
@@ -49,6 +50,8 @@ describe('PointController', () => {
     updateQuestCampaign: jest.fn().mockReturnValue(RESULT),
     closeQuest: jest.fn().mockReturnValue(RESULT),
     getQuestAdmin: jest.fn().mockReturnValue(RESULT),
+    getQuestAdminLeaderboard: jest.fn().mockReturnValue(RESULT),
+    getQuestTaskDeeplinkSummary: jest.fn().mockReturnValue(RESULT),
     getQuestManagementCapabilities: jest.fn().mockReturnValue(RESULT),
     getQuestOpen: jest.fn().mockReturnValue(RESULT),
     getQuestSocial: jest.fn().mockReturnValue(RESULT),
@@ -138,9 +141,34 @@ describe('PointController', () => {
     ).toEqual({ windowMs: 60_000, max: 60 });
   });
 
-  it('getQuestAdminEffectiveTasks delegates the protected quest read by id', () => {
-    expect(controller.getQuestAdminEffectiveTasks('quest-1')).toBe(RESULT);
-    expect(questTaskCatalog.getAdminCatalog).toHaveBeenCalledWith('quest-1');
+  it('getQuestAdminEffectiveTasks delegates the protected quest read by id', async () => {
+    await expect(
+      controller.getQuestAdminEffectiveTasks('quest-1'),
+    ).resolves.toBe(RESULT);
+    expect(questTaskCatalog.getAdminCatalog).toHaveBeenCalledWith(
+      'quest-1',
+      HQ_ACCESS,
+    );
+  });
+
+  it('getQuestAdminLeaderboard delegates the protected quest read by id', async () => {
+    await expect(controller.getQuestAdminLeaderboard('quest-1')).resolves.toBe(
+      RESULT,
+    );
+    expect(pointService.getQuestAdminLeaderboard).toHaveBeenCalledWith(
+      'quest-1',
+      HQ_ACCESS,
+    );
+  });
+
+  it('getQuestTaskDeeplinkSummary delegates the protected quest read by id', async () => {
+    await expect(
+      controller.getQuestTaskDeeplinkSummary('quest-1'),
+    ).resolves.toBe(RESULT);
+    expect(pointService.getQuestTaskDeeplinkSummary).toHaveBeenCalledWith(
+      'quest-1',
+      HQ_ACCESS,
+    );
   });
 
   it('keeps effective task previews read-only for every authenticated admin', () => {

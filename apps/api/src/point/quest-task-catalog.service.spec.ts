@@ -2,6 +2,7 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Types } from 'mongoose';
 
+import { ADMIN_GEO_OUT_OF_SCOPE } from 'src/admin/scope/admin-geo-scope';
 import { Offer } from 'src/offer/schemas/offer.schema';
 
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
@@ -1053,5 +1054,23 @@ describe('QuestTaskCatalogService', () => {
       can_publish: false,
       blockers: expect.arrayContaining(['QUEST_REVISION_WINDOW_OVERLAP']),
     });
+  });
+
+  it('blocks a Thailand token from reading a Vietnam quest catalog', async () => {
+    const questId = new Types.ObjectId();
+    questModel.findById.mockReturnValue({
+      populate: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockResolvedValue({
+        _id: questId,
+        tasks: [{ offer: { countries_iso: ['VN'] } }],
+      }),
+    });
+
+    await expect(
+      service.getAdminCatalog(questId.toHexString(), {
+        scope: { kind: 'country', countryCodes: ['TH'] },
+        countrySet: ['TH'],
+      }),
+    ).rejects.toThrow(ADMIN_GEO_OUT_OF_SCOPE);
   });
 });

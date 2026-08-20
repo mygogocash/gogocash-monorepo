@@ -1,5 +1,8 @@
+import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
 import { PointService } from './point.service';
-import type { AdminGeoAccess } from 'src/admin/scope/admin-geo-scope';
 
 const TH_ACCESS: AdminGeoAccess = {
   scope: { kind: 'country', countryCodes: ['TH'] },
@@ -14,7 +17,10 @@ function makeQuery(result: unknown) {
   };
 }
 
-function makePointService(questModel: { find: jest.Mock }) {
+function makePointService(questModel: {
+  find?: jest.Mock;
+  findById?: jest.Mock;
+}) {
   return new PointService(
     {} as never,
     {} as never,
@@ -82,5 +88,37 @@ describe('PointService geo scope', () => {
       'vn-quest',
       'hq-only-quest',
     ]);
+  });
+
+  it('blocks a Thailand token from reading a Vietnam quest leaderboard', async () => {
+    const vnQuestId = '507f1f77bcf86cd799439011';
+    const findById = jest.fn().mockReturnValue({
+      populate: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockResolvedValue({
+        _id: vnQuestId,
+        tasks: [{ offer: { countries_iso: ['VN'] } }],
+      }),
+    });
+    const service = makePointService({ findById });
+
+    await expect(
+      service.getQuestAdminLeaderboard(vnQuestId, TH_ACCESS),
+    ).rejects.toThrow(ADMIN_GEO_OUT_OF_SCOPE);
+  });
+
+  it('blocks a Thailand token from reading Vietnam quest deeplink stats', async () => {
+    const vnQuestId = '507f1f77bcf86cd799439012';
+    const findById = jest.fn().mockReturnValue({
+      populate: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockResolvedValue({
+        _id: vnQuestId,
+        tasks: [{ offer: { countries_iso: ['VN'] } }],
+      }),
+    });
+    const service = makePointService({ findById });
+
+    await expect(
+      service.getQuestTaskDeeplinkSummary(vnQuestId, TH_ACCESS),
+    ).rejects.toThrow(ADMIN_GEO_OUT_OF_SCOPE);
   });
 });

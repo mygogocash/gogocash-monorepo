@@ -111,7 +111,10 @@ import {
   isHqCountrySet,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
-import { questVisibleToCountrySet } from './quest-geo-scope';
+import {
+  assertQuestVisible,
+  questVisibleToCountrySet,
+} from './quest-geo-scope';
 
 const ACTIVE_OFFER_FILTER = {
   disabled: { $ne: true },
@@ -2553,15 +2556,26 @@ export class PointService {
     return this.taskV2EconomicCommitFence(id, quest)(persist);
   }
 
-  async getQuestAdminLeaderboard(id: string) {
+  async getQuestAdminLeaderboard(
+    id: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     if (!Types.ObjectId.isValid(id)) {
       throw new HttpException('Invalid quest id', 400);
     }
 
-    const quest = await this.questModel.findById(new Types.ObjectId(id)).lean();
+    const questQuery = this.questModel.findById(new Types.ObjectId(id));
+    if (!isHqCountrySet(access.countrySet)) {
+      questQuery.populate({
+        path: 'tasks.offer',
+        select: 'countries_iso countries',
+      });
+    }
+    const quest = await questQuery.lean();
     if (!quest) {
       throw new HttpException('Quest not found', 404);
     }
+    assertQuestVisible(quest, access);
 
     const startDate = this.formatQuestDate(quest.start_date);
     const endDate = this.formatQuestDate(quest.end_date);
@@ -2651,7 +2665,10 @@ export class PointService {
     };
   }
 
-  async getQuestTaskDeeplinkSummary(id: string) {
+  async getQuestTaskDeeplinkSummary(
+    id: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     if (!Types.ObjectId.isValid(id)) {
       throw new HttpException('Invalid quest id', 400);
     }
@@ -2663,6 +2680,7 @@ export class PointService {
     if (!quest) {
       throw new HttpException('Quest not found', 404);
     }
+    assertQuestVisible(quest, access);
 
     const enabledTasks = ((quest as any).tasks ?? []).filter(
       (task: Partial<QuestTask>) =>

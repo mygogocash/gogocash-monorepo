@@ -54,6 +54,7 @@ import {
 } from './quest-media.validation';
 import { requireAdminActor } from '../admin/activity/admin-activity.actor';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 
 interface AuthenticatedCustomerRequest extends Request {
   user: { sub: string };
@@ -70,6 +71,12 @@ export class PointController {
     private readonly questRevision: QuestRevisionService,
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
+
+  private resolveAccess(req?: Request) {
+    return this.adminScope
+      ? this.adminScope.resolveFromRequest(req ?? {})
+      : Promise.resolve(HQ_ACCESS);
+  }
 
   @Post()
   create(@Body() createPointDto: CreatePointDto) {
@@ -381,8 +388,14 @@ export class PointController {
   @ApiBearerAuth()
   @Roles('viewer')
   @Get('admin-quest/:id/leaderboard')
-  getQuestAdminLeaderboard(@Param('id') id: string) {
-    return this.pointService.getQuestAdminLeaderboard(id);
+  async getQuestAdminLeaderboard(
+    @Param('id') id: string,
+    @Req() req?: Request,
+  ) {
+    return this.pointService.getQuestAdminLeaderboard(
+      id,
+      await this.resolveAccess(req),
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -399,8 +412,14 @@ export class PointController {
   @ApiBearerAuth()
   @Roles('viewer')
   @Get('admin-quest/:id/effective-tasks')
-  getQuestAdminEffectiveTasks(@Param('id') id: string) {
-    return this.questTaskCatalog.getAdminCatalog(id);
+  async getQuestAdminEffectiveTasks(
+    @Param('id') id: string,
+    @Req() req?: Request,
+  ) {
+    return this.questTaskCatalog.getAdminCatalog(
+      id,
+      await this.resolveAccess(req),
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -442,8 +461,14 @@ export class PointController {
   @ApiBearerAuth()
   @Roles('viewer')
   @Get('admin-quest/:id/task-deeplinks')
-  getQuestTaskDeeplinkSummary(@Param('id') id: string) {
-    return this.pointService.getQuestTaskDeeplinkSummary(id);
+  async getQuestTaskDeeplinkSummary(
+    @Param('id') id: string,
+    @Req() req?: Request,
+  ) {
+    return this.pointService.getQuestTaskDeeplinkSummary(
+      id,
+      await this.resolveAccess(req),
+    );
   }
 
   @Get('get-quest-open')
