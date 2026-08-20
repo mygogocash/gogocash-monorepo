@@ -11,6 +11,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY } from "@/lib/query/offersQueries";
+import { usePermissions } from "@/hooks/usePermissions";
 
 export type CommissionBrandRow = {
   id: string;
@@ -75,6 +76,8 @@ export default function CommissionManagementClient({
   embedded = false,
 }: CommissionManagementClientProps) {
   const queryClient = useQueryClient();
+  const { can } = usePermissions();
+  const canManageBrands = can("brands:manage");
   const [selectedNetworkId, setSelectedNetworkId] = useState("involve_asia");
   /** Empty string means “first brand in list” until user picks explicitly. */
   const [selectedOfferId, setSelectedOfferId] = useState("");
@@ -180,6 +183,7 @@ export default function CommissionManagementClient({
   });
 
   const onFetchBest = useCallback(() => {
+    if (!canManageBrands) return;
     if (!selectedNetworkId) {
       toast.error("Select an affiliate network first.");
       return;
@@ -192,10 +196,11 @@ export default function CommissionManagementClient({
       offerId: resolvedOfferId,
       affiliateNetworkId: selectedNetworkId,
     });
-  }, [fetchBest, resolvedOfferId, selectedNetworkId]);
+  }, [canManageBrands, fetchBest, resolvedOfferId, selectedNetworkId]);
 
   useEffect(
     () => {
+      if (!canManageBrands) return;
       if (!autoFindBestCashback) return;
       if (!resolvedOfferId || !selectedNetworkId) return;
       if (brandsLoading || networksLoading) return;
@@ -208,6 +213,7 @@ export default function CommissionManagementClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       autoFindBestCashback,
+      canManageBrands,
       resolvedOfferId,
       selectedNetworkId,
       brandsLoading,
@@ -216,6 +222,7 @@ export default function CommissionManagementClient({
   );
 
   const onSaveDeeplink = useCallback(() => {
+    if (!canManageBrands) return;
     if (!resolvedOfferId) {
       toast.error("Select a brand / merchant first.");
       return;
@@ -226,7 +233,7 @@ export default function CommissionManagementClient({
       return;
     }
     saveDeeplink.mutate({ offerId: resolvedOfferId, deeplink: d });
-  }, [deeplinkDraft, resolvedOfferId, saveDeeplink]);
+  }, [canManageBrands, deeplinkDraft, resolvedOfferId, saveDeeplink]);
 
   const lastFetch = fetchBest.data;
 
@@ -294,30 +301,32 @@ export default function CommissionManagementClient({
                 </span>
               </button>
             </div>
-            <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-              <Button
-                type="button"
-                size="sm"
-                onClick={onFetchBest}
-                disabled={
-                  !resolvedOfferId ||
-                  !selectedNetworkId ||
-                  fetchBest.isPending ||
-                  networksLoading
-                }
-                startIcon={
-                  fetchBest.isPending ? (
-                    <span className="border-t-brand-500 inline-block h-3 w-3 animate-spin rounded-full border-2 border-gray-300 dark:border-gray-600" />
-                  ) : null
-                }
-              >
-                Run optimization now
-              </Button>
-              <p className="text-brand-900/75 dark:text-brand-200/80 text-xs">
-                Uses the partner feed for the selected network to suggest rate,
-                caps, and app deeplink.
-              </p>
-            </div>
+            {canManageBrands ? (
+              <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={onFetchBest}
+                  disabled={
+                    !resolvedOfferId ||
+                    !selectedNetworkId ||
+                    fetchBest.isPending ||
+                    networksLoading
+                  }
+                  startIcon={
+                    fetchBest.isPending ? (
+                      <span className="border-t-brand-500 inline-block h-3 w-3 animate-spin rounded-full border-2 border-gray-300 dark:border-gray-600" />
+                    ) : null
+                  }
+                >
+                  Run optimization now
+                </Button>
+                <p className="text-brand-900/75 dark:text-brand-200/80 text-xs">
+                  Uses the partner feed for the selected network to suggest
+                  rate, caps, and app deeplink.
+                </p>
+              </div>
+            ) : null}
           </div>
 
           <details className="open:shadow-theme-xs rounded-xl border border-gray-200 bg-gray-50/90 dark:border-gray-700 dark:bg-gray-800/40">
@@ -612,19 +621,21 @@ export default function CommissionManagementClient({
             </p>
           </div>
 
-          <div>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={onSaveDeeplink}
-              disabled={
-                !resolvedOfferId || saveDeeplink.isPending || !deeplinkDirty
-              }
-            >
-              {saveDeeplink.isPending ? "Saving…" : "Save tracking link"}
-            </Button>
-          </div>
+          {canManageBrands ? (
+            <div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={onSaveDeeplink}
+                disabled={
+                  !resolvedOfferId || saveDeeplink.isPending || !deeplinkDirty
+                }
+              >
+                {saveDeeplink.isPending ? "Saving…" : "Save tracking link"}
+              </Button>
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

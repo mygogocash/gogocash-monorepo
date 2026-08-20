@@ -10,6 +10,7 @@ import { AFFILIATE_NETWORKS } from "@/data/affiliateNetworks";
 import { mergeDeeplinkStoreOptions } from "@/data/deeplinkStores";
 import toast from "react-hot-toast";
 import { usePermissions } from "@/hooks/usePermissions";
+import { filterCountryOptions } from "@/lib/rbac/geoScope";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
 import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
 import { applyPlatformFee } from "@/lib/commissionFee";
@@ -177,8 +178,14 @@ const COUNTRY_OPTIONS = [
 export default function CreateBrandForm() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
+  const { can, canMutateGlobal, countrySet } = usePermissions();
   const canManageBrands = can("brands:manage");
+  const mayMutateGlobal = canMutateGlobal ?? true;
+  const scopedCountrySet = countrySet ?? "all";
+  const countryOptions = filterCountryOptions(
+    COUNTRY_OPTIONS,
+    scopedCountrySet,
+  );
   // Platform fee % from Fee Structure (falls back to 30 while loading / on error).
   const { feePercent, isFallback: feeIsFallback } = useSystemFeePercent();
   const [brandName, setBrandName] = useState("");
@@ -186,7 +193,9 @@ export default function CreateBrandForm() {
   const [deeplinkStoreId, setDeeplinkStoreId] = useState("global");
   const [trackingLink, setTrackingLink] = useState("");
   // #519 — country-specific availability supports multiple countries (chips below).
-  const [countries, setCountries] = useState<string[]>(["Thailand"]);
+  const [countries, setCountries] = useState<string[]>(() =>
+    countryOptions[0] ? [countryOptions[0].value] : ["Thailand"],
+  );
   const [currency, setCurrency] = useState("THB");
   const [lookupValue, setLookupValue] = useState("");
   const [syncLookupFromBrandCountry, setSyncLookupFromBrandCountry] =
@@ -585,9 +594,10 @@ export default function CreateBrandForm() {
       "custom_terms",
       policyMode === "custom" ? customTerms : effectiveTemplateTerms,
     );
-    formData.append("is_global", String(isGlobal));
+    const persistGlobal = mayMutateGlobal && isGlobal;
+    formData.append("is_global", String(persistGlobal));
     formData.append("is_platform", String(isPlatform));
-    if (isGlobal) {
+    if (persistGlobal) {
       // default_country is only relevant for global brands; sending it for country-specific
       // brands would be misleading (the single-country variant is implicitly the default).
       // The picker was removed (#274) but the field is still sent: the API keeps a
@@ -872,35 +882,37 @@ export default function CreateBrandForm() {
                       className="w-full max-w-sm rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                     >
                       <option value="">Add a country…</option>
-                      {COUNTRY_OPTIONS.filter(
-                        (c) => !countries.includes(c.value),
-                      ).map((c) => (
-                        <option key={c.value} value={c.value}>
-                          {c.label}
-                        </option>
-                      ))}
+                      {countryOptions
+                        .filter((c) => !countries.includes(c.value))
+                        .map((c) => (
+                          <option key={c.value} value={c.value}>
+                            {c.label}
+                          </option>
+                        ))}
                     </select>
                   </div>
                 )}
-                <label className="flex cursor-pointer items-start gap-3 rounded-md p-2 hover:bg-gray-100/50 dark:hover:bg-gray-800/40">
-                  <input
-                    type="radio"
-                    name="create-brand-availability"
-                    checked={isGlobal}
-                    onChange={() => setIsGlobal(true)}
-                    className="text-brand-600 focus:ring-brand-500 mt-0.5 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-900"
-                  />
-                  <span className="text-sm">
-                    <span className="font-medium text-gray-800 dark:text-gray-200">
-                      Global / worldwide
+                {mayMutateGlobal ? (
+                  <label className="flex cursor-pointer items-start gap-3 rounded-md p-2 hover:bg-gray-100/50 dark:hover:bg-gray-800/40">
+                    <input
+                      type="radio"
+                      name="create-brand-availability"
+                      checked={isGlobal}
+                      onChange={() => setIsGlobal(true)}
+                      className="text-brand-600 focus:ring-brand-500 mt-0.5 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-900"
+                    />
+                    <span className="text-sm">
+                      <span className="font-medium text-gray-800 dark:text-gray-200">
+                        Global / worldwide
+                      </span>
+                      <span className="block text-xs text-gray-500 dark:text-gray-400">
+                        Every customer sees this brand. Customers from countries
+                        without a dedicated variant are routed to the Thailand
+                        tracking link (the fixed fallback).
+                      </span>
                     </span>
-                    <span className="block text-xs text-gray-500 dark:text-gray-400">
-                      Every customer sees this brand. Customers from countries
-                      without a dedicated variant are routed to the Thailand
-                      tracking link (the fixed fallback).
-                    </span>
-                  </span>
-                </label>
+                  </label>
+                ) : null}
               </div>
             </div>
 

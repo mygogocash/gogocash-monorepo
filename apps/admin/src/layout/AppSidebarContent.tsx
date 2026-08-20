@@ -46,6 +46,7 @@ export type NavItem = {
     path: string;
     pro?: boolean;
     permission?: Permission;
+    requireSuperadmin?: boolean;
   }[];
 };
 
@@ -277,6 +278,7 @@ export const navItems: NavItem[] = [
         path: "/conversion/add",
         pro: false,
         permission: "conversion:view",
+        requireSuperadmin: true,
       },
       {
         name: "Transactions",
@@ -406,13 +408,17 @@ export const othersItems: NavItem[] = [];
 function filterNav(
   items: NavItem[],
   check: (permission: Permission) => boolean,
+  apiRole?: string | null,
 ): NavItem[] {
   return (
     items
       .map((item) => {
-        const permitted = item.subItems?.filter(
-          (si) => !si.permission || check(si.permission),
-        );
+        const permitted = item.subItems?.filter((si) => {
+          if (si.requireSuperadmin && apiRole !== "superadmin") {
+            return false;
+          }
+          return !si.permission || check(si.permission);
+        });
         // Drop pre-launch sub-items (Membership/Subscription/Credit score) whose
         // NEXT_PUBLIC_ENABLE_* flag is "0"; default-on so nothing changes unless a
         // flag is explicitly set. See @/config/featureFlags.
@@ -500,8 +506,11 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
     toggleMobileSidebar,
   } = useSidebar();
   const pathname = usePathname();
-  const { can } = usePermissions();
-  const visibleNavItems = useMemo(() => filterNav(navItems, can), [can]);
+  const { can, apiRole } = usePermissions();
+  const visibleNavItems = useMemo(
+    () => filterNav(navItems, can, apiRole),
+    [can, apiRole],
+  );
 
   const [openSubmenu, setOpenSubmenu] = useState<{
     type: "main" | "others";

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import { usePermissions } from "@/hooks/usePermissions";
 
 const tabButtonClass = (selected: boolean) =>
   `inline-flex items-center -mb-px border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
@@ -13,6 +14,8 @@ const tabButtonClass = (selected: boolean) =>
 export default function ConversionSubNav() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const { apiRole } = usePermissions();
+  const canAddConversion = apiRole === "superadmin";
 
   const isAddPage = pathname === "/conversion/add";
   const isTransactionsPage = pathname === "/transactions";
@@ -46,14 +49,16 @@ export default function ConversionSubNav() {
       >
         Created Conversion
       </Link>
-      <Link
-        href="/conversion/add"
-        role="tab"
-        aria-selected={addActive}
-        className={tabButtonClass(addActive)}
-      >
-        Add conversion
-      </Link>
+      {canAddConversion ? (
+        <Link
+          href="/conversion/add"
+          role="tab"
+          aria-selected={addActive}
+          className={tabButtonClass(addActive)}
+        >
+          Add conversion
+        </Link>
+      ) : null}
       <Link
         href="/transactions"
         role="tab"

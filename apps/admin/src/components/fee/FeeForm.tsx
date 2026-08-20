@@ -31,6 +31,7 @@ import { COMMON_CURRENCIES, FEE_REGION_PRESETS } from "@/data/feeRegionPresets";
 import toast from "react-hot-toast";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isDirty } from "@/lib/isDirty";
+import { usePermissions } from "@/hooks/usePermissions";
 
 function isCommonCurrency(code: string): boolean {
   return (COMMON_CURRENCIES as readonly string[]).includes(code.toUpperCase());
@@ -195,6 +196,8 @@ function CashbackMaxCapFields({
 }
 
 export default function FeeForm() {
+  const { canMutateGlobal } = usePermissions();
+  const mayMutateGlobal = canMutateGlobal ?? true;
   const [forms, setForms] = useState<FeeSettingsForm>({
     system: 0,
     fee_withdraw_usd: 0,
@@ -369,6 +372,7 @@ export default function FeeForm() {
 
   const saveSettings = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    if (!mayMutateGlobal) return;
     if (!forms.id?.trim()) {
       toast.error("Fee record is not loaded yet. Please wait or refresh.");
       return;
@@ -706,19 +710,21 @@ export default function FeeForm() {
                 </div>
               )}
             </div>
-            <div className="pt-2">
-              {/* Founder: the platform-fee block needs its own Save, not just
-                  the button far below the country list. Reuses saveSettings
-                  (persists the whole form) with the same dirty/loaded guard. */}
-              <button
-                type="button"
-                onClick={() => void saveSettings()}
-                disabled={saving || fetching || !forms.id || !dirty}
-                className="h-11 w-full rounded-lg bg-blue-600 px-4 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:min-w-[12rem]"
-              >
-                {saving ? "Saving…" : "Save cashback fees"}
-              </button>
-            </div>
+            {mayMutateGlobal ? (
+              <div className="pt-2">
+                {/* Founder: the platform-fee block needs its own Save, not just
+                    the button far below the country list. Reuses saveSettings
+                    (persists the whole form) with the same dirty/loaded guard. */}
+                <button
+                  type="button"
+                  onClick={() => void saveSettings()}
+                  disabled={saving || fetching || !forms.id || !dirty}
+                  className="h-11 w-full rounded-lg bg-blue-600 px-4 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:min-w-[12rem]"
+                >
+                  {saving ? "Saving…" : "Save cashback fees"}
+                </button>
+              </div>
+            ) : null}
           </section>
 
           <section className="space-y-4 border-t border-gray-100 pt-8 dark:border-gray-800">
@@ -929,14 +935,16 @@ export default function FeeForm() {
                         )}
                       </div>
                       <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row sm:justify-end">
-                        <button
-                          type="button"
-                          onClick={() => void saveSettings()}
-                          disabled={saving || fetching || !forms.id || !dirty}
-                          className="h-11 w-full rounded-lg bg-blue-600 px-4 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:min-w-[7.5rem]"
-                        >
-                          {saving ? "Saving…" : "Save"}
-                        </button>
+                        {mayMutateGlobal ? (
+                          <button
+                            type="button"
+                            onClick={() => void saveSettings()}
+                            disabled={saving || fetching || !forms.id || !dirty}
+                            className="h-11 w-full rounded-lg bg-blue-600 px-4 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:min-w-[7.5rem]"
+                          >
+                            {saving ? "Saving…" : "Save"}
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           onClick={() => removeRegion(row.id)}
@@ -1152,15 +1160,17 @@ export default function FeeForm() {
             </div>
           </section>
 
-          <div className="border-t border-gray-100 pt-6 dark:border-gray-800">
-            <button
-              type="submit"
-              disabled={saving || fetching || !forms.id || !dirty}
-              className="w-full rounded-lg bg-blue-600 px-4 py-3 text-sm text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:min-w-[200px]"
-            >
-              {saving ? "Saving..." : "Save"}
-            </button>
-          </div>
+          {mayMutateGlobal ? (
+            <div className="border-t border-gray-100 pt-6 dark:border-gray-800">
+              <button
+                type="submit"
+                disabled={saving || fetching || !forms.id || !dirty}
+                className="w-full rounded-lg bg-blue-600 px-4 py-3 text-sm text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:min-w-[200px]"
+              >
+                {saving ? "Saving..." : "Save"}
+              </button>
+            </div>
+          ) : null}
         </form>
       </div>
     </div>

@@ -169,13 +169,14 @@ describe("CouponTable coupon archive", () => {
     expect(screen.getByText("Save ten")).toBeInTheDocument();
   });
 
-  it("does not offer deletion below the API approver tier", async () => {
-    permissions.apiRole = "support";
+  it("does not offer deletion without coupon:manage", async () => {
+    permissions.can.mockReturnValue(false);
     renderTable();
 
     await screen.findByText("Save ten");
     await userEvent.click(screen.getByRole("button", { name: "Actions" }));
 
+    expect(permissions.can).toHaveBeenCalledWith("coupon:manage");
     expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
     expect(api.delete).not.toHaveBeenCalled();
   });

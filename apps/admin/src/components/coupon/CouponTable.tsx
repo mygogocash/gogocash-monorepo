@@ -25,17 +25,10 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { usePermissions } from "@/hooks/usePermissions";
 import { formatDate } from "@/lib/dateFormat";
 
-const API_COUPON_DELETE_ROLES = new Set([
-  "admin",
-  "approver",
-  "super_admin",
-  "superadmin",
-]);
-
 export default function CouponTable() {
   const permissions = usePermissions();
   const canDeleteCoupons =
-    permissions.ready && API_COUPON_DELETE_ROLES.has(permissions.apiRole ?? "");
+    permissions.ready && permissions.can("coupon:manage");
   const [openModal, setOpenModal] = useState<boolean | CouponRequestForm>(
     false,
   );

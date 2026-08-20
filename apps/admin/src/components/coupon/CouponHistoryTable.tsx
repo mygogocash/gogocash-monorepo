@@ -21,11 +21,6 @@ import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
 
 type InsightTab = "redemptions" | "insight";
-const API_REDEMPTION_WRITE_ROLES = new Set([
-  "support",
-  "approver",
-  "superadmin",
-]);
 
 function localDateTimeInputValue(date = new Date()): string {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
@@ -37,8 +32,7 @@ export default function CouponHistoryTable({ couponId }: { couponId: string }) {
   const canRecordRedemption =
     isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL) &&
     permissions.ready &&
-    (permissions.can("coupon:manage") ||
-      API_REDEMPTION_WRITE_ROLES.has(permissions.apiRole ?? ""));
+    permissions.can("coupon:manage");
   const [activeTab, setActiveTab] = useState<InsightTab>("redemptions");
   const [page, setPage] = useState(1);
   const limit = 25;

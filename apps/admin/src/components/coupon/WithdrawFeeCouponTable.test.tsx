@@ -81,21 +81,17 @@ describe("WithdrawFeeCouponTable", () => {
     vi.clearAllMocks();
   });
 
-  it.each(["support", "approver"])(
-    "lets API %s operators manage coupons despite conservative frontend role mapping",
-    async (apiRole) => {
-      permissions.apiRole = apiRole;
-      renderTable();
+  it("lets operators with coupon:manage create and disable fee coupons", async () => {
+    permissions.can.mockReturnValue(true);
+    renderTable();
 
-      expect(await screen.findByText("SAVE10")).toBeInTheDocument();
-      expect(
-        screen.getByRole("button", { name: "Create fee coupon" }),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByRole("button", { name: "Disable" }),
-      ).toBeInTheDocument();
-    },
-  );
+    expect(await screen.findByText("SAVE10")).toBeInTheDocument();
+    expect(permissions.can).toHaveBeenCalledWith("coupon:manage");
+    expect(
+      screen.getByRole("button", { name: "Create fee coupon" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Disable" })).toBeInTheDocument();
+  });
 
   it("keeps coupon writes hidden from a viewer", async () => {
     permissions.apiRole = "viewer";

@@ -240,13 +240,16 @@ describe("CouponHistoryTable per-coupon real insights", () => {
     expect(api.recordCouponRedemption).not.toHaveBeenCalled();
   });
 
-  it("shows the producer to an API support operator despite conservative frontend mapping", async () => {
+  it("keeps redemption writes hidden from an API support operator without coupon:manage", async () => {
     permissions.can.mockReturnValue(false);
     permissions.apiRole = "support";
     renderTable();
 
     await screen.findByText("Save ten");
 
-    expect(screen.getByText("Record confirmed redemption")).toBeInTheDocument();
+    expect(permissions.can).toHaveBeenCalledWith("coupon:manage");
+    expect(
+      screen.queryByText("Record confirmed redemption"),
+    ).not.toBeInTheDocument();
   });
 });

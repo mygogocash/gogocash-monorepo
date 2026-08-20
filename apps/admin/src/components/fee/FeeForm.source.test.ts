@@ -23,4 +23,9 @@ describe("FeeForm — cashback section save (founder feedback)", () => {
       /onClick=\{\(\) => void saveSettings\(\)\}[\s\S]*?disabled=\{saving \|\| fetching \|\| !forms\.id \|\| !dirty\}[\s\S]*?Save cashback fees/,
     );
   });
+
+  it("hides Save unless the actor can mutate worldwide fee settings", () => {
+    expect(formSource).toContain("canMutateGlobal");
+    expect(formSource).toContain("mayMutateGlobal");
+  });
 });

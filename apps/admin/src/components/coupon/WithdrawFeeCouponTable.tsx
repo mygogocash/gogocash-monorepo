@@ -61,8 +61,6 @@ const STATUS_CLASSES: Record<WithdrawFeeCouponStatus, string> = {
     "bg-blue-light-50 text-blue-light-700 dark:bg-blue-light-500/15 dark:text-blue-light-400",
 };
 
-const API_COUPON_MANAGE_ROLES = new Set(["support", "approver", "superadmin"]);
-
 type ListResponse = {
   data: WithdrawFeeCoupon[];
   total: number;
@@ -113,10 +111,7 @@ function formatDiscount(row: WithdrawFeeCoupon): string {
 
 export default function WithdrawFeeCouponTable() {
   const permissions = usePermissions();
-  const canManage =
-    permissions.ready &&
-    (permissions.can("coupon:manage") ||
-      API_COUPON_MANAGE_ROLES.has(permissions.apiRole ?? ""));
+  const canManage = permissions.ready && permissions.can("coupon:manage");
   const queryClient = useQueryClient();
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
