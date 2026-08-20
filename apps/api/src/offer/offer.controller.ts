@@ -23,6 +23,7 @@ import {
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { Roles } from 'src/admin/roles.decorator';
+import { RequirePermission } from 'src/admin/permissions.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
@@ -145,6 +146,7 @@ export class OfferController {
   )
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('approver')
+  @RequirePermission('brands:manage')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post()
@@ -201,6 +203,7 @@ export class OfferController {
   // (DELETE /offer/coupons/:id) below already requires approver.
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('approver')
+  @RequirePermission('coupon:manage')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiBody({ type: UpdateCouponDto })
@@ -216,6 +219,7 @@ export class OfferController {
 
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('approver')
+  @RequirePermission('coupon:manage')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Delete('coupons/:id')
@@ -426,6 +430,7 @@ export class OfferController {
 
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('superadmin', 'approver')
+  @RequirePermission('brands:manage')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Delete(':id')

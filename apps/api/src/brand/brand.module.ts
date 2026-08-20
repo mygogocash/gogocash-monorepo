@@ -19,6 +19,7 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { CatalogModule } from 'src/catalog/catalog.module';
 import { AffiliateModule } from 'src/affiliate/affiliate.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
+import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 
 /**
  * Brand parent collection + admin CRUD endpoints + customer variant resolver.
@@ -32,6 +33,7 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     CatalogModule,
     AffiliateModule,
     AdminScopeModule,
+    AdminRoleModule,
     MongooseModule.forFeature([
       { name: Brand.name, schema: BrandSchema },
       { name: Offer.name, schema: OfferSchema },

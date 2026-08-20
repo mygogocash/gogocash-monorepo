@@ -7,6 +7,7 @@ import { RolesGuard } from '../admin/roles.guard';
 import { Brand, BrandSchema } from '../brand/schemas/brand.schema';
 import { Offer, OfferSchema } from '../offer/schemas/offer.schema';
 import { AdminScopeModule } from '../admin/scope/admin-scope.module';
+import { AdminRoleModule } from '../admin/roles/admin-role.module';
 import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
 import { User, UserSchema } from '../user/schemas/user.schema';
@@ -45,6 +46,7 @@ import {
   imports: [
     JwtModule.register({ secret: process.env.JWT_ADMIN_SECRET }),
     AdminScopeModule,
+    AdminRoleModule,
     MongooseModule.forFeature([
       { name: Brand.name, schema: BrandSchema },
       { name: Offer.name, schema: OfferSchema },

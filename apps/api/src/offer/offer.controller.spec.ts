@@ -6,6 +6,7 @@ import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { ROLES_KEY } from 'src/admin/roles.decorator';
+import { PERMISSIONS_KEY } from 'src/admin/permissions.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { OfferController } from './offer.controller';
 import { OfferService } from './offer.service';
@@ -191,6 +192,15 @@ describe('OfferController', () => {
         HQ_ACCESS,
       );
     });
+
+    it('createOffer > requires brands:manage in addition to approver rank', () => {
+      expect(
+        Reflect.getMetadata(
+          PERMISSIONS_KEY,
+          OfferController.prototype.createOffer,
+        ),
+      ).toEqual(['brands:manage']);
+    });
   });
 
   describe('getCoupon', () => {
@@ -229,6 +239,15 @@ describe('OfferController', () => {
       expect(service.updateCoupon).toHaveBeenCalledTimes(1);
       expect(service.updateCoupon).toHaveBeenCalledWith(body, HQ_ACCESS);
     });
+
+    it('updateCoupon > requires coupon:manage in addition to approver rank', () => {
+      expect(
+        Reflect.getMetadata(
+          PERMISSIONS_KEY,
+          OfferController.prototype.updateCoupon,
+        ),
+      ).toEqual(['coupon:manage']);
+    });
   });
 
   describe('archiveCoupon', () => {
@@ -240,6 +259,9 @@ describe('OfferController', () => {
         expect.arrayContaining([AuthAdminGuard, RolesGuard]),
       );
       expect(Reflect.getMetadata(ROLES_KEY, method)).toEqual(['approver']);
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, method)).toEqual([
+        'coupon:manage',
+      ]);
 
       await expect(
         controller.archiveCoupon(
@@ -476,6 +498,17 @@ describe('OfferController', () => {
         merchant_domains: ['merchant.example'],
       });
       expect(service.findOneAdmin).toHaveBeenCalledWith('offer-7', HQ_ACCESS);
+    });
+  });
+
+  describe('removeOffer', () => {
+    it('removeOffer > requires brands:manage in addition to approver rank', () => {
+      expect(
+        Reflect.getMetadata(
+          PERMISSIONS_KEY,
+          OfferController.prototype.removeOffer,
+        ),
+      ).toEqual(['brands:manage']);
     });
   });
 

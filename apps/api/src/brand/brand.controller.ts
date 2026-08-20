@@ -24,6 +24,7 @@ import { ListBrandsDto } from './dto/list-brands.dto';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { Roles } from '../admin/roles.decorator';
+import { RequirePermission } from '../admin/permissions.decorator';
 import {
   CreateAffiliateIntegrationDto,
   UpdateAffiliateIntegrationDto,
@@ -124,6 +125,7 @@ export class BrandController {
   @ApiSecurity('access-token')
   @ApiBody({ type: CreateBrandDto })
   @Roles('support')
+  @RequirePermission('brands:manage')
   @Post()
   @UseInterceptors(BRAND_MEDIA_INTERCEPTOR)
   create(
@@ -146,6 +148,7 @@ export class BrandController {
   @ApiSecurity('access-token')
   @ApiBody({ type: UpdateBrandDto })
   @Roles('support')
+  @RequirePermission('brands:manage')
   @Patch(':id')
   update(
     @Param('id') id: string,
@@ -161,6 +164,7 @@ export class BrandController {
   @ApiBearerAuth()
   @ApiSecurity('access-token')
   @Roles('support')
+  @RequirePermission('brands:manage')
   @Post(':id/media')
   @UseInterceptors(BRAND_MEDIA_INTERCEPTOR)
   updateMedia(
@@ -295,6 +299,7 @@ export class BrandController {
   @ApiBearerAuth()
   @ApiSecurity('access-token')
   @Roles('support')
+  @RequirePermission('brands:manage')
   @Delete(':id')
   remove(@Param('id') id: string, @Req() req: AdminRequest) {
     return this.adminScope

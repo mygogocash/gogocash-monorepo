@@ -1,6 +1,7 @@
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
+import { PERMISSIONS_KEY } from '../admin/permissions.decorator';
 import { ROLES_KEY } from '../admin/roles.decorator';
 import { RolesGuard } from '../admin/roles.guard';
 import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
@@ -21,6 +22,8 @@ const rolesOnClass = (target: ControllerClass) =>
   Reflect.getMetadata(ROLES_KEY, target) ?? [];
 const rolesOnMethod = (target: ControllerClass, method: string) =>
   Reflect.getMetadata(ROLES_KEY, target.prototype[method]) ?? [];
+const permissionsOnMethod = (target: ControllerClass, method: string) =>
+  Reflect.getMetadata(PERMISSIONS_KEY, target.prototype[method]) ?? [];
 
 describe('catalog and commerce route guards', () => {
   it('leaves public catalog and payment webhook routes unauthenticated', () => {
@@ -68,6 +71,31 @@ describe('catalog and commerce route guards', () => {
     expect(
       rolesOnMethod(AdminCatalogController, 'createMediaUpload'),
     ).toContain('approver');
+  });
+
+  it('requires catalog:manage on merchandising writes so a custom role can pass', () => {
+    const merchandisingWrites = [
+      'createBanner',
+      'updateBanner',
+      'archiveBanner',
+      'updateShop',
+      'createProduct',
+      'updateProduct',
+      'archiveProduct',
+      'createMediaUpload',
+    ] as const;
+
+    for (const method of merchandisingWrites) {
+      expect(permissionsOnMethod(AdminCatalogController, method)).toEqual([
+        'catalog:manage',
+      ]);
+    }
+  });
+
+  it('does not open order-status writes through catalog:manage', () => {
+    expect(
+      permissionsOnMethod(AdminCommerceController, 'updateOrderStatus'),
+    ).toEqual([]);
   });
 
   it('requires approver or higher for admin order status updates', () => {

@@ -16,6 +16,7 @@ import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { Roles } from '../admin/roles.decorator';
+import { RequirePermission } from '../admin/permissions.decorator';
 import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
 import { RateLimit } from '../auth/rate-limit.decorator';
@@ -103,6 +104,7 @@ export class AdminCatalogController {
 
   @Post('banners')
   @Roles('approver')
+  @RequirePermission('catalog:manage')
   createBanner(
     @Body() dto: CreateCatalogBannerDto,
     @Req() req: { user?: RequestUser },
@@ -112,6 +114,7 @@ export class AdminCatalogController {
 
   @Put('banners/:id')
   @Roles('approver')
+  @RequirePermission('catalog:manage')
   updateBanner(
     @Param('id') id: string,
     @Body() dto: UpdateCatalogBannerDto,
@@ -122,6 +125,7 @@ export class AdminCatalogController {
 
   @Delete('banners/:id')
   @Roles('approver')
+  @RequirePermission('catalog:manage')
   archiveBanner(@Param('id') id: string, @Req() req: { user?: RequestUser }) {
     return this.catalogService.archiveBanner(id, requestActor(req));
   }
@@ -148,6 +152,7 @@ export class AdminCatalogController {
 
   @Put('shops/:brandId')
   @Roles('approver')
+  @RequirePermission('catalog:manage')
   updateShop(
     @Param('brandId') brandId: string,
     @Body() dto: UpdateShopDto,
@@ -172,6 +177,7 @@ export class AdminCatalogController {
 
   @Post('products')
   @Roles('approver')
+  @RequirePermission('catalog:manage')
   createProduct(
     @Body() dto: CreateCatalogProductDto,
     @Req() req: { user?: RequestUser },
@@ -185,6 +191,7 @@ export class AdminCatalogController {
 
   @Put('products/:id')
   @Roles('approver')
+  @RequirePermission('catalog:manage')
   updateProduct(
     @Param('id') id: string,
     @Body() dto: UpdateCatalogProductDto,
@@ -199,6 +206,7 @@ export class AdminCatalogController {
 
   @Delete('products/:id')
   @Roles('approver')
+  @RequirePermission('catalog:manage')
   archiveProduct(@Param('id') id: string, @Req() req: { user?: RequestUser }) {
     return this.adminScope
       .resolveFromRequest(req)
@@ -209,6 +217,7 @@ export class AdminCatalogController {
 
   @Post('media/uploads')
   @Roles('approver')
+  @RequirePermission('catalog:manage')
   createMediaUpload(@Body() dto: CreateMediaUploadDto) {
     return this.mediaService.createSignedUpload(dto);
   }
