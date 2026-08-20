@@ -71,6 +71,7 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
+import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 
 @Module({
   imports: [
@@ -79,6 +80,7 @@ import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
     CategoryIntegrityModule,
     AdminScopeModule,
     AdminRoleModule,
+    AdminActivityModule,
     // The offer-sync cron (TasksService) dispatches through the affiliate seam.
     AffiliateModule,
     // TasksService (the offer-sync cron) injects OfferPendingReviewAlertService.

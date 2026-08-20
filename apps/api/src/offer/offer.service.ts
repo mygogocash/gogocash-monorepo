@@ -17,6 +17,7 @@ import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Model, type QueryFilter, Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import { Brand } from 'src/brand/schemas/brand.schema';
@@ -84,6 +85,7 @@ import {
 import { parseMarketListFilter, toMarket } from 'src/utils/market';
 import {
   HQ_ACCESS,
+  activityGeoMetadata,
   assertCanMutateGlobal,
   assertOfferReadable,
   assertOfferWritable,
@@ -777,6 +779,10 @@ export class OfferService implements OnApplicationBootstrap {
   @Inject(AffiliateProviderRegistry)
   private readonly affiliateProviders!: AffiliateProviderRegistry;
 
+  @Optional()
+  @Inject(AdminActivityService)
+  private readonly adminActivity?: AdminActivityService;
+
   /**
    * Resolves `can_mint` by asking Mongo which of these ids satisfy the shared
    * liveness rule, then ANDing that with a registered provider for the row's
@@ -1218,6 +1224,7 @@ export class OfferService implements OnApplicationBootstrap {
   async removeOffer(
     id: string,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: { id: string; label: string },
   ): Promise<{
     message: string;
     media_cleanup_pending?: boolean;
@@ -1226,14 +1233,23 @@ export class OfferService implements OnApplicationBootstrap {
     if (!Types.ObjectId.isValid(id)) {
       throw new NotFoundException('Offer not found');
     }
-    if (!isHqCountrySet(access.countrySet)) {
-      const existing = await this.offerModel.findById(id).lean();
-      if (!existing) {
-        throw new NotFoundException('Offer not found');
+    // HQ tests and the missing-offer replay path must not consume an extra
+    // findById. Load only when a country/region write needs a geo assert, or
+    // when an actor is present so we can append activity after the delete.
+    let existing: {
+      countries_iso?: readonly string[] | null;
+      countries?: string | null;
+    } | null = null;
+    if (!isHqCountrySet(access.countrySet) || actor?.id) {
+      existing = await this.offerModel.findById(id).lean();
+      if (!isHqCountrySet(access.countrySet)) {
+        if (!existing) {
+          throw new NotFoundException('Offer not found');
+        }
+        assertOfferWritable(tokensFromOffer(existing), access);
       }
-      assertOfferWritable(tokensFromOffer(existing), access);
     }
-    return this.categoryIntegrity.withNormalWrite({
+    const result = await this.categoryIntegrity.withNormalWrite({
       legacy: async () => {
         const offerObjectId = new Types.ObjectId(id);
         const deletedOffer = await this.offerModel.findOneAndDelete({
@@ -1273,6 +1289,19 @@ export class OfferService implements OnApplicationBootstrap {
       },
       enforced: () => this.removeOfferWithIntegrity(id),
     });
+    if (existing && this.adminActivity && actor?.id) {
+      await this.adminActivity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'offer.deleted',
+        entity_type: 'offer',
+        entity_id: id,
+        summary: 'Deleted offer',
+        metadata: activityGeoMetadata(tokensFromOffer(existing), access),
+      });
+    }
+    return result;
   }
 
   private async removeOfferWithIntegrity(id: string): Promise<{

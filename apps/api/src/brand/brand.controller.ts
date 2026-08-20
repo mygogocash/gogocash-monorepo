@@ -140,7 +140,14 @@ export class BrandController {
   ) {
     return this.adminScope
       .resolveFromRequest(req)
-      .then((access) => this.brandService.createWithMedia(dto, files, access));
+      .then((access) =>
+        this.brandService.createWithMedia(
+          dto,
+          files,
+          access,
+          mutationActor(req),
+        ),
+      );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -157,7 +164,9 @@ export class BrandController {
   ) {
     return this.adminScope
       .resolveFromRequest(req)
-      .then((access) => this.brandService.update(id, dto, access));
+      .then((access) =>
+        this.brandService.update(id, dto, access, mutationActor(req)),
+      );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -267,6 +276,7 @@ export class BrandController {
   @ApiSecurity('access-token')
   @ApiBody({ type: StageAffiliateProductImportDto })
   @Roles('support')
+  @RequirePermission('brands:manage')
   @Post(':id/product-imports')
   stageProductImport(
     @Param('id') id: string,
@@ -280,6 +290,7 @@ export class BrandController {
   @ApiSecurity('access-token')
   @ApiBody({ type: ReviewAffiliateProductImportDto })
   @Roles('approver')
+  @RequirePermission('brands:manage')
   @Post(':id/product-imports/:importId/review')
   reviewProductImport(
     @Param('id') id: string,
@@ -304,6 +315,8 @@ export class BrandController {
   remove(@Param('id') id: string, @Req() req: AdminRequest) {
     return this.adminScope
       .resolveFromRequest(req)
-      .then((access) => this.brandService.softDelete(id, access));
+      .then((access) =>
+        this.brandService.softDelete(id, access, mutationActor(req)),
+      );
   }
 }

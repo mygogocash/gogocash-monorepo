@@ -63,6 +63,7 @@ import {
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
 import {
   HQ_ACCESS,
+  activityGeoMetadata,
   assertBrandMutable,
   assertBrandReadable,
   assertCanMutateGlobal,
@@ -366,6 +367,7 @@ export class BrandService {
   async create(
     dto: CreateBrandDto,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: BrandMutationActor,
   ): Promise<BrandDocument> {
     this.assertBrandCreateAccess(dto, access);
     assertNoDirectBrandMedia(dto);
@@ -380,7 +382,7 @@ export class BrandService {
         'Global brands must specify a `default_country` so customers without a dedicated variant can be routed to it.',
       );
     }
-    return this.categoryIntegrity.withNormalWrite({
+    const created = await this.categoryIntegrity.withNormalWrite({
       legacy: async () => {
         const existing = await this.brandModel
           .findOne({ brand_slug: slug })
@@ -418,6 +420,14 @@ export class BrandService {
           return created[0]!;
         }),
     });
+    await this.recordBrandWriteActivity(
+      actor,
+      'brand.created',
+      created,
+      access,
+      'Created brand',
+    );
+    return created;
   }
 
   /**
@@ -428,6 +438,7 @@ export class BrandService {
     dto: CreateBrandDto,
     files: BrandMediaFiles = {},
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: BrandMutationActor,
   ): Promise<BrandDocument> {
     this.assertBrandCreateAccess(dto, access);
     assertNoDirectBrandMedia(dto);
@@ -435,7 +446,7 @@ export class BrandService {
     const logoCircleFile = files.logo_circle?.[0];
     const bannerFile = files.banner?.[0];
     if (!logoFile && !logoCircleFile && !bannerFile) {
-      return this.create(dto, access);
+      return this.create(dto, access, actor);
     }
 
     const slug = (dto.brand_slug || slugifyBrand(dto.brand_name)).trim();
@@ -474,7 +485,7 @@ export class BrandService {
           ]
         : []),
     ];
-    return this.policyMediaWrite.execute({
+    const created = await this.policyMediaWrite.execute({
       requestKey,
       payloadHash: policyMediaWritePayloadHash({
         request_key: requestKey,
@@ -529,6 +540,14 @@ export class BrandService {
       readCommittedOwner: () =>
         this.brandModel.findById(ownerId).read('primary').exec(),
     });
+    await this.recordBrandWriteActivity(
+      actor,
+      'brand.created',
+      created,
+      access,
+      'Created brand',
+    );
+    return created;
   }
 
   /** R2-only media replacement for an existing Brand. */
@@ -1922,6 +1941,7 @@ export class BrandService {
     id: string,
     dto: UpdateBrandDto,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: BrandMutationActor,
   ): Promise<Brand> {
     await this.assertExistingBrandMutable(id, access);
     const brandId = requireObjectId(id, 'brand id');
@@ -2045,6 +2065,13 @@ export class BrandService {
           return updated;
         }),
     });
+    await this.recordBrandWriteActivity(
+      actor,
+      'brand.updated',
+      updated,
+      access,
+      'Updated brand',
+    );
     return projectBrandMutationResponse(updated as BrandDocument);
   }
 
@@ -2055,10 +2082,11 @@ export class BrandService {
   async softDelete(
     id: string,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: BrandMutationActor,
   ): Promise<{ id: string; disabled: true }> {
     await this.assertExistingBrandMutable(id, access);
     const brandId = requireObjectId(id, 'brand id');
-    return this.categoryIntegrity.withNormalWrite({
+    const result = await this.categoryIntegrity.withNormalWrite({
       legacy: async () => {
         const brand = await this.brandModel.findById(brandId);
         if (!brand) throw new NotFoundException('Brand not found.');
@@ -2085,6 +2113,48 @@ export class BrandService {
           );
           return { id: String(brand._id), disabled: true };
         }),
+    });
+    if (actor?.id?.trim()) {
+      const disabled = await this.brandModel.findById(brandId).lean();
+      await this.recordBrandWriteActivity(
+        actor,
+        'brand.disabled',
+        disabled ?? { _id: result.id },
+        access,
+        'Disabled brand',
+      );
+    }
+    return { id: result.id, disabled: true };
+  }
+
+  private async recordBrandWriteActivity(
+    actor: BrandMutationActor | undefined,
+    action: string,
+    brand: {
+      _id?: unknown;
+      brand_name?: string;
+      is_global?: boolean;
+      default_country?: string;
+    },
+    access: AdminGeoAccess,
+    summary: string,
+  ) {
+    if (!actor?.id?.trim()) return;
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label || actor.id,
+      action,
+      entity_type: 'brand',
+      entity_id: String(brand._id ?? ''),
+      summary,
+      metadata: {
+        ...activityGeoMetadata(
+          brand.is_global ? [] : [brand.default_country ?? ''],
+          access,
+        ),
+        brand_name: brand.brand_name,
+      },
     });
   }
 }

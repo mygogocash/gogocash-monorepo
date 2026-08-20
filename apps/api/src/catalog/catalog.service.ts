@@ -3,7 +3,9 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model, QueryFilter, Types } from 'mongoose';
 
@@ -33,6 +35,7 @@ import { CatalogProduct } from './schemas/catalog-product.schema';
 import { Offer } from '../offer/schemas/offer.schema';
 import {
   HQ_ACCESS,
+  activityGeoMetadata,
   assertBrandMutable,
   countrySetInClause,
   isHqCountrySet,
@@ -52,6 +55,7 @@ export class CatalogService {
     @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
     @InjectModel(Offer.name)
     private readonly offerModel?: Model<Offer>,
+    @Optional() private readonly adminActivity?: AdminActivityService,
   ) {}
 
   async getHome(query: ListCatalogDto) {
@@ -257,11 +261,21 @@ export class CatalogService {
       created_by: actor?.email || actor?.userId,
       updated_by: actor?.email || actor?.userId,
     };
-    if (session) {
-      const created = await this.productModel.create([document], { session });
-      return created[0]!;
+    const created = session
+      ? (await this.productModel.create([document], { session }))[0]!
+      : await this.productModel.create(document);
+    if (!session) {
+      await this.recordCatalogWriteActivity(
+        actor,
+        'catalog.product.created',
+        'catalog_product',
+        String(created._id),
+        String(created.brand_id),
+        access,
+        'Created catalog product',
+      );
     }
-    return this.productModel.create(document);
+    return created;
   }
 
   async updateProduct(
@@ -293,6 +307,15 @@ export class CatalogService {
       .lean()
       .exec();
     if (!updated) throw new NotFoundException('Product not found');
+    await this.recordCatalogWriteActivity(
+      actor,
+      'catalog.product.updated',
+      'catalog_product',
+      String(updated._id),
+      String(updated.brand_id),
+      access,
+      'Updated catalog product',
+    );
     return updated;
   }
 
@@ -369,6 +392,15 @@ export class CatalogService {
       .exec();
 
     if (!updated) throw new NotFoundException('Brand not found');
+    await this.recordCatalogWriteActivity(
+      actor,
+      'catalog.shop.updated',
+      'brand',
+      String(updated._id),
+      String(updated._id),
+      access,
+      'Updated catalog shop',
+    );
     return projectBrandPresentation(updated as Brand);
   }
 
@@ -408,6 +440,50 @@ export class CatalogService {
       defaultCountry: brand.default_country,
       variantTokens,
       access,
+    });
+  }
+
+  private async recordCatalogWriteActivity(
+    actor: Actor | undefined,
+    action: string,
+    entityType: string,
+    entityId: string,
+    brandId: string,
+    access: AdminGeoAccess,
+    summary: string,
+  ) {
+    const actorId = actor?.userId || actor?.email;
+    if (!actorId || !this.adminActivity) return;
+    const brand = await this.brandModel
+      .findById(requireObjectId(brandId))
+      .lean()
+      .exec();
+    const markets = brand?.is_global
+      ? []
+      : [
+          ...(brand?.default_country ? [brand.default_country] : []),
+          ...(
+            (this.offerModel
+              ? await this.offerModel
+                  .find({ brand_id: requireObjectId(brandId) })
+                  .select('countries_iso countries')
+                  .lean()
+                  .exec()
+              : []) ?? []
+          ).flatMap((offer) => tokensFromOffer(offer)),
+        ];
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: actorId,
+      actor_label: actor?.email || actorId,
+      action,
+      entity_type: entityType,
+      entity_id: entityId,
+      summary,
+      metadata: {
+        ...activityGeoMetadata(markets, access),
+        brand_id: brandId,
+      },
     });
   }
 

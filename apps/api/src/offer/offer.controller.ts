@@ -53,6 +53,7 @@ import { resolveIsolationAttestation } from './isolation-attestation';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
+import { requireAdminActor } from 'src/admin/activity/admin-activity.actor';
 
 /**
  * Public browse paging bounds.
@@ -437,7 +438,9 @@ export class OfferController {
   removeOffer(@Param('id') id: string, @Req() req: Request) {
     return this.adminScope
       .resolveFromRequest(req ?? {})
-      .then((access) => this.offerService.removeOffer(id, access));
+      .then((access) =>
+        this.offerService.removeOffer(id, access, requireAdminActor(req)),
+      );
   }
 
   @Get(':id')
