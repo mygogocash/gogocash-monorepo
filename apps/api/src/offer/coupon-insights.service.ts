@@ -1,7 +1,20 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { requireObjectId } from 'src/common/mongo-query';
+import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  HQ_ACCESS,
+  assertOfferReadable,
+  assertOfferWritable,
+  isHqCountrySet,
+  tokensFromOffer,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
 import {
   CouponInsightsQueryDto,
   RecordCouponEngagementDto,
@@ -20,6 +33,8 @@ type CouponInsightDocument = {
     | {
         offer_name?: string;
         offer_name_display?: string;
+        countries_iso?: readonly string[] | null;
+        countries?: string | null;
       };
   quantity_used?: number;
 };
@@ -90,9 +105,10 @@ export class CouponInsightsService {
     id: string,
     dto: RecordCouponRedemptionDto,
     actor: RedemptionActor,
+    access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<{ recorded: boolean }> {
     const couponId = requireObjectId(id, 'coupon id');
-    await this.requireCoupon(couponId);
+    await this.requireCouponForAccess(couponId, access, 'write');
     const dedupeKey = `${couponId.toHexString()}:redemption:${dto.referenceId}`;
     let recorded = false;
 
@@ -139,19 +155,27 @@ export class CouponInsightsService {
     return { recorded };
   }
 
-  async getInsights(id: string, query: CouponInsightsQueryDto) {
+  async getInsights(
+    id: string,
+    query: CouponInsightsQueryDto,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const couponId = requireObjectId(id, 'coupon id');
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 25));
     const coupon = (await this.couponModel
       .findById(couponId)
       .select('name code discount quantity_used offer_id')
-      .populate('offer_id', 'offer_name offer_name_display')
+      .populate(
+        'offer_id',
+        'offer_name offer_name_display countries_iso countries',
+      )
       .lean()) as CouponInsightDocument | null;
 
     if (!coupon) {
       throw new NotFoundException('Coupon not found.');
     }
+    this.assertPopulatedOfferAccess(coupon.offer_id, access, 'read');
 
     const activityFilter = { coupon_id: couponId };
     const redemptionFilter = {
@@ -222,5 +246,40 @@ export class CouponInsightsService {
   private async requireCoupon(couponId: Types.ObjectId): Promise<void> {
     const exists = await this.couponModel.exists({ _id: couponId });
     if (!exists) throw new NotFoundException('Coupon not found.');
+  }
+
+  private async requireCouponForAccess(
+    couponId: Types.ObjectId,
+    access: AdminGeoAccess,
+    mode: 'read' | 'write',
+  ): Promise<void> {
+    if (isHqCountrySet(access.countrySet)) {
+      await this.requireCoupon(couponId);
+      return;
+    }
+    const coupon = (await this.couponModel
+      .findById(couponId)
+      .select('offer_id')
+      .populate('offer_id', 'countries_iso countries')
+      .lean()) as CouponInsightDocument | null;
+    if (!coupon) throw new NotFoundException('Coupon not found.');
+    this.assertPopulatedOfferAccess(coupon.offer_id, access, mode);
+  }
+
+  private assertPopulatedOfferAccess(
+    offer: CouponInsightDocument['offer_id'],
+    access: AdminGeoAccess,
+    mode: 'read' | 'write',
+  ): void {
+    if (isHqCountrySet(access.countrySet)) return;
+    if (!offer || offer instanceof Types.ObjectId) {
+      throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+    }
+    const tokens = tokensFromOffer(offer);
+    if (mode === 'write') {
+      assertOfferWritable(tokens, access);
+      return;
+    }
+    assertOfferReadable(tokens, access.countrySet);
   }
 }

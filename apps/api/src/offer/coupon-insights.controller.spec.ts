@@ -4,6 +4,7 @@ import { PERMISSIONS_KEY } from 'src/admin/permissions.decorator';
 import { ROLES_KEY } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { CouponInsightsController } from './coupon-insights.controller';
 
 describe('CouponInsightsController', () => {
@@ -69,18 +70,23 @@ describe('CouponInsightsController', () => {
         adminEmail: 'operator@gogocash.co',
         adminId: 'admin-42',
       },
+      HQ_ACCESS,
     );
-    expect(service.getInsights).toHaveBeenCalledWith('coupon-1', query);
+    expect(service.getInsights).toHaveBeenCalledWith(
+      'coupon-1',
+      query,
+      HQ_ACCESS,
+    );
   });
 
-  it('fails closed when an authenticated token has no auditable operator id', () => {
-    expect(() =>
+  it('fails closed when an authenticated token has no auditable operator id', async () => {
+    await expect(
       controller.recordRedemption(
         'coupon-1',
         { referenceId: 'merchant-order-42' },
         { user: { email: 'operator@gogocash.co' } } as never,
       ),
-    ).toThrow('missing an operator identity');
+    ).rejects.toThrow('missing an operator identity');
     expect(service.recordRedemption).not.toHaveBeenCalled();
   });
 });

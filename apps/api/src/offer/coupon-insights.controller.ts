@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Optional,
   Param,
   Post,
   Query,
@@ -19,6 +20,8 @@ import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RequirePermission } from 'src/admin/permissions.decorator';
 import { Roles } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { CouponInsightsService } from './coupon-insights.service';
@@ -32,7 +35,16 @@ import {
 @ApiTags('Coupon insights')
 @Controller('offer/coupons')
 export class CouponInsightsController {
-  constructor(private readonly couponInsights: CouponInsightsService) {}
+  constructor(
+    private readonly couponInsights: CouponInsightsService,
+    @Optional() private readonly adminScope?: AdminScopeService,
+  ) {}
+
+  private resolveAccess(req?: Request) {
+    return this.adminScope
+      ? this.adminScope.resolveFromRequest(req ?? {})
+      : Promise.resolve(HQ_ACCESS);
+  }
 
   @Post(':couponId/events')
   @UseGuards(RateLimitGuard)
@@ -58,7 +70,7 @@ export class CouponInsightsController {
     summary:
       'Record one trusted, idempotent confirmed redemption from a merchant or operations integration.',
   })
-  recordRedemption(
+  async recordRedemption(
     @Param('couponId') couponId: string,
     @Body() dto: RecordCouponRedemptionDto,
     @Req() request: Request,
@@ -71,10 +83,15 @@ export class CouponInsightsController {
         'Your admin session is missing an operator identity. Please sign in again.',
       );
     }
-    return this.couponInsights.recordRedemption(couponId, dto, {
-      adminEmail: typeof admin?.email === 'string' ? admin.email : undefined,
-      adminId,
-    });
+    return this.couponInsights.recordRedemption(
+      couponId,
+      dto,
+      {
+        adminEmail: typeof admin?.email === 'string' ? admin.email : undefined,
+        adminId,
+      },
+      await this.resolveAccess(request),
+    );
   }
 
   @Get(':couponId/insights')
@@ -86,10 +103,15 @@ export class CouponInsightsController {
     summary:
       'Load real per-coupon engagement and confirmed redemption metrics.',
   })
-  getInsights(
+  async getInsights(
     @Param('couponId') couponId: string,
     @Query() query: CouponInsightsQueryDto,
+    @Req() request?: Request,
   ) {
-    return this.couponInsights.getInsights(couponId, query);
+    return this.couponInsights.getInsights(
+      couponId,
+      query,
+      await this.resolveAccess(request),
+    );
   }
 }
