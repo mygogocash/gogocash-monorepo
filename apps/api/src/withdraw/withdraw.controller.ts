@@ -105,8 +105,14 @@ export class WithdrawController {
   @ApiBearerAuth()
   @ApiBody({ type: SendUserContactOtpDto })
   @Post('send-user-contact-otp')
-  sendUserContactOtp(@Body() body: SendUserContactOtpDto) {
-    return this.userContactOtpService.sendOtp(body);
+  async sendUserContactOtp(
+    @Body() body: SendUserContactOtpDto,
+    @Req() req: Request,
+  ) {
+    return this.userContactOtpService.sendOtp(
+      body,
+      await this.resolveAccess(req),
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard, RateLimitGuard)
@@ -117,8 +123,14 @@ export class WithdrawController {
   @ApiBearerAuth()
   @ApiBody({ type: VerifyUserContactOtpDto })
   @Post('verify-user-contact-otp')
-  verifyUserContactOtp(@Body() body: VerifyUserContactOtpDto) {
-    return this.userContactOtpService.verifyOtp(body);
+  async verifyUserContactOtp(
+    @Body() body: VerifyUserContactOtpDto,
+    @Req() req: Request,
+  ) {
+    return this.userContactOtpService.verifyOtp(
+      body,
+      await this.resolveAccess(req),
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -128,8 +140,14 @@ export class WithdrawController {
   @ApiBearerAuth()
   @ApiBody({ type: UpdateWithdrawUserDto })
   @Post('update-withdraw-user')
-  updateWithdrawUser(@Body() body: UpdateWithdrawUserDto) {
-    return this.userContactOtpService.updateWithdrawUser(body);
+  async updateWithdrawUser(
+    @Body() body: UpdateWithdrawUserDto,
+    @Req() req: Request,
+  ) {
+    return this.userContactOtpService.updateWithdrawUser(
+      body,
+      await this.resolveAccess(req),
+    );
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
@@ -464,16 +482,24 @@ export class WithdrawController {
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('superadmin')
   @Patch('admin/add-reward-conversion')
-  async adminAddRewardConversion() {
-    return this.withdrawService.adminAddRewardConversionForQuest();
+  async adminAddRewardConversion(@Req() req: Request) {
+    return this.withdrawService.adminAddRewardConversionForQuest(
+      await this.resolveAccess(req),
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('superadmin')
   @ApiBody({ type: RequestCreateRewardList })
   @Post('create-reward-list')
-  async createRewardList(@Body() body: RequestCreateRewardList) {
-    return this.withdrawService.createRewardList(body);
+  async createRewardList(
+    @Body() body: RequestCreateRewardList,
+    @Req() req: Request,
+  ) {
+    return this.withdrawService.createRewardList(
+      body,
+      await this.resolveAccess(req),
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -504,6 +530,7 @@ export class WithdrawController {
       body,
       idempotencyKey,
       actor,
+      await this.resolveAccess(req),
     );
   }
 }

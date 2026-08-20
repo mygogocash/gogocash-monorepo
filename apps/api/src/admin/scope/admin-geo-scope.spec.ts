@@ -7,8 +7,10 @@ import {
   SEA_ADMIN_REGION,
   activityGeoMetadata,
   adminRosterScopeFilter,
+  ADMIN_GEO_MINTING_HQ_ONLY,
   assertActorCanInvite,
   assertInScope,
+  assertMintingIsHq,
   assertOfferWritable,
   brandIsMutable,
   brandIsReadable,
@@ -180,6 +182,28 @@ describe('admin geo scope helpers', () => {
         ADMIN_GEO_OUT_OF_SCOPE,
       );
       expect(() => assertOfferWritable(['VN'], HQ_ACCESS)).not.toThrow();
+    });
+
+    it('keeps minting HQ-only, including empty country assignments', () => {
+      expect(() => assertMintingIsHq(HQ_ACCESS)).not.toThrow();
+      expect(() =>
+        assertMintingIsHq({
+          scope: { kind: 'region', regionIds: ['sea'] },
+          countrySet: ['TH', 'VN'],
+        }),
+      ).toThrow(ADMIN_GEO_MINTING_HQ_ONLY);
+      expect(() =>
+        assertMintingIsHq({
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH'],
+        }),
+      ).toThrow(ADMIN_GEO_MINTING_HQ_ONLY);
+      expect(() =>
+        assertMintingIsHq({
+          scope: { kind: 'country', countryCodes: [] },
+          countrySet: [],
+        }),
+      ).toThrow(ForbiddenException);
     });
   });
 

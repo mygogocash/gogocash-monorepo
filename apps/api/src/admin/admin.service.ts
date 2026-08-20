@@ -114,6 +114,7 @@ import {
   adminRosterScopeFilter,
   assertCanMutateGlobal,
   assertInScope,
+  assertMintingIsHq,
   assertOfferWritable,
   clampRequestedMarket,
   isEmptyCountryAssignment,
@@ -2535,6 +2536,7 @@ export class AdminService {
       status?: string;
       banned?: string;
     } = {},
+    access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const page = Math.min(
       MYCASHBACK_USERS_MAX_PAGE,
@@ -2544,6 +2546,20 @@ export class AdminService {
       MYCASHBACK_USERS_MAX_LIMIT,
       Math.max(1, Number(params.limit) || MYCASHBACK_USERS_DEFAULT_LIMIT),
     );
+    // Unlinked MyCashback rows have no market. Until a product rule exists,
+    // non-HQ tokens get an empty page instead of the worldwide directory.
+    if (!isHqCountrySet(access.countrySet)) {
+      return {
+        status: 'success',
+        data: [],
+        pagination: {
+          page,
+          limit,
+          total: 0,
+          totalPages: 0,
+        },
+      };
+    }
     const skip = (page - 1) * limit;
     const search = String(params.search ?? '')
       .trim()
@@ -3880,12 +3896,14 @@ export class AdminService {
       remark?: string;
     },
     actor: { id: string; label: string },
+    access: AdminGeoAccess = HQ_ACCESS,
   ) {
     if (!isConversionMerchantOrderClaimsReady()) {
       throw new ServiceUnavailableException(
         'Manual conversion intake is disabled until normalized merchant-order claims are audited and backfilled.',
       );
     }
+    assertMintingIsHq(access);
     // Unicode-normalise before deriving identity. Two visually identical order
     // ids must not become two payable rows merely because one caller used a
     // compatibility character; case is preserved because merchant ids may be

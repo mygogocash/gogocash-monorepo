@@ -691,8 +691,10 @@ describe('WithdrawController', () => {
 
   describe('admin reward routes', () => {
     it('adminAddRewardConversion > then it delegates to adminAddRewardConversionForQuest', async () => {
-      await controller.adminAddRewardConversion();
-      expect(service.adminAddRewardConversionForQuest).toHaveBeenCalledTimes(1);
+      await controller.adminAddRewardConversion(reqWithUser('admin-1'));
+      expect(service.adminAddRewardConversionForQuest).toHaveBeenCalledWith(
+        HQ_ACCESS,
+      );
     });
 
     it('createRewardList > given a reward-list body > then service.createRewardList is called with it', async () => {
@@ -700,9 +702,9 @@ describe('WithdrawController', () => {
         list: [{ rank: 1, reward: 1000, currency: 'THB' }],
       };
 
-      await controller.createRewardList(body);
+      await controller.createRewardList(body, reqWithUser('admin-1'));
 
-      expect(service.createRewardList).toHaveBeenCalledWith(body);
+      expect(service.createRewardList).toHaveBeenCalledWith(body, HQ_ACCESS);
     });
 
     it('createConversionReward > forwards the stable command key and authenticated admin actor', async () => {
@@ -735,6 +737,7 @@ describe('WithdrawController', () => {
           label: 'operator@gogocash.co',
           role: 'superadmin',
         },
+        HQ_ACCESS,
       );
     });
 

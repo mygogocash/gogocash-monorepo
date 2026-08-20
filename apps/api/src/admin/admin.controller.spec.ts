@@ -1314,7 +1314,7 @@ describe('AdminController', () => {
       expect(adminService.getMyCashBackUser).toHaveBeenCalledWith('user-3');
     });
 
-    it('listMyCashbackUsers > given a body > then it forwards the body to the service', () => {
+    it('listMyCashbackUsers > given a body > then it forwards the body to the service', async () => {
       const body: ListMyCashbackUsersDto = {
         page: 2,
         limit: 12,
@@ -1322,8 +1322,11 @@ describe('AdminController', () => {
         sort: 'name',
         status: 'active',
       };
-      controller.listMyCashbackUsers(body);
-      expect(adminService.listMyCashbackUsers).toHaveBeenCalledWith(body);
+      await controller.listMyCashbackUsers(body);
+      expect(adminService.listMyCashbackUsers).toHaveBeenCalledWith(
+        body,
+        HQ_ACCESS,
+      );
     });
 
     it('marks the compatibility POST as read-only for the session gate', () => {
@@ -1335,12 +1338,15 @@ describe('AdminController', () => {
       ).toBe(true);
     });
 
-    it('listMyCashbackUsers > given no body > then it forwards an empty object', () => {
-      controller.listMyCashbackUsers(undefined as never);
-      expect(adminService.listMyCashbackUsers).toHaveBeenCalledWith({});
+    it('listMyCashbackUsers > given no body > then it forwards an empty object', async () => {
+      await controller.listMyCashbackUsers(undefined as never);
+      expect(adminService.listMyCashbackUsers).toHaveBeenCalledWith(
+        {},
+        HQ_ACCESS,
+      );
     });
 
-    it('listMyCashbackUsersGet > given query params > then it forwards them to the same service', () => {
+    it('listMyCashbackUsersGet > given query params > then it forwards them to the same service', async () => {
       const query: ListMyCashbackUsersDto = {
         page: 1,
         limit: 12,
@@ -1348,8 +1354,11 @@ describe('AdminController', () => {
         sort: 'balance',
         status: '',
       };
-      controller.listMyCashbackUsersGet(query);
-      expect(adminService.listMyCashbackUsers).toHaveBeenCalledWith(query);
+      await controller.listMyCashbackUsersGet(query);
+      expect(adminService.listMyCashbackUsers).toHaveBeenCalledWith(
+        query,
+        HQ_ACCESS,
+      );
     });
 
     it('updateConversionDataByConversionId > given an id > then it forwards the id', () => {

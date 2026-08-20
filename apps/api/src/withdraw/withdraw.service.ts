@@ -111,6 +111,7 @@ import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import {
   HQ_ACCESS,
   assertInScope,
+  assertMintingIsHq,
   marketCodesOf,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
@@ -5381,7 +5382,8 @@ export class WithdrawService {
     return winner;
   }
 
-  async adminAddRewardConversionForQuest() {
+  async adminAddRewardConversionForQuest(access: AdminGeoAccess = HQ_ACCESS) {
+    assertMintingIsHq(access);
     const now = new Date();
     const questDate = await this.questModel.findOne({
       status: 'close',
@@ -5582,7 +5584,11 @@ export class WithdrawService {
     return rewardList;
   }
 
-  async createRewardList(payload: RequestCreateRewardList) {
+  async createRewardList(
+    payload: RequestCreateRewardList,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    assertMintingIsHq(access);
     const has = await this.rewardListModel.findOne({ name: 'quest' });
     if (has) {
       await this.rewardListModel.deleteOne({ name: 'quest' });
@@ -5598,6 +5604,7 @@ export class WithdrawService {
     payload: RequestCreateConversionReward,
     idempotencyKeyRaw: string | undefined,
     actor: AdminActor,
+    access: AdminGeoAccess = HQ_ACCESS,
   ) {
     if (!isRewardConversionIdempotencyIndexReady()) {
       throw new ServiceUnavailableException({
@@ -5606,6 +5613,7 @@ export class WithdrawService {
           'Reward grants are disabled until their idempotency index is audited and verified.',
       });
     }
+    assertMintingIsHq(access);
     const idempotencyKey = requireRewardIdempotencyKey(idempotencyKeyRaw);
     const command = normalizeRewardCommand(payload);
     const userData = await this.userModel.findById(command.recipientId);

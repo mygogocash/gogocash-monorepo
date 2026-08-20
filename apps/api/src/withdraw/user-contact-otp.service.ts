@@ -23,6 +23,12 @@ import type {
   UpdateWithdrawUserDto,
   VerifyUserContactOtpDto,
 } from './dto/user-contact-otp.dto';
+import {
+  HQ_ACCESS,
+  assertInScope,
+  marketCodesOf,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
 
 const OTP_TTL_MS = 10 * 60_000;
 /** How long a successful verify may be used as proof for a profile save. */
@@ -65,7 +71,10 @@ export class UserContactOtpService {
     private readonly notifications: NotificationService,
   ) {}
 
-  async sendOtp(dto: SendUserContactOtpDto) {
+  async sendOtp(
+    dto: SendUserContactOtpDto,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const userId = requireObjectId(dto.userId);
     const channel = dto.channel === 'mobile' ? 'mobile' : 'email';
     const target = normalizeTarget(channel, dto.target);
@@ -74,6 +83,7 @@ export class UserContactOtpService {
     if (!user) {
       throw new NotFoundException('User not found');
     }
+    assertInScope(marketCodesOf(user), access.countrySet);
 
     if (channel === 'mobile') {
       throw new BadRequestException(
@@ -112,11 +122,19 @@ export class UserContactOtpService {
     };
   }
 
-  async verifyOtp(dto: VerifyUserContactOtpDto) {
+  async verifyOtp(
+    dto: VerifyUserContactOtpDto,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const userId = requireObjectId(dto.userId);
     const channel = dto.channel === 'mobile' ? 'mobile' : 'email';
     const target = normalizeTarget(channel, dto.target);
     const otp = dto.otp.trim();
+    const user = await this.userModel.findById(userId).exec();
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+    assertInScope(marketCodesOf(user), access.countrySet);
 
     const doc = await this.otpModel.findOne({ userId, channel, target }).exec();
     if (
@@ -150,12 +168,16 @@ export class UserContactOtpService {
     return { success: true, verified: true };
   }
 
-  async updateWithdrawUser(dto: UpdateWithdrawUserDto) {
+  async updateWithdrawUser(
+    dto: UpdateWithdrawUserDto,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const userId = requireObjectId(dto.userId);
     const user = await this.userModel.findById(userId).exec();
     if (!user) {
       throw new NotFoundException('User not found');
     }
+    assertInScope(marketCodesOf(user), access.countrySet);
 
     const patch: Record<string, unknown> = {};
     const proofsToConsume: Array<{

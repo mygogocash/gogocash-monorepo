@@ -998,18 +998,28 @@ export class AdminController {
   @ApiBody({ type: ListMyCashbackUsersDto })
   @AdminReadOperation()
   @Post('list-mycashback-users')
-  listMyCashbackUsers(@Body(adminAuthValidation) body: ListMyCashbackUsersDto) {
-    return this.adminService.listMyCashbackUsers(body ?? {});
+  async listMyCashbackUsers(
+    @Body(adminAuthValidation) body: ListMyCashbackUsersDto,
+    @Req() req?: Request,
+  ) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    return this.adminService.listMyCashbackUsers(body ?? {}, access);
   }
 
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Roles('viewer')
   @Get('list-mycashback-users')
-  listMyCashbackUsersGet(
+  async listMyCashbackUsersGet(
     @Query(adminAuthValidation) query: ListMyCashbackUsersDto,
+    @Req() req?: Request,
   ) {
-    return this.adminService.listMyCashbackUsers(query ?? {});
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    return this.adminService.listMyCashbackUsers(query ?? {}, access);
   }
 
   @UseInterceptors(
@@ -1214,6 +1224,9 @@ export class AdminController {
     @Req() request: Request,
   ) {
     const actor = requireAdminActor(request);
-    return this.adminService.addManualConversion(body, actor);
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(request)
+      : HQ_ACCESS;
+    return this.adminService.addManualConversion(body, actor, access);
   }
 }

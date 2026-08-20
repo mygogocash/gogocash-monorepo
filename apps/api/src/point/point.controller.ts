@@ -243,7 +243,7 @@ export class PointController {
   @AdminNativeWriteCapability(ADMIN_NATIVE_WRITE_CAPABILITIES.POINT_GRANT)
   @Post('admin-create-point')
   @ApiBody({ type: AdminCreatePointDto })
-  adminCreatePoint(
+  async adminCreatePoint(
     @Body() body: AdminCreatePointDto,
     @Req() req: Request,
     @Headers('idempotency-key') idempotencyKey?: string,
@@ -252,6 +252,7 @@ export class PointController {
       body,
       requireAdminActor(req),
       idempotencyKey,
+      await this.resolveAccess(req),
     );
   }
 

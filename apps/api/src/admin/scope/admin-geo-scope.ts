@@ -260,6 +260,15 @@ export function assertCanMutateGlobal(access: AdminGeoAccess): void {
   }
 }
 
+export const ADMIN_GEO_MINTING_HQ_ONLY = 'Minting stays HQ-only.';
+
+/** Quest / reward / point minting stays HQ. Region and country tokens cannot. */
+export function assertMintingIsHq(access: AdminGeoAccess): void {
+  if (!isHqCountrySet(access.countrySet)) {
+    throw new ForbiddenException(ADMIN_GEO_MINTING_HQ_ONLY);
+  }
+}
+
 /**
  * HQ may assign any valid invite scope (omitted scope still defaults to HQ
  * at the invite service). Region leads may only mint country scopes inside

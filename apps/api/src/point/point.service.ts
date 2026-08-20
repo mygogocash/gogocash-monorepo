@@ -108,6 +108,7 @@ import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { assertGoGoPassQuestCompatible } from 'src/customer-billing/gogopass-quest-compatibility';
 import {
   HQ_ACCESS,
+  assertMintingIsHq,
   isEmptyCountryAssignment,
   isHqCountrySet,
   mergeMarketScope,
@@ -441,9 +442,11 @@ export class PointService {
     input: { point_name?: unknown; point_amount?: unknown; user?: unknown },
     actor: AdminActor,
     requestKeyRaw?: unknown,
+    access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const command = normalizeAdminPointGrant(input);
     const requestKey = requireAdminPointRequestKey(requestKeyRaw);
+    assertMintingIsHq(access);
     const recipientId = await this.resolveAdminPointRecipient(
       command.recipient,
     );
