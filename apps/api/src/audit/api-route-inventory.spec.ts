@@ -225,13 +225,16 @@ describe('API route inventory', () => {
     // between states, like withdrawal approval, rather than minting value from
     // nothing. It appears here as role_gated, not authenticated, which is the
     // classification this count exists to hold still.
+    // +1 role_gated: GET /admin/regions at @Roles('viewer'). Returns the
+    // seeded HQ/region country graph so invite and scope pickers can assign
+    // SEA without a deploy. Read-only; writing regions is not on this route.
     expect(inventory.counts).toEqual({
-      total: 421,
+      total: 422,
       controllers: 59,
-      paths: 365,
+      paths: 366,
       public: 67,
       authenticated: 96,
-      role_gated: 251,
+      role_gated: 252,
       partner_scoped: 1,
       internal: 6,
     });
@@ -289,6 +292,10 @@ describe('API route inventory', () => {
     expect(findRoute(inventory, 'POST', '/admin/login')).toMatchObject({
       classification: 'public',
       roles: [],
+    });
+    expect(findRoute(inventory, 'GET', '/admin/regions')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['viewer'],
     });
     expect(
       findRoute(inventory, 'POST', '/admin/session/bff/logout'),
