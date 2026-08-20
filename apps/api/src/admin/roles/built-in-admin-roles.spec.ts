@@ -1,4 +1,9 @@
 import {
+  BUILT_IN_ADMIN_ROLE_IDS,
+  BUILT_IN_ADMIN_ROLE_PERMISSIONS,
+} from '@gogocash/contracts';
+import {
+  BUILT_IN_ADMIN_ROLES,
   isBuiltInAdminRole,
   permissionsForAdminRole,
   presentBuiltInAdminRoles,
@@ -55,5 +60,15 @@ describe('built-in admin roles', () => {
       expect.arrayContaining(['brands:manage', 'legal:view']),
     );
     expect(permissionsForAdminRole('ops_lead')).toEqual([]);
+  });
+
+  it('matches the shared API/UI permission snapshot', () => {
+    for (const id of BUILT_IN_ADMIN_ROLE_IDS) {
+      const live = BUILT_IN_ADMIN_ROLES.find((role) => role.id === id);
+      expect(live).toBeDefined();
+      expect([...(live?.permissions ?? [])].sort()).toEqual([
+        ...BUILT_IN_ADMIN_ROLE_PERMISSIONS[id],
+      ]);
+    }
   });
 });

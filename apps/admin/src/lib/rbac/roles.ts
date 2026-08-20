@@ -68,7 +68,11 @@ export function fromApiRole(apiRole: unknown): string {
   return API_ROLE_TO_FRONTEND[apiRole] ?? apiRole;
 }
 
-/** Coerce an unknown value (token/db field) into a Role, falling back safely. */
+/**
+ * Coerce an unknown value (token/db field) into a Role, falling back safely.
+ * API ranks are mapped first so `approver` is admin, not a silent viewer.
+ */
 export function asRole(value: unknown, fallback: Role = DEFAULT_ROLE): Role {
-  return isRole(value) ? value : fallback;
+  const mapped = fromApiRole(value);
+  return isRole(mapped) ? mapped : fallback;
 }

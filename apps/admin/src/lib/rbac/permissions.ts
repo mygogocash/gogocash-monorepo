@@ -3,7 +3,7 @@
  * strings; roles map to the permissions they hold. Pure and unit-tested so the
  * same logic backs UI gating, route middleware, and API enforcement.
  */
-import { asRole, isRole, type Role } from "./roles";
+import { asRole, fromApiRole, isRole, type Role } from "./roles";
 
 export const RESOURCES = [
   "dashboard",
@@ -172,7 +172,8 @@ export function canWithDynamicPermissions(
     return can(asRole(roleId), permission);
   }
   if (dynamicPerms.includes(permission)) return true;
-  return isRole(roleId) && ROLE_PERMISSIONS[roleId].includes(permission);
+  const mapped = fromApiRole(roleId);
+  return isRole(mapped) && ROLE_PERMISSIONS[mapped].includes(permission);
 }
 
 /** The permission needed to view a route, or null if the route isn't gated. */

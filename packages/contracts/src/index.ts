@@ -149,6 +149,10 @@ export {
   ADMIN_NOTIFICATION_KINDS,
   isAdminNotificationKey,
 } from "./admin-notifications.ts";
+export {
+  BUILT_IN_ADMIN_ROLE_IDS,
+  BUILT_IN_ADMIN_ROLE_PERMISSIONS,
+} from "./built-in-admin-role-permissions.ts";
 export type {
   AdminNotificationInboxResponse,
   AdminNotificationItem,

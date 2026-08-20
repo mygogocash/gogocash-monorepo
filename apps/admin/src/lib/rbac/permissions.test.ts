@@ -1,9 +1,14 @@
+import {
+  BUILT_IN_ADMIN_ROLE_IDS,
+  BUILT_IN_ADMIN_ROLE_PERMISSIONS,
+} from "@gogocash/contracts";
 import { describe, it, expect } from "vitest";
 import {
   can,
   canAny,
   canWithDynamicPermissions,
   permissionForRoute,
+  ROLE_PERMISSIONS,
 } from "@/lib/rbac/permissions";
 import { asRole, DEFAULT_ROLE } from "@/lib/rbac/roles";
 
@@ -65,6 +70,27 @@ describe("canWithDynamicPermissions", () => {
       true,
     );
   });
+
+  it("maps API ranks so approver is admin, not a silent viewer", () => {
+    expect(canWithDynamicPermissions("approver", "brands:manage", null)).toBe(
+      true,
+    );
+    expect(
+      canWithDynamicPermissions("approver", "adminUsers:manage", null),
+    ).toBe(false);
+    expect(canWithDynamicPermissions("ops_lead", "brands:manage", null)).toBe(
+      false,
+    );
+  });
+
+  it("maps API ranks on a lagging payload so built-in grants still apply", () => {
+    expect(
+      canWithDynamicPermissions("approver", "catalog:view", ["brands:view"]),
+    ).toBe(true);
+    expect(
+      canWithDynamicPermissions("ops_lead", "catalog:view", ["brands:view"]),
+    ).toBe(false);
+  });
 });
 
 describe("permissionForRoute", () => {
@@ -118,5 +144,22 @@ describe("asRole", () => {
     expect(asRole("admin")).toBe("admin");
     expect(asRole("nope")).toBe(DEFAULT_ROLE);
     expect(asRole(undefined)).toBe("viewer");
+  });
+
+  it("maps API ranks onto the matching UI tier", () => {
+    expect(asRole("approver")).toBe("admin");
+    expect(asRole("support")).toBe("editor");
+    expect(asRole("superadmin")).toBe("super_admin");
+    expect(asRole("ops_lead")).toBe(DEFAULT_ROLE);
+  });
+});
+
+describe("built-in role catalog lock", () => {
+  it("matches the shared API/UI permission snapshot", () => {
+    for (const id of BUILT_IN_ADMIN_ROLE_IDS) {
+      expect([...ROLE_PERMISSIONS[id]].sort()).toEqual([
+        ...BUILT_IN_ADMIN_ROLE_PERMISSIONS[id],
+      ]);
+    }
   });
 });
