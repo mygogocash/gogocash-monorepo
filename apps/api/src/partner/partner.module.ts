@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AuthModule } from 'src/auth/auth.module';
 import { UserModule } from 'src/user/user.module';
 import { PARTNER_REATTRIBUTOR } from 'src/user/partner-reattributor.port';
@@ -74,6 +75,7 @@ import {
 @Module({
   imports: [
     AuthModule,
+    AdminRoleModule,
     UserModule,
     MongooseModule.forFeature([
       { name: PartnerApp.name, schema: PartnerAppSchema },

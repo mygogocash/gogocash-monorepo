@@ -17,6 +17,7 @@ import {
 
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { Roles } from 'src/admin/roles.decorator';
+import { RequirePermission } from 'src/admin/permissions.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 
 import {
@@ -51,10 +52,8 @@ import {
  * - `partner:manage`       — POST/PATCH, seed/minipay
  * - `partner:credentials`  — POST /admin/partners/:key/credentials, revoke
  *
- * The API side gates on `AdminRole` tiers (support / approver / superadmin)
- * rather than the UI's finer-grained permission strings, because the API's
- * roles predate the UI's permission catalog and adding a permission-driven
- * guard is out of scope for Phase 3.
+ * `@Roles` is still the built-in rank floor. `@RequirePermission` lets a
+ * custom role pass when its catalog includes the matching string.
  */
 @ApiTags('Partner (admin)')
 @Controller('admin/partners')
@@ -82,6 +81,7 @@ export class PartnerAdminController {
    */
   @Post('seed/minipay')
   @Roles('approver')
+  @RequirePermission('partner:manage')
   @ApiOperation({
     summary:
       'Create or refresh the canonical MiniPay draft partner. Idempotent.',
@@ -101,6 +101,7 @@ export class PartnerAdminController {
 
   @Post()
   @Roles('approver')
+  @RequirePermission('partner:manage')
   @ApiOperation({ summary: 'Register a new partner app in draft state.' })
   create(@Body() dto: CreatePartnerAppDto): Promise<PartnerAppSummary> {
     return this.registry.create(dto);
@@ -108,6 +109,7 @@ export class PartnerAdminController {
 
   @Patch(':key')
   @Roles('approver')
+  @RequirePermission('partner:manage')
   @ApiOperation({
     summary:
       'Update a partner. Whole config is re-canonicalized on every save.',
@@ -135,6 +137,7 @@ export class PartnerAdminController {
 
   @Post(':key/credentials')
   @Roles('approver')
+  @RequirePermission('partner:credentials')
   @ApiOperation({
     summary:
       'Issue a fresh credential. The plaintext secret is returned ONCE and never again.',
@@ -148,6 +151,7 @@ export class PartnerAdminController {
 
   @Post(':key/credentials/:id/revoke')
   @Roles('approver')
+  @RequirePermission('partner:credentials')
   @ApiOperation({
     summary: 'Revoke a credential immediately. Idempotent.',
   })

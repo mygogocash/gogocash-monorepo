@@ -271,6 +271,12 @@ describe('Admin Phase-2 RBAC gap closures', () => {
       'brands:manage',
     ]);
     expect(permissionsOnMethod(PolicyController, 'purge')).toEqual([]);
+    expect(permissionsOnMethod(MissingOrdersController, 'approve')).toEqual([
+      'brands:manage',
+    ]);
+    expect(permissionsOnMethod(MissingOrdersController, 'addNote')).toEqual([
+      'brands:manage',
+    ]);
   });
 
   it('#377: policy authoring routes attach RolesGuard and require support+', () => {

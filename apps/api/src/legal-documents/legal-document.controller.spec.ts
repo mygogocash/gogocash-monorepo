@@ -6,6 +6,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { TermsAcceptanceGuard } from './terms-acceptance.guard';
+import { PERMISSIONS_KEY } from 'src/admin/permissions.decorator';
 import { ROLES_KEY } from 'src/admin/roles.decorator';
 import { TERMS_DECISION_RATE_LIMIT } from './terms-decision-rate-limit';
 
@@ -66,6 +67,35 @@ describe('legal document route security contract', () => {
         LegalDocumentAdminController.prototype.list,
       ),
     ).toEqual(['support']);
+  });
+
+  it('requires legal:manage on draft writes and legal:publish on publish-path writes', () => {
+    for (const method of [
+      'create',
+      'createNextDraft',
+      'updateDraft',
+    ] as const) {
+      expect(
+        Reflect.getMetadata(
+          PERMISSIONS_KEY,
+          LegalDocumentAdminController.prototype[method],
+        ),
+      ).toEqual(['legal:manage']);
+    }
+    for (const method of ['publish', 'cancel', 'archive'] as const) {
+      expect(
+        Reflect.getMetadata(
+          PERMISSIONS_KEY,
+          LegalDocumentAdminController.prototype[method],
+        ),
+      ).toEqual(['legal:publish']);
+    }
+    expect(
+      Reflect.getMetadata(
+        PERMISSIONS_KEY,
+        LegalDocumentAdminController.prototype.list,
+      ),
+    ).toBeUndefined();
   });
 
   it('keeps the legal readiness probe anonymous so a cold stack stays diagnosable', () => {

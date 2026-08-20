@@ -1,3 +1,5 @@
+import { PERMISSIONS_KEY } from 'src/admin/permissions.decorator';
+
 import { PartnerAdminController } from './partner.admin.controller';
 import type { PartnerCredentialService } from './partner-credential.service';
 import type { PartnerRegistryService } from './partner-registry.service';
@@ -120,6 +122,31 @@ describe('PartnerAdminController', () => {
       controller.issueCredential('minipay', { env: 'sandbox' } as never),
     ).resolves.toBe(SENTINEL);
     expect(credentials.issue).toHaveBeenCalledWith('minipay', 'sandbox');
+  });
+
+  it('requires partner:manage on registry writes and partner:credentials on secret writes', () => {
+    for (const method of ['create', 'update', 'seedMiniPay'] as const) {
+      expect(
+        Reflect.getMetadata(
+          PERMISSIONS_KEY,
+          PartnerAdminController.prototype[method],
+        ),
+      ).toEqual(['partner:manage']);
+    }
+    for (const method of ['issueCredential', 'revokeCredential'] as const) {
+      expect(
+        Reflect.getMetadata(
+          PERMISSIONS_KEY,
+          PartnerAdminController.prototype[method],
+        ),
+      ).toEqual(['partner:credentials']);
+    }
+    expect(
+      Reflect.getMetadata(
+        PERMISSIONS_KEY,
+        PartnerAdminController.prototype.list,
+      ),
+    ).toBeUndefined();
   });
 
   it('POST /admin/partners/:key/credentials/:id/revoke forwards both params', async () => {

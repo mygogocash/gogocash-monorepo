@@ -15,6 +15,7 @@ import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
+import { RequirePermission } from '../permissions.decorator';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { MissingOrdersService } from './missing-orders.service';
@@ -64,6 +65,7 @@ export class MissingOrdersController {
 
   // Approval is workflow-only. It never posts cashback, wallet, or points.
   @Roles('approver')
+  @RequirePermission('brands:manage')
   @Put(':id/approve')
   async approve(
     @Param('id') id: string,
@@ -78,6 +80,7 @@ export class MissingOrdersController {
   }
 
   @Roles('approver')
+  @RequirePermission('brands:manage')
   @Put(':id/reject')
   async reject(
     @Param('id') id: string,
@@ -92,6 +95,7 @@ export class MissingOrdersController {
   }
 
   @Roles('approver')
+  @RequirePermission('brands:manage')
   @Put(':id/assign')
   async assign(@Param('id') id: string, @Req() req: Request) {
     const admin = req['user'] as { sub?: string } | undefined;
@@ -104,6 +108,7 @@ export class MissingOrdersController {
 
   // Writing a case note is a mutation — exclude read-only viewers.
   @Roles('support')
+  @RequirePermission('brands:manage')
   @Post(':id/notes')
   async addNote(
     @Param('id') id: string,

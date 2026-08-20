@@ -13,6 +13,7 @@ import type { Request } from 'express';
 import { requireAdminActor } from 'src/admin/activity/admin-activity.actor';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { Roles } from 'src/admin/roles.decorator';
+import { RequirePermission } from 'src/admin/permissions.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 import {
   ArchiveLegalDocumentDto,
@@ -40,12 +41,14 @@ export class LegalDocumentAdminController {
 
   @Post()
   @Roles('support')
+  @RequirePermission('legal:manage')
   create(@Body() dto: CreateLegalDocumentDto, @Req() request: Request) {
     return this.service.createDocument(dto, requireAdminActor(request));
   }
 
   @Post(':slug/drafts')
   @Roles('support')
+  @RequirePermission('legal:manage')
   createNextDraft(
     @Param('slug') slug: string,
     @Body() dto: CreateNextLegalDraftDto,
@@ -56,6 +59,7 @@ export class LegalDocumentAdminController {
 
   @Patch(':slug/drafts/:id')
   @Roles('support')
+  @RequirePermission('legal:manage')
   updateDraft(
     @Param('slug') slug: string,
     @Param('id') id: string,
@@ -67,6 +71,7 @@ export class LegalDocumentAdminController {
 
   @Post(':slug/drafts/:id/publish')
   @Roles('superadmin')
+  @RequirePermission('legal:publish')
   publish(
     @Param('slug') slug: string,
     @Param('id') id: string,
@@ -78,6 +83,7 @@ export class LegalDocumentAdminController {
 
   @Post(':slug/versions/:version/cancel')
   @Roles('superadmin')
+  @RequirePermission('legal:publish')
   cancel(
     @Param('slug') slug: string,
     @Param('version') version: string,
@@ -94,6 +100,7 @@ export class LegalDocumentAdminController {
 
   @Post(':slug/archive')
   @Roles('superadmin')
+  @RequirePermission('legal:publish')
   archive(
     @Param('slug') slug: string,
     @Body() dto: ArchiveLegalDocumentDto,
