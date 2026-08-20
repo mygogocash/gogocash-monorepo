@@ -400,6 +400,48 @@ export function marketScopeFilter(
   return { market: { $in: [...countrySet] } };
 }
 
+/**
+ * Admin accounts have no `market` field. Country/region viewers see HQ
+ * (legacy missing scope = HQ), overlapping country teams, and region leads
+ * whose region countries intersect the viewer. Empty assignment is empty,
+ * not a silent fold to worldwide.
+ */
+export type AdminRosterScopeFilter =
+  | { kind: 'unrestricted' }
+  | { kind: 'empty' }
+  | { kind: 'filter'; filter: { $or: Record<string, unknown>[] } };
+
+export function adminRosterScopeFilter(
+  countrySet: AdminCountrySet,
+  regions: readonly AdminRegionRecord[] = [SEA_ADMIN_REGION],
+): AdminRosterScopeFilter {
+  if (isHqCountrySet(countrySet)) return { kind: 'unrestricted' };
+  if (isEmptyCountryAssignment(countrySet)) return { kind: 'empty' };
+
+  const codes = [...countrySet];
+  const matchingRegionSlugs = regions
+    .filter((region) =>
+      region.countryCodes.some((code) => countrySetIncludes(countrySet, code)),
+    )
+    .map((region) => region.slug);
+
+  const clauses: Record<string, unknown>[] = [
+    { 'scope.kind': { $exists: false } },
+    { 'scope.kind': { $nin: ['region', 'country'] } },
+    {
+      'scope.kind': 'country',
+      'scope.countryCodes': { $in: codes },
+    },
+  ];
+  if (matchingRegionSlugs.length > 0) {
+    clauses.push({
+      'scope.kind': 'region',
+      'scope.regionIds': { $in: matchingRegionSlugs },
+    });
+  }
+  return { kind: 'filter', filter: { $or: clauses } };
+}
+
 export function mergeMarketScope<T extends Record<string, unknown>>(
   filter: T,
   countrySet: AdminCountrySet,

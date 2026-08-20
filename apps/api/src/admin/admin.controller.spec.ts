@@ -7,6 +7,7 @@ import { AdminInviteService } from './admin-invite.service';
 import { ClosedBetaInviteService } from './closed-beta-invite.service';
 import { AdminSessionService } from './session/admin-session.service';
 import { AdminScopeService } from './scope/admin-scope.service';
+import { HQ_ACCESS } from './scope/admin-geo-scope';
 import { ADMIN_READ_OPERATION_KEY } from './jwt-auth-admin.guard';
 import { ListMyCashbackUsersDto } from './dto/update-admin.dto';
 import { ROLES_KEY } from './roles.decorator';
@@ -568,10 +569,10 @@ describe('AdminController', () => {
   });
 
   describe('findAll', () => {
-    it('findAll > given pagination/search > then it forwards page, limit, search to the service', () => {
-      controller.findAll(10 as never, 1 as never, 'q');
+    it('findAll > given pagination/search > then it forwards page, limit, search and HQ access', async () => {
+      await controller.findAll(10 as never, 1 as never, 'q');
 
-      expect(adminService.findAll).toHaveBeenCalledWith(1, 10, 'q');
+      expect(adminService.findAll).toHaveBeenCalledWith(1, 10, 'q', HQ_ACCESS);
     });
   });
 

@@ -111,6 +111,7 @@ import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
   activityGeoMetadata,
+  adminRosterScopeFilter,
   assertCanMutateGlobal,
   assertInScope,
   assertOfferWritable,
@@ -430,17 +431,43 @@ export class AdminService {
     return 'This action adds a new admin';
   }
 
-  async findAll(page: number = 1, limit: number = 10, search?: string) {
+  async findAll(
+    page: number = 1,
+    limit: number = 10,
+    search?: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
+    const roster = adminRosterScopeFilter(access.countrySet, [
+      SEA_ADMIN_REGION,
+    ]);
+    if (roster.kind === 'empty') {
+      return {
+        data: [],
+        pagination: {
+          page,
+          limit,
+          total: 0,
+          totalPages: 0,
+        },
+      };
+    }
+
     const skip = (page - 1) * limit;
 
-    const query = search
+    const searchFilter = search
       ? {
           $or: [
             { username: { $regex: escapeRegexLiteral(search), $options: 'i' } },
             { email: { $regex: escapeRegexLiteral(search), $options: 'i' } },
           ],
         }
-      : {};
+      : null;
+    const query =
+      roster.kind === 'unrestricted'
+        ? (searchFilter ?? {})
+        : searchFilter
+          ? { $and: [searchFilter, roster.filter] }
+          : roster.filter;
 
     const [data, total] = await Promise.all([
       this.userAdminModel

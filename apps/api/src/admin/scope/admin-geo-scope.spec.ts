@@ -6,6 +6,7 @@ import {
   HQ_SCOPE,
   SEA_ADMIN_REGION,
   activityGeoMetadata,
+  adminRosterScopeFilter,
   assertActorCanInvite,
   assertInScope,
   assertOfferWritable,
@@ -214,6 +215,52 @@ describe('admin geo scope helpers', () => {
       expect(marketCodesOf({ market: 'TH' })).toEqual(['TH']);
       expect(marketCodesOf({ market: '  ' })).toEqual([]);
       expect(marketCodesOf({})).toEqual([]);
+    });
+  });
+
+  describe('adminRosterScopeFilter', () => {
+    it('does not add a filter for HQ', () => {
+      expect(adminRosterScopeFilter('all')).toEqual({ kind: 'unrestricted' });
+    });
+
+    it('returns empty for an assigned country scope with no codes', () => {
+      expect(adminRosterScopeFilter([])).toEqual({ kind: 'empty' });
+    });
+
+    it('lets a TH viewer see HQ, TH country teams, and SEA region leads', () => {
+      expect(adminRosterScopeFilter(['TH'])).toEqual({
+        kind: 'filter',
+        filter: {
+          $or: [
+            { 'scope.kind': { $exists: false } },
+            { 'scope.kind': { $nin: ['region', 'country'] } },
+            {
+              'scope.kind': 'country',
+              'scope.countryCodes': { $in: ['TH'] },
+            },
+            {
+              'scope.kind': 'region',
+              'scope.regionIds': { $in: ['sea'] },
+            },
+          ],
+        },
+      });
+    });
+
+    it('does not invent a region slug when no catalog region overlaps', () => {
+      expect(adminRosterScopeFilter(['TH'], [])).toEqual({
+        kind: 'filter',
+        filter: {
+          $or: [
+            { 'scope.kind': { $exists: false } },
+            { 'scope.kind': { $nin: ['region', 'country'] } },
+            {
+              'scope.kind': 'country',
+              'scope.countryCodes': { $in: ['TH'] },
+            },
+          ],
+        },
+      });
     });
   });
 

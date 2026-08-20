@@ -714,12 +714,16 @@ export class AdminController {
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('viewer')
   @Get()
-  findAll(
+  async findAll(
     @Query('limit') limit?: number,
     @Query('page') page?: number,
     @Query('search') search?: string,
+    @Req() req?: Request,
   ) {
-    return this.adminService.findAll(page, limit, search);
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    return this.adminService.findAll(page, limit, search, access);
   }
 
   // @UseInterceptors(
