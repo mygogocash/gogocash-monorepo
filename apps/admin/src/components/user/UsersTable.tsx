@@ -25,7 +25,7 @@ import {
   pathWithMarket,
 } from "@/lib/marketFilter";
 import { usePermissions } from "@/hooks/usePermissions";
-import { filterMarketOptions } from "@/lib/rbac";
+import { canFetchForCountrySet, filterMarketOptions } from "@/lib/rbac";
 
 /** Users-table filter dimension; each maps to a second-dropdown value set. */
 type FilterDim = "tier" | "membership" | "subscription";
@@ -126,6 +126,16 @@ export default function UsersTable() {
 
   // Fetch users
   const fetchUsersWithQuery = async (queryToUse: UsersQuery) => {
+    if (!canFetchForCountrySet(countrySet)) {
+      setUsers([]);
+      setPagination({
+        page: 1,
+        limit: queryToUse.limit ?? 12,
+        total: 0,
+        totalPages: 0,
+      });
+      return;
+    }
     const reqId = ++reqIdRef.current;
     try {
       const response = await getUsers(queryToUse);

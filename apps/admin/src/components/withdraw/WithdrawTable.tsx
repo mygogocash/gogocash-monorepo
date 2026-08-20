@@ -30,7 +30,7 @@ import {
   pathWithMarket,
 } from "@/lib/marketFilter";
 import { usePermissions } from "@/hooks/usePermissions";
-import { filterMarketOptions } from "@/lib/rbac";
+import { canFetchForCountrySet, filterMarketOptions } from "@/lib/rbac";
 import type { WithdrawRequestForm } from "./types";
 
 export default function WithdrawTable() {
@@ -101,6 +101,24 @@ export default function WithdrawTable() {
   const PENDING_QUEUE_LIMIT = 100;
 
   const fetchOffers = async (newQuery?: WithdrawQuery) => {
+    if (!canFetchForCountrySet(countrySet)) {
+      setLists({
+        data: [],
+        pagination: {
+          page: 1,
+          limit: query.limit ?? 10,
+          total: 0,
+          totalPages: 0,
+        },
+      });
+      setPagination({
+        page: 1,
+        limit: query.limit ?? 10,
+        total: 0,
+        totalPages: 0,
+      });
+      return;
+    }
     const reqId = ++reqIdRef.current;
     try {
       const queryToUse = newQuery || query;
@@ -133,6 +151,18 @@ export default function WithdrawTable() {
    */
   const pendingReqIdRef = useRef(0);
   const fetchPending = async (newQuery?: WithdrawQuery) => {
+    if (!canFetchForCountrySet(countrySet)) {
+      setPendingLists({
+        data: [],
+        pagination: {
+          page: 1,
+          limit: PENDING_QUEUE_LIMIT,
+          total: 0,
+          totalPages: 0,
+        },
+      });
+      return;
+    }
     const reqId = ++pendingReqIdRef.current;
     try {
       const queryToUse = newQuery || query;

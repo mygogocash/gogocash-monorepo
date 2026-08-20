@@ -28,7 +28,7 @@ import {
   pathWithMarket,
 } from "@/lib/marketFilter";
 import { usePermissions } from "@/hooks/usePermissions";
-import { filterMarketOptions } from "@/lib/rbac";
+import { canFetchForCountrySet, filterMarketOptions } from "@/lib/rbac";
 import { formatIngestFxRate, hasIngestFxPin } from "@/lib/conversionIngestFx";
 
 export default function ConversionTable() {
@@ -105,6 +105,26 @@ export default function ConversionTable() {
 
   // Fetch offers
   const fetchOffers = async (newQuery?: WithdrawQuery) => {
+    if (!canFetchForCountrySet(countrySet)) {
+      setLists({
+        status: "ok",
+        message: "",
+        data: [],
+        pagination: {
+          page: 1,
+          limit: query.limit ?? 10,
+          total: 0,
+          totalPages: 0,
+        },
+      });
+      setPagination({
+        page: 1,
+        limit: query.limit ?? 10,
+        total: 0,
+        totalPages: 0,
+      });
+      return;
+    }
     const reqId = ++reqIdRef.current;
     try {
       const queryToUse = newQuery || query;

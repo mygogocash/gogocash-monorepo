@@ -186,6 +186,14 @@ describe("UsersTable market filter", () => {
   // A user row written before the field existed carries no market. The API's
   // read filter folds those into the TH view, but the cell must not assert TH
   // for a record that never carried it.
+  it("does not fetch when the country assignment is empty", async () => {
+    mocks.countrySet = [];
+    render(<UsersTable />);
+
+    expect(await screen.findByText(/no users found/i)).toBeInTheDocument();
+    expect(mocks.getUsers).not.toHaveBeenCalled();
+  });
+
   it("given a TH country set > then Vietnam is not a market option", async () => {
     mocks.countrySet = ["TH"];
     render(<UsersTable />);

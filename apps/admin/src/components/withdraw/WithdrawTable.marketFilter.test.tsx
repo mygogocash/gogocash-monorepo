@@ -191,6 +191,14 @@ describe("WithdrawTable market filter", () => {
     expect(screen.queryByRole("columnheader", { name: "Market" })).toBeNull();
   });
 
+  it("does not fetch when the country assignment is empty", async () => {
+    mocks.countrySet = [];
+    render(<WithdrawTable />);
+
+    expect(await screen.findByText(/no offers found/i)).toBeInTheDocument();
+    expect(mocks.getWithdraws).not.toHaveBeenCalled();
+  });
+
   it("given a TH country set > then Vietnam is not a market option", async () => {
     mocks.countrySet = ["TH"];
     render(<WithdrawTable />);

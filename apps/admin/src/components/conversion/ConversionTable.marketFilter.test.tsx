@@ -188,6 +188,14 @@ describe("ConversionTable market filter", () => {
     expect(marketCellText()).toBe("PH");
   });
 
+  it("does not fetch when the country assignment is empty", async () => {
+    mocks.countrySet = [];
+    render(<ConversionTable />);
+
+    expect(await screen.findByText(/no offers found/i)).toBeInTheDocument();
+    expect(mocks.getConversion).not.toHaveBeenCalled();
+  });
+
   it("given a TH country set > then Vietnam is not a market option", async () => {
     mocks.countrySet = ["TH"];
     render(<ConversionTable />);
