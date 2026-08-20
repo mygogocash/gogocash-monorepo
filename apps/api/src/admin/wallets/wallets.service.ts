@@ -26,6 +26,14 @@ import { AdminActor } from '../activity/admin-activity.actor';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { requireTrimmedString } from 'src/common/mongo-query';
+import {
+  HQ_ACCESS,
+  assertInScope,
+  isEmptyCountryAssignment,
+  marketCodesOf,
+  mergeMarketScope,
+  type AdminGeoAccess,
+} from '../scope/admin-geo-scope';
 
 @Injectable()
 export class WalletsService {
@@ -43,10 +51,19 @@ export class WalletsService {
     @InjectConnection() private readonly connection: Connection,
   ) {}
 
-  async findAll(query: { page?: string; limit?: string; search?: string }) {
+  async findAll(
+    query: { page?: string; limit?: string; search?: string },
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
     const skip = (page - 1) * limit;
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return {
+        data: [],
+        meta: { total: 0, page, limit, totalPages: 0 },
+      };
+    }
 
     const filter: Record<string, any> = {};
     const search = String(query.search ?? '').trim();
@@ -61,16 +78,18 @@ export class WalletsService {
       ];
     }
 
+    const scopedFilter = mergeMarketScope(filter, access.countrySet);
+
     const [users, total] = await Promise.all([
       this.userModel
-        .find(filter)
+        .find(scopedFilter)
         .select('email username country wallet_frozen createdAt')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
         .lean()
         .exec(),
-      this.userModel.countDocuments(filter).exec(),
+      this.userModel.countDocuments(scopedFilter).exec(),
     ]);
 
     const data = users.map((u) => ({
@@ -93,7 +112,7 @@ export class WalletsService {
     };
   }
 
-  async findOne(userId: string) {
+  async findOne(userId: string, access: AdminGeoAccess = HQ_ACCESS) {
     if (!Types.ObjectId.isValid(userId)) {
       throw new NotFoundException(`User ${userId} not found`);
     }
@@ -102,6 +121,7 @@ export class WalletsService {
     if (!user) {
       throw new NotFoundException(`User ${userId} not found`);
     }
+    assertInScope(marketCodesOf(user), access.countrySet);
 
     const objectId = new Types.ObjectId(userId);
 
@@ -147,10 +167,16 @@ export class WalletsService {
     };
   }
 
-  async getAdjustments(userId: string) {
+  async getAdjustments(userId: string, access: AdminGeoAccess = HQ_ACCESS) {
     if (!Types.ObjectId.isValid(userId)) {
       throw new NotFoundException(`User ${userId} not found`);
     }
+
+    const user = await this.userModel.findById(userId).lean().exec();
+    if (!user) {
+      throw new NotFoundException(`User ${userId} not found`);
+    }
+    assertInScope(marketCodesOf(user), access.countrySet);
 
     const data = await this.walletAdjustmentModel
       .find({ user_id: new Types.ObjectId(userId) })
@@ -160,10 +186,20 @@ export class WalletsService {
     return { data };
   }
 
-  async freeze(userId: string, actor: AdminActor) {
+  async freeze(
+    userId: string,
+    actor: AdminActor,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     if (!Types.ObjectId.isValid(userId)) {
       throw new NotFoundException(`User ${userId} not found`);
     }
+
+    const existing = await this.userModel.findById(userId).lean().exec();
+    if (!existing) {
+      throw new NotFoundException(`User ${userId} not found`);
+    }
+    assertInScope(marketCodesOf(existing), access.countrySet);
 
     const user = await this.userModel
       .findByIdAndUpdate(
@@ -199,10 +235,20 @@ export class WalletsService {
     };
   }
 
-  async unfreeze(userId: string, actor: AdminActor) {
+  async unfreeze(
+    userId: string,
+    actor: AdminActor,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     if (!Types.ObjectId.isValid(userId)) {
       throw new NotFoundException(`User ${userId} not found`);
     }
+
+    const existing = await this.userModel.findById(userId).lean().exec();
+    if (!existing) {
+      throw new NotFoundException(`User ${userId} not found`);
+    }
+    assertInScope(marketCodesOf(existing), access.countrySet);
 
     const user = await this.userModel
       .findByIdAndUpdate(

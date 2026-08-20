@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Optional,
   Post,
   Put,
   Param,
@@ -13,6 +14,8 @@ import {
 import { Request } from 'express';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
+import { AdminScopeService } from '../scope/admin-scope.service';
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import {
   ADMIN_NATIVE_WRITE_CAPABILITIES,
   AdminNativeWriteCapability,
@@ -33,36 +36,56 @@ import { requireAdminActor } from '../activity/admin-activity.actor';
 @ApiSecurity('access-token')
 @ApiBearerAuth()
 export class WalletsController {
-  constructor(private readonly walletsService: WalletsService) {}
+  constructor(
+    private readonly walletsService: WalletsService,
+    @Optional() private readonly adminScope?: AdminScopeService,
+  ) {}
+
+  private resolveAccess(req?: Request) {
+    return this.adminScope
+      ? this.adminScope.resolveFromRequest(req ?? {})
+      : Promise.resolve(HQ_ACCESS);
+  }
 
   @Roles('viewer')
   @Get()
-  findAll(@Query() query: WalletQueryDto) {
-    return this.walletsService.findAll(query);
+  async findAll(@Query() query: WalletQueryDto, @Req() req?: Request) {
+    return this.walletsService.findAll(query, await this.resolveAccess(req));
   }
 
   @Roles('viewer')
   @Get(':userId')
-  findOne(@Param('userId') userId: string) {
-    return this.walletsService.findOne(userId);
+  async findOne(@Param('userId') userId: string, @Req() req?: Request) {
+    return this.walletsService.findOne(userId, await this.resolveAccess(req));
   }
 
   @Roles('viewer')
   @Get(':userId/adjustments')
-  getAdjustments(@Param('userId') userId: string) {
-    return this.walletsService.getAdjustments(userId);
+  async getAdjustments(@Param('userId') userId: string, @Req() req?: Request) {
+    return this.walletsService.getAdjustments(
+      userId,
+      await this.resolveAccess(req),
+    );
   }
 
   @Roles('approver')
   @Put(':userId/freeze')
-  freeze(@Param('userId') userId: string, @Req() req: Request) {
-    return this.walletsService.freeze(userId, requireAdminActor(req));
+  async freeze(@Param('userId') userId: string, @Req() req: Request) {
+    return this.walletsService.freeze(
+      userId,
+      requireAdminActor(req),
+      await this.resolveAccess(req),
+    );
   }
 
   @Roles('approver')
   @Put(':userId/unfreeze')
-  unfreeze(@Param('userId') userId: string, @Req() req: Request) {
-    return this.walletsService.unfreeze(userId, requireAdminActor(req));
+  async unfreeze(@Param('userId') userId: string, @Req() req: Request) {
+    return this.walletsService.unfreeze(
+      userId,
+      requireAdminActor(req),
+      await this.resolveAccess(req),
+    );
   }
 
   /**

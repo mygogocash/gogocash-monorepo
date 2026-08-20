@@ -16,6 +16,14 @@ import {
   requireOneOf,
   requireTrimmedString,
 } from 'src/common/mongo-query';
+import {
+  HQ_ACCESS,
+  assertInScope,
+  isEmptyCountryAssignment,
+  marketCodesOf,
+  mergeMarketScope,
+  type AdminGeoAccess,
+} from '../scope/admin-geo-scope';
 
 export interface UnifiedTransaction {
   _id: string;
@@ -39,16 +47,25 @@ export class TransactionsService {
     private readonly adminActivity: AdminActivityService,
   ) {}
 
-  async findAll(query: {
-    page?: string;
-    limit?: string;
-    search?: string;
-    type?: string;
-    status?: string;
-  }) {
+  async findAll(
+    query: {
+      page?: string;
+      limit?: string;
+      search?: string;
+      type?: string;
+      status?: string;
+    },
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
     const skip = (page - 1) * limit;
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return {
+        data: [],
+        meta: { total: 0, page, limit, totalPages: 0 },
+      };
+    }
 
     const queryOnlyConversion = query.type === 'conversion' || !query.type;
     const queryOnlyWithdrawal = query.type === 'withdrawal' || !query.type;
@@ -59,9 +76,9 @@ export class TransactionsService {
     let withdrawalTotal = 0;
 
     if (queryOnlyConversion) {
-      const conversionFilter = this.buildConversionFilter(
-        query.search,
-        query.status,
+      const conversionFilter = mergeMarketScope(
+        this.buildConversionFilter(query.search, query.status),
+        access.countrySet,
       );
       [conversions, conversionTotal] = await Promise.all([
         this.conversionModel
@@ -80,9 +97,9 @@ export class TransactionsService {
     }
 
     if (queryOnlyWithdrawal) {
-      const withdrawFilter = this.buildWithdrawFilter(
-        query.search,
-        query.status,
+      const withdrawFilter = mergeMarketScope(
+        this.buildWithdrawFilter(query.search, query.status),
+        access.countrySet,
       );
       [withdrawals, withdrawalTotal] = await Promise.all([
         this.withdrawModel
@@ -121,34 +138,42 @@ export class TransactionsService {
     };
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, access: AdminGeoAccess = HQ_ACCESS) {
     if (!Types.ObjectId.isValid(id)) {
       throw new NotFoundException(`Transaction ${id} not found`);
     }
 
     const conversion = await this.conversionModel.findById(id).lean().exec();
     if (conversion) {
+      assertInScope(marketCodesOf(conversion), access.countrySet);
       return { ...this.mapConversion(conversion), raw: conversion };
     }
 
     const withdrawal = await this.withdrawModel.findById(id).lean().exec();
     if (withdrawal) {
+      assertInScope(marketCodesOf(withdrawal), access.countrySet);
       return { ...this.mapWithdrawal(withdrawal), raw: withdrawal };
     }
 
     throw new NotFoundException(`Transaction ${id} not found`);
   }
 
-  async exportCsv(query: {
-    search?: string;
-    type?: string;
-    status?: string;
-  }): Promise<string> {
-    const result = await this.findAll({
-      ...query,
-      page: '1',
-      limit: '10000',
-    });
+  async exportCsv(
+    query: {
+      search?: string;
+      type?: string;
+      status?: string;
+    },
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<string> {
+    const result = await this.findAll(
+      {
+        ...query,
+        page: '1',
+        limit: '10000',
+      },
+      access,
+    );
 
     const header =
       '_id,type,user_id,amount,currency,status,date,offer_name,flagged';
@@ -175,6 +200,7 @@ export class TransactionsService {
     flagged: boolean,
     reason: string,
     actor: AdminActor,
+    access: AdminGeoAccess = HQ_ACCESS,
   ) {
     if (!Types.ObjectId.isValid(id)) {
       throw new NotFoundException(`Transaction ${id} not found`);
@@ -217,6 +243,14 @@ export class TransactionsService {
     };
 
     if (txType === 'conversion') {
+      const existing = await this.conversionModel
+        .findById(objectId)
+        .lean()
+        .exec();
+      if (!existing) {
+        throw new NotFoundException(`Conversion ${id} not found`);
+      }
+      assertInScope(marketCodesOf(existing), access.countrySet);
       const result = await this.conversionModel
         .findByIdAndUpdate(objectId, update, { returnDocument: 'after' })
         .lean()
@@ -229,6 +263,14 @@ export class TransactionsService {
     }
 
     if (txType === 'withdrawal') {
+      const existing = await this.withdrawModel
+        .findById(objectId)
+        .lean()
+        .exec();
+      if (!existing) {
+        throw new NotFoundException(`Withdrawal ${id} not found`);
+      }
+      assertInScope(marketCodesOf(existing), access.countrySet);
       const result = await this.withdrawModel
         .findByIdAndUpdate(objectId, update, { returnDocument: 'after' })
         .lean()

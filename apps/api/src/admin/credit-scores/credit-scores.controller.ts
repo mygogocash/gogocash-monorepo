@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Optional,
   Put,
   Param,
   Query,
@@ -13,6 +14,8 @@ import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
+import { AdminScopeService } from '../scope/admin-scope.service';
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { CreditScoresService } from './credit-scores.service';
 import {
   CreditScoreQueryDto,
@@ -27,12 +30,24 @@ import { requireAdminActor } from '../activity/admin-activity.actor';
 @ApiSecurity('access-token')
 @ApiBearerAuth()
 export class CreditScoresController {
-  constructor(private readonly creditScoresService: CreditScoresService) {}
+  constructor(
+    private readonly creditScoresService: CreditScoresService,
+    @Optional() private readonly adminScope?: AdminScopeService,
+  ) {}
+
+  private resolveAccess(req?: Request) {
+    return this.adminScope
+      ? this.adminScope.resolveFromRequest(req ?? {})
+      : Promise.resolve(HQ_ACCESS);
+  }
 
   @Roles('viewer')
   @Get()
-  findAll(@Query() query: CreditScoreQueryDto) {
-    return this.creditScoresService.findAll(query);
+  async findAll(@Query() query: CreditScoreQueryDto, @Req() req?: Request) {
+    return this.creditScoresService.findAll(
+      query,
+      await this.resolveAccess(req),
+    );
   }
 
   @Roles('viewer')
@@ -49,19 +64,25 @@ export class CreditScoresController {
 
   @Roles('viewer')
   @Get(':userId')
-  getUserDetail(@Param('userId') userId: string) {
-    return this.creditScoresService.getUserDetail(userId);
+  async getUserDetail(@Param('userId') userId: string, @Req() req?: Request) {
+    return this.creditScoresService.getUserDetail(
+      userId,
+      await this.resolveAccess(req),
+    );
   }
 
   @Roles('viewer')
   @Get(':userId/audit')
-  getAudit(@Param('userId') userId: string) {
-    return this.creditScoresService.getAudit(userId);
+  async getAudit(@Param('userId') userId: string, @Req() req?: Request) {
+    return this.creditScoresService.getAudit(
+      userId,
+      await this.resolveAccess(req),
+    );
   }
 
   @Roles('approver')
   @Put(':userId/override')
-  override(
+  async override(
     @Param('userId') userId: string,
     @Body() dto: OverrideCreditScoreDto,
     @Req() req: Request,
@@ -71,6 +92,7 @@ export class CreditScoresController {
       dto.newScore,
       dto.reason,
       requireAdminActor(req),
+      await this.resolveAccess(req),
     );
   }
 }

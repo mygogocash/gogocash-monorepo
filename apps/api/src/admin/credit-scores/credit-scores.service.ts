@@ -34,6 +34,14 @@ import {
   REVENUECAT_OPTIONS,
   type RevenueCatOptions,
 } from 'src/customer-billing/revenuecat.types';
+import {
+  HQ_ACCESS,
+  assertInScope,
+  isEmptyCountryAssignment,
+  marketCodesOf,
+  mergeMarketScope,
+  type AdminGeoAccess,
+} from '../scope/admin-geo-scope';
 
 export interface ScoreBreakdown {
   conversion_count: number;
@@ -66,17 +74,26 @@ export class CreditScoresService {
     private readonly revenueCatOptions: RevenueCatOptions,
   ) {}
 
-  async findAll(query: {
-    page?: string;
-    limit?: string;
-    search?: string;
-    tier?: string;
-    minScore?: string;
-    maxScore?: string;
-  }) {
+  async findAll(
+    query: {
+      page?: string;
+      limit?: string;
+      search?: string;
+      tier?: string;
+      minScore?: string;
+      maxScore?: string;
+    },
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
     const skip = (page - 1) * limit;
+    if (isEmptyCountryAssignment(access.countrySet)) {
+      return {
+        data: [],
+        meta: { total: 0, page, limit, totalPages: 0 },
+      };
+    }
 
     const filter: Record<string, any> = {};
 
@@ -106,16 +123,18 @@ export class CreditScoresService {
       filter.credit_score = { $lte: maxScore };
     }
 
+    const scopedFilter = mergeMarketScope(filter, access.countrySet);
+
     const [users, total] = await Promise.all([
       this.userModel
-        .find(mongoFilter(filter))
+        .find(mongoFilter(scopedFilter))
         .select('email username credit_score credit_tier createdAt')
         .sort({ credit_score: -1 })
         .skip(skip)
         .limit(limit)
         .lean()
         .exec(),
-      this.userModel.countDocuments(mongoFilter(filter)).exec(),
+      this.userModel.countDocuments(mongoFilter(scopedFilter)).exec(),
     ]);
 
     const data = users.map((u) => ({
@@ -471,13 +490,14 @@ export class CreditScoresService {
     return config ? this.toPublicConfig(config) : null;
   }
 
-  async getUserDetail(userId: string) {
+  async getUserDetail(userId: string, access: AdminGeoAccess = HQ_ACCESS) {
     const userObjectId = requireObjectId(userId, 'user id');
 
     const user = await this.userModel.findById(userObjectId).lean().exec();
     if (!user) {
       throw new NotFoundException(`User ${userId} not found`);
     }
+    assertInScope(marketCodesOf(user), access.countrySet);
 
     const breakdown = await this.calculateScore(userObjectId.toHexString());
 
@@ -494,8 +514,13 @@ export class CreditScoresService {
     };
   }
 
-  async getAudit(userId: string) {
+  async getAudit(userId: string, access: AdminGeoAccess = HQ_ACCESS) {
     const userObjectId = requireObjectId(userId, 'user id');
+    const user = await this.userModel.findById(userObjectId).lean().exec();
+    if (!user) {
+      throw new NotFoundException(`User ${userId} not found`);
+    }
+    assertInScope(marketCodesOf(user), access.countrySet);
 
     return this.creditScoreAuditModel
       .find({ user_id: userObjectId })
@@ -509,6 +534,7 @@ export class CreditScoresService {
     newScore: number,
     reason: string,
     actor: AdminActor,
+    access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const userObjectId = requireObjectId(userId, 'user id');
 
@@ -516,6 +542,7 @@ export class CreditScoresService {
     if (!user) {
       throw new NotFoundException(`User ${userId} not found`);
     }
+    assertInScope(marketCodesOf(user), access.countrySet);
 
     const config = await this.getConfig();
     const previousScore = user.credit_score ?? 0;
