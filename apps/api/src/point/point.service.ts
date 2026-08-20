@@ -2596,38 +2596,67 @@ export class PointService {
     const rewardModel = effectiveQuestRewardModel((quest as any).reward_model);
     // task_v2: rank from this quest's ledger prefix only. Never fall back to
     // a conversion-month range from another (likely legacy) quest.
-    const provisional =
-      this.questProvisionalScore?.shouldServeProjection(quest) ?? false;
-    let leaderboard = provisional
-      ? await this.questProvisionalScore!.leaderboard(quest)
-      : rewardModel === 'task_v2'
-        ? await this.getTaskV2QuestRankListOfPoint(String((quest as any)._id))
-        : await this.getQuestRankListOfPoint(startDate, endDate);
+    let leaderboard: Array<Record<string, unknown>> = [];
+    if (!isEmptyCountryAssignment(access.countrySet)) {
+      const provisional =
+        this.questProvisionalScore?.shouldServeProjection(quest) ?? false;
+      leaderboard = provisional
+        ? await this.questProvisionalScore!.leaderboard(quest)
+        : rewardModel === 'task_v2'
+          ? await this.getTaskV2QuestRankListOfPoint(String((quest as any)._id))
+          : await this.getQuestRankListOfPoint(startDate, endDate);
 
-    if (
-      !provisional &&
-      rewardModel !== 'task_v2' &&
-      leaderboard.length === 0 &&
-      this.shouldUseLatestAvailableLeaderboardFallback()
-    ) {
-      const latestRange = await this.getLatestAvailableQuestLeaderboardRange();
       if (
-        latestRange &&
-        (latestRange.startDate !== startDate || latestRange.endDate !== endDate)
+        !provisional &&
+        rewardModel !== 'task_v2' &&
+        leaderboard.length === 0 &&
+        this.shouldUseLatestAvailableLeaderboardFallback()
       ) {
-        const latestLeaderboard = await this.getQuestRankListOfPoint(
-          latestRange.startDate,
-          latestRange.endDate,
-        );
+        const latestRange =
+          await this.getLatestAvailableQuestLeaderboardRange();
+        if (
+          latestRange &&
+          (latestRange.startDate !== startDate ||
+            latestRange.endDate !== endDate)
+        ) {
+          const latestLeaderboard = await this.getQuestRankListOfPoint(
+            latestRange.startDate,
+            latestRange.endDate,
+          );
 
-        if (latestLeaderboard.length > 0) {
-          leaderboard = latestLeaderboard;
-          sourceStartDate = latestRange.startDate;
-          sourceEndDate = latestRange.endDate;
-          dataSource = 'latest_available';
+          if (latestLeaderboard.length > 0) {
+            leaderboard = latestLeaderboard;
+            sourceStartDate = latestRange.startDate;
+            sourceEndDate = latestRange.endDate;
+            dataSource = 'latest_available';
+          }
         }
       }
     }
+
+    // Worldwide ranks first. Country tokens only drop out-of-scope PII —
+    // they must not re-rank. Minting still uses getQuestRankListOfPoint.
+    const data = leaderboard.map((row: Record<string, unknown>, index) => {
+      const rank = index + 1;
+      const reward = this.rewardForRank((quest as any).rewards, rank);
+      return {
+        rank,
+        user_id: String(row.user_id ?? row._id ?? ''),
+        username: String(row.username ?? ''),
+        email: String(row.email ?? ''),
+        point: Number(row.point ?? 0),
+        extra_point_received: Number(row.extra_point_received ?? 0),
+        extra_point_referral: Number(row.extra_point_referral ?? 0),
+        point_social_reward: Number(row.point_social_reward ?? 0),
+        bonus_over_300_received: Number(row.bonus_over_300_received ?? 0),
+        reward: reward.reward,
+        currency: reward.currency,
+      };
+    });
+    const allowedUserIds = await this.userIdsInMarketScope(
+      data.map((row) => row.user_id),
+      access,
+    );
 
     return {
       data_source: dataSource,
@@ -2656,23 +2685,10 @@ export class PointService {
         (a: Partial<QuestReward>, b: Partial<QuestReward>) =>
           Number(a.rank ?? 0) - Number(b.rank ?? 0),
       ),
-      data: leaderboard.map((row: any, index: number) => {
-        const rank = index + 1;
-        const reward = this.rewardForRank((quest as any).rewards, rank);
-        return {
-          rank,
-          user_id: String(row.user_id ?? row._id ?? ''),
-          username: row.username ?? '',
-          email: row.email ?? '',
-          point: Number(row.point ?? 0),
-          extra_point_received: Number(row.extra_point_received ?? 0),
-          extra_point_referral: Number(row.extra_point_referral ?? 0),
-          point_social_reward: Number(row.point_social_reward ?? 0),
-          bonus_over_300_received: Number(row.bonus_over_300_received ?? 0),
-          reward: reward.reward,
-          currency: reward.currency,
-        };
-      }),
+      data:
+        allowedUserIds === null
+          ? data
+          : data.filter((row) => allowedUserIds.has(row.user_id)),
     };
   }
 

@@ -9,6 +9,14 @@ const TH_ACCESS: AdminGeoAccess = {
   countrySet: ['TH'],
 };
 
+const EMPTY_ACCESS: AdminGeoAccess = {
+  scope: { kind: 'country', countryCodes: [] },
+  countrySet: [],
+};
+
+const TH_USER = '507f1f77bcf86cd799439013';
+const VN_USER = '507f1f77bcf86cd799439014';
+
 function makeQuery(result: unknown) {
   return {
     populate: jest.fn().mockReturnValue({
@@ -17,12 +25,15 @@ function makeQuery(result: unknown) {
   };
 }
 
-function makePointService(questModel: {
-  find?: jest.Mock;
-  findById?: jest.Mock;
-}) {
+function makePointService(
+  questModel: {
+    find?: jest.Mock;
+    findById?: jest.Mock;
+  },
+  userModel?: { find?: jest.Mock },
+) {
   return new PointService(
-    {} as never,
+    (userModel ?? {}) as never,
     {} as never,
     {} as never,
     {} as never,
@@ -104,6 +115,81 @@ describe('PointService geo scope', () => {
     await expect(
       service.getQuestAdminLeaderboard(vnQuestId, TH_ACCESS),
     ).rejects.toThrow(ADMIN_GEO_OUT_OF_SCOPE);
+  });
+
+  it('keeps worldwide leaderboard ranks and hides out-of-scope emails', async () => {
+    const questId = '507f1f77bcf86cd799439015';
+    const findById = jest.fn().mockReturnValue({
+      populate: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockResolvedValue({
+        _id: questId,
+        start_date: new Date('2026-06-01T00:00:00.000Z'),
+        end_date: new Date('2026-06-30T00:00:00.000Z'),
+        tasks: [{ offer: { countries_iso: ['TH'] } }],
+        rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
+      }),
+    });
+    const lean = jest.fn().mockResolvedValue([{ _id: TH_USER }]);
+    const find = jest.fn().mockReturnValue({
+      select: jest.fn().mockReturnValue({ lean }),
+    });
+    const service = makePointService({ findById }, { find });
+    jest.spyOn(service, 'getQuestRankListOfPoint').mockResolvedValue([
+      {
+        user_id: VN_USER,
+        username: 'vn',
+        email: 'vn@gogocash.co',
+        point: 500,
+      },
+      {
+        user_id: TH_USER,
+        username: 'th',
+        email: 'th@gogocash.co',
+        point: 300,
+      },
+    ] as never);
+
+    const result = await service.getQuestAdminLeaderboard(questId, TH_ACCESS);
+
+    expect(result.data).toEqual([
+      expect.objectContaining({
+        rank: 2,
+        user_id: TH_USER,
+        email: 'th@gogocash.co',
+        reward: 0,
+      }),
+    ]);
+    expect(result.data.some((row) => row.user_id === VN_USER)).toBe(false);
+    expect(find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        market: { $in: ['TH'] },
+      }),
+    );
+  });
+
+  it('returns no leaderboard rows for an empty assignment on a global quest', async () => {
+    const questId = '507f1f77bcf86cd799439016';
+    const findById = jest.fn().mockReturnValue({
+      populate: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockResolvedValue({
+        _id: questId,
+        start_date: new Date('2026-06-01T00:00:00.000Z'),
+        end_date: new Date('2026-06-30T00:00:00.000Z'),
+        tasks: [{ offer: { countries_iso: ['GLOBAL'] } }],
+      }),
+    });
+    const find = jest.fn();
+    const service = makePointService({ findById }, { find });
+    const leaderboard = jest.spyOn(service, 'getQuestRankListOfPoint');
+
+    const result = await service.getQuestAdminLeaderboard(
+      questId,
+      EMPTY_ACCESS,
+    );
+
+    expect(result.data).toEqual([]);
+    expect(leaderboard).not.toHaveBeenCalled();
+    expect(find).not.toHaveBeenCalled();
   });
 
   it('blocks a Thailand token from reading Vietnam quest deeplink stats', async () => {
