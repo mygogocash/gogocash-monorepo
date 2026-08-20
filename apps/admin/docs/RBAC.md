@@ -63,7 +63,7 @@ Full prose for each key is in `permissionCatalog.ts`. Grouped for operators:
 
 | Permission         | What it unlocks                         |
 | ------------------ | --------------------------------------- |
-| `dashboard:view`   | Platform Dashboard, executive charts    |
+| `dashboard:view`   | Platform Dashboard                      |
 | `dashboard:manage` | Dashboard config (limited wiring today) |
 | `activity:view`    | Activity feed                           |
 | `activity:manage`  | Activity admin (limited wiring today)   |
@@ -77,10 +77,10 @@ Full prose for each key is in `permissionCatalog.ts`. Grouped for operators:
 
 #### Admin team
 
-| Permission          | What it unlocks                                                    |
-| ------------------- | ------------------------------------------------------------------ |
-| `adminUsers:view`   | List of admin users                                                |
-| `adminUsers:manage` | Invite/remove admins, change roles, edit Roles page (**critical**) |
+| Permission          | What it unlocks                                                                      |
+| ------------------- | ------------------------------------------------------------------------------------ |
+| `adminUsers:view`   | List of admin users                                                                  |
+| `adminUsers:manage` | Invite/remove admins, change roles, edit Roles page, executive charts (**critical**) |
 
 #### Brands & content
 

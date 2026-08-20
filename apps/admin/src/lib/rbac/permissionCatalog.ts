@@ -309,8 +309,12 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     id: "conversion:manage",
     label: "Manage conversions",
     description:
-      "Create or edit conversion records used for cashback tracking.",
-    includes: ["Add conversion", "Edit conversion fields"],
+      "Edit conversion records used for cashback tracking (resync, flags). Adding conversions stays superadmin-only.",
+    includes: [
+      "Edit conversion fields",
+      "Resync conversion",
+      "Flag transaction",
+    ],
     risk: "high",
     category: "brands_content",
     resource: "conversion",
