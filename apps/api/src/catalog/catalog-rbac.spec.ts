@@ -95,7 +95,7 @@ describe('catalog and commerce route guards', () => {
   it('does not open order-status writes through catalog:manage', () => {
     expect(
       permissionsOnMethod(AdminCommerceController, 'updateOrderStatus'),
-    ).toEqual([]);
+    ).toEqual(['orders:manage']);
   });
 
   it('requires approver or higher for admin order status updates', () => {

@@ -301,6 +301,7 @@ export class AdminCommerceController {
 
   @Put('orders/:id/status')
   @Roles('approver')
+  @RequirePermission('orders:manage')
   updateOrderStatus(
     @Param('id') id: string,
     @Body() dto: UpdateOrderStatusDto,
