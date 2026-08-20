@@ -1,5 +1,6 @@
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { PERMISSIONS_KEY } from 'src/admin/permissions.decorator';
 import { ROLES_KEY } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
@@ -32,6 +33,12 @@ describe('CouponInsightsController', () => {
         CouponInsightsController.prototype.recordRedemption,
       ),
     ).toEqual(['support']);
+    expect(
+      Reflect.getMetadata(
+        PERMISSIONS_KEY,
+        CouponInsightsController.prototype.recordRedemption,
+      ),
+    ).toEqual(['coupon:manage']);
   });
 
   it('delegates using the coupon id and validated DTOs', async () => {

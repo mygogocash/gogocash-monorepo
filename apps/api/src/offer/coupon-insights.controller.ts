@@ -16,6 +16,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { RequirePermission } from 'src/admin/permissions.decorator';
 import { Roles } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
@@ -50,6 +51,7 @@ export class CouponInsightsController {
   @Post(':couponId/redemptions')
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('support')
+  @RequirePermission('coupon:manage')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiOperation({

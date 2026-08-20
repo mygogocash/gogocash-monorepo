@@ -14,6 +14,7 @@ import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
+import { RequirePermission } from '../permissions.decorator';
 import { WithdrawFeeCouponsService } from './withdraw-fee-coupons.service';
 import {
   CreateWithdrawFeeCouponDto,
@@ -45,12 +46,14 @@ export class WithdrawFeeCouponsController {
 
   @Post()
   @Roles('support')
+  @RequirePermission('coupon:manage')
   create(@Body() dto: CreateWithdrawFeeCouponDto, @Req() req: Request) {
     return this.service.create(dto, requireAdminActor(req));
   }
 
   @Patch(':id')
   @Roles('support')
+  @RequirePermission('coupon:manage')
   update(
     @Param('id') id: string,
     @Body() dto: UpdateWithdrawFeeCouponDto,

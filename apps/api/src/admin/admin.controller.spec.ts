@@ -1316,6 +1316,21 @@ describe('AdminController', () => {
       ).toHaveBeenCalledWith('conv-1');
     });
 
+    it('updateConversionDataByConversionId > requires approver rank plus conversion:manage', () => {
+      expect(
+        Reflect.getMetadata(
+          ROLES_KEY,
+          AdminController.prototype.updateConversionDataByConversionId,
+        ),
+      ).toEqual(['approver']);
+      expect(
+        Reflect.getMetadata(
+          PERMISSIONS_KEY,
+          AdminController.prototype.updateConversionDataByConversionId,
+        ),
+      ).toEqual(['conversion:manage']);
+    });
+
     it('updateRequestWithdraw > given a file and dto > then it forwards the authenticated actor', () => {
       const file = { originalname: 'slip.png' } as Express.Multer.File;
       const dto = { status: 'approved', id: 'w-1' };

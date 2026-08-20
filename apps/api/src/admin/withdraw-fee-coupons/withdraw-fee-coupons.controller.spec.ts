@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { Request } from 'express';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
+import { PERMISSIONS_KEY } from '../permissions.decorator';
 import { ROLES_KEY } from '../roles.decorator';
 import { RolesGuard } from '../roles.guard';
 import { CreateWithdrawFeeCouponDto } from './dto/withdraw-fee-coupon.dto';
@@ -15,6 +16,15 @@ function rolesOf(method: string): string[] {
   return (
     (Reflect.getMetadata(
       ROLES_KEY,
+      controllerPrototype[method] as object,
+    ) as string[]) ?? []
+  );
+}
+
+function permissionsOf(method: string): string[] {
+  return (
+    (Reflect.getMetadata(
+      PERMISSIONS_KEY,
       controllerPrototype[method] as object,
     ) as string[]) ?? []
   );
@@ -39,6 +49,7 @@ describe('WithdrawFeeCouponsController RBAC wiring', () => {
       // Controller gate is support+; privilege escalation (approver+) is enforced
       // inside WithdrawFeeCouponsService for waive/unlimited coupons.
       expect(rolesOf(method)).toEqual(['support']);
+      expect(permissionsOf(method)).toEqual(['coupon:manage']);
     },
   );
 

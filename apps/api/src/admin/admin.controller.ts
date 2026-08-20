@@ -1094,6 +1094,7 @@ export class AdminController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
   @Roles('approver')
+  @RequirePermission('conversion:manage')
   @Patch('update-conversion/:id')
   updateConversionDataByConversionId(@Param('id') id: string) {
     // console.log('Updating conversion data for ID:', id);
