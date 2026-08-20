@@ -20,6 +20,8 @@ import { CatalogModule } from 'src/catalog/catalog.module';
 import { AffiliateModule } from 'src/affiliate/affiliate.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
+import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { RolesGuard } from 'src/admin/roles.guard';
 
 /**
  * Brand parent collection + admin CRUD endpoints + customer variant resolver.
@@ -46,7 +48,7 @@ import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
     ]),
   ],
   controllers: [BrandController],
-  providers: [BrandService, JwtService],
+  providers: [BrandService, JwtService, AuthAdminGuard, RolesGuard],
   exports: [BrandService],
 })
 export class BrandModule {}

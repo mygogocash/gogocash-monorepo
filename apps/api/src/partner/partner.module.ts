@@ -3,6 +3,8 @@ import { JwtService } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
+import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { RolesGuard } from 'src/admin/roles.guard';
 import { AuthModule } from 'src/auth/auth.module';
 import { UserModule } from 'src/user/user.module';
 import { PARTNER_REATTRIBUTOR } from 'src/user/partner-reattributor.port';
@@ -128,6 +130,8 @@ import {
       useExisting: PartnerIdentityReattributionService,
     },
     JwtService,
+    AuthAdminGuard,
+    RolesGuard,
   ],
   exports: [
     PartnerRegistryService,
