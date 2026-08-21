@@ -29,6 +29,9 @@ import FormOffer from "./FormOffer";
 import { useRouter, useSearchParams } from "next/navigation";
 import toast from "react-hot-toast";
 import SearchBar from "@/components/ui/button/SearchBar";
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { AdminListCard } from "@/components/common/AdminListCard";
+import { useAdminCardList } from "@/hooks/useAdminCardList";
 import { TablePagination } from "@/components/common/TablePagination";
 import SortByDropdown from "@/components/ui/button/SortByDropdown";
 import MintabilityBadge from "./MintabilityBadge";
@@ -86,6 +89,7 @@ export default function OffersTable({
   openModal,
   setOpenModal,
 }: OffersTableProps) {
+  const cardList = useAdminCardList();
   const [openActionsId, setOpenActionsId] = useState<string | null>(null);
   const [offerToDelete, setOfferToDelete] = useState<{
     _id: string;
@@ -404,7 +408,7 @@ export default function OffersTable({
               placeholder="Search name, partner, or offer ID…"
               value={query.search}
               onChange={(e) => handleSearch(e.target.value)}
-              className="w-[300px] max-w-full"
+              className="w-full max-w-full sm:w-[300px]"
             />
             <SortByDropdown
               id="brands-toolbar-country"
@@ -508,8 +512,139 @@ export default function OffersTable({
         {!offersLoading && (
           <>
             {/* Brands table — hidden when no results match the filters; NoData shows instead. */}
-            {offers.length > 0 && (
-              <div className="-mx-4 w-full overflow-x-auto sm:mx-0">
+            {offers.length > 0 && cardList ? (
+              <div className="flex flex-col gap-3">
+                {offers.map((offer) => {
+                  const availability = getOfferAvailabilityDisplay(offer);
+                  return (
+                    <AdminListCard
+                      key={offer._id}
+                      title={offer.offer_name_display || offer.offer_name}
+                      subtitle={offer.categories || "Uncategorized"}
+                      status={
+                        <span
+                          className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${
+                            offer.disabled
+                              ? "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200"
+                              : "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200"
+                          }`}
+                        >
+                          {offerVisibilityStatusLabel(offer.disabled)}
+                        </span>
+                      }
+                      facts={[
+                        {
+                          label: "Max %",
+                          value:
+                            offer.commission_store != null
+                              ? `${offer.commission_store}%`
+                              : "—",
+                        },
+                        {
+                          label: "Country",
+                          value: availability.configuredCountry,
+                        },
+                        {
+                          label: "Mintable",
+                          value: (
+                            <MintabilityBadge mintability={offer.mintability} />
+                          ),
+                        },
+                      ]}
+                      onClick={() => openEditOfferModal(offer)}
+                      actions={
+                        <div
+                          ref={
+                            openActionsId === offer._id
+                              ? actionsDropdownRef
+                              : undefined
+                          }
+                          className="relative inline-block"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpenActionsId((id) =>
+                                id === offer._id ? null : offer._id,
+                              );
+                            }}
+                            className={`${SUPPORT_BUTTON_CLASS} gap-1`}
+                            aria-expanded={openActionsId === offer._id}
+                            aria-haspopup="true"
+                          >
+                            Actions
+                          </button>
+                          {openActionsId === offer._id && (
+                            <div
+                              className="absolute top-full right-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-800"
+                              role="menu"
+                            >
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openEditOfferModal(offer);
+                                  setOpenActionsId(null);
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const q = encodeURIComponent(
+                                    offer.offer_name ||
+                                      String(offer.offer_id ?? offer._id),
+                                  );
+                                  router.push(`/conversion?search=${q}`);
+                                  setOpenActionsId(null);
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                              >
+                                View conversions
+                              </button>
+                              <a
+                                href={appLinks.offer(offer._id)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                role="menuitem"
+                                onClick={() => setOpenActionsId(null)}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                              >
+                                Open in App ↗
+                              </a>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openDeleteConfirm(offer);
+                                  setOpenActionsId(null);
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      }
+                    />
+                  );
+                })}
+              </div>
+            ) : null}
+
+            {offers.length > 0 && !cardList ? (
+              <div
+                className={`-mx-4 w-full sm:mx-0 ${ADMIN_TABLE_SCROLL_CLASS}`}
+              >
                 <table className="w-full min-w-[920px] divide-y divide-gray-200 dark:divide-gray-700">
                   <thead className="bg-gray-50 dark:bg-gray-800">
                     <tr>
@@ -895,7 +1030,7 @@ export default function OffersTable({
                   </tbody>
                 </table>
               </div>
-            )}
+            ) : null}
 
             <TablePagination
               page={pagination.page}

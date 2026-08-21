@@ -1,5 +1,6 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getSearchRules, postSearchRule } from "@/lib/api/adminModulesApi";
 import type { Offer } from "@/types/api";
@@ -365,7 +366,9 @@ export default function SearchConfigManagement() {
               <p className="mb-1.5 text-sm font-medium text-gray-800 dark:text-gray-200">
                 Selected Brands
               </p>
-              <div className="w-full max-w-2xl overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-700">
+              <div
+                className={`${ADMIN_TABLE_SCROLL_CLASS} w-full max-w-2xl rounded-xl border border-gray-200 dark:border-gray-700`}
+              >
                 <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
                   <thead className="bg-gray-50 dark:bg-gray-800/50">
                     <tr>

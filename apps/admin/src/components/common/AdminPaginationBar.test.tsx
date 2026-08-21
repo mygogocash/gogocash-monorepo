@@ -110,4 +110,19 @@ describe("AdminPaginationBar", () => {
     });
     expect(onPageSizeChange).toHaveBeenCalledWith(15);
   });
+
+  it("given a phone-width layout > then Previous/Next sit under the summary", () => {
+    const { container } = render(
+      <AdminPaginationBar
+        page={1}
+        totalPages={5}
+        total={50}
+        limit={10}
+        onPageChange={() => {}}
+      />,
+    );
+    const root = container.firstElementChild;
+    expect(root?.className).toContain("flex-col");
+    expect(root?.className).toContain("sm:flex-row");
+  });
 });

@@ -1,5 +1,8 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { AdminListCard } from "@/components/common/AdminListCard";
+import { useAdminCardList } from "@/hooks/useAdminCardList";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -167,6 +170,7 @@ function RedemptionPanel({
   total: number;
   totalPages: number;
 }) {
+  const cardList = useAdminCardList();
   return (
     <div
       aria-labelledby="coupon-insight-tab-redemptions"
@@ -184,8 +188,30 @@ function RedemptionPanel({
           onRecorded={() => onPageChange(1)}
         />
       ) : null}
-      {rows.length > 0 ? (
-        <div className="min-w-0 overflow-x-auto">
+      {rows.length > 0 && cardList ? (
+        <div className="flex flex-col gap-3">
+          {rows.map((row, index) => (
+            <AdminListCard
+              key={row.id}
+              title={row.referenceId}
+              status={
+                <span className="inline-flex rounded-full bg-green-100 px-2.5 py-1 text-xs font-semibold text-green-800 capitalize dark:bg-green-900/30 dark:text-green-200">
+                  {row.status}
+                </span>
+              }
+              facts={[
+                {
+                  label: "Used at",
+                  value: formatDateTime(row.usedAt, { fallback: row.usedAt }),
+                },
+                { label: "#", value: String((page - 1) * limit + index + 1) },
+              ]}
+            />
+          ))}
+        </div>
+      ) : null}
+      {rows.length > 0 && !cardList ? (
+        <div className={ADMIN_TABLE_SCROLL_CLASS}>
           <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
             <thead className="bg-gray-50 dark:bg-gray-800">
               <tr>
@@ -210,11 +236,12 @@ function RedemptionPanel({
             </tbody>
           </table>
         </div>
-      ) : (
+      ) : null}
+      {rows.length === 0 ? (
         <NoData title="No confirmed redemptions yet">
           Usage appears here after a trusted redemption integration reports it.
         </NoData>
-      )}
+      ) : null}
       {totalPages > 1 ? (
         <AdminPaginationBar
           limit={limit}

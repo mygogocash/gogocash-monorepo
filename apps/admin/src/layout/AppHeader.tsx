@@ -4,7 +4,7 @@ import { ThemeToggleButton } from "@/components/common/ThemeToggleButton";
 import { GlobalSearchForm } from "@/components/header/GlobalSearchForm";
 import NotificationDropdown from "@/components/header/NotificationDropdown";
 import UserDropdown from "@/components/header/UserDropdown";
-import { useSidebar } from "@/context/SidebarContext";
+import { isAdminOverlayNav, useSidebar } from "@/context/SidebarContext";
 import { useApi } from "@/hooks/useApi";
 import type { DataWithdrawsList, RegularUser, Offer } from "@/types/api";
 import Link from "next/link";
@@ -47,10 +47,10 @@ const AppHeader: React.FC = () => {
   const { isMobileOpen, toggleSidebar, toggleMobileSidebar } = useSidebar();
 
   const handleToggle = () => {
-    if (window.innerWidth >= 1024) {
-      toggleSidebar();
-    } else {
+    if (isAdminOverlayNav(window.innerWidth)) {
       toggleMobileSidebar();
+    } else {
+      toggleSidebar();
     }
   };
 
@@ -64,10 +64,13 @@ const AppHeader: React.FC = () => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key === "k") {
         event.preventDefault();
-        if (typeof window !== "undefined" && window.innerWidth >= 1024) {
-          inputRef.current?.focus();
-        } else {
+        if (
+          typeof window !== "undefined" &&
+          isAdminOverlayNav(window.innerWidth)
+        ) {
           inputMobileRef.current?.focus();
+        } else {
+          inputRef.current?.focus();
         }
       }
     };

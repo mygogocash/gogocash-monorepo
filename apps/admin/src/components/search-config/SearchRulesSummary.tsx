@@ -1,5 +1,6 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import toast from "react-hot-toast";
@@ -153,7 +154,9 @@ export default function SearchRulesSummary({
           No search rules configured yet.
         </div>
       ) : (
-        <div className="w-full overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-700">
+        <div
+          className={`${ADMIN_TABLE_SCROLL_CLASS} w-full rounded-xl border border-gray-200 dark:border-gray-700`}
+        >
           <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
             <thead className="bg-gray-50 dark:bg-gray-800/50">
               <tr>

@@ -1,5 +1,6 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import {
   Table,
   TableBody,
@@ -177,7 +178,7 @@ export default function RecentActivity() {
           </Link>
         </div>
       </div>
-      <div className="max-w-full overflow-x-auto">
+      <div className={ADMIN_TABLE_SCROLL_CLASS}>
         <Table>
           <TableHeader className="border-y border-gray-100 dark:border-gray-800">
             <TableRow>

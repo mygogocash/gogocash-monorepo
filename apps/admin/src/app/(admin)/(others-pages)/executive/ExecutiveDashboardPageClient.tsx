@@ -19,6 +19,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { useQuery } from "@tanstack/react-query";
 import {
   ExecutiveAlertList,
@@ -376,7 +377,9 @@ function ExecutiveDashboardContent({
               />
             )}
           </div>
-          <div className="-mx-3 overflow-x-auto overscroll-x-contain rounded-xl border border-gray-200/90 bg-white px-3 sm:mx-0 sm:px-0 dark:border-gray-800 dark:bg-gray-900/60">
+          <div
+            className={`-mx-3 rounded-xl border border-gray-200/90 bg-white px-3 sm:mx-0 sm:px-0 dark:border-gray-800 dark:bg-gray-900/60 ${ADMIN_TABLE_SCROLL_CLASS}`}
+          >
             <table className="w-full min-w-[640px] text-left text-sm">
               <caption className="sr-only">
                 Top offers by GMV, from topOffers[]

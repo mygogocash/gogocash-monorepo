@@ -1,5 +1,6 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { OfferProductTypeEntry } from "@/types/api";
@@ -81,7 +82,9 @@ export default function ProductTypeTable({
       <h5 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
         {title}
       </h5>
-      <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-700">
+      <div
+        className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-xl border border-gray-200 dark:border-gray-700`}
+      >
         <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
           <thead className="bg-gray-50 dark:bg-gray-800/50">
             <tr>

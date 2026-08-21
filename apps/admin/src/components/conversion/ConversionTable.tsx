@@ -30,8 +30,12 @@ import {
 import { usePermissions } from "@/hooks/usePermissions";
 import { canFetchForCountrySet, filterMarketOptions } from "@/lib/rbac";
 import { formatIngestFxRate, hasIngestFxPin } from "@/lib/conversionIngestFx";
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { AdminListCard } from "@/components/common/AdminListCard";
+import { useAdminCardList } from "@/hooks/useAdminCardList";
 
 export default function ConversionTable() {
+  const cardList = useAdminCardList();
   const router = useRouter();
   const searchParams = useSearchParams();
   const { loading, error, getConversion, clearError } = useApi();
@@ -775,102 +779,195 @@ export default function ConversionTable() {
 
         {!loading && (
           <>
+            {cardList && (lists?.data?.length ?? 0) > 0 ? (
+              <div className="flex flex-col gap-3">
+                {lists?.data?.map((list) => (
+                  <AdminListCard
+                    key={list.conversion_id}
+                    title={`${list.offer_name} (${list.conversion_id})`}
+                    status={
+                      <span className="text-sm text-gray-800 dark:text-gray-200">
+                        {conversionStatusLabel(list.conversion_status)}
+                      </span>
+                    }
+                    facts={[
+                      {
+                        label: "Payout",
+                        value: formatPrice(Number(list.payout), list.currency),
+                      },
+                      {
+                        label: "User",
+                        value:
+                          list?.aff_sub1 ||
+                          list?.user?.username ||
+                          list?.user?.email ||
+                          "N/A",
+                      },
+                      {
+                        label: "Market",
+                        value: marketCellLabel(list.market),
+                      },
+                    ]}
+                    onClick={() => {
+                      setOpenActionsId(null);
+                      setViewConversion(list);
+                    }}
+                    actions={
+                      <div
+                        ref={
+                          openActionsId === String(list.conversion_id)
+                            ? actionsDropdownRef
+                            : undefined
+                        }
+                        className="relative inline-block"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const id = String(list.conversion_id);
+                            setOpenActionsId((prev) =>
+                              prev === id ? null : id,
+                            );
+                          }}
+                          className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                          aria-expanded={
+                            openActionsId === String(list.conversion_id)
+                          }
+                          aria-haspopup="true"
+                        >
+                          Actions
+                        </button>
+                        {openActionsId === String(list.conversion_id) && (
+                          <div
+                            className="absolute top-full right-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-800"
+                            role="menu"
+                          >
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setViewConversion(list);
+                                setOpenActionsId(null);
+                              }}
+                              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                            >
+                              View
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    }
+                  />
+                ))}
+              </div>
+            ) : null}
             {/* Offers Table */}
-            <div className="min-w-0 overflow-x-auto">
-              <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                <thead className="bg-gray-50 dark:bg-gray-800">
-                  <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      #
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      ShopName
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Amount
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      User
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Detail
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Market
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Status
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Action
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
-                  {lists?.data?.map((list, index) => (
-                    <tr
-                      key={list.conversion_id}
-                      title="Click row for quick view"
-                      className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800"
-                      onClick={() => {
-                        setOpenActionsId(null);
-                        setViewConversion(list);
-                      }}
-                    >
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        {index + 1}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                          {list.offer_name} ({list.conversion_id})
-                        </div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400">
-                          <p>
-                            date:{" "}
-                            {formatDate(list.datetime_conversion?.toString())}
-                          </p>
-                          <p>
-                            created: {formatDate(list.createdAt?.toString())}
-                          </p>
-                          <p>
-                            updated: {formatDate(list.updatedAt?.toString())}
-                          </p>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                          sale_amount:{" "}
-                          {formatPrice(
-                            Number(list.sale_amount),
-                            list.currency,
-                          )}{" "}
-                        </div>
-                        <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                          payout:{" "}
-                          {formatPrice(Number(list.payout), list.currency)}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                          {list?.aff_sub1 ||
-                            list?.user?.username ||
-                            list?.user?.email ||
-                            "N/A"}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                          {list.adv_sub1} <br /> {list.adv_sub2} <br />{" "}
-                          {list.adv_sub3}
-                        </div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400">
-                          {list.adv_sub4} <br /> {list.adv_sub5}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 text-sm whitespace-nowrap text-gray-900 dark:text-gray-100">
-                        {marketCellLabel(list.market)}
-                      </td>
-                      {/*
+            {!cardList ? (
+              <div className={ADMIN_TABLE_SCROLL_CLASS}>
+                <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+                  <thead className="bg-gray-50 dark:bg-gray-800">
+                    <tr>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        #
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        ShopName
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Amount
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        User
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Detail
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Market
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Status
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Action
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
+                    {lists?.data?.map((list, index) => (
+                      <tr
+                        key={list.conversion_id}
+                        title="Click row for quick view"
+                        className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800"
+                        onClick={() => {
+                          setOpenActionsId(null);
+                          setViewConversion(list);
+                        }}
+                      >
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          {index + 1}
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                            {list.offer_name} ({list.conversion_id})
+                          </div>
+                          <div className="text-xs text-gray-500 dark:text-gray-400">
+                            <p>
+                              date:{" "}
+                              {formatDate(list.datetime_conversion?.toString())}
+                            </p>
+                            <p>
+                              created: {formatDate(list.createdAt?.toString())}
+                            </p>
+                            <p>
+                              updated: {formatDate(list.updatedAt?.toString())}
+                            </p>
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                            sale_amount:{" "}
+                            {formatPrice(
+                              Number(list.sale_amount),
+                              list.currency,
+                            )}{" "}
+                          </div>
+                          <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                            payout:{" "}
+                            {formatPrice(Number(list.payout), list.currency)}
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                            {list?.aff_sub1 ||
+                              list?.user?.username ||
+                              list?.user?.email ||
+                              "N/A"}
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                            {list.adv_sub1} <br /> {list.adv_sub2} <br />{" "}
+                            {list.adv_sub3}
+                          </div>
+                          <div className="text-xs text-gray-500 dark:text-gray-400">
+                            {list.adv_sub4} <br /> {list.adv_sub5}
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 text-sm whitespace-nowrap text-gray-900 dark:text-gray-100">
+                          {marketCellLabel(list.market)}
+                        </td>
+                        {/*
                         This was a status <select>. It did not set the status.
 
                         `handleStatusChange` PATCHes { conversion_status } to
@@ -895,11 +992,11 @@ export default function ConversionTable() {
                         cashback the network never credited us for — is a
                         money-path decision, not a missing decorator.
                       */}
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <span className="text-sm text-gray-800 dark:text-gray-200">
-                          {conversionStatusLabel(list.conversion_status)}
-                        </span>
-                        {/*
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <span className="text-sm text-gray-800 dark:text-gray-200">
+                            {conversionStatusLabel(list.conversion_status)}
+                          </span>
+                          {/*
                           Release control, shown ONLY on a row this endpoint can
                           act on: quarantined for unmatched_attribution, the
                           recorded original is approved/pending, and no reviewed
@@ -915,133 +1012,136 @@ export default function ConversionTable() {
                           in @/lib/conversionStatus — admin must not import the
                           API package. Honesty test pins both sides.
                         */}
-                        {list.conversion_status === "quarantined" &&
-                        list.flag_reason === "unmatched_attribution" &&
-                        isReleasableOriginalConversionStatus(
-                          list.original_conversion_status,
-                        ) &&
-                        !list.release_refused_reason ? (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleReleaseQuarantine(list.conversion_id);
-                            }}
-                            onMouseDown={(e) => e.stopPropagation()}
-                            disabled={updatingStatusId === list.conversion_id}
-                            title={
-                              list.original_conversion_status
-                                ? `Release this attribution quarantine. Restores the status the network originally reported: ${conversionStatusLabel(
-                                    list.original_conversion_status,
-                                  )}. Refused if that status was rejected, reversed, cancelled or declined.`
-                                : "Release this attribution quarantine, restoring the status the network originally reported. Refused if that status was rejected, reversed, cancelled or declined."
-                            }
-                            className="border-warning-300 text-warning-700 hover:bg-warning-50 dark:border-warning-600 dark:text-warning-400 dark:hover:bg-warning-900/20 ml-3 rounded-lg border px-2 py-1 text-xs disabled:opacity-50"
-                          >
-                            {/*
+                          {list.conversion_status === "quarantined" &&
+                          list.flag_reason === "unmatched_attribution" &&
+                          isReleasableOriginalConversionStatus(
+                            list.original_conversion_status,
+                          ) &&
+                          !list.release_refused_reason ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleReleaseQuarantine(
+                                  list.conversion_id,
+                                );
+                              }}
+                              onMouseDown={(e) => e.stopPropagation()}
+                              disabled={updatingStatusId === list.conversion_id}
+                              title={
+                                list.original_conversion_status
+                                  ? `Release this attribution quarantine. Restores the status the network originally reported: ${conversionStatusLabel(
+                                      list.original_conversion_status,
+                                    )}. Refused if that status was rejected, reversed, cancelled or declined.`
+                                  : "Release this attribution quarantine, restoring the status the network originally reported. Refused if that status was rejected, reversed, cancelled or declined."
+                              }
+                              className="border-warning-300 text-warning-700 hover:bg-warning-50 dark:border-warning-600 dark:text-warning-400 dark:hover:bg-warning-900/20 ml-3 rounded-lg border px-2 py-1 text-xs disabled:opacity-50"
+                            >
+                              {/*
                               Name the outcome on the control itself. "Release"
                               alone hides that two thirds of the #1874 backlog
                               restore to `approved` — payable immediately —
                               rather than to `pending`.
                             */}
-                            {list.original_conversion_status
-                              ? `Release → ${conversionStatusLabel(
-                                  list.original_conversion_status,
-                                )}`
-                              : "Release"}
-                          </button>
-                        ) : null}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleResyncFromProvider(list.conversion_id);
-                          }}
-                          onMouseDown={(e) => e.stopPropagation()}
-                          disabled={updatingStatusId === list.conversion_id}
-                          title="Re-fetch this conversion from the affiliate network. Does not change the status directly."
-                          className="ml-3 rounded-lg border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-800"
-                        >
-                          Re-sync
-                        </button>
-                        {updatingStatusId === list.conversion_id && (
-                          <span className="border-t-brand-500 dark:border-t-brand-400 ml-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-gray-300 dark:border-gray-600" />
-                        )}
-                      </td>
-                      <td className="relative px-6 py-4 text-sm font-medium whitespace-nowrap">
-                        <div
-                          ref={
-                            openActionsId === String(list.conversion_id)
-                              ? actionsDropdownRef
-                              : undefined
-                          }
-                          className="relative inline-block"
-                          onClick={(e) => e.stopPropagation()}
-                        >
+                              {list.original_conversion_status
+                                ? `Release → ${conversionStatusLabel(
+                                    list.original_conversion_status,
+                                  )}`
+                                : "Release"}
+                            </button>
+                          ) : null}
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              const id = String(list.conversion_id);
-                              setOpenActionsId((prev) =>
-                                prev === id ? null : id,
-                              );
+                              void handleResyncFromProvider(list.conversion_id);
                             }}
-                            className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-                            aria-expanded={
-                              openActionsId === String(list.conversion_id)
-                            }
-                            aria-haspopup="true"
+                            onMouseDown={(e) => e.stopPropagation()}
+                            disabled={updatingStatusId === list.conversion_id}
+                            title="Re-fetch this conversion from the affiliate network. Does not change the status directly."
+                            className="ml-3 rounded-lg border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-800"
                           >
-                            Actions
-                            <svg
-                              className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-                              fill="none"
-                              viewBox="0 0 24 24"
-                              stroke="currentColor"
-                              aria-hidden
-                            >
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={2}
-                                d="M19 9l-7 7-7-7"
-                              />
-                            </svg>
+                            Re-sync
                           </button>
-                          {openActionsId === String(list.conversion_id) && (
-                            <div
-                              className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
-                              role="menu"
-                            >
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setViewConversion(list);
-                                  setOpenActionsId(null);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                              >
-                                View
-                              </button>
-                              <button
-                                type="button"
-                                role="menuitem"
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
-                              >
-                                Delete
-                              </button>
-                            </div>
+                          {updatingStatusId === list.conversion_id && (
+                            <span className="border-t-brand-500 dark:border-t-brand-400 ml-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-gray-300 dark:border-gray-600" />
                           )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                        </td>
+                        <td className="relative px-6 py-4 text-sm font-medium whitespace-nowrap">
+                          <div
+                            ref={
+                              openActionsId === String(list.conversion_id)
+                                ? actionsDropdownRef
+                                : undefined
+                            }
+                            className="relative inline-block"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const id = String(list.conversion_id);
+                                setOpenActionsId((prev) =>
+                                  prev === id ? null : id,
+                                );
+                              }}
+                              className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                              aria-expanded={
+                                openActionsId === String(list.conversion_id)
+                              }
+                              aria-haspopup="true"
+                            >
+                              Actions
+                              <svg
+                                className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
+                                fill="none"
+                                viewBox="0 0 24 24"
+                                stroke="currentColor"
+                                aria-hidden
+                              >
+                                <path
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  strokeWidth={2}
+                                  d="M19 9l-7 7-7-7"
+                                />
+                              </svg>
+                            </button>
+                            {openActionsId === String(list.conversion_id) && (
+                              <div
+                                className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
+                                role="menu"
+                              >
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setViewConversion(list);
+                                    setOpenActionsId(null);
+                                  }}
+                                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                                >
+                                  View
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
 
             {/* Tags display for debugging */}
             {Number(lists?.pagination.total) > 0 && lists && (
@@ -1054,7 +1154,7 @@ export default function ConversionTable() {
 
             {/* Pagination */}
             {pagination.totalPages > 1 && (
-              <div className="mt-6 flex items-center justify-between">
+              <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="text-sm text-gray-500 dark:text-gray-400">
                   Showing {(pagination.page - 1) * pagination.limit + 1} to{" "}
                   {Math.min(

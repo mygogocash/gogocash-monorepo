@@ -9,6 +9,7 @@ import { getWithdrawDetailDataGridSx } from "./withdrawDataGridSx";
 import { isAdminGridV2Enabled } from "@/lib/grid/gridFlag";
 import { fromMuiColumns } from "@/lib/grid/muiColumnAdapter";
 import { VirtualTable } from "@/components/grid/VirtualTable";
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 
 export type WithdrawDetailGridProps = {
   rows: Record<string, unknown>[];
@@ -76,7 +77,9 @@ export default function WithdrawDetailDataGrid({
 
   return (
     <>
-      <div className="-mx-4 w-full min-w-0 overflow-x-auto overscroll-x-contain px-4 [-webkit-overflow-scrolling:touch] sm:mx-0 sm:px-0">
+      <div
+        className={`-mx-4 w-full px-4 sm:mx-0 sm:px-0 ${ADMIN_TABLE_SCROLL_CLASS}`}
+      >
         <DataGrid
           rows={rows}
           columns={columns}

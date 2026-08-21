@@ -1,5 +1,6 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -252,7 +253,7 @@ export default function UserScoringPanel({ userId }: { userId: string }) {
           {(auditQ.data ?? []).length === 0 ? (
             <NoData>No overrides yet.</NoData>
           ) : (
-            <div className="overflow-x-auto">
+            <div className={ADMIN_TABLE_SCROLL_CLASS}>
               <table className="min-w-full text-left text-sm">
                 <thead className="bg-gray-50 dark:bg-gray-800">
                   <tr>

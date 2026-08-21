@@ -1,5 +1,8 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { AdminListCard } from "@/components/common/AdminListCard";
+import { useAdminCardList } from "@/hooks/useAdminCardList";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   deleteMembershipTier,
@@ -57,6 +60,7 @@ const emptyTier: Omit<MembershipTier, "id" | "memberCount"> = {
 };
 
 export default function MembershipManagement() {
+  const cardList = useAdminCardList();
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
@@ -310,92 +314,134 @@ export default function MembershipManagement() {
           <NoData className="mt-8">No members match.</NoData>
         ) : (
           <>
-            <div className="mt-4 overflow-x-auto">
-              <table className="min-w-full text-left text-sm">
-                <thead className="bg-gray-50 dark:bg-gray-800">
-                  <tr>
-                    <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      User
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Tier
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Dates
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Status
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Action
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                  {usersQ.data.data.map((u: UserMembership) => (
-                    <tr
-                      key={u.userId}
-                      className="text-gray-800 dark:text-gray-200"
-                    >
-                      <td className="px-3 py-3">
-                        <div className="font-medium">{u.userName}</div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400">
-                          {u.email}
-                        </div>
-                      </td>
-                      <td className="px-3 py-3">
-                        <span
-                          className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${
-                            u.tierName === "GoGoPass Plus"
-                              ? "bg-pink-100 text-pink-800 dark:bg-pink-900 dark:text-pink-200"
-                              : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
-                          }`}
-                        >
-                          {u.tierName}
-                        </span>
-                      </td>
-                      <td className="px-3 py-3 text-xs">
-                        {formatDate(u.startDate)} to {formatDate(u.expiryDate)}
-                        <div>
-                          <span className="text-gray-500 dark:text-gray-400">
-                            Auto-renew:
-                          </span>{" "}
-                          {u.autoRenew ? (
-                            <span className="font-medium text-blue-600 dark:text-blue-400">
-                              Yes
-                            </span>
-                          ) : (
-                            "No"
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-3 py-3">
-                        <StatusTag
-                          className={
-                            u.status === "active"
-                              ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200"
-                              : u.status === "pending"
-                                ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
-                                : u.status === "cancelled"
-                                  ? "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200"
-                                  : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
-                          }
-                        >
-                          {u.status}
-                        </StatusTag>
-                      </td>
-                      <td className="px-3 py-3">
-                        <SupportButton
-                          href={`/withdraw/${u.userId}?tab=subscription`}
-                        >
-                          View
-                        </SupportButton>
-                      </td>
+            {cardList ? (
+              <div className="mt-4 flex flex-col gap-3">
+                {usersQ.data.data.map((u: UserMembership) => (
+                  <AdminListCard
+                    key={u.userId}
+                    title={u.userName}
+                    subtitle={u.email}
+                    status={
+                      <StatusTag
+                        className={
+                          u.status === "active"
+                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200"
+                            : u.status === "pending"
+                              ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                              : u.status === "cancelled"
+                                ? "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200"
+                                : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+                        }
+                      >
+                        {u.status}
+                      </StatusTag>
+                    }
+                    facts={[
+                      { label: "Tier", value: u.tierName },
+                      {
+                        label: "Dates",
+                        value: `${formatDate(u.startDate)} to ${formatDate(u.expiryDate)}`,
+                      },
+                    ]}
+                    actions={
+                      <SupportButton
+                        href={`/withdraw/${u.userId}?tab=subscription`}
+                      >
+                        View
+                      </SupportButton>
+                    }
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className={`${ADMIN_TABLE_SCROLL_CLASS} mt-4`}>
+                <table className="min-w-full text-left text-sm">
+                  <thead className="bg-gray-50 dark:bg-gray-800">
+                    <tr>
+                      <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        User
+                      </th>
+                      <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Tier
+                      </th>
+                      <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Dates
+                      </th>
+                      <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Status
+                      </th>
+                      <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Action
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                    {usersQ.data.data.map((u: UserMembership) => (
+                      <tr
+                        key={u.userId}
+                        className="text-gray-800 dark:text-gray-200"
+                      >
+                        <td className="px-3 py-3">
+                          <div className="font-medium">{u.userName}</div>
+                          <div className="text-xs text-gray-500 dark:text-gray-400">
+                            {u.email}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3">
+                          <span
+                            className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${
+                              u.tierName === "GoGoPass Plus"
+                                ? "bg-pink-100 text-pink-800 dark:bg-pink-900 dark:text-pink-200"
+                                : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                            }`}
+                          >
+                            {u.tierName}
+                          </span>
+                        </td>
+                        <td className="px-3 py-3 text-xs">
+                          {formatDate(u.startDate)} to{" "}
+                          {formatDate(u.expiryDate)}
+                          <div>
+                            <span className="text-gray-500 dark:text-gray-400">
+                              Auto-renew:
+                            </span>{" "}
+                            {u.autoRenew ? (
+                              <span className="font-medium text-blue-600 dark:text-blue-400">
+                                Yes
+                              </span>
+                            ) : (
+                              "No"
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3">
+                          <StatusTag
+                            className={
+                              u.status === "active"
+                                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200"
+                                : u.status === "pending"
+                                  ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                                  : u.status === "cancelled"
+                                    ? "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200"
+                                    : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+                            }
+                          >
+                            {u.status}
+                          </StatusTag>
+                        </td>
+                        <td className="px-3 py-3">
+                          <SupportButton
+                            href={`/withdraw/${u.userId}?tab=subscription`}
+                          >
+                            View
+                          </SupportButton>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
             {usersQ.data && (
               <AdminPaginationBar
                 page={usersQ.data.page}

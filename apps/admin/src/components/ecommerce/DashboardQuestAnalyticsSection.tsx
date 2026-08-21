@@ -1,5 +1,6 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import Link from "next/link";
 import { ArrowRightIcon } from "@/icons";
 import { formatDate } from "@/lib/dateFormat";
@@ -144,7 +145,7 @@ export function DashboardQuestAnalyticsSection({
             </dd>
           </div>
         </dl>
-        <div className="mt-4 max-w-full min-w-0 overflow-x-auto overscroll-x-contain">
+        <div className={`${ADMIN_TABLE_SCROLL_CLASS} mt-4`}>
           <table className="w-full min-w-[640px] text-left text-sm">
             <caption className="sr-only">
               Quest programs, engagement and attributed conversions by quest
@@ -435,7 +436,7 @@ export function DashboardQuestAnalyticsSection({
             Top mock earners for the largest overlapping quest by enrollment.
           </p>
           {quests.leaderboardPreview ? (
-            <div className="mt-4 max-w-full min-w-0 overflow-x-auto overscroll-x-contain">
+            <div className={`${ADMIN_TABLE_SCROLL_CLASS} mt-4`}>
               <table className="w-full min-w-[280px] text-left text-sm">
                 <caption className="sr-only">
                   Top mock quest participants by points

@@ -1,5 +1,8 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { AdminListCard } from "@/components/common/AdminListCard";
+import { useAdminCardList } from "@/hooks/useAdminCardList";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getCreditScoreConfig,
@@ -36,6 +39,7 @@ const CARD_HEADING =
   "mb-3 text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400";
 
 export default function CreditScoreManagement() {
+  const cardList = useAdminCardList();
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
   const [searchDraft, setSearchDraft] = useState("");
@@ -372,64 +376,94 @@ export default function CreditScoreManagement() {
           </p>
         ) : (
           <>
-            <div className="mt-4 overflow-x-auto">
-              <table className="min-w-full text-left text-sm">
-                <thead className="bg-gray-50 dark:bg-gray-800">
-                  <tr>
-                    <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      User
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Score
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Tier
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Updated
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                  {rows.map((r: CreditScore) => (
-                    <tr
-                      key={r.userId}
-                      className="text-gray-800 dark:text-gray-200"
-                    >
-                      <td className="px-3 py-3">
-                        <div className="font-medium">{r.userName}</div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400">
-                          {r.email}
-                        </div>
-                      </td>
-                      <td className="px-3 py-3 tabular-nums">
-                        {r.currentScore}
-                      </td>
-                      <td className="px-3 py-3">
-                        <span
-                          className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium capitalize ${CREDIT_TIER_BADGE[r.tier]}`}
-                        >
-                          {r.tier}
-                        </span>
-                      </td>
-                      <td className="px-3 py-3 text-xs text-gray-500 dark:text-gray-400">
-                        {formatDate(r.lastUpdated)}
-                      </td>
-                      <td className="px-3 py-3">
-                        <SupportButton
-                          href={`/withdraw/${r.userId}?tab=subscription&section=scoring`}
-                        >
-                          View
-                        </SupportButton>
-                      </td>
+            {cardList ? (
+              <div className="mt-4 flex flex-col gap-3">
+                {rows.map((r: CreditScore) => (
+                  <AdminListCard
+                    key={r.userId}
+                    title={r.userName}
+                    subtitle={r.email}
+                    status={
+                      <span
+                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium capitalize ${CREDIT_TIER_BADGE[r.tier]}`}
+                      >
+                        {r.tier}
+                      </span>
+                    }
+                    facts={[
+                      { label: "Score", value: String(r.currentScore) },
+                      { label: "Updated", value: formatDate(r.lastUpdated) },
+                    ]}
+                    actions={
+                      <SupportButton
+                        href={`/withdraw/${r.userId}?tab=subscription&section=scoring`}
+                      >
+                        View
+                      </SupportButton>
+                    }
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className={`${ADMIN_TABLE_SCROLL_CLASS} mt-4`}>
+                <table className="min-w-full text-left text-sm">
+                  <thead className="bg-gray-50 dark:bg-gray-800">
+                    <tr>
+                      <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        User
+                      </th>
+                      <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Score
+                      </th>
+                      <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Tier
+                      </th>
+                      <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Updated
+                      </th>
+                      <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Actions
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                    {rows.map((r: CreditScore) => (
+                      <tr
+                        key={r.userId}
+                        className="text-gray-800 dark:text-gray-200"
+                      >
+                        <td className="px-3 py-3">
+                          <div className="font-medium">{r.userName}</div>
+                          <div className="text-xs text-gray-500 dark:text-gray-400">
+                            {r.email}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 tabular-nums">
+                          {r.currentScore}
+                        </td>
+                        <td className="px-3 py-3">
+                          <span
+                            className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium capitalize ${CREDIT_TIER_BADGE[r.tier]}`}
+                          >
+                            {r.tier}
+                          </span>
+                        </td>
+                        <td className="px-3 py-3 text-xs text-gray-500 dark:text-gray-400">
+                          {formatDate(r.lastUpdated)}
+                        </td>
+                        <td className="px-3 py-3">
+                          <SupportButton
+                            href={`/withdraw/${r.userId}?tab=subscription&section=scoring`}
+                          >
+                            View
+                          </SupportButton>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
             {listQ.data && (
               <AdminPaginationBar
                 page={listQ.data.page}

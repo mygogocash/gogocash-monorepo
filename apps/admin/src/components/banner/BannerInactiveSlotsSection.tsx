@@ -1,5 +1,6 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { useQueries } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { fetcher } from "@/lib/axios/client";
@@ -93,7 +94,9 @@ export default function BannerInactiveSlotsSection() {
                 date).
               </p>
             ) : (
-              <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
+              <div
+                className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-lg border border-gray-200 dark:border-gray-700`}
+              >
                 <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
                   <caption className="sr-only">
                     Inactive slots for {surface.listTitle}

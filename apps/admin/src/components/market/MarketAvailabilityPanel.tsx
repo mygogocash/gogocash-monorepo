@@ -1,5 +1,6 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import React, { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
 
@@ -216,7 +217,9 @@ export default function MarketAvailabilityPanel() {
         </p>
       </div>
 
-      <div className="overflow-x-auto rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
+      <div
+        className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]`}
+      >
         <table className="min-w-full text-sm">
           <thead>
             <tr className="border-b border-gray-200 text-left dark:border-gray-800">

@@ -1,5 +1,8 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { AdminListCard } from "@/components/common/AdminListCard";
+import { useAdminCardList } from "@/hooks/useAdminCardList";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   deleteSubscriptionPlan,
@@ -40,6 +43,7 @@ const SUB_STATUS_BADGE: Record<Subscription["status"], string> = {
 };
 
 export default function SubscriptionManagement() {
+  const cardList = useAdminCardList();
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
@@ -332,78 +336,117 @@ export default function SubscriptionManagement() {
           </p>
         ) : (
           <>
-            <div className="mt-4 overflow-x-auto">
-              <table className="min-w-full text-left text-sm">
-                <thead className="bg-gray-50 dark:bg-gray-800">
-                  <tr>
-                    <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      User
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Plan
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Dates
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Status
-                    </th>
-                    <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                  {subsQ.data.data.map((s: Subscription) => (
-                    <tr key={s.id} className="text-gray-800 dark:text-gray-200">
-                      <td className="px-3 py-3">
-                        <div className="font-medium">{s.userName}</div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400">
-                          {s.email}
-                        </div>
-                      </td>
-                      <td className="px-3 py-3">
-                        <span
-                          className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${CYCLE_BADGE[planCycle(s.planName)]}`}
-                        >
-                          {CYCLE_LABEL[planCycle(s.planName)]}
-                        </span>
-                      </td>
-                      <td className="px-3 py-3 text-xs">
-                        {formatDate(s.startDate)} to{" "}
-                        {formatDate(s.nextBillingDate)}
-                        <div>
-                          <span className="text-gray-500 dark:text-gray-400">
-                            Auto-renew:
-                          </span>{" "}
-                          {s.autoRenew ? (
-                            <span className="font-medium text-blue-600 dark:text-blue-400">
-                              Yes
-                            </span>
-                          ) : (
-                            "No"
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-3 py-3">
-                        <span
-                          className={`${STATUS_BADGE_BASE} ${SUB_STATUS_BADGE[s.status]}`}
-                        >
-                          {s.status.replace(/_/g, " ")}
-                        </span>
-                      </td>
-                      <td className="px-3 py-3">
-                        <SupportButton
-                          href={`/withdraw/${s.userId}?tab=subscription`}
-                        >
-                          View
-                        </SupportButton>
-                      </td>
+            {cardList ? (
+              <div className="mt-4 flex flex-col gap-3">
+                {subsQ.data.data.map((s: Subscription) => (
+                  <AdminListCard
+                    key={s.id}
+                    title={s.userName}
+                    subtitle={s.email}
+                    status={
+                      <span
+                        className={`${STATUS_BADGE_BASE} ${SUB_STATUS_BADGE[s.status]}`}
+                      >
+                        {s.status.replace(/_/g, " ")}
+                      </span>
+                    }
+                    facts={[
+                      {
+                        label: "Plan",
+                        value: CYCLE_LABEL[planCycle(s.planName)],
+                      },
+                      {
+                        label: "Dates",
+                        value: `${formatDate(s.startDate)} to ${formatDate(s.nextBillingDate)}`,
+                      },
+                    ]}
+                    actions={
+                      <SupportButton
+                        href={`/withdraw/${s.userId}?tab=subscription`}
+                      >
+                        View
+                      </SupportButton>
+                    }
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className={`${ADMIN_TABLE_SCROLL_CLASS} mt-4`}>
+                <table className="min-w-full text-left text-sm">
+                  <thead className="bg-gray-50 dark:bg-gray-800">
+                    <tr>
+                      <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        User
+                      </th>
+                      <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Plan
+                      </th>
+                      <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Dates
+                      </th>
+                      <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Status
+                      </th>
+                      <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Actions
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                    {subsQ.data.data.map((s: Subscription) => (
+                      <tr
+                        key={s.id}
+                        className="text-gray-800 dark:text-gray-200"
+                      >
+                        <td className="px-3 py-3">
+                          <div className="font-medium">{s.userName}</div>
+                          <div className="text-xs text-gray-500 dark:text-gray-400">
+                            {s.email}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3">
+                          <span
+                            className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${CYCLE_BADGE[planCycle(s.planName)]}`}
+                          >
+                            {CYCLE_LABEL[planCycle(s.planName)]}
+                          </span>
+                        </td>
+                        <td className="px-3 py-3 text-xs">
+                          {formatDate(s.startDate)} to{" "}
+                          {formatDate(s.nextBillingDate)}
+                          <div>
+                            <span className="text-gray-500 dark:text-gray-400">
+                              Auto-renew:
+                            </span>{" "}
+                            {s.autoRenew ? (
+                              <span className="font-medium text-blue-600 dark:text-blue-400">
+                                Yes
+                              </span>
+                            ) : (
+                              "No"
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3">
+                          <span
+                            className={`${STATUS_BADGE_BASE} ${SUB_STATUS_BADGE[s.status]}`}
+                          >
+                            {s.status.replace(/_/g, " ")}
+                          </span>
+                        </td>
+                        <td className="px-3 py-3">
+                          <SupportButton
+                            href={`/withdraw/${s.userId}?tab=subscription`}
+                          >
+                            View
+                          </SupportButton>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
             {subsQ.data && (
               <AdminPaginationBar
                 page={subsQ.data.page}

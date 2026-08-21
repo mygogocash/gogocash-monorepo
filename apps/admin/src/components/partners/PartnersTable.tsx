@@ -1,5 +1,8 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { AdminListCard } from "@/components/common/AdminListCard";
+import { useAdminCardList } from "@/hooks/useAdminCardList";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -30,6 +33,7 @@ const STATUS_BADGE_CLASSES: Record<PartnerAppSummary["status"], string> = {
  * would be UI speculation ahead of that feedback.
  */
 export default function PartnersTable() {
+  const cardList = useAdminCardList();
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   const [banner, setBanner] = useState<string | null>(null);
@@ -96,8 +100,39 @@ export default function PartnersTable() {
         <NoData title="No partners yet">
           Seed the MiniPay draft above to see the first partner shape.
         </NoData>
+      ) : cardList ? (
+        <div className="flex flex-col gap-3">
+          {rows.map((partner) => (
+            <AdminListCard
+              key={partner.partner_key}
+              title={
+                <Link
+                  href={`/partners/${encodeURIComponent(partner.partner_key)}`}
+                  className="text-brand-600 dark:text-brand-400 hover:underline"
+                >
+                  {partner.display_name}
+                </Link>
+              }
+              subtitle={partner.partner_key}
+              status={
+                <span
+                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_BADGE_CLASSES[partner.status]}`}
+                >
+                  {partner.status}
+                </span>
+              }
+              facts={[
+                { label: "Auth", value: partner.auth_mode },
+                { label: "Actions", value: String(partner.actions.length) },
+                { label: "Rev", value: String(partner.config_revision) },
+              ]}
+            />
+          ))}
+        </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800">
+        <div
+          className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-lg border border-gray-200 dark:border-gray-800`}
+        >
           <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
             <thead className="bg-gray-50 dark:bg-gray-900/40">
               <tr>

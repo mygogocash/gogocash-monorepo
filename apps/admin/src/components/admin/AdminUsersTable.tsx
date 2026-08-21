@@ -1,5 +1,8 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { AdminListCard } from "@/components/common/AdminListCard";
+import { useAdminCardList } from "@/hooks/useAdminCardList";
 import React, { useState, useEffect, useRef } from "react";
 import { useApi, useAuth } from "@/hooks/useApi";
 import { formatDate } from "@/lib/dateFormat";
@@ -29,6 +32,7 @@ import { isDirty } from "@/lib/isDirty";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
 export default function AdminUsersTable() {
+  const cardList = useAdminCardList();
   const {
     loading,
     error,
@@ -749,178 +753,270 @@ export default function AdminUsersTable() {
 
         {!loading && (
           <>
-            {/* Users Table */}
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                <thead className="bg-gray-50 dark:bg-gray-800">
-                  <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      User
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Email
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Role
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Created
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
-                  {users &&
-                    users?.map((user) => (
-                      <tr
-                        key={user._id}
-                        className="hover:bg-gray-50 dark:hover:bg-gray-800"
+            {cardList && users && users.length > 0 ? (
+              <div className="flex flex-col gap-3">
+                {users.map((user) => (
+                  <AdminListCard
+                    key={user._id}
+                    title={user.username || "User"}
+                    subtitle={user.email}
+                    status={
+                      <span
+                        className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${roleBadgeClass(user.role ?? "")}`}
                       >
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="flex items-center">
-                            <div className="h-10 w-10 flex-shrink-0">
-                              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-300 dark:bg-gray-600">
-                                <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
-                                  {(user.username ?? "?")
-                                    .charAt(0)
-                                    .toUpperCase()}
-                                </span>
-                              </div>
-                            </div>
-                            <div className="ml-4">
-                              <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                                {user.username}
-                              </div>
-                              <div className="text-sm text-gray-500 dark:text-gray-400">
-                                ID: {user._id}
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="text-sm text-gray-900 dark:text-gray-100">
-                            {user.email}
-                          </div>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${roleBadgeClass(user.role ?? "")}`}
-                            >
-                              {roleLabel(user.role)}
-                            </span>
-                            <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                              {formatAdminScopeLabel(
-                                resolveAccessFromSession(user),
-                                regions,
-                              )}
-                            </span>
-                            {user.status === "pending" && (
-                              <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">
-                                Invited
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-6 py-4 text-sm whitespace-nowrap text-gray-500 dark:text-gray-400">
-                          {formatDate(user.createdAt?.toString())}
-                        </td>
-                        <td className="relative px-6 py-4 text-sm font-medium whitespace-nowrap">
-                          {!canManage ? (
-                            <span className="text-gray-400 dark:text-gray-500">
-                              —
-                            </span>
-                          ) : (
+                        {roleLabel(user.role)}
+                      </span>
+                    }
+                    facts={[
+                      {
+                        label: "Created",
+                        value: formatDate(user.createdAt?.toString()),
+                      },
+                    ]}
+                    actions={
+                      canManage ? (
+                        <div
+                          ref={
+                            openActionsId === user._id
+                              ? actionsDropdownRef
+                              : undefined
+                          }
+                          className="relative inline-block"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenActionsId((id) =>
+                                id === user._id ? null : user._id,
+                              )
+                            }
+                            className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                            aria-expanded={openActionsId === user._id}
+                            aria-haspopup="true"
+                          >
+                            Actions
+                          </button>
+                          {openActionsId === user._id && (
                             <div
-                              ref={
-                                openActionsId === user._id
-                                  ? actionsDropdownRef
-                                  : undefined
-                              }
-                              className="relative inline-block"
-                              onClick={(e) => e.stopPropagation()}
+                              className="absolute top-full right-0 z-50 mt-1 min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-800"
+                              role="menu"
                             >
                               <button
                                 type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setOpenActionsId((id) =>
-                                    id === user._id ? null : user._id,
-                                  );
+                                role="menuitem"
+                                onClick={() => {
+                                  openChangeRole(user);
+                                  setOpenActionsId(null);
                                 }}
-                                className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-                                aria-expanded={openActionsId === user._id}
-                                aria-haspopup="true"
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
                               >
-                                Actions
-                                <svg
-                                  className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-                                  fill="none"
-                                  viewBox="0 0 24 24"
-                                  stroke="currentColor"
-                                  aria-hidden
-                                >
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M19 9l-7 7-7-7"
-                                  />
-                                </svg>
+                                Change role
                               </button>
-                              {openActionsId === user._id && (
-                                <div
-                                  className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
-                                  role="menu"
-                                >
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      openChangeRole(user);
-                                      setOpenActionsId(null);
-                                    }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                                  >
-                                    Change role
-                                  </button>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      openResetPassword(user);
-                                      setOpenActionsId(null);
-                                    }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                                  >
-                                    Reset password
-                                  </button>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      openDeleteConfirm(user);
-                                      setOpenActionsId(null);
-                                    }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
-                                  >
-                                    Delete
-                                  </button>
-                                </div>
-                              )}
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  openResetPassword(user);
+                                  setOpenActionsId(null);
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                              >
+                                Reset password
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  openDeleteConfirm(user);
+                                  setOpenActionsId(null);
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
+                              >
+                                Delete
+                              </button>
                             </div>
                           )}
-                        </td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </div>
+                        </div>
+                      ) : undefined
+                    }
+                  />
+                ))}
+              </div>
+            ) : null}
+            {/* Users Table */}
+            {!cardList ? (
+              <div className={ADMIN_TABLE_SCROLL_CLASS}>
+                <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+                  <thead className="bg-gray-50 dark:bg-gray-800">
+                    <tr>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        User
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Email
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Role
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Created
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
+                    {users &&
+                      users?.map((user) => (
+                        <tr
+                          key={user._id}
+                          className="hover:bg-gray-50 dark:hover:bg-gray-800"
+                        >
+                          <td className="px-6 py-4 whitespace-nowrap">
+                            <div className="flex items-center">
+                              <div className="h-10 w-10 flex-shrink-0">
+                                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-300 dark:bg-gray-600">
+                                  <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
+                                    {(user.username ?? "?")
+                                      .charAt(0)
+                                      .toUpperCase()}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="ml-4">
+                                <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                                  {user.username}
+                                </div>
+                                <div className="text-sm text-gray-500 dark:text-gray-400">
+                                  ID: {user._id}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-6 py-4 whitespace-nowrap">
+                            <div className="text-sm text-gray-900 dark:text-gray-100">
+                              {user.email}
+                            </div>
+                          </td>
+                          <td className="px-6 py-4 whitespace-nowrap">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${roleBadgeClass(user.role ?? "")}`}
+                              >
+                                {roleLabel(user.role)}
+                              </span>
+                              <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                                {formatAdminScopeLabel(
+                                  resolveAccessFromSession(user),
+                                  regions,
+                                )}
+                              </span>
+                              {user.status === "pending" && (
+                                <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">
+                                  Invited
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-6 py-4 text-sm whitespace-nowrap text-gray-500 dark:text-gray-400">
+                            {formatDate(user.createdAt?.toString())}
+                          </td>
+                          <td className="relative px-6 py-4 text-sm font-medium whitespace-nowrap">
+                            {!canManage ? (
+                              <span className="text-gray-400 dark:text-gray-500">
+                                —
+                              </span>
+                            ) : (
+                              <div
+                                ref={
+                                  openActionsId === user._id
+                                    ? actionsDropdownRef
+                                    : undefined
+                                }
+                                className="relative inline-block"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setOpenActionsId((id) =>
+                                      id === user._id ? null : user._id,
+                                    );
+                                  }}
+                                  className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                                  aria-expanded={openActionsId === user._id}
+                                  aria-haspopup="true"
+                                >
+                                  Actions
+                                  <svg
+                                    className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
+                                    fill="none"
+                                    viewBox="0 0 24 24"
+                                    stroke="currentColor"
+                                    aria-hidden
+                                  >
+                                    <path
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                      strokeWidth={2}
+                                      d="M19 9l-7 7-7-7"
+                                    />
+                                  </svg>
+                                </button>
+                                {openActionsId === user._id && (
+                                  <div
+                                    className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
+                                    role="menu"
+                                  >
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openChangeRole(user);
+                                        setOpenActionsId(null);
+                                      }}
+                                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                                    >
+                                      Change role
+                                    </button>
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openResetPassword(user);
+                                        setOpenActionsId(null);
+                                      }}
+                                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                                    >
+                                      Reset password
+                                    </button>
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openDeleteConfirm(user);
+                                        setOpenActionsId(null);
+                                      }}
+                                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
+                                    >
+                                      Delete
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
 
             {/* Pagination */}
             {pagination.totalPages > 1 && (

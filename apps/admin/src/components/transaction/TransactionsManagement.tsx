@@ -1,5 +1,8 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { AdminListCard } from "@/components/common/AdminListCard";
+import { useAdminCardList } from "@/hooks/useAdminCardList";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getTransactionDetail,
@@ -17,6 +20,7 @@ import toast from "react-hot-toast";
 import { useState } from "react";
 
 export default function TransactionsManagement() {
+  const cardList = useAdminCardList();
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
   const [txId, setTxId] = useState<string | null>(null);
@@ -89,46 +93,80 @@ export default function TransactionsManagement() {
         <p className="text-sm text-gray-500">No transactions.</p>
       ) : (
         <>
-          <div className="overflow-x-auto rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
-            <table className="min-w-full text-left text-sm">
-              <thead className="border-b border-gray-200 text-gray-600 dark:border-gray-700 dark:text-gray-400">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Tx</th>
-                  <th className="px-3 py-2 font-medium">User</th>
-                  <th className="px-3 py-2 font-medium">Merchant</th>
-                  <th className="px-3 py-2 font-medium">Amount</th>
-                  <th className="px-3 py-2 font-medium">CB</th>
-                  <th className="px-3 py-2 font-medium">Type</th>
-                  <th className="px-3 py-2 font-medium">Status</th>
-                  <th className="px-3 py-2 font-medium">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                {rows.map((t: Transaction) => (
-                  <tr key={t.id} className="text-gray-800 dark:text-gray-200">
-                    <td className="px-3 py-2 font-mono text-xs">{t.id}</td>
-                    <td className="px-3 py-2">{t.userName}</td>
-                    <td className="px-3 py-2">{t.merchantName}</td>
-                    <td className="px-3 py-2 tabular-nums">{t.amount}</td>
-                    <td className="px-3 py-2 tabular-nums">
-                      {t.cashbackEarned}
-                    </td>
-                    <td className="px-3 py-2 capitalize">{t.type}</td>
-                    <td className="px-3 py-2 capitalize">{t.status}</td>
-                    <td className="px-3 py-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setTxId(t.id)}
-                      >
-                        View
-                      </Button>
-                    </td>
+          {cardList ? (
+            <div className="flex flex-col gap-3">
+              {rows.map((t: Transaction) => (
+                <AdminListCard
+                  key={t.id}
+                  title={t.userName}
+                  subtitle={t.id}
+                  status={
+                    <span className="text-sm text-gray-800 capitalize dark:text-gray-200">
+                      {t.status}
+                    </span>
+                  }
+                  facts={[
+                    { label: "Merchant", value: t.merchantName },
+                    { label: "Amount", value: String(t.amount) },
+                    { label: "Type", value: t.type },
+                  ]}
+                  onClick={() => setTxId(t.id)}
+                  actions={
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setTxId(t.id)}
+                    >
+                      View
+                    </Button>
+                  }
+                />
+              ))}
+            </div>
+          ) : (
+            <div
+              className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]`}
+            >
+              <table className="min-w-full text-left text-sm">
+                <thead className="border-b border-gray-200 text-gray-600 dark:border-gray-700 dark:text-gray-400">
+                  <tr>
+                    <th className="px-3 py-2 font-medium">Tx</th>
+                    <th className="px-3 py-2 font-medium">User</th>
+                    <th className="px-3 py-2 font-medium">Merchant</th>
+                    <th className="px-3 py-2 font-medium">Amount</th>
+                    <th className="px-3 py-2 font-medium">CB</th>
+                    <th className="px-3 py-2 font-medium">Type</th>
+                    <th className="px-3 py-2 font-medium">Status</th>
+                    <th className="px-3 py-2 font-medium">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                  {rows.map((t: Transaction) => (
+                    <tr key={t.id} className="text-gray-800 dark:text-gray-200">
+                      <td className="px-3 py-2 font-mono text-xs">{t.id}</td>
+                      <td className="px-3 py-2">{t.userName}</td>
+                      <td className="px-3 py-2">{t.merchantName}</td>
+                      <td className="px-3 py-2 tabular-nums">{t.amount}</td>
+                      <td className="px-3 py-2 tabular-nums">
+                        {t.cashbackEarned}
+                      </td>
+                      <td className="px-3 py-2 capitalize">{t.type}</td>
+                      <td className="px-3 py-2 capitalize">{t.status}</td>
+                      <td className="px-3 py-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setTxId(t.id)}
+                        >
+                          View
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           {listQ.data && (
             <AdminPaginationBar
               page={listQ.data.page}

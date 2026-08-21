@@ -1,5 +1,8 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { AdminListCard } from "@/components/common/AdminListCard";
+import { useAdminCardList } from "@/hooks/useAdminCardList";
 import React, {
   useState,
   useCallback,
@@ -394,6 +397,7 @@ function PolicyBannerTextEditor(cfg: PolicyBannerTextEditorConfig) {
 }
 
 export default function PolicyTable() {
+  const cardList = useAdminCardList();
   const queryClient = useQueryClient();
   const { canMutateGlobal } = usePermissions();
   const mayMutateGlobal = canMutateGlobal ?? true;
@@ -1768,123 +1772,165 @@ export default function PolicyTable() {
               </div>
             ) : (
               <>
-                <div className="overflow-x-auto">
-                  <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                    <thead className="bg-gray-50 dark:bg-gray-800">
-                      <tr>
-                        <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                          #
-                        </th>
-                        <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                          Category
-                        </th>
-                        <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                          T&amp;C status
-                        </th>
-                        <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                          Actions
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
-                      {displayedCategories.map((category, index) => {
-                        // "T&C status" — green when any locale has terms content.
-                        const isSet = isCategorySet(category);
-                        return (
-                          <tr
-                            key={category._id}
-                            tabIndex={0}
-                            aria-label={`View or edit policy and banner for ${category.name}`}
-                            onClick={() => openModal(category)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                openModal(category);
-                              }
-                            }}
-                            className="focus-visible:ring-brand-500/40 dark:focus-visible:ring-brand-400/40 cursor-pointer hover:bg-gray-50 focus-visible:bg-gray-50 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-white focus-visible:outline-none dark:hover:bg-gray-800 dark:focus-visible:bg-gray-800 dark:focus-visible:ring-offset-gray-900"
-                          >
-                            <td className="px-6 py-4 whitespace-nowrap">
-                              {index + 1}
-                            </td>
-                            <td className="px-6 py-4 whitespace-nowrap">
-                              <div className="flex items-center gap-3">
-                                <CategoryIcon
-                                  name={category.name}
-                                  iconKey={category.icon_key}
-                                  className="h-5 w-5 shrink-0 text-gray-400 dark:text-gray-500"
-                                  strokeWidth={0.75}
-                                />
-                                <span className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                                  {category.name}
+                {cardList ? (
+                  <div className="flex flex-col gap-3">
+                    {displayedCategories.map((category) => {
+                      const isSet = isCategorySet(category);
+                      return (
+                        <AdminListCard
+                          key={category._id}
+                          title={category.name}
+                          status={
+                            <span
+                              className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                                isSet
+                                  ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400"
+                                  : "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400"
+                              }`}
+                            >
+                              {isSet ? "Set" : "Not set"}
+                            </span>
+                          }
+                          onClick={() => openModal(category)}
+                          actions={
+                            <button
+                              type="button"
+                              aria-label={`Edit ${category.name}`}
+                              onClick={() => openModal(category)}
+                              className={SUPPORT_BUTTON_CLASS}
+                            >
+                              Edit
+                            </button>
+                          }
+                        />
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className={ADMIN_TABLE_SCROLL_CLASS}>
+                    <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+                      <thead className="bg-gray-50 dark:bg-gray-800">
+                        <tr>
+                          <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                            #
+                          </th>
+                          <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                            Category
+                          </th>
+                          <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                            T&amp;C status
+                          </th>
+                          <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                            Actions
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
+                        {displayedCategories.map((category, index) => {
+                          // "T&C status" — green when any locale has terms content.
+                          const isSet = isCategorySet(category);
+                          return (
+                            <tr
+                              key={category._id}
+                              tabIndex={0}
+                              aria-label={`View or edit policy and banner for ${category.name}`}
+                              onClick={() => openModal(category)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  openModal(category);
+                                }
+                              }}
+                              className="focus-visible:ring-brand-500/40 dark:focus-visible:ring-brand-400/40 cursor-pointer hover:bg-gray-50 focus-visible:bg-gray-50 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-white focus-visible:outline-none dark:hover:bg-gray-800 dark:focus-visible:bg-gray-800 dark:focus-visible:ring-offset-gray-900"
+                            >
+                              <td className="px-6 py-4 whitespace-nowrap">
+                                {index + 1}
+                              </td>
+                              <td className="px-6 py-4 whitespace-nowrap">
+                                <div className="flex items-center gap-3">
+                                  <CategoryIcon
+                                    name={category.name}
+                                    iconKey={category.icon_key}
+                                    className="h-5 w-5 shrink-0 text-gray-400 dark:text-gray-500"
+                                    strokeWidth={0.75}
+                                  />
+                                  <span className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                                    {category.name}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="px-6 py-4 whitespace-nowrap">
+                                <span
+                                  className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                                    isSet
+                                      ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400"
+                                      : "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400"
+                                  }`}
+                                >
+                                  {isSet ? "Set" : "Not set"}
                                 </span>
-                              </div>
-                            </td>
-                            <td className="px-6 py-4 whitespace-nowrap">
-                              <span
-                                className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                                  isSet
-                                    ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400"
-                                    : "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400"
-                                }`}
-                              >
-                                {isSet ? "Set" : "Not set"}
-                              </span>
-                            </td>
-                            <td className="px-6 py-4 text-sm font-medium whitespace-nowrap">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <button
-                                  type="button"
-                                  aria-label={`Edit ${category.name}`}
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    openModal(category);
-                                  }}
-                                  onKeyDown={(event) => event.stopPropagation()}
-                                  className={SUPPORT_BUTTON_CLASS}
-                                >
-                                  Edit
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label={`Delete policy content for ${category.name}`}
-                                  disabled={!mayMutateGlobal}
-                                  onClick={(event) =>
-                                    openLifecycleDialog(
-                                      event,
-                                      category,
-                                      "delete-content",
-                                    )
-                                  }
-                                  onKeyDown={(event) => event.stopPropagation()}
-                                  className="inline-flex h-7 items-center justify-center rounded-lg border border-amber-300 bg-white px-3 text-xs text-amber-700 hover:bg-amber-50 focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-700 dark:bg-gray-900 dark:text-amber-300 dark:hover:bg-amber-950/30"
-                                >
-                                  Delete content
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label={`Retire ${category.name}`}
-                                  disabled={!mayMutateGlobal}
-                                  onClick={(event) =>
-                                    openLifecycleDialog(
-                                      event,
-                                      category,
-                                      "retire",
-                                    )
-                                  }
-                                  onKeyDown={(event) => event.stopPropagation()}
-                                  className="inline-flex h-7 items-center justify-center rounded-lg border border-red-300 bg-white px-3 text-xs text-red-700 hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-700 dark:bg-gray-900 dark:text-red-300 dark:hover:bg-red-950/30"
-                                >
-                                  Retire
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                              </td>
+                              <td className="px-6 py-4 text-sm font-medium whitespace-nowrap">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    aria-label={`Edit ${category.name}`}
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      openModal(category);
+                                    }}
+                                    onKeyDown={(event) =>
+                                      event.stopPropagation()
+                                    }
+                                    className={SUPPORT_BUTTON_CLASS}
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    aria-label={`Delete policy content for ${category.name}`}
+                                    disabled={!mayMutateGlobal}
+                                    onClick={(event) =>
+                                      openLifecycleDialog(
+                                        event,
+                                        category,
+                                        "delete-content",
+                                      )
+                                    }
+                                    onKeyDown={(event) =>
+                                      event.stopPropagation()
+                                    }
+                                    className="inline-flex h-7 items-center justify-center rounded-lg border border-amber-300 bg-white px-3 text-xs text-amber-700 hover:bg-amber-50 focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-700 dark:bg-gray-900 dark:text-amber-300 dark:hover:bg-amber-950/30"
+                                  >
+                                    Delete content
+                                  </button>
+                                  <button
+                                    type="button"
+                                    aria-label={`Retire ${category.name}`}
+                                    disabled={!mayMutateGlobal}
+                                    onClick={(event) =>
+                                      openLifecycleDialog(
+                                        event,
+                                        category,
+                                        "retire",
+                                      )
+                                    }
+                                    onKeyDown={(event) =>
+                                      event.stopPropagation()
+                                    }
+                                    className="inline-flex h-7 items-center justify-center rounded-lg border border-red-300 bg-white px-3 text-xs text-red-700 hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-700 dark:bg-gray-900 dark:text-red-300 dark:hover:bg-red-950/30"
+                                  >
+                                    Retire
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
 
                 {displayedCategories.length === 0 && !loadingCategories && (
                   <NoData>No categories found.</NoData>

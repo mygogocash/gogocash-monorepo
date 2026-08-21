@@ -1,5 +1,8 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { AdminListCard } from "@/components/common/AdminListCard";
+import { useAdminCardList } from "@/hooks/useAdminCardList";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import NoData from "@/components/common/NoData";
@@ -46,6 +49,7 @@ export const PLATFORM_ACTIVITY_ENTITY_OPTIONS = [
 ];
 
 export default function PlatformActivityTable() {
+  const cardList = useAdminCardList();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -167,8 +171,30 @@ export default function PlatformActivityTable() {
 
       {!query.isLoading && !loadError && rows.length === 0 ? <NoData /> : null}
 
-      {rows.length > 0 ? (
-        <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+      {rows.length > 0 && cardList ? (
+        <div className="flex flex-col gap-3">
+          {rows.map((row) => (
+            <AdminListCard
+              key={row._id}
+              title={row.summary || row.action}
+              subtitle={formatDateTime(row.occurred_at)}
+              facts={[
+                {
+                  label: "Actor",
+                  value: row.actor_label || row.actor_id || "—",
+                },
+                { label: "Action", value: row.action },
+                { label: "Entity", value: row.entity_type },
+              ]}
+            />
+          ))}
+        </div>
+      ) : null}
+
+      {rows.length > 0 && !cardList ? (
+        <div
+          className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-xl border border-gray-200 dark:border-gray-800`}
+        >
           <table className="min-w-full text-left text-sm">
             <thead className="bg-gray-50 text-xs text-gray-500 uppercase dark:bg-white/[0.03] dark:text-gray-400">
               <tr>
@@ -265,7 +291,9 @@ function ActivityRow({
           id={metadataId}
         >
           <td colSpan={5} className="px-4 py-3">
-            <pre className="overflow-x-auto rounded-lg bg-white p-3 text-xs text-gray-700 dark:bg-gray-900 dark:text-gray-300">
+            <pre
+              className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-lg bg-white p-3 text-xs text-gray-700 dark:bg-gray-900 dark:text-gray-300`}
+            >
               {JSON.stringify(row.metadata ?? {}, null, 2)}
             </pre>
           </td>

@@ -1,5 +1,8 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { AdminListCard } from "@/components/common/AdminListCard";
+import { useAdminCardList } from "@/hooks/useAdminCardList";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
 import client, { fetcher } from "@/lib/axios/client";
@@ -37,6 +40,7 @@ type BannerTableProps = {
 };
 
 export default function BannerTable({ surfaceId = "home" }: BannerTableProps) {
+  const cardList = useAdminCardList();
   const cfg = BANNER_ADMIN_SURFACES[surfaceId];
   const { can, canMutateGlobal } = usePermissions();
   const mayMutateGlobal = canMutateGlobal ?? true;
@@ -144,6 +148,89 @@ export default function BannerTable({ surfaceId = "home" }: BannerTableProps) {
     [canManageBanners, cfg.fetchPath, cfg.label, refetch],
   );
 
+  const bannerSlotActions = (
+    item: BannerSlotId,
+    hasImage: boolean,
+    hasSlotContent: boolean,
+  ) => {
+    const actionKey = rowActionKey(item);
+    if (!hasImage) {
+      return (
+        <button
+          type="button"
+          onClick={() => handleEditSlot(item)}
+          className="border-brand-500 text-brand-600 hover:bg-brand-50 focus:ring-brand-500/15 dark:text-brand-300 inline-flex min-h-11 items-center justify-center rounded-lg border bg-white px-3 text-sm font-medium focus:ring-4 focus:outline-none dark:bg-gray-900 dark:hover:bg-gray-800"
+        >
+          {hasSlotContent ? "Finish setup" : "Add banner"}
+        </button>
+      );
+    }
+    return (
+      <div
+        ref={openActionsId === actionKey ? actionsDropdownRef : undefined}
+        className="relative inline-block"
+      >
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setOpenActionsId((prev) => (prev === actionKey ? null : actionKey));
+          }}
+          className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+          aria-expanded={openActionsId === actionKey}
+          aria-haspopup="true"
+        >
+          Actions
+          <svg
+            className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            aria-hidden
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M19 9l-7 7-7-7"
+            />
+          </svg>
+        </button>
+        {openActionsId === actionKey && (
+          <div
+            className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
+            role="menu"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleEditSlot(item);
+              }}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              disabled={!canManageBanners || clearingSlot === item}
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleClearSlot(item);
+              }}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-900/20"
+            >
+              {clearingSlot === item ? "Clearing…" : "Clear"}
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
       {/* Header */}
@@ -193,210 +280,175 @@ export default function BannerTable({ surfaceId = "home" }: BannerTableProps) {
           />
         ) : (
           <>
-            {/* Banner Table */}
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                <caption className="sr-only">
-                  {cfg.tableTitle} — {surfaceSlots.length} positions
-                </caption>
-                <thead className="bg-gray-50 dark:bg-gray-800">
-                  <tr>
-                    <th
-                      scope="col"
-                      className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400"
-                    >
-                      Placement
-                    </th>
-                    <th
-                      scope="col"
-                      className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400"
-                    >
-                      Image
-                    </th>
-                    <th
-                      scope="col"
-                      className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400"
-                    >
-                      Link
-                    </th>
-                    <th
-                      scope="col"
-                      className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400"
-                    >
-                      Status
-                    </th>
-                    <th
-                      scope="col"
-                      className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400"
-                    >
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
-                  {surfaceSlots.map((descriptor: BannerSlotDescriptor) => {
-                    const item = descriptor.slot;
-                    const {
-                      imageId,
-                      link,
-                      hasSlotContent,
-                      hasImage,
-                      enabled,
-                      startDate,
-                      endDate,
-                    } = getBannerSlotRowFields(bannerData, item);
-                    const imageSrc = imageId
-                      ? pathImage(imageId) ||
-                        `https://placehold.co/96x96.png/e2e8f0/64748b?text=Banner+${item}`
-                      : null;
-                    const statusCell = getBannerTableStatusCell({
-                      hasSlotContent,
-                      hasImage,
-                      enabled,
-                      start_date: startDate,
-                      end_date: endDate,
-                    });
-                    const actionKey = rowActionKey(item);
-
-                    return (
-                      <tr key={item}>
-                        <td className="px-6 py-4 text-sm text-gray-900 dark:text-gray-100">
-                          <p className="font-medium">{descriptor.label}</p>
-                          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                            {descriptor.area}
-                          </p>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          {imageSrc ? (
-                            <RemoteOrBlobImage
-                              className="h-14 w-20 rounded-lg border border-gray-200 object-cover dark:border-gray-600"
-                              src={imageSrc}
-                              alt={link || `Banner ${item}`}
-                              width={80}
-                              height={56}
-                            />
-                          ) : (
-                            <span className="inline-flex h-14 w-20 items-center justify-center rounded-lg border border-dashed border-gray-300 bg-gray-50 text-xs text-gray-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-400">
-                              No image
-                            </span>
-                          )}
-                        </td>
-                        <td className="max-w-md min-w-0 px-6 py-4 text-sm text-gray-700 dark:text-gray-300">
-                          {link ? (
-                            <a
-                              href={link}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              className="truncate text-blue-600 hover:underline dark:text-blue-400"
-                            >
-                              {link}
-                            </a>
-                          ) : (
-                            <span className="text-gray-400 dark:text-gray-500">
-                              —
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-6 py-4 text-sm whitespace-nowrap">
-                          <span className={statusCell.badgeClass}>
-                            {statusCell.label}
-                          </span>
-                        </td>
-                        <td
-                          className="relative px-6 py-4 text-sm font-medium whitespace-nowrap"
-                          onClick={(e) => e.stopPropagation()}
-                          onKeyDown={(e) => e.stopPropagation()}
-                        >
-                          {!hasImage ? (
-                            <button
-                              type="button"
-                              onClick={() => handleEditSlot(item)}
-                              className="border-brand-500 text-brand-600 hover:bg-brand-50 focus:ring-brand-500/15 dark:text-brand-300 inline-flex min-h-11 items-center justify-center rounded-lg border bg-white px-3 text-sm font-medium focus:ring-4 focus:outline-none dark:bg-gray-900 dark:hover:bg-gray-800"
-                            >
-                              {hasSlotContent ? "Finish setup" : "Add banner"}
-                            </button>
-                          ) : (
-                            <div
-                              ref={
-                                openActionsId === actionKey
-                                  ? actionsDropdownRef
-                                  : undefined
-                              }
-                              className="relative inline-block"
-                            >
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setOpenActionsId((prev) =>
-                                    prev === actionKey ? null : actionKey,
-                                  );
-                                }}
-                                className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-                                aria-expanded={openActionsId === actionKey}
-                                aria-haspopup="true"
+            {cardList ? (
+              <div className="flex flex-col gap-3">
+                {surfaceSlots.map((descriptor: BannerSlotDescriptor) => {
+                  const item = descriptor.slot;
+                  const {
+                    imageId,
+                    link,
+                    hasSlotContent,
+                    hasImage,
+                    enabled,
+                    startDate,
+                    endDate,
+                  } = getBannerSlotRowFields(bannerData, item);
+                  const statusCell = getBannerTableStatusCell({
+                    hasSlotContent,
+                    hasImage,
+                    enabled,
+                    start_date: startDate,
+                    end_date: endDate,
+                  });
+                  return (
+                    <AdminListCard
+                      key={item}
+                      title={descriptor.label}
+                      subtitle={descriptor.area}
+                      status={
+                        <span className={statusCell.badgeClass}>
+                          {statusCell.label}
+                        </span>
+                      }
+                      facts={[
+                        { label: "Link", value: link || "—" },
+                        {
+                          label: "Image",
+                          value: imageId ? "Uploaded" : "None",
+                        },
+                      ]}
+                      onClick={() => handleEditSlot(item)}
+                      actions={bannerSlotActions(
+                        item,
+                        hasImage,
+                        hasSlotContent,
+                      )}
+                    />
+                  );
+                })}
+              </div>
+            ) : (
+              <div className={ADMIN_TABLE_SCROLL_CLASS}>
+                <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+                  <caption className="sr-only">
+                    {cfg.tableTitle} — {surfaceSlots.length} positions
+                  </caption>
+                  <thead className="bg-gray-50 dark:bg-gray-800">
+                    <tr>
+                      <th
+                        scope="col"
+                        className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400"
+                      >
+                        Placement
+                      </th>
+                      <th
+                        scope="col"
+                        className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400"
+                      >
+                        Image
+                      </th>
+                      <th
+                        scope="col"
+                        className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400"
+                      >
+                        Link
+                      </th>
+                      <th
+                        scope="col"
+                        className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400"
+                      >
+                        Status
+                      </th>
+                      <th
+                        scope="col"
+                        className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400"
+                      >
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
+                    {surfaceSlots.map((descriptor: BannerSlotDescriptor) => {
+                      const item = descriptor.slot;
+                      const {
+                        imageId,
+                        link,
+                        hasSlotContent,
+                        hasImage,
+                        enabled,
+                        startDate,
+                        endDate,
+                      } = getBannerSlotRowFields(bannerData, item);
+                      const imageSrc = imageId
+                        ? pathImage(imageId) ||
+                          `https://placehold.co/96x96.png/e2e8f0/64748b?text=Banner+${item}`
+                        : null;
+                      const statusCell = getBannerTableStatusCell({
+                        hasSlotContent,
+                        hasImage,
+                        enabled,
+                        start_date: startDate,
+                        end_date: endDate,
+                      });
+                      return (
+                        <tr key={item}>
+                          <td className="px-6 py-4 text-sm text-gray-900 dark:text-gray-100">
+                            <p className="font-medium">{descriptor.label}</p>
+                            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                              {descriptor.area}
+                            </p>
+                          </td>
+                          <td className="px-6 py-4 whitespace-nowrap">
+                            {imageSrc ? (
+                              <RemoteOrBlobImage
+                                className="h-14 w-20 rounded-lg border border-gray-200 object-cover dark:border-gray-600"
+                                src={imageSrc}
+                                alt={link || `Banner ${item}`}
+                                width={80}
+                                height={56}
+                              />
+                            ) : (
+                              <span className="inline-flex h-14 w-20 items-center justify-center rounded-lg border border-dashed border-gray-300 bg-gray-50 text-xs text-gray-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-400">
+                                No image
+                              </span>
+                            )}
+                          </td>
+                          <td className="max-w-md min-w-0 px-6 py-4 text-sm text-gray-700 dark:text-gray-300">
+                            {link ? (
+                              <a
+                                href={link}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="truncate text-blue-600 hover:underline dark:text-blue-400"
                               >
-                                Actions
-                                <svg
-                                  className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-                                  fill="none"
-                                  viewBox="0 0 24 24"
-                                  stroke="currentColor"
-                                  aria-hidden
-                                >
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M19 9l-7 7-7-7"
-                                  />
-                                </svg>
-                              </button>
-                              {openActionsId === actionKey && (
-                                <div
-                                  className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
-                                  role="menu"
-                                  onClick={(e) => e.stopPropagation()}
-                                >
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleEditSlot(item);
-                                    }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                                  >
-                                    Edit
-                                  </button>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    disabled={
-                                      !canManageBanners || clearingSlot === item
-                                    }
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      void handleClearSlot(item);
-                                    }}
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-900/20"
-                                  >
-                                    {clearingSlot === item
-                                      ? "Clearing…"
-                                      : "Clear"}
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                                {link}
+                              </a>
+                            ) : (
+                              <span className="text-gray-400 dark:text-gray-500">
+                                —
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-6 py-4 text-sm whitespace-nowrap">
+                            <span className={statusCell.badgeClass}>
+                              {statusCell.label}
+                            </span>
+                          </td>
+                          <td
+                            className="relative px-6 py-4 text-sm font-medium whitespace-nowrap"
+                            onClick={(e) => e.stopPropagation()}
+                            onKeyDown={(e) => e.stopPropagation()}
+                          >
+                            {bannerSlotActions(item, hasImage, hasSlotContent)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
             <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
               Status is calculated from content, enabled state, and the
               start/end schedule. Empty and inactive placements remain visible

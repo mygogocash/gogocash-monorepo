@@ -1,5 +1,6 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import {
   AUTH_PLATFORMS,
   AUTH_PROVIDER_IDS,
@@ -195,7 +196,7 @@ export default function AuthProviderAvailabilityMatrix() {
         </div>
       ) : null}
 
-      <div className="overflow-x-auto">
+      <div className={ADMIN_TABLE_SCROLL_CLASS}>
         <table className="min-w-full text-sm">
           <thead>
             <tr className="border-b border-gray-200 dark:border-gray-800">

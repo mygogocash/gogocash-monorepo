@@ -20,6 +20,7 @@ import {
   STATISTICS_SUMMARY_CARD_ACCENTS,
 } from "@/constants/statisticsChartTheme";
 import { useHtmlDarkClass } from "@/hooks/useHtmlDarkClass";
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import type {
   DashboardInsightRangeValue,
   DashboardInsightsResponse,
@@ -393,7 +394,7 @@ function StatisticsChartContent({
         </div>
       </div>
 
-      <div className="custom-scrollbar max-w-full min-w-0 overflow-x-auto overscroll-x-contain">
+      <div className={`custom-scrollbar ${ADMIN_TABLE_SCROLL_CLASS}`}>
         <div
           className={`w-full min-w-0 ${
             timeRange === "day"

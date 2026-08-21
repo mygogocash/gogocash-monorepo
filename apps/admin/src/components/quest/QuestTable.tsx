@@ -1,5 +1,8 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { AdminListCard } from "@/components/common/AdminListCard";
+import { useAdminCardList } from "@/hooks/useAdminCardList";
 import React, { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -779,6 +782,7 @@ export default function QuestTable({
   view?: QuestTableView;
   questId?: string;
 }) {
+  const cardList = useAdminCardList();
   const queryClient = useQueryClient();
   const { role } = usePermissions();
   const canEditCampaign = role === "super_admin";
@@ -1703,7 +1707,7 @@ export default function QuestTable({
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className={ADMIN_TABLE_SCROLL_CLASS}>
           {questsQuery.isLoading ? (
             <div className="p-6 text-sm text-gray-500">Loading quests...</div>
           ) : questsQuery.isError ? (
@@ -1719,6 +1723,56 @@ export default function QuestTable({
                 ? "No quests found."
                 : "No quests match this search."}
             </NoData>
+          ) : cardList ? (
+            <div className="flex flex-col gap-3 p-4">
+              {questPage.rows.map((quest) => {
+                const status = deriveQuestStatus(
+                  quest.start_date,
+                  quest.end_date,
+                );
+                const name = questListName(quest);
+                return (
+                  <AdminListCard
+                    key={quest._id}
+                    title={name}
+                    status={
+                      <span className="text-sm text-gray-800 dark:text-gray-200">
+                        {questStatusLabel(status)}
+                      </span>
+                    }
+                    facts={[
+                      {
+                        label: "Schedule",
+                        value: `${formatDate(quest.start_date)} - ${formatDate(quest.end_date)}`,
+                      },
+                      {
+                        label: "Tasks",
+                        value: String(quest.tasks?.length ?? 0),
+                      },
+                    ]}
+                    actions={
+                      <Link
+                        href={`/quest/${quest._id}/edit`}
+                        className="text-brand-600 hover:text-brand-700 dark:text-brand-400 text-sm font-medium hover:underline"
+                      >
+                        Edit
+                      </Link>
+                    }
+                  />
+                );
+              })}
+              <div className="px-4 pb-5 sm:px-6">
+                <TablePagination
+                  page={questPage.page}
+                  totalPages={questPage.totalPages}
+                  firstShown={questPage.firstShown}
+                  lastShown={questPage.lastShown}
+                  total={questPage.total}
+                  noun="quests"
+                  onPageChange={setListPage}
+                />
+              </div>
+            </div>
           ) : (
             <>
               <Table className="min-w-[760px]">
@@ -3681,7 +3735,9 @@ export default function QuestTable({
                 </div>
               )}
 
-              <div className="overflow-x-auto rounded-xl border border-gray-100 dark:border-gray-700">
+              <div
+                className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-xl border border-gray-100 dark:border-gray-700`}
+              >
                 {leaderboardQuery.isLoading ? (
                   <div className="p-6 text-sm text-gray-500">
                     Loading leaderboard...

@@ -11,8 +11,12 @@ import {
   canonicalConversionStatus,
   isApprovedConversionStatus,
 } from "@/lib/conversionStatus";
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { AdminListCard } from "@/components/common/AdminListCard";
+import { useAdminCardList } from "@/hooks/useAdminCardList";
 
 export default function CreatedConversionTable() {
+  const cardList = useAdminCardList();
   const { loading, error, getCreatedConversions, clearError } = useApi();
   const [lists, setLists] = useState<ResponseConversion>();
   const [pagination, setPagination] = useState({
@@ -95,93 +99,145 @@ export default function CreatedConversionTable() {
         )}
         {!loading && (
           <>
-            <div className="min-w-0 overflow-x-auto">
-              <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                <thead className="bg-gray-50 dark:bg-gray-800">
-                  <tr>
-                    {[
-                      "#",
-                      "Offer",
-                      "Amount",
-                      "User",
-                      "Detail",
-                      "Remark",
-                      "Status",
-                    ].map((heading) => (
-                      <th
-                        key={heading}
-                        className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400"
-                      >
-                        {heading}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
-                  {lists?.data?.map((list, index) => (
-                    <tr
-                      key={list.conversion_id}
-                      className="hover:bg-gray-50 dark:hover:bg-gray-800"
-                    >
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        {index + 1}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                          {list.offer_name} ({list.conversion_id})
-                        </div>
-                        <div className="text-xs text-gray-500 dark:text-gray-400">
-                          date: {formatDate(String(list.datetime_conversion))}
-                          <br />
-                          updated: {formatDate(String(list.updatedAt))}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm text-gray-900 dark:text-gray-100">
-                          sale:{" "}
-                          {formatPrice(Number(list.sale_amount), list.currency)}
-                        </div>
-                        <div className="text-sm text-gray-900 dark:text-gray-100">
-                          payout:{" "}
-                          {formatPrice(Number(list.payout), list.currency)}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 text-sm whitespace-nowrap text-gray-900 dark:text-gray-100">
-                        {list.aff_sub1 ??
-                          list.user?.username ??
-                          list.user?.email ??
-                          "N/A"}
-                      </td>
-                      <td className="px-6 py-4 text-sm whitespace-nowrap text-gray-900 dark:text-gray-100">
-                        {list.adv_sub1} / {list.adv_sub2}
-                      </td>
-                      <td className="max-w-[12rem] px-6 py-4 text-sm text-gray-900 dark:text-gray-100">
-                        {list.affiliate_remarks ?? list.remark ?? "—"}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <span
-                          className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${
-                            isApprovedConversionStatus(list.conversion_status)
-                              ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-200"
+            {cardList && (lists?.data?.length ?? 0) > 0 ? (
+              <div className="flex flex-col gap-3">
+                {lists?.data?.map((list) => (
+                  <AdminListCard
+                    key={list.conversion_id}
+                    title={`${list.offer_name} (${list.conversion_id})`}
+                    status={
+                      <span
+                        className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${
+                          isApprovedConversionStatus(list.conversion_status)
+                            ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-200"
+                            : canonicalConversionStatus(
+                                  list.conversion_status,
+                                ) === "pending"
+                              ? "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-200"
                               : canonicalConversionStatus(
                                     list.conversion_status,
-                                  ) === "pending"
-                                ? "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-200"
+                                  ) === "rejected"
+                                ? "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-200"
+                                : "bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200"
+                        }`}
+                      >
+                        {list.conversion_status}
+                      </span>
+                    }
+                    facts={[
+                      {
+                        label: "Amount",
+                        value: `payout ${formatPrice(Number(list.payout), list.currency)}`,
+                      },
+                      {
+                        label: "User",
+                        value:
+                          list.aff_sub1 ??
+                          list.user?.username ??
+                          list.user?.email ??
+                          "N/A",
+                      },
+                      {
+                        label: "Date",
+                        value: formatDate(String(list.datetime_conversion)),
+                      },
+                    ]}
+                  />
+                ))}
+              </div>
+            ) : null}
+            {!cardList ? (
+              <div className={ADMIN_TABLE_SCROLL_CLASS}>
+                <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+                  <thead className="bg-gray-50 dark:bg-gray-800">
+                    <tr>
+                      {[
+                        "#",
+                        "Offer",
+                        "Amount",
+                        "User",
+                        "Detail",
+                        "Remark",
+                        "Status",
+                      ].map((heading) => (
+                        <th
+                          key={heading}
+                          className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400"
+                        >
+                          {heading}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
+                    {lists?.data?.map((list, index) => (
+                      <tr
+                        key={list.conversion_id}
+                        className="hover:bg-gray-50 dark:hover:bg-gray-800"
+                      >
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          {index + 1}
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                            {list.offer_name} ({list.conversion_id})
+                          </div>
+                          <div className="text-xs text-gray-500 dark:text-gray-400">
+                            date: {formatDate(String(list.datetime_conversion))}
+                            <br />
+                            updated: {formatDate(String(list.updatedAt))}
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <div className="text-sm text-gray-900 dark:text-gray-100">
+                            sale:{" "}
+                            {formatPrice(
+                              Number(list.sale_amount),
+                              list.currency,
+                            )}
+                          </div>
+                          <div className="text-sm text-gray-900 dark:text-gray-100">
+                            payout:{" "}
+                            {formatPrice(Number(list.payout), list.currency)}
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 text-sm whitespace-nowrap text-gray-900 dark:text-gray-100">
+                          {list.aff_sub1 ??
+                            list.user?.username ??
+                            list.user?.email ??
+                            "N/A"}
+                        </td>
+                        <td className="px-6 py-4 text-sm whitespace-nowrap text-gray-900 dark:text-gray-100">
+                          {list.adv_sub1} / {list.adv_sub2}
+                        </td>
+                        <td className="max-w-[12rem] px-6 py-4 text-sm text-gray-900 dark:text-gray-100">
+                          {list.affiliate_remarks ?? list.remark ?? "—"}
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <span
+                            className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${
+                              isApprovedConversionStatus(list.conversion_status)
+                                ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-200"
                                 : canonicalConversionStatus(
                                       list.conversion_status,
-                                    ) === "rejected"
-                                  ? "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-200"
-                                  : "bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200"
-                          }`}
-                        >
-                          {list.conversion_status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                                    ) === "pending"
+                                  ? "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-200"
+                                  : canonicalConversionStatus(
+                                        list.conversion_status,
+                                      ) === "rejected"
+                                    ? "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-200"
+                                    : "bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200"
+                            }`}
+                          >
+                            {list.conversion_status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
             {pagination.totalPages > 1 && (
               <div className="mt-6 flex items-center justify-between">
                 <div className="text-sm text-gray-500 dark:text-gray-400">

@@ -26,6 +26,9 @@ import {
 } from "@/lib/marketFilter";
 import { usePermissions } from "@/hooks/usePermissions";
 import { canFetchForCountrySet, filterMarketOptions } from "@/lib/rbac";
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { AdminListCard } from "@/components/common/AdminListCard";
+import { useAdminCardList } from "@/hooks/useAdminCardList";
 
 /** Users-table filter dimension; each maps to a second-dropdown value set. */
 type FilterDim = "tier" | "membership" | "subscription";
@@ -255,6 +258,8 @@ export default function UsersTable() {
     fetchUsers(newQuery);
   };
 
+  const cardList = useAdminCardList();
+
   const navigateToUserInfo = (
     user: RegularUser,
     opts?: { editUser?: boolean },
@@ -284,7 +289,7 @@ export default function UsersTable() {
         openModal={Boolean(openModalView)}
         setOpenModal={setOpenModalView}
       />
-      <div className="flex items-center justify-between gap-20 px-6 py-5">
+      <div className="flex flex-col gap-3 px-4 py-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6">
         <div className="shrink-0">
           <h3 className="text-base font-medium text-gray-800 dark:text-white/90">
             GoGoCash Users
@@ -371,216 +376,348 @@ export default function UsersTable() {
 
         {!loading && (
           <>
-            {/* Users Table */}
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                <thead className="bg-gray-50 dark:bg-gray-800">
-                  <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      User
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Email
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Role
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Market
-                    </th>
-                    {creditScoreEnabled && (
-                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                        Tier
-                      </th>
-                    )}
-                    {goGoPassEnabled && (
-                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                        Membership
-                      </th>
-                    )}
-                    {goGoPassEnabled && (
-                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                        Subscription
-                      </th>
-                    )}
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
-                  {users &&
-                    users?.map((user) => (
-                      <tr
-                        key={user._id}
-                        className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800"
-                        onClick={() => navigateToUserInfo(user)}
-                      >
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="flex items-center">
-                            <div className="h-10 w-10 flex-shrink-0">
-                              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-300 dark:bg-gray-700">
-                                <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
-                                  {user?.username &&
-                                    user.username.charAt(0).toUpperCase()}
-                                </span>
-                              </div>
-                            </div>
-                            <div className="ml-4">
-                              <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                                {user.username}
-                              </div>
-                              <div className="flex items-center text-xs text-gray-500 dark:text-gray-400">
-                                <span>
-                                  {user._id ? `ID: ${user._id}` : "ID: -"}
-                                </span>
-                                <CopyButton
-                                  value={user._id}
-                                  title="Copy user ID"
-                                />
-                              </div>
-                              <div className="flex items-center text-xs text-gray-500 dark:text-gray-400">
-                                <span>
-                                  {user.address
-                                    ? `Wallet: ${user.address}`
-                                    : "Wallet: -"}
-                                </span>
-                                <CopyButton
-                                  value={user.address}
-                                  title="Copy wallet address"
-                                />
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="text-sm text-gray-900 dark:text-gray-100">
-                            {user.email}
-                          </div>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <span className="inline-flex rounded-full bg-green-100 px-2 py-1 text-xs font-semibold text-green-800 dark:bg-green-900 dark:text-green-200">
-                            {"User"}
+            {cardList && users && users.length > 0 ? (
+              <div className="flex flex-col gap-3">
+                {users.map((user) => {
+                  const facts = [
+                    { label: "Email", value: user.email || "—" },
+                    { label: "Market", value: marketCellLabel(user.market) },
+                  ];
+                  if (creditScoreEnabled) {
+                    facts.push({
+                      label: "Tier",
+                      value:
+                        user.creditScore != null
+                          ? tierFromScore(user.creditScore)
+                          : "—",
+                    });
+                  }
+                  if (goGoPassEnabled) {
+                    facts.push({
+                      label: "Membership",
+                      value: user.membershipTier ?? "—",
+                    });
+                    facts.push({
+                      label: "Subscription",
+                      value: user.subscriptionPlan
+                        ? CYCLE_LABEL[planCycle(user.subscriptionPlan)]
+                        : "—",
+                    });
+                  }
+                  return (
+                    <AdminListCard
+                      key={user._id}
+                      title={user.username || "User"}
+                      subtitle={
+                        <span className="flex items-center">
+                          <span>{user._id ? `ID: ${user._id}` : "ID: -"}</span>
+                          <CopyButton value={user._id} title="Copy user ID" />
+                        </span>
+                      }
+                      status={
+                        <span className="inline-flex rounded-full bg-green-100 px-2 py-1 text-xs font-semibold text-green-800 dark:bg-green-900 dark:text-green-200">
+                          User
+                        </span>
+                      }
+                      leading={
+                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-300 dark:bg-gray-700">
+                          <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
+                            {user?.username &&
+                              user.username.charAt(0).toUpperCase()}
                           </span>
-                        </td>
-                        <td className="px-6 py-4 text-sm whitespace-nowrap text-gray-900 dark:text-gray-100">
-                          {marketCellLabel(user.market)}
-                        </td>
-                        {creditScoreEnabled && (
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            {user.creditScore != null ? (
-                              <span
-                                className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold capitalize ${CREDIT_TIER_BADGE[tierFromScore(user.creditScore)]}`}
-                              >
-                                {tierFromScore(user.creditScore)}
-                              </span>
-                            ) : (
-                              "—"
-                            )}
-                          </td>
-                        )}
-                        {goGoPassEnabled && (
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            <span
-                              className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${
-                                user.membershipTier === "GoGoPass Plus"
-                                  ? "bg-pink-100 text-pink-800 dark:bg-pink-900 dark:text-pink-200"
-                                  : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
-                              }`}
+                        </div>
+                      }
+                      facts={facts}
+                      onClick={() => navigateToUserInfo(user)}
+                      actions={
+                        <div
+                          ref={
+                            openActionsId === user._id
+                              ? actionsDropdownRef
+                              : undefined
+                          }
+                          className="relative inline-block"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenActionsId((id) =>
+                                id === user._id ? null : user._id,
+                              );
+                            }}
+                            aria-expanded={openActionsId === user._id}
+                            aria-haspopup="true"
+                            className={`${SUPPORT_BUTTON_CLASS} gap-1`}
+                          >
+                            Actions
+                            <svg
+                              className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
+                              fill="none"
+                              viewBox="0 0 24 24"
+                              stroke="currentColor"
+                              aria-hidden
                             >
-                              {user.membershipTier ?? "—"}
+                              <path
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                strokeWidth={2}
+                                d="M19 9l-7 7-7-7"
+                              />
+                            </svg>
+                          </button>
+                          {openActionsId === user._id && (
+                            <div
+                              className="absolute top-full right-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-800"
+                              role="menu"
+                            >
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  navigateToUserInfo(user, { editUser: true });
+                                  setOpenActionsId(null);
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  navigateToUserInfo(user);
+                                  setOpenActionsId(null);
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                              >
+                                View Info
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      }
+                    />
+                  );
+                })}
+              </div>
+            ) : null}
+
+            {/* Users Table */}
+            {!cardList ? (
+              <div className={ADMIN_TABLE_SCROLL_CLASS}>
+                <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+                  <thead className="bg-gray-50 dark:bg-gray-800">
+                    <tr>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        User
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Email
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Role
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Market
+                      </th>
+                      {creditScoreEnabled && (
+                        <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                          Tier
+                        </th>
+                      )}
+                      {goGoPassEnabled && (
+                        <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                          Membership
+                        </th>
+                      )}
+                      {goGoPassEnabled && (
+                        <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                          Subscription
+                        </th>
+                      )}
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
+                    {users &&
+                      users?.map((user) => (
+                        <tr
+                          key={user._id}
+                          className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800"
+                          onClick={() => navigateToUserInfo(user)}
+                        >
+                          <td className="px-6 py-4 whitespace-nowrap">
+                            <div className="flex items-center">
+                              <div className="h-10 w-10 flex-shrink-0">
+                                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-300 dark:bg-gray-700">
+                                  <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
+                                    {user?.username &&
+                                      user.username.charAt(0).toUpperCase()}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="ml-4">
+                                <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                                  {user.username}
+                                </div>
+                                <div className="flex items-center text-xs text-gray-500 dark:text-gray-400">
+                                  <span>
+                                    {user._id ? `ID: ${user._id}` : "ID: -"}
+                                  </span>
+                                  <CopyButton
+                                    value={user._id}
+                                    title="Copy user ID"
+                                  />
+                                </div>
+                                <div className="flex items-center text-xs text-gray-500 dark:text-gray-400">
+                                  <span>
+                                    {user.address
+                                      ? `Wallet: ${user.address}`
+                                      : "Wallet: -"}
+                                  </span>
+                                  <CopyButton
+                                    value={user.address}
+                                    title="Copy wallet address"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-6 py-4 whitespace-nowrap">
+                            <div className="text-sm text-gray-900 dark:text-gray-100">
+                              {user.email}
+                            </div>
+                          </td>
+                          <td className="px-6 py-4 whitespace-nowrap">
+                            <span className="inline-flex rounded-full bg-green-100 px-2 py-1 text-xs font-semibold text-green-800 dark:bg-green-900 dark:text-green-200">
+                              {"User"}
                             </span>
                           </td>
-                        )}
-                        {goGoPassEnabled && (
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            {user.subscriptionPlan ? (
-                              <span
-                                className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${CYCLE_BADGE[planCycle(user.subscriptionPlan)]}`}
-                              >
-                                {CYCLE_LABEL[planCycle(user.subscriptionPlan)]}
-                              </span>
-                            ) : null}
+                          <td className="px-6 py-4 text-sm whitespace-nowrap text-gray-900 dark:text-gray-100">
+                            {marketCellLabel(user.market)}
                           </td>
-                        )}
-                        <td className="relative px-6 py-4 text-sm font-medium whitespace-nowrap">
-                          <div
-                            ref={
-                              openActionsId === user._id
-                                ? actionsDropdownRef
-                                : undefined
-                            }
-                            className="relative inline-block"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setOpenActionsId((id) =>
-                                  id === user._id ? null : user._id,
-                                );
-                              }}
-                              aria-expanded={openActionsId === user._id}
-                              aria-haspopup="true"
-                              className={`${SUPPORT_BUTTON_CLASS} gap-1`}
+                          {creditScoreEnabled && (
+                            <td className="px-6 py-4 whitespace-nowrap">
+                              {user.creditScore != null ? (
+                                <span
+                                  className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold capitalize ${CREDIT_TIER_BADGE[tierFromScore(user.creditScore)]}`}
+                                >
+                                  {tierFromScore(user.creditScore)}
+                                </span>
+                              ) : (
+                                "—"
+                              )}
+                            </td>
+                          )}
+                          {goGoPassEnabled && (
+                            <td className="px-6 py-4 whitespace-nowrap">
+                              <span
+                                className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${
+                                  user.membershipTier === "GoGoPass Plus"
+                                    ? "bg-pink-100 text-pink-800 dark:bg-pink-900 dark:text-pink-200"
+                                    : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                                }`}
+                              >
+                                {user.membershipTier ?? "—"}
+                              </span>
+                            </td>
+                          )}
+                          {goGoPassEnabled && (
+                            <td className="px-6 py-4 whitespace-nowrap">
+                              {user.subscriptionPlan ? (
+                                <span
+                                  className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${CYCLE_BADGE[planCycle(user.subscriptionPlan)]}`}
+                                >
+                                  {
+                                    CYCLE_LABEL[
+                                      planCycle(user.subscriptionPlan)
+                                    ]
+                                  }
+                                </span>
+                              ) : null}
+                            </td>
+                          )}
+                          <td className="relative px-6 py-4 text-sm font-medium whitespace-nowrap">
+                            <div
+                              ref={
+                                openActionsId === user._id
+                                  ? actionsDropdownRef
+                                  : undefined
+                              }
+                              className="relative inline-block"
+                              onClick={(e) => e.stopPropagation()}
                             >
-                              Actions
-                              <svg
-                                className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                                aria-hidden
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setOpenActionsId((id) =>
+                                    id === user._id ? null : user._id,
+                                  );
+                                }}
+                                aria-expanded={openActionsId === user._id}
+                                aria-haspopup="true"
+                                className={`${SUPPORT_BUTTON_CLASS} gap-1`}
                               >
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  strokeWidth={2}
-                                  d="M19 9l-7 7-7-7"
-                                />
-                              </svg>
-                            </button>
-                            {openActionsId === user._id && (
-                              <div
-                                className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
-                                role="menu"
-                              >
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    navigateToUserInfo(user, {
-                                      editUser: true,
-                                    });
-                                    setOpenActionsId(null);
-                                  }}
-                                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                                Actions
+                                <svg
+                                  className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
+                                  fill="none"
+                                  viewBox="0 0 24 24"
+                                  stroke="currentColor"
+                                  aria-hidden
                                 >
-                                  Edit
-                                </button>
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    navigateToUserInfo(user);
-                                    setOpenActionsId(null);
-                                  }}
-                                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                                  <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    strokeWidth={2}
+                                    d="M19 9l-7 7-7-7"
+                                  />
+                                </svg>
+                              </button>
+                              {openActionsId === user._id && (
+                                <div
+                                  className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
+                                  role="menu"
                                 >
-                                  View Info
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </div>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      navigateToUserInfo(user, {
+                                        editUser: true,
+                                      });
+                                      setOpenActionsId(null);
+                                    }}
+                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      navigateToUserInfo(user);
+                                      setOpenActionsId(null);
+                                    }}
+                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                                  >
+                                    View Info
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
 
             {/* Pagination */}
             {pagination.totalPages > 1 && (

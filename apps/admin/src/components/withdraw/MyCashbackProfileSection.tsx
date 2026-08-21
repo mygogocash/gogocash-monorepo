@@ -1,5 +1,6 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import type { ReactNode } from "react";
 import CopyButton from "@/components/ui/CopyButton";
 import NoData from "@/components/common/NoData";
@@ -233,7 +234,9 @@ export default function MyCashbackProfileSection({
         {!user.balance?.length ? (
           <NoData>No balance rows</NoData>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
+          <div
+            className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-lg border border-gray-200 dark:border-gray-700`}
+          >
             <table className="min-w-full text-sm">
               <thead className="bg-gray-50 text-left text-xs font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-400">
                 <tr>

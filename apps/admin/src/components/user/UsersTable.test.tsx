@@ -77,6 +77,11 @@ const USER = {
 };
 
 beforeEach(() => {
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    writable: true,
+    value: 1280,
+  });
   getUsers.mockResolvedValue({
     data: [USER],
     pagination: { page: 1, limit: 12, total: 1, totalPages: 1 },
@@ -217,5 +222,28 @@ describe("UsersTable feature-flag gating", () => {
         screen.queryByRole("combobox", { name: "Filter value" }),
       ).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("UsersTable list layout", () => {
+  it("given a phone-width container > then each user is a card, not a table row", async () => {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      writable: true,
+      value: 800,
+    });
+    render(<UsersTable />);
+    expect(await screen.findByRole("article")).toBeInTheDocument();
+    expect(screen.getByText("testuser")).toBeInTheDocument();
+    expect(screen.getByText("test@example.com")).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader")).not.toBeInTheDocument();
+  });
+
+  it("given a desktop-width container > then the table is still shown", async () => {
+    await renderTable();
+    expect(
+      screen.getByRole("columnheader", { name: "User" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("article")).not.toBeInTheDocument();
   });
 });

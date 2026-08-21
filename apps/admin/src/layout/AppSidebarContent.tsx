@@ -35,6 +35,7 @@ import {
 import { usePermissions } from "@/hooks/usePermissions";
 import type { Permission } from "@/lib/rbac";
 import { filterHiddenAdminItems } from "@/config/featureFlags";
+import { ADMIN_OVERLAY_GAP_CLASS } from "@/lib/adminResponsive";
 
 export type NavItem = {
   name: string;
@@ -691,7 +692,7 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
 
   return (
     <aside
-      className={`fixed top-0 left-0 z-50 mt-16 flex h-screen flex-col border-r border-gray-200 bg-white px-5 text-gray-900 transition-all duration-300 ease-in-out lg:mt-0 dark:border-gray-800 dark:bg-gray-900 dark:text-white ${
+      className={`fixed left-0 z-50 flex h-auto flex-col border-r border-gray-200 bg-white px-5 text-gray-900 transition-all duration-300 ease-in-out lg:top-0 lg:bottom-auto lg:mt-0 lg:h-screen dark:border-gray-800 dark:bg-gray-900 dark:text-white ${ADMIN_OVERLAY_GAP_CLASS} ${
         isExpanded || isMobileOpen
           ? "w-[290px]"
           : isHovered

@@ -1,5 +1,6 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import React, { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import client from "@/lib/axios/client";
@@ -429,7 +430,9 @@ export default function WithdrawFeeCouponTable() {
       ) : loadError ? null : rows.length === 0 ? (
         <NoData />
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+        <div
+          className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-xl border border-gray-200 dark:border-gray-800`}
+        >
           <table className="min-w-full text-left text-sm">
             <thead className="bg-gray-50 text-gray-600 dark:bg-white/[0.03] dark:text-gray-400">
               <tr>

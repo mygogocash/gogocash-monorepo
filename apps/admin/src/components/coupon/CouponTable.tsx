@@ -24,8 +24,12 @@ import client from "@/lib/axios/client";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { usePermissions } from "@/hooks/usePermissions";
 import { formatDate } from "@/lib/dateFormat";
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { AdminListCard } from "@/components/common/AdminListCard";
+import { useAdminCardList } from "@/hooks/useAdminCardList";
 
 export default function CouponTable() {
+  const cardList = useAdminCardList();
   const permissions = usePermissions();
   const canDeleteCoupons =
     permissions.ready && permissions.can("coupon:manage");
@@ -181,7 +185,7 @@ export default function CouponTable() {
               placeholder="Search name, code, or offer…"
               value={query.search ?? ""}
               onChange={(e) => handleSearch(e.target.value)}
-              className="w-[300px] max-w-full"
+              className="w-full max-w-full sm:w-[300px]"
             />
           </div>
         </div>
@@ -213,8 +217,116 @@ export default function CouponTable() {
 
         {!isLoadingCoupon && (
           <>
-            {coupons.length > 0 && (
-              <div className="-mx-4 w-full overflow-x-auto sm:mx-0">
+            {coupons.length > 0 && cardList ? (
+              <div className="flex flex-col gap-3">
+                {coupons.map((list) => {
+                  const status = getCouponTableStatus(list);
+                  return (
+                    <AdminListCard
+                      key={list._id}
+                      title={list.name}
+                      subtitle={formatCouponCodeLabel(list)}
+                      status={
+                        <span
+                          className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${status.badgeClass}`}
+                        >
+                          {status.label}
+                        </span>
+                      }
+                      facts={[
+                        {
+                          label: "Discount",
+                          value: formatCouponDiscount(list),
+                        },
+                        {
+                          label: "Valid period",
+                          value: `${formatDate(list.start_date)} – ${formatDate(list.end_date)}`,
+                        },
+                        {
+                          label: "Audience",
+                          value: formatCouponAudienceLabel(list),
+                        },
+                      ]}
+                      onClick={() => openCouponQuickView(list)}
+                      actions={
+                        <div
+                          ref={
+                            openActionsId === list._id
+                              ? actionsDropdownRef
+                              : undefined
+                          }
+                          className="relative inline-block"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpenActionsId((id) =>
+                                id === list._id ? null : list._id,
+                              );
+                            }}
+                            className={`${SUPPORT_BUTTON_CLASS} gap-1`}
+                            aria-expanded={openActionsId === list._id}
+                            aria-haspopup="true"
+                          >
+                            Actions
+                          </button>
+                          {openActionsId === list._id && (
+                            <div
+                              className="absolute top-full right-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-800"
+                              role="menu"
+                            >
+                              <Link
+                                href={`/coupon/${list._id}/insight`}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setOpenActionsId(null);
+                                }}
+                                role="menuitem"
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                              >
+                                View insight
+                              </Link>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openCouponQuickView(list);
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                              >
+                                Edit
+                              </button>
+                              {canDeleteCoupons ? (
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setCouponToDelete(list);
+                                    setOpenActionsId(null);
+                                  }}
+                                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
+                                >
+                                  Delete
+                                </button>
+                              ) : null}
+                            </div>
+                          )}
+                        </div>
+                      }
+                    />
+                  );
+                })}
+              </div>
+            ) : null}
+
+            {coupons.length > 0 && !cardList ? (
+              <div
+                className={`-mx-4 w-full sm:mx-0 ${ADMIN_TABLE_SCROLL_CLASS}`}
+              >
                 <table className="w-full min-w-[1080px] divide-y divide-gray-200 dark:divide-gray-700">
                   <thead className="bg-gray-50 dark:bg-gray-800">
                     <tr>
@@ -391,10 +503,10 @@ export default function CouponTable() {
                   </tbody>
                 </table>
               </div>
-            )}
+            ) : null}
 
             {totalPages > 1 && (
-              <div className="mt-6 flex items-center justify-between">
+              <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="text-sm text-gray-500 dark:text-gray-400">
                   Showing {(page - 1) * limit + 1} to{" "}
                   {Math.min(page * limit, total)} of {total} results

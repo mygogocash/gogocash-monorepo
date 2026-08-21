@@ -1,5 +1,8 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { AdminListCard } from "@/components/common/AdminListCard";
+import { useAdminCardList } from "@/hooks/useAdminCardList";
 import {
   listMyCashbackUsers,
   parseMyCashbackListBanFilter,
@@ -37,6 +40,7 @@ type ListQuery = {
 };
 
 export default function MyCashbackUsersTable() {
+  const cardList = useAdminCardList();
   const router = useRouter();
   const { countrySet = "all" } = usePermissions();
   const canFetch = canFetchForCountrySet(countrySet);
@@ -150,7 +154,7 @@ export default function MyCashbackUsersTable() {
 
   return (
     <div className="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
-      <div className="flex items-center justify-between gap-20 px-6 py-5">
+      <div className="flex flex-col gap-3 px-4 py-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6">
         <div className="shrink-0">
           <h3 className="text-base font-medium text-gray-800 dark:text-white/90">
             MyCashBack Users
@@ -219,118 +223,152 @@ export default function MyCashbackUsersTable() {
 
         {!isLoading && (
           <>
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                <thead className="bg-gray-50 dark:bg-gray-800">
-                  <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      User
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Email
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Phone
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Balance
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Status
-                    </th>
-                    <th className="px-6 py-3 text-right text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
-                  {rows.length === 0 ? (
+            {cardList && rows.length > 0 ? (
+              <div className="flex flex-col gap-3">
+                {rows.map((u) => (
+                  <AdminListCard
+                    key={u._id}
+                    title={
+                      [u.firstName, u.lastName].filter(Boolean).join(" ") ||
+                      u.email
+                    }
+                    subtitle={u.email}
+                    status={
+                      u.banned ? (
+                        <StatusTag className="bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200">
+                          Banned
+                        </StatusTag>
+                      ) : undefined
+                    }
+                    facts={[
+                      {
+                        label: "Phone",
+                        value: formatPhoneDisplay(u.phoneNumber),
+                      },
+                      { label: "Balance", value: primaryBalance(u) },
+                    ]}
+                    onClick={() => navigateToWithdrawDetail(u)}
+                  />
+                ))}
+              </div>
+            ) : null}
+            {!cardList ? (
+              <div className={ADMIN_TABLE_SCROLL_CLASS}>
+                <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+                  <thead className="bg-gray-50 dark:bg-gray-800">
                     <tr>
-                      <td colSpan={6} className="px-4 py-6">
-                        <NoData>No MyCashBack users match your search.</NoData>
-                      </td>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        User
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Email
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Phone
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Balance
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Status
+                      </th>
+                      <th className="px-6 py-3 text-right text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                        Actions
+                      </th>
                     </tr>
-                  ) : (
-                    rows.map((u) => (
-                      <tr
-                        key={u._id}
-                        title="Open user detail (withdraw)"
-                        className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800"
-                        onClick={() => navigateToWithdrawDetail(u)}
-                      >
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="flex items-center">
-                            <div className="h-10 w-10 flex-shrink-0">
-                              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-300 dark:bg-gray-600">
-                                <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
-                                  {u.firstName?.charAt(0)?.toUpperCase() ?? "?"}
-                                </span>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
+                    {rows.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="px-4 py-6">
+                          <NoData>
+                            No MyCashBack users match your search.
+                          </NoData>
+                        </td>
+                      </tr>
+                    ) : (
+                      rows.map((u) => (
+                        <tr
+                          key={u._id}
+                          title="Open user detail (withdraw)"
+                          className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800"
+                          onClick={() => navigateToWithdrawDetail(u)}
+                        >
+                          <td className="px-6 py-4 whitespace-nowrap">
+                            <div className="flex items-center">
+                              <div className="h-10 w-10 flex-shrink-0">
+                                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-300 dark:bg-gray-600">
+                                  <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
+                                    {u.firstName?.charAt(0)?.toUpperCase() ??
+                                      "?"}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="ml-4">
+                                <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                                  {[u.firstName, u.lastName]
+                                    .filter(Boolean)
+                                    .join(" ") || u.email}
+                                </div>
+                                <div className="flex items-center text-xs text-gray-500 dark:text-gray-400">
+                                  <span>ID: {u._id}</span>
+                                  <CopyButton
+                                    value={u._id}
+                                    title="Copy user ID"
+                                  />
+                                </div>
                               </div>
                             </div>
-                            <div className="ml-4">
-                              <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                                {[u.firstName, u.lastName]
-                                  .filter(Boolean)
-                                  .join(" ") || u.email}
-                              </div>
-                              <div className="flex items-center text-xs text-gray-500 dark:text-gray-400">
-                                <span>ID: {u._id}</span>
-                                <CopyButton
-                                  value={u._id}
-                                  title="Copy user ID"
-                                />
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="max-w-[200px] truncate px-6 py-4 text-sm text-gray-800 dark:text-gray-200">
-                          {u.email}
-                        </td>
-                        <td className="px-6 py-4 font-mono text-sm whitespace-nowrap text-gray-800 dark:text-gray-200">
-                          {formatPhoneDisplay(u.phoneNumber)}
-                        </td>
-                        <td className="px-6 py-4 text-sm whitespace-nowrap text-gray-800 dark:text-gray-200">
-                          {primaryBalance(u)}
-                        </td>
-                        <td className="px-6 py-4">
-                          {/* Banned takes the slot when present: it is rare,
+                          </td>
+                          <td className="max-w-[200px] truncate px-6 py-4 text-sm text-gray-800 dark:text-gray-200">
+                            {u.email}
+                          </td>
+                          <td className="px-6 py-4 font-mono text-sm whitespace-nowrap text-gray-800 dark:text-gray-200">
+                            {formatPhoneDisplay(u.phoneNumber)}
+                          </td>
+                          <td className="px-6 py-4 text-sm whitespace-nowrap text-gray-800 dark:text-gray-200">
+                            {primaryBalance(u)}
+                          </td>
+                          <td className="px-6 py-4">
+                            {/* Banned takes the slot when present: it is rare,
                               more urgent than link state, and this table is the
                               only place it surfaces. Otherwise the chip reports
                               whether a GoGoCash user explicitly links to this
                               account — never inferred, and reporting a link is
                               not creating one. */}
-                          {u.banned ? (
-                            <StatusTag className="bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200">
-                              Banned
-                            </StatusTag>
-                          ) : u.hasLinkedGoGoCashUser ? (
-                            <StatusTag className="bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200">
-                              Linked
-                            </StatusTag>
-                          ) : (
-                            <StatusTag className="bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300">
-                              Unlinked
-                            </StatusTag>
-                          )}
-                        </td>
-                        <td className="px-6 py-4 text-right">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              navigateToWithdrawDetail(u);
-                            }}
-                            className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium whitespace-nowrap text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-                          >
-                            View info
-                          </button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                            {u.banned ? (
+                              <StatusTag className="bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200">
+                                Banned
+                              </StatusTag>
+                            ) : u.hasLinkedGoGoCashUser ? (
+                              <StatusTag className="bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200">
+                                Linked
+                              </StatusTag>
+                            ) : (
+                              <StatusTag className="bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+                                Unlinked
+                              </StatusTag>
+                            )}
+                          </td>
+                          <td className="px-6 py-4 text-right">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigateToWithdrawDetail(u);
+                              }}
+                              className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium whitespace-nowrap text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                            >
+                              View info
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
 
             {pagination.totalPages > 1 && (
               <AdminPaginationBar

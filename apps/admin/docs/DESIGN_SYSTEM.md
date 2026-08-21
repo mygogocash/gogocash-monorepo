@@ -66,6 +66,17 @@ only reachable through a render.
 | `2xl`  | 1536px |
 | `3xl`  | 2000px | ultra-wide                                                   |
 
+**Phone / tablet vs desktop nav:** overlay drawer below **`lg` (1024px)**. JS and CSS must use the same cutoff (`ADMIN_DESKTOP_NAV_MIN_PX` in `src/context/SidebarContext.tsx`).
+
+### Responsive lists (phone + tablet)
+
+- **Frame:** hamburger + overlay + **bottom dock** below 1024px; desktop side menu from 1024px up. Dock shortcuts: Dashboard, Users, Brands, Withdraw, More (More opens the same overlay as the hamburger). Implemented in `src/layout/AdminDockNav.tsx`. Pad page content with `ADMIN_DOCK_CONTENT_PAD_CLASS`. Overlay and dimmer use `ADMIN_OVERLAY_GAP_CLASS` so they sit between the header and the dock, not on top of the dock.
+- **Phone + tablet (`< lg`):** each list row is an `AdminListCard` (`src/components/common/AdminListCard.tsx`). Gate with `useAdminCardList()` (same 1024px cutoff as the overlay menu). Card shows title, status, 2–4 facts, and the same Actions menu as the table row.
+- **Desktop (`lg`+):** keep the table. Wrap it in `ADMIN_TABLE_SCROLL_CLASS` (`src/lib/adminResponsive.ts`) so a wide table swipes inside the card, not the page.
+- **Toolbars:** `flex flex-col gap-3 sm:flex-row sm:flex-wrap`. Never a fixed large gap (`gap-20`).
+- **Pagination:** `AdminPaginationBar` stacks on a phone (`flex-col` → `sm:flex-row`).
+- **Primary actions:** full width on a phone (`w-full sm:w-auto`).
+
 ---
 
 ## 2. Typography
@@ -158,8 +169,8 @@ Never hand-roll image fallbacks: use `pathImage()` (`src/utils/helper.ts`) for U
 | `SecondaryButton` | 36px (`h-9`), `px-3`. `variant`: `default` / `blue`                                                                                          |
 | `SupportButton`   | 28px (`h-7`), `text-xs` outline, rendered as a Next `Link` (also exports `SUPPORT_BUTTON_CLASS` for native `<button>`s, e.g. pagination)     |
 | `TextButton`      | 36px borderless brand-blue text-link (inline actions)                                                                                        |
-| `SearchBar`       | 36px compact `text-xs` text input (`min-w-[200px]`)                                                                                          |
-| `SortByDropdown`  | 36px compact `text-xs` `<select>` (`min-w-[124px]`)                                                                                          |
+| `SearchBar`       | 36px compact `text-xs` text input (`w-full min-w-0` on phone, `sm:w-auto`)                                                                   |
+| `SortByDropdown`  | 36px compact `text-xs` `<select>` (`w-full min-w-0` on phone, `sm:w-auto`)                                                                   |
 
 **`src/components/common/`** — app building blocks:
 
@@ -170,6 +181,7 @@ Never hand-roll image fallbacks: use `pathImage()` (`src/utils/helper.ts`) for U
 | `SectionTabs`            | Reusable underlined sub-nav tab row (used by Users/Admin management tabs)                                                                                                         |
 | `ChartTab`               | Day/Week/Monthly/Quarterly/Annually chart toggle                                                                                                                                  |
 | `AdminPaginationBar`     | Standard list pagination                                                                                                                                                          |
+| `AdminListCard`          | Phone/tablet stand-in for one table row (title, facts, status, actions)                                                                                                           |
 | `AdminTableSkeleton`     | Loading state for tables                                                                                                                                                          |
 | `AdminQueryError`        | Standard error state for queries                                                                                                                                                  |
 | `SearchTable`            | Search input for tables                                                                                                                                                           |

@@ -32,8 +32,12 @@ import {
 import { usePermissions } from "@/hooks/usePermissions";
 import { canFetchForCountrySet, filterMarketOptions } from "@/lib/rbac";
 import type { WithdrawRequestForm } from "./types";
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { AdminListCard } from "@/components/common/AdminListCard";
+import { useAdminCardList } from "@/hooks/useAdminCardList";
 
 export default function WithdrawTable() {
+  const cardList = useAdminCardList();
   const { loading, error, getWithdraws, clearError } = useApi();
   const { countrySet = "all" } = usePermissions();
   const marketFilterOptions = filterMarketOptions(
@@ -346,6 +350,120 @@ export default function WithdrawTable() {
   // and once for everything already handled. A plain render function, NOT a
   // nested component — a component defined here would get a fresh identity on
   // every parent render and remount both tables (losing the open row menu).
+  const openWithdrawRow = (list: DataWithdrawsList) => {
+    setOpenActionsId(null);
+    setOpenModal(list);
+    setForm({
+      id: list._id,
+      file: null,
+      status: list.status,
+      rejection_reason: "",
+    });
+  };
+
+  const withdrawRowActions = (list: DataWithdrawsList) => (
+    <div
+      ref={openActionsId === list._id ? actionsDropdownRef : undefined}
+      className="relative inline-block"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpenActionsId((id) => (id === list._id ? null : list._id));
+        }}
+        className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+        aria-expanded={openActionsId === list._id}
+        aria-haspopup="true"
+      >
+        Actions
+        <svg
+          className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          aria-hidden
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M19 9l-7 7-7-7"
+          />
+        </svg>
+      </button>
+      {openActionsId === list._id && (
+        <div
+          className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
+          role="menu"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={(e) => {
+              e.stopPropagation();
+              openWithdrawRow(list);
+            }}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+          >
+            {list.status === "pending" ? "Update" : "View"}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={(e) => {
+              e.stopPropagation();
+              router.push(`/withdraw/${list.user_id?._id}?from=withdraw`);
+              setOpenActionsId(null);
+            }}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+          >
+            User withdrawal history
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
+  const renderRowsCards = (rows: DataWithdrawsList[] | undefined) => (
+    <div className="flex flex-col gap-3">
+      {rows?.map((list) => (
+        <AdminListCard
+          key={list._id}
+          title={list.user_id?.username || "N/A"}
+          subtitle={list.user_id?.email || "N/A"}
+          status={
+            <span
+              className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${statusBadgeClass(list.status)}`}
+            >
+              {list.status || "—"}
+            </span>
+          }
+          facts={[
+            { label: "Amount", value: <WithdrawAmountCell row={list} /> },
+            {
+              label: "Method",
+              value:
+                list.method === "web3"
+                  ? list.address || "N/A"
+                  : [list.bank_name, list.account_number]
+                      .filter(Boolean)
+                      .join(" · ") || "N/A",
+            },
+            { label: "Market", value: marketCellLabel(list.market) },
+            {
+              label: "Created",
+              value: formatDate(list.createdAt.toString()),
+            },
+          ]}
+          onClick={() => openWithdrawRow(list)}
+          actions={withdrawRowActions(list)}
+        />
+      ))}
+    </div>
+  );
+
   const renderRowsTable = (
     rows: DataWithdrawsList[] | undefined,
     /**
@@ -360,7 +478,7 @@ export default function WithdrawTable() {
       showReconciliationDetail = true,
     }: { showReconciliationDetail?: boolean } = {},
   ) => (
-    <div className="overflow-x-auto">
+    <div className={ADMIN_TABLE_SCROLL_CLASS}>
       <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
         <thead className="bg-gray-50 dark:bg-gray-800">
           <tr>
@@ -402,19 +520,7 @@ export default function WithdrawTable() {
               key={list._id}
               title="Click row for quick view"
               className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800"
-              onClick={() => {
-                setOpenActionsId(null);
-                setOpenModal(list);
-                setForm({
-                  id: list._id,
-                  file: null,
-                  status: list.status,
-                  // Starts empty: the operator types a reason only if they choose
-                  // Reject. Seeding it with the row's stored reason would re-submit
-                  // an old decision's text as if it were this one's.
-                  rejection_reason: "",
-                });
-              }}
+              onClick={() => openWithdrawRow(list)}
             >
               <td className="px-6 py-4 whitespace-nowrap">{index + 1}</td>
               {/* DETAIL — everything about the REQUEST rather than its
@@ -518,81 +624,7 @@ export default function WithdrawTable() {
                 </span>
               </td>
               <td className="relative px-6 py-4 text-sm font-medium whitespace-nowrap">
-                <div
-                  ref={
-                    openActionsId === list._id ? actionsDropdownRef : undefined
-                  }
-                  className="relative inline-block"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setOpenActionsId((id) =>
-                        id === list._id ? null : list._id,
-                      );
-                    }}
-                    className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-                    aria-expanded={openActionsId === list._id}
-                    aria-haspopup="true"
-                  >
-                    Actions
-                    <svg
-                      className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                      aria-hidden
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M19 9l-7 7-7-7"
-                      />
-                    </svg>
-                  </button>
-                  {openActionsId === list._id && (
-                    <div
-                      className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
-                      role="menu"
-                    >
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOpenModal(list);
-                          setForm({
-                            id: list._id,
-                            file: null,
-                            status: list.status,
-                            rejection_reason: "",
-                          });
-                          setOpenActionsId(null);
-                        }}
-                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                      >
-                        {list.status === "pending" ? "Update" : "View"}
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          router.push(
-                            `/withdraw/${list.user_id?._id}?from=withdraw`,
-                          );
-                          setOpenActionsId(null);
-                        }}
-                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                      >
-                        User withdrawal history
-                      </button>
-                    </div>
-                  )}
-                </div>
+                {withdrawRowActions(list)}
               </td>
             </tr>
           ))}
@@ -786,9 +818,11 @@ export default function WithdrawTable() {
                 </div>
               ) : (
                 <>
-                  {renderRowsTable(pendingLists?.data, {
-                    showReconciliationDetail: false,
-                  })}
+                  {cardList
+                    ? renderRowsCards(pendingLists?.data)
+                    : renderRowsTable(pendingLists?.data, {
+                        showReconciliationDetail: false,
+                      })}
                   {/* Never truncate in silence: an unpaged table that quietly
                       stops short reads as "that's all of them". */}
                   {pendingTruncated && (
@@ -816,7 +850,9 @@ export default function WithdrawTable() {
                   {pagination.total} total
                 </span>
               </div>
-              {renderRowsTable(lists?.data)}
+              {cardList
+                ? renderRowsCards(lists?.data)
+                : renderRowsTable(lists?.data)}
             </section>
 
             {/* Tags display for debugging */}
@@ -830,7 +866,7 @@ export default function WithdrawTable() {
 
             {/* Pagination */}
             {pagination.totalPages > 1 && (
-              <div className="mt-6 flex items-center justify-between">
+              <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="text-sm text-gray-500 dark:text-gray-400">
                   Showing {(pagination.page - 1) * pagination.limit + 1} to{" "}
                   {Math.min(

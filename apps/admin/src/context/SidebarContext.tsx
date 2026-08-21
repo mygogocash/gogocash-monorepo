@@ -1,6 +1,13 @@
 "use client";
 import React, { createContext, useContext, useState, useEffect } from "react";
 
+/** Matches Tailwind `lg` / header hamburger: overlay drawer below this width. */
+export const ADMIN_DESKTOP_NAV_MIN_PX = 1024;
+
+export function isAdminOverlayNav(widthPx: number): boolean {
+  return widthPx < ADMIN_DESKTOP_NAV_MIN_PX;
+}
+
 type SidebarContextType = {
   isExpanded: boolean;
   isMobileOpen: boolean;
@@ -38,7 +45,7 @@ export const SidebarProvider: React.FC<{ children: React.ReactNode }> = ({
 
   useEffect(() => {
     const update = () => {
-      setIsMobile(window.innerWidth < 768);
+      setIsMobile(isAdminOverlayNav(window.innerWidth));
     };
     update();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- layout flags only valid after window exists

@@ -1,5 +1,8 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { AdminListCard } from "@/components/common/AdminListCard";
+import { useAdminCardList } from "@/hooks/useAdminCardList";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -419,9 +422,27 @@ function ShopCreate(props: {
 }
 
 function BannerTable({ banners }: { banners: CatalogBanner[] }) {
+  const cardList = useAdminCardList();
   if (!banners.length) return <EmptyState label="banners" />;
+  if (cardList) {
+    return (
+      <div className="flex flex-col gap-3">
+        {banners.map((banner) => (
+          <AdminListCard
+            key={banner._id}
+            title={banner.title}
+            status={<StatusPill status={banner.status} />}
+            facts={[
+              { label: "Placement", value: banner.placement },
+              { label: "Target", value: banner.cta_type || "none" },
+            ]}
+          />
+        ))}
+      </div>
+    );
+  }
   return (
-    <div className="overflow-x-auto">
+    <div className={ADMIN_TABLE_SCROLL_CLASS}>
       <table className="min-w-full text-left text-sm">
         <thead className="text-xs text-gray-500 uppercase dark:text-gray-400">
           <tr>
@@ -465,9 +486,36 @@ function ShopTable({
   shops: CatalogShop[];
   canManage: boolean;
 }) {
+  const cardList = useAdminCardList();
   if (!shops.length) return <EmptyState label="shops" />;
+  if (cardList) {
+    return (
+      <div className="flex flex-col gap-3">
+        {shops.map((shop) => (
+          <AdminListCard
+            key={shop._id}
+            title={shop.brand_name}
+            subtitle={shop.shop_slug || shop.brand_slug}
+            status={<StatusPill status={shop.shop_status || "draft"} />}
+            facts={[
+              { label: "Visible", value: shop.shop_visible ? "Yes" : "No" },
+              {
+                label: "Owner",
+                value: shop.fulfillment_owner || "gogocash",
+              },
+            ]}
+          />
+        ))}
+        {!canManage ? (
+          <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+            Current role can preview shops but cannot edit catalog records.
+          </p>
+        ) : null}
+      </div>
+    );
+  }
   return (
-    <div className="overflow-x-auto">
+    <div className={ADMIN_TABLE_SCROLL_CLASS}>
       <table className="min-w-full text-left text-sm">
         <thead className="text-xs text-gray-500 uppercase dark:text-gray-400">
           <tr>
@@ -516,9 +564,41 @@ function ProductTable({
   products: CatalogProduct[];
   inventoryOnly: boolean;
 }) {
+  const cardList = useAdminCardList();
   if (!products.length) return <EmptyState label="products" />;
+  if (cardList) {
+    return (
+      <div className="flex flex-col gap-3">
+        {products.map((product) => {
+          const available = Math.max(
+            0,
+            product.inventory_quantity - (product.reserved_quantity ?? 0),
+          );
+          return (
+            <AdminListCard
+              key={product._id}
+              title={product.title}
+              subtitle={product.default_sku}
+              status={
+                !inventoryOnly ? (
+                  <StatusPill status={product.status} />
+                ) : undefined
+              }
+              facts={[
+                {
+                  label: "Price",
+                  value: money(product.price_amount, product.currency),
+                },
+                { label: "Available", value: String(available) },
+              ]}
+            />
+          );
+        })}
+      </div>
+    );
+  }
   return (
-    <div className="overflow-x-auto">
+    <div className={ADMIN_TABLE_SCROLL_CLASS}>
       <table className="min-w-full text-left text-sm">
         <thead className="text-xs text-gray-500 uppercase dark:text-gray-400">
           <tr>
@@ -572,9 +652,31 @@ function OrderTable({
   canManage: boolean;
   canRefund: boolean;
 }) {
+  const cardList = useAdminCardList();
   if (!orders.length) return <EmptyState label="orders" />;
+  if (cardList) {
+    return (
+      <div className="flex flex-col gap-3">
+        {orders.map((order) => (
+          <AdminListCard
+            key={order._id}
+            title={order.order_number}
+            subtitle={order.user_id}
+            status={<span>{order.status}</span>}
+            facts={[
+              { label: "Payment", value: String(order.payment_status ?? "—") },
+              {
+                label: "Total",
+                value: money(order.total_amount, order.currency),
+              },
+            ]}
+          />
+        ))}
+      </div>
+    );
+  }
   return (
-    <div className="overflow-x-auto">
+    <div className={ADMIN_TABLE_SCROLL_CLASS}>
       <table className="min-w-full text-left text-sm">
         <thead className="text-xs text-gray-500 uppercase dark:text-gray-400">
           <tr>

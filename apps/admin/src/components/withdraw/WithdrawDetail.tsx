@@ -1,4 +1,5 @@
 "use client";
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import Link from "next/link";
 import { fetcher, fetcherPost } from "@/lib/axios/client";
 import { formatDate, formatDateTime } from "@/lib/dateFormat";
@@ -1616,7 +1617,9 @@ const WithdrawDetail = () => {
                     </div>
                   </NoData>
                 ) : (
-                  <div className="overflow-x-auto rounded-xl border border-gray-200 px-4 py-1 dark:border-gray-700">
+                  <div
+                    className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-xl border border-gray-200 px-4 py-1 dark:border-gray-700`}
+                  >
                     <Table className="min-w-[820px] [&_td]:px-1 [&_th]:px-1">
                       <TableHeader className="border-gray-100 dark:border-gray-800">
                         <TableRow>
@@ -1887,7 +1890,9 @@ const WithdrawDetail = () => {
               </h3>
               {withdrawDetail?.user?.userLog &&
               withdrawDetail.user.userLog.length > 0 ? (
-                <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
+                <div
+                  className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-lg border border-gray-200 dark:border-gray-700`}
+                >
                   <table className="min-w-full text-sm">
                     <thead className="bg-gray-100 dark:bg-gray-800">
                       <tr>

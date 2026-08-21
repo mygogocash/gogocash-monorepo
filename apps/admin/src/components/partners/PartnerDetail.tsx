@@ -1,5 +1,6 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import Link from "next/link";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -236,7 +237,7 @@ export default function PartnerDetail({ partnerKey }: { partnerKey: string }) {
           Read-only in Phase 3. Structured editing lands in Phase 4 once we know
           what real partners need to see in the picker.
         </p>
-        <div className="mt-4 overflow-x-auto">
+        <div className={`mt-4 ${ADMIN_TABLE_SCROLL_CLASS}`}>
           <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
             <thead className="bg-gray-50 dark:bg-gray-900/40">
               <tr>
@@ -343,7 +344,7 @@ export default function PartnerDetail({ partnerKey }: { partnerKey: string }) {
           </div>
         ) : null}
 
-        <div className="mt-4 overflow-x-auto">
+        <div className={`mt-4 ${ADMIN_TABLE_SCROLL_CLASS}`}>
           <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
             <thead className="bg-gray-50 dark:bg-gray-900/40">
               <tr>

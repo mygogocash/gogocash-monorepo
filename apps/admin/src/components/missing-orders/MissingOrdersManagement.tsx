@@ -33,6 +33,9 @@ import {
   syncAutocompleteSearchInput,
 } from "@/lib/offerAutocompleteUi";
 import { fetchOffersList, offersListQueryKey } from "@/lib/query/offersQueries";
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { AdminListCard } from "@/components/common/AdminListCard";
+import { useAdminCardList } from "@/hooks/useAdminCardList";
 import Button from "@/components/ui/button/Button";
 import SecondaryButton from "@/components/ui/button/SecondaryButton";
 import { SUPPORT_BUTTON_CLASS } from "@/components/ui/button/SupportButton";
@@ -119,6 +122,7 @@ function MoneyCell({ amount }: { amount: number }) {
 }
 
 export default function MissingOrdersManagement() {
+  const cardList = useAdminCardList();
   const qc = useQueryClient();
   const { countrySet = "all" } = usePermissions();
   const canFetch = canFetchForCountrySet(countrySet);
@@ -573,7 +577,7 @@ export default function MissingOrdersManagement() {
           )}
 
           <div className="flex flex-wrap items-end justify-end gap-3">
-            <div className="w-full min-w-[16rem] sm:max-w-sm sm:flex-1">
+            <div className="w-full min-w-0 sm:max-w-sm sm:flex-1">
               <Autocomplete
                 id="missing-orders-brand"
                 options={pickerOptions}
@@ -642,174 +646,288 @@ export default function MissingOrdersManagement() {
             </p>
           ) : (
             <>
-              <div className="overflow-x-auto rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
-                <table className="w-full min-w-[720px] divide-y divide-gray-200 text-left text-sm dark:divide-gray-700">
-                  <thead className="bg-gray-50 dark:bg-gray-800">
-                    <tr>
-                      <th className="px-4 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase sm:px-6 dark:text-gray-400">
-                        User
-                      </th>
-                      <th className="px-4 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase sm:px-6 dark:text-gray-400">
-                        Brand
-                      </th>
-                      <th className="px-4 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase sm:px-6 dark:text-gray-400">
-                        Amount
-                      </th>
-                      <th className="px-4 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase sm:px-6 dark:text-gray-400">
-                        Status
-                      </th>
-                      <th className="px-4 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase sm:px-6 dark:text-gray-400">
-                        Actions
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
-                    {rows.map((c: MissingOrderClaim) => (
-                      <tr
-                        key={c.id}
-                        className="text-gray-800 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-gray-800"
-                      >
-                        <td className="px-4 py-3 whitespace-nowrap sm:px-6 sm:py-4">
-                          <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                            {c.userName}
-                          </div>
-                          <div className="flex items-center text-xs text-gray-500 dark:text-gray-400">
-                            <span className="font-mono">{c.userId}</span>
-                            <CopyButton value={c.userId} title="Copy user ID" />
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 whitespace-nowrap sm:px-6 sm:py-4">
-                          <div className="text-sm font-bold text-gray-900 dark:text-gray-100">
-                            {c.merchantName}
-                          </div>
-                          <div className="flex items-center text-xs font-semibold text-gray-700 dark:text-gray-300">
-                            <span className="font-mono">{c.orderId}</span>
-                            <CopyButton
-                              value={c.orderId}
-                              title="Copy order ID"
-                            />
-                          </div>
-                          <div className="text-xs font-semibold text-gray-700 dark:text-gray-300">
-                            {formatDate(c.purchaseDate)}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 whitespace-nowrap tabular-nums sm:px-6 sm:py-4">
-                          <MoneyCell amount={c.orderAmount} />
-                        </td>
-                        <td className="px-4 py-3 whitespace-nowrap sm:px-6 sm:py-4">
-                          <StatusTag className={claimStatusColor(c.status)}>
-                            {c.status.replace("_", " ")}
-                          </StatusTag>
-                          {c.status === "rejected" ? (
-                            c.rejectionReason ? (
-                              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                                Note Added
-                              </p>
-                            ) : (
-                              <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-                                Note Needed
-                              </p>
-                            )
-                          ) : null}
-                        </td>
-                        <td className="px-4 py-3 text-sm font-medium whitespace-nowrap sm:px-6 sm:py-4">
-                          <div
-                            ref={
-                              openActionsId === c.id
-                                ? actionsDropdownRef
-                                : undefined
+              {cardList ? (
+                <div className="flex flex-col gap-3">
+                  {rows.map((c: MissingOrderClaim) => (
+                    <AdminListCard
+                      key={c.id}
+                      title={c.userName}
+                      subtitle={c.userId}
+                      status={
+                        <StatusTag className={claimStatusColor(c.status)}>
+                          {c.status.replace("_", " ")}
+                        </StatusTag>
+                      }
+                      facts={[
+                        { label: "Brand", value: c.merchantName },
+                        { label: "Order", value: c.orderId },
+                        {
+                          label: "Amount",
+                          value: formatMoney(c.orderAmount),
+                        },
+                      ]}
+                      onClick={() => {
+                        setClaimId(c.id);
+                        setNoteType("admin");
+                        setRejNote("");
+                      }}
+                      actions={
+                        <div
+                          ref={
+                            openActionsId === c.id
+                              ? actionsDropdownRef
+                              : undefined
+                          }
+                          className="relative inline-block"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenActionsId((id) =>
+                                id === c.id ? null : c.id,
+                              )
                             }
-                            className="relative inline-block"
+                            className={`${SUPPORT_BUTTON_CLASS} gap-1`}
+                            aria-expanded={openActionsId === c.id}
+                            aria-haspopup="true"
                           >
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setOpenActionsId((id) =>
-                                  id === c.id ? null : c.id,
-                                )
-                              }
-                              className={`${SUPPORT_BUTTON_CLASS} gap-1`}
-                              aria-expanded={openActionsId === c.id}
-                              aria-haspopup="true"
+                            Actions
+                          </button>
+                          {openActionsId === c.id && (
+                            <div
+                              className="absolute top-full right-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-800"
+                              role="menu"
                             >
-                              Actions
-                              <svg
-                                className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                                aria-hidden
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setClaimId(c.id);
+                                  setNoteType("admin");
+                                  setRejNote("");
+                                  setOpenActionsId(null);
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
                               >
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  strokeWidth={2}
-                                  d="M19 9l-7 7-7-7"
-                                />
-                              </svg>
-                            </button>
-                            {openActionsId === c.id && (
-                              <div
-                                className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
-                                role="menu"
+                                Open
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  void approveClaim.mutateAsync(c.id);
+                                  setOpenActionsId(null);
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
                               >
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    setClaimId(c.id);
-                                    setNoteType("admin");
-                                    setRejNote("");
-                                    setOpenActionsId(null);
-                                  }}
-                                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                                >
-                                  Open
-                                </button>
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    void approveClaim.mutateAsync(c.id);
-                                    setOpenActionsId(null);
-                                  }}
-                                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                                >
-                                  Approve
-                                </button>
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    setClaimId(c.id);
-                                    setNoteType("rejection");
-                                    setRejNote("");
-                                    setOpenActionsId(null);
-                                  }}
-                                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                                >
-                                  Reject
-                                </button>
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  onClick={() => {
-                                    void assign.mutateAsync(c.id);
-                                    setOpenActionsId(null);
-                                  }}
-                                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                                >
-                                  Assign me
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        </td>
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setClaimId(c.id);
+                                  setNoteType("rejection");
+                                  setRejNote("");
+                                  setOpenActionsId(null);
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                              >
+                                Reject
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  void assign.mutateAsync(c.id);
+                                  setOpenActionsId(null);
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                              >
+                                Assign me
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      }
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div
+                  className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]`}
+                >
+                  <table className="w-full min-w-[720px] divide-y divide-gray-200 text-left text-sm dark:divide-gray-700">
+                    <thead className="bg-gray-50 dark:bg-gray-800">
+                      <tr>
+                        <th className="px-4 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase sm:px-6 dark:text-gray-400">
+                          User
+                        </th>
+                        <th className="px-4 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase sm:px-6 dark:text-gray-400">
+                          Brand
+                        </th>
+                        <th className="px-4 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase sm:px-6 dark:text-gray-400">
+                          Amount
+                        </th>
+                        <th className="px-4 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase sm:px-6 dark:text-gray-400">
+                          Status
+                        </th>
+                        <th className="px-4 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase sm:px-6 dark:text-gray-400">
+                          Actions
+                        </th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
+                      {rows.map((c: MissingOrderClaim) => (
+                        <tr
+                          key={c.id}
+                          className="text-gray-800 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-gray-800"
+                        >
+                          <td className="px-4 py-3 whitespace-nowrap sm:px-6 sm:py-4">
+                            <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                              {c.userName}
+                            </div>
+                            <div className="flex items-center text-xs text-gray-500 dark:text-gray-400">
+                              <span className="font-mono">{c.userId}</span>
+                              <CopyButton
+                                value={c.userId}
+                                title="Copy user ID"
+                              />
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap sm:px-6 sm:py-4">
+                            <div className="text-sm font-bold text-gray-900 dark:text-gray-100">
+                              {c.merchantName}
+                            </div>
+                            <div className="flex items-center text-xs font-semibold text-gray-700 dark:text-gray-300">
+                              <span className="font-mono">{c.orderId}</span>
+                              <CopyButton
+                                value={c.orderId}
+                                title="Copy order ID"
+                              />
+                            </div>
+                            <div className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                              {formatDate(c.purchaseDate)}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap tabular-nums sm:px-6 sm:py-4">
+                            <MoneyCell amount={c.orderAmount} />
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap sm:px-6 sm:py-4">
+                            <StatusTag className={claimStatusColor(c.status)}>
+                              {c.status.replace("_", " ")}
+                            </StatusTag>
+                            {c.status === "rejected" ? (
+                              c.rejectionReason ? (
+                                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                                  Note Added
+                                </p>
+                              ) : (
+                                <p className="mt-1 text-xs text-red-600 dark:text-red-400">
+                                  Note Needed
+                                </p>
+                              )
+                            ) : null}
+                          </td>
+                          <td className="px-4 py-3 text-sm font-medium whitespace-nowrap sm:px-6 sm:py-4">
+                            <div
+                              ref={
+                                openActionsId === c.id
+                                  ? actionsDropdownRef
+                                  : undefined
+                              }
+                              className="relative inline-block"
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOpenActionsId((id) =>
+                                    id === c.id ? null : c.id,
+                                  )
+                                }
+                                className={`${SUPPORT_BUTTON_CLASS} gap-1`}
+                                aria-expanded={openActionsId === c.id}
+                                aria-haspopup="true"
+                              >
+                                Actions
+                                <svg
+                                  className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
+                                  fill="none"
+                                  viewBox="0 0 24 24"
+                                  stroke="currentColor"
+                                  aria-hidden
+                                >
+                                  <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    strokeWidth={2}
+                                    d="M19 9l-7 7-7-7"
+                                  />
+                                </svg>
+                              </button>
+                              {openActionsId === c.id && (
+                                <div
+                                  className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
+                                  role="menu"
+                                >
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setClaimId(c.id);
+                                      setNoteType("admin");
+                                      setRejNote("");
+                                      setOpenActionsId(null);
+                                    }}
+                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                                  >
+                                    Open
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      void approveClaim.mutateAsync(c.id);
+                                      setOpenActionsId(null);
+                                    }}
+                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                                  >
+                                    Approve
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setClaimId(c.id);
+                                      setNoteType("rejection");
+                                      setRejNote("");
+                                      setOpenActionsId(null);
+                                    }}
+                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                                  >
+                                    Reject
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      void assign.mutateAsync(c.id);
+                                      setOpenActionsId(null);
+                                    }}
+                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                                  >
+                                    Assign me
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
               {listQ.data && (
                 <AdminPaginationBar
                   page={listQ.data.page}

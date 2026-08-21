@@ -1,5 +1,8 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { AdminListCard } from "@/components/common/AdminListCard";
+import { useAdminCardList } from "@/hooks/useAdminCardList";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getReferralConfig,
@@ -165,6 +168,7 @@ function ReferralConfigForm({
 }
 
 export default function ReferralManagement() {
+  const cardList = useAdminCardList();
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
   const [treeUser, setTreeUser] = useState<string | null>(null);
@@ -287,6 +291,79 @@ export default function ReferralManagement() {
     else if (action === "reject") void reject.mutateAsync(r.id);
   };
 
+  const referralActionsMenu = (r: Referral) => (
+    <div
+      ref={openActionsId === r.id ? actionsDropdownRef : undefined}
+      className="relative inline-block"
+    >
+      <button
+        type="button"
+        onClick={() => setOpenActionsId((id) => (id === r.id ? null : r.id))}
+        aria-expanded={openActionsId === r.id}
+        aria-haspopup="true"
+        className={`${SUPPORT_BUTTON_CLASS} gap-1`}
+      >
+        Actions
+        <svg
+          className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          aria-hidden
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M19 9l-7 7-7-7"
+          />
+        </svg>
+      </button>
+      {openActionsId === r.id && (
+        <div
+          className="absolute top-full right-0 left-auto z-50 mt-1 min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-800"
+          role="menu"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              runRowAction("tree", r);
+              setOpenActionsId(null);
+            }}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+          >
+            View Tree
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={r.status === "paid"}
+            onClick={() => {
+              runRowAction("approve", r);
+              setOpenActionsId(null);
+            }}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent dark:text-gray-200 dark:hover:bg-gray-700 dark:disabled:hover:bg-transparent"
+          >
+            Approve
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={r.status === "paid"}
+            onClick={() => {
+              runRowAction("reject", r);
+              setOpenActionsId(null);
+            }}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent dark:text-gray-200 dark:hover:bg-gray-700 dark:disabled:hover:bg-transparent"
+          >
+            Reject
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div className="space-y-8">
       {cfgQ.data && (
@@ -342,132 +419,84 @@ export default function ReferralManagement() {
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <div className="mt-4 overflow-x-auto">
-          <table className="min-w-full text-left text-sm">
-            <thead className="bg-gray-50 dark:bg-gray-800">
-              <tr>
-                <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                  Referrer
-                </th>
-                <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                  Referee
-                </th>
-                <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                  Status
-                </th>
-                <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                  Paid
-                </th>
-                <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-              {rows.map((r: Referral) => (
-                <tr key={r.id} className="text-gray-800 dark:text-gray-200">
-                  <td className="px-3 py-3">
-                    <div className="font-medium">{r.referrerName}</div>
-                    <div className="text-xs text-gray-500 dark:text-gray-400">
-                      {r.referrerEmail}
-                    </div>
-                  </td>
-                  <td className="px-3 py-3">
-                    <div className="font-medium">{r.refereeName}</div>
-                    <div className="text-xs text-gray-500 dark:text-gray-400">
-                      {r.refereeEmail}
-                    </div>
-                  </td>
-                  <td className="px-3 py-3">
-                    <StatusTag className={REFERRAL_STATUS_COLOR[r.status]}>
-                      {r.status}
-                    </StatusTag>
-                  </td>
-                  <td className="px-3 py-3 text-xs">
-                    <div>Sender : {r.referrerRewardPaid}</div>
-                    <div>Receiver : {r.refereeRewardPaid}</div>
-                  </td>
-                  <td className="relative px-3 py-3">
-                    <div
-                      ref={
-                        openActionsId === r.id ? actionsDropdownRef : undefined
-                      }
-                      className="relative inline-block"
-                    >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setOpenActionsId((id) => (id === r.id ? null : r.id))
-                        }
-                        aria-expanded={openActionsId === r.id}
-                        aria-haspopup="true"
-                        className={`${SUPPORT_BUTTON_CLASS} gap-1`}
-                      >
-                        Actions
-                        <svg
-                          className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                          aria-hidden
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M19 9l-7 7-7-7"
-                          />
-                        </svg>
-                      </button>
-                      {openActionsId === r.id && (
-                        <div
-                          className="absolute top-full right-0 left-auto z-50 mt-1 min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-800"
-                          role="menu"
-                        >
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              runRowAction("tree", r);
-                              setOpenActionsId(null);
-                            }}
-                            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-                          >
-                            View Tree
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            disabled={r.status === "paid"}
-                            onClick={() => {
-                              runRowAction("approve", r);
-                              setOpenActionsId(null);
-                            }}
-                            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent dark:text-gray-200 dark:hover:bg-gray-700 dark:disabled:hover:bg-transparent"
-                          >
-                            Approve
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            disabled={r.status === "paid"}
-                            onClick={() => {
-                              runRowAction("reject", r);
-                              setOpenActionsId(null);
-                            }}
-                            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent dark:text-gray-200 dark:hover:bg-gray-700 dark:disabled:hover:bg-transparent"
-                          >
-                            Reject
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </td>
+        {cardList ? (
+          <div className="mt-4 flex flex-col gap-3">
+            {rows.map((r: Referral) => (
+              <AdminListCard
+                key={r.id}
+                title={r.referrerName}
+                subtitle={r.referrerEmail}
+                status={
+                  <StatusTag className={REFERRAL_STATUS_COLOR[r.status]}>
+                    {r.status}
+                  </StatusTag>
+                }
+                facts={[
+                  { label: "Referee", value: r.refereeName },
+                  {
+                    label: "Paid",
+                    value: `Sender ${r.referrerRewardPaid} · Receiver ${r.refereeRewardPaid}`,
+                  },
+                ]}
+                actions={referralActionsMenu(r)}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className={`${ADMIN_TABLE_SCROLL_CLASS} mt-4`}>
+            <table className="min-w-full text-left text-sm">
+              <thead className="bg-gray-50 dark:bg-gray-800">
+                <tr>
+                  <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                    Referrer
+                  </th>
+                  <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                    Referee
+                  </th>
+                  <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                    Status
+                  </th>
+                  <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                    Paid
+                  </th>
+                  <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                    Actions
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                {rows.map((r: Referral) => (
+                  <tr key={r.id} className="text-gray-800 dark:text-gray-200">
+                    <td className="px-3 py-3">
+                      <div className="font-medium">{r.referrerName}</div>
+                      <div className="text-xs text-gray-500 dark:text-gray-400">
+                        {r.referrerEmail}
+                      </div>
+                    </td>
+                    <td className="px-3 py-3">
+                      <div className="font-medium">{r.refereeName}</div>
+                      <div className="text-xs text-gray-500 dark:text-gray-400">
+                        {r.refereeEmail}
+                      </div>
+                    </td>
+                    <td className="px-3 py-3">
+                      <StatusTag className={REFERRAL_STATUS_COLOR[r.status]}>
+                        {r.status}
+                      </StatusTag>
+                    </td>
+                    <td className="px-3 py-3 text-xs">
+                      <div>Sender : {r.referrerRewardPaid}</div>
+                      <div>Receiver : {r.refereeRewardPaid}</div>
+                    </td>
+                    <td className="relative px-3 py-3">
+                      {referralActionsMenu(r)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
         {listQ.data && (
           <AdminPaginationBar
             page={listQ.data.page}

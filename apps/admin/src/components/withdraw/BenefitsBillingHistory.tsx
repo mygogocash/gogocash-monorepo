@@ -1,5 +1,6 @@
 "use client";
 
+import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { useState } from "react";
 import NoData from "@/components/common/NoData";
 import SortByDropdown from "@/components/ui/button/SortByDropdown";
@@ -116,7 +117,7 @@ export default function BenefitsBillingHistory({
         </div>
       </div>
       {visibleBilling.length > 0 ? (
-        <div className="overflow-x-auto">
+        <div className={ADMIN_TABLE_SCROLL_CLASS}>
           <table className="min-w-full text-left text-sm">
             <thead className="bg-gray-50 dark:bg-gray-800">
               <tr>
