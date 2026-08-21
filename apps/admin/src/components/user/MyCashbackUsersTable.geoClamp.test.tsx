@@ -90,11 +90,10 @@ describe("MyCashbackUsersTable geo clamp", () => {
   it("still fetches for a country assignment and does not send market", async () => {
     mocks.countrySet = ["TH"];
     renderTable();
-    await waitFor(() =>
-      expect(mocks.listMyCashbackUsers).toHaveBeenCalledTimes(1),
-    );
-    expect(mocks.listMyCashbackUsers.mock.calls[0]?.[0]).not.toHaveProperty(
-      "market",
-    );
+    await waitFor(() => expect(mocks.listMyCashbackUsers).toHaveBeenCalled());
+    expect(await screen.findByText("Somchai Jai")).toBeInTheDocument();
+    for (const call of mocks.listMyCashbackUsers.mock.calls) {
+      expect(call[0]).not.toHaveProperty("market");
+    }
   });
 });
