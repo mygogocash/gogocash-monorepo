@@ -454,7 +454,9 @@ function CategoryNavItem({
   const styles = useThemedStyles(createCategoryDetailScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
-  const iconColor = active ? colors.onPrimaryDark : colors.accent;
+  const iconColor = active
+    ? pickThemed(colors, colors.white, colors.onPrimaryDark)
+    : colors.accent;
 
   return (
     <Link asChild href={categoryHref(category) as never}>
@@ -615,7 +617,7 @@ export function createCategoryDetailScreenStyles(colors: ThemeColors) {
     width: "100%",
   },
   categoryNavItemActive: {
-    backgroundColor: colors.primaryDark,
+    backgroundColor: pickThemed(colors, colors.accent, colors.primaryDark),
   },
   categoryIconCell: {
     alignItems: "center",
@@ -632,7 +634,7 @@ export function createCategoryDetailScreenStyles(colors: ThemeColors) {
     lineHeight: 20,
   },
   categoryNavTextActive: {
-    color: colors.onPrimaryDark,
+    color: pickThemed(colors, colors.white, colors.onPrimaryDark),
     fontWeight: "600",
   },
   resultsColumn: {

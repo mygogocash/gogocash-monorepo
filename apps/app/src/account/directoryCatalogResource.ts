@@ -193,6 +193,28 @@ export function normalizeCategoryListItems(
   return Array.isArray(payload?.data) ? payload.data : [];
 }
 
+const OTHERS_LABEL = "Others";
+const OTHERS_AFTER_LABEL = "Home & Living";
+
+/** Keep All first; park Others immediately under Home & Living when both exist. */
+export function orderDirectoryCategories(
+  categories: readonly string[],
+): string[] {
+  if (!categories.includes(OTHERS_LABEL)) {
+    return [...categories];
+  }
+  const withoutOthers = categories.filter((name) => name !== OTHERS_LABEL);
+  const anchorIndex = withoutOthers.indexOf(OTHERS_AFTER_LABEL);
+  if (anchorIndex < 0) {
+    return [...withoutOthers, OTHERS_LABEL];
+  }
+  return [
+    ...withoutOthers.slice(0, anchorIndex + 1),
+    OTHERS_LABEL,
+    ...withoutOthers.slice(anchorIndex + 1),
+  ];
+}
+
 export function mapBackendCategoryList(
   payload: CategoryListPayload | CategoryListItem[] | null | undefined,
 ): string[] {
@@ -200,7 +222,7 @@ export function mapBackendCategoryList(
     .map((item) => item.name?.trim())
     .filter((name): name is string => Boolean(name));
 
-  return ["All", ...names];
+  return orderDirectoryCategories(["All", ...names]);
 }
 
 /** name → icon_key for categories that have an admin-chosen key. */
@@ -248,7 +270,7 @@ export function resolveCategoryList(
     }
   }
 
-  return fallback;
+  return orderDirectoryCategories(fallback);
 }
 
 export function resolveCategoryIconKeys(

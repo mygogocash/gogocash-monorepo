@@ -151,7 +151,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       width: "100%",
     },
     productDiscoverySidebarButtonActive: {
-      backgroundColor: colors.primaryDark,
+      backgroundColor: pickThemed(colors, colors.accent, colors.primaryDark),
     },
     productDiscoverySidebarIconCell: {
       alignItems: "center",
@@ -168,7 +168,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       lineHeight: 20,
     },
     productDiscoverySidebarTextActive: {
-      color: colors.onPrimaryDark,
+      color: pickThemed(colors, colors.white, colors.onPrimaryDark),
       fontWeight: "500",
     },
     productDiscoveryFilterPanel: {
@@ -623,7 +623,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       width: "100%",
     },
     shopDirectoryCategoryButtonActive: {
-      backgroundColor: colors.primaryDark,
+      backgroundColor: pickThemed(colors, colors.accent, colors.primaryDark),
     },
     shopDirectoryCategoryIconCell: {
       alignItems: "center",
@@ -639,7 +639,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       lineHeight: 18,
     },
     shopDirectoryCategoryTextActive: {
-      color: colors.onPrimaryDark,
+      color: pickThemed(colors, colors.white, colors.onPrimaryDark),
       fontWeight: "500",
     },
     shopDirectoryMain: {
@@ -1319,7 +1319,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       padding: spacing.md,
     },
     discoverCategoryButtonActive: {
-      backgroundColor: colors.primaryDark,
+      backgroundColor: pickThemed(colors, colors.accent, colors.primaryDark),
     },
     discoverCategoryText: {
       color: colors.ink,
@@ -1329,7 +1329,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       fontWeight: typography.bodyWeight,
     },
     discoverCategoryTextActive: {
-      color: colors.onPrimaryDark,
+      color: pickThemed(colors, colors.white, colors.onPrimaryDark),
       fontWeight: "500",
     },
     productGrid: {

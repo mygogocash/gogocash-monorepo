@@ -38,17 +38,12 @@ function styleBlock(source: string, name: string): string {
 const onPrimaryDarkStyles = [
   ["src/components/CustomerRouteState.tsx", "actionText"],
   ["src/screens/CustomerAccountSettingsScreen.tsx", "pdpaPrimaryButtonText"],
-  ["src/screens/CustomerCategoryDetailScreen.tsx", "categoryNavTextActive"],
   ["src/screens/CustomerCategoryDetailScreen.tsx", "sortPillTextActive"],
   ["src/screens/CustomerCreditScoreScreen.tsx", "boostButtonText"],
   ["src/screens/CustomerCreditScoreScreen.tsx", "stateButtonText"],
   ["src/billing/GoGoPassBrandedCheckout.tsx", "primaryActionText"],
   ["src/screens/CustomerProfilePhoneScreen.tsx", "primaryActionText"],
   ["src/screens/CustomerSubscriptionScreen.tsx", "primaryActionText"],
-  [
-    "src/screens/discovery/customerDiscoveryStyles.ts",
-    "productDiscoverySidebarTextActive",
-  ],
   [
     "src/screens/discovery/customerDiscoveryStyles.ts",
     "productDiscoveryPillTextActive",
@@ -63,19 +58,11 @@ const onPrimaryDarkStyles = [
   ],
   [
     "src/screens/discovery/customerDiscoveryStyles.ts",
-    "shopDirectoryCategoryTextActive",
-  ],
-  [
-    "src/screens/discovery/customerDiscoveryStyles.ts",
     "shopDirectoryPillTextActive",
   ],
   [
     "src/screens/discovery/customerDiscoveryStyles.ts",
     "directorySortPillTextActive",
-  ],
-  [
-    "src/screens/discovery/customerDiscoveryStyles.ts",
-    "discoverCategoryTextActive",
   ],
   ["src/screens/discovery/customerDiscoveryStyles.ts", "productShopButtonText"],
 ] as const;
@@ -90,6 +77,12 @@ const onPrimaryDarkStyles = [
  * `colors.card`) is asserted by `referral-earn-card-aligned`. The guarantee moved with the
  * surface; it did not lapse.
  *
+ * Category asides (`shopDirectoryCategoryTextActive`,
+ * `productDiscoverySidebarTextActive`, `categoryNavTextActive`) left this list
+ * on 2026-08-22. The founder asked for WHITE label + icon on the selected
+ * category chip; white on primaryDark is 2.97:1, so the light-mode fill moved
+ * to `accent` and the guarantee lives in `selected-category-chip-contrast`.
+ *
  * `CustomerQuestScreen > historyChipTextActive` left this list on 2026-08-14.
  *
  * The founder asked for a WHITE label on the selected period chip, and white on
@@ -103,24 +96,8 @@ const onPrimaryDarkStyles = [
 
 const crossFileIconContracts = [
   [
-    "src/screens/CustomerCategoryDetailScreen.tsx",
-    "active ? colors.onPrimaryDark : colors.accent",
-  ],
-  [
-    "src/screens/discovery/BrandDirectoryCategoryAside.tsx",
-    "active ? colors.onPrimaryDark : colors.accent",
-  ],
-  [
     "src/screens/discovery/ProductDiscoveryCard.tsx",
     "color={colors.onPrimaryDark}",
-  ],
-  [
-    "src/screens/discovery/ProductDiscoverySidebar.tsx",
-    "active ? colors.onPrimaryDark : colors.accent",
-  ],
-  [
-    "src/screens/discovery/ShopDirectoryCategoryAside.tsx",
-    "active ? colors.onPrimaryDark : colors.accent",
   ],
 ] as const;
 

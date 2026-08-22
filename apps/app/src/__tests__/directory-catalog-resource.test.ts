@@ -6,6 +6,7 @@ import {
   mapBackendCategoryIconKeys,
   mapBackendCategoryList,
   mapCatalogBrandsToDirectoryStores,
+  orderDirectoryCategories,
   resolveCategoryExploreStores,
   resolveCategoryIconImages,
   resolveCategoryIconKeys,
@@ -153,6 +154,51 @@ describe("directoryCatalogResource", () => {
         { name: "Gifting", icon_key: "gift" },
       ]),
     ).toEqual(["All", "Travel", "Gifting"]);
+  });
+
+  it("orderDirectoryCategories > places Others immediately after Home & Living", () => {
+    expect(
+      orderDirectoryCategories([
+        "All",
+        "Shopping Platform",
+        "Travel",
+        "Others",
+        "Fashion",
+        "Home & Living",
+      ]),
+    ).toEqual([
+      "All",
+      "Shopping Platform",
+      "Travel",
+      "Fashion",
+      "Home & Living",
+      "Others",
+    ]);
+  });
+
+  it("orderDirectoryCategories > given no Home & Living > then Others stays last", () => {
+    expect(
+      orderDirectoryCategories(["All", "Travel", "Others", "Fashion"]),
+    ).toEqual(["All", "Travel", "Fashion", "Others"]);
+  });
+
+  it("mapBackendCategoryList > given production API order > then Others sits under Home & Living", () => {
+    expect(
+      mapBackendCategoryList([
+        { name: "Shopping Platform" },
+        { name: "Travel" },
+        { name: "Others" },
+        { name: "Fashion" },
+        { name: "Home & Living" },
+      ]),
+    ).toEqual([
+      "All",
+      "Shopping Platform",
+      "Travel",
+      "Fashion",
+      "Home & Living",
+      "Others",
+    ]);
   });
 
   it("mapBackendCategoryIconKeys > keeps admin-chosen icon_key by name", () => {

@@ -4,6 +4,7 @@ import { webShopDirectory } from "@mobile/design/webDesignParity";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { motion } from "@mobile/theme/motion";
+import { pickThemed } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
@@ -74,7 +75,7 @@ export function ShopDirectoryCategoryAside({
               <View style={styles.shopDirectoryCategoryIconCell}>
                 <CategoryGlyph
                   category={category}
-                  color={active ? colors.onPrimaryDark : colors.accent}
+                  color={active ? pickThemed(colors, colors.white, colors.onPrimaryDark) : colors.accent}
                   iconKey={categoryIconKeys?.[category]}
                   imageUrl={categoryIconImages?.[category]}
                   size={isDesktop ? 18 : 16}
