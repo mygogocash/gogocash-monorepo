@@ -226,8 +226,8 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.md,
     },
     productDiscoveryPillActive: {
-      backgroundColor: colors.primaryDark,
-      borderColor: colors.primaryDark,
+      backgroundColor: pickThemed(colors, colors.accent, colors.primaryDark),
+      borderColor: pickThemed(colors, colors.accent, colors.primaryDark),
     },
     productDiscoveryCashbackPillActive: {
       backgroundColor: colors.primarySoft,
@@ -241,7 +241,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       lineHeight: 16,
     },
     productDiscoveryPillTextActive: {
-      color: colors.onPrimaryDark,
+      color: pickThemed(colors, colors.white, colors.onPrimaryDark),
     },
     productDiscoveryCashbackPillTextActive: {
       color: colors.primaryDark,
@@ -692,8 +692,8 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.md,
     },
     shopDirectoryPillActive: {
-      backgroundColor: colors.primaryDark,
-      borderColor: colors.primaryDark,
+      backgroundColor: pickThemed(colors, colors.accent, colors.primaryDark),
+      borderColor: pickThemed(colors, colors.accent, colors.primaryDark),
     },
     shopDirectoryPillText: {
       color: colors.ink,
@@ -703,7 +703,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       lineHeight: 16,
     },
     shopDirectoryPillTextActive: {
-      color: colors.onPrimaryDark,
+      color: pickThemed(colors, colors.white, colors.onPrimaryDark),
     },
     // Unified sort-chip text (14 / 600) — mirrors the web app's text-sm font-semibold
     // sort pills and the category screen's sortPillText so every sort bar reads the same.
@@ -715,7 +715,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       lineHeight: 20,
     },
     directorySortPillTextActive: {
-      color: colors.onPrimaryDark,
+      color: pickThemed(colors, colors.white, colors.onPrimaryDark),
     },
     shopDirectorySortBlock: {
       gap: spacing.sm,

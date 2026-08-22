@@ -123,3 +123,51 @@ describe("Selected category chip — white label and icon", () => {
     ).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
   });
 });
+
+/*
+ * Founder call 2026-08-22 (follow-up): Sort by selected pills must match the
+ * category chips — WHITE label on the selected fill. Same fill/label pairing.
+ */
+describe("Selected sort-by chip — white label", () => {
+  it("light > selected sort fill deepens to accent so white can sit on it", () => {
+    expect(styleBody(discovery, "shopDirectoryPillActive")).toContain(
+      "backgroundColor: pickThemed(colors, colors.accent",
+    );
+    expect(styleBody(discovery, "productDiscoveryPillActive")).toContain(
+      "backgroundColor: pickThemed(colors, colors.accent",
+    );
+    expect(styleBody(categoryDetail, "sortPillActive")).toContain(
+      "backgroundColor: pickThemed(colors, colors.accent",
+    );
+  });
+
+  it("light > selected sort label is white", () => {
+    expect(styleBody(discovery, "directorySortPillTextActive")).toContain(
+      "pickThemed(colors, colors.white",
+    );
+    expect(styleBody(discovery, "shopDirectoryPillTextActive")).toContain(
+      "pickThemed(colors, colors.white",
+    );
+    expect(styleBody(discovery, "productDiscoveryPillTextActive")).toContain(
+      "pickThemed(colors, colors.white",
+    );
+    expect(styleBody(categoryDetail, "sortPillTextActive")).toContain(
+      "pickThemed(colors, colors.white",
+    );
+  });
+
+  it("dark > keeps the near-black sort label", () => {
+    expect(styleBody(discovery, "directorySortPillTextActive")).toContain(
+      "colors.onPrimaryDark",
+    );
+    expect(styleBody(discovery, "shopDirectoryPillTextActive")).toContain(
+      "colors.onPrimaryDark",
+    );
+    expect(styleBody(discovery, "productDiscoveryPillTextActive")).toContain(
+      "colors.onPrimaryDark",
+    );
+    expect(styleBody(categoryDetail, "sortPillTextActive")).toContain(
+      "colors.onPrimaryDark",
+    );
+  });
+});

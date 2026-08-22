@@ -38,7 +38,6 @@ function styleBlock(source: string, name: string): string {
 const onPrimaryDarkStyles = [
   ["src/components/CustomerRouteState.tsx", "actionText"],
   ["src/screens/CustomerAccountSettingsScreen.tsx", "pdpaPrimaryButtonText"],
-  ["src/screens/CustomerCategoryDetailScreen.tsx", "sortPillTextActive"],
   ["src/screens/CustomerCreditScoreScreen.tsx", "boostButtonText"],
   ["src/screens/CustomerCreditScoreScreen.tsx", "stateButtonText"],
   ["src/billing/GoGoPassBrandedCheckout.tsx", "primaryActionText"],
@@ -46,23 +45,11 @@ const onPrimaryDarkStyles = [
   ["src/screens/CustomerSubscriptionScreen.tsx", "primaryActionText"],
   [
     "src/screens/discovery/customerDiscoveryStyles.ts",
-    "productDiscoveryPillTextActive",
-  ],
-  [
-    "src/screens/discovery/customerDiscoveryStyles.ts",
     "productDiscoveryShopNowText",
   ],
   [
     "src/screens/discovery/customerDiscoveryStyles.ts",
     "productDiscoveryTermsCloseText",
-  ],
-  [
-    "src/screens/discovery/customerDiscoveryStyles.ts",
-    "shopDirectoryPillTextActive",
-  ],
-  [
-    "src/screens/discovery/customerDiscoveryStyles.ts",
-    "directorySortPillTextActive",
   ],
   ["src/screens/discovery/customerDiscoveryStyles.ts", "productShopButtonText"],
 ] as const;
@@ -82,6 +69,11 @@ const onPrimaryDarkStyles = [
  * on 2026-08-22. The founder asked for WHITE label + icon on the selected
  * category chip; white on primaryDark is 2.97:1, so the light-mode fill moved
  * to `accent` and the guarantee lives in `selected-category-chip-contrast`.
+ *
+ * Sort-by pills (`directorySortPillTextActive`, `shopDirectoryPillTextActive`,
+ * `productDiscoveryPillTextActive`, `sortPillTextActive`) left this list the
+ * same day. Founder follow-up: selected Sort by text must be white like the
+ * category chips. Same fill/label pairing; same contrast file.
  *
  * `CustomerQuestScreen > historyChipTextActive` left this list on 2026-08-14.
  *

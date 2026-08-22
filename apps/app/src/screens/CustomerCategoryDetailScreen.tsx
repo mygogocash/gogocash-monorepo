@@ -700,8 +700,8 @@ export function createCategoryDetailScreenStyles(colors: ThemeColors) {
     paddingVertical: 6,
   },
   sortPillActive: {
-    backgroundColor: colors.primaryDark,
-    borderColor: colors.primaryDark,
+    backgroundColor: pickThemed(colors, colors.accent, colors.primaryDark),
+    borderColor: pickThemed(colors, colors.accent, colors.primaryDark),
   },
   lowestSortPill: {
     paddingHorizontal: 16,
@@ -714,7 +714,7 @@ export function createCategoryDetailScreenStyles(colors: ThemeColors) {
     lineHeight: 20,
   },
   sortPillTextActive: {
-    color: colors.onPrimaryDark,
+    color: pickThemed(colors, colors.white, colors.onPrimaryDark),
   },
   storeCount: {
     color: colors.muted,
