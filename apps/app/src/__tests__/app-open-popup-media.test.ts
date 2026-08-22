@@ -14,10 +14,6 @@ import { mobileShellLayout } from "@mobile/design/webDesignParity";
 
 const DESKTOP_ART = "https://media.gogocash.co/popups/wide.png";
 const MOBILE_ART = "https://media.gogocash.co/popups/tall.png";
-const DESKTOP_ART_FETCHABLE =
-  "https://pub-c616887c1eed4e24b02759b6e995a101.r2.dev/popups/wide.png";
-const MOBILE_ART_FETCHABLE =
-  "https://pub-c616887c1eed4e24b02759b6e995a101.r2.dev/popups/tall.png";
 
 function popup(overrides: Partial<AppOpenPopup> = {}): AppOpenPopup {
   return {
@@ -46,16 +42,16 @@ describe("APP_OPEN_POPUP_IMAGE_WIDTH", () => {
 });
 
 describe("resolveAppOpenPopupImageUri", () => {
-  it("given a phone viewport > then picks the mobile artwork URL (via r2.dev fallback)", () => {
+  it("given a phone viewport > then picks the mobile artwork URL on media.gogocash.co", () => {
     const uri = resolveAppOpenPopupImageUri(popup(), PHONE_WIDTH);
 
-    expect(uri).toBe(MOBILE_ART_FETCHABLE);
+    expect(uri).toBe(MOBILE_ART);
   });
 
-  it("given a desktop viewport > then picks the desktop artwork URL (via r2.dev fallback)", () => {
+  it("given a desktop viewport > then picks the desktop artwork URL on media.gogocash.co", () => {
     const uri = resolveAppOpenPopupImageUri(popup(), DESKTOP_WIDTH);
 
-    expect(uri).toBe(DESKTOP_ART_FETCHABLE);
+    expect(uri).toBe(DESKTOP_ART);
   });
 
   it("given a phone viewport and no mobile artwork > then falls back to the desktop artwork", () => {

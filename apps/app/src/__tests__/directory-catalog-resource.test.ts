@@ -179,6 +179,20 @@ describe("directoryCatalogResource", () => {
     });
   });
 
+  it("resolveCategoryList > given production-shaped docs > then includes Shopping Platform and omits fixture-only Top-up / Recharge", () => {
+    expect(
+      resolveCategoryList(
+        "backend",
+        [
+          { name: "Shopping Platform", icon_key: "shopping" },
+          { name: "Travel", icon_key: "travel" },
+          { name: "Fashion", icon_key: "fashion" },
+        ],
+        ["All", "Travel", "Top-up / Recharge", "Others"],
+      ),
+    ).toEqual(["All", "Shopping Platform", "Travel", "Fashion"]);
+  });
+
   it("resolveCategoryList / resolveCategoryIconKeys > backend bare array > uses live docs", () => {
     const payload = [
       { name: "Travel", icon_key: "travel" },

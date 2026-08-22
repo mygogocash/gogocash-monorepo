@@ -44,5 +44,8 @@ describe("categoryIcons > icon_key parity with admin Policy Management", () => {
     expect(categoryIconsSource).toContain(
       "return categoryIcons[category] ?? Store",
     );
+    expect(categoryIconsSource).toContain('"Shopping Platform": ShoppingBag');
+    expect(categoryIconsSource).toMatch(/Travel:\s*Plane/);
+    expect(categoryIconsSource).toMatch(/Fashion:\s*Shirt/);
   });
 });

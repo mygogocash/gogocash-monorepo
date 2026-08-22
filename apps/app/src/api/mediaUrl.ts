@@ -7,19 +7,21 @@ const LOCAL_MEDIA_PREFIX = "local-media:";
 const REMOTE_URI_PREFIXES = ["https://", "http://", "data:", "blob:", "file:"] as const;
 
 /**
- * Production R2 custom domain (`media.gogocash.co`) hangs on many objects —
- * HTTP 200 + Content-Length with 0 body bytes until client timeout (verified
- * 2026-07-27 for Agoda / Supersports / TikTok Shop and, after a host purge,
- * most other brand logos). The same keys stream fine from the bucket's
- * managed r2.dev host. Default ON; set `EXPO_PUBLIC_MEDIA_R2_DEV_FALLBACK=0`
- * once the custom domain is healthy again.
+ * Emergency rewrite: `media.gogocash.co` → the bucket's managed r2.dev host.
+ *
+ * 2026-07-27: custom-domain HITs hung (HTTP 200 + Content-Length, 0 body bytes)
+ * for many brand logos, so this defaulted ON. 2026-08-22: the custom domain
+ * streams real WebP bodies again, and the r2.dev host SSL-fails
+ * (`ERR_SSL_UNRECOGNIZED_NAME_ALERT`) — every logo and home banner on
+ * app.gogocash.co then falls back to initials. Default is therefore OFF.
+ * Set `EXPO_PUBLIC_MEDIA_R2_DEV_FALLBACK=1` only if the custom domain hangs again.
  */
 const MEDIA_CUSTOM_DOMAIN_PREFIX = "https://media.gogocash.co/";
 const MEDIA_R2_DEV_FALLBACK_PREFIX =
   "https://pub-c616887c1eed4e24b02759b6e995a101.r2.dev/";
 
 function isMediaR2DevFallbackEnabled(): boolean {
-  return process.env.EXPO_PUBLIC_MEDIA_R2_DEV_FALLBACK !== "0";
+  return process.env.EXPO_PUBLIC_MEDIA_R2_DEV_FALLBACK === "1";
 }
 
 function rewriteBrokenMediaCustomDomain(url: string): string {

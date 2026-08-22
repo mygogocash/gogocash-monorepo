@@ -19,10 +19,20 @@ describe("resolveOfferMediaUrl", () => {
     ).toBe("https://media-staging.gogocash.co/brands/logo.png");
   });
 
-  // Field bug 2026-07-27: media.gogocash.co custom-domain HITs hang (HTTP 200 +
-  // Content-Length, 0 body bytes) for many brand logos (Agoda/Supersports/TikTok).
-  // The same R2 objects stream fine via the bucket's managed r2.dev host.
-  it("given a media.gogocash.co logo > then rewrites to the production R2.dev fallback host", () => {
+  // 2026-08-22: media.gogocash.co streams real WebP bodies again. The emergency
+  // r2.dev rewrite now SSL-fails (`ERR_SSL_UNRECOGNIZED_NAME_ALERT`), so every
+  // brand logo and home banner on app.gogocash.co falls back to initials.
+  // Default is therefore passthrough; opt back in with =1 if the custom domain hangs.
+  it("given a media.gogocash.co logo > then leaves the custom domain unchanged by default", () => {
+    expect(
+      resolveOfferMediaUrl(
+        "https://media.gogocash.co/brands/offer-media-agoda/logo.webp",
+      ),
+    ).toBe("https://media.gogocash.co/brands/offer-media-agoda/logo.webp");
+  });
+
+  it("given EXPO_PUBLIC_MEDIA_R2_DEV_FALLBACK=1 > then rewrites media.gogocash.co to the r2.dev host", () => {
+    vi.stubEnv("EXPO_PUBLIC_MEDIA_R2_DEV_FALLBACK", "1");
     expect(
       resolveOfferMediaUrl(
         "https://media.gogocash.co/brands/offer-media-agoda/logo.webp",
@@ -30,13 +40,6 @@ describe("resolveOfferMediaUrl", () => {
     ).toBe(
       "https://pub-c616887c1eed4e24b02759b6e995a101.r2.dev/brands/offer-media-agoda/logo.webp",
     );
-  });
-
-  it("given EXPO_PUBLIC_MEDIA_R2_DEV_FALLBACK=0 > then leaves media.gogocash.co unchanged", () => {
-    vi.stubEnv("EXPO_PUBLIC_MEDIA_R2_DEV_FALLBACK", "0");
-    expect(
-      resolveOfferMediaUrl("https://media.gogocash.co/brands/logo.webp"),
-    ).toBe("https://media.gogocash.co/brands/logo.webp");
   });
 });
 

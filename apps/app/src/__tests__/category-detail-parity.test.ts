@@ -372,4 +372,18 @@ describe("Category detail parity", () => {
       "webCategoryExploreHealthBeauty.categories.map(",
     );
   });
+
+  it("category chips > given live GET /offer/get-category/list > then the aside uses that list, not the fixture taxonomy", () => {
+    const screenFile = fs.readFileSync(
+      path.join(mobileRoot, "src/screens/CustomerCategoryDetailScreen.tsx"),
+      "utf8",
+    );
+    expect(screenFile).toContain("resolveCategoryList");
+    expect(screenFile).toContain("resolveCategoryChips(");
+    // Production has Shopping Platform and no Top-up / Recharge. Feeding the
+    // Health & Beauty fixture list directly made those chips lie.
+    expect(screenFile).not.toMatch(
+      /resolveCategoryChips\(\s*webCategoryExploreHealthBeauty\.categories/,
+    );
+  });
 });

@@ -64,6 +64,7 @@ export const categoryIcons: Record<string, IconComponent> = {
   "Health & Beauty": Sparkles,
   "Home & Living": Home,
   Marketplace: Store,
+  "Shopping Platform": ShoppingBag,
   Travel: Plane,
   "Top-up / Recharge": ShoppingBag,
   Others: CircleEllipsis,

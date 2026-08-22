@@ -17,6 +17,7 @@ import {
   resolveCategoryExploreStores,
   resolveCategoryIconImages,
   resolveCategoryIconKeys,
+  resolveCategoryList,
 } from "@mobile/account/directoryCatalogResource";
 import { useCategoryOfferBrowse } from "@mobile/account/useCategoryOfferBrowse";
 import { BrandCard } from "@mobile/components/BrandCard";
@@ -113,6 +114,11 @@ export function CustomerCategoryDetailScreen({ categoryName }: { categoryName?: 
     categoryResource.source,
     categoryResource.data,
   );
+  const directoryCategories = resolveCategoryList(
+    categoryResource.source,
+    categoryResource.data,
+    webCategoryExploreHealthBeauty.categories,
+  );
   const catalogSource = liveBackend ? "backend" : "fixtures";
   const stores = useMemo(
     () =>
@@ -155,6 +161,7 @@ export function CustomerCategoryDetailScreen({ categoryName }: { categoryName?: 
       <View style={[styles.categoryLayout, isDesktop ? styles.categoryLayoutDesktop : null]}>
         <CategoryAside
           activeCategory={category}
+          categories={directoryCategories}
           categoryIconImages={categoryIconImages}
           categoryIconKeys={categoryIconKeys}
           isDesktop={isDesktop}
@@ -332,11 +339,13 @@ const CATEGORY_CHIP_SCROLL_INSET = 12;
 
 function CategoryAside({
   activeCategory,
+  categories,
   categoryIconImages,
   categoryIconKeys,
   isDesktop,
 }: {
   activeCategory: string;
+  categories: readonly string[];
   categoryIconImages?: Readonly<Record<string, string>>;
   categoryIconKeys?: Readonly<Record<string, string>>;
   isDesktop: boolean;
@@ -345,14 +354,12 @@ function CategoryAside({
   const tc = useCopy();
   const scrollRef = useRef<ScrollView | null>(null);
   const chipOffsets = useRef<Record<string, number>>({});
-  // The member's actual category always gets a chip — see resolveCategoryChips.
+  // Live GET /offer/get-category/list when the resource is backend-backed;
+  // fixture taxonomy is only the fallback. The member's actual category always
+  // gets a chip — see resolveCategoryChips.
   const chips = useMemo(
-    () =>
-      resolveCategoryChips(
-        webCategoryExploreHealthBeauty.categories,
-        activeCategory,
-      ),
-    [activeCategory],
+    () => resolveCategoryChips(categories, activeCategory),
+    [activeCategory, categories],
   );
 
   /*
