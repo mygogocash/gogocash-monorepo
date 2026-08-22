@@ -173,11 +173,10 @@ describe('defaultGototrackMerchants — #953 v1 launch catalog', () => {
       (merchant) => merchant.brand_slug === 'klook',
     );
     expect(trip).toMatchObject({
-      offer_id: 4216,
+      offer_id: 5103,
       enabled: false,
-      supply_status: 'partner_required',
+      supply_status: 'catalog_offer',
     });
-    expect(trip?.supply_blocker).toMatch(/provider lookup|offer 4216/i);
     expect(klook).toMatchObject({ offer_id: 5164, enabled: false });
 
     const kkday = defaultGototrackMerchants.find(
@@ -202,7 +201,7 @@ describe('defaultGototrackMerchants — #953 v1 launch catalog', () => {
     expect(tiktok?.supply_blocker).toMatch(/partner link|provider offer/i);
   });
 
-  it.each(['merchant-tiktok-shop', 'merchant-trip-com'])(
+  it.each(['merchant-tiktok-shop'])(
     'refuses to enable partner-required brand %s even when explicitly selected',
     (merchantId) => {
       const options = parseSeedOptions(['--enable', merchantId]);

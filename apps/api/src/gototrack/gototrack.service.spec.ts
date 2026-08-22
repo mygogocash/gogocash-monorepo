@@ -1676,8 +1676,8 @@ describe('GototrackService — kill switch (A1)', () => {
 
 describe('GoGoTrack merchant seed catalog', () => {
   it('merchant seed > given the TH-active catalogue > then payable and partner-gated rows are explicit', () => {
-    // 49 = 47 provider-verifiable offers with Play-Store-verified consumer
-    // apps, plus TikTok Shop and Trip.com as disabled partner-gated identities.
+    // 49 = 48 provider-verifiable offers with Play-Store-verified consumer
+    // apps, plus TikTok Shop as the remaining partner-gated identity.
     expect(defaultGototrackMerchants).toHaveLength(49);
 
     // Catalogue-linked rows must always name a real offer_id that the mapping
@@ -1692,29 +1692,20 @@ describe('GoGoTrack merchant seed catalog', () => {
       defaultGototrackMerchants.filter(
         (merchant) => merchant.supply_status === 'catalog_offer',
       ),
-    ).toHaveLength(47);
+    ).toHaveLength(48);
     const partnerRequired = defaultGototrackMerchants.filter(
       (merchant) => merchant.supply_status === 'partner_required',
     );
-    expect(partnerRequired).toHaveLength(2);
-    expect(partnerRequired).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          brand_slug: 'tiktok-shop',
-          offer_id: 0,
-          network_merchant_id: 0,
-          enabled: false,
-          supply_blocker: expect.any(String),
-        }),
-        expect.objectContaining({
-          brand_slug: 'trip-com',
-          offer_id: 4216,
-          network_merchant_id: 0,
-          enabled: false,
-          supply_blocker: expect.any(String),
-        }),
-      ]),
-    );
+    expect(partnerRequired).toHaveLength(1);
+    expect(partnerRequired).toEqual([
+      expect.objectContaining({
+        brand_slug: 'tiktok-shop',
+        offer_id: 0,
+        network_merchant_id: 0,
+        enabled: false,
+        supply_blocker: expect.any(String),
+      }),
+    ]);
     expect(defaultGototrackMerchants).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

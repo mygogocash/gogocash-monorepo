@@ -83,9 +83,10 @@ const candidate = (
  * Scope: the original 29-brand review, the production TH catalogue refresh
  * on 2026-08-13 (Klook), and the 2026-08-19 international shopping/travel
  * pass. That pass only added leftover Involve offers whose Play listing title
- * AND developer match a consumer checkout surface. TikTok Shop and Trip.com
- * remain explicit partner-required rows: TikTok has no GoGoCash offer, while
- * Involve no longer returns Trip.com's local offer 4216.
+ * AND developer match a consumer checkout surface. TikTok Shop remains the
+ * only partner-required row (no GoGoCash offer). Trip.com was re-linked on
+ * 2026-08-22 to Involve live offer 5103 / merchant 103949 after Involve
+ * retired local offer 4216 / merchant 103062.
  */
 export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
   // The only fully mapped row: ids proven against Involve and live on preview.
@@ -178,10 +179,7 @@ export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
     'Trip.com',
     ['ctrip.english'],
     ['trip.com'],
-    4216,
-    0,
-    'partner_required',
-    'Involve live provider lookup returned no row for local offer 4216 on 2026-08-13.',
+    5103,
   ),
   candidate('klook', 'Klook', ['com.klook'], ['klook.com'], 5164),
   // Title "KKday - Everything travel", developer 酷遊天股份有限公司 / KKday.
