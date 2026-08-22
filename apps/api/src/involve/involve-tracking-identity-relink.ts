@@ -51,7 +51,7 @@ export function normalizeInvolveBrandName(value: unknown): string | null {
   return normalized || null;
 }
 
-export function involvePreviewHost(value: unknown): string | null {
+function involvePreviewHost(value: unknown): string | null {
   const safe = safeTrackingUrlOrNull(value);
   if (!safe) return null;
   try {
