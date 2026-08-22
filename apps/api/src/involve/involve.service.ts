@@ -73,6 +73,12 @@ import {
   unavailableAffiliateSyncPatch,
 } from 'src/affiliate/affiliate-commercial-sync';
 import {
+  buildInPlaceInvolveTrackingRelinkPatch,
+  findUniqueInvolveTrackingReplacement,
+  liveInvolveGenerateIds,
+  type InvolveTrackingFeedRow,
+} from './involve-tracking-identity-relink';
+import {
   GOTOTRACK_ACTIVATION_EVENT_COLLECTION,
   MANUAL_OFFER_ACTIVATION_SOURCE,
   MANUAL_OFFER_ACTIVATION_TTL_INDEX,
@@ -1978,9 +1984,28 @@ export class InvolveService implements OnModuleInit {
     ownerToken: string,
     attemptToken: string,
   ): Promise<DeeplinkCacheRow> {
+    const storedOffer = await this.offerModel
+      .findOne(
+        {
+          offer_id: identity.offer_id,
+          source: { $in: ['involve', null] },
+        },
+        'offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id',
+      )
+      .lean<{
+        _id?: Types.ObjectId;
+        offer_id?: number;
+        merchant_id?: number;
+        offer_name?: string;
+        preview_url?: string;
+        tracking_link?: string;
+        provider_offer_id?: number;
+        provider_merchant_id?: number;
+      } | null>();
+    const liveIds = storedOffer ? liveInvolveGenerateIds(storedOffer) : null;
     const providerInput = {
-      offer_id: identity.offer_id,
-      merchant_id: identity.merchant_id,
+      offer_id: liveIds?.offer_id ?? identity.offer_id,
+      merchant_id: liveIds?.merchant_id ?? identity.merchant_id,
       deeplink: canonicalRequestedDestination(identity.destination_url),
       user_id: userId,
     };
@@ -2008,7 +2033,11 @@ export class InvolveService implements OnModuleInit {
     // cooldown before they can be reclaimed.
     let deep: ResponseGenerateDeeplink;
     try {
-      deep = await this.createDeeplinkInvolveWithToken(providerInput, token);
+      deep = await this.generateInvolveDeeplinkWithTrackingRelink(
+        providerInput,
+        token,
+        storedOffer,
+      );
     } catch (error) {
       if (isDefinitiveProviderRejection(error)) {
         const status = providerHttpStatus(error) ?? 400;
@@ -2546,6 +2575,83 @@ export class InvolveService implements OnModuleInit {
       throw new Error(error.message || 'Failed to get offers');
     }
   }
+  private async generateInvolveDeeplinkWithTrackingRelink(
+    providerInput: CreateAffiliateDto & { user_id: string },
+    token: string,
+    storedOffer: {
+      _id?: Types.ObjectId;
+      offer_id?: number;
+      merchant_id?: number;
+      offer_name?: string;
+      preview_url?: string;
+      tracking_link?: string;
+      provider_offer_id?: number;
+      provider_merchant_id?: number;
+    } | null,
+  ): Promise<ResponseGenerateDeeplink> {
+    try {
+      return await this.createDeeplinkInvolveWithToken(providerInput, token);
+    } catch (error) {
+      if (
+        !isDefinitiveProviderRejection(error) ||
+        providerHttpStatus(error) !== 422
+      ) {
+        throw error;
+      }
+      const relinked = await this.relinkInvolveTrackingIdentity(storedOffer);
+      if (!relinked) throw error;
+      return this.createDeeplinkInvolveWithToken(
+        {
+          ...providerInput,
+          offer_id: relinked.provider_offer_id,
+          merchant_id: relinked.provider_merchant_id,
+        },
+        token,
+      );
+    }
+  }
+
+  private async relinkInvolveTrackingIdentity(
+    storedOffer: {
+      _id?: Types.ObjectId;
+      offer_id?: number;
+      merchant_id?: number;
+      offer_name?: string;
+      preview_url?: string;
+      tracking_link?: string;
+      provider_offer_id?: number;
+      provider_merchant_id?: number;
+    } | null,
+  ): Promise<{
+    provider_offer_id: number;
+    provider_merchant_id: number;
+  } | null> {
+    if (!storedOffer?._id) return null;
+    const index = await this.loadOfferIndex();
+    const already = liveInvolveGenerateIds(storedOffer);
+    if (
+      already &&
+      already.offer_id !== storedOffer.offer_id &&
+      index.has(already.offer_id)
+    ) {
+      return {
+        provider_offer_id: already.offer_id,
+        provider_merchant_id: already.merchant_id,
+      };
+    }
+    const replacement = findUniqueInvolveTrackingReplacement(storedOffer, [
+      ...index.values(),
+    ]);
+    if (!replacement) return null;
+    const patch = buildInPlaceInvolveTrackingRelinkPatch(replacement);
+    if (!patch) return null;
+    await this.offerModel.updateOne({ _id: storedOffer._id }, { $set: patch });
+    return {
+      provider_offer_id: patch.provider_offer_id,
+      provider_merchant_id: patch.provider_merchant_id,
+    };
+  }
+
   async findAll() {
     // Never hold the integrity transaction open while paging a provider API.
     // The fetched array is commercial input only; persistence remains fenced
@@ -2589,31 +2695,97 @@ export class InvolveService implements OnModuleInit {
     offers: readonly Record<string, unknown>[],
     session?: import('mongoose').ClientSession,
   ) {
-    const ids: number[] = [];
-    for (const offer of offers) {
-      const mapped = offer;
-      const offerId = mapped.offer_id as number;
+    const now = new Date();
+    const market = resolveConfiguredSyncMarket(process.env.INVOLVE_MARKET);
+    const feedRows: InvolveTrackingFeedRow[] = [];
+    const feedByOfferId = new Map<number, InvolveTrackingFeedRow>();
+    for (const mapped of offers) {
+      const offerId = Number(mapped.offer_id);
       if (!Number.isFinite(offerId) || offerId <= 0) continue;
+      feedRows.push(mapped);
+      if (!feedByOfferId.has(offerId)) feedByOfferId.set(offerId, mapped);
+    }
+
+    const claimedFeedOfferIds = new Set<number>();
+    const catalog = await this.offerModel
+      .find({
+        source: { $in: ['involve', null] },
+        disabled: { $ne: true },
+        status: { $nin: ['pending_review', 'rejected'] },
+      })
+      .select(
+        'offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id',
+      )
+      .lean<
+        Array<{
+          _id: Types.ObjectId;
+          offer_id?: number;
+          merchant_id?: number;
+          offer_name?: string;
+          preview_url?: string;
+          tracking_link?: string;
+          provider_offer_id?: number;
+          provider_merchant_id?: number;
+        }>
+      >();
+
+    for (const row of catalog) {
+      const catalogId = Number(row.offer_id);
+      if (Number.isFinite(catalogId) && feedByOfferId.has(catalogId)) continue;
+      const bound = Number(row.provider_offer_id);
+      if (Number.isFinite(bound) && bound > 0 && feedByOfferId.has(bound)) {
+        claimedFeedOfferIds.add(bound);
+        continue;
+      }
+      const replacement = findUniqueInvolveTrackingReplacement(row, feedRows);
+      if (!replacement) continue;
+      const patch = buildInPlaceInvolveTrackingRelinkPatch(replacement, now);
+      if (!patch) continue;
+      await this.offerModel.updateOne(
+        { _id: row._id },
+        { $set: patch },
+        session ? { session } : {},
+      );
+      claimedFeedOfferIds.add(patch.provider_offer_id);
+    }
+
+    const ids: number[] = [];
+    const writeOptions = session ? { session } : {};
+    for (const mapped of feedRows) {
+      const offerId = Number(mapped.offer_id);
       const update = buildManagedAffiliateSyncUpdate(
         'involve',
         mapped,
-        new Date(),
-        resolveConfiguredSyncMarket(process.env.INVOLVE_MARKET),
+        now,
+        market,
       );
       if (!update) continue;
       ids.push(offerId);
+      if (claimedFeedOfferIds.has(offerId)) {
+        // Brand already exists; refresh commercial fields on that card only.
+        await this.offerModel.updateOne(
+          {
+            source: { $in: ['involve', null] },
+            $or: [{ offer_id: offerId }, { provider_offer_id: offerId }],
+          },
+          { $set: update.$set },
+          writeOptions,
+        );
+        continue;
+      }
       await this.offerModel.updateOne(
         { source: { $in: ['involve', null] }, offer_id: offerId },
         update,
-        { upsert: true, ...(session ? { session } : {}) },
+        { upsert: true, ...writeOptions },
       );
     }
     if (ids.length > 0) {
       const filter = {
         source: { $in: ['involve', null] },
         offer_id: { $nin: ids },
+        $nor: [{ provider_offer_id: { $in: ids } }],
       } as never;
-      const update = { $set: unavailableAffiliateSyncPatch() };
+      const update = { $set: unavailableAffiliateSyncPatch(now) };
       if (session) {
         await this.offerModel.updateMany(filter, update, { session });
       } else {

@@ -47,6 +47,7 @@ describe('ConversionIngestService authoritative pull attribution', () => {
     };
     return {
       deeplinkModel,
+      offerModel,
       persisted,
       opsAlerts,
       service: new ConversionIngestService(
@@ -264,6 +265,26 @@ describe('ConversionIngestService authoritative pull attribution', () => {
       offer_id: 42,
       merchant_id: 7,
     });
+  });
+
+  it('accepts a mint issued on the catalog id after Involve retargeted tracking', async () => {
+    const { service, deeplinkModel, offerModel } = build(false);
+    offerModel.findOne.mockImplementation(() => ({
+      select: () => ({
+        lean: () => Promise.resolve({ offer_id: 4216, merchant_id: 103062 }),
+      }),
+    }));
+    deeplinkModel.exists.mockImplementation((filter: Record<string, unknown>) =>
+      Promise.resolve(
+        filter.offer_id === 4216 && filter.merchant_id === 103062
+          ? { _id: 'catalog-mint' }
+          : null,
+      ),
+    );
+
+    await expect(
+      service.hasIssuedMint(userId, 5103, 'involve', 103062),
+    ).resolves.toBe(true);
   });
 
   it('does not let a mint issued for a different offer satisfy hasIssuedMint (#1874)', async () => {

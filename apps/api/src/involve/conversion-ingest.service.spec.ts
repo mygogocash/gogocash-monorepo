@@ -367,6 +367,24 @@ describe('ConversionIngestService', () => {
     await expect(service.resolveMerchantId(4242)).resolves.toBe(0);
   });
 
+  it('resolveMerchantId > given a live brand retargeted onto a new Involve id > then resolves the catalog merchant', async () => {
+    offerModel.findOne = jest.fn((filter: Record<string, unknown>) => ({
+      select: jest.fn().mockReturnValue({
+        lean: jest
+          .fn()
+          .mockResolvedValue(
+            filter.offer_id === 5103
+              ? null
+              : Array.isArray((filter as { $or?: unknown }).$or)
+                ? { merchant_id: 103062 }
+                : null,
+          ),
+      }),
+    }));
+
+    await expect(service.resolveMerchantId(5103)).resolves.toBe(103062);
+  });
+
   it('upsertFromPostback > given valid token payload > then upserts conversion with merchant_id from offer', async () => {
     const result = await service.upsertFromPostback({
       conversion_id: '9001',

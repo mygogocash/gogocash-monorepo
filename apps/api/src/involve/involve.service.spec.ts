@@ -3546,9 +3546,8 @@ describe('InvolveService', () => {
       offerModel.updateMany = jest.fn().mockResolvedValue({});
       offerModel.aggregate.mockResolvedValue([]);
       offerModel.find.mockReturnValue({
-        select: jest.fn().mockReturnValue({
-          exec: jest.fn().mockResolvedValue([]),
-        }),
+        select: jest.fn().mockReturnThis(),
+        lean: jest.fn().mockResolvedValue([]),
       });
       jest.spyOn(service, 'getOfferAll').mockResolvedValue({
         data: {
@@ -3736,6 +3735,7 @@ describe('InvolveService', () => {
       expect(filter).toEqual({
         source: { $in: ['involve', null] },
         offer_id: { $nin: [1, 2] },
+        $nor: [{ provider_offer_id: { $in: [1, 2] } }],
       });
       expect(options).toEqual({ session: { id: 'integrity-session' } });
       expect(update.$set).toEqual(
@@ -3752,7 +3752,78 @@ describe('InvolveService', () => {
       expect(categoryIntegrity.withIntegrityMutation).toHaveBeenCalledTimes(1);
     });
 
+    it('findAll > given a live brand whose Involve id moved > then retargets tracking on that card and does not insert a second brand', async () => {
+      primeFindAll();
+      const catalogId = new Types.ObjectId();
+      offerModel.find.mockReturnValue({
+        select: jest.fn().mockReturnThis(),
+        lean: jest.fn().mockResolvedValue([
+          {
+            _id: catalogId,
+            offer_id: 4216,
+            merchant_id: 103062,
+            offer_name: 'Trip.com - CPS',
+            preview_url: 'https://www.trip.com/index',
+          },
+        ]),
+      });
+      jest.spyOn(service, 'getOfferAll').mockResolvedValue({
+        data: {
+          data: [
+            {
+              offer_id: 5103,
+              merchant_id: 103949,
+              offer_name: 'Trip.com - CPS',
+              preview_url: 'https://www.trip.com/index',
+              tracking_link:
+                'https://invl.app/aff_m?offer_id=103949&aff_id=23854&source=ia_api_offer',
+              commissions: [{ Hotel: '3.92%' }],
+            },
+          ],
+          nextPage: null,
+        },
+      } as never);
+
+      await service.findAll();
+
+      const relink = offerModel.updateOne.mock.calls.find((call: unknown[]) =>
+        (call[0] as { _id?: Types.ObjectId })._id?.equals?.(catalogId),
+      );
+      expect(relink?.[1].$set).toEqual(
+        expect.objectContaining({
+          tracking_link:
+            'https://invl.app/aff_m?offer_id=103949&aff_id=23854&source=ia_api_offer',
+          provider_offer_id: 5103,
+          provider_merchant_id: 103949,
+        }),
+      );
+      expect(relink?.[1].$set).not.toHaveProperty('offer_name');
+      expect(relink?.[1].$set).not.toHaveProperty('offer_id');
+      expect(relink?.[1].$set).not.toHaveProperty('disabled');
+      expect(relink?.[2]?.upsert).toBeUndefined();
+
+      const upsertNewBrand = offerModel.updateOne.mock.calls.filter(
+        (call: unknown[]) =>
+          (call[2] as { upsert?: boolean } | undefined)?.upsert === true,
+      );
+      expect(upsertNewBrand).toHaveLength(0);
+
+      const commercialRefresh = offerModel.updateOne.mock.calls.find(
+        (call: unknown[]) =>
+          Boolean((call[0] as { $or?: unknown }).$or) &&
+          (call[1] as { $set?: { commissions?: unknown } }).$set?.commissions,
+      );
+      expect(commercialRefresh?.[1].$set).toEqual(
+        expect.objectContaining({
+          commissions: [{ Hotel: '3.92%' }],
+          partner_availability: 'available',
+        }),
+      );
+      expect(commercialRefresh?.[1].$set).not.toHaveProperty('tracking_link');
+    });
+
     it('findAll > given no valid provider offers > never runs a $nin:[] availability pass', async () => {
+      primeFindAll();
       offerModel.updateMany = jest.fn().mockResolvedValue({});
       jest.spyOn(service, 'getOfferAll').mockResolvedValue({
         data: {

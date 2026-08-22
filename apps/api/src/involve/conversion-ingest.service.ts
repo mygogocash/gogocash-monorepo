@@ -340,6 +340,20 @@ export class ConversionIngestService {
       return explicit.merchant_id ?? 0;
     }
 
+    const relinked = await this.offerModel
+      .findOne({
+        source: 'involve',
+        $or: [
+          { provider_offer_id: offerId },
+          { provider_merchant_id: offerId },
+        ],
+      })
+      .select('merchant_id')
+      .lean();
+    if (relinked) {
+      return relinked.merchant_id ?? 0;
+    }
+
     const legacy = await this.offerModel
       .findOne({ offer_id: offerId, source: { $exists: false } })
       .select('merchant_id')
@@ -422,7 +436,38 @@ export class ConversionIngestService {
       offer_id: offerId,
       merchant_id: merchantId,
     });
-    return found !== null;
+    if (found !== null) return true;
+    if (source !== 'involve') return false;
+    const catalog = await this.offerModel
+      .findOne({
+        source: { $in: ['involve', null] },
+        $or: [
+          { provider_offer_id: offerId },
+          { provider_merchant_id: offerId },
+        ],
+      })
+      .select('offer_id merchant_id')
+      .lean<{ offer_id?: number; merchant_id?: number } | null>();
+    const catalogOfferId = Number(catalog?.offer_id);
+    const catalogMerchantId = Number(catalog?.merchant_id);
+    if (
+      !Number.isSafeInteger(catalogOfferId) ||
+      catalogOfferId <= 0 ||
+      !Number.isSafeInteger(catalogMerchantId) ||
+      catalogMerchantId <= 0
+    ) {
+      return false;
+    }
+    if (catalogOfferId === offerId && catalogMerchantId === merchantId) {
+      return false;
+    }
+    const relinkedMint = await this.deeplinkModel.exists({
+      ...sourceFilter,
+      user_id: new Types.ObjectId(userId),
+      offer_id: catalogOfferId,
+      merchant_id: catalogMerchantId,
+    });
+    return relinkedMint !== null;
   }
 
   /**
