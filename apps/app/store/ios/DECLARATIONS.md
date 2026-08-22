@@ -40,28 +40,65 @@ external merchant sites.
 
 ASC → App Review Information → Sign-in required → provide credentials + notes.
 
-### Recommended: email/password
+Never put the demo password in this file, git, chat, or EAS JSON. It lives
+only in App Store Connect.
 
-1. Create `appstore-review@gogocash.co` (or similar) on production.
-2. Paste username + password into Review Information.
-3. Notes:
+### This resubmit: 0.7.0 (20)
+
+Submission `64251591-0394-46a3-a9d5-10d3111b83bd` was rejected again on
+2026-08-16 under **Guideline 2.1(a)** (could not sign in) and **Guideline
+4.1(b)** (copycats / brand authorization). Apple's screenshot is the email
+form with both legal boxes unchecked and Sign in disabled.
+
+1. Create a **Thai-market** production user (`appstore-review@gogocash.co` or
+   keep the mailbox that already works). Thai market so the reviewer never
+   hits the non-TH crypto payout tab.
+2. Sign in on a real iPhone as that user: tick both legal boxes, then email
+   login. Confirm Home, Wallet, Quest, and Profile load.
+3. Paste username + password into ASC App Review Information only.
+4. Replace Review Notes with the block below. Do **not** tell the reviewer to
+   tap Apple or Google on this IPA — third-party social is hidden (4.8 rail).
 
 ```text
-1. Open GoGoCash.
-2. A consent prompt appears on first launch. Either choice continues; nothing
-   is restricted by declining. This prompt is analytics consent required by
-   Thailand's PDPA. It is not a cookie or tracking prompt: the iOS app has no
-   web view and sets no cookies, and the app does not track users, so App
-   Tracking Transparency does not apply.
-3. Tap Log in / Sign in.
-4. Tap "Use email instead", below the phone number field.
-5. Enter the credentials in this form.
-6. Home shows offers / brands after sign-in.
-7. Wallet shows balance; payout methods are PromptPay / bank — do not complete
-   a real withdrawal during review unless asked.
-8. Account deletion: Profile → Account Settings → delete, or
-   https://app.gogocash.co/account-deletion
+SIGN-IN (required — Guideline 2.1)
 
+1. First launch may show an analytics consent sheet. Either choice continues.
+   This is Thailand PDPA analytics consent. The iOS app has no WebView and
+   sets no cookies. We do not track users. App Tracking Transparency does
+   not apply.
+2. You will land on Sign in. Tick BOTH checkboxes:
+   - Privacy Notice and Terms of Service
+   - Age 20+ / legal capacity under Thai law
+   Sign in stays disabled until both are ticked. That is expected.
+3. If the screen shows a phone field, tap "Use email instead".
+4. Use the Email and Password in App Review Information (not phone OTP).
+5. After sign-in, Home shows live cashback offers. Wallet, GoGoLink, Quest,
+   and Profile are in the tab bar.
+
+This is version 0.7.0 (20), bundle co.gogocash.app, the official GoGoCash
+iOS app operated with https://gogocash.co. See the Resolution Center reply
+for company authorization (Guideline 4.1).
+
+Do not complete a real withdrawal. Payout methods are PromptPay / Thai bank.
+
+Account deletion: Profile → Account Settings → delete, or
+https://app.gogocash.co/account-deletion
+
+Sign-in options on this binary: email+password and phone OTP.
+Third-party social login is not offered on this iOS build.
+```
+
+The 13 Aug 2026 4.8 / 5.1.2(i) notes still matter historically. This IPA hid
+Google rather than adding Sign in with Apple. A later IPA that restores
+Google **must** ship Apple first; until then do not paste the Apple/Google
+paragraph into Review Notes for 0.7.0 (20).
+
+### Next IPA only (Sign in with Apple)
+
+Use this block **after** a binary that actually shows Apple above Google
+(Phase B). Not for the 0.7.0 (20) resubmit.
+
+```text
 Sign-in options on iOS are Sign in with Apple, Google, phone number with SMS
 one-time code, and email with password. Sign in with Apple is presented first,
 above Google. It requests only name and email, fully supports Hide My Email —
@@ -74,15 +111,39 @@ Settings > Apple ID > Sign-In & Security > Sign in with Apple > GoGoCash > Stop
 Using Apple ID.
 ```
 
-Both added paragraphs exist because of the 2026-08-13 rejection
-(`64251591-0394-46a3-a9d5-10d3111b83bd`): Guideline 4.8 for login services and
-5.1.2(i) for the consent prompt. Keep them in Review Notes until Sign in with
-Apple ships — a reviewer who has to infer either answer is a reviewer who can
-reach the wrong one twice.
+### Guideline 4.1 — Resolution Center reply
 
-Step 4 is worded literally on purpose. The screen leads with a phone number
-field; "Use email instead" is the link that switches paths, and a reviewer
-looking for an "Email" button will not find one.
+Paste into the 2026-08-16 App Review thread. Attach company registration PDF
+in ASC; do not commit that PDF here.
+
+```text
+Hello App Review,
+
+GoGoCash is our own product. We are not impersonating a third-party brand.
+
+- App name: GoGoCash
+- Bundle ID: co.gogocash.app
+- Website and privacy policy: https://gogocash.co
+  Privacy: https://gogocash.co/privacy-notice
+- Apple Developer account and App Store Connect listing are in the name of
+  the same operator (Kunanon Jarat).
+- Attached: company registration for the legal entity that owns the GoGoCash
+  brand and operates gogocash.co.
+
+Merchant names in the listing (Shopee, Lazada, and others) are cashback
+partner stores reached through our affiliate network. The app does not claim
+to be those companies. Users leave GoGoCash to check out on the merchant site.
+
+We have also added a demo email/password in App Review Information with
+pre-populated production content so you can sign in (tick both consent
+checkboxes first).
+
+Please continue review of version 0.7.0 (20).
+
+Thank you,
+Kunanon Jarat
+GoGoCash
+```
 
 ### Contact
 

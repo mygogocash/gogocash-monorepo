@@ -59,21 +59,31 @@ Play Console → **App content → App access** → provide credentials + steps.
 
 ### Recommended: email/password reviewer account
 
-1. Founder creates a dedicated account on production
-   (e.g. `play-review@gogocash.co` or similar) with a strong password.
-2. Paste email + password into App access.
-3. Steps for reviewers:
+Live production reviewer mailbox (password only in Play Console, never git):
+`playstore-review@gogocash.co`. Thai-market account so review stays on
+PromptPay / bank payout, not the non-TH crypto tab.
+
+1. Create that user **in the app** (email signup, both legal boxes ticked).
+2. Play Console → **App content → App access** → All or some features
+   restricted → add instructions + username + password.
+3. Steps for reviewers (paste):
 
 ```text
-1. Open GoGoCash.
-2. Tap Log in / Sign in.
-3. Choose Email (or the email/password path shown on the login screen).
-4. Enter the credentials provided in this form.
-5. After sign-in you should reach Home with offers / brands.
-6. Wallet and withdraw screens show balance and payout methods (PromptPay / bank);
-   do not submit a real withdrawal during review unless instructed.
-7. Account deletion (policy): Profile / Account Settings → delete account, or
-   use the public URL https://app.gogocash.co/account-deletion
+1. Open GoGoCash from Google Play (production or the track under review).
+2. First launch may show an analytics consent sheet. Either choice continues.
+3. On Sign in, tick BOTH checkboxes:
+   - Privacy Notice and Terms of Service
+   - Age 20+ / legal capacity under Thai law
+   Sign in stays disabled until both are ticked.
+4. Use Email (tap "Use email instead" if you see a phone field). Do not use
+   Google or phone OTP.
+5. Username: playstore-review@gogocash.co
+   Password: (the value in this App access form)
+6. Home shows live cashback offers. Wallet, GoGoLink, Quest, and Profile
+   are in the tab bar. Wallet may be 0 THB.
+7. Do not submit a real withdrawal. Payout methods are PromptPay / Thai bank.
+8. Account deletion: Profile → Account Settings → delete, or
+   https://app.gogocash.co/account-deletion
 ```
 
 ### Optional: phone OTP path

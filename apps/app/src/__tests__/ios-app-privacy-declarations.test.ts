@@ -91,6 +91,32 @@ describe("iOS App Privacy declarations kit (#1124)", () => {
     expect(banner).not.toMatch(/tc\(webCookieConsentBanner\.(title|allow)\)/);
   });
 
+  it("store kit > given 16 Aug 2026 2.1(a) rejection > then review notes teach the checkbox email path", () => {
+    // Submission 64251591-0394-46a3-a9d5-10d3111b83bd, resubmit of 0.7.0 (20).
+    // Apple's screenshot is the email form with both legal boxes unchecked and
+    // Sign in disabled. Notes that still tell the reviewer to tap Apple/Google
+    // on THIS binary send them into a wall — that IPA hides third-party social
+    // (4.8 rail). A later IPA with Sign in with Apple has its own section.
+    expect(declarations).toMatch(/Guideline 2\.1/);
+    expect(declarations).toMatch(/tick BOTH checkboxes/i);
+    expect(declarations).toMatch(/Privacy Notice and Terms of Service/);
+    expect(declarations).toMatch(/Age 20/);
+    expect(declarations).toMatch(/0\.7\.0 \(20\)/);
+    expect(declarations).toMatch(
+      /Third-party social login is not offered on this iOS build/i,
+    );
+    expect(declarations).not.toMatch(/REPLACE_WITH|CHANGE_ME|TODO_FILL/i);
+  });
+
+  it("store kit > given 16 Aug 2026 4.1(b) rejection > then the ownership reply is paste-ready", () => {
+    expect(declarations).toMatch(/Guideline 4\.1/);
+    expect(declarations).toMatch(/Bundle ID: co\.gogocash\.app/);
+    expect(declarations).toContain("https://gogocash.co");
+    expect(declarations).toMatch(/not impersonating/i);
+    expect(declarations).toMatch(/Resolution Center/i);
+    expect(declarations).not.toMatch(/password\s*[:=]\s*\S+/i);
+  });
+
   it("store kit > given phone-only listing > then tablet is not claimed", () => {
     expect(appConfig).toMatch(/supportsTablet:\s*false/);
     expect(listing).toMatch(/phone-only|supportsTablet:\s*false/i);

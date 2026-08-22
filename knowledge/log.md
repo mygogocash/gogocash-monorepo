@@ -8,6 +8,11 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-08-22** — Added [app-store-review](./delivery/app-store-review.md).
+  Updated [play-production-access](./delivery/play-production-access.md)
+  (Open testing 0.9.0/81 published; Production 81 in review; version-code 81
+  cannot be re-uploaded) and [eas-profiles](./delivery/eas-profiles.md)
+  (`production-open` → Play `beta` draft).
 - **2026-07-28** — Updated [banners](./content/banners.md) (#1116: hardcoded
   post-login text intro retired; CMS Modal popups are the only home overlay)
   and [auth-providers](./identity/auth-providers.md) (#1118: Google/Firebase

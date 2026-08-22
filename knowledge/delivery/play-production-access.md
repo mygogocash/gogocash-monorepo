@@ -3,7 +3,7 @@ type: Runbook
 title: Play production access
 description: Live production-access gate, closed-test receipt, and safe Android submit sequence.
 tags: [audience:internal, delivery, android, google-play]
-timestamp: 2026-08-14T00:00:00+07:00
+timestamp: 2026-08-22T00:00:00+07:00
 ---
 
 # Play production access
@@ -34,6 +34,34 @@ Play reports:
 The closed release is not a public production release. The provider counter,
 production-access approval, a successful production submission, and an actual
 public rollout are separate receipts.
+
+## 2026-08-22 track receipts (not a production grant)
+
+EAS AAB: **0.9.0 (81)**, build `df9f7fc0-026e-46ef-ba73-3c1a553439ed`,
+profile `production-closed`, git `6a9c6607`. Same artifact on multiple tracks.
+
+| Track | Status 2026-08-22 | How |
+| --- | --- | --- |
+| Closed testing (`alpha`) | 81 already ingested (EAS `production-closed` submit). Re-upload of 81 is rejected (`Version code 81 has already been used`) | Add from library |
+| Open testing (`beta`) | **Published** (full rollout). Console submit 20, 11:04 | Library / Open testing draft, then review |
+| Production | **In review**, `Start full rollout`, managed publishing **off** | Console Publishing overview, not `eas submit --profile production` |
+
+Submit profile `production-open` (`track: beta`, `releaseStatus: draft`) exists
+for the next **new** version code. It cannot re-upload 81.
+
+Play Console App access reviewer: `playstore-review@gogocash.co` (Thai-market
+app account). Password only in Play Console. Paste kit:
+[apps/app/store/play/DECLARATIONS.md](../../apps/app/store/play/DECLARATIONS.md).
+
+The 2026-08-14 “production application disabled” UI readback is superseded as
+an observation: Console accepted a Production review submission on 2026-08-22.
+That does **not** flip `PLAY_PRODUCTION_ACCESS` to `granted`. Flip only after
+Play **publishes** production or emails a dated access grant. Until then:
+
+- keep Closed testing live (≥12 testers);
+- treat Production **in review** as pending, not a public listing URL;
+- do not run `eas submit --profile production` just because the Console
+  accepted a draft.
 
 ## Why the production submit fails
 

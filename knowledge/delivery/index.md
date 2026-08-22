@@ -26,7 +26,8 @@ the `.githooks/` git hooks stay load-bearing — no longer the only gate. See
 - [media-buckets](./media-buckets.md) — ⚠️ the staging R2 bucket is load-bearing for production
 - [deploy-lanes](./deploy-lanes.md) — what actually deploys what
 - [ota-vs-native](./ota-vs-native.md) — when OTA works and when a rebuild is mandatory
-- [play-production-access](./play-production-access.md) - live Play production gate, closed-test receipt, and safe Android submit sequence
+- [play-production-access](./play-production-access.md) — live Play production gate, Open/Closed/Production receipts, `production-open` submit profile
+- [app-store-review](./app-store-review.md) — live iOS review status, 2.1 demo login, 4.1 ownership reply, Sign in with Apple signing blocker
 - [legacy-gcp](./legacy-gcp.md) — Retained for rollback only. Do not decommission without an explicit signal.
 - [integration-scope](./integration-scope.md) — what is excluded in backend mode, what must keep working
 - [eas-profiles](./eas-profiles.md) — build profiles, the SDK pin, the iOS credentials blocker

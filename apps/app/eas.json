@@ -213,6 +213,12 @@
         "releaseStatus": "completed"
       }
     },
+    "production-open": {
+      "android": {
+        "track": "beta",
+        "releaseStatus": "draft"
+      }
+    },
     "production-internal": {
       "android": {
         "track": "internal",

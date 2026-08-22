@@ -3,7 +3,7 @@ type: Environment
 title: EAS build profiles
 description: Which profile targets which API, Android perf knobs, and the iOS credentials blocker.
 tags: [audience:internal, delivery, mobile]
-timestamp: 2026-07-28T00:00:00Z
+timestamp: 2026-08-22T00:00:00+07:00
 ---
 
 # EAS build profiles
@@ -22,7 +22,17 @@ Android compute on Depot uses `eas build --local` — see
 | `production`        | canonical `api.gogocash.co` / `app.gogocash.co` store AAB — **2 ABIs** + `resourceClass: large` |
 | `production-closed` | inherits production config, isolated OTA channel, Play closed track `GoGoCash Alpha`            |
 
-The `beta` profile exists only for rollback/reproduction of the former lane.
+Submit-only (no matching build profile):
+
+| Submit profile    | Play track | `releaseStatus` | Use |
+| ----------------- | ---------- | --------------- | --- |
+| `production-closed` | `alpha` (Closed testing / GoGoCash Alpha) | `completed` | Default closed cohort |
+| `production-open` | `beta` (Open testing) | `draft` | Same production-closed AAB; Play Console “Open testing”. Version codes already ingested cannot be re-uploaded — **Add from library** |
+| `production` | `production` | `draft` | Public listing. Executable gate still `gated` until a dated Play grant. Console may still accept a human draft — see [play-production-access](./play-production-access.md) |
+
+Do not reuse submit profile `beta` for Open testing. That entry still targets closed `alpha` for the legacy staging-API lane.
+
+The `beta` **build** profile exists only for rollback/reproduction of the former lane.
 New closed-track and store submissions use `production-closed` or `production`;
 production output must never contain a `*-beta` hostname.
 

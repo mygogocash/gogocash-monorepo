@@ -118,10 +118,13 @@ update the value here deliberately.
   center behind its settings link. `.maestro/flows/consent-prompt-no-cookie-language.yaml`
   asserts exactly this on-device; run it against a fresh install, since the
   prompt shows once per install and a dismissed one makes it pass vacuously.
-- Review Notes in App Store Connect carry the sign-in path and the
-  "not a cookie prompt / ATT does not apply" paragraph from
-  `apps/app/store/ios/DECLARATIONS.md`. Both were rejection causes on
-  2026-08-13; do not submit without them.
+- Review Notes in App Store Connect carry the sign-in path from
+  `apps/app/store/ios/DECLARATIONS.md`. Match the **binary in review**:
+  0.7.0 (20) is email + phone only (tick both legal checkboxes first). Do
+  not tell reviewers to tap Apple on that IPA. The 2026-08-16 rejection of
+  submission `64251591-0394-46a3-a9d5-10d3111b83bd` is Guideline 2.1(a)
+  (demo login in App Review Information) and 4.1(b) (brand ownership reply).
+  Recovery: `docs/superpowers/plans/2026-08-22-ios-app-review-2-1-4-1.md`.
 - PostHog events appear only with consent and in the production project.
 - App Store Connect upload requires no unexpected capabilities or permission
   purpose strings.

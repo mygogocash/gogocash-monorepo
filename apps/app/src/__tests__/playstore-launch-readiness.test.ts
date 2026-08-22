@@ -73,6 +73,20 @@ describe("Play Store launch readiness", () => {
     });
   });
 
+  it("production-open submit > given Play open testing > then it stages the production-closed AAB as a beta draft", () => {
+    // Play Console "Open testing" is the system track `beta`. The console
+    // label is not addressable. `releaseStatus: draft` is required: open
+    // testing is user-facing (anyone can join), and there is no rollback for
+    // a binary already rolled out. Founder still Preview/confirm + send to
+    // Google review in the console. Do not reuse submit.beta — that profile
+    // still targets closed `alpha` for the legacy staging-API lane.
+    expect(easJson.build["production-open"]).toBeUndefined();
+    expect(easJson.submit["production-open"].android).toEqual({
+      track: "beta",
+      releaseStatus: "draft",
+    });
+  });
+
   it("closedtest profile > given the 14-day closed-test clock > then it builds a store AAB on staging config", () => {
     // Personal Play accounts must run a 12-tester/14-day closed test before
     // production. This profile lets the clock start before the production

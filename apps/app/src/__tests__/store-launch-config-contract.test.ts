@@ -38,6 +38,7 @@ const EXPECTED_SUBMIT_TRACKS: Record<string, string> = {
   beta: "alpha",
   production: "production",
   "production-closed": "alpha",
+  "production-open": "beta",
   "production-gogopass": "production",
   // Internal testing for a production-channel binary. Deliberately its own
   // entry rather than reusing `preview`: that profile belongs to the staging

@@ -77,6 +77,18 @@ describe('evaluatePlaySubmitGate', () => {
     assert.equal(verdict.allowed, true);
   });
 
+  it('given the open testing lane > then production-open is allowed while production stays gated', () => {
+    const verdict = evaluatePlaySubmitGate({
+      platform: 'android',
+      profile: 'production-open',
+      receipt: gatedReceipt,
+      today: '2026-08-15',
+    });
+
+    assert.equal(verdict.allowed, true);
+    assert.equal(verdict.track, 'beta');
+  });
+
   it('given iOS > then the production profile is untouched by a Play track gate', () => {
     // `docs/APPSTORE_LAUNCH.md` submits `--platform ios --profile production`,
     // and build 20 reached App Review on 2026-08-14 through exactly that lane. A
