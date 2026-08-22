@@ -55,6 +55,8 @@ import {
   InvolveShop,
 } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { isTrustedInvolveTrackingLink } from 'src/affiliate/tracking-link-authority';
+import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
+import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 import {
   AFFILIATE_MINT_RESERVATION_COLLECTION,
   AFFILIATE_MINT_RESERVATION_LEGACY_TTL_INDEX,
@@ -79,6 +81,11 @@ import {
   type InvolveTrackingFeedRow,
 } from './involve-tracking-identity-relink';
 import {
+  classifyInvolveTrackingHop,
+  mapPool,
+  type InvolveTrackingHopClass,
+} from './involve-tracking-hop';
+import {
   GOTOTRACK_ACTIVATION_EVENT_COLLECTION,
   MANUAL_OFFER_ACTIVATION_SOURCE,
   MANUAL_OFFER_ACTIVATION_TTL_INDEX,
@@ -86,6 +93,21 @@ import {
 } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 
 export { AFFILIATE_MINT_RESERVATION_COLLECTION } from './schemas/affiliate-mint-reservation.schema';
+
+function headerString(value: unknown): string | null {
+  if (typeof value === 'string' && value.trim()) return value.trim();
+  if (Array.isArray(value) && typeof value[0] === 'string' && value[0].trim()) {
+    return value[0].trim();
+  }
+  return null;
+}
+
+function omitAvailabilityRevive(
+  update: NonNullable<ReturnType<typeof buildManagedAffiliateSyncUpdate>>,
+) {
+  const { partner_availability: _availability, ...restSet } = update.$set;
+  return { $set: restSet, $setOnInsert: update.$setOnInsert };
+}
 
 export class InvolveConversionSyncError extends Error {
   readonly code: string;
@@ -2657,13 +2679,16 @@ export class InvolveService implements OnModuleInit {
     // The fetched array is commercial input only; persistence remains fenced
     // below and still cannot mutate Brand/Offer presentation or curation.
     const offers = await this.fetchInvolveCommercialOffers();
-    return this.categoryIntegrity.withNormalWrite({
+    const persisted = await this.categoryIntegrity.withNormalWrite({
       legacy: () => this.persistInvolveCommercialData(offers),
       enforced: () =>
         this.categoryIntegrity.withIntegrityMutation((session) =>
           this.persistInvolveCommercialData(offers, session),
         ),
     });
+    // Hop probes are HTTP. Keep them outside the integrity transaction.
+    await this.hidePausedInvolveTrackingHops();
+    return persisted;
   }
 
   /**
@@ -2714,7 +2739,7 @@ export class InvolveService implements OnModuleInit {
         status: { $nin: ['pending_review', 'rejected'] },
       })
       .select(
-        'offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id',
+        'offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id partner_availability',
       )
       .lean<
         Array<{
@@ -2726,8 +2751,22 @@ export class InvolveService implements OnModuleInit {
           tracking_link?: string;
           provider_offer_id?: number;
           provider_merchant_id?: number;
+          partner_availability?: string;
         }>
       >();
+
+    const catalogUnavailableIds = new Set<number>();
+    for (const row of catalog) {
+      if (row.partner_availability !== 'unavailable') continue;
+      const catalogId = Number(row.offer_id);
+      if (Number.isFinite(catalogId) && catalogId > 0) {
+        catalogUnavailableIds.add(catalogId);
+      }
+      const bound = Number(row.provider_offer_id);
+      if (Number.isFinite(bound) && bound > 0) {
+        catalogUnavailableIds.add(bound);
+      }
+    }
 
     for (const row of catalog) {
       const catalogId = Number(row.offer_id);
@@ -2761,6 +2800,11 @@ export class InvolveService implements OnModuleInit {
       );
       if (!update) continue;
       ids.push(offerId);
+      const keepUnavailable =
+        !claimedFeedOfferIds.has(offerId) && catalogUnavailableIds.has(offerId);
+      const nextUpdate = keepUnavailable
+        ? omitAvailabilityRevive(update)
+        : update;
       if (claimedFeedOfferIds.has(offerId)) {
         // Brand already exists; refresh commercial fields on that card only.
         await this.offerModel.updateOne(
@@ -2768,14 +2812,14 @@ export class InvolveService implements OnModuleInit {
             source: { $in: ['involve', null] },
             $or: [{ offer_id: offerId }, { provider_offer_id: offerId }],
           },
-          { $set: update.$set },
+          { $set: nextUpdate.$set },
           writeOptions,
         );
         continue;
       }
       await this.offerModel.updateOne(
         { source: { $in: ['involve', null] }, offer_id: offerId },
-        update,
+        nextUpdate,
         { upsert: true, ...writeOptions },
       );
     }
@@ -2793,6 +2837,77 @@ export class InvolveService implements OnModuleInit {
       }
     }
     return offers;
+  }
+
+  /**
+   * Involve can still list a campaign while the tracking hop is a pause
+   * interstitial. Mark those catalog cards unavailable so Shop Now cannot
+   * send a member there. Never unhides — feed presence already revived
+   * live campaigns, and unavailable rows stay down unless this run relinked.
+   */
+  private async hidePausedInvolveTrackingHops() {
+    const rows = await this.offerModel
+      .find({
+        source: { $in: ['involve', null] },
+        tracking_link: { $type: 'string' },
+        ...ACTIVE_OFFER_FILTER,
+      })
+      .select('_id offer_id tracking_link')
+      .lean<
+        Array<{
+          _id: Types.ObjectId;
+          offer_id?: number;
+          tracking_link?: string;
+        }>
+      >();
+
+    const pausedIds: Types.ObjectId[] = [];
+    await mapPool(rows, 6, async (row) => {
+      const url = safeTrackingUrlOrNull(row.tracking_link);
+      if (!url) return;
+      const hop = await this.probeInvolveTrackingHop(url);
+      if (hop === 'paused_interstitial') pausedIds.push(row._id);
+    });
+    if (pausedIds.length === 0) return;
+    await this.offerModel.updateMany(
+      { _id: { $in: pausedIds } },
+      { $set: unavailableAffiliateSyncPatch() },
+    );
+    this.logger.warn(
+      `Involve tracking hop paused; hid ${pausedIds.length} catalog brand(s)`,
+    );
+  }
+
+  private async probeInvolveTrackingHop(
+    url: string,
+  ): Promise<InvolveTrackingHopClass> {
+    try {
+      const res = await axios.get(url, {
+        timeout: 12000,
+        maxRedirects: 0,
+        validateStatus: () => true,
+        maxContentLength: 200_000,
+        responseType: 'text',
+        headers: {
+          Accept: 'text/html,application/xhtml+xml',
+          'User-Agent':
+            'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+        },
+      });
+      return classifyInvolveTrackingHop({
+        status: res.status,
+        location: headerString(res.headers?.location),
+        body: typeof res.data === 'string' ? res.data : null,
+      });
+    } catch (error: unknown) {
+      const response = axios.isAxiosError(error) ? error.response : undefined;
+      if (!response) return 'unknown';
+      return classifyInvolveTrackingHop({
+        status: response.status,
+        location: headerString(response.headers?.location),
+        body: typeof response.data === 'string' ? response.data : null,
+      });
+    }
   }
 
   async getCategoryList() {

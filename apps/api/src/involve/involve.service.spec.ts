@@ -3822,6 +3822,135 @@ describe('InvolveService', () => {
       expect(commercialRefresh?.[1].$set).not.toHaveProperty('tracking_link');
     });
 
+    it('findAll > given an unavailable brand still listed in the feed > then refreshes commercial fields without unhiding it', async () => {
+      primeFindAll();
+      offerModel.find.mockReturnValue({
+        select: jest.fn().mockReturnThis(),
+        lean: jest.fn().mockResolvedValue([
+          {
+            _id: new Types.ObjectId(),
+            offer_id: 3317,
+            merchant_id: 102163,
+            offer_name: 'Double A Thailand',
+            partner_availability: 'unavailable',
+          },
+        ]),
+      });
+      jest.spyOn(service, 'getOfferAll').mockResolvedValue({
+        data: {
+          data: [
+            {
+              offer_id: 3317,
+              merchant_id: 102163,
+              offer_name: 'Double A Thailand',
+              commissions: [{ Commission: '4%' }],
+            },
+          ],
+          nextPage: null,
+        },
+      } as never);
+
+      await service.findAll();
+
+      const commercial = offerModel.updateOne.mock.calls.find(
+        (call: unknown[]) =>
+          (call[0] as { offer_id?: number }).offer_id === 3317,
+      );
+      expect(commercial?.[1].$set).toEqual(
+        expect.objectContaining({
+          commissions: [{ Commission: '4%' }],
+        }),
+      );
+      expect(commercial?.[1].$set).not.toHaveProperty('partner_availability');
+      expect(commercial?.[1].$set).not.toHaveProperty('disabled');
+      expect(commercial?.[1].$set).not.toHaveProperty('status');
+    });
+
+    it('findAll > given a live brand whose tracking hop is Involve paused > then hides that brand', async () => {
+      primeFindAll();
+      const catalogId = new Types.ObjectId();
+      offerModel.find.mockReturnValue({
+        select: jest.fn().mockReturnThis(),
+        lean: jest.fn().mockResolvedValue([
+          {
+            _id: catalogId,
+            offer_id: 3317,
+            merchant_id: 102163,
+            offer_name: 'Double A Thailand',
+            tracking_link:
+              'https://invl.me/aff_m?offer_id=102163&aff_id=23854&source=ia_api_offer',
+            partner_availability: 'unknown',
+          },
+        ]),
+      });
+      jest.spyOn(service, 'getOfferAll').mockResolvedValue({
+        data: {
+          data: [
+            {
+              offer_id: 3317,
+              merchant_id: 102163,
+              offer_name: 'Double A Thailand',
+              commissions: [{ Commission: '4%' }],
+            },
+          ],
+          nextPage: null,
+        },
+      } as never);
+      mockedAxios.get = jest.fn().mockResolvedValue({
+        status: 200,
+        headers: {},
+        data: '<title>Double A Thailand is not available - Special Offer for You!</title>',
+      });
+
+      await service.findAll();
+
+      const hide = offerModel.updateMany.mock.calls.find((call: unknown[]) => {
+        const ids = (call[0] as { _id?: { $in?: Types.ObjectId[] } })._id?.$in;
+        return ids?.some((id) => id.equals(catalogId));
+      });
+      expect(hide?.[1].$set).toEqual(
+        expect.objectContaining({
+          partner_availability: 'unavailable',
+        }),
+      );
+      expect(hide?.[1].$set).not.toHaveProperty('disabled');
+      expect(hide?.[1].$set).not.toHaveProperty('status');
+    });
+
+    it('findAll > given a tracking hop that remaps Involve identity > then does not hide the brand', async () => {
+      primeFindAll();
+      const catalogId = new Types.ObjectId();
+      offerModel.find.mockReturnValue({
+        select: jest.fn().mockReturnThis(),
+        lean: jest.fn().mockResolvedValue([
+          {
+            _id: catalogId,
+            offer_id: 4216,
+            merchant_id: 103062,
+            offer_name: 'Trip.com - CPS',
+            tracking_link: 'https://invl.me/aff_m?offer_id=103062',
+            partner_availability: 'unknown',
+          },
+        ]),
+      });
+      mockedAxios.get = jest.fn().mockResolvedValue({
+        status: 302,
+        headers: {
+          location:
+            'https://invl.app/aff_c?offer_id=103949&previous_offer_id=103062',
+        },
+        data: '',
+      });
+
+      await service.findAll();
+
+      const hide = offerModel.updateMany.mock.calls.find((call: unknown[]) => {
+        const ids = (call[0] as { _id?: { $in?: Types.ObjectId[] } })._id?.$in;
+        return ids?.some((id) => id.equals(catalogId));
+      });
+      expect(hide).toBeUndefined();
+    });
+
     it('findAll > given no valid provider offers > never runs a $nin:[] availability pass', async () => {
       primeFindAll();
       offerModel.updateMany = jest.fn().mockResolvedValue({});
