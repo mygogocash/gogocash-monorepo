@@ -46,7 +46,7 @@ export function createSearchScreenStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: typography.label,
+      fontSize: 16,
       fontWeight: typography.bodyWeight,
       minWidth: 0,
       padding: 0,

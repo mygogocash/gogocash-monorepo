@@ -33,6 +33,8 @@ const fixtureShop = {
     { label: "Tracking", detail: "within 30 day", icon: "check" },
     { label: "Confirm", detail: "within 30 day", icon: "bank" },
   ],
+  // Fixture Grocery Galaxy default — live mapping must overwrite this.
+  rateSummary: { from: "0%", upTo: "0%" },
 } as const;
 
 // Shape verified against the live staging detail response (2026-06-12):
@@ -104,6 +106,7 @@ describe("mapMerchantOfferToShopDetail", () => {
     expect(shop.logoText).toBe("LT");
     expect(shop.extraCashback).toBe("5.6%");
     expect(shop.productRates).toEqual([{ name: "Lazada TH", rate: "5.6%" }]);
+    expect(shop.rateSummary).toEqual({ from: "5.6%", upTo: "5.6%" });
     expect(shop.note).toBe("Flash sale this week only.");
     expect(shop.noteToUser).toBe("Flash sale this week only.");
     expect(shop.customTerms).toBe("1. Custom merchant term\n2. No stacking");
@@ -135,6 +138,40 @@ describe("mapMerchantOfferToShopDetail", () => {
     );
 
     expect(shop.trackingUrl).toBeUndefined();
+  });
+
+  it("given Shopee-style 0.29 store and fixture 0% summary > starting from and up to are 0.29%", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...liveOffer,
+        offer_name: "Shopee",
+        commission_store: 0.29,
+        commissions: [],
+        product_type: [],
+      },
+      fixtureShop,
+    );
+
+    expect(shop.cashback).toBe("0.29%");
+    expect(shop.rateSummary).toEqual({ from: "0.29%", upTo: "0.29%" });
+  });
+
+  it("given product-type rows > starting from is the lowest and up to is the highest", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...liveOffer,
+        commission_store: 0,
+        commissions: [],
+        product_type: [
+          { name: "Hotel", commission_info: "3.92" },
+          { name: "Flight", commission_info: "0.7" },
+          { name: "Tour", minimum: "1.75" },
+        ],
+      },
+      fixtureShop,
+    );
+
+    expect(shop.rateSummary).toEqual({ from: "0.7%", upTo: "3.92%" });
   });
 
   it("given a javascript: tracking_link > then trackingUrl is undefined, not the raw hostile value", () => {

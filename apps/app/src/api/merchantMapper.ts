@@ -8,6 +8,7 @@ import { getMobileEnv } from "@mobile/config/env";
 import {
   formatMerchantCashback,
   formatPercentValue,
+  summarizeCashbackRange,
   type ProductTypeCashbackRow,
 } from "@mobile/api/offerCashbackFormat";
 import {
@@ -68,7 +69,9 @@ export function mapProductTypeRates(
       typeof (row as { name?: unknown }).name === "string"
         ? String((row as { name?: string }).name).trim()
         : "";
-    const rate = formatPercentValue(row.commission_info);
+    const rate =
+      formatPercentValue(row.commission_info) ??
+      formatPercentValue(row.minimum);
     if (!name || !rate) continue;
     rows.push({ name, rate });
   }
@@ -178,6 +181,7 @@ type LiveShopDetailFields = {
   noteToUser?: string;
   policyCategoryId?: string;
   productRates: ProductRate[];
+  rateSummary: { from: string; upTo: string };
   /** #472 — admin Extra Cashback tag toggle (`offer_display_tags.extra_cashback_tag`). */
   showExtraCashbackTag: boolean;
   source?: "involve" | "optimise" | "manual" | "accesstrade";
@@ -376,6 +380,12 @@ export function mapMerchantOfferToShopDetail<
         ? undefined
         : offer.policy_category_id?.trim() || undefined,
     productRates,
+    rateSummary:
+      summarizeCashbackRange(productRates.map((row) => row.rate)) ??
+      summarizeCashbackRange(cashback === "—" ? [] : [cashback]) ?? {
+        from: "0%",
+        upTo: "0%",
+      },
     showExtraCashbackTag: offer.offer_display_tags?.extra_cashback_tag === true,
     source: resolveOfferSource(offer.source),
     expireInDays: resolveExpireInDays(offer),

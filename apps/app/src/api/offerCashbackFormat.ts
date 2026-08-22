@@ -7,11 +7,26 @@ export type ProductTypeCashbackRow = {
   is_tagline?: unknown;
   pay_in?: unknown;
   commission_info?: unknown;
+  name?: unknown;
+  /** Affiliate-feed key mirrored onto product_type rows (#516). */
+  minimum?: unknown;
 };
 
-export function formatPercentValue(raw: unknown): string | null {
+export function parsePercentNumber(raw: unknown): number | null {
   if (typeof raw === "number" && Number.isFinite(raw)) {
-    return `${raw}%`;
+    return raw;
+  }
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim().replace(/%/g, "");
+  if (!trimmed) return null;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function formatPercentValue(raw: unknown): string | null {
+  const n = parsePercentNumber(raw);
+  if (n != null) {
+    return `${Number(n.toFixed(2))}%`;
   }
   if (typeof raw === "string") {
     const trimmed = raw.trim();
@@ -19,6 +34,20 @@ export function formatPercentValue(raw: unknown): string | null {
     return trimmed.endsWith("%") ? trimmed : `${trimmed}%`;
   }
   return null;
+}
+
+/** Min/max user-facing cashback among already-formatted rate strings. */
+export function summarizeCashbackRange(
+  rates: readonly string[],
+): { from: string; upTo: string } | null {
+  const nums = rates
+    .map((rate) => parsePercentNumber(rate))
+    .filter((n): n is number => n != null);
+  if (nums.length === 0) return null;
+  return {
+    from: formatPercentValue(Math.min(...nums)) ?? "0%",
+    upTo: formatPercentValue(Math.max(...nums)) ?? "0%",
+  };
 }
 
 /** Highest user-facing cashback % among product-type rows (skips taglines / cash). */
@@ -31,14 +60,12 @@ export function highestProductTypeCashback(
     if (!row || typeof row !== "object") continue;
     if (row.is_tagline === true) continue;
     if (row.pay_in === "cash") continue;
-    const info = row.commission_info;
-    if (info == null || info === "") continue;
     const n =
-      typeof info === "number" ? info : Number(String(info).replace(/%/g, ""));
-    if (!Number.isFinite(n)) continue;
+      parsePercentNumber(row.commission_info) ?? parsePercentNumber(row.minimum);
+    if (n == null) continue;
     if (max == null || n > max) max = n;
   }
-  return max == null ? null : `${max}%`;
+  return max == null ? null : formatPercentValue(max);
 }
 
 /**

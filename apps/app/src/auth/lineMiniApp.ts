@@ -31,6 +31,31 @@ export function isLineInAppBrowser(
   return LINE_IN_APP_UA.test(userAgent);
 }
 
+/**
+ * LINE Mini App / LIFF webview auto-zooms focused inputs under 16px.
+ * Pin the viewport scale inside LINE only — regular Safari keeps pinch-zoom.
+ */
+export const LINE_MINI_APP_VIEWPORT =
+  "width=device-width, initial-scale=1, maximum-scale=1, shrink-to-fit=no";
+
+export function lockLineMiniAppViewport(
+  userAgent: string | undefined | null = readUserAgent(),
+): void {
+  if (typeof document === "undefined") {
+    return;
+  }
+  if (!isLineInAppBrowser(userAgent)) {
+    return;
+  }
+  const meta = document.querySelector('meta[name="viewport"]');
+  const setAttribute = (
+    meta as { setAttribute?: (name: string, value: string) => void } | null
+  )?.setAttribute;
+  if (typeof setAttribute === "function") {
+    setAttribute.call(meta, "content", LINE_MINI_APP_VIEWPORT);
+  }
+}
+
 function readUserAgent(): string {
   if (typeof navigator === "undefined") {
     return "";

@@ -221,7 +221,7 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     color: colors.ink,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: typography.label,
+    fontSize: 16,
     fontWeight: typography.bodyWeight,
     height: 42,
     minWidth: 0,

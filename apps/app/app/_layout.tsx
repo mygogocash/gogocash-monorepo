@@ -10,6 +10,7 @@ import { CanonicalWebHostRedirect } from "@mobile/auth/CanonicalWebHostRedirect"
 import { redirectWebAliasToCanonicalHost } from "@mobile/auth/canonicalWebOrigin";
 import { redirectLineAuthReturnToCallbackRoute } from "@mobile/auth/lineLogin";
 import {
+  lockLineMiniAppViewport,
   startLineMiniAppAutoLogin,
   startLineMiniAppSessionKeepAlive,
 } from "@mobile/auth/lineMiniApp";
@@ -43,6 +44,7 @@ void startTelegramMiniAppAutoLogin();
 // (and never throws) outside the LINE in-app browser.
 void startLineMiniAppAutoLogin();
 startLineMiniAppSessionKeepAlive();
+lockLineMiniAppViewport();
 
 // MiniPay injects ethereum.isMiniPay. Trade a SIWE signature for a GoGoCash
 // session so opening the app inside MiniPay lands signed in. No-op outside

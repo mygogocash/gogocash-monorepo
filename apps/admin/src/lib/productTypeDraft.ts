@@ -126,7 +126,7 @@ export function highestCashbackPercent(
     if (row.is_tagline) continue;
     if (row.pay_in === "cash") continue;
     if (row.commission_info.trim() === "") continue;
-    const n = Number(row.commission_info);
+    const n = Number(row.commission_info.replace(/%/g, "").trim());
     if (!Number.isFinite(n)) continue;
     if (max === null || n > max) max = n;
   }

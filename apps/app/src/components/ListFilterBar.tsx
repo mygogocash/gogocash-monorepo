@@ -247,7 +247,7 @@ export function createListFilterBarStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: typography.caption,
+      fontSize: 16,
       outlineColor: "transparent",
       outlineWidth: 0,
       paddingVertical: 0,

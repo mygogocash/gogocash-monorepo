@@ -335,6 +335,15 @@ describe("highestCashbackPercent", () => {
     ).toBe(1.4);
   });
 
+  it("parses percent-suffixed two-digit nets such as 0.29%", () => {
+    expect(
+      highestCashbackPercent([
+        { name: "Shopee", commission_info: "0.29%" },
+        { name: "Hotel", commission_info: "3.92%" },
+      ]),
+    ).toBe(3.92);
+  });
+
   it("ignores blank / non-numeric commission_info", () => {
     expect(
       highestCashbackPercent([

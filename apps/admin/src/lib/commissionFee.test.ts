@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   applyPlatformFee,
   applyThirtyPercentFee,
+  formatPercentAmount,
   reversePlatformFee,
   reverseThirtyPercentFee,
   reconcileCommissionOnFeeChange,
@@ -36,6 +37,15 @@ describe("reverseThirtyPercentFee", () => {
 
   it("given 3.5 > then 5", () => {
     expect(reverseThirtyPercentFee(3.5)).toBe(5);
+  });
+});
+
+describe("formatPercentAmount", () => {
+  it("keeps at most 2 decimal digits", () => {
+    expect(formatPercentAmount(0.29)).toBe("0.29");
+    expect(formatPercentAmount(0.294)).toBe("0.29");
+    expect(formatPercentAmount(5.6)).toBe("5.6");
+    expect(formatPercentAmount(7)).toBe("7");
   });
 });
 

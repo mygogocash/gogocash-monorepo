@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   isLineInAppBrowser,
+  lockLineMiniAppViewport,
   startLineMiniAppAutoLogin,
 } from "@mobile/auth/lineMiniApp";
 import { resetSharedSessionStoreForTests } from "@mobile/auth/sharedSessionStore";
@@ -88,6 +89,33 @@ describe("isLineInAppBrowser", () => {
     expect(
       isLineInAppBrowser("Mozilla/5.0 Streamline/2.0 Airline Safari/537.36"),
     ).toBe(false);
+  });
+});
+
+describe("lockLineMiniAppViewport", () => {
+  it("pins maximum-scale=1 inside LINE so search focus does not auto-zoom", () => {
+    const meta = { setAttribute: vi.fn(), getAttribute: vi.fn() };
+    vi.stubGlobal("document", {
+      querySelector: vi.fn(() => meta),
+    });
+
+    lockLineMiniAppViewport(LINE_UA);
+
+    expect(meta.setAttribute).toHaveBeenCalledWith(
+      "content",
+      expect.stringContaining("maximum-scale=1"),
+    );
+  });
+
+  it("leaves the viewport alone outside LINE", () => {
+    const meta = { setAttribute: vi.fn() };
+    vi.stubGlobal("document", {
+      querySelector: vi.fn(() => meta),
+    });
+
+    lockLineMiniAppViewport(CHROME_UA);
+
+    expect(meta.setAttribute).not.toHaveBeenCalled();
   });
 });
 

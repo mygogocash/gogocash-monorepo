@@ -71,6 +71,7 @@ import { inspectTrackingUrl } from "@/lib/affiliateTrackingHosts";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import {
   applyPlatformFee,
+  formatPercentAmount,
   reconcileCommissionOnFeeChange,
   reversePlatformFee,
 } from "@/lib/commissionFee";
@@ -555,7 +556,14 @@ const FormOffer = ({
    */
   const [commissionRaw, setCommissionRaw] = useState(() =>
     form.commission_store != null
-      ? String(reversePlatformFee(form.commission_store, feePercent))
+      ? formatPercentAmount(
+          reversePlatformFee(form.commission_store, feePercent),
+        )
+      : "",
+  );
+  const [commissionManualText, setCommissionManualText] = useState(() =>
+    form.commission_store != null
+      ? formatPercentAmount(form.commission_store)
       : "",
   );
   // Upsize "Special commission" mirrors the main commission entry: Auto applies
@@ -592,7 +600,14 @@ const FormOffer = ({
     setUpsizeLaunched(offerFormHasUpsize(form));
     setCommissionRaw(
       form.commission_store != null
-        ? String(reversePlatformFee(form.commission_store, feePercent))
+        ? formatPercentAmount(
+            reversePlatformFee(form.commission_store, feePercent),
+          )
+        : "",
+    );
+    setCommissionManualText(
+      form.commission_store != null
+        ? formatPercentAmount(form.commission_store)
         : "",
     );
     setUpsizeCommissionRaw(
@@ -2796,14 +2811,18 @@ const FormOffer = ({
                               <Input
                                 type="text"
                                 name="commission_store"
-                                value={form.commission_store ?? ""}
+                                value={
+                                  form.commission_store != null
+                                    ? formatPercentAmount(form.commission_store)
+                                    : ""
+                                }
                                 disabled
                                 placeholder="—"
                               />
                             ) : (
                               <p className={CASHBACK_READONLY_VALUE}>
                                 {form.commission_store != null
-                                  ? form.commission_store
+                                  ? formatPercentAmount(form.commission_store)
                                   : "—"}
                               </p>
                             )}
@@ -2814,25 +2833,43 @@ const FormOffer = ({
                           {editingCashback ? (
                             <Input
                               type="text"
+                              inputMode="decimal"
                               name="commission_store"
-                              value={form.commission_store ?? ""}
+                              value={commissionManualText}
                               onChange={(e) => {
                                 const v = e.target.value;
+                                if (
+                                  v.trim() !== "" &&
+                                  !/^\d*\.?\d{0,2}$/.test(v.trim())
+                                ) {
+                                  return;
+                                }
+                                setCommissionManualText(v);
+                                if (v.trim() === "" || v.endsWith(".")) {
+                                  setForm((prev) => ({
+                                    ...prev,
+                                    commission_store:
+                                      v.trim() === ""
+                                        ? null
+                                        : prev.commission_store,
+                                  }));
+                                  return;
+                                }
                                 const n = Number(v);
                                 setForm((prev) => ({
                                   ...prev,
-                                  commission_store:
-                                    v.trim() === "" || !Number.isFinite(n)
-                                      ? null
-                                      : n,
+                                  commission_store: Number.isFinite(n)
+                                    ? Number(n.toFixed(2))
+                                    : null,
                                 }));
                               }}
                               disabled={isLoading || commissionLockedToRows}
+                              placeholder="e.g. 0.29"
                             />
                           ) : (
                             <p className={CASHBACK_READONLY_VALUE}>
                               {form.commission_store != null
-                                ? form.commission_store
+                                ? formatPercentAmount(form.commission_store)
                                 : "—"}
                             </p>
                           )}

@@ -1120,10 +1120,11 @@ export default function CreateBrandForm() {
                     </p>
                     <Input
                       type="text"
+                      inputMode="decimal"
                       name="commission_raw"
                       value={commissionRawInput}
                       onChange={(e) => setCommissionRawInput(e.target.value)}
-                      placeholder="e.g. 10"
+                      placeholder="e.g. 0.29"
                     />
                   </div>
                   <div className="min-w-0">
@@ -1142,9 +1143,10 @@ export default function CreateBrandForm() {
               ) : (
                 <Input
                   type="text"
+                  inputMode="decimal"
                   value={commissionPercentInput}
                   onChange={(e) => setCommissionPercentInput(e.target.value)}
-                  placeholder="e.g. 6"
+                  placeholder="e.g. 0.29"
                 />
               )}
               <div className="mt-3">

@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   formatCatalogCashback,
   formatMerchantCashback,
+  formatPercentValue,
   highestProductTypeCashback,
+  summarizeCashbackRange,
 } from "@mobile/api/offerCashbackFormat";
 
 describe("offerCashbackFormat", () => {
@@ -63,5 +65,28 @@ describe("offerCashbackFormat", () => {
         commissions: [{ Commission: "4.2%" }],
       }),
     ).toBe("4.2%");
+  });
+
+  it("formatPercentValue > given more than 2 decimals > then rounds to 2 digits", () => {
+    expect(formatPercentValue(0.294)).toBe("0.29%");
+    expect(formatPercentValue("0.294")).toBe("0.29%");
+    expect(formatPercentValue(0.29)).toBe("0.29%");
+    expect(formatPercentValue(5.6)).toBe("5.6%");
+    expect(formatPercentValue(18.13)).toBe("18.13%");
+    expect(formatPercentValue(7)).toBe("7%");
+  });
+
+  it("summarizeCashbackRange > given product rates > then starting-from is min and up-to is max", () => {
+    expect(summarizeCashbackRange(["0.29%", "5.6%", "1.4%"])).toEqual({
+      from: "0.29%",
+      upTo: "5.6%",
+    });
+  });
+
+  it("summarizeCashbackRange > given a single 0.29 headline > then both ends are 0.29%", () => {
+    expect(summarizeCashbackRange(["0.29%"])).toEqual({
+      from: "0.29%",
+      upTo: "0.29%",
+    });
   });
 });

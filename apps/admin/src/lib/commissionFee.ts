@@ -13,6 +13,12 @@ export const THIRTY_PERCENT_FEE_NET_FACTOR = 0.7;
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
+/** User-facing percent with at most 2 decimal digits (0.29, 5.6, 7). */
+export function formatPercentAmount(n: number): string {
+  if (!Number.isFinite(n)) return "";
+  return String(round2(n));
+}
+
 /** Fee % → net factor (e.g. 30 → 0.7). Non-finite / out-of-range fees fall back to the 30% default. */
 function netFactorForFee(feePercent: number): number {
   const fee =

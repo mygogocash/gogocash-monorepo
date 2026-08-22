@@ -61,10 +61,7 @@ const RESIZED_TO_LABEL: ReadonlyArray<readonly [string, string]> = [
   ["src/screens/CustomerAuthScreen.tsx", "phoneInput"],
   ["src/screens/CustomerAuthScreen.tsx", "emailField"],
   ["src/components/ProfileInfoPanel.tsx", "textInput"],
-  ["src/components/DesktopHeaderSearch.tsx", "input"],
-  ["src/screens/home/customerHomeStyles.ts", "searchInput"],
   ["src/screens/home/customerHomeStyles.ts", "desktopGoLinkInput"],
-  ["src/screens/search/createSearchScreenStyles.ts", "searchInput"],
   ["src/screens/CustomerMoneyActionScreen.tsx", "couponInput"],
   ["src/screens/CustomerMissingOrdersScreen.tsx", "fieldInput"],
   ["src/screens/CustomerMissingOrdersScreen.tsx", "dropdownSearchInput"],
@@ -106,6 +103,12 @@ describe("input placeholder token", () => {
         "typography.label",
       );
     }
+  });
+
+  it("search fields > given LINE Mini App auto-zoom > then sit at 16px so iOS does not zoom on focus", () => {
+    expect(fontSizeOf("src/screens/search/createSearchScreenStyles.ts", "searchInput")).toBe("16");
+    expect(fontSizeOf("src/screens/home/customerHomeStyles.ts", "searchInput")).toBe("16");
+    expect(fontSizeOf("src/components/DesktopHeaderSearch.tsx", "input")).toBe("16");
   });
 
   it("text boxes > given the money amount or OTP field > then the large size is preserved", () => {
