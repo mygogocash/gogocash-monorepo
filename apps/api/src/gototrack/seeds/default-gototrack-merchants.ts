@@ -174,13 +174,7 @@ export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
     ['traveloka.com'],
     4667,
   ),
-  candidate(
-    'trip-com',
-    'Trip.com',
-    ['ctrip.english'],
-    ['trip.com'],
-    5103,
-  ),
+  candidate('trip-com', 'Trip.com', ['ctrip.english'], ['trip.com'], 5103),
   candidate('klook', 'Klook', ['com.klook'], ['klook.com'], 5164),
   // Title "KKday - Everything travel", developer 酷遊天股份有限公司 / KKday.
   // Not com.kkday.mobile — that id does not exist on Play.
