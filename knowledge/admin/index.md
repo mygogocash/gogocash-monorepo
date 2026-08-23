@@ -20,4 +20,5 @@ an admin change "works" locally and changes nothing for real users.
 - [fee-structure](./fee-structure.md) — FeeRate system %, Max cap fallback, withdraw mins
 - [form-conventions](./form-conventions.md) — time pickers, error surfacing, section saves
 - [navigation](./navigation.md) — what stays one click from the sidebar
+- [app-menu](./app-menu.md) — per-country features, 4th tab, and 3/5 phone-bar default
 - [uploads](./uploads.md) — multipart and the axios content-type trap

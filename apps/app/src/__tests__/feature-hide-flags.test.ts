@@ -202,22 +202,20 @@ describe("hide wiring across surfaces (source-pinned)", () => {
 
   it("the GoLink route redirects unless FULLY enabled (hidden AND coming-soon bounce home)", () => {
     const s = readMobileFile("app/golink.tsx");
-    // isGoLinkEnabled() === (mode === "enabled"), so !isGoLinkEnabled() covers
-    // both hidden and coming-soon — a direct URL never reaches the live flow.
-    expect(s).toContain("isGoLinkEnabled");
+    expect(s).toContain("useMarketGoLinkMode");
     expect(s).toContain("Redirect");
   });
 
-  it("the home GoLink hero is gated on the 3-state resolveGoLinkMode", () => {
+  it("the home GoLink hero is gated on per-market chrome", () => {
     expect(readMobileFile("src/screens/CustomerHomeScreen.tsx")).toContain(
-      "resolveGoLinkMode",
+      "useMarketGoLinkMode",
     );
   });
 
-  it("shared bottom-nav routes GoLink through the coming-soon helper (home re-exports it)", () => {
+  it("shared bottom-nav routes GoLink through market chrome", () => {
     const shared = readMobileFile("src/components/CustomerMobileBottomNav.tsx");
-    expect(shared).toContain("filterHiddenBottomNavItems");
-    expect(shared).toContain("isGoLinkComingSoonTab");
+    expect(shared).toContain("applyGoLinkChrome");
+    expect(shared).toContain("resolveMarketGoLinkMode");
     expect(
       readMobileFile("src/screens/home/CustomerMobileBottomNav.tsx"),
     ).toContain('from "@mobile/components/CustomerMobileBottomNav"');
@@ -225,7 +223,7 @@ describe("hide wiring across surfaces (source-pinned)", () => {
 
   it("the mobile/tablet home header renders the GoLink box unless hidden, flagged coming-soon", () => {
     const s = readMobileFile("src/screens/home/MobileTabletHomeHeader.tsx");
-    expect(s).toContain("resolveGoLinkMode");
+    expect(s).toContain("useMarketGoLinkMode");
     expect(s).toContain("comingSoon");
   });
 

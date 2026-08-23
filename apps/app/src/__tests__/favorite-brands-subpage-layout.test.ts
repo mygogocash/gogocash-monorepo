@@ -62,10 +62,12 @@ describe("Favorite Brands — on the locked sub-page layout", () => {
     expect(code).not.toContain("minHeight: 980");
   });
 
-  it("nav > keeps the Profile tab lit without saying so", () => {
-    // The frame defaults activeRouteId to "profile", which is what this page passed by
-    // hand. Restating it would be the drift the default removes.
-    expect(code).not.toContain("activeRouteId");
+  it("nav > lights Favorites on VN/PH and Profile on TH", () => {
+    // This page is a Profile sub-route on TH and a bottom-nav tab on VN/PH.
+    // Wallet already opted into activeRouteId for the same reason.
+    expect(code).toContain(
+      'activeRouteId={favoritesOwnsBottomNavTab ? "favorite" : "profile"}',
+    );
   });
 
   it("desktop > keeps the 32pt page title the back bar replaces on mobile", () => {

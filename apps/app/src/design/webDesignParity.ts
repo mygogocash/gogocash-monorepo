@@ -3635,6 +3635,15 @@ export const webAccountSettingsPage = {
       { id: "dark", label: "Dark" },
     ],
   },
+  navigation: {
+    title: "Navigation bar",
+    helper: "Choose 3 tabs or 5. Hidden items stay in Profile.",
+    options: [
+      { id: "country", label: "Country default" },
+      { id: "3", label: "3 tabs" },
+      { id: "5", label: "5 tabs" },
+    ],
+  },
   subscription: {
     title: "Your Subscription",
     description:

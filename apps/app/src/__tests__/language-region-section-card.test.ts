@@ -46,6 +46,11 @@ const FRAMED_SECTIONS = [
     style: "section",
   },
   {
+    name: "Navigation bar",
+    file: "src/components/NavigationBarSection.tsx",
+    style: "section",
+  },
+  {
     name: "Receive Notifications about Updates",
     file: "src/screens/CustomerAccountSettingsScreen.tsx",
     style: "sectionCard",

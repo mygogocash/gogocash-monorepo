@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Globe as GlobeIcon, Search as SearchIcon } from "@mobile/theme/icons";
 import { CustomerLocaleRegionSheet } from "@mobile/components/CustomerLocaleRegionSheet";
 import { MotionPressable } from "@mobile/components/MotionPressable";
-import { resolveGoLinkMode } from "@mobile/config/featureFlags";
+import { useMarketGoLinkMode } from "@mobile/navigation/appChrome";
 import { webLocaleRegionPanel } from "@mobile/design/webDesignParity";
 import { useRegion } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -41,7 +41,7 @@ export function MobileTabletHomeHeader({
     webLocaleRegionPanel.regions.find((option) => option.code === region)?.flag ?? "";
   const headerIconColor = pickThemed(colors, "#303846", "rgba(255, 255, 255, 0.92)");
   // GoLink 3-state: render the paste box unless HIDDEN; coming-soon shows it disabled.
-  const goLinkMode = resolveGoLinkMode();
+  const goLinkMode = useMarketGoLinkMode();
   const headerPaddingTop = resolveMobileTabletHomeHeaderPaddingTop(insets.top, {
     isTabletFrame,
   });

@@ -1,0 +1,204 @@
+import {
+  isBottomNav4Destination,
+  isGolinkFeatureState,
+  isQuestFeatureState,
+  parseMobileNavDensity,
+  resolveAppChrome,
+  type ResolvedAppChrome,
+} from "@gogocash/contracts";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { getMobileEnv } from "@mobile/config/env";
+import { useRegion } from "@mobile/i18n/LocaleProvider";
+import { resolveBottomNavMarket } from "@mobile/navigation/bottomNavMarketItems";
+import { useEffect, useState } from "react";
+
+/**
+ * Fetch and cache the admin-controlled app chrome.
+ *
+ * Everything here is built around one rule: **this must never be able to make
+ * the bottom bar worse than a build with no network at all.** A missing
+ * answer is the compiled Quest default, which shipped for months. An empty
+ * or untrusted payload is not "hide everything" — it is "no opinion".
+ */
+
+const CHROME_TIMEOUT_MS = 2_500;
+
+const lastGoodByMarket = new Map<string, ResolvedAppChrome>();
+
+function chromeCacheKey(market?: string | null): string {
+  return (market ?? "").trim().toUpperCase();
+}
+
+/**
+ * First paint before a successful GET: last-good, else the contract's
+ * launch seed (VN/PH Favorites), else Quest. An empty last-good map must
+ * not flash Quest on a seeded market.
+ */
+function chromeBeforeFetch(marketKey: string): ResolvedAppChrome {
+  return lastGoodByMarket.get(marketKey) ?? resolveAppChrome([], marketKey);
+}
+
+/**
+ * Keep only a destination the contract recognises.
+ *
+ * The response is untrusted input from an unauthenticated endpoint. An
+ * unknown `bottom_nav_4` is dropped rather than coerced, and
+ * `profile_quest_history` is always re-derived so a stale or tampered
+ * boolean cannot disagree with the tab.
+ */
+export function parsePublicAppChrome(
+  payload: unknown,
+): ResolvedAppChrome | undefined {
+  if (typeof payload !== "object" || payload === null) {
+    return undefined;
+  }
+  const body = payload as {
+    market?: unknown;
+    bottom_nav_4?: unknown;
+    features?: { golink?: unknown; quest?: unknown };
+    mobile?: { density?: unknown };
+  };
+  const market =
+    typeof body.market === "string" && /^[A-Z]{2}$/i.test(body.market.trim())
+      ? body.market.trim().toUpperCase()
+      : "TH";
+  const rows: {
+    market: string;
+    slot:
+      | "bottom_nav_4"
+      | "feature.golink"
+      | "feature.quest"
+      | "mobile.density";
+    destination: string;
+  }[] = [];
+  if (isBottomNav4Destination(body.bottom_nav_4)) {
+    rows.push({
+      market,
+      slot: "bottom_nav_4",
+      destination: body.bottom_nav_4,
+    });
+  }
+  if (isGolinkFeatureState(body.features?.golink)) {
+    rows.push({
+      market,
+      slot: "feature.golink",
+      destination: body.features.golink,
+    });
+  }
+  if (isQuestFeatureState(body.features?.quest)) {
+    rows.push({
+      market,
+      slot: "feature.quest",
+      destination: body.features.quest,
+    });
+  }
+  const density = parseMobileNavDensity(body.mobile?.density);
+  if (density !== undefined) {
+    rows.push({
+      market,
+      slot: "mobile.density",
+      destination: String(density),
+    });
+  }
+  if (rows.length === 0) {
+    return undefined;
+  }
+  return resolveAppChrome(rows, market);
+}
+
+export type ChromeGoLinkMode = "hidden" | "comingSoon" | "enabled";
+
+/**
+ * Env hide is the store kill switch. After that, the market overlay wins —
+ * PH can be live while another market is Soon.
+ */
+export function resolveMarketGoLinkMode(
+  chrome: Pick<ResolvedAppChrome, "features">,
+  envHidden: boolean,
+): ChromeGoLinkMode {
+  if (envHidden) return "hidden";
+  if (chrome.features.golink === "hidden") return "hidden";
+  if (chrome.features.golink === "coming_soon") return "comingSoon";
+  return "enabled";
+}
+
+export async function fetchAppChrome(
+  apiUrl: string,
+  fetchImpl: typeof fetch = fetch,
+  market?: string | null,
+): Promise<ResolvedAppChrome | undefined> {
+  const cacheKey = chromeCacheKey(market);
+
+  if (!apiUrl) {
+    return lastGoodByMarket.get(cacheKey);
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), CHROME_TIMEOUT_MS);
+  try {
+    const marketParam = cacheKey
+      ? `?market=${encodeURIComponent(cacheKey)}`
+      : "";
+    const response = await fetchImpl(
+      `${apiUrl.replace(/\/+$/, "")}/app-chrome${marketParam}`,
+      { headers: { Accept: "application/json" }, signal: controller.signal },
+    );
+    if (!response.ok) {
+      return lastGoodByMarket.get(cacheKey);
+    }
+    const parsed = parsePublicAppChrome(await response.json());
+    if (!parsed) {
+      return lastGoodByMarket.get(cacheKey);
+    }
+    lastGoodByMarket.set(cacheKey, parsed);
+    return parsed;
+  } catch {
+    return lastGoodByMarket.get(cacheKey);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export function resetAppChromeCacheForTests(): void {
+  lastGoodByMarket.clear();
+}
+
+/**
+ * Live chrome for this market. First paint is last-good or the compiled
+ * Quest default; a successful GET then replaces it. A failed GET never
+ * empties the bar.
+ */
+export function useAppChrome(market: string | null | undefined): ResolvedAppChrome {
+  const key = chromeCacheKey(market);
+  const [chrome, setChrome] = useState<ResolvedAppChrome>(() =>
+    chromeBeforeFetch(key),
+  );
+
+  useEffect(() => {
+    setChrome(chromeBeforeFetch(key));
+    let cancelled = false;
+    void fetchAppChrome(getMobileEnv().apiUrl, fetch, key).then((next) => {
+      if (!cancelled && next) setChrome(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [key]);
+
+  return chrome;
+}
+
+export function useMarketGoLinkMode(): ChromeGoLinkMode {
+  const session = useMobileSessionSnapshot();
+  const { region } = useRegion();
+  const chrome = useAppChrome(
+    resolveBottomNavMarket(
+      typeof session?.market === "string" ? session.market : undefined,
+      region,
+    ),
+  );
+  return resolveMarketGoLinkMode(
+    chrome,
+    process.env.EXPO_PUBLIC_ENABLE_GOLINK === "0",
+  );
+}

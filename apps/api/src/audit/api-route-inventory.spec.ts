@@ -231,13 +231,23 @@ describe('API route inventory', () => {
     // +1 controller / +10 role_gated paths 2026-08-23: TrackingLivenessController
     // at /admin/tracking-liveness (list/detail/runs viewer; probe/relink/unhide
     // approver+brands:manage; catalog-sync and clear-override superadmin).
+    // +2 controllers / +2 paths / +1 public / +2 role_gated 2026-08-23: App
+    // chrome. GET /app-chrome is public by necessity — the bottom bar reads it
+    // BEFORE anyone can sign in, so a guard would be a deadlock rather than a
+    // hardening. The response says which 4th tab to draw and carries nothing
+    // private; an empty collection means "compiled Quest default". GET
+    // /admin/app-chrome at @Roles('viewer') and PATCH at @Roles('superadmin').
+    // The write decides which destination a released binary leads with, so it
+    // sits at the value-minting tier rather than an edit tier. The PATCH also
+    // declares market.app_chrome, which names it a candidate for the native
+    // admin app and opens nothing while approvals stay empty.
     expect(inventory.counts).toEqual({
-      total: 432,
-      controllers: 60,
-      paths: 376,
-      public: 67,
+      total: 435,
+      controllers: 62,
+      paths: 378,
+      public: 68,
       authenticated: 96,
-      role_gated: 262,
+      role_gated: 264,
       partner_scoped: 1,
       internal: 6,
     });
@@ -402,6 +412,18 @@ describe('API route inventory', () => {
       classification: 'authenticated',
       guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
       roles: [],
+    });
+    expect(findRoute(inventory, 'GET', '/app-chrome')).toMatchObject({
+      classification: 'public',
+      roles: [],
+    });
+    expect(findRoute(inventory, 'GET', '/admin/app-chrome')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['viewer'],
+    });
+    expect(findRoute(inventory, 'PATCH', '/admin/app-chrome')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['superadmin'],
     });
     expect(
       findRoute(inventory, 'POST', '/customer-billing/gogopass/permit/start'),

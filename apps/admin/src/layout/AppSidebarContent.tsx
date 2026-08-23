@@ -274,6 +274,12 @@ export const navItems: NavItem[] = [
         pro: false,
         permission: "adminUsers:manage",
       },
+      {
+        name: "App menu",
+        path: "/app-menu",
+        pro: false,
+        permission: "adminUsers:manage",
+      },
     ],
   },
   {

@@ -708,5 +708,10 @@
   "referralInvitePageSummary": "Trang {page} / {pageCount} · {total} lời mời",
   "mobileQuestTasksDailyReset": "Nhiệm vụ đặt lại mỗi ngày vào {time}",
   "walletTxOnHold": "Tạm giữ",
-  "walletTxCashbackUnderReview": "Đang xét hoàn tiền"
+  "walletTxCashbackUnderReview": "Đang xét hoàn tiền",
+  "navBarSectionTitle": "Thanh điều hướng",
+  "navBarSectionHelper": "Chọn 3 mục hoặc 5 mục. Mục ẩn vẫn nằm trong Hồ sơ.",
+  "navBarOptionCountry": "Theo quốc gia",
+  "navBarOptionCompact": "3 mục",
+  "navBarOptionFull": "5 mục"
 }

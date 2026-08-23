@@ -117,6 +117,14 @@ describe("permissionForRoute", () => {
    * to super_admin, so asserting it here is what keeps a viewer from reaching a
    * page of numbers nobody measured.
    */
+  it("gates Markets pages to super_admin the same way as Social Login", () => {
+    expect(permissionForRoute("/market-availability")).toBe(
+      "adminUsers:manage",
+    );
+    expect(permissionForRoute("/app-menu")).toBe("adminUsers:manage");
+    expect(permissionForRoute("/auth-providers")).toBe("adminUsers:manage");
+  });
+
   it("keeps the mock-data executive page off every role but super_admin", () => {
     expect(permissionForRoute("/executive")).toBe("adminUsers:manage");
     // API `support` → editor and `approver` → admin, so these three are every

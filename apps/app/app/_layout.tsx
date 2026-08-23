@@ -123,7 +123,6 @@ const PROTECTED_SCREEN_NAMES = [
   "withdraw/my-cashback",
   "method/index",
   "method/create",
-  "favorite",
   "referral",
   "billing",
   "catalog/cart",
@@ -222,8 +221,11 @@ function RootStack() {
           screen. */}
       <Stack.Screen name="(tabs)" />
 
-      {/* Self-guarded in `app/wallet.tsx` (redirect to /login when logged out). */}
+      {/* Self-guarded in `app/wallet.tsx` / `app/favorite.tsx` (redirect to
+          /login?callbackUrl=… when logged out). Kept out of Stack.Protected so
+          a bottom-nav tap during native hydrate is not dropped to bare /login. */}
       <Stack.Screen name="wallet" />
+      <Stack.Screen name="favorite" />
 
       {/* Authenticated-only routes. */}
       <Stack.Protected guard={isAuthed}>

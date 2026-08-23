@@ -100,6 +100,10 @@ const ROUTE_VIEW_PERMISSION: { prefix: string; permission: Permission }[] = [
   // App Review rejected on 2026-08-13, and for a live listing Apple can pull the
   // app rather than reject an update.
   { prefix: "/auth-providers", permission: "adminUsers:manage" },
+  // Superadmin-only on the API PATCH (`@Roles('superadmin')`). Same permission
+  // reuse as Social Login: `adminUsers:manage` is exclusive to super_admin.
+  { prefix: "/market-availability", permission: "adminUsers:manage" },
+  { prefix: "/app-menu", permission: "adminUsers:manage" },
   { prefix: "/users", permission: "users:view" },
   { prefix: "/membership", permission: "users:view" },
   { prefix: "/subscription", permission: "users:view" },

@@ -12,6 +12,7 @@ describe("bottomNavRouteIdFromHref", () => {
     expect(bottomNavRouteIdFromHref("/golink")).toBe("golink");
     expect(bottomNavRouteIdFromHref("/wallet")).toBe("wallet");
     expect(bottomNavRouteIdFromHref("/quest")).toBe("quest");
+    expect(bottomNavRouteIdFromHref("/favorite")).toBe("favorite");
     expect(bottomNavRouteIdFromHref("/profile")).toBe("profile");
   });
 });
@@ -27,9 +28,13 @@ describe("bottomNavRouteIdFromPathname", () => {
     expect(bottomNavRouteIdFromPathname("/withdraw")).toBe("wallet");
   });
 
-  it("given quest paths > then quest", () => {
+  it("given quest paths > then quest when the 4th tab is Quest, else no tab", () => {
     expect(bottomNavRouteIdFromPathname("/quest")).toBe("quest");
     expect(bottomNavRouteIdFromPathname("/quest/history")).toBe("quest");
+    expect(bottomNavRouteIdFromPathname("/quest", "favorites")).toBeUndefined();
+    expect(
+      bottomNavRouteIdFromPathname("/quest/history", "hidden"),
+    ).toBeUndefined();
   });
 
   it("given profile-section paths > then profile", () => {
@@ -37,6 +42,11 @@ describe("bottomNavRouteIdFromPathname", () => {
     expect(bottomNavRouteIdFromPathname("/profile/info")).toBe("profile");
     expect(bottomNavRouteIdFromPathname("/gototrack")).toBe("profile");
     expect(bottomNavRouteIdFromPathname("/favorite")).toBe("profile");
+    expect(bottomNavRouteIdFromPathname("/favorite", "quest")).toBe("profile");
+    expect(bottomNavRouteIdFromPathname("/favorite", "favorites")).toBe(
+      "favorite",
+    );
+    expect(bottomNavRouteIdFromPathname("/favorite", "hidden")).toBe("profile");
     expect(bottomNavRouteIdFromPathname("/referral")).toBe("profile");
   });
 

@@ -43,6 +43,7 @@ import { PublicCatalogRefetchOnFocus } from "@mobile/providers/PublicCatalogRefe
 import { customerQueryDefaults } from "@mobile/query/queryDefaults";
 import { PrivacyScreenGuard } from "@mobile/security/PrivacyScreenGuard";
 import { gogoCashRuntimeFonts } from "@mobile/theme/appFonts";
+import { NavDensityProvider } from "@mobile/navigation/NavDensityProvider";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 import { useOtaUpdateOnLaunch } from "@mobile/updates/useOtaUpdateOnLaunch";
 import { LegalReacceptanceGate } from "@mobile/legal/LegalReacceptanceGate";
@@ -161,17 +162,19 @@ export function AppProviders({ children }: PropsWithChildren) {
   const appTree = (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <LocaleProvider>
-          {appReady ? (
-            <SafeAreaProvider>
-              <PrivacyScreenGuard>
-                <LegalReacceptanceGate>{routedContent}</LegalReacceptanceGate>
-              </PrivacyScreenGuard>
-            </SafeAreaProvider>
-          ) : (
-            routedContent
-          )}
-        </LocaleProvider>
+        <NavDensityProvider>
+          <LocaleProvider>
+            {appReady ? (
+              <SafeAreaProvider>
+                <PrivacyScreenGuard>
+                  <LegalReacceptanceGate>{routedContent}</LegalReacceptanceGate>
+                </PrivacyScreenGuard>
+              </SafeAreaProvider>
+            ) : (
+              routedContent
+            )}
+          </LocaleProvider>
+        </NavDensityProvider>
       </ThemeProvider>
     </QueryClientProvider>
   );

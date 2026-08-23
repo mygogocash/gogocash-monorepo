@@ -13,6 +13,14 @@ import { mapOffersToCatalogBrands } from "@mobile/api/catalogMapper";
 import { isOfferListResponse } from "@mobile/api/catalogTypes";
 import type { OfferListResponse } from "@mobile/api/catalogTypes";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { useRegion } from "@mobile/i18n/LocaleProvider";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { useAppChrome } from "@mobile/navigation/appChrome";
+import {
+  isFavoritesBottomNav,
+  resolveBottomNavMarket,
+} from "@mobile/navigation/bottomNavMarketItems";
+import { useNavDensityPreference } from "@mobile/navigation/NavDensityProvider";
 import { useFavoriteBrands } from "@mobile/account/FavoriteBrandsProvider";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import {
@@ -60,6 +68,19 @@ export function CustomerFavoriteBrandsScreen() {
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const { favoriteBrands, favoriteIds } = useFavoriteBrands();
+  const session = useMobileSessionSnapshot();
+  const { region } = useRegion();
+  const chrome = useAppChrome(
+    resolveBottomNavMarket(
+      typeof session?.market === "string" ? session.market : undefined,
+      region,
+    ),
+  );
+  const { override: densityOverride } = useNavDensityPreference();
+  const favoritesOwnsBottomNavTab = isFavoritesBottomNav(
+    chrome,
+    densityOverride,
+  );
 
   // Fixtures mode (default) renders the parity rows synchronously; backend mode
   // pulls the live public catalog (GET /offer) and maps it into the same row shape —
@@ -84,7 +105,10 @@ export function CustomerFavoriteBrandsScreen() {
      * its own gap 40 / paddingBottom 118, and a `minHeight: 980` standing in for the fill
      * the frame does properly. That is the drift the extraction exists to stop.
      */
-    <ProfileSubPageFrame title={tc(webFavoriteBrandsPage.title)}>
+    <ProfileSubPageFrame
+      activeRouteId={favoritesOwnsBottomNavTab ? "favorite" : "profile"}
+      title={tc(webFavoriteBrandsPage.title)}
+    >
       {/* Desktop hides the back bar (the sidebar navigates there), so on a wide screen
           this heading is the only thing naming the page. */}
       {isDesktop ? (

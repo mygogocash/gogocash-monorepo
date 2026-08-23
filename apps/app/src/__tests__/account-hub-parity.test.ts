@@ -637,6 +637,7 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("YouTube");
     expect(routeFile).toContain("CustomerAccountSettingsScreen");
     expect(settingsFile).toContain("ProfileSubPageFrame");
+    expect(settingsFile).toContain("NavigationBarSection");
     expect(settingsFile).toContain("SubscriptionSection");
     expect(settingsFile).toContain("NotificationSection");
     expect(settingsFile).toContain("CommunitySection");
@@ -983,10 +984,11 @@ describe("Account hub route parity", () => {
     expect(heroFile).toMatch(/\{isDesktop \? \(\s*<Image[\s\S]*?favoriteHeroLogoImage/);
     expect(favoriteFile).not.toContain('"#DCEEFF"');
     expect(favoriteFile).not.toContain("favoriteBlueShell");
-    // The Profile tab highlight comes from ProfileSubPageFrame, which defaults
-    // activeRouteId to "profile" (asserted in `profile-subpage-frame`). Restating it
-    // here would be the drift the default removes, so the page must NOT pass one.
-    expect(favoriteFile).not.toContain("activeRouteId");
+    // VN/PH put Favorites on the bottom nav, so this page must light that tab
+    // there and keep Profile lit on TH — same opt-in as Wallet.
+    expect(favoriteFile).toContain(
+      'activeRouteId={favoritesOwnsBottomNavTab ? "favorite" : "profile"}',
+    );
     // The back link lives in ProfileSubPageFrame now (asserted in
     // `profile-subpage-frame`), so the page must NOT draw a second one.
     expect(favoriteFile).not.toContain('href="/profile"');

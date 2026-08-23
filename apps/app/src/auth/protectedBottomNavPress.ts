@@ -1,6 +1,6 @@
 import { buildProtectedLoginRedirect } from "@mobile/auth/routeGuard";
 
-const protectedBottomNavHrefs = new Set(["/profile", "/wallet"]);
+const protectedBottomNavHrefs = new Set(["/profile", "/wallet", "/favorite"]);
 
 export function isProtectedBottomNavHref(href: string): boolean {
   return protectedBottomNavHrefs.has(href);

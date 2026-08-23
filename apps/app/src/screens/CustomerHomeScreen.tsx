@@ -80,7 +80,7 @@ import {
   bottomNavScrollProps,
   resolveBottomNavReselectAction,
 } from "@mobile/components/bottomNavScrollCollapse";
-import { resolveGoLinkMode } from "@mobile/config/featureFlags";
+import { useMarketGoLinkMode } from "@mobile/navigation/appChrome";
 import { DesktopGoLinkBanner } from "./home/DesktopGoLinkBanner";
 import { homeGoLinkShopNowRoute, homeIconStrokeWidth, webSearchInputFocusReset } from "./home/homeAssets";
 import { HomeHeroBanners } from "./home/HomeHeroBanners";
@@ -156,7 +156,7 @@ export function CustomerHomeScreen() {
   const [goLinkSheetOpen, setGoLinkSheetOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   // GoLink 3-state: "hidden" removes the surface, "comingSoon" shows it disabled.
-  const goLinkMode = resolveGoLinkMode();
+  const goLinkMode = useMarketGoLinkMode();
   const brandCatalogResource = useCustomerAccountResource({
     fixtureData: webHomePromoSections,
     resourceId: "brandCatalog",

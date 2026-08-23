@@ -40,6 +40,7 @@ const HELPER = "theme/sectionHeader.ts";
 const LOCKED: ReadonlyArray<readonly [string, string]> = [
   ["components/AppearanceSection.tsx", "sectionTitle"],
   ["components/LanguageRegionSection.tsx", "sectionTitle"],
+  ["components/NavigationBarSection.tsx", "sectionTitle"],
   // "Personal Information" — the reference page's own heading, and the one two Missing
   // Orders headings were size-matched to by an earlier founder call. Locking it keeps that
   // match intact rather than leaving it 24 while its partners moved to 22.

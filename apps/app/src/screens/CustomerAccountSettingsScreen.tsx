@@ -22,6 +22,7 @@ import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
 import { isGoGoPassEnabled } from "@mobile/config/featureFlags";
 import { AppearanceSection } from "@mobile/components/AppearanceSection";
+import { NavigationBarSection } from "@mobile/components/NavigationBarSection";
 import { BiometricUnlockSection } from "@mobile/components/BiometricUnlockSection";
 import { SignOutEverywhereSection } from "@mobile/components/SignOutEverywhereSection";
 import { LanguageRegionSection } from "@mobile/components/LanguageRegionSection";
@@ -129,6 +130,7 @@ export function CustomerAccountSettingsScreen() {
     >
       <LanguageRegionSection />
       <AppearanceSection />
+      <NavigationBarSection />
       <ChangePasswordSection />
       {/* GoGoPass rollout flag: the Stripe subscription card is a GoGoPass
           surface — hidden builds drop it, neighbouring sections stay. */}

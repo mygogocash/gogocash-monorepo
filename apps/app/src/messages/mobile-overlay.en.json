@@ -780,5 +780,10 @@
   "mobileW2_300": "Cashback is only tracked when you start from GoGoCash. Reordering inside the shop's own app earns nothing.",
   "mobileW2_301": "This link tracks cashback for this visit only. Start from GoGoCash again every time you shop.",
   "walletTxOnHold": "On hold",
-  "walletTxCashbackUnderReview": "Cashback under review"
+  "walletTxCashbackUnderReview": "Cashback under review",
+  "navBarSectionTitle": "Navigation bar",
+  "navBarSectionHelper": "Choose 3 tabs or 5. Hidden items stay in Profile.",
+  "navBarOptionCountry": "Country default",
+  "navBarOptionCompact": "3 tabs",
+  "navBarOptionFull": "5 tabs"
 }

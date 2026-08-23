@@ -12,6 +12,9 @@ import { CustomerLocaleRegionControl } from "@mobile/components/CustomerLocaleRe
 import { CustomerSignInNavGraphic } from "@mobile/components/CustomerSignInNavGraphic";
 import { CustomerProfileNav } from "@mobile/components/CustomerProfileNav";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { useRegion } from "@mobile/i18n/LocaleProvider";
+import { useAppChrome } from "@mobile/navigation/appChrome";
+import { resolveBottomNavMarket } from "@mobile/navigation/bottomNavMarketItems";
 import {
   getDesktopShellHorizontalPadding,
   mobileShellLayout,
@@ -105,6 +108,13 @@ export function CustomerDesktopHeader({
   const [profilePanelOpen, setProfilePanelOpen] = useState(false);
   const tc = useCopy();
   const session = useMobileSessionSnapshot();
+  const { region } = useRegion();
+  const chrome = useAppChrome(
+    resolveBottomNavMarket(
+      typeof session?.market === "string" ? session.market : undefined,
+      region,
+    ),
+  );
   const styles = useDesktopHeaderStyles();
 
   return (
@@ -132,6 +142,7 @@ export function CustomerDesktopHeader({
             />
           )}
           <View style={styles.desktopHeaderActions}>
+            {chrome.desktop.quest_pill ? (
             <Link asChild href="/quest">
               <MotionPressable
                 accessibilityLabel={tc("Quest")}
@@ -147,6 +158,7 @@ export function CustomerDesktopHeader({
                 />
               </MotionPressable>
             </Link>
+            ) : null}
             {session ? (
               <CustomerProfileNav onExpandedChange={setProfilePanelOpen} session={session} />
             ) : (

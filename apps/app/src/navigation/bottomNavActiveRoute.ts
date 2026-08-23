@@ -1,7 +1,14 @@
+import type { BottomNav4Destination } from "@gogocash/contracts";
 import { normalizePathname, sanitizeCallbackPath } from "@mobile/auth/routeGuard";
 import { isProfileSectionPath } from "@mobile/navigation/profileSectionNav";
 
-export type BottomNavRouteId = "home" | "golink" | "wallet" | "quest" | "profile";
+export type BottomNavRouteId =
+  | "home"
+  | "golink"
+  | "wallet"
+  | "quest"
+  | "favorite"
+  | "profile";
 
 /** Tab href → route id for the five bottom-nav items. */
 export function bottomNavRouteIdFromHref(href: string): BottomNavRouteId {
@@ -14,9 +21,13 @@ export function bottomNavRouteIdFromHref(href: string): BottomNavRouteId {
 /**
  * Best-effort tab for a customer pathname. Discovery / shop / unknown routes
  * return undefined (no tab selected) — see #992.
+ *
+ * `/favorite` is a Profile subpage when the 4th tab is Quest, and a bottom-nav
+ * tab when that slot is Favorites. The highlight follows the chrome overlay.
  */
 export function bottomNavRouteIdFromPathname(
   pathname: string | null | undefined,
+  bottomNav4: BottomNav4Destination = "quest",
 ): BottomNavRouteId | undefined {
   const path = normalizePathname(pathname ?? "");
   if (path === "/" || path === "") {
@@ -33,8 +44,11 @@ export function bottomNavRouteIdFromPathname(
   ) {
     return "wallet";
   }
+  if (path === "/favorite" || path.startsWith("/favorite/")) {
+    return bottomNav4 === "favorites" ? "favorite" : "profile";
+  }
   if (path === "/quest" || path.startsWith("/quest/")) {
-    return "quest";
+    return bottomNav4 === "quest" ? "quest" : undefined;
   }
   if (isProfileSectionPath(path)) {
     return "profile";
@@ -63,6 +77,7 @@ export function resolveBottomNavActiveRouteId(options: {
   activeRouteId?: BottomNavRouteId | null;
   pathname?: string | null;
   callbackUrl?: string | string[] | null;
+  bottomNav4?: BottomNav4Destination | null;
 }): BottomNavRouteId | undefined {
   if (options.activeRouteId) {
     return options.activeRouteId;
@@ -74,8 +89,11 @@ export function resolveBottomNavActiveRouteId(options: {
     if (!raw?.trim()) {
       return undefined;
     }
-    return bottomNavRouteIdFromPathname(sanitizeCallbackPath(raw));
+    return bottomNavRouteIdFromPathname(
+      sanitizeCallbackPath(raw),
+      options.bottomNav4 ?? "quest",
+    );
   }
 
-  return bottomNavRouteIdFromPathname(path);
+  return bottomNavRouteIdFromPathname(path, options.bottomNav4 ?? "quest");
 }

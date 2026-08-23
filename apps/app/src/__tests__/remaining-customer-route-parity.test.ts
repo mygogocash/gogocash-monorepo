@@ -95,13 +95,20 @@ describe("Remaining customer route parity", () => {
       /PROTECTED_SCREEN_NAMES = \[([\s\S]*?)\] as const;/,
     );
     expect(protectedListMatch?.[1] ?? "").not.toContain('"wallet"');
+    expect(protectedListMatch?.[1] ?? "").not.toContain('"favorite"');
 
-    // Wallet and profile self-guard with `<Redirect>` so unauthenticated taps reach
-    // `/login?callbackUrl=…` instead of falling back to home.
+    // Wallet, Favorites, and profile self-guard with `<Redirect>` so unauthenticated
+    // taps reach `/login?callbackUrl=…` instead of falling back to home.
     const walletRoute = readMobileFile("app/wallet.tsx");
     expect(rootLayout).toContain('name="wallet"');
     expect(walletRoute).toContain("Redirect");
     expect(walletRoute).toContain("buildProtectedLoginRedirect");
+    const favoriteRoute = readMobileFile("app/favorite.tsx");
+    expect(rootLayout).toContain('name="favorite"');
+    expect(favoriteRoute).toContain("Redirect");
+    expect(favoriteRoute).toContain("buildProtectedLoginRedirect");
+    expect(favoriteRoute).toContain("if (!ready)");
+    expect(favoriteRoute).toContain('variant="loading"');
 
     // The /profile tab self-guards: a Tabs.Protected fallback can only reach a sibling
     // tab, so unauthenticated access is redirected to /login from the screen instead.
@@ -145,8 +152,11 @@ describe("Remaining customer route parity", () => {
 
     // The guard signal is synchronous-correct on web (localStorage) and async on native.
     expect(guardSession).toContain("createAvailableSessionStore");
-    expect(guardSession).toContain("window.localStorage.getItem");
+    expect(guardSession).toContain("readWebSessionSync");
     expect(guardSession).toContain("subscribeMobileSessionChange");
+    expect(readMobileFile("src/auth/session.ts")).toContain(
+      "window.localStorage.getItem",
+    );
 
     // The shared route-state component still uses the Next typography tokens.
     expect(stateFile).toContain("ActivityIndicator");

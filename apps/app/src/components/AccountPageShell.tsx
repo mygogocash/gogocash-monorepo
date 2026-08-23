@@ -79,7 +79,7 @@ import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import { useLegalProfileMenuItems } from "@mobile/legal/legalNavigation";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 
-export type AccountRouteId = "wallet" | "quest" | "profile";
+export type AccountRouteId = "wallet" | "quest" | "favorite" | "profile";
 type WalletMetric = (typeof webWalletSummaryMetrics)[number];
 
 export function AccountPageShell({

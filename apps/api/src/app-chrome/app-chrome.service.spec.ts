@@ -1,0 +1,272 @@
+import { getModelToken } from '@nestjs/mongoose';
+import { Test, TestingModule } from '@nestjs/testing';
+
+import {
+  COMPILED_DEFAULT_APP_CHROME,
+  QUEST_TAB_REQUIRES_QUEST_FEATURE_MESSAGE,
+} from '@gogocash/contracts';
+import { ConflictException } from '@nestjs/common';
+
+import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import { APP_CHROME_SEED_ACTOR, AppChromeService } from './app-chrome.service';
+import { AppChromeEntry } from './schemas/app-chrome.schema';
+
+const ACTOR = { id: 'admin-1', label: 'ops@gogocash.com', role: 'superadmin' };
+
+describe('AppChromeService', () => {
+  let service: AppChromeService;
+  let entryModel: {
+    find: jest.Mock;
+    updateOne: jest.Mock;
+  };
+  let activity: { append: jest.Mock };
+
+  const storedEntries = (rows: unknown[]) => {
+    entryModel.find.mockReturnValue({
+      lean: jest
+        .fn()
+        .mockReturnValue({ exec: jest.fn().mockResolvedValue(rows) }),
+    });
+  };
+
+  beforeEach(async () => {
+    entryModel = {
+      find: jest.fn(),
+      updateOne: jest.fn().mockResolvedValue({}),
+    };
+    storedEntries([]);
+    activity = { append: jest.fn().mockResolvedValue(undefined) };
+
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        AppChromeService,
+        {
+          provide: getModelToken(AppChromeEntry.name),
+          useValue: entryModel,
+        },
+        { provide: AdminActivityService, useValue: activity },
+      ],
+    }).compile();
+
+    service = moduleRef.get(AppChromeService);
+  });
+
+  it('getPublicChrome > given no rows > then answers with the compiled Quest default for TH', async () => {
+    await expect(service.getPublicChrome('TH')).resolves.toEqual({
+      ...COMPILED_DEFAULT_APP_CHROME,
+      market: 'TH',
+    });
+  });
+
+  it('getPublicChrome > given no rows > then VN still resolves to the Favorites launch seed with Quest on', async () => {
+    await expect(service.getPublicChrome('VN')).resolves.toEqual({
+      market: 'VN',
+      bottom_nav_4: 'favorites',
+      features: { golink: 'live', quest: 'live' },
+      desktop: { quest_pill: true },
+      profile_quest_history: true,
+      mobile: { density: 5 },
+    });
+  });
+
+  it('getPublicChrome > given a VN favorites row > then that overlay does not leak to TH', async () => {
+    storedEntries([
+      { market: 'VN', slot: 'bottom_nav_4', destination: 'favorites' },
+    ]);
+
+    await expect(service.getPublicChrome('VN')).resolves.toMatchObject({
+      market: 'VN',
+      bottom_nav_4: 'favorites',
+      features: { golink: 'live', quest: 'live' },
+      profile_quest_history: true,
+    });
+    await expect(service.getPublicChrome('TH')).resolves.toEqual({
+      ...COMPILED_DEFAULT_APP_CHROME,
+      market: 'TH',
+    });
+  });
+
+  it('getPublicChrome > given an unknown market > then uses the compiled default, not TH overlay', async () => {
+    storedEntries([
+      { market: 'TH', slot: 'bottom_nav_4', destination: 'hidden' },
+    ]);
+
+    await expect(service.getPublicChrome('SG')).resolves.toEqual({
+      ...COMPILED_DEFAULT_APP_CHROME,
+      market: 'SG',
+    });
+    await expect(service.getPublicChrome('not-a-market')).resolves.toEqual({
+      ...COMPILED_DEFAULT_APP_CHROME,
+      market: null,
+    });
+  });
+
+  it('applyPatch > given TH favorites > then writes one cell and names the previous resolved state', async () => {
+    storedEntries([]);
+    entryModel.updateOne.mockImplementation(async () => {
+      storedEntries([
+        {
+          market: 'TH',
+          slot: 'bottom_nav_4',
+          destination: 'favorites',
+          updated_at: new Date('2026-08-23T00:00:00.000Z'),
+          updated_by: ACTOR.id,
+        },
+      ]);
+      return {};
+    });
+
+    const view = await service.applyPatch(
+      { market: 'TH', bottom_nav_4: 'favorites' },
+      ACTOR,
+    );
+
+    expect(entryModel.updateOne).toHaveBeenCalledWith(
+      { market: 'TH', slot: 'bottom_nav_4' },
+      {
+        $set: expect.objectContaining({
+          market: 'TH',
+          slot: 'bottom_nav_4',
+          destination: 'favorites',
+          updated_by: ACTOR.id,
+        }),
+      },
+      { upsert: true },
+    );
+    expect(activity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'app_chrome.updated',
+        entity_id: 'TH.bottom_nav_4',
+        summary: 'TH 4th tab is now favorites',
+        metadata: {
+          market: 'TH',
+          slot: 'bottom_nav_4',
+          from: 'quest',
+          to: 'favorites',
+        },
+      }),
+    );
+    expect(view.chrome.TH.bottom_nav_4).toBe('favorites');
+    expect(view.chrome.VN.bottom_nav_4).toBe('favorites');
+  });
+
+  it('applyPatch > given Quest tab while GoGoQuest is off > then 409 and writes nothing', async () => {
+    storedEntries([
+      { market: 'PH', slot: 'feature.quest', destination: 'hidden' },
+    ]);
+
+    await expect(
+      service.applyPatch({ market: 'PH', bottom_nav_4: 'quest' }, ACTOR),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      service.applyPatch({ market: 'PH', bottom_nav_4: 'quest' }, ACTOR),
+    ).rejects.toThrow(QUEST_TAB_REQUIRES_QUEST_FEATURE_MESSAGE);
+    expect(entryModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('applyPatch > given a GoGoLink overlay > then writes that cell only', async () => {
+    storedEntries([]);
+    entryModel.updateOne.mockImplementation(async () => {
+      storedEntries([
+        {
+          market: 'PH',
+          slot: 'feature.golink',
+          destination: 'live',
+          updated_at: new Date(),
+          updated_by: ACTOR.id,
+        },
+      ]);
+      return {};
+    });
+
+    const view = await service.applyPatch(
+      { market: 'PH', features: { golink: 'live' } },
+      ACTOR,
+    );
+
+    expect(entryModel.updateOne).toHaveBeenCalledWith(
+      { market: 'PH', slot: 'feature.golink' },
+      {
+        $set: expect.objectContaining({
+          slot: 'feature.golink',
+          destination: 'live',
+        }),
+      },
+      { upsert: true },
+    );
+    expect(view.chrome.PH.features.golink).toBe('live');
+    expect(view.chrome.PH.bottom_nav_4).toBe('favorites');
+  });
+
+  it('applyPatch > given compact density > then writes that cell only', async () => {
+    storedEntries([]);
+    entryModel.updateOne.mockImplementation(async () => {
+      storedEntries([
+        {
+          market: 'TH',
+          slot: 'mobile.density',
+          destination: '3',
+          updated_at: new Date(),
+          updated_by: ACTOR.id,
+        },
+      ]);
+      return {};
+    });
+
+    const view = await service.applyPatch(
+      { market: 'TH', mobile_density: 3 },
+      ACTOR,
+    );
+
+    expect(entryModel.updateOne).toHaveBeenCalledWith(
+      { market: 'TH', slot: 'mobile.density' },
+      {
+        $set: expect.objectContaining({
+          slot: 'mobile.density',
+          destination: '3',
+        }),
+      },
+      { upsert: true },
+    );
+    expect(activity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entity_id: 'TH.mobile.density',
+        summary: 'TH nav density is now 3',
+        metadata: {
+          market: 'TH',
+          slot: 'mobile.density',
+          from: '5',
+          to: '3',
+        },
+      }),
+    );
+    expect(view.chrome.TH.mobile.density).toBe(3);
+    expect(view.chrome.TH.bottom_nav_4).toBe('quest');
+  });
+
+  it('seedLaunchFavorites > given an empty collection > then inserts VN and PH Favorites without overwriting later', async () => {
+    await service.seedLaunchFavorites();
+
+    expect(entryModel.updateOne).toHaveBeenCalledTimes(2);
+    expect(entryModel.updateOne).toHaveBeenCalledWith(
+      { market: 'VN', slot: 'bottom_nav_4' },
+      {
+        $setOnInsert: expect.objectContaining({
+          destination: 'favorites',
+          updated_by: APP_CHROME_SEED_ACTOR,
+        }),
+      },
+      { upsert: true },
+    );
+    expect(entryModel.updateOne).toHaveBeenCalledWith(
+      { market: 'PH', slot: 'bottom_nav_4' },
+      {
+        $setOnInsert: expect.objectContaining({
+          destination: 'favorites',
+          updated_by: APP_CHROME_SEED_ACTOR,
+        }),
+      },
+      { upsert: true },
+    );
+  });
+});

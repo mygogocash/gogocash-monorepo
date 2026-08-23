@@ -76,6 +76,7 @@ import {
   HOME_MARKET,
   HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE,
   MAX_APP_OPEN_POPUPS,
+  resolveAppChromeMatrix,
   resolveMarketAvailability,
   WITHDRAW_MARKETS,
   type AppOpenPopup,
@@ -2070,6 +2071,10 @@ function handleMockGET(
     return ok(mockMarketAvailabilityView());
   }
 
+  if (path[0] === "admin" && path[1] === "app-chrome") {
+    return ok(mockAppChromeView());
+  }
+
   return jsonErr(404, { message: `Mock endpoint not found: GET /${joined}` });
 }
 
@@ -3677,6 +3682,36 @@ const mockMarketAvailabilityRows: {
  * on locally, so a resolver change would have left the preview demonstrating a
  * launch/brake state the API would never produce, with every test green.
  */
+const mockAppChromeRows: {
+  market: string;
+  slot: string;
+  destination: string;
+  updated_at?: string;
+  updated_by?: string;
+}[] = [
+  {
+    market: "VN",
+    slot: "bottom_nav_4",
+    destination: "favorites",
+    updated_at: "2026-08-23T00:00:00.000Z",
+    updated_by: "seed:app-chrome",
+  },
+  {
+    market: "PH",
+    slot: "bottom_nav_4",
+    destination: "favorites",
+    updated_at: "2026-08-23T00:00:00.000Z",
+    updated_by: "seed:app-chrome",
+  },
+];
+
+function mockAppChromeView() {
+  return {
+    chrome: resolveAppChromeMatrix(mockAppChromeRows),
+    recorded: mockAppChromeRows.map((row) => ({ ...row })),
+  };
+}
+
 function mockMarketAvailabilityView() {
   const availability = resolveMarketAvailability(mockMarketAvailabilityRows);
 
@@ -3805,6 +3840,96 @@ async function handleMockPATCH(
       mockMarketAvailabilityRows.push(next);
     }
     return ok(mockMarketAvailabilityView());
+  }
+
+  if (path[0] === "admin" && path[1] === "app-chrome") {
+    const market = String(b.market ?? "").toUpperCase();
+    if (!(MOCK_MARKETS as readonly string[]).includes(market)) {
+      return jsonErr(400, {
+        message: "market must be one of TH, VN, PH, LA",
+      });
+    }
+    const features =
+      b.features && typeof b.features === "object"
+        ? (b.features as Record<string, unknown>)
+        : {};
+    const cells: { slot: string; destination: string }[] = [];
+    if (b.bottom_nav_4 !== undefined) {
+      const destination = String(b.bottom_nav_4);
+      if (!["quest", "favorites", "hidden"].includes(destination)) {
+        return jsonErr(400, {
+          message: "bottom_nav_4 must be quest, favorites, or hidden",
+        });
+      }
+      cells.push({ slot: "bottom_nav_4", destination });
+    }
+    if (features.golink !== undefined) {
+      const destination = String(features.golink);
+      if (!["hidden", "coming_soon", "live"].includes(destination)) {
+        return jsonErr(400, {
+          message: "features.golink must be hidden, coming_soon, or live",
+        });
+      }
+      cells.push({ slot: "feature.golink", destination });
+    }
+    if (features.quest !== undefined) {
+      const destination = String(features.quest);
+      if (!["hidden", "live"].includes(destination)) {
+        return jsonErr(400, {
+          message: "features.quest must be hidden or live",
+        });
+      }
+      cells.push({ slot: "feature.quest", destination });
+    }
+    if (b.mobile_density !== undefined) {
+      const destination = String(b.mobile_density);
+      if (!["3", "5"].includes(destination)) {
+        return jsonErr(400, {
+          message: "mobile_density must be 3 or 5",
+        });
+      }
+      cells.push({ slot: "mobile.density", destination });
+    }
+    if (cells.length === 0) {
+      return jsonErr(400, {
+        message:
+          "Name at least one of bottom_nav_4, features, or mobile_density.",
+      });
+    }
+    const resolved =
+      resolveAppChromeMatrix(mockAppChromeRows)[
+        market as (typeof MOCK_MARKETS)[number]
+      ];
+    const nextTab =
+      cells.find((cell) => cell.slot === "bottom_nav_4")?.destination ??
+      resolved.bottom_nav_4;
+    const nextQuest =
+      cells.find((cell) => cell.slot === "feature.quest")?.destination ??
+      resolved.features.quest;
+    if (nextTab === "quest" && nextQuest === "hidden") {
+      return jsonErr(409, {
+        message:
+          "Cannot put Quest on the 4th tab while GoGoQuest is off for this country.",
+      });
+    }
+    for (const cell of cells) {
+      const index = mockAppChromeRows.findIndex(
+        (row) => row.market === market && row.slot === cell.slot,
+      );
+      const next = {
+        market,
+        slot: cell.slot,
+        destination: cell.destination,
+        updated_at: new Date().toISOString(),
+        updated_by: "mock-operator",
+      };
+      if (index >= 0) {
+        mockAppChromeRows[index] = next;
+      } else {
+        mockAppChromeRows.push(next);
+      }
+    }
+    return ok(mockAppChromeView());
   }
 
   if (path[0] === "admin" && path[1] === "update-conversion" && path[2]) {

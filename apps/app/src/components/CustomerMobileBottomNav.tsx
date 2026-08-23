@@ -26,6 +26,7 @@ import { BlurView } from "expo-blur";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import {
   CircleUserRound as ProfileIcon,
+  Heart as HeartIcon,
   Home as HomeIcon,
   Link2 as LinkIcon,
   Trophy as TrophyIcon,
@@ -51,11 +52,9 @@ import {
   mobileShellLayout,
   webMobileBottomNavItems,
 } from "@mobile/design/webDesignParity";
-import { filterHiddenBottomNavItems } from "@mobile/config/featureFlags";
 import {
   GOLINK_COMING_SOON_OPACITY,
   GoLinkSoonBadge,
-  isGoLinkComingSoonTab,
 } from "@mobile/components/goLinkNavTab";
 import { useWalletReveal } from "@mobile/hooks/useWalletReveal";
 import { haptics } from "@mobile/lib/haptics";
@@ -64,11 +63,26 @@ import { normalizePathname } from "@mobile/auth/routeGuard";
 import { resolveProfileInitials } from "@mobile/account/profileIdentity";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { useRegion } from "@mobile/i18n/LocaleProvider";
 import {
   bottomNavRouteIdFromHref,
   resolveBottomNavActiveRouteId,
   type BottomNavRouteId,
 } from "@mobile/navigation/bottomNavActiveRoute";
+import {
+  resolveEffectiveMobileNavDensity,
+  resolveMobileNavDensity,
+} from "@gogocash/contracts";
+import {
+  resolveMarketGoLinkMode,
+  useAppChrome,
+} from "@mobile/navigation/appChrome";
+import {
+  applyGoLinkChrome,
+  resolveBottomNavMarket,
+  resolveMobileBottomNavItems,
+} from "@mobile/navigation/bottomNavMarketItems";
+import { useNavDensityPreference } from "@mobile/navigation/NavDensityProvider";
 import { CustomerGoLinkScreen } from "@mobile/screens/CustomerGoLinkScreen";
 import { type ThemeColors } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
@@ -128,6 +142,7 @@ type BottomNavIconComponent = ComponentType<{
 }>;
 
 const bottomNavIcons: Record<string, BottomNavIconComponent> = {
+  favorite: HeartIcon,
   golink: LinkIcon,
   home: HomeIcon,
   profile: ProfileIcon,
@@ -156,6 +171,7 @@ export function CustomerMobileBottomNav({
   webScrollContainerChild?: boolean;
 }) {
   const tc = useCopy();
+  const { region } = useRegion();
   const router = useRouter();
   const pathname = usePathname();
   const { callbackUrl } = useLocalSearchParams<{
@@ -194,7 +210,27 @@ export function CustomerMobileBottomNav({
    * leave a 320pt one with unreachable targets. resolveCollapsedNavInset gives up
    * the shrink before it gives up reachability.
    */
-  const visibleNavItems = filterHiddenBottomNavItems(webMobileBottomNavItems);
+  const navMarket = resolveBottomNavMarket(
+    typeof session?.market === "string" ? session.market : undefined,
+    region,
+  );
+  const chrome = useAppChrome(navMarket);
+  const { override: densityOverride } = useNavDensityPreference();
+  const goLinkMode = resolveMarketGoLinkMode(
+    chrome,
+    process.env.EXPO_PUBLIC_ENABLE_GOLINK === "0",
+  );
+  const density = resolveEffectiveMobileNavDensity(
+    resolveMobileNavDensity(chrome.mobile?.density),
+    densityOverride,
+  );
+  const visibleNavItems = applyGoLinkChrome(
+    resolveMobileBottomNavItems(webMobileBottomNavItems, {
+      ...chrome,
+      mobile: { density },
+    }),
+    goLinkMode,
+  );
   const navAvailableWidth =
     Math.min(windowWidth, mobileShellLayout.bottomNavMaxWidth) -
     mobileShellLayout.bottomNavEdgeGap * 2;
@@ -269,6 +305,7 @@ export function CustomerMobileBottomNav({
 
   const activeRouteId = resolveBottomNavActiveRouteId({
     activeRouteId: activeRouteIdOverride,
+    bottomNav4: chrome.bottom_nav_4,
     callbackUrl,
     pathname,
   });
@@ -434,8 +471,9 @@ export function CustomerMobileBottomNav({
           {visibleNavItems.map((item) => {
             const routeId = bottomNavRouteIdFromHref(item.href);
             const active = routeId === activeRouteId;
-            const emphasized = "emphasized" in item && item.emphasized;
-            const comingSoon = isGoLinkComingSoonTab(item.href);
+            const emphasized = item.emphasized === true;
+            const comingSoon =
+              item.href === "/golink" && goLinkMode === "comingSoon";
             const label = tc(item.label);
             const webSelectedProps =
               Platform.OS === "web"

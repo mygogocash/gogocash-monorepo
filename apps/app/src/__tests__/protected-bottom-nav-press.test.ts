@@ -29,6 +29,8 @@ describe("queueProtectedBottomNavWhileSessionHydrates", () => {
       queueProtectedBottomNavWhileSessionHydrates("/", { isAuthed: false, ready: false }),
     ).toBeNull();
     expect(isProtectedBottomNavHref("/")).toBe(false);
+    expect(isProtectedBottomNavHref("/quest")).toBe(false);
     expect(isProtectedBottomNavHref("/wallet")).toBe(true);
+    expect(isProtectedBottomNavHref("/favorite")).toBe(true);
   });
 });

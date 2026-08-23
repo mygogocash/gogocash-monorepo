@@ -169,6 +169,34 @@ export type SecureStoreLike = {
 
 export const mobileSessionStorageKey = "gogocash.mobile.session.v1";
 
+/**
+ * Read + parse the persisted session from `localStorage` synchronously. Mirrors
+ * the parse in `createWebSessionStore` (JSON-parse, reject non-object/array).
+ * Returns null on any failure (unavailable storage, sandboxed iframe, bad JSON).
+ * Native has no sync source — this always returns null there.
+ */
+export function readWebSessionSync(): MobileSession | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+
+  try {
+    const storedValue = window.localStorage.getItem(mobileSessionStorageKey);
+
+    if (!storedValue) {
+      return null;
+    }
+
+    const parsed = JSON.parse(storedValue) as unknown;
+
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as MobileSession)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export class MobileSessionTeardownError extends AggregateError {
   readonly sessionCleared: boolean;
 

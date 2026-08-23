@@ -780,5 +780,10 @@
   "mobileW2_300": "เงินคืนจะถูกบันทึกเมื่อคุณเริ่มจาก GoGoCash เท่านั้น การสั่งซื้อซ้ำในแอปของร้านค้าจะไม่ได้รับเงินคืน",
   "mobileW2_301": "ลิงก์นี้บันทึกเงินคืนเฉพาะการเข้าชมครั้งนี้เท่านั้น กรุณาเริ่มจาก GoGoCash ทุกครั้งที่ช้อป",
   "walletTxOnHold": "ระงับไว้",
-  "walletTxCashbackUnderReview": "กำลังตรวจสอบแคชแบ็ก"
+  "walletTxCashbackUnderReview": "กำลังตรวจสอบแคชแบ็ก",
+  "navBarSectionTitle": "แถบเมนู",
+  "navBarSectionHelper": "เลือก 3 เมนูหรือ 5 เมนู รายการที่ซ่อนยังอยู่ในโปรไฟล์",
+  "navBarOptionCountry": "ตามประเทศ",
+  "navBarOptionCompact": "3 เมนู",
+  "navBarOptionFull": "5 เมนู"
 }

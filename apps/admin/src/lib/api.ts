@@ -2,7 +2,12 @@ import type {
   AdminNotificationInboxResponse,
   AdminNotificationReadResponse,
   AdminNotificationUnreadCountResponse,
+  AppChromeMatrix,
+  BottomNav4Destination,
+  GolinkFeatureState,
   MarketAvailability,
+  MobileNavDensity,
+  QuestFeatureState,
 } from "@gogocash/contracts";
 import type { AdminGeoScope, AdminRegionRecord } from "@/lib/rbac/geoScope";
 import {
@@ -93,6 +98,19 @@ export type MarketReadiness = {
   feeRuleCurrency?: string;
   /** Zero means "using the shared base documents", not "missing". */
   legalVariants: number;
+};
+
+export type AppChromeRecord = {
+  market: string;
+  slot: string;
+  destination: string;
+  updated_at?: string;
+  updated_by?: string;
+};
+
+export type AppChromeView = {
+  chrome: AppChromeMatrix;
+  recorded: AppChromeRecord[];
 };
 
 export type MarketAvailabilityView = {
@@ -1324,6 +1342,38 @@ class ApiClient {
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
     return this.request<MarketAvailabilityView>("/admin/market-availability", {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify(input),
+    });
+  }
+
+  async getAppChrome(token?: string): Promise<AppChromeView> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request<AppChromeView>("/admin/app-chrome", {
+      method: "GET",
+      headers,
+    });
+  }
+
+  /**
+   * Change one market's features, 4th tab, and/or default density. One
+   * market per request so two operators editing VN and PH cannot clobber
+   * each other.
+   */
+  async updateAppChrome(
+    input: {
+      market: string;
+      bottom_nav_4?: BottomNav4Destination;
+      features?: { golink?: GolinkFeatureState; quest?: QuestFeatureState };
+      mobile_density?: MobileNavDensity;
+    },
+    token?: string,
+  ): Promise<AppChromeView> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request<AppChromeView>("/admin/app-chrome", {
       method: "PATCH",
       headers,
       body: JSON.stringify(input),

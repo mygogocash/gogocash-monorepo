@@ -2,6 +2,31 @@ import { createElement, useMemo } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const goLinkState = vi.hoisted(() => ({
+  mode: "enabled" as "hidden" | "comingSoon" | "enabled",
+}));
+
+vi.mock("@mobile/navigation/appChrome", () => ({
+  useAppChrome: () => ({
+    bottom_nav_4: "quest",
+    features: {
+      golink:
+        goLinkState.mode === "hidden"
+          ? "hidden"
+          : goLinkState.mode === "comingSoon"
+            ? "coming_soon"
+            : "live",
+      quest: "live",
+    },
+    desktop: { quest_pill: true },
+    profile_quest_history: true,
+    mobile: { density: 5 },
+  }),
+  useMarketGoLinkMode: () => goLinkState.mode,
+  resolveMarketGoLinkMode: (_chrome: unknown, envHidden: boolean) =>
+    envHidden ? "hidden" : goLinkState.mode,
+}));
+
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import { MobileTabletHomeHeader } from "@mobile/screens/home/MobileTabletHomeHeader";
 import { createHomeScreenStyles } from "@mobile/screens/home/customerHomeStyles";
@@ -11,11 +36,9 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { getThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
-// GoLink 3-state render coverage:
-// - Default (both env vars unset) → comingSoon: visible but non-clickable.
-// - EXPO_PUBLIC_GOLINK_COMING_SOON="0" → enabled: clickable, no Soon badge.
-// Deleting both env vars does NOT prove launch — it proves the fail-closed
-// default. The enabled-mode describes below are the launch receipt.
+// GoLink 3-state render coverage, driven by per-market chrome (not the
+// leftover env fail-closed helper). Coming-soon is a country overlay.
+// EXPO_PUBLIC_ENABLE_GOLINK=0 is still the store-wide hide.
 // useCopy is stubbed to a passthrough by the render harness, so tc("X")
 // renders "X" verbatim here.
 // Home and shell both use the shared CustomerMobileBottomNav (#1148 Phase 2).
@@ -56,9 +79,8 @@ function HomeHeaderHarness({
 
 describe("GoLink coming-soon (mobile bottom-nav tab)", () => {
   beforeEach(() => {
-    // Force the coming-soon mode: neither env var forces enabled/hidden.
+    goLinkState.mode = "comingSoon";
     delete process.env.EXPO_PUBLIC_ENABLE_GOLINK;
-    delete process.env.EXPO_PUBLIC_GOLINK_COMING_SOON;
     globalThis.localStorage?.clear();
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -80,8 +102,8 @@ describe("GoLink coming-soon (mobile bottom-nav tab)", () => {
 
 describe("GoLink coming-soon (home paste box)", () => {
   beforeEach(() => {
+    goLinkState.mode = "comingSoon";
     delete process.env.EXPO_PUBLIC_ENABLE_GOLINK;
-    delete process.env.EXPO_PUBLIC_GOLINK_COMING_SOON;
     globalThis.localStorage?.clear();
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -115,8 +137,8 @@ describe("GoLink coming-soon (home paste box)", () => {
 
 describe("GoLink enabled (mobile bottom-nav tab)", () => {
   beforeEach(() => {
+    goLinkState.mode = "enabled";
     delete process.env.EXPO_PUBLIC_ENABLE_GOLINK;
-    vi.stubEnv("EXPO_PUBLIC_GOLINK_COMING_SOON", "0");
     globalThis.localStorage?.clear();
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -148,8 +170,8 @@ describe("GoLink enabled (mobile bottom-nav tab)", () => {
 
 describe("GoLink enabled (home paste box)", () => {
   beforeEach(() => {
+    goLinkState.mode = "enabled";
     delete process.env.EXPO_PUBLIC_ENABLE_GOLINK;
-    vi.stubEnv("EXPO_PUBLIC_GOLINK_COMING_SOON", "0");
     globalThis.localStorage?.clear();
   });
   afterEach(() => vi.unstubAllEnvs());

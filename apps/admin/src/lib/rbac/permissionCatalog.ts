@@ -227,7 +227,13 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     risk: "critical",
     category: "admin_team",
     resource: "adminUsers",
-    routes: ["/admin-users", "/roles", "/stuck-reservations"],
+    routes: [
+      "/admin-users",
+      "/roles",
+      "/stuck-reservations",
+      "/market-availability",
+      "/app-menu",
+    ],
     implies: [viewOf("adminUsers")],
   }),
 

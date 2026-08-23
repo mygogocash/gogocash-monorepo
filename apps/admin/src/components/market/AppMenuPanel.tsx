@@ -1,0 +1,575 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import toast from "react-hot-toast";
+
+import {
+  APP_CHROME_LAUNCH_SEED,
+  COMPILED_DEFAULT_APP_CHROME,
+  WITHDRAW_MARKETS,
+  type BottomNav4Destination,
+  type GolinkFeatureState,
+  type MobileNavDensity,
+  type QuestFeatureState,
+  type ResolvedAppChrome,
+  type WithdrawMarket,
+} from "@gogocash/contracts";
+
+import NoData from "@/components/common/NoData";
+import { countryCodeToFlagEmoji } from "@/data/feeCountrySelectOptions";
+import apiClient, { type AppChromeView } from "@/lib/api";
+import { formatDateTime } from "@/lib/dateFormat";
+import { devError } from "@/lib/devConsole";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+
+const MARKET_LABEL: Record<WithdrawMarket, string> = {
+  TH: "Thailand",
+  VN: "Vietnam",
+  PH: "Philippines",
+  LA: "Laos",
+};
+
+type Draft = {
+  golink: GolinkFeatureState;
+  quest: QuestFeatureState;
+  bottom_nav_4: BottomNav4Destination;
+  density: MobileNavDensity;
+};
+
+function chromeToDraft(chrome: ResolvedAppChrome): Draft {
+  return {
+    golink: chrome.features.golink,
+    quest: chrome.features.quest,
+    bottom_nav_4: chrome.bottom_nav_4,
+    density: chrome.mobile.density,
+  };
+}
+
+function provenance(view: AppChromeView, market: WithdrawMarket): string {
+  const rows = view.recorded.filter((row) => row.market === market);
+  const newest = [...rows].sort((a, b) =>
+    String(b.updated_at ?? "").localeCompare(String(a.updated_at ?? "")),
+  )[0];
+  if (newest) {
+    return `last set by ${newest.updated_by ?? "unknown"} · ${formatDateTime(
+      newest.updated_at,
+    )}`;
+  }
+  if (APP_CHROME_LAUNCH_SEED[market]) {
+    return `launch seed — 4th tab ${APP_CHROME_LAUNCH_SEED[market]} until saved`;
+  }
+  return "default — compiled Thailand app";
+}
+
+function PhonePreview({ draft }: { draft: Draft }) {
+  const compact = draft.density === 3;
+  const fourth =
+    compact || draft.bottom_nav_4 === "hidden"
+      ? null
+      : draft.bottom_nav_4 === "quest"
+        ? { icon: "🏆", label: "Quest" }
+        : { icon: "♥", label: "Fav" };
+  const golink =
+    compact || draft.golink === "hidden"
+      ? null
+      : {
+          icon: "⛓",
+          label: draft.golink === "coming_soon" ? "Soon" : "GoGoLink",
+        };
+  const tabs = [
+    { icon: "⌂", label: "Home" },
+    ...(golink ? [golink] : []),
+    { icon: "◎", label: "Wallet", wallet: true },
+    ...(fourth ? [fourth] : []),
+    { icon: "☺", label: "Me" },
+  ];
+  return (
+    <div
+      aria-hidden="true"
+      className="rounded-[28px] border border-gray-200 bg-gray-50 p-3 dark:border-gray-800 dark:bg-white/[0.02]"
+    >
+      <div className="flex items-end justify-around rounded-2xl bg-gray-950 px-2 py-2.5 text-white">
+        {tabs.map((tab) => (
+          <div
+            key={tab.label}
+            className="flex min-w-0 flex-1 flex-col items-center gap-0.5"
+          >
+            <span
+              className={`flex h-8 w-8 items-center justify-center text-sm ${
+                "wallet" in tab && tab.wallet
+                  ? "rounded-full bg-emerald-400 text-gray-950" // dark-ok: mint Wallet pip on the always-dark phone mock
+                  : "text-white/90"
+              }`}
+            >
+              {tab.icon}
+            </span>
+            <span className="max-w-full truncate text-[10px] leading-tight text-white/80">
+              {tab.label}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function DesktopPreview({ questOn }: { questOn: boolean }) {
+  return (
+    <div
+      aria-hidden="true"
+      className="rounded-xl border border-gray-200 bg-white px-3 py-2 dark:border-gray-800 dark:bg-white/[0.02]"
+    >
+      <div className="flex items-center justify-between gap-3 text-xs text-gray-700 dark:text-gray-300">
+        <span className="font-semibold">GoGoCash</span>
+        <span className="flex-1 rounded-md bg-gray-100 px-2 py-1 text-gray-400 dark:bg-white/[0.04]">
+          search
+        </span>
+        {questOn ? (
+          <span className="rounded-full bg-gray-950 px-2 py-1 text-[10px] text-white">
+            🏆 Quest
+          </span>
+        ) : (
+          <span className="text-gray-400">no Quest pill</span>
+        )}
+        <span>☺</span>
+        <span>🌐</span>
+      </div>
+    </div>
+  );
+}
+
+export default function AppMenuPanel() {
+  const [view, setView] = useState<AppChromeView | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [selected, setSelected] = useState<WithdrawMarket>("TH");
+  const [draft, setDraft] = useState<Draft>(
+    chromeToDraft(COMPILED_DEFAULT_APP_CHROME),
+  );
+  const [draftKey, setDraftKey] = useState<{
+    market: WithdrawMarket;
+    view: AppChromeView | null;
+  }>({ market: "TH", view: null });
+  const [saving, setSaving] = useState(false);
+
+  if (view !== draftKey.view || selected !== draftKey.market) {
+    setDraftKey({ market: selected, view });
+    if (view) {
+      setDraft(chromeToDraft(view.chrome[selected]));
+    }
+  }
+
+  const applyFailure = useCallback((error: unknown) => {
+    devError("app chrome load failed", error);
+    setView(null);
+    toast.error(getApiErrorMessage(error));
+  }, []);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      setView(await apiClient.getAppChrome());
+    } catch (error) {
+      applyFailure(error);
+    } finally {
+      setLoading(false);
+    }
+  }, [applyFailure]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const next = await apiClient.getAppChrome();
+        if (!cancelled) setView(next);
+      } catch (error) {
+        if (!cancelled) applyFailure(error);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [applyFailure]);
+
+  const saved = view?.chrome[selected];
+  const dirty =
+    view !== null &&
+    saved !== undefined &&
+    (draft.bottom_nav_4 !== saved.bottom_nav_4 ||
+      draft.golink !== saved.features.golink ||
+      draft.quest !== saved.features.quest ||
+      draft.density !== saved.mobile.density);
+  const questTabLocked = draft.quest === "hidden";
+
+  const countryButtons = useMemo(
+    () =>
+      WITHDRAW_MARKETS.map((market) => ({
+        market,
+        label: MARKET_LABEL[market],
+        flag: countryCodeToFlagEmoji(market),
+        destination: view?.chrome[market].bottom_nav_4 ?? "quest",
+        density: view?.chrome[market].mobile.density ?? 5,
+      })),
+    [view],
+  );
+
+  const save = useCallback(async () => {
+    if (!dirty || !saved) return;
+    const nextTab =
+      questTabLocked && draft.bottom_nav_4 === "quest"
+        ? "hidden"
+        : draft.bottom_nav_4;
+    setSaving(true);
+    try {
+      const next = await apiClient.updateAppChrome({
+        market: selected,
+        bottom_nav_4: nextTab,
+        features: { golink: draft.golink, quest: draft.quest },
+        mobile_density: draft.density,
+      });
+      setView(next);
+      toast.success(`${MARKET_LABEL[selected]} menu updated`);
+    } catch (error) {
+      devError("app chrome save failed", error);
+      toast.error(getApiErrorMessage(error));
+      await load();
+    } finally {
+      setSaving(false);
+    }
+  }, [dirty, draft, load, questTabLocked, saved, selected]);
+
+  if (loading && !view) {
+    return (
+      <div className="rounded-2xl border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-white/[0.03]">
+        <p className="text-sm text-gray-500 dark:text-gray-400">
+          Loading app menu…
+        </p>
+      </div>
+    );
+  }
+
+  if (!view) {
+    return (
+      <div className="rounded-2xl border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-white/[0.03]">
+        <NoData title="Could not read app menu">
+          The current chrome is unknown. Retry, and escalate if this persists.
+        </NoData>
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="bg-brand-500 mt-4 rounded-lg px-4 py-2 text-sm font-medium text-white"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
+      <aside className="rounded-2xl border border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-white/[0.03]">
+        <p className="px-2 pb-2 text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+          Countries
+        </p>
+        <ul className="space-y-1">
+          {countryButtons.map((country) => {
+            const active = country.market === selected;
+            return (
+              <li key={country.market}>
+                <button
+                  type="button"
+                  aria-current={active ? "true" : undefined}
+                  onClick={() => setSelected(country.market)}
+                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm ${
+                    active
+                      ? "bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300"
+                      : "text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/[0.04]"
+                  }`}
+                >
+                  <span>
+                    <span className="mr-2" aria-hidden="true">
+                      {country.flag}
+                    </span>
+                    {country.label}
+                  </span>
+                  <span className="text-xs text-gray-400 capitalize">
+                    {country.density} · {country.destination}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </aside>
+
+      <section className="rounded-2xl border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-white/[0.03]">
+        <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+          {countryCodeToFlagEmoji(selected)} {MARKET_LABEL[selected]}
+        </h2>
+        <p className="mt-1 mb-6 text-sm text-gray-500 dark:text-gray-400">
+          Country default for the phone bar. Members can still pick 3 or 5 tabs
+          in Account Settings. This does not start a campaign or pause payouts.
+          Home, Wallet, and Profile stay locked.
+        </p>
+
+        <h3 className="mb-3 text-sm font-medium text-gray-800 dark:text-gray-200">
+          Features available
+        </h3>
+        <fieldset className="mb-4">
+          <legend className="mb-2 text-sm text-gray-700 dark:text-gray-300">
+            GoGoLink
+          </legend>
+          <div
+            role="radiogroup"
+            aria-label="GoGoLink"
+            className="flex flex-wrap gap-2"
+          >
+            {(
+              [
+                ["hidden", "Off"],
+                ["coming_soon", "Soon"],
+                ["live", "Live"],
+              ] as const
+            ).map(([value, label]) => (
+              <label
+                key={value}
+                className={`cursor-pointer rounded-lg border px-3 py-2 text-sm ${
+                  draft.golink === value
+                    ? "border-brand-400 bg-brand-50/60 dark:border-brand-500/40 dark:bg-brand-500/10"
+                    : "border-gray-200 dark:border-gray-800"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="golink"
+                  value={value}
+                  checked={draft.golink === value}
+                  className="mr-2"
+                  onChange={() =>
+                    setDraft((current) => ({ ...current, golink: value }))
+                  }
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset className="mb-6">
+          <legend className="mb-2 text-sm text-gray-700 dark:text-gray-300">
+            GoGoQuest
+          </legend>
+          <div
+            role="radiogroup"
+            aria-label="GoGoQuest"
+            className="flex flex-wrap gap-2"
+          >
+            {(
+              [
+                ["hidden", "Off"],
+                ["live", "On"],
+              ] as const
+            ).map(([value, label]) => (
+              <label
+                key={value}
+                className={`cursor-pointer rounded-lg border px-3 py-2 text-sm ${
+                  draft.quest === value
+                    ? "border-brand-400 bg-brand-50/60 dark:border-brand-500/40 dark:bg-brand-500/10"
+                    : "border-gray-200 dark:border-gray-800"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="quest"
+                  value={value}
+                  checked={draft.quest === value}
+                  className="mr-2"
+                  onChange={() =>
+                    setDraft((current) => ({
+                      ...current,
+                      quest: value,
+                      bottom_nav_4:
+                        value === "hidden" && current.bottom_nav_4 === "quest"
+                          ? "hidden"
+                          : current.bottom_nav_4,
+                    }))
+                  }
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <p className="mb-6 text-xs text-gray-500 dark:text-gray-400">
+          Favorites always stays in Profile. GoGoPass is locked until the live
+          Quest campaign ends.
+        </p>
+
+        <h3 className="mb-3 text-sm font-medium text-gray-800 dark:text-gray-200">
+          How it shows
+        </h3>
+        <fieldset className="mb-6">
+          <legend className="mb-2 text-sm text-gray-700 dark:text-gray-300">
+            Default phone bar
+          </legend>
+          <div
+            role="radiogroup"
+            aria-label="Default phone bar"
+            className="space-y-2"
+          >
+            {(
+              [
+                [
+                  5,
+                  "5 tabs",
+                  "Home · GoGoLink · Wallet · 4th tab · Profile. Wallet stays in the middle.",
+                ],
+                [
+                  3,
+                  "3 tabs",
+                  "Home · Wallet · Profile. GoGoLink and the 4th tab stay off the bar.",
+                ],
+              ] as const
+            ).map(([value, label, hint]) => (
+              <label
+                key={value}
+                className={`flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-3 ${
+                  draft.density === value
+                    ? "border-brand-400 bg-brand-50/60 dark:border-brand-500/40 dark:bg-brand-500/10"
+                    : "border-gray-200 dark:border-gray-800"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="mobile_density"
+                  value={value}
+                  checked={draft.density === value}
+                  className="mt-1"
+                  onChange={() =>
+                    setDraft((current) => ({ ...current, density: value }))
+                  }
+                />
+                <span>
+                  <span className="block text-sm font-medium text-gray-900 dark:text-white">
+                    {label}
+                  </span>
+                  <span className="block text-xs text-gray-500 dark:text-gray-400">
+                    {hint}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset className="mb-6">
+          <legend className="mb-2 text-sm text-gray-700 dark:text-gray-300">
+            Mobile 4th tab
+          </legend>
+          <div role="radiogroup" aria-label="4th tab" className="space-y-2">
+            {(
+              [
+                ["quest", "Quest", "Trophy tab. Needs GoGoQuest on."],
+                [
+                  "favorites",
+                  "Favorites",
+                  "Heart tab. Favorites stays in Profile too.",
+                ],
+                ["hidden", "Hide", "No 4th tab. Used when the bar is 5 tabs."],
+              ] as const
+            ).map(([value, label, hint]) => {
+              const disabled = value === "quest" && questTabLocked;
+              return (
+                <label
+                  key={value}
+                  className={`flex items-start gap-3 rounded-xl border px-4 py-3 ${
+                    disabled
+                      ? "cursor-not-allowed opacity-50"
+                      : "cursor-pointer"
+                  } ${
+                    draft.bottom_nav_4 === value
+                      ? "border-brand-400 bg-brand-50/60 dark:border-brand-500/40 dark:bg-brand-500/10"
+                      : "border-gray-200 dark:border-gray-800"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="bottom_nav_4"
+                    value={value}
+                    checked={draft.bottom_nav_4 === value}
+                    disabled={disabled}
+                    className="mt-1"
+                    onChange={() =>
+                      setDraft((current) => ({
+                        ...current,
+                        bottom_nav_4: value,
+                      }))
+                    }
+                  />
+                  <span>
+                    <span className="block text-sm font-medium text-gray-900 dark:text-white">
+                      {label}
+                    </span>
+                    <span className="block text-xs text-gray-500 dark:text-gray-400">
+                      {hint}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+
+        <div className="mb-4 max-w-md">
+          <p className="mb-2 text-xs font-medium tracking-wide text-gray-500 uppercase">
+            Phone
+          </p>
+          <PhonePreview draft={draft} />
+        </div>
+        <div className="mb-6 max-w-lg">
+          <p className="mb-2 text-xs font-medium tracking-wide text-gray-500 uppercase">
+            Desktop header
+          </p>
+          <DesktopPreview questOn={draft.quest === "live"} />
+        </div>
+
+        <label className="mb-2 flex items-start gap-3 text-sm text-gray-700 dark:text-gray-300">
+          <input
+            type="checkbox"
+            checked={draft.quest === "live"}
+            disabled
+            className="mt-0.5"
+          />
+          <span>
+            <span className="font-medium">GoGoQuest History</span>
+            <span className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400">
+              Follows GoGoQuest on — not the 4th tab.
+            </span>
+          </span>
+        </label>
+        <label className="mb-6 flex items-start gap-3 text-sm text-gray-700 dark:text-gray-300">
+          <input type="checkbox" checked disabled className="mt-0.5" />
+          <span>
+            <span className="font-medium">Favorite Brands</span>
+            <span className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400">
+              Always in Profile.
+            </span>
+          </span>
+        </label>
+
+        <div className="flex flex-wrap items-center gap-4">
+          <button
+            type="button"
+            onClick={() => void save()}
+            disabled={!dirty || saving}
+            className="bg-brand-500 rounded-lg px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {saving ? "Saving…" : "Save"}
+          </button>
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            {provenance(view, selected)}
+          </p>
+        </div>
+      </section>
+    </div>
+  );
+}

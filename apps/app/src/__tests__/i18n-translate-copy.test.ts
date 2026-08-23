@@ -44,6 +44,16 @@ describe("translateCopy reverse-lookup catalog reuse", () => {
     expect(translateCopy("and", "th")).toBe("และ");
   });
 
+  it("translates the navigation-bar settings copy from the overlay catalog", () => {
+    expect(translateCopy("Navigation bar", "th")).toBe("แถบเมนู");
+    expect(
+      translateCopy("Choose 3 tabs or 5. Hidden items stay in Profile.", "th"),
+    ).toBe("เลือก 3 เมนูหรือ 5 เมนู รายการที่ซ่อนยังอยู่ในโปรไฟล์");
+    expect(translateCopy("Country default", "th")).toBe("ตามประเทศ");
+    expect(translateCopy("3 tabs", "th")).toBe("3 เมนู");
+    expect(translateCopy("5 tabs", "th")).toBe("5 เมนู");
+  });
+
   // #1477 — the blocked-social-tap prompt is the only thing telling a Thai user why
   // the button refused them, so an English fallback here defeats the whole fix.
   it("translates the blocked-consent prompt from the overlay catalog", () => {

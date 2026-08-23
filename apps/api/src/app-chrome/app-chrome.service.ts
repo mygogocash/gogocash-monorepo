@@ -1,0 +1,289 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+} from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+
+import {
+  APP_CHROME_LAUNCH_SEED,
+  QUEST_TAB_REQUIRES_QUEST_FEATURE_MESSAGE,
+  isKnownChromeDestination,
+  resolveAppChrome,
+  resolveAppChromeMatrix,
+  violatesQuestTabRequiresQuestFeature,
+  type AppChromeMatrix,
+  type AppChromeRowLike,
+  type AppChromeSlot,
+  type ResolvedAppChrome,
+} from '@gogocash/contracts';
+
+import type { AdminActor } from '../admin/activity/admin-activity.actor';
+import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import { UpdateAppChromeDto } from './dto/update-app-chrome.dto';
+import {
+  AppChromeEntry,
+  type AppChromeEntryDocument,
+} from './schemas/app-chrome.schema';
+
+export const APP_CHROME_SEED_ACTOR = 'seed:app-chrome';
+
+/** A recorded row as the admin panel displays it — state plus provenance. */
+export type AppChromeRecord = {
+  market: string;
+  slot: string;
+  destination: string;
+  updated_at?: Date;
+  updated_by?: string;
+};
+
+export type AppChromeView = {
+  /** Resolved chrome of every known market — what the app will draw. */
+  chrome: AppChromeMatrix;
+  /** The rows actually recorded, so the panel can show what is explicit. */
+  recorded: AppChromeRecord[];
+};
+
+export type PublicAppChrome = ResolvedAppChrome & {
+  /** Uppercase ISO-2, or null when the query did not name a known market. */
+  market: string | null;
+};
+
+type StoredRow = AppChromeRowLike & {
+  updated_at?: unknown;
+  updated_by?: unknown;
+};
+
+@Injectable()
+export class AppChromeService implements OnApplicationBootstrap {
+  private readonly logger = new Logger(AppChromeService.name);
+
+  constructor(
+    @InjectModel(AppChromeEntry.name)
+    private readonly entryModel: Model<AppChromeEntryDocument>,
+    private readonly activity: AdminActivityService,
+  ) {}
+
+  /**
+   * Deferred so the process can bind its port before the first Mongo
+   * round-trip, matching the offer index check.
+   */
+  onApplicationBootstrap(): void {
+    void this.seedLaunchFavorites();
+  }
+
+  /**
+   * Write the launch overlay for markets that must not lead with Quest, but
+   * only when that cell is still absent. An operator who later switches PH
+   * back to Quest must not have the next boot undo them.
+   *
+   * `$setOnInsert` rather than a find-then-create: two boots racing on an
+   * empty collection converge on the same row, and a unique index collision
+   * cannot overwrite a recorded opinion.
+   */
+  async seedLaunchFavorites(): Promise<void> {
+    try {
+      const updatedAt = new Date();
+      for (const [market, destination] of Object.entries(
+        APP_CHROME_LAUNCH_SEED,
+      )) {
+        await this.entryModel.updateOne(
+          { market, slot: 'bottom_nav_4' },
+          {
+            $setOnInsert: {
+              market,
+              slot: 'bottom_nav_4',
+              destination,
+              updated_at: updatedAt,
+              updated_by: APP_CHROME_SEED_ACTOR,
+            },
+          },
+          { upsert: true },
+        );
+      }
+      this.logger.log('app_chrome_launch_seed_ready');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`app_chrome_launch_seed_skipped: ${message}`);
+    }
+  }
+
+  /**
+   * The chrome a signed-out device (or a region-picker visitor) reads.
+   *
+   * Deliberately does NOT catch. A Mongo failure here means the state is
+   * unknown, and the client already fail-closes to the compiled default —
+   * swallowing would turn a database blip into a fabricated Quest answer
+   * that looks authoritative.
+   *
+   * An unrecognised `?market=` resolves to the compiled default, never to
+   * the home market's overlay.
+   */
+  async getPublicChrome(market?: string): Promise<PublicAppChrome> {
+    const rows = await this.readRows();
+    const code = knownQueryMarket(market);
+    const resolved = resolveAppChrome(rows, code);
+    return { ...resolved, market: code };
+  }
+
+  /** Resolved chrome plus recorded rows — the admin panel's view. */
+  async getView(): Promise<AppChromeView> {
+    const rows = await this.readRows();
+    return {
+      chrome: resolveAppChromeMatrix(rows),
+      recorded: rows.flatMap((row) => {
+        if (
+          typeof row.market !== 'string' ||
+          !isKnownChromeDestination(row.slot, row.destination)
+        ) {
+          return [];
+        }
+        return [
+          {
+            market: row.market,
+            slot: String(row.slot),
+            destination: String(row.destination),
+            updated_at:
+              row.updated_at instanceof Date ? row.updated_at : undefined,
+            updated_by:
+              typeof row.updated_by === 'string' ? row.updated_by : undefined,
+          },
+        ];
+      }),
+    };
+  }
+
+  /**
+   * Record one market's chrome. Named cells only.
+   *
+   * Refuses a Quest tab while GoGoQuest is off (409). An empty edit (no
+   * tab, no feature, no density) is 400 — it would write an audit row for
+   * nothing.
+   */
+  async applyPatch(
+    dto: UpdateAppChromeDto,
+    actor: AdminActor,
+  ): Promise<AppChromeView> {
+    const cells = patchedCells(dto);
+    if (cells.length === 0) {
+      throw new BadRequestException(
+        'Name at least one of bottom_nav_4, features, or mobile_density. An empty edit would record an audit row for a change that did not happen.',
+      );
+    }
+
+    const previous = resolveAppChrome(await this.readRows(), dto.market);
+    const nextTab = dto.bottom_nav_4 ?? previous.bottom_nav_4;
+    const nextQuest = dto.features?.quest ?? previous.features.quest;
+    if (violatesQuestTabRequiresQuestFeature(nextTab, nextQuest)) {
+      throw new ConflictException(QUEST_TAB_REQUIRES_QUEST_FEATURE_MESSAGE);
+    }
+
+    const updatedAt = new Date();
+    for (const cell of cells) {
+      await this.entryModel.updateOne(
+        { market: dto.market, slot: cell.slot },
+        {
+          $set: {
+            market: dto.market,
+            slot: cell.slot,
+            destination: cell.destination,
+            updated_at: updatedAt,
+            updated_by: actor.id,
+          },
+        },
+        { upsert: true },
+      );
+    }
+
+    for (const cell of cells) {
+      await this.activity.append({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'app_chrome.updated',
+        entity_type: 'market_app_chrome',
+        entity_id: `${dto.market}.${cell.slot}`,
+        summary: chromeAuditSummary(dto.market, cell.slot, cell.destination),
+        metadata: {
+          market: dto.market,
+          slot: cell.slot,
+          from: previousValue(previous, cell.slot),
+          to: cell.destination,
+        },
+      });
+    }
+
+    return this.getView();
+  }
+
+  private async readRows(): Promise<StoredRow[]> {
+    return (await this.entryModel.find().lean().exec()) as StoredRow[];
+  }
+}
+
+function knownQueryMarket(market: string | undefined): string | null {
+  if (typeof market !== 'string') return null;
+  const code = market.trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(code) ? code : null;
+}
+
+type PatchedCell = {
+  slot: AppChromeSlot;
+  destination: string;
+};
+
+function patchedCells(dto: UpdateAppChromeDto): PatchedCell[] {
+  const cells: PatchedCell[] = [];
+  if (dto.bottom_nav_4) {
+    cells.push({ slot: 'bottom_nav_4', destination: dto.bottom_nav_4 });
+  }
+  if (dto.features?.golink) {
+    cells.push({ slot: 'feature.golink', destination: dto.features.golink });
+  }
+  if (dto.features?.quest) {
+    cells.push({ slot: 'feature.quest', destination: dto.features.quest });
+  }
+  if (dto.mobile_density === 3 || dto.mobile_density === 5) {
+    cells.push({
+      slot: 'mobile.density',
+      destination: String(dto.mobile_density),
+    });
+  }
+  return cells;
+}
+
+function previousValue(
+  previous: ResolvedAppChrome,
+  slot: AppChromeSlot,
+): string {
+  switch (slot) {
+    case 'bottom_nav_4':
+      return previous.bottom_nav_4;
+    case 'feature.golink':
+      return previous.features.golink;
+    case 'feature.quest':
+      return previous.features.quest;
+    case 'mobile.density':
+      return String(previous.mobile.density);
+  }
+}
+
+function chromeAuditSummary(
+  market: string,
+  slot: AppChromeSlot,
+  destination: string,
+): string {
+  switch (slot) {
+    case 'bottom_nav_4':
+      return `${market} 4th tab is now ${destination}`;
+    case 'feature.golink':
+      return `${market} GoGoLink is now ${destination}`;
+    case 'feature.quest':
+      return `${market} GoGoQuest is now ${destination}`;
+    case 'mobile.density':
+      return `${market} nav density is now ${destination}`;
+  }
+}

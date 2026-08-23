@@ -1,10 +1,16 @@
 import { useMemo } from "react";
 
-import { useLocale } from "@mobile/i18n/LocaleProvider";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import {
   profileHubMenuItems,
   webDesktopFooter,
 } from "@mobile/design/webDesignParity";
+import { useLocale, useRegion } from "@mobile/i18n/LocaleProvider";
+import { useAppChrome } from "@mobile/navigation/appChrome";
+import {
+  filterChromeProfileMenuItems,
+  resolveBottomNavMarket,
+} from "@mobile/navigation/bottomNavMarketItems";
 import { useLegalDocumentIndex } from "./useLegalDocumentIndex";
 import type { LegalDocumentSummary } from "./runtimeLegalDocuments";
 
@@ -211,13 +217,24 @@ export function groupLegalProfileMenuItems(
 
 export function useLegalProfileMenuItems(): NavigationItem[] {
   const { locale } = useLocale();
+  const { region } = useRegion();
+  const session = useMobileSessionSnapshot();
+  const chrome = useAppChrome(
+    resolveBottomNavMarket(
+      typeof session?.market === "string" ? session.market : undefined,
+      region,
+    ),
+  );
   const documents = useLegalDocumentIndex();
   return useMemo(
     () =>
-      groupLegalProfileMenuItems(
-        mergeLegalProfileMenuItems(profileHubMenuItems, documents, locale),
-      ).items,
-    [documents, locale],
+      filterChromeProfileMenuItems(
+        groupLegalProfileMenuItems(
+          mergeLegalProfileMenuItems(profileHubMenuItems, documents, locale),
+        ).items,
+        chrome,
+      ),
+    [chrome, documents, locale],
   );
 }
 

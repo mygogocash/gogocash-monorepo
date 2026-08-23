@@ -53,6 +53,12 @@ export const ADMIN_NATIVE_WRITE_CAPABILITIES = {
    */
   MARKET_AVAILABILITY_WRITE: 'market.availability',
   /**
+   * PATCH /admin/app-chrome — decides which 4th bottom-nav tab a released
+   * binary draws per market. Not a money path, but a wrong value on a live
+   * listing is a store-build to undo, same blast radius as the login matrix.
+   */
+  APP_CHROME_WRITE: 'market.app_chrome',
+  /**
    * POST /admin/tracking-liveness/* — hop probe, unique relink, unhide, and
    * catalog jobs. Declared so native sessions stay refused until a separate
    * review; do not add this to ADMIN_NATIVE_WRITE_APPROVALS.

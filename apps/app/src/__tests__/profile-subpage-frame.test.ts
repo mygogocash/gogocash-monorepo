@@ -50,7 +50,10 @@ describe("ProfileSubPageFrame (shared Profile sub-page layout)", () => {
     // nothing, which is all four of them: the parameter default is "profile".
     expect(frameFile).toContain('activeRouteId = "profile"');
     expect(frameFile).toContain("activeRouteId={activeRouteId}");
-    for (const screen of SUB_PAGE_SCREENS) {
+    const screensThatKeepTheProfileTab = SUB_PAGE_SCREENS.filter(
+      (screen) => !screen.endsWith("CustomerFavoriteBrandsScreen.tsx"),
+    );
+    for (const screen of screensThatKeepTheProfileTab) {
       expect(readMobileFile(screen)).not.toContain("activeRouteId");
     }
   });

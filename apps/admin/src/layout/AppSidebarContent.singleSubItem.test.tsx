@@ -89,7 +89,6 @@ describe("sidebar > a menu with a single visible sub-item", () => {
       ["Withdraw Management", "/withdraw"],
       ["Social Login", "/auth-providers"],
       ["Fee", "/fee"],
-      ["Markets", "/market-availability"],
     ];
 
     for (const [label, href] of expected) {
@@ -101,6 +100,14 @@ describe("sidebar > a menu with a single visible sub-item", () => {
 });
 
 describe("sidebar > a menu with several visible sub-items", () => {
+  it("Markets stays a dropdown now that App menu is a second child", () => {
+    renderSidebar();
+
+    const entry = menuEntry("Markets");
+    expect(within(entry).getByRole("button")).toBeTruthy();
+    expect(within(entry).queryByRole("link", { name: "Markets" })).toBeNull();
+  });
+
   it("still renders as a dropdown, not a link", () => {
     renderSidebar();
 

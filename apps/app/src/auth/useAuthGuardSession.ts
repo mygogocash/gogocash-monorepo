@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import {
   clearMobileAppSession,
   createAvailableSessionStore,
-  mobileSessionStorageKey,
+  readWebSessionSync,
   subscribeMobileSessionChange,
   summarizeTeardownCauses,
   type MobileSession,
@@ -108,31 +108,4 @@ export function useAuthGuardSession(): AuthGuardSession {
   }, []);
 
   return state;
-}
-
-/**
- * Read + parse the persisted session from `localStorage` synchronously. Mirrors
- * the parse in `createWebSessionStore` (JSON-parse, reject non-object/array).
- * Returns null on any failure (unavailable storage, sandboxed iframe, bad JSON).
- */
-function readWebSessionSync(): MobileSession | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-
-  try {
-    const storedValue = window.localStorage.getItem(mobileSessionStorageKey);
-
-    if (!storedValue) {
-      return null;
-    }
-
-    const parsed = JSON.parse(storedValue);
-
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as MobileSession)
-      : null;
-  } catch {
-    return null;
-  }
 }
