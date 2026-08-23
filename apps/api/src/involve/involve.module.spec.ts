@@ -7,7 +7,9 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { User } from 'src/user/schemas/user.schema';
 import { Deeplink } from './schemas/deeplink.schema';
+import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { InvolveModule } from './involve.module';
+import { InvolveTrackingLivenessRun } from './schemas/involve-tracking-liveness-run.schema';
 
 /**
  * Boot guard for the models `ConversionIngestService` injects NON-optionally.
@@ -45,6 +47,7 @@ describe('InvolveModule wiring', () => {
     // stop, and the symptom is an empty `?market=VN` ledger that reads as "no
     // earnings yet".
     ['User', User.name],
+    ['InvolveTrackingLivenessRun', InvolveTrackingLivenessRun.name],
   ])(
     'registers the %s model, which ConversionIngestService injects non-optionally',
     (_label, modelName) => {
@@ -68,5 +71,9 @@ describe('InvolveModule wiring', () => {
     ['OpsAlertModule', OpsAlertModule],
   ])('imports %s for an @Optional() ingest dependency', (_label, module) => {
     expect(importedModules()).toContain(module);
+  });
+
+  it('imports AdminActivityModule for tracking liveness mutation audit', () => {
+    expect(importedModules()).toContain(AdminActivityModule);
   });
 });

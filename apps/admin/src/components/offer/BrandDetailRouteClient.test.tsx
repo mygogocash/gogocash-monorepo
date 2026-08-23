@@ -16,6 +16,9 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/components/common/PageBreadCrumb", () => ({
   default: () => null,
 }));
+vi.mock("@/components/offer/TrackingLivenessPanel", () => ({
+  default: () => null,
+}));
 vi.mock("@/components/offer/FormOffer", () => ({
   default: ({ openModal }: { openModal: { merchant_domains?: string[] } }) => (
     <div data-testid="saved-merchant-domains">

@@ -29,6 +29,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.conversion.attributed_quarantine',
   'ops.scheduler.heartbeat_stale',
   'ops.scheduler.heartbeat_conflict',
+  'ops.affiliate.tracking_hop_hidden_batch',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -141,6 +142,23 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       // operator to "Admin → Stuck reservations" sent them to a screen that
       // does not exist. Name the actual superadmin API instead.
       'Inspect with GET /admin/affiliate/stuck-reservations, clear with POST /admin/affiliate/stuck-reservations/clear.',
+    ],
+  },
+  'ops.affiliate.tracking_hop_hidden_batch': {
+    key: 'ops.affiliate.tracking_hop_hidden_batch',
+    label: 'Involve shops hidden after a paused tracking hop (ops)',
+    tag: 'Affiliate',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      return count
+        ? `${count} Involve shop(s) hidden after a paused tracking hop`
+        : 'Involve shops hidden after a paused tracking hop';
+    },
+    lines: (vars) => [
+      `A catalog hop probe hid ${vars.count?.trim() || 'one or more'} Involve shop(s) because the tracking hop is a pause interstitial.`,
+      ...optionalLine('Shops', vars.items),
+      ...optionalLine('Batch ref', vars.reference),
+      'Review them in Admin → Brands Management → Tracking liveness. Do not unhide unless the hop is a live merchant and the campaign is still in the Involve feed.',
     ],
   },
   'ops.conversion.attributed_quarantine': {

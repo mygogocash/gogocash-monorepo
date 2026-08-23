@@ -1,4 +1,15 @@
-import { classifyInvolveTrackingHop, mapPool } from './involve-tracking-hop';
+import axios from 'axios';
+import {
+  classifyInvolveTrackingHop,
+  isInvolveTrackingUrl,
+  mapPool,
+  probeInvolveTrackingHop,
+  remapIdsFromHopUrl,
+  trackingHopPersistFields,
+} from './involve-tracking-hop';
+
+jest.mock('axios');
+const mockedAxios = axios as jest.Mocked<typeof axios>;
 
 describe('classifyInvolveTrackingHop', () => {
   it('classifyInvolveTrackingHop > given Involve pause title on 200 > then paused_interstitial', () => {
@@ -54,6 +65,59 @@ describe('classifyInvolveTrackingHop', () => {
         body: 'Double A Thailand is not available - Special Offer for You!',
       }),
     ).toBe('unknown');
+  });
+});
+
+describe('isInvolveTrackingUrl', () => {
+  it('isInvolveTrackingUrl > given invl.me > then true', () => {
+    expect(
+      isInvolveTrackingUrl(
+        'https://invl.me/aff_m?offer_id=102163&aff_id=23854',
+      ),
+    ).toBe(true);
+  });
+
+  it('isInvolveTrackingUrl > given a merchant host > then false', () => {
+    expect(isInvolveTrackingUrl('https://www.trip.com/index')).toBe(false);
+  });
+});
+
+describe('remapIdsFromHopUrl', () => {
+  it('remapIdsFromHopUrl > given previous_offer_id > then parses both ids', () => {
+    expect(
+      remapIdsFromHopUrl(
+        'https://invl.app/aff_c?offer_id=103949&previous_offer_id=103062',
+      ),
+    ).toEqual({ previous: 103062, next: 103949 });
+  });
+});
+
+describe('probeInvolveTrackingHop', () => {
+  beforeEach(() => {
+    mockedAxios.get = jest.fn();
+  });
+
+  it('probeInvolveTrackingHop > given a non-Involve host > then does not GET', async () => {
+    const obs = await probeInvolveTrackingHop('https://www.trip.com/index');
+    expect(mockedAxios.get).not.toHaveBeenCalled();
+    expect(obs).toEqual(
+      expect.objectContaining({ class: 'unknown', error: 'not_involve_host' }),
+    );
+  });
+
+  it('probeInvolveTrackingHop > given Involve pause 200 > then paused_interstitial', async () => {
+    mockedAxios.get.mockResolvedValue({
+      status: 200,
+      headers: {},
+      data: '<title>Double A Thailand is not available - Special Offer for You!</title>',
+    });
+    const obs = await probeInvolveTrackingHop(
+      'https://invl.me/aff_m?offer_id=102163',
+    );
+    expect(obs.class).toBe('paused_interstitial');
+    expect(trackingHopPersistFields(obs).tracking_hop_class).toBe(
+      'paused_interstitial',
+    );
   });
 });
 

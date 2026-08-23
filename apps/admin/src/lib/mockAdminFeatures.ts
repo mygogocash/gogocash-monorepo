@@ -622,6 +622,11 @@ export function tryMockAdminFeaturesRequest(
   const limit = parseInt(searchParams.get("limit") || "10", 10);
   const search = (searchParams.get("search") || "").trim();
 
+  /* ---------- Tracking liveness ---------- */
+  if (path[1] === "tracking-liveness") {
+    return mockTrackingLiveness(m, path, searchParams, body, page, limit);
+  }
+
   /* ---------- Credit scores ---------- */
   if (path[1] === "credit-scores") {
     if (m === "GET" && path[2] === "config") {
@@ -1404,4 +1409,242 @@ export function tryMockAdminFeaturesRequest(
   }
 
   return null;
+}
+
+type MockHopClass =
+  | "merchant"
+  | "paused_interstitial"
+  | "identity_remap"
+  | "unknown"
+  | "never_probed";
+
+type MockLivenessRow = {
+  _id: string;
+  offer_id: number;
+  merchant_id: number;
+  offer_name: string;
+  source: "involve";
+  tracking_link_host: string;
+  preview_host: string;
+  provider_offer_id: number | null;
+  provider_merchant_id: number | null;
+  partner_availability: "available" | "unavailable";
+  hop_class: MockHopClass;
+  hop_probed_at: string | null;
+  hop_status: number | null;
+  hop_host: string | null;
+  hop_error: string | null;
+  remap_previous_offer_id: number | null;
+  remap_next_offer_id: number | null;
+  relinked_at: string | null;
+  relink_from_offer_id: number | null;
+  relink_to_offer_id: number | null;
+  applied_by_type: "admin" | "system" | null;
+  applied_by_label: string | null;
+  applied_at: string | null;
+  unhide_override_reason: string | null;
+  skip_auto_hide: boolean;
+  can_relink: boolean;
+  can_unhide: boolean;
+  mintability: {
+    can_mint: boolean;
+    reason: "ok" | "partner_unavailable";
+    product_authority: "reviewed";
+  };
+};
+
+const mockLivenessRows: MockLivenessRow[] = [
+  {
+    _id: "68ffba1ab92bdb08196e7ba1",
+    offer_id: 4216,
+    merchant_id: 103062,
+    offer_name: "Trip.com",
+    source: "involve",
+    tracking_link_host: "invl.app",
+    preview_host: "trip.com",
+    provider_offer_id: 5103,
+    provider_merchant_id: 103949,
+    partner_availability: "available",
+    hop_class: "merchant",
+    hop_probed_at: "2026-08-22T14:03:00.000Z",
+    hop_status: 302,
+    hop_host: "trip.com",
+    hop_error: null,
+    remap_previous_offer_id: null,
+    remap_next_offer_id: null,
+    relinked_at: "2026-08-22T12:00:00.000Z",
+    relink_from_offer_id: 4216,
+    relink_to_offer_id: 5103,
+    applied_by_type: "system",
+    applied_by_label: "monthly-findAll",
+    applied_at: "2026-08-22T12:00:00.000Z",
+    unhide_override_reason: null,
+    skip_auto_hide: false,
+    can_relink: false,
+    can_unhide: false,
+    mintability: {
+      can_mint: true,
+      reason: "ok",
+      product_authority: "reviewed",
+    },
+  },
+  {
+    _id: "68ffba1ab92bdb08196e7bb2",
+    offer_id: 3317,
+    merchant_id: 102163,
+    offer_name: "Double A",
+    source: "involve",
+    tracking_link_host: "invl.me",
+    preview_host: "doublea.com",
+    provider_offer_id: null,
+    provider_merchant_id: null,
+    partner_availability: "unavailable",
+    hop_class: "paused_interstitial",
+    hop_probed_at: "2026-08-22T14:03:00.000Z",
+    hop_status: 200,
+    hop_host: "invl.me",
+    hop_error: null,
+    remap_previous_offer_id: null,
+    remap_next_offer_id: null,
+    relinked_at: null,
+    relink_from_offer_id: null,
+    relink_to_offer_id: null,
+    applied_by_type: "system",
+    applied_by_label: "catalog-probe",
+    applied_at: "2026-08-22T14:03:00.000Z",
+    unhide_override_reason: null,
+    skip_auto_hide: false,
+    can_relink: false,
+    can_unhide: false,
+    mintability: {
+      can_mint: false,
+      reason: "partner_unavailable",
+      product_authority: "reviewed",
+    },
+  },
+];
+
+function mockTrackingLiveness(
+  method: string,
+  path: string[],
+  searchParams: URLSearchParams,
+  body: unknown,
+  page: number,
+  limit: number,
+): MockApiResult {
+  if (method === "GET" && path.length === 2) {
+    const hop = searchParams.get("hop_class") || "";
+    const avail = searchParams.get("partner_availability") || "";
+    const q = (searchParams.get("search") || "").trim().toLowerCase();
+    const filtered = mockLivenessRows.filter((row) => {
+      if (hop && row.hop_class !== hop) return false;
+      if (avail && row.partner_availability !== avail) return false;
+      if (
+        q &&
+        !row.offer_name.toLowerCase().includes(q) &&
+        !String(row.offer_id).includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+    return ok({
+      ...paginate(filtered, page, limit),
+      summary: {
+        merchant: mockLivenessRows.filter((r) => r.hop_class === "merchant")
+          .length,
+        paused_interstitial: mockLivenessRows.filter(
+          (r) => r.hop_class === "paused_interstitial",
+        ).length,
+        identity_remap: 0,
+        unknown: 0,
+        never_probed: 0,
+        unavailable_count: mockLivenessRows.filter(
+          (r) => r.partner_availability === "unavailable",
+        ).length,
+        last_catalog_probe_at: "2026-08-22T14:03:00.000Z",
+      },
+    });
+  }
+  if (method === "GET" && path[2] === "runs" && path[3]) {
+    return ok({
+      _id: path[3],
+      kind: "catalog_probe",
+      status: "succeeded",
+      total: mockLivenessRows.length,
+      completed: mockLivenessRows.length,
+      counts: { merchant: 1, paused_interstitial: 1, hidden: 0 },
+      error_code: null,
+      started_at: "2026-08-22T14:02:00.000Z",
+      finished_at: "2026-08-22T14:03:00.000Z",
+      progressed_at: "2026-08-22T14:03:00.000Z",
+      actor_type: "admin",
+      actor_label: "ops",
+    });
+  }
+  if (method === "POST" && path[2] === "catalog-probe") {
+    return { status: 202, body: { run_id: "mock-run-1", status: "queued" } };
+  }
+  if (method === "POST" && path[2] === "relink-scan") {
+    return { status: 202, body: { run_id: "mock-run-2", status: "queued" } };
+  }
+  if (method === "POST" && path[2] === "catalog-sync") {
+    return { status: 202, body: { run_id: "mock-run-3", status: "queued" } };
+  }
+  const id = path[2];
+  const row = mockLivenessRows.find((item) => item._id === id);
+  if (method === "GET" && id && path.length === 3) {
+    if (!row)
+      return jsonErr(404, { code: "NOT_INVOLVE_OFFER", message: "Not found" });
+    return ok(row);
+  }
+  if (method === "POST" && path[3] === "probe" && row) {
+    return ok({
+      ...row,
+      hop_probed_at: new Date().toISOString(),
+      hop_class: row.hop_class === "never_probed" ? "merchant" : row.hop_class,
+    });
+  }
+  if (method === "POST" && path[3] === "relink" && row) {
+    return ok({
+      ...row,
+      can_relink: false,
+      provider_offer_id: 5103,
+      hop_class: "merchant",
+    });
+  }
+  if (method === "POST" && path[3] === "unhide") {
+    const payload = (body || {}) as { override?: boolean; reason?: string };
+    if (!row) {
+      return jsonErr(409, {
+        code: "NOT_INVOLVE_OFFER",
+        message: "This brand is not an Involve catalog card.",
+      });
+    }
+    if (row.hop_class !== "merchant" && payload.override !== true) {
+      return jsonErr(409, {
+        code: "UNHIDE_HOP_NOT_MERCHANT",
+        message:
+          "Unhide requires a live merchant hop in this request, or a superadmin override.",
+      });
+    }
+    if (
+      payload.override === true &&
+      (payload.reason || "").trim().length < 20
+    ) {
+      return jsonErr(400, {
+        code: "OVERRIDE_REASON_REQUIRED",
+        message: "Override reason must be at least 20 characters.",
+      });
+    }
+    return ok({
+      ...row,
+      partner_availability: "available",
+      skip_auto_hide: payload.override === true,
+    });
+  }
+  if (method === "POST" && path[3] === "clear-override" && row) {
+    return ok({ ...row, skip_auto_hide: false });
+  }
+  return jsonErr(404, { code: "JOB_NOT_FOUND", message: "Not found" });
 }

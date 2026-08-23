@@ -3,7 +3,7 @@ import { describeSchedulerOwnership } from './scheduler-ownership';
 describe('describeSchedulerOwnership', () => {
   it('given an empty env > then reports the fail-open defaults (legacy crons + withdrawals on, quest-v2 + telegram + person_profile_sync off)', () => {
     expect(describeSchedulerOwnership({})).toBe(
-      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off',
+      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off revenuecat_refresh=off tracking_liveness_probes=on',
     );
   });
 
@@ -50,6 +50,12 @@ describe('describeSchedulerOwnership', () => {
     expect(describeSchedulerOwnership({ CRON_ENABLED: 'false' })).toContain(
       'legacy_crons=off',
     );
+  });
+
+  it('given TRACKING_LIVENESS_PROBES_ENABLED=false > then hop probes report off', () => {
+    expect(
+      describeSchedulerOwnership({ TRACKING_LIVENESS_PROBES_ENABLED: 'false' }),
+    ).toContain('tracking_liveness_probes=off');
   });
 
   it('given QUEST_TASK_V2_ENABLED=true (any case/padding) > then quest-v2 reports on', () => {

@@ -333,6 +333,59 @@ export class Offer {
   @Prop({ type: String, required: false, maxlength: 1000 })
   partner_last_sync_error?: string | null;
 
+  @Prop({
+    type: String,
+    required: false,
+    enum: ['merchant', 'paused_interstitial', 'identity_remap', 'unknown'],
+  })
+  tracking_hop_class?:
+    'merchant' | 'paused_interstitial' | 'identity_remap' | 'unknown';
+
+  @Prop({ type: Date, required: false })
+  tracking_hop_probed_at?: Date;
+
+  @Prop({ type: Number, required: false })
+  tracking_hop_status?: number;
+
+  @Prop({ type: String, required: false, maxlength: 253 })
+  tracking_hop_host?: string | null;
+
+  @Prop({ type: String, required: false, maxlength: 200 })
+  tracking_hop_error?: string | null;
+
+  @Prop({ type: Number, required: false })
+  tracking_hop_remap_previous_offer_id?: number | null;
+
+  @Prop({ type: Number, required: false })
+  tracking_hop_remap_next_offer_id?: number | null;
+
+  @Prop({ type: Date, required: false })
+  tracking_relinked_at?: Date;
+
+  @Prop({ type: Number, required: false })
+  tracking_relink_from_offer_id?: number | null;
+
+  @Prop({ type: Number, required: false })
+  tracking_relink_to_offer_id?: number | null;
+
+  @Prop({ type: String, required: false, enum: ['admin', 'system'] })
+  tracking_liveness_applied_by_type?: 'admin' | 'system';
+
+  @Prop({ type: String, required: false, maxlength: 128 })
+  tracking_liveness_applied_by_id?: string;
+
+  @Prop({ type: String, required: false, maxlength: 320 })
+  tracking_liveness_applied_by_label?: string;
+
+  @Prop({ type: Date, required: false })
+  tracking_liveness_applied_at?: Date;
+
+  @Prop({ type: String, required: false, maxlength: 500 })
+  tracking_liveness_unhide_override_reason?: string | null;
+
+  @Prop({ type: Boolean, required: false })
+  tracking_liveness_skip_auto_hide?: boolean;
+
   /**
    * Affiliate network this brand line belongs to (`involve_asia`, `optimise`,
    * `accesstrade`). Distinct from `source`, which records where the row was
@@ -513,3 +566,7 @@ OfferSchema.index(
 );
 /** M2 — multikey ISO-2 country tokens; serves the post-backfill $in filter. */
 OfferSchema.index({ countries_iso: 1 }, { name: 'countries_iso_multikey' });
+OfferSchema.index(
+  { tracking_hop_class: 1, tracking_hop_probed_at: -1 },
+  { name: 'tracking_hop_class_probed' },
+);

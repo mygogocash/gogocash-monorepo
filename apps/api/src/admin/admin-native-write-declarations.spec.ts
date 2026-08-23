@@ -2,6 +2,7 @@ import 'reflect-metadata';
 
 import { WalletsController } from './wallets/wallets.controller';
 import { PointController } from 'src/point/point.controller';
+import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { WithdrawController } from 'src/withdraw/withdraw.controller';
 import { AdminController } from './admin.controller';
 import {
@@ -42,6 +43,27 @@ describe('native admin write capability declarations', () => {
     );
     expect(capabilityOn(PointController, 'adminCreatePoint')).toBe(
       ADMIN_NATIVE_WRITE_CAPABILITIES.POINT_GRANT,
+    );
+    expect(capabilityOn(TrackingLivenessController, 'probe')).toBe(
+      ADMIN_NATIVE_WRITE_CAPABILITIES.TRACKING_LIVENESS_WRITE,
+    );
+    expect(capabilityOn(TrackingLivenessController, 'catalogProbe')).toBe(
+      ADMIN_NATIVE_WRITE_CAPABILITIES.TRACKING_LIVENESS_WRITE,
+    );
+    expect(capabilityOn(TrackingLivenessController, 'relink')).toBe(
+      ADMIN_NATIVE_WRITE_CAPABILITIES.TRACKING_LIVENESS_WRITE,
+    );
+    expect(capabilityOn(TrackingLivenessController, 'relinkScan')).toBe(
+      ADMIN_NATIVE_WRITE_CAPABILITIES.TRACKING_LIVENESS_WRITE,
+    );
+    expect(capabilityOn(TrackingLivenessController, 'unhide')).toBe(
+      ADMIN_NATIVE_WRITE_CAPABILITIES.TRACKING_LIVENESS_WRITE,
+    );
+    expect(capabilityOn(TrackingLivenessController, 'clearOverride')).toBe(
+      ADMIN_NATIVE_WRITE_CAPABILITIES.TRACKING_LIVENESS_WRITE,
+    );
+    expect(capabilityOn(TrackingLivenessController, 'catalogSync')).toBe(
+      ADMIN_NATIVE_WRITE_CAPABILITIES.TRACKING_LIVENESS_WRITE,
     );
   });
 

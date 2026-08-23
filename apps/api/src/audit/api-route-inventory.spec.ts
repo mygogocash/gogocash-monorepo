@@ -228,13 +228,16 @@ describe('API route inventory', () => {
     // +1 role_gated: GET /admin/regions at @Roles('viewer'). Returns the
     // seeded HQ/region country graph so invite and scope pickers can assign
     // SEA without a deploy. Read-only; writing regions is not on this route.
+    // +1 controller / +10 role_gated paths 2026-08-23: TrackingLivenessController
+    // at /admin/tracking-liveness (list/detail/runs viewer; probe/relink/unhide
+    // approver+brands:manage; catalog-sync and clear-override superadmin).
     expect(inventory.counts).toEqual({
-      total: 422,
-      controllers: 59,
-      paths: 366,
+      total: 432,
+      controllers: 60,
+      paths: 376,
       public: 67,
       authenticated: 96,
-      role_gated: 252,
+      role_gated: 262,
       partner_scoped: 1,
       internal: 6,
     });

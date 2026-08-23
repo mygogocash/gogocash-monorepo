@@ -180,6 +180,12 @@ export const navItems: NavItem[] = [
         permission: "brands:view",
       },
       {
+        name: "Tracking liveness",
+        path: "/brands/tracking-liveness",
+        pro: false,
+        permission: "brands:view",
+      },
+      {
         name: "Top brands",
         path: "/brands?tab=top-brands",
         pro: false,

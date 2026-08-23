@@ -721,6 +721,87 @@ export type Mintability = {
   product_authority?: ProductAuthority;
 };
 
+export type InvolveTrackingHopClass =
+  | "merchant"
+  | "paused_interstitial"
+  | "identity_remap"
+  | "unknown"
+  | "never_probed";
+
+export type TrackingLivenessRow = {
+  _id: string;
+  offer_id: number;
+  merchant_id: number;
+  offer_name: string;
+  offer_name_display?: string;
+  source: "involve";
+  tracking_link_host: string | null;
+  preview_host: string | null;
+  provider_offer_id: number | null;
+  provider_merchant_id: number | null;
+  partner_availability: "unknown" | "available" | "unavailable";
+  mintability?: Mintability;
+  hop_class: InvolveTrackingHopClass;
+  hop_probed_at: string | null;
+  hop_status: number | null;
+  hop_host: string | null;
+  hop_error: string | null;
+  remap_previous_offer_id: number | null;
+  remap_next_offer_id: number | null;
+  relinked_at: string | null;
+  relink_from_offer_id: number | null;
+  relink_to_offer_id: number | null;
+  applied_by_type: "admin" | "system" | null;
+  applied_by_label: string | null;
+  applied_at: string | null;
+  unhide_override_reason: string | null;
+  skip_auto_hide: boolean;
+  can_relink: boolean;
+  can_unhide: boolean;
+};
+
+export type TrackingLivenessRun = {
+  _id: string;
+  kind: "catalog_probe" | "relink_scan" | "catalog_sync";
+  status: "queued" | "running" | "succeeded" | "failed";
+  total: number;
+  completed: number;
+  counts: Partial<
+    Record<
+      | "merchant"
+      | "paused_interstitial"
+      | "identity_remap"
+      | "unknown"
+      | "hidden"
+      | "relinked",
+      number
+    >
+  >;
+  error_code: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  progressed_at: string | null;
+  actor_type: "admin" | "system";
+  actor_label: string;
+};
+
+export type TrackingLivenessListResponse = {
+  data: TrackingLivenessRow[];
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+  summary?: Record<string, number | string | null> & {
+    merchant?: number;
+    paused_interstitial?: number;
+    identity_remap?: number;
+    unknown?: number;
+    never_probed?: number;
+    unavailable_count?: number;
+    last_catalog_probe_at?: string | null;
+  };
+};
+
 // Offer Types (from /offer endpoint)
 export interface Offer {
   _id: string;
@@ -766,6 +847,10 @@ export interface Offer {
    * preview_url is wrong for that source.
    */
   source?: "involve" | "optimise" | "manual" | "accesstrade";
+  partner_availability?: "unknown" | "available" | "unavailable";
+  tracking_hop_class?:
+    "merchant" | "paused_interstitial" | "identity_remap" | "unknown";
+  tracking_hop_probed_at?: string | Date;
   tracking_type: string;
   validation_terms: number;
   /** Cashback tracking-period config; see the per-window modes below. */

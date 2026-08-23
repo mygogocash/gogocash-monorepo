@@ -6,6 +6,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   type OnModuleInit,
   ServiceUnavailableException,
   UnprocessableEntityException,
@@ -71,6 +72,7 @@ import {
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import {
   buildManagedAffiliateSyncUpdate,
+  missingFromFeedUnavailableFilter,
   resolveConfiguredSyncMarket,
   unavailableAffiliateSyncPatch,
 } from 'src/affiliate/affiliate-commercial-sync';
@@ -81,10 +83,15 @@ import {
   type InvolveTrackingFeedRow,
 } from './involve-tracking-identity-relink';
 import {
-  classifyInvolveTrackingHop,
   mapPool,
-  type InvolveTrackingHopClass,
+  probeInvolveTrackingHop,
+  TRACKING_HOP_PROBE_CONCURRENCY,
 } from './involve-tracking-hop';
+import { persistHopObservationAndMaybeHide } from './involve-tracking-liveness-persist';
+import { relinkMissingInvolveTrackingIdentities } from './involve-tracking-relink-apply';
+import { isTrackingLivenessProbesEnabled } from './involve-tracking-liveness-gate';
+import { dispatchTrackingHopHiddenAlert } from 'src/ops-alert/tracking-hop-hidden-alert';
+import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import {
   GOTOTRACK_ACTIVATION_EVENT_COLLECTION,
   MANUAL_OFFER_ACTIVATION_SOURCE,
@@ -93,14 +100,6 @@ import {
 } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 
 export { AFFILIATE_MINT_RESERVATION_COLLECTION } from './schemas/affiliate-mint-reservation.schema';
-
-function headerString(value: unknown): string | null {
-  if (typeof value === 'string' && value.trim()) return value.trim();
-  if (Array.isArray(value) && typeof value[0] === 'string' && value[0].trim()) {
-    return value[0].trim();
-  }
-  return null;
-}
 
 function omitAvailabilityRevive(
   update: NonNullable<ReturnType<typeof buildManagedAffiliateSyncUpdate>>,
@@ -449,6 +448,7 @@ export class InvolveService implements OnModuleInit {
     @InjectModel(InvolveShop.name)
     private readonly involveShopModel: Model<InvolveShop>,
     private readonly categoryIntegrity: CategoryIntegrityService,
+    @Optional() private readonly opsAlerts?: OpsAlertService,
   ) {
     this.endpoint = `https://api.involve.asia/api`;
   }
@@ -2463,10 +2463,16 @@ export class InvolveService implements OnModuleInit {
     Map<number, Record<string, unknown>>
   > | null = null;
   private static readonly OFFER_INDEX_TTL_MS = 5 * 60 * 1000;
+  private static readonly OFFER_INDEX_FETCH_TIMEOUT_MS = 15_000;
 
-  private async loadOfferIndex(): Promise<
-    Map<number, Record<string, unknown>>
-  > {
+  peekWarmOfferIndex(): Map<number, Record<string, unknown>> | null {
+    const fresh =
+      this.offerIndexCache &&
+      Date.now() - this.offerIndexCache.at < InvolveService.OFFER_INDEX_TTL_MS;
+    return fresh ? this.offerIndexCache.index : null;
+  }
+
+  async loadOfferIndex(): Promise<Map<number, Record<string, unknown>>> {
     const fresh =
       this.offerIndexCache &&
       Date.now() - this.offerIndexCache.at < InvolveService.OFFER_INDEX_TTL_MS;
@@ -2478,7 +2484,18 @@ export class InvolveService implements OnModuleInit {
       return this.offerIndexInFlight;
     }
     this.offerIndexInFlight = (async () => {
-      const rows = await this.fetchInvolveCommercialOffers();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const rows = await Promise.race([
+        this.fetchInvolveCommercialOffers(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error('OFFER_INDEX_TIMEOUT')),
+            InvolveService.OFFER_INDEX_FETCH_TIMEOUT_MS,
+          );
+        }),
+      ]).finally(() => {
+        if (timer) clearTimeout(timer);
+      });
       const index = new Map<number, Record<string, unknown>>();
       for (const row of rows) {
         const id = Number(row?.offer_id);
@@ -2695,9 +2712,7 @@ export class InvolveService implements OnModuleInit {
    * Fetch every provider page before a transaction starts. The rows are only
    * used by the commercial-field allowlist in persistInvolveCommercialData.
    */
-  private async fetchInvolveCommercialOffers(): Promise<
-    Record<string, unknown>[]
-  > {
+  async fetchInvolveCommercialOffers(): Promise<Record<string, unknown>[]> {
     const res = await this.getOfferAll();
     let allOffers = res.data.data;
     let currentPage = 1;
@@ -2723,15 +2738,12 @@ export class InvolveService implements OnModuleInit {
     const now = new Date();
     const market = resolveConfiguredSyncMarket(process.env.INVOLVE_MARKET);
     const feedRows: InvolveTrackingFeedRow[] = [];
-    const feedByOfferId = new Map<number, InvolveTrackingFeedRow>();
     for (const mapped of offers) {
       const offerId = Number(mapped.offer_id);
       if (!Number.isFinite(offerId) || offerId <= 0) continue;
       feedRows.push(mapped);
-      if (!feedByOfferId.has(offerId)) feedByOfferId.set(offerId, mapped);
     }
 
-    const claimedFeedOfferIds = new Set<number>();
     const catalog = await this.offerModel
       .find({
         source: { $in: ['involve', null] },
@@ -2768,25 +2780,13 @@ export class InvolveService implements OnModuleInit {
       }
     }
 
-    for (const row of catalog) {
-      const catalogId = Number(row.offer_id);
-      if (Number.isFinite(catalogId) && feedByOfferId.has(catalogId)) continue;
-      const bound = Number(row.provider_offer_id);
-      if (Number.isFinite(bound) && bound > 0 && feedByOfferId.has(bound)) {
-        claimedFeedOfferIds.add(bound);
-        continue;
-      }
-      const replacement = findUniqueInvolveTrackingReplacement(row, feedRows);
-      if (!replacement) continue;
-      const patch = buildInPlaceInvolveTrackingRelinkPatch(replacement, now);
-      if (!patch) continue;
-      await this.offerModel.updateOne(
-        { _id: row._id },
-        { $set: patch },
-        session ? { session } : {},
-      );
-      claimedFeedOfferIds.add(patch.provider_offer_id);
-    }
+    const claimedFeedOfferIds = await relinkMissingInvolveTrackingIdentities(
+      this.offerModel,
+      catalog,
+      feedRows,
+      now,
+      session,
+    );
 
     const ids: number[] = [];
     const writeOptions = session ? { session } : {};
@@ -2824,11 +2824,7 @@ export class InvolveService implements OnModuleInit {
       );
     }
     if (ids.length > 0) {
-      const filter = {
-        source: { $in: ['involve', null] },
-        offer_id: { $nin: ids },
-        $nor: [{ provider_offer_id: { $in: ids } }],
-      } as never;
+      const filter = missingFromFeedUnavailableFilter(ids) as never;
       const update = { $set: unavailableAffiliateSyncPatch(now) };
       if (session) {
         await this.offerModel.updateMany(filter, update, { session });
@@ -2846,66 +2842,57 @@ export class InvolveService implements OnModuleInit {
    * live campaigns, and unavailable rows stay down unless this run relinked.
    */
   private async hidePausedInvolveTrackingHops() {
+    if (!isTrackingLivenessProbesEnabled()) return;
     const rows = await this.offerModel
       .find({
         source: { $in: ['involve', null] },
         tracking_link: { $type: 'string' },
         ...ACTIVE_OFFER_FILTER,
       })
-      .select('_id offer_id tracking_link')
+      .select('_id offer_id offer_name offer_name_display tracking_link')
       .lean<
         Array<{
           _id: Types.ObjectId;
           offer_id?: number;
+          offer_name?: string;
+          offer_name_display?: string;
           tracking_link?: string;
         }>
       >();
 
-    const pausedIds: Types.ObjectId[] = [];
-    await mapPool(rows, 6, async (row) => {
+    let hidden = 0;
+    const hiddenNames: string[] = [];
+    const actor = {
+      type: 'system' as const,
+      id: 'cron:offer-sync',
+      label: 'monthly-findAll',
+    };
+    await mapPool(rows, TRACKING_HOP_PROBE_CONCURRENCY, async (row) => {
       const url = safeTrackingUrlOrNull(row.tracking_link);
       if (!url) return;
-      const hop = await this.probeInvolveTrackingHop(url);
-      if (hop === 'paused_interstitial') pausedIds.push(row._id);
+      const observation = await probeInvolveTrackingHop(url);
+      const persist = await persistHopObservationAndMaybeHide({
+        offerModel: this.offerModel,
+        offerId: row._id,
+        observation,
+        actor,
+      });
+      if (persist.hidden) {
+        hidden += 1;
+        hiddenNames.push(
+          String(row.offer_name_display || row.offer_name || row.offer_id),
+        );
+      }
     });
-    if (pausedIds.length === 0) return;
-    await this.offerModel.updateMany(
-      { _id: { $in: pausedIds } },
-      { $set: unavailableAffiliateSyncPatch() },
-    );
-    this.logger.warn(
-      `Involve tracking hop paused; hid ${pausedIds.length} catalog brand(s)`,
-    );
-  }
-
-  private async probeInvolveTrackingHop(
-    url: string,
-  ): Promise<InvolveTrackingHopClass> {
-    try {
-      const res = await axios.get(url, {
-        timeout: 12000,
-        maxRedirects: 0,
-        validateStatus: () => true,
-        maxContentLength: 200_000,
-        responseType: 'text',
-        headers: {
-          Accept: 'text/html,application/xhtml+xml',
-          'User-Agent':
-            'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
-        },
-      });
-      return classifyInvolveTrackingHop({
-        status: res.status,
-        location: headerString(res.headers?.location),
-        body: typeof res.data === 'string' ? res.data : null,
-      });
-    } catch (error: unknown) {
-      const response = axios.isAxiosError(error) ? error.response : undefined;
-      if (!response) return 'unknown';
-      return classifyInvolveTrackingHop({
-        status: response.status,
-        location: headerString(response.headers?.location),
-        body: typeof response.data === 'string' ? response.data : null,
+    if (hidden > 0) {
+      this.logger.warn(
+        `Involve tracking hop paused; hid ${hidden} catalog brand(s)`,
+      );
+      const utcDate = new Date().toISOString().slice(0, 10);
+      await dispatchTrackingHopHiddenAlert(this.opsAlerts, {
+        count: hidden,
+        names: hiddenNames,
+        reference: `monthly-findAll:${utcDate}`,
       });
     }
   }

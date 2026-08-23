@@ -20,6 +20,7 @@ import { PolicyController } from 'src/policy/policy.controller';
 import { AdminNotificationController } from './notifications/admin-notification.controller';
 import { WithdrawController } from 'src/withdraw/withdraw.controller';
 import { AuthAdminGuard } from './jwt-auth-admin.guard';
+import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 
 const GUARDS = '__guards__';
 const rolesOnMethod = (C: unknown, m: string): string[] => {
@@ -58,6 +59,7 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     DiscoverController,
     SearchController,
     CommissionManagementController,
+    TrackingLivenessController,
   ];
 
   it('all attach RolesGuard at the class level', () => {
@@ -89,6 +91,24 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     expect(rolesOnMethod(TransactionsController, 'flagTransaction')).toContain(
       'approver',
     );
+    expect(rolesOnMethod(TrackingLivenessController, 'list')).toContain(
+      'viewer',
+    );
+    expect(rolesOnMethod(TrackingLivenessController, 'probe')).toContain(
+      'approver',
+    );
+    expect(permissionsOnMethod(TrackingLivenessController, 'probe')).toContain(
+      'brands:manage',
+    );
+    expect(rolesOnMethod(TrackingLivenessController, 'unhide')).toContain(
+      'approver',
+    );
+    expect(rolesOnMethod(TrackingLivenessController, 'catalogSync')).toContain(
+      'superadmin',
+    );
+    expect(
+      rolesOnMethod(TrackingLivenessController, 'clearOverride'),
+    ).toContain('superadmin');
   });
 
   it('config controllers carry a class-level minimum tier', () => {

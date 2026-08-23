@@ -2,6 +2,13 @@ import { Module } from '@nestjs/common';
 import { InvolveService } from './involve.service';
 import { InvolveController } from './involve.controller';
 import { InvolveTokenPrewarmCron } from './involve-token-prewarm.cron';
+import { InvolveTrackingLivenessCron } from './involve-tracking-liveness.cron';
+import { InvolveTrackingLivenessService } from './involve-tracking-liveness.service';
+import {
+  InvolveTrackingLivenessRun,
+  InvolveTrackingLivenessRunSchema,
+} from './schemas/involve-tracking-liveness-run.schema';
+import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { CacheModule } from '@nestjs/cache-manager';
@@ -48,6 +55,7 @@ import {
     // (stuck money nobody hears about — the exact months-long blind spot the
     // alert exists to end), so involve.module.spec asserts this too.
     OpsAlertModule,
+    AdminActivityModule,
     QuestTaskEngineModule,
     QuestProvisionalScoreModule,
     MongooseModule.forFeature([
@@ -61,6 +69,10 @@ import {
       {
         name: AffiliateMintReservation.name,
         schema: AffiliateMintReservationSchema,
+      },
+      {
+        name: InvolveTrackingLivenessRun.name,
+        schema: InvolveTrackingLivenessRunSchema,
       },
       // Phase D — conversion ingest resolves aff_sub2 back to the GoGoTrack
       // activation event that minted the click, so ConversionIngestService
@@ -78,11 +90,17 @@ import {
   // admin/gototrack/offer/point/withdraw inject InvolveService.
   providers: [
     InvolveService,
+    InvolveTrackingLivenessService,
+    InvolveTrackingLivenessCron,
     InvolveTokenPrewarmCron,
     ConversionIngestService,
     JwtService,
     RateLimitGuard,
   ],
-  exports: [InvolveService, ConversionIngestService],
+  exports: [
+    InvolveService,
+    InvolveTrackingLivenessService,
+    ConversionIngestService,
+  ],
 })
 export class InvolveModule {}

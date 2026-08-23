@@ -60,6 +60,7 @@ import { AdminActivityModule } from './activity/admin-activity.module';
 import { AdminScopeModule } from './scope/admin-scope.module';
 import { AdminRoleModule } from './roles/admin-role.module';
 import { AdminNotificationModule } from './notifications/admin-notification.module';
+import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { StuckReservationAdminController } from './stuck-reservations/stuck-reservation-admin.controller';
 import { AdminSessionController } from './session/admin-session.controller';
 import { AdminSessionService } from './session/admin-session.service';
@@ -326,6 +327,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     CommissionManagementController,
     WithdrawFeeCouponsController,
     StuckReservationAdminController,
+    TrackingLivenessController,
     AdminSessionController,
   ],
   providers: [

@@ -91,6 +91,22 @@ export const AFFILIATE_SYNC_FORBIDDEN_FIELDS = [
   'banner',
   'banner_mobile',
   'banner_asset',
+  'tracking_hop_class',
+  'tracking_hop_probed_at',
+  'tracking_hop_status',
+  'tracking_hop_host',
+  'tracking_hop_error',
+  'tracking_hop_remap_previous_offer_id',
+  'tracking_hop_remap_next_offer_id',
+  'tracking_relinked_at',
+  'tracking_relink_from_offer_id',
+  'tracking_relink_to_offer_id',
+  'tracking_liveness_applied_by_type',
+  'tracking_liveness_applied_by_id',
+  'tracking_liveness_applied_by_label',
+  'tracking_liveness_applied_at',
+  'tracking_liveness_unhide_override_reason',
+  'tracking_liveness_skip_auto_hide',
 ] as const;
 
 /**
@@ -386,5 +402,16 @@ export function unavailableAffiliateSyncPatch(now = new Date()) {
     partner_last_synced_at: now,
     partner_last_sync_state: 'succeeded' as const,
     partner_last_sync_error: null,
+  };
+}
+
+export function missingFromFeedUnavailableFilter(
+  feedOfferIds: readonly number[],
+) {
+  return {
+    source: { $in: ['involve', null] },
+    offer_id: { $nin: feedOfferIds },
+    $nor: [{ provider_offer_id: { $in: feedOfferIds } }],
+    tracking_liveness_skip_auto_hide: { $ne: true },
   };
 }

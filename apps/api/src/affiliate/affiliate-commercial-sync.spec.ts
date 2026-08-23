@@ -5,6 +5,7 @@ import {
   buildManagedAffiliateSyncUpdate,
   seedOnlyPartnerPreviewUrl,
   unavailableAffiliateSyncPatch,
+  missingFromFeedUnavailableFilter,
 } from './affiliate-commercial-sync';
 
 describe('buildManagedAffiliateSyncUpdate', () => {
@@ -336,6 +337,15 @@ describe('buildManagedAffiliateSyncUpdate', () => {
       partner_last_synced_at: syncedAt,
       partner_last_sync_state: 'succeeded',
       partner_last_sync_error: null,
+    });
+  });
+
+  it('missingFromFeedUnavailableFilter > skips skip_auto_hide overrides', () => {
+    expect(missingFromFeedUnavailableFilter([5103])).toEqual({
+      source: { $in: ['involve', null] },
+      offer_id: { $nin: [5103] },
+      $nor: [{ provider_offer_id: { $in: [5103] } }],
+      tracking_liveness_skip_auto_hide: { $ne: true },
     });
   });
 });

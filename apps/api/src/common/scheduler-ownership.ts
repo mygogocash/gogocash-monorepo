@@ -7,6 +7,7 @@
  * kill-switch state). Logged once at bootstrap (both dist/main and dist/worker)
  * so the single-owner audit is a log grep on each service instead of guesswork.
  */
+import { isTrackingLivenessProbesEnabled } from '../involve/involve-tracking-liveness-gate';
 import { isLegacyCronEnabled } from './legacy-cron-gate';
 import { isTelegramPollerEnabled } from './telegram-poller-gate';
 import {
@@ -63,6 +64,7 @@ export function describeSchedulerOwnership(
     `withdrawal_requests=${onOff(withdrawalRequests)} ` +
     `withdrawal_settlements=${onOff(withdrawalSettlements)} ` +
     `person_profile_sync=${onOff(personProfileSync)} ` +
-    `revenuecat_refresh=${onOff(revenueCatRefresh)}`
+    `revenuecat_refresh=${onOff(revenueCatRefresh)} ` +
+    `tracking_liveness_probes=${onOff(isTrackingLivenessProbesEnabled(env.TRACKING_LIVENESS_PROBES_ENABLED))}`
   );
 }

@@ -52,6 +52,12 @@ export const ADMIN_NATIVE_WRITE_CAPABILITIES = {
    * releasing the wrong brake opens payouts in a market with no fee rule.
    */
   MARKET_AVAILABILITY_WRITE: 'market.availability',
+  /**
+   * POST /admin/tracking-liveness/* — hop probe, unique relink, unhide, and
+   * catalog jobs. Declared so native sessions stay refused until a separate
+   * review; do not add this to ADMIN_NATIVE_WRITE_APPROVALS.
+   */
+  TRACKING_LIVENESS_WRITE: 'tracking.liveness',
 } as const;
 
 export type AdminNativeWriteCapabilityName =

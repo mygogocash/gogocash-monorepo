@@ -3736,6 +3736,7 @@ describe('InvolveService', () => {
         source: { $in: ['involve', null] },
         offer_id: { $nin: [1, 2] },
         $nor: [{ provider_offer_id: { $in: [1, 2] } }],
+        tracking_liveness_skip_auto_hide: { $ne: true },
       });
       expect(options).toEqual({ session: { id: 'integrity-session' } });
       expect(update.$set).toEqual(
@@ -3904,13 +3905,16 @@ describe('InvolveService', () => {
 
       await service.findAll();
 
-      const hide = offerModel.updateMany.mock.calls.find((call: unknown[]) => {
-        const ids = (call[0] as { _id?: { $in?: Types.ObjectId[] } })._id?.$in;
-        return ids?.some((id) => id.equals(catalogId));
-      });
+      const hide = offerModel.updateOne.mock.calls.find(
+        (call: unknown[]) =>
+          (call[0] as { _id?: Types.ObjectId })._id?.equals?.(catalogId) &&
+          (call[1] as { $set?: { partner_availability?: string } }).$set
+            ?.partner_availability === 'unavailable',
+      );
       expect(hide?.[1].$set).toEqual(
         expect.objectContaining({
           partner_availability: 'unavailable',
+          tracking_hop_class: 'paused_interstitial',
         }),
       );
       expect(hide?.[1].$set).not.toHaveProperty('disabled');
@@ -3944,11 +3948,20 @@ describe('InvolveService', () => {
 
       await service.findAll();
 
-      const hide = offerModel.updateMany.mock.calls.find((call: unknown[]) => {
-        const ids = (call[0] as { _id?: { $in?: Types.ObjectId[] } })._id?.$in;
-        return ids?.some((id) => id.equals(catalogId));
-      });
+      const hide = offerModel.updateOne.mock.calls.find(
+        (call: unknown[]) =>
+          (call[0] as { _id?: Types.ObjectId })._id?.equals?.(catalogId) &&
+          (call[1] as { $set?: { partner_availability?: string } }).$set
+            ?.partner_availability === 'unavailable',
+      );
       expect(hide).toBeUndefined();
+      const hop = offerModel.updateOne.mock.calls.find(
+        (call: unknown[]) =>
+          (call[0] as { _id?: Types.ObjectId })._id?.equals?.(catalogId) &&
+          (call[1] as { $set?: { tracking_hop_class?: string } }).$set
+            ?.tracking_hop_class === 'identity_remap',
+      );
+      expect(hop).toBeDefined();
     });
 
     it('findAll > given no valid provider offers > never runs a $nin:[] availability pass', async () => {

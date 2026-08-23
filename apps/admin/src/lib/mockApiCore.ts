@@ -4635,6 +4635,7 @@ function requiredWritePermission(
       p1 === "update-category" ||
       p1 === "commission-management" ||
       p1 === "missing-orders" ||
+      p1 === "tracking-liveness" ||
       p1 === "discover" ||
       p1 === "search")
   ) {

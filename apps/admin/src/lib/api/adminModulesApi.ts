@@ -27,7 +27,13 @@ import type {
   UserWallet,
   WalletAdjustment,
 } from "@/types/adminModules";
-import type { ClearRefusal, StuckReservationRow } from "@/types/api";
+import type {
+  ClearRefusal,
+  StuckReservationRow,
+  TrackingLivenessListResponse,
+  TrackingLivenessRow,
+  TrackingLivenessRun,
+} from "@/types/api";
 
 function qp(obj: Record<string, string | number | undefined>) {
   const p = new URLSearchParams();
@@ -865,5 +871,96 @@ export async function postStuckReservationsClear(reservationIds: string[]) {
   }>("/admin/affiliate/stuck-reservations/clear", {
     reservation_ids: reservationIds,
   });
+  return data;
+}
+
+export async function getTrackingLivenessList(query: {
+  page?: number;
+  limit?: number;
+  hop_class?: string;
+  partner_availability?: string;
+  search?: string;
+  market?: string;
+}): Promise<TrackingLivenessListResponse> {
+  const { data } = await client.get<TrackingLivenessListResponse>(
+    `/admin/tracking-liveness?${qp(query).toString()}`,
+  );
+  return data;
+}
+
+export async function getTrackingLivenessRun(
+  runId: string,
+): Promise<TrackingLivenessRun> {
+  const { data } = await client.get<TrackingLivenessRun>(
+    `/admin/tracking-liveness/runs/${runId}`,
+  );
+  return data;
+}
+
+export async function postTrackingLivenessProbe(
+  id: string,
+): Promise<TrackingLivenessRow> {
+  const { data } = await client.post<TrackingLivenessRow>(
+    `/admin/tracking-liveness/${id}/probe`,
+  );
+  return data;
+}
+
+export async function postTrackingLivenessCatalogProbe(): Promise<{
+  run_id: string;
+  status: string;
+}> {
+  const { data } = await client.post<{ run_id: string; status: string }>(
+    "/admin/tracking-liveness/catalog-probe",
+  );
+  return data;
+}
+
+export async function postTrackingLivenessRelink(
+  id: string,
+): Promise<TrackingLivenessRow> {
+  const { data } = await client.post<TrackingLivenessRow>(
+    `/admin/tracking-liveness/${id}/relink`,
+  );
+  return data;
+}
+
+export async function postTrackingLivenessRelinkScan(): Promise<{
+  run_id: string;
+  status: string;
+}> {
+  const { data } = await client.post<{ run_id: string; status: string }>(
+    "/admin/tracking-liveness/relink-scan",
+  );
+  return data;
+}
+
+export async function postTrackingLivenessUnhide(
+  id: string,
+  body: { override?: boolean; reason?: string } = {},
+): Promise<TrackingLivenessRow> {
+  const { data } = await client.post<TrackingLivenessRow>(
+    `/admin/tracking-liveness/${id}/unhide`,
+    body,
+  );
+  return data;
+}
+
+export async function postTrackingLivenessClearOverride(
+  id: string,
+): Promise<TrackingLivenessRow> {
+  const { data } = await client.post<TrackingLivenessRow>(
+    `/admin/tracking-liveness/${id}/clear-override`,
+  );
+  return data;
+}
+
+export async function postTrackingLivenessCatalogSync(): Promise<{
+  run_id: string;
+  status: string;
+}> {
+  const { data } = await client.post<{ run_id: string; status: string }>(
+    "/admin/tracking-liveness/catalog-sync",
+  );
   return data;
 }

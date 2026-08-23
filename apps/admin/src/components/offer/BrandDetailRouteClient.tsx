@@ -2,6 +2,7 @@
 
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import FormOffer from "@/components/offer/FormOffer";
+import TrackingLivenessPanel from "@/components/offer/TrackingLivenessPanel";
 import { fetcher } from "@/lib/axios/client";
 import { emptyOfferRequestForm, offerToEditForm } from "@/lib/offerEditForm";
 import type { Offer } from "@/types/api";
@@ -98,6 +99,9 @@ export default function BrandDetailRouteClient({
           { label: title },
         ]}
       />
+      {offer.source === "involve" ? (
+        <TrackingLivenessPanel offer={offer} />
+      ) : null}
       <FormOffer
         fetchOffers={invalidateOffer}
         openModal={offer}

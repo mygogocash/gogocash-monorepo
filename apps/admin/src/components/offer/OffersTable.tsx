@@ -35,6 +35,7 @@ import { useAdminCardList } from "@/hooks/useAdminCardList";
 import { TablePagination } from "@/components/common/TablePagination";
 import SortByDropdown from "@/components/ui/button/SortByDropdown";
 import MintabilityBadge from "./MintabilityBadge";
+import TrackingHopBadge from "./TrackingHopBadge";
 import { OFFER_THUMB_SIZES } from "./offerMedia";
 import { usePermissions } from "@/hooks/usePermissions";
 import { OFFERS_COUNTRY_FILTER_OPTIONS } from "@/lib/offerCountries";
@@ -547,7 +548,19 @@ export default function OffersTable({
                         {
                           label: "Mintable",
                           value: (
-                            <MintabilityBadge mintability={offer.mintability} />
+                            <span className="flex flex-col items-start gap-1">
+                              <MintabilityBadge
+                                mintability={offer.mintability}
+                              />
+                              {offer.source === "involve" ? (
+                                <TrackingHopBadge
+                                  hopClass={
+                                    offer.tracking_hop_class ?? "never_probed"
+                                  }
+                                  offerId={offer.offer_id}
+                                />
+                              ) : null}
+                            </span>
                           ),
                         },
                       ]}
@@ -917,9 +930,20 @@ export default function OffersTable({
                                 ) : null}
                               </td>
                               <td className="px-4 py-3 sm:px-6 sm:py-4">
-                                <MintabilityBadge
-                                  mintability={offer.mintability}
-                                />
+                                <div className="flex flex-col items-start gap-1">
+                                  <MintabilityBadge
+                                    mintability={offer.mintability}
+                                  />
+                                  {offer.source === "involve" ? (
+                                    <TrackingHopBadge
+                                      hopClass={
+                                        offer.tracking_hop_class ??
+                                        "never_probed"
+                                      }
+                                      offerId={offer.offer_id}
+                                    />
+                                  ) : null}
+                                </div>
                               </td>
                               <td className="relative px-4 py-3 text-sm font-medium whitespace-nowrap sm:px-6 sm:py-4">
                                 <div
