@@ -77,7 +77,7 @@ function parsePilotUserIds(
   return userIds;
 }
 
-export function parseGoGoPassPurchaseOpensAt(
+function parseGoGoPassPurchaseOpensAt(
   env: Record<string, string | undefined>,
 ): Date | null {
   const raw = value(env, 'REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT');

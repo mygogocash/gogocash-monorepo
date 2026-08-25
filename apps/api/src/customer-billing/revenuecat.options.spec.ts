@@ -2,6 +2,7 @@ import {
   createRevenueCatOptions,
   GOGOPASS_LAUNCH_PRODUCT_IDS,
   GOGOPASS_REQUIRED_V2_PRODUCT_IDS,
+  GOGOPASS_SCHEDULED_PURCHASE_OPENS_AT,
 } from './revenuecat.options';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -94,7 +95,8 @@ describe('createRevenueCatOptions', () => {
     expect(
       createRevenueCatOptions({
         ...complete,
-        REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT: '2026-09-01T00:00:00+07:00',
+        REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT:
+          GOGOPASS_SCHEDULED_PURCHASE_OPENS_AT,
       }).purchaseOpensAt?.toISOString(),
     ).toBe('2026-08-31T17:00:00.000Z');
     expect(() =>
@@ -103,6 +105,15 @@ describe('createRevenueCatOptions', () => {
         REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT: 'not-a-date',
       }),
     ).toThrow('REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT');
+  });
+
+  it('documents the scheduled Bangkok purchase open instant', () => {
+    expect(GOGOPASS_SCHEDULED_PURCHASE_OPENS_AT).toBe(
+      '2026-09-01T00:00:00+07:00',
+    );
+    expect(new Date(GOGOPASS_SCHEDULED_PURCHASE_OPENS_AT).toISOString()).toBe(
+      '2026-08-31T17:00:00.000Z',
+    );
   });
 
   it('rejects an enabled allowlist that omits launch v2 products', () => {
