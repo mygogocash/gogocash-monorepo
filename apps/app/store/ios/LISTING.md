@@ -7,9 +7,11 @@ upload tablet sets for this binary.
 
 ## en-US
 
-**Name (≤30):** GoGoCash — Cashback & Deals
+**Name (≤30):** GoGoCash
 
-**Subtitle (≤30):** Shop, earn, withdraw cashback
+**Subtitle (≤30):** Cashback on Shop & Travel
+
+**Full display (name + subtitle):** GoGoCash: Cashback on Shop & Travel
 
 **Promotional text (≤170, optional):**
 Real cashback at Shopee, Lazada & 100s of brands. Paste a link, shop as usual,
@@ -37,7 +39,7 @@ WHY GOGOCASH
 Download GoGoCash and stop leaving money on the table.
 
 **Keywords (≤100 chars, comma-separated):**
-cashback,rewards,shopee,lazada,shopping,promptpay,deals,thailand
+cashback,rewards,shopee,lazada,shopping,promptpay,deals,thailand,travel
 
 **Support URL:** https://gogocash.co  
 **Marketing URL (optional):** https://gogocash.co  
@@ -45,9 +47,9 @@ cashback,rewards,shopee,lazada,shopping,promptpay,deals,thailand
 
 ## th-TH
 
-**ชื่อ:** GoGoCash — เงินคืนทุกการช้อป
+**ชื่อ (≤30):** GoGoCash
 
-**คำบรรยายย่อย:** ช้อป รับเงินคืน ถอนได้
+**คำบรรยายย่อย (≤30):** แคชแบ็กทุกการช้อปและท่องเที่ยว
 
 **คำอธิบาย:** ใช้ข้อความไทยจาก `apps/app/store/play/LISTING.md` (th-TH) เป็นฐาน
 แล้วปรับความยาวให้ตรงลิมิต App Store

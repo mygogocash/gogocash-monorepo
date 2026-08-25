@@ -26,6 +26,10 @@ describe("Play Data safety declarations kit (#1124)", () => {
     path.join(mobileRoot, "store/play/DECLARATIONS.md"),
     "utf8",
   );
+  const listing = fs.readFileSync(
+    path.join(mobileRoot, "store/play/LISTING.md"),
+    "utf8",
+  );
 
   it("store kit > given production store profiles > then Data safety answers deny GoGoTrack and Sentry", () => {
     expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
@@ -52,5 +56,11 @@ describe("Play Data safety declarations kit (#1124)", () => {
   it("store kit > given production-closed inherits production > then declarations stay valid for alpha closed testing", () => {
     expect(eas.build["production-closed"]?.extends).toBe("production");
     expect(dataSafety).toMatch(/production-closed|closed test|alpha/i);
+  });
+
+  it("store kit > given listing identity > then title is GoGoCash and short description is the Cashback tagline", () => {
+    expect(listing).toMatch(/\*\*App name \/ title \(≤30\):\*\* GoGoCash\n/);
+    expect(listing).toContain("Cashback on Shop & Travel");
+    expect(listing).toContain("https://gogocash.co/privacy-notice");
   });
 });

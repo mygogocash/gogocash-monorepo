@@ -123,4 +123,12 @@ describe("iOS App Privacy declarations kit (#1124)", () => {
     expect(listing).toContain("https://gogocash.co/privacy-notice");
     expect(listing).not.toMatch(/REPLACE_WITH|CHANGE_ME|TODO_FILL/i);
   });
+
+  it("store kit > given listing identity > then name is GoGoCash and subtitle leads with Cashback", () => {
+    expect(listing).toMatch(/\*\*Name \(≤30\):\*\* GoGoCash\n/);
+    expect(listing).toMatch(
+      /\*\*Subtitle \(≤30\):\*\* Cashback on Shop & Travel\n/,
+    );
+  });
 });
+

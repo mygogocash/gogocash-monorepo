@@ -16,10 +16,12 @@ Assets in this folder are console-ready (specs verified):
 
 ## en-US
 
-**App name (≤30):** GoGoCash — Cashback & Deals
+**App name / title (≤30):** GoGoCash
 
-**Short description (≤80):**
-Earn real cashback at Shopee, Lazada & 100s of brands. Shop, earn, withdraw.
+**Short description / title line (≤80):**
+Cashback on Shop & Travel
+
+**Full display (name + short description):** GoGoCash: Cashback on Shop & Travel
 
 **Full description (≤4000):**
 
@@ -44,10 +46,10 @@ Download GoGoCash and stop leaving money on the table.
 
 ## th-TH
 
-**ชื่อแอป:** GoGoCash — เงินคืนทุกการช้อป
+**ชื่อแอป (≤30):** GoGoCash
 
-**คำอธิบายสั้น (≤80):**
-รับเงินคืนจริงจาก Shopee, Lazada และแบรนด์อีกมากมาย ช้อป รับเงินคืน ถอนได้เลย
+**คำอธิบายสั้น / บรรทัดใต้ชื่อ (≤80):**
+แคชแบ็กทุกการช้อปและท่องเที่ยว
 
 **คำอธิบายเต็ม:**
 
@@ -69,6 +71,6 @@ GoGoCash คืนเงินให้คุณจากการช้อป�
 ## Console fields quick-fill
 
 - Category: **Shopping** · Free · Contains no ads
-- Tags: cashback, rewards, shopping
+- Tags: cashback, rewards, shopping, travel
 - Contact email: support@gogocash.co (confirm), website: https://gogocash.co
 - Privacy policy: https://gogocash.co/privacy-notice (verify it resolves!)
