@@ -866,9 +866,7 @@ export class CustomerEntitlementService {
         'Membership tier is not configured for enrollment.',
       );
     }
-    if (
-      !isGoGoPassPurchaseScheduleOpen(this.options.purchaseOpensAt, now)
-    ) {
+    if (!isGoGoPassPurchaseScheduleOpen(this.options.purchaseOpensAt, now)) {
       throw new ServiceUnavailableException({
         code: 'GOGOPASS_PURCHASE_NOT_OPEN',
         message: 'GoGoPass enrollment is not open yet.',

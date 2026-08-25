@@ -61,7 +61,7 @@ const revenueCatOptions = {
   pilotUserIds: [],
   productIds: ['gogopass_annual_thb', 'gogopass_monthly_thb'],
   purchaseOpensAt: null,
-    restoreBehavior: 'keep_original',
+  restoreBehavior: 'keep_original',
   tierId: '65f0c0ffee1234567890abce',
   webhookAuthorization: 'authorization',
   webhookHmacSecret: 'a'.repeat(64),

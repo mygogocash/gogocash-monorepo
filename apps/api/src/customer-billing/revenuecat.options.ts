@@ -29,8 +29,7 @@ export const GOGOPASS_REQUIRED_V2_PRODUCT_IDS = [
  * August window ends 2026-08-31 23:59). Set on Railway as
  * REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT — not a silent code default when unset.
  */
-export const GOGOPASS_SCHEDULED_PURCHASE_OPENS_AT =
-  '2026-09-01T00:00:00+07:00';
+export const GOGOPASS_SCHEDULED_PURCHASE_OPENS_AT = '2026-09-01T00:00:00+07:00';
 
 function value(env: Record<string, string | undefined>, name: string): string {
   const result = env[name]?.trim();
