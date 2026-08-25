@@ -24,6 +24,14 @@ export const GOGOPASS_REQUIRED_V2_PRODUCT_IDS = [
   'gogopass_monthly_thb_v2',
 ] as const;
 
+/**
+ * Documented post–quest public purchase open (Asia/Bangkok midnight after the
+ * August window ends 2026-08-31 23:59). Set on Railway as
+ * REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT — not a silent code default when unset.
+ */
+export const GOGOPASS_SCHEDULED_PURCHASE_OPENS_AT =
+  '2026-09-01T00:00:00+07:00';
+
 function value(env: Record<string, string | undefined>, name: string): string {
   const result = env[name]?.trim();
   return result && result !== 'undefined' && result !== 'null' ? result : '';
@@ -70,6 +78,29 @@ function parsePilotUserIds(
   return userIds;
 }
 
+export function parseGoGoPassPurchaseOpensAt(
+  env: Record<string, string | undefined>,
+): Date | null {
+  const raw = value(env, 'REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT');
+  if (!raw) return null;
+  const opensAt = new Date(raw);
+  if (!Number.isFinite(opensAt.getTime())) {
+    throw new Error(
+      'REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT must be a valid ISO-8601 instant.',
+    );
+  }
+  return opensAt;
+}
+
+/** Inclusive: purchases open at and after the configured instant. */
+export function isGoGoPassPurchaseScheduleOpen(
+  purchaseOpensAt: Date | null,
+  now: Date,
+): boolean {
+  if (!purchaseOpensAt) return true;
+  return now.getTime() >= purchaseOpensAt.getTime();
+}
+
 export function createRevenueCatOptions(
   env: Record<string, string | undefined> = process.env,
 ): RevenueCatOptions {
@@ -77,6 +108,7 @@ export function createRevenueCatOptions(
     value(env, 'REVENUECAT_ENTITLEMENTS_ENABLED'),
   );
   const entitlementId = value(env, 'REVENUECAT_ENTITLEMENT_ID') || 'gogopass';
+  const purchaseOpensAt = parseGoGoPassPurchaseOpensAt(env);
   if (!integrationEnabled) {
     const pilotUserIds = parsePilotUserIds(env, false);
     const tierId = value(env, 'REVENUECAT_GOGOPASS_TIER_ID');
@@ -111,6 +143,7 @@ export function createRevenueCatOptions(
       entitlementId,
       pilotUserIds,
       productIds,
+      purchaseOpensAt,
       restoreBehavior: 'keep_original',
       tierId: tierId.toLowerCase(),
       webhookAuthorization: '',
@@ -204,6 +237,7 @@ export function createRevenueCatOptions(
     entitlementId,
     pilotUserIds,
     productIds,
+    purchaseOpensAt,
     restoreBehavior: 'keep_original',
     tierId: tierId.toLowerCase(),
     webhookAuthorization,

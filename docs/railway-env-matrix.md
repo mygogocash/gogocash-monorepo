@@ -74,6 +74,8 @@ railway variables --set 'REVENUECAT_ENTITLEMENT_ID=gogopass' --service gogocash-
 # Staging/preview may use sandbox; Railway production must be production.
 railway variables --set 'REVENUECAT_ACCEPTED_ENVIRONMENT=sandbox' --service gogocash-api
 railway variables --set 'REVENUECAT_RESTORE_BEHAVIOR=keep_original' --service gogocash-api
+# Schedule gate: purchases blocked until this instant (inclusive). Post–quest:
+# railway variables --set 'REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT=2026-09-01T00:00:00+07:00' --service gogocash-api
 # Launch allowlist: both v2 (฿49/฿490 + P3M) required when ENABLED; keep legacy until drained.
 # railway variables --set 'REVENUECAT_GOGOPASS_PRODUCT_IDS=gogopass_annual_thb_v2,gogopass_monthly_thb_v2,gogopass_annual_thb,gogopass_monthly_thb' --service gogocash-api
 # railway variables --set 'REVENUECAT_GOGOPASS_TIER_ID=<SET_ME: MembershipTier ObjectId>' --service gogocash-api

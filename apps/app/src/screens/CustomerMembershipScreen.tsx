@@ -298,6 +298,19 @@ export function CustomerMembershipScreen() {
                 {tc("Pilot enrollment is currently full.")}
               </Text>
             </View>
+          ) : billing.unavailableReason === "launch_scheduled" ? (
+            <View style={styles.disabledNotice}>
+              <SparklesIcon
+                color={colors.primaryDark}
+                size={18}
+                strokeWidth={2}
+              />
+              <Text style={styles.disabledText}>
+                {tc(
+                  "GoGoPass enrollment opens after the current quest window. Check back soon.",
+                )}
+              </Text>
+            </View>
           ) : billing.unavailableReason &&
             billing.unavailableReason !== "status_loading" ? (
             <View style={styles.disabledNotice}>

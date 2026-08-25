@@ -223,6 +223,7 @@ describe("i18n screen copy coverage — CustomerMembershipScreen", () => {
       "Manage subscription",
       "Could not open subscription management. Please try again.",
       "Pilot enrollment is currently full.",
+      "GoGoPass enrollment opens after the current quest window. Check back soon.",
       "Purchase was cancelled. You can reopen checkout using the same reserved pilot seat.",
       "The store may have completed your purchase. Membership confirmation is still pending. Check membership status before trying again.",
       "We couldn't confirm whether the store completed this purchase. Check membership status before trying again.",

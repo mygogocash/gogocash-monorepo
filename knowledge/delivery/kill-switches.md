@@ -66,6 +66,7 @@ server kill switches.
 | `EXPO_PUBLIC_ENABLE_GOGOPASS=0`         | App/web build  | Hides the customer membership route and entry points. Hosted Docker builds default to `0`; every EAS/store profile must pin it until launch acceptance is complete. A native change requires a new binary or a compatible OTA update. |
 | RevenueCat public SDK key unset/invalid | Platform build | Checkout fails closed on that platform. Production destinations reject `test_` keys. The expected live prefixes are `appl_` (iOS), `goog_` (Android), and `rcb_` (web).                                                               |
 | `REVENUECAT_ENTITLEMENTS_ENABLED=false` | API runtime    | Stops new provider sync, webhook projection, and enrolment as described above. The bootstrap ownership receipt must show `revenuecat_refresh=off`.                                                                                    |
+| `REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT` | API runtime    | Optional ISO-8601 instant. When set, enrollment/permit/purchase stay blocked with `purchase_not_open` until that time even if entitlements are enabled. Unset = no schedule gate. Does not flip client visibility.                  |
 
 See [GoGoPass launch and rollback](gogopass-launch.md) for the ordered dashboard,
 legal, database, store-build, acceptance, and rollback receipts.

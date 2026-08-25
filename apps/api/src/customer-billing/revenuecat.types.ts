@@ -10,6 +10,11 @@ export type RevenueCatOptions = {
   entitlementId: string;
   pilotUserIds: readonly string[];
   productIds: string[];
+  /**
+   * When set, enrollment/purchase is blocked until this instant (inclusive).
+   * Null means no schedule gate (legacy/staging behavior).
+   */
+  purchaseOpensAt: Date | null;
   restoreBehavior: 'keep_original';
   tierId: string;
   webhookAuthorization: string;

@@ -125,6 +125,7 @@ function makeService(
     entitlementId: 'gogopass',
     productIds: ['gogopass_annual_thb', 'gogopass_monthly_thb'],
     pilotUserIds: [userId.toHexString()],
+    purchaseOpensAt: null,
     restoreBehavior: 'keep_original',
     tierId: tierId.toHexString(),
     webhookAuthorization: 'Bearer test-only',
@@ -570,6 +571,44 @@ describe('CustomerEntitlementService', () => {
     ).resolves.toMatchObject({
       isActive: false,
       purchaseBlockedReason: 'tier_unavailable',
+    });
+  });
+
+  it('blocks enrollment before the configured purchase open instant', async () => {
+    const opensAt = new Date('2026-09-01T00:00:00+07:00');
+    const { permitModel, service } = makeService({
+      membership: null,
+      options: { purchaseOpensAt: opensAt },
+    });
+
+    await expect(
+      service.getSubscriptionStatus(userId.toHexString(), now),
+    ).resolves.toMatchObject({
+      enrollment: { enrollmentOpen: false },
+      purchaseBlockedReason: 'purchase_not_open',
+      purchaseOpensAt: '2026-08-31T17:00:00.000Z',
+    });
+    await expect(
+      service.reserveEnrollment(userId.toHexString(), purchaseAttemptId, now),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'GOGOPASS_PURCHASE_NOT_OPEN' }),
+    });
+    expect(permitModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('opens enrollment at the configured purchase open instant', async () => {
+    const opensAt = new Date('2026-09-01T00:00:00+07:00');
+    const openNow = new Date('2026-08-31T17:00:00.000Z');
+    const { service } = makeService({
+      membership: null,
+      options: { purchaseOpensAt: opensAt },
+    });
+
+    await expect(
+      service.getSubscriptionStatus(userId.toHexString(), openNow),
+    ).resolves.toMatchObject({
+      enrollment: { enrollmentOpen: true },
+      purchaseOpensAt: '2026-08-31T17:00:00.000Z',
     });
   });
 

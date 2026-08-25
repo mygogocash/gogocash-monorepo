@@ -68,6 +68,7 @@
   "mobileMembershipBenefitsPaused": "Benefits are paused while we verify your membership. No new benefit will be spent until verification succeeds.",
   "mobileMembershipCheckStatus": "Check membership status",
   "mobileMembershipPilotFull": "Pilot enrollment is currently full.",
+  "mobileMembershipLaunchScheduled": "GoGoPass enrollment opens after the current quest window. Check back soon.",
   "mobileMembershipConfirmationPending": "The store may have completed your purchase. Membership confirmation is still pending. Check membership status before trying again.",
   "mobileMembershipPurchaseOutcomeUnknown": "We couldn't confirm whether the store completed this purchase. Check membership status before trying again.",
   "mobileMembershipPurchaseCancelled": "Purchase was cancelled. You can reopen checkout using the same reserved pilot seat.",

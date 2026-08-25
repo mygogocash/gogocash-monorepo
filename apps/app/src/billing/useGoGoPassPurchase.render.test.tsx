@@ -197,6 +197,7 @@ describe("useGoGoPassPurchase session ownership", () => {
     ["purchase_reconciliation_pending", "operation_in_progress"],
     ["quest_incompatible", "billing_unavailable"],
     ["tier_unavailable", "billing_unavailable"],
+    ["purchase_not_open", "launch_scheduled"],
   ] as const)(
     "maps server readiness %s without falsely reporting pilot capacity",
     async (purchaseBlockedReason, expectedReason) => {

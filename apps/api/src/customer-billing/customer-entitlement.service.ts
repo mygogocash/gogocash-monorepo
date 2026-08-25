@@ -35,6 +35,7 @@ import {
   type RevenueCatEntitlementProvider,
   type RevenueCatOptions,
 } from './revenuecat.types';
+import { isGoGoPassPurchaseScheduleOpen } from './revenuecat.options';
 
 type BillingUser = User & { _id?: Types.ObjectId };
 type MembershipProjection = Membership & { _id?: Types.ObjectId };
@@ -738,6 +739,10 @@ export class CustomerEntitlementService {
     const hasManualMembership = Boolean(
       membership && membership.source !== 'revenuecat',
     );
+    const purchaseScheduleOpen = isGoGoPassPurchaseScheduleOpen(
+      this.options.purchaseOpensAt,
+      now,
+    );
     const pilotEligible = this.pilotEligible(user);
     const permitAllowsEnrollment = this.permitAllowsEnrollment(permit, now);
     const guardrail = resolveGoGoPassPilotGuardrail(committedSeats);
@@ -746,6 +751,7 @@ export class CustomerEntitlementService {
       !hasManualMembership &&
       tier?.is_active === true &&
       questCompatible &&
+      purchaseScheduleOpen &&
       (permitAllowsEnrollment || guardrail.enrollmentOpen);
     const isActive = Boolean(
       membership &&
@@ -774,11 +780,13 @@ export class CustomerEntitlementService {
             ? ('manual_membership_conflict' as const)
             : tier?.is_active !== true
               ? ('tier_unavailable' as const)
-              : !questCompatible
-                ? ('quest_incompatible' as const)
-                : !enrollmentOpen
-                  ? ('pilot_capacity_reached' as const)
-                  : undefined;
+              : !purchaseScheduleOpen
+                ? ('purchase_not_open' as const)
+                : !questCompatible
+                  ? ('quest_incompatible' as const)
+                  : !enrollmentOpen
+                    ? ('pilot_capacity_reached' as const)
+                    : undefined;
 
     return {
       allowedProductIds: [...this.options.productIds],
@@ -792,6 +800,9 @@ export class CustomerEntitlementService {
           ? 'expired'
           : 'none',
       ...(purchaseBlockedReason ? { purchaseBlockedReason } : {}),
+      ...(this.options.purchaseOpensAt
+        ? { purchaseOpensAt: this.options.purchaseOpensAt.toISOString() }
+        : {}),
       ...(membership?.end_date && membership.source === 'revenuecat'
         ? { currentPeriodEnd: new Date(membership.end_date).toISOString() }
         : {}),
@@ -854,6 +865,18 @@ export class CustomerEntitlementService {
       throw new ServiceUnavailableException(
         'Membership tier is not configured for enrollment.',
       );
+    }
+    if (
+      !isGoGoPassPurchaseScheduleOpen(this.options.purchaseOpensAt, now)
+    ) {
+      throw new ServiceUnavailableException({
+        code: 'GOGOPASS_PURCHASE_NOT_OPEN',
+        message: 'GoGoPass enrollment is not open yet.',
+        statusCode: 503,
+        ...(this.options.purchaseOpensAt
+          ? { purchaseOpensAt: this.options.purchaseOpensAt.toISOString() }
+          : {}),
+      });
     }
     if (!questCompatible) {
       throw new ServiceUnavailableException(

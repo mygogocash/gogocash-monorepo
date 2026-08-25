@@ -39,6 +39,7 @@
   "mobileMembershipBenefitsPaused": "Quyền lợi tạm dừng trong khi chúng tôi xác minh tư cách thành viên của bạn. Sẽ không có quyền lợi mới nào được sử dụng cho đến khi xác minh thành công.",
   "mobileMembershipCheckStatus": "Kiểm tra trạng thái thành viên",
   "mobileMembershipPilotFull": "Chương trình thí điểm hiện đã đủ số lượng đăng ký.",
+  "mobileMembershipLaunchScheduled": "GoGoPass sẽ mở đăng ký sau khi cửa sổ nhiệm vụ hiện tại kết thúc. Hãy quay lại sớm.",
   "mobileMembershipConfirmationPending": "Cửa hàng có thể đã hoàn tất giao dịch mua của bạn. Việc xác nhận thành viên vẫn đang chờ xử lý. Hãy kiểm tra trạng thái thành viên trước khi thử lại.",
   "mobileMembershipPurchaseOutcomeUnknown": "Chúng tôi không thể xác nhận cửa hàng đã hoàn tất giao dịch mua này hay chưa. Hãy kiểm tra trạng thái thành viên trước khi thử lại.",
   "mobileMembershipPurchaseCancelled": "Giao dịch mua đã bị hủy. Bạn có thể mở lại trang thanh toán với suất thí điểm đã được giữ chỗ.",

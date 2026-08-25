@@ -42,6 +42,7 @@ export type GoGoPassUnavailableReason =
   | "already_active"
   | "billing_unavailable"
   | "identity_unavailable"
+  | "launch_scheduled"
   | "operation_in_progress"
   | "pilot_closed"
   | "sdk_unconfigured"
@@ -104,7 +105,9 @@ function resolveUnavailableReason(
       ? "pilot_closed"
       : status.purchaseBlockedReason === "purchase_reconciliation_pending"
         ? "operation_in_progress"
-        : "billing_unavailable";
+        : status.purchaseBlockedReason === "purchase_not_open"
+          ? "launch_scheduled"
+          : "billing_unavailable";
   }
   if (status.enrollment?.enrollmentOpen === false) return "pilot_closed";
   if (!apiKey) return "sdk_unconfigured";

@@ -198,8 +198,19 @@ Asia/Bangkok**). Do not enable sandbox purchase or flip customer visibility
 until then — `canPurchase` stays blocked with `quest_incompatible` while the
 quest is live and `QUEST_TASK_V2_ENABLED=false`.
 
+**Scheduled purchase open (recommended):** set
+`REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT=2026-09-01T00:00:00+07:00` on the API
+before enabling entitlements. Enrollment/permit/purchase stay fail-closed with
+`purchase_not_open` until that instant even if RC is already on. Unset means no
+schedule gate (staging/dev). This does **not** flip
+`EXPO_PUBLIC_ENABLE_GOGOPASS` or auto-enable `REVENUECAT_ENTITLEMENTS_ENABLED`.
+
 ### Preconditions (day-of)
 
+- [ ] `REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT=2026-09-01T00:00:00+07:00` set on
+      the intended API runtime (or cleared only for intentional unscheduled
+      staging). Confirm status returns `purchase_not_open` before T0 and clears
+      at/after T0.
 - [ ] Quest window ended; no overlapping live quest blocks GoGoPass purchase.
 - [ ] `QUEST_TASK_V2_ENABLED=true` on the intended API runtime (preview first,
       then production only after acceptance).

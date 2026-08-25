@@ -12,6 +12,7 @@ export type GoGoPassPurchaseBlockedReason =
   | "manual_membership_conflict"
   | "pilot_capacity_reached"
   | "pilot_not_invited"
+  | "purchase_not_open"
   | "purchase_reconciliation_pending"
   | "quest_incompatible"
   | "tier_unavailable";
@@ -41,6 +42,7 @@ export type GoGoPassSubscriptionStatusResponse =
     managementUrl?: string;
     productId?: string;
     purchaseBlockedReason?: GoGoPassPurchaseBlockedReason;
+    purchaseOpensAt?: string;
     store?: string;
     willRenew?: boolean;
   };
@@ -80,6 +82,7 @@ const GOGOPASS_PURCHASE_BLOCKED_REASONS = new Set<string>([
   "manual_membership_conflict",
   "pilot_capacity_reached",
   "pilot_not_invited",
+  "purchase_not_open",
   "purchase_reconciliation_pending",
   "quest_incompatible",
   "tier_unavailable",
@@ -188,6 +191,8 @@ export function isGoGoPassSubscriptionStatus(
       !isDateString(candidate.lastVerifiedAt)) ||
     (candidate.productId !== undefined &&
       !isNonEmptyString(candidate.productId)) ||
+    (candidate.purchaseOpensAt !== undefined &&
+      !isDateString(candidate.purchaseOpensAt)) ||
     (candidate.store !== undefined && !isNonEmptyString(candidate.store)) ||
     (candidate.willRenew !== undefined &&
       typeof candidate.willRenew !== "boolean")
