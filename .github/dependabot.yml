@@ -135,6 +135,16 @@ updates:
           - "version-update:semver-major"
           - "version-update:semver-minor"
           - "version-update:semver-patch"
+      # Reanimated 4.5.3 peers worklets `0.10.x - 0.11.x`. The 0.12.0 MINOR in
+      # the npm-minor-patch group failed EAS production iOS INSTALL_PODS
+      # (`527f6c1f`, 0.9.0 (25)): "Worklets (0.12.0) is not compatible with
+      # Reanimated (4.5.3)". Pin stays at the last green IPA (0.11.4). PATCH
+      # of 0.11.x is still allowed. Revisit only when Reanimated's peer range
+      # includes 0.12 and a production iOS build finishes.
+      - dependency-name: "react-native-worklets"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
 
   # ── GitHub Actions (also addresses #50) ───────────────────────────────────
   - package-ecosystem: github-actions

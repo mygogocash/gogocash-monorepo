@@ -69,6 +69,35 @@ describe("mobile Expo SDK target", () => {
     );
     expect(packageJson.dependencies["react-native-screens"]).toBe("4.27.0");
     expect(packageJson.dependencies["react-native-svg"]).toBe("15.15.5");
+    // 2026-08-25: npm-minor-patch moved worklets 0.11.4 -> 0.12.0. Reanimated
+    // 4.5.3 peers `0.10.x - 0.11.x` and CocoaPods fails closed:
+    //   [Reanimated] Your installed version of Worklets (0.12.0) is not
+    //   compatible with installed version of Reanimated (4.5.3).
+    // EAS production iOS 0.9.0 (25) `527f6c1f-0da3-49cb-9249-f33252e09a33`
+    // died in INSTALL_PODS. Last green IPA used 0.11.4. Do not advance past
+    // 0.11.x until Reanimated's peer range includes 0.12 and a production iOS
+    // build finishes.
+    expect(packageJson.dependencies["react-native-reanimated"]).toBe("4.5.3");
+    expect(packageJson.dependencies["react-native-worklets"]).toBe("0.11.4");
+
+    const rootPackageJson = JSON.parse(
+      fs.readFileSync(path.join(appRoot, "../../package.json"), "utf8"),
+    ) as { devDependencies?: Record<string, string> };
+    const lockfile = JSON.parse(
+      fs.readFileSync(path.join(appRoot, "../../package-lock.json"), "utf8"),
+    ) as { packages?: Record<string, { version?: string }> };
+    // Reanimated's podspec `require('react-native-worklets/package.json')` from
+    // the hoisted package, not from apps/app. A nested copy is invisible and
+    // fails INSTALL_PODS with "package isn't installed".
+    expect(rootPackageJson.devDependencies?.["react-native-worklets"]).toBe(
+      "0.11.4",
+    );
+    expect(lockfile.packages?.["node_modules/react-native-worklets"]?.version).toBe(
+      "0.11.4",
+    );
+    expect(
+      lockfile.packages?.["apps/app/node_modules/react-native-worklets"],
+    ).toBeUndefined();
   });
 
   it("Expo SDK 57 compatibility > given validated deviations from the bundled matrix > then Doctor does not propose incompatible downgrades", () => {

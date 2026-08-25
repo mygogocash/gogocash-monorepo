@@ -60,6 +60,7 @@
     "babel-preset-expo",
     "react-test-renderer",
     "react-native-screens",
+    "react-native-worklets",
     "@nestjs/platform-express",
     "mongoose",
     "happy-dom",
