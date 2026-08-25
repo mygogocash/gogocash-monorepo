@@ -134,4 +134,13 @@ describe("native runtime roster", () => {
   it("version > given the glass module is present > then this is 0.4.0 or later", () => {
     expect(gte(configVersion, "0.4.0")).toBe(true);
   });
+
+  // 2026-08-25: EAS IPA 0.9.0 (26) `697930d0` uploaded, then ASC rejected
+  // (90062 / 90186): CFBundleShortVersionString 0.9.0 is not higher than the
+  // previously approved 0.9.0 train, which is closed. ASC version record is
+  // 1.0.2. Keep the binary marketing version on that train.
+  it("version > given App Store Connect 1.0.2 > then CFBundleShortVersionString matches the open train", () => {
+    expect(configVersion).toBe("1.0.2");
+    expect(gte(configVersion, "0.9.1")).toBe(true);
+  });
 });

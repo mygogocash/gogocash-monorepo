@@ -249,7 +249,11 @@ const mobileExpoConfig = ({ config }) => ({
   // receive this JS — they have no Apple module to call, so the button would
   // render and then fault. runtimeVersion follows appVersion, which is what
   // keeps that from happening.
-  version: "0.9.0",
+  // 1.0.2: CFBundleShortVersionString must exceed the closed 0.9.0 train.
+  // ASC already has 1.0.2 Prepare for Submission; 0.9.0 (26) was rejected
+  // (Apple 90062 / 90186). runtimeVersion follows appVersion, so this also
+  // isolates OTA from 0.9.0 binaries.
+  version: "1.0.2",
   // OTA: native builds with the same app version receive eas update bundles.
   // `production-gogopass` is the exact exception: native release only until
   // its dedicated channel has guarded branch + RevenueCat environment tooling.
