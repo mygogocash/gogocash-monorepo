@@ -2,98 +2,39 @@
 /**
  * #1525 TikTok Shop remediation — audit + clear clearable stuck reservations.
  *
- * Requires production secrets in the environment (never paste values in chat):
- *   MONGO_URI                          — production Mongo (read for audit; write for catalogue ops later)
- *   GOGOCASH_ADMIN_ACCESS_TOKEN        — superadmin bearer (or ADMIN_JWT)
- *   ADMIN_EMAIL + ADMIN_PASSWORD       — optional fallback if no token
+ * Default --apply clears only wrong B2B offer 4896. CPS offer 5005 needs
+ * `--include-cps-5005`. Mutations go through Admin API, never Mongo writes.
+ *
+ * Required env (never paste values in chat):
+ *   MONGO_URI
+ *   GOGOCASH_ADMIN_ACCESS_TOKEN or ADMIN_JWT
+ *     (ADMIN_EMAIL + ADMIN_PASSWORD is a native-login fallback)
+ *   --apply also requires:
+ *     CONFIRM_TIKTOK_SHOP_1525_CLEAR=tiktok-shop-1525-clear
+ *     API_URL (no production default)
  *
  * Usage:
- *   npm run remediate:tiktok-shop-1525              # dry-run (audit + list clearable)
- *   npm run remediate:tiktok-shop-1525 -- --apply   # clear clearable rows via Admin API
- *   npm run remediate:tiktok-shop-1525 -- --json
+ *   npm run remediate:tiktok-shop-1525
+ *   CONFIRM_TIKTOK_SHOP_1525_CLEAR=tiktok-shop-1525-clear API_URL='https://api.gogocash.co' \
+ *     npm run remediate:tiktok-shop-1525 -- --apply
  */
 "use strict";
 
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
-const API_URL = (process.env.API_URL ?? "https://api.gogocash.co").replace(
-  /\/$/,
-  "",
-);
-const TIKTOK_OFFER_IDS = new Set([4896, 5005]);
-
-function parseArgs(argv) {
-  return {
-    apply: argv.includes("--apply"),
-    json: argv.includes("--json"),
-  };
-}
-
-function adminTokenFromEnv() {
-  const direct =
-    process.env.GOGOCASH_ADMIN_ACCESS_TOKEN?.trim() ||
-    process.env.ADMIN_JWT?.trim();
-  if (direct) return direct;
-  return null;
-}
-
-async function loginForToken() {
-  const email = process.env.ADMIN_EMAIL?.trim();
-  const password = process.env.ADMIN_PASSWORD?.trim();
-  if (!email || !password) return null;
-
-  const res = await fetch(`${API_URL}/admin/session/native/login`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
-  if (!res.ok) return null;
-  const body = await res.json();
-  return typeof body?.token === "string" ? body.token : null;
-}
-
-async function resolveAdminToken() {
-  const fromEnv = adminTokenFromEnv();
-  if (fromEnv) return fromEnv;
-  return loginForToken();
-}
-
-async function fetchStuckRows(token) {
-  const res = await fetch(`${API_URL}/admin/affiliate/stuck-reservations`, {
-    headers: { authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(
-      `GET stuck-reservations failed (${res.status}): ${text.slice(0, 200)}`,
-    );
-  }
-  const body = await res.json();
-  return Array.isArray(body?.rows) ? body.rows : [];
-}
-
-async function clearReservations(token, reservationIds) {
-  const res = await fetch(
-    `${API_URL}/admin/affiliate/stuck-reservations/clear`,
-    {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ reservation_ids: reservationIds }),
-    },
-  );
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(
-      `POST stuck-reservations/clear failed (${res.status}): ${text.slice(0, 200)}`,
-    );
-  }
-  return res.json();
-}
+import {
+  CONFIRM_APPLY_VALUE,
+  TiktokShop1525Error,
+  filterClearableRows,
+  parseRemediateArgs,
+  redactSecrets,
+  requireAdminCredentialsForApply,
+  requireApplyConfirmation,
+  resolveAdminToken,
+  resolveApiUrl,
+} from "./tiktok-shop-1525-lib.mjs";
 
 function runAudit(json) {
   const script = join(
@@ -106,25 +47,97 @@ function runAudit(json) {
     encoding: "utf8",
   });
   if (result.status !== 0) {
-    process.stderr.write(result.stderr || result.stdout || "");
+    process.stderr.write(
+      redactSecrets(result.stderr || result.stdout || "", process.env),
+    );
     process.exit(result.status ?? 1);
   }
   return result.stdout;
 }
 
+const FETCH_TIMEOUT_MS = 30_000;
+
+function fetchInit(init) {
+  return { ...init, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) };
+}
+
+async function fetchStuckRows(token, apiUrl) {
+  const res = await fetch(
+    `${apiUrl}/admin/affiliate/stuck-reservations`,
+    fetchInit({ headers: { authorization: `Bearer ${token}` } }),
+  );
+  if (!res.ok) {
+    const text = await res.text();
+    throw new TiktokShop1525Error(
+      "STUCK_LIST_FAILED",
+      redactSecrets(
+        `GET stuck-reservations failed (${res.status}): ${text.slice(0, 200)}`,
+        process.env,
+      ),
+    );
+  }
+  const body = await res.json();
+  return Array.isArray(body?.rows) ? body.rows : [];
+}
+
+async function clearReservations(token, apiUrl, reservationIds) {
+  const res = await fetch(
+    `${apiUrl}/admin/affiliate/stuck-reservations/clear`,
+    fetchInit({
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ reservation_ids: reservationIds }),
+    }),
+  );
+  if (!res.ok) {
+    const text = await res.text();
+    throw new TiktokShop1525Error(
+      "STUCK_CLEAR_FAILED",
+      redactSecrets(
+        `POST stuck-reservations/clear failed (${res.status}): ${text.slice(0, 200)}`,
+        process.env,
+      ),
+    );
+  }
+  return res.json();
+}
+
 async function main() {
-  const { apply, json } = parseArgs(process.argv.slice(2));
+  const args = parseRemediateArgs(process.argv.slice(2));
+  if (args.apply) {
+    requireApplyConfirmation(process.env);
+    resolveApiUrl(process.env, { apply: true });
+    requireAdminCredentialsForApply(process.env);
+  }
 
   if (!process.env.MONGO_URI?.trim()) {
     console.error("MONGO_URI is required.");
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
 
-  const auditOut = runAudit(json);
-  if (json) {
+  const apiUrl = resolveApiUrl(process.env, { apply: args.apply });
+  const auditOut = runAudit(args.json);
+
+  const tokenResult = await resolveAdminToken({
+    env: process.env,
+    apiUrl,
+    fetchImpl: fetch,
+  });
+
+  if (args.apply && !tokenResult.token) {
+    throw new TiktokShop1525Error(
+      "ADMIN_CREDENTIALS_REQUIRED",
+      "--apply requires GOGOCASH_ADMIN_ACCESS_TOKEN or ADMIN_JWT, or ADMIN_EMAIL + ADMIN_PASSWORD.",
+    );
+  }
+
+  if (args.json) {
     const audit = JSON.parse(auditOut);
-    const token = await resolveAdminToken();
-    if (!token) {
+    if (!tokenResult.token) {
       audit.admin = {
         status: "skipped",
         reason:
@@ -134,28 +147,24 @@ async function main() {
       return;
     }
 
-    const rows = await fetchStuckRows(token);
-    const tiktokClearable = rows.filter(
-      (row) =>
-        row.clearable === true &&
-        (TIKTOK_OFFER_IDS.has(row.offer_id) ||
-          row.offer_id === 4896 ||
-          row.offer_id === 5005),
-    );
+    const rows = await fetchStuckRows(tokenResult.token, apiUrl);
+    const tiktokClearable = filterClearableRows(rows, args.clearOfferIds);
     audit.admin = {
       stuck_total: rows.length,
+      clear_offer_ids: args.clearOfferIds,
       tiktok_clearable: tiktokClearable.map((row) => ({
         reservation_id: row.reservation_id,
         offer_id: row.offer_id,
         merchant_id: row.merchant_id,
         stuck_for_hours: row.stuck_for_hours,
       })),
-      apply,
+      apply: args.apply,
     };
 
-    if (apply && tiktokClearable.length > 0) {
+    if (args.apply && tiktokClearable.length > 0) {
       audit.clear_result = await clearReservations(
-        token,
+        tokenResult.token,
+        apiUrl,
         tiktokClearable.map((row) => row.reservation_id),
       );
     }
@@ -167,30 +176,29 @@ async function main() {
   console.log(auditOut);
   console.log("\n=== Admin stuck-reservation clear ===\n");
 
-  const token = await resolveAdminToken();
-  if (!token) {
+  if (!tokenResult.token) {
     console.log(
       "Skipped: set GOGOCASH_ADMIN_ACCESS_TOKEN (or ADMIN_JWT), or ADMIN_EMAIL + ADMIN_PASSWORD.",
     );
     return;
   }
 
-  const rows = await fetchStuckRows(token);
-  const tiktokClearable = rows.filter(
-    (row) => row.clearable === true && TIKTOK_OFFER_IDS.has(row.offer_id),
-  );
+  const rows = await fetchStuckRows(tokenResult.token, apiUrl);
+  const tiktokClearable = filterClearableRows(rows, args.clearOfferIds);
 
   console.log(`Stuck rows (all offers): ${rows.length}`);
-  console.log(`TikTok clearable: ${tiktokClearable.length}`);
+  console.log(
+    `TikTok clearable (offer_ids ${args.clearOfferIds.join(",")}): ${tiktokClearable.length}`,
+  );
   for (const row of tiktokClearable) {
     console.log(
       `  - ${row.reservation_id} offer=${row.offer_id} stuck=${row.stuck_for_hours}h`,
     );
   }
 
-  if (!apply) {
+  if (!args.apply) {
     console.log(
-      "\nDry-run only. Re-run with --apply to clear the rows above.",
+      `\nDry-run only. Re-run with --apply and CONFIRM_TIKTOK_SHOP_1525_CLEAR=${CONFIRM_APPLY_VALUE} to clear the rows above.`,
     );
     return;
   }
@@ -201,14 +209,26 @@ async function main() {
   }
 
   const result = await clearReservations(
-    token,
+    tokenResult.token,
+    apiUrl,
     tiktokClearable.map((row) => row.reservation_id),
   );
   console.log("\nClear result:");
   console.log(JSON.stringify(result, null, 2));
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+function isDirectExecution() {
+  return (
+    Boolean(process.argv[1]) &&
+    resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+  );
+}
+
+if (isDirectExecution()) {
+  main().catch((error) => {
+    const message =
+      error instanceof Error ? error.message : "TikTok Shop #1525 failed.";
+    console.error(redactSecrets(message, process.env));
+    process.exitCode = 1;
+  });
+}

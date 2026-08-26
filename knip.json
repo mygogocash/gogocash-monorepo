@@ -144,7 +144,8 @@
         "scripts/staging-coupon-qa-evidence.cjs",
         "scripts/staging-coupon-qa-mongo.cjs",
         "scripts/ops/tiktok-shop-1525-audit.mjs",
-        "scripts/ops/tiktok-shop-1525-remediate.mjs"
+        "scripts/ops/tiktok-shop-1525-remediate.mjs",
+        "scripts/ops/tiktok-shop-1525-lib.mjs"
       ],
       "project": [
         "scripts/**/*.{js,mjs,cjs}"

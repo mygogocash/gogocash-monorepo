@@ -133,6 +133,7 @@ touched '^apps/app/nginx\.conf\.template$' && DELIVERY_SCRIPTS=1
 touched '^docker-bake\.hcl$' && DELIVERY_SCRIPTS=1
 touched '^\.depot/workflows/images\.yml$' && DELIVERY_SCRIPTS=1
 touched '^docs/posthog-web-sourcemaps\.md$' && DELIVERY_SCRIPTS=1
+touched '^scripts/ops/tiktok-shop-1525' && DELIVERY_SCRIPTS=1
 
 KNOWLEDGE=0
 touched '^knowledge/' && KNOWLEDGE=1

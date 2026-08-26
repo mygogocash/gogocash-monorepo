@@ -135,6 +135,7 @@ jobs:
               - 'docker-bake.hcl'
               - '.depot/workflows/images.yml'
               - 'docs/posthog-web-sourcemaps.md'
+              - 'scripts/ops/tiktok-shop-1525*'
             workflows:
               - 'package.json'
               - '.githooks/pre-push'
