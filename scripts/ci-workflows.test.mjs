@@ -210,6 +210,33 @@ test('Node Docker builders pin the patched 26.5.1 images by multi-arch digest', 
   }
 });
 
+test('app-web nginx runtime upgrades Alpine openssl past CVE-2026-14456', () => {
+  // Images.yml Trivy-scans only gogocash-app-web. nginx:alpine still ships
+  // libcrypto3/libssl3 3.5.7-r0; Alpine v3.24 published 3.5.8-r0 on 2026-08-25.
+  for (const file of [
+    'apps/app/Dockerfile.web',
+    'apps/app/Dockerfile.web.depot',
+    'apps/app/Dockerfile.web.railway',
+  ]) {
+    const source = read(file);
+    const lastFrom = source.lastIndexOf('\nFROM nginx:alpine\n');
+    assert.notEqual(lastFrom, -1, `${file} must declare an nginx:alpine runtime stage`);
+    const runtime = source.slice(lastFrom);
+    assert.match(
+      runtime,
+      /apk add --no-cache --upgrade libcrypto3 libssl3/,
+      `${file} runtime must upgrade libcrypto3/libssl3 to 3.5.8-r0 (CVE-2026-14456)`,
+    );
+    const userNginx = runtime.search(/^USER nginx\s*$/m);
+    if (userNginx !== -1) {
+      assert.ok(
+        runtime.search(/apk add --no-cache --upgrade libcrypto3 libssl3/) < userNginx,
+        `${file} must upgrade openssl before dropping to USER nginx`,
+      );
+    }
+  }
+});
+
 test('local E2E Mongo pins the supported 8.0 patch and immutable image digest', () => {
   assert.match(
     read(E2E_COMPOSE),
