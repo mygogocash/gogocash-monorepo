@@ -142,7 +142,8 @@
         "scripts/release-readiness.mjs",
         "scripts/reconcile-affiliate-mint-reservations.cjs",
         "scripts/staging-coupon-qa-evidence.cjs",
-        "scripts/staging-coupon-qa-mongo.cjs"
+        "scripts/staging-coupon-qa-mongo.cjs",
+        "scripts/ops/tiktok-shop-1525-audit.mjs"
       ],
       "project": [
         "scripts/**/*.{js,mjs,cjs}"
