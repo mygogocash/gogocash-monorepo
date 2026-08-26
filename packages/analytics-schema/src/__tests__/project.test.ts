@@ -136,6 +136,33 @@ describe("projectEventPayload", () => {
       expect(result).not.toHaveProperty("name");
       expect(result).not.toHaveProperty("search_term");
     });
+
+    it("then strips destination_url/href/deeplink/tracking_link off activation events", () => {
+      const result = projectEventPayload(
+        "cashback_activation_started" as never,
+        {
+          brand_id: "shop-1",
+          brand_name: "Shopee",
+          inventory_kind: "golink",
+          destination_host: "shopee.co.th",
+          destination_url: "https://shopee.co.th/product/1?user=secret",
+          href: "/shop/abc?xtraShopId=1",
+          deeplink: "https://invl.me/aff_m?url=secret",
+          tracking_link: "https://invl.me/aff_m",
+        },
+        { side: "client" },
+      );
+      expect(result).toMatchObject({
+        brand_id: "shop-1",
+        brand_name: "Shopee",
+        inventory_kind: "golink",
+        destination_host: "shopee.co.th",
+      });
+      expect(result).not.toHaveProperty("destination_url");
+      expect(result).not.toHaveProperty("href");
+      expect(result).not.toHaveProperty("deeplink");
+      expect(result).not.toHaveProperty("tracking_link");
+    });
   });
 
   describe("given an overlong string value", () => {

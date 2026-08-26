@@ -992,7 +992,12 @@ export class InvolveService implements OnModuleInit {
     userId: string,
     offerId: number,
     shopId: number,
-  ): Promise<{ deeplink: string }> {
+  ): Promise<{
+    deeplink: string;
+    merchantId: number;
+    brandName?: string;
+    shopName?: string;
+  }> {
     const userObjectId = requireObjectId(userId, 'user id');
     if (!Number.isSafeInteger(offerId) || offerId <= 0) {
       throw new BadRequestException('offer_id must be a positive safe integer');
@@ -1028,11 +1033,13 @@ export class InvolveService implements OnModuleInit {
           status: { $nin: ['pending_review', 'rejected'] },
           partner_availability: { $ne: 'unavailable' },
         },
-        '_id offer_id merchant_id',
+        '_id offer_id merchant_id offer_name offer_name_display',
       )
       .lean<{
         _id?: Types.ObjectId;
         merchant_id?: number;
+        offer_name?: string;
+        offer_name_display?: string;
       } | null>();
     if (!offer) {
       throw new NotFoundException('Offer not found');
@@ -1064,9 +1071,9 @@ export class InvolveService implements OnModuleInit {
             { periodEnd: { $gte: now } },
           ],
         },
-        'trackingLink',
+        'trackingLink shopName',
       )
-      .lean<{ trackingLink?: string } | null>();
+      .lean<{ trackingLink?: string; shopName?: string } | null>();
     if (!shop) {
       throw new NotFoundException('Xtra shop not found');
     }
@@ -1117,7 +1124,16 @@ export class InvolveService implements OnModuleInit {
       },
       { upsert: true },
     );
-    return { deeplink };
+    const brandName =
+      offer.offer_name_display?.trim() || offer.offer_name?.trim();
+    const shopName = shop.shopName?.trim();
+    const merchantId = Number(offer.merchant_id);
+    return {
+      deeplink,
+      merchantId,
+      ...(brandName ? { brandName } : {}),
+      ...(shopName ? { shopName } : {}),
+    };
   }
 
   /**

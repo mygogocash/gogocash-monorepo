@@ -79,7 +79,12 @@ describe('InvolveController', () => {
         activationEventId: 'activation-1',
         deeplink: 'https://invl.me/manual?aff_sub=safe',
       }),
-      registerXtraClick: jest.fn().mockResolvedValue(undefined),
+      registerXtraClick: jest.fn().mockResolvedValue({
+        deeplink: 'https://xtra.test/click',
+        brandName: 'Shopee Thailand',
+        shopName: 'Mall Shop',
+        merchantId: 77,
+      }),
       getConversion: jest.fn().mockResolvedValue({ page: 1, rows: [] }),
       getConversationAllPage: jest.fn().mockResolvedValue({ total: 0 }),
     };
@@ -334,6 +339,43 @@ describe('InvolveController', () => {
       );
     });
 
+    it('registerXtraClick > captures affiliate_deeplink_generated with Xtra shop identity', async () => {
+      const req = makeRequest({ user: { sub: 'firebase-uid-1' } } as never);
+
+      const result = await controller.registerXtraClick(
+        { offer_id: 4242, shop_id: 909 } as never,
+        req,
+      );
+
+      expect(result).toEqual({ deeplink: 'https://xtra.test/click' });
+      expect(analytics.capture).toHaveBeenCalledWith(
+        'affiliate_deeplink_generated',
+        expect.objectContaining({ userId: 'firebase-uid-1' }),
+        expect.objectContaining({
+          offer_id: 4242,
+          merchant_id: 77,
+          source_flow: 'xtra_click',
+          inventory_kind: 'xtra_shop',
+          brand_name: 'Shopee Thailand',
+          shop_id: '909',
+          shop_name: 'Mall Shop',
+          occurred_local_date: expect.any(String),
+        }),
+      );
+    });
+
+    it('registerXtraClick > given analytics capture rejects > then still returns the written deeplink', async () => {
+      analytics.capture.mockRejectedValueOnce(new Error('consent lookup down'));
+      const req = makeRequest({ user: { sub: 'firebase-uid-1' } } as never);
+
+      await expect(
+        controller.registerXtraClick(
+          { offer_id: 4242, shop_id: 909 } as never,
+          req,
+        ),
+      ).resolves.toEqual({ deeplink: 'https://xtra.test/click' });
+    });
+
     it('activateManualOffer > resolves the owner from req.user.sub', async () => {
       const req = makeRequest({ user: { sub: 'firebase-uid-1' } } as never);
 
@@ -360,11 +402,17 @@ describe('InvolveController', () => {
       const [event, context, properties] = analytics.capture.mock.calls[0];
       expect(event).toBe('affiliate_deeplink_generated');
       expect(context).toMatchObject({ userId: 'firebase-uid-1' });
-      expect(properties).toEqual({
+      expect(properties).toMatchObject({
         offer_id: 100,
         merchant_id: 200,
         source_flow: 'web_app',
+        inventory_kind: 'offer',
+        destination_host: 'store.test',
+        destination_kind: 'product',
+        occurred_local_date: expect.any(String),
+        occurred_local_hour: expect.any(Number),
       });
+      expect(JSON.stringify(properties)).not.toContain('/product/1');
     });
 
     // The analytics event is a side effect, not part of the response contract;

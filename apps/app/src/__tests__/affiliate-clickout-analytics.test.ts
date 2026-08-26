@@ -271,6 +271,8 @@ describe("openGoLinkTracked > D9 affiliate telemetry", () => {
     tracking_link: "https://invl.me/aff_m?offer_id=1",
     merchant_id: 11,
     offer_id: 22,
+    offer_name: "Shopee Thailand",
+    offer_name_display: "Shopee",
   };
 
   beforeEach(async () => {
@@ -315,12 +317,28 @@ describe("openGoLinkTracked > D9 affiliate telemetry", () => {
 
     const events = capture.mock.calls.map((call) => call[0]);
     expect(events).not.toContain("affiliate_deeplink_generated");
+    expect(events).toContain("cashback_activation_started");
     expect(events).toContain("affiliate_link_opened");
+    const started = capture.mock.calls.find(
+      (call) => call[0] === "cashback_activation_started",
+    );
+    expect(started?.[1]).toMatchObject({
+      brand_id: "offer-mongo-1",
+      brand_name: "Shopee",
+      inventory_kind: "golink",
+      destination_host: "shopee.co.th",
+      destination_kind: "product",
+      source_section: "golink",
+    });
+    expect(JSON.stringify(started?.[1])).not.toContain("/product/1");
     const opened = capture.mock.calls.find(
       (call) => call[0] === "affiliate_link_opened",
     );
     expect(opened?.[1]).toMatchObject({
       brand_id: "offer-mongo-1",
+      brand_name: "Shopee",
+      inventory_kind: "golink",
+      destination_host: "shopee.co.th",
       // #1464 — this harness runs under Platform.OS 'web', where the click-out
       // now navigates the current tab. It previously asserted "external", which
       // was the HARDCODED literal the three call sites passed regardless of how

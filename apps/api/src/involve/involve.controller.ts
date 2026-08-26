@@ -40,6 +40,7 @@ import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 import { ApiKeyGuard } from 'src/common/api-key.guard';
+import { activationDetailProperties } from '@gogocash/analytics-schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { extractAnalyticsContext } from 'src/analytics/analytics-context';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
@@ -228,6 +229,10 @@ export class InvolveController {
             offer_id: createInvolveDto.offer_id,
             merchant_id: createInvolveDto.merchant_id,
             source_flow: 'web_app',
+            ...activationDetailProperties({
+              inventoryKind: 'offer',
+              destinationUrl: createInvolveDto.deeplink,
+            }),
           },
         );
 
@@ -251,7 +256,7 @@ export class InvolveController {
   @ApiBearerAuth()
   @ApiResponse({ status: 201, description: 'Xtra click recorded' })
   @Post('xtra-click')
-  registerXtraClick(
+  async registerXtraClick(
     @Body() dto: RegisterXtraClickDto,
     @Req() req: Request,
   ): Promise<{ deeplink: string }> {
@@ -262,11 +267,34 @@ export class InvolveController {
     // `requireObjectId` fails closed with a 400 rather than writing a row.
     // `offer_id` needs no `+`: @IsInt on the DTO plus the global ValidationPipe
     // (main.ts) means it arrives as a number or never reaches this handler.
-    return this.involveService.registerXtraClick(
+    const analyticsContext = extractAnalyticsContext(req, {
+      userId: user?.sub,
+    });
+    const result = await this.involveService.registerXtraClick(
       user?.sub as string,
       dto.offer_id,
       dto.shop_id,
     );
+    try {
+      await this.analytics.capture(
+        'affiliate_deeplink_generated',
+        analyticsContext,
+        {
+          offer_id: dto.offer_id,
+          merchant_id: result.merchantId,
+          source_flow: 'xtra_click',
+          ...activationDetailProperties({
+            inventoryKind: 'xtra_shop',
+            brandName: result.brandName,
+            shopId: dto.shop_id,
+            shopName: result.shopName,
+          }),
+        },
+      );
+    } catch {
+      // Attribution already wrote. Telemetry must not fail a paid click-out.
+    }
+    return { deeplink: result.deeplink };
   }
 
   /**

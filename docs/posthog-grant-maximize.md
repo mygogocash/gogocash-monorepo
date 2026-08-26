@@ -16,12 +16,30 @@ Project: **214303** (GoGoCash production). Held surfaces remain in
 | UI flag + experiment | `gototrack-education-v1` running (control/test 50/50) | Wired via `getUiFlag` in GoGoTrack onboarding |
 | Reserved UI-only flags | `home-search-popular-order-v1`, `quest-history-empty-state-v1`, `discover-brand-rail-density-v1` | Created inactive; not wired |
 | Post-activation survey | GoGoTrack post-activation feedback (live) | Trigger: `gototrack_activation_completed` on `/gototrack` URLs |
+| Activation Detail dashboard | In git (`activation_detail` in `packages/analytics-schema/posthog/manifest.ts`) — apply with founder personal API key | Bangkok hour/weekday, brand_name, Xtra shop_name, GoGoLink product_title, surface mix |
 
 ### Live PostHog links
 
 - Experiment: https://us.posthog.com/project/214303/experiments/390325
 - Survey: https://us.posthog.com/project/214303/surveys/019fa665-c63f-0000-a955-e012699b581c
 - Education flag usage dashboard: https://us.posthog.com/project/214303/dashboard/1914638
+
+## Activation Detail (Shop Now / Activate)
+
+When a member taps Activate / Shop Now, events now carry:
+
+| Property | Meaning |
+| --- | --- |
+| `occurred_local_date` | Calendar day in **Asia/Bangkok** (`YYYY-MM-DD`) |
+| `occurred_local_hour` | 0–23, Asia/Bangkok. Manifest insights cannot interval by hour, so this property is the clock. |
+| `occurred_local_dow` | 0 = Sunday … 6 = Saturday, Asia/Bangkok |
+| `brand_name` | Public catalog display name (`offer_name_display` \|\| `offer_name`) |
+| `inventory_kind` | `offer` \| `xtra_shop` \| `golink` \| `gototrack` |
+| `shop_id` / `shop_name` | Involve Xtra shop only |
+| `destination_host` / `destination_kind` | Parsed from the merchant URL. **Never the URL itself.** |
+| `product_title` | GoGoLink OG title only — not an Involve SKU catalog |
+
+Apply to production project 214303 with `npm run analytics:posthog:plan` then the protected `analytics:posthog:apply` job. Until apply, the dashboard exists in git only.
 
 ## Preview replay soak
 

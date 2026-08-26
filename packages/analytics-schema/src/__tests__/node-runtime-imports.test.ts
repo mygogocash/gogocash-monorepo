@@ -18,7 +18,9 @@ describe("@gogocash/analytics-schema > Node-compatible relative imports", () => 
 
     expect(indexSource).toMatch(/from\s+["']\.\/consent\.ts["']/);
     expect(indexSource).toMatch(/from\s+["']\.\/bands\.ts["']/);
+    expect(indexSource).toMatch(/from\s+["']\.\/activation-detail\.ts["']/);
     expect(indexSource).not.toMatch(/from\s+["']\.\/consent["']/);
     expect(indexSource).not.toMatch(/from\s+["']\.\/bands["']/);
+    expect(indexSource).not.toMatch(/from\s+["']\.\/activation-detail["']/);
   });
 });

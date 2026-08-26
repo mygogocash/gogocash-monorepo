@@ -113,11 +113,12 @@ describe("PH-3.3 — cohorts", () => {
 });
 
 describe("PH-3.2 — dashboards", () => {
-  it("defines the 7 required decision dashboards plus the PH-6 engagement dashboard", () => {
+  it("defines the 7 required decision dashboards plus the PH-6 engagement dashboard and activation detail", () => {
     const keys = MANIFEST.dashboards.map((d) => d.key).sort();
     expect(keys).toEqual(
       [
         "acquisition_authentication",
+        "activation_detail",
         "cashback_gogotrack",
         "conversion_wallet_withdrawal",
         "data_quality_compliance",
@@ -143,6 +144,37 @@ describe("PH-3.2 — dashboards", () => {
       "weekly_verified_cashback_earners",
       "weekly_approved_cashback_earners",
     ]);
+  });
+
+  it("activation_detail answers day, hour, brand, shop, and product from the tap event", () => {
+    const dashboard = MANIFEST.dashboards.find((d) => d.key === "activation_detail");
+    expect(dashboard?.owner).toBe("founder");
+    expect(dashboard?.sourceEvents).toEqual(
+      expect.arrayContaining([
+        "cashback_activation_started",
+        "affiliate_link_opened",
+      ]),
+    );
+    expect(dashboard?.insightKeys).toEqual([
+      "activations_by_bangkok_hour",
+      "activations_by_bangkok_dow",
+      "activations_by_brand",
+      "activations_by_xtra_shop",
+      "activations_by_product_title",
+      "activations_by_surface",
+      "activation_to_open_funnel",
+      "opens_by_brand",
+    ]);
+    const hour = MANIFEST.insights.find((i) => i.key === "activations_by_bangkok_hour");
+    expect(hour?.breakdown).toBe("occurred_local_hour");
+    const xtra = MANIFEST.insights.find((i) => i.key === "activations_by_xtra_shop");
+    expect(xtra?.series[0]?.ref).toBe("affiliate_deeplink_generated");
+    expect(xtra?.properties).toEqual(
+      expect.arrayContaining([
+        { key: "inventory_kind", value: "xtra_shop" },
+        { key: "source_flow", value: "xtra_click" },
+      ]),
+    );
   });
 
   it("puts both consent paging signals and the full residual breakdown on Data Quality", () => {

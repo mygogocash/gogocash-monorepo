@@ -70,6 +70,7 @@ import {
   trackAffiliateLinkOpened,
   trackCashbackActivationAbandoned,
   trackCashbackActivationStarted,
+  type CashbackActivationDetailArgs,
 } from "@mobile/analytics/events";
 import { captureHandledException } from "@mobile/observability/client";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
@@ -170,6 +171,20 @@ type ShopDetail = Omit<
   trackingUrl?: string;
 };
 type TrackingStep = ShopDetail["trackingPeriod"][number];
+
+function shopActivationDetail(
+  shop: Pick<ShopDetail, "brand">,
+  liveXtra: boolean,
+  xtraShopId?: number,
+  destinationUrl?: string,
+): CashbackActivationDetailArgs {
+  return {
+    brandName: shop.brand,
+    inventoryKind: liveXtra ? "xtra_shop" : "offer",
+    ...(liveXtra && xtraShopId != null ? { shopId: xtraShopId } : {}),
+    ...(destinationUrl ? { destinationUrl } : {}),
+  };
+}
 
 /** Route identity for cancelling a web click-out that outlives its shop screen. */
 function currentClickoutRoute(): string | null {
@@ -308,6 +323,7 @@ export function CustomerShopDetailScreen({
   const redirectOpenedRef = useRef(false);
   // Activation funnel timing for D9 affiliate click-out telemetry.
   const activationStartedAtRef = useRef<number | null>(null);
+  const activationDestinationUrlRef = useRef<string | undefined>(undefined);
 
   const isStaleClickout = (attempt: ClickoutAttempt) =>
     clickoutAttemptRef.current !== attempt ||
@@ -401,6 +417,12 @@ export function CustomerShopDetailScreen({
         brandId: shop.id,
         openMethod: outcome.method,
         timeToOpenMs,
+        ...shopActivationDetail(
+          shop,
+          liveXtra,
+          xtraShopId,
+          activationDestinationUrlRef.current,
+        ),
       });
       clickoutInFlightRef.current = false;
       return;
@@ -628,11 +650,13 @@ export function CustomerShopDetailScreen({
     }
 
     activationStartedAtRef.current = Date.now();
+    activationDestinationUrlRef.current = undefined;
     trackCashbackActivationStarted(null, {
       brandId: shop.id,
       offerId: shop.offerId,
       cashbackRate: shop.cashback,
       source: liveXtra ? "shop_detail_xtra" : "shop_detail",
+      ...shopActivationDetail(shop, liveXtra, xtraShopId),
     });
 
     if (!isAuthed) {
@@ -661,7 +685,29 @@ export function CustomerShopDetailScreen({
   const handleUseCoupon = (coupon: ShopCoupon) => {
     if (!coupon.destinationUrl) return;
     if (!authReady || clickoutInFlightRef.current) return;
+    activationStartedAtRef.current = Date.now();
+    activationDestinationUrlRef.current = coupon.destinationUrl;
+    trackCashbackActivationStarted(null, {
+      brandId: shop.id,
+      offerId: shop.offerId,
+      cashbackRate: shop.cashback,
+      source: "coupon",
+      ...shopActivationDetail(
+        shop,
+        liveXtra,
+        xtraShopId,
+        coupon.destinationUrl,
+      ),
+    });
     if (!isAuthed) {
+      trackCashbackActivationAbandoned(null, {
+        brandId: shop.id,
+        lastStage: "login_required",
+        elapsedMs:
+          activationStartedAtRef.current == null
+            ? undefined
+            : Date.now() - activationStartedAtRef.current,
+      });
       setPendingShopNowIntent(shop.id, { couponId: coupon.id });
       router.push(buildLoginRedirectWithCallback(`/shop/${shop.id}`) as never);
       return;

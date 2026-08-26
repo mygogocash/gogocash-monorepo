@@ -295,6 +295,7 @@ export function CustomerHomeScreen() {
       // #1410 — same resolved-product hand-off as the GoGoLink sheet; this hero
       // shares the resolution hook, so it must not regress to the short link.
       resolvedUrl: goLinkProductPreview?.resolvedUrl ?? null,
+      productTitle: goLinkProductPreview?.title ?? null,
       userId: requestIdentity.accountId,
     }).then((outcome) => {
       // #1390 — see `goLinkFailureRemedy`. Excluding `terms_required` from the

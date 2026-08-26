@@ -15,8 +15,10 @@
 
 import {
   BRAND_DETAIL_SOURCE_SECTIONS,
+  activationDetailProperties,
   amountBand,
   queryLengthBand,
+  type ActivationDetailInput,
   type BrandDetailSourceSection,
   type EventName,
 } from "@gogocash/analytics-schema";
@@ -193,6 +195,8 @@ export function trackBrandDetailOpened(
   return true;
 }
 
+export type CashbackActivationDetailArgs = ActivationDetailInput;
+
 export function trackCashbackActivationStarted(
   _client: MobileAnalyticsClient | null | undefined,
   args: {
@@ -200,7 +204,7 @@ export function trackCashbackActivationStarted(
     offerId?: string | number;
     cashbackRate?: string;
     source?: string;
-  },
+  } & CashbackActivationDetailArgs,
 ): void {
   // #1500: the first activation after a same-brand detail navigation consumes
   // that journey. Repeat, deep-link, cross-brand, and reset cases mint fresh.
@@ -215,6 +219,7 @@ export function trackCashbackActivationStarted(
           : String(args.offerId),
       cashback_rate: args.cashbackRate,
       source_section: args.source,
+      ...activationDetailProperties(args),
     }),
   );
 }
@@ -271,7 +276,7 @@ export function trackAffiliateLinkOpened(
     brandId: string;
     openMethod: "inapp_browser" | "external" | "app_deeplink" | "web_same_tab";
     timeToOpenMs?: number;
-  },
+  } & CashbackActivationDetailArgs,
 ): void {
   trackClientEvent(
     ANALYTICS_EVENTS.affiliateLinkOpened,
@@ -279,6 +284,7 @@ export function trackAffiliateLinkOpened(
       brand_id: args.brandId,
       open_method: args.openMethod,
       time_to_open_ms: args.timeToOpenMs,
+      ...activationDetailProperties(args),
     }),
   );
 }

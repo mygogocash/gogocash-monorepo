@@ -9,6 +9,7 @@
  * runtime seam that catches that before `adapter.track` / `client.capture`.
  */
 
+import { ACTIVATION_DETAIL_PAYLOAD_KEYS } from "./activation-detail.ts";
 import { EVENT_METADATA } from "./index.ts";
 import type { EventName } from "./index.ts";
 
@@ -35,6 +36,12 @@ export const FORBIDDEN_PII_KEYS: ReadonlySet<string> = new Set([
   "name",
   "consent_id",
   "search_term",
+  // Activation-detail defense: minted / merchant URLs must never ride a
+  // spread into PostHog even if a caller names them.
+  "destination_url",
+  "href",
+  "deeplink",
+  "tracking_link",
 ]);
 
 /** PostHog specials that ride alongside a typed payload — never part of `EventPayloadMap`. */
@@ -140,9 +147,9 @@ const EVENT_PAYLOAD_KEYS: Record<EventName, EventPayloadKeyList> = {
   select_promotion: ["promotion_id", "promotion_name", "creative_slot", "destination"],
   coupon_viewed: ["coupon_id", "brand_id", "discount_type", "source_section"],
   coupon_copied: ["coupon_id", "brand_id", "discount_type", "source_section"],
-  cashback_activation_started: ["brand_id", "offer_id", "cashback_rate", "source_section", "journey_id"],
-  affiliate_deeplink_generated: ["brand_id", "offer_id", "merchant_id", "network", "aff_sub", "link_type", "generation_ms", "source_flow", "journey_id"],
-  affiliate_link_opened: ["brand_id", "open_method", "time_to_open_ms", "activation_event_id", "journey_id"],
+  cashback_activation_started: ["brand_id", "offer_id", "cashback_rate", "source_section", "journey_id", ...ACTIVATION_DETAIL_PAYLOAD_KEYS],
+  affiliate_deeplink_generated: ["brand_id", "offer_id", "merchant_id", "network", "aff_sub", "link_type", "generation_ms", "source_flow", "journey_id", ...ACTIVATION_DETAIL_PAYLOAD_KEYS],
+  affiliate_link_opened: ["brand_id", "open_method", "time_to_open_ms", "activation_event_id", "journey_id", ...ACTIVATION_DETAIL_PAYLOAD_KEYS],
   affiliate_link_failed: ["brand_id", "failure_stage", "failure_reason", "journey_id"],
   cashback_activation_confirmed: ["brand_id", "confirmation_method", "elapsed_ms", "journey_id"],
   cashback_activation_abandoned: ["brand_id", "last_stage", "elapsed_ms", "journey_id"],
@@ -185,7 +192,7 @@ const EVENT_PAYLOAD_KEYS: Record<EventName, EventPayloadKeyList> = {
   gototrack_permission_granted: ["permission_type", "is_reprompt"],
   gototrack_permission_denied: ["permission_type", "is_reprompt"],
   gototrack_merchant_detected: ["merchant_id", "detection_method", "confidence"],
-  gototrack_activation_completed: ["merchant_id", "elapsed_ms", "offer_id", "network_merchant_id", "source", "activation_event_id", "conversation_id"],
+  gototrack_activation_completed: ["merchant_id", "elapsed_ms", "offer_id", "network_merchant_id", "source", "activation_event_id", "conversation_id", ...ACTIVATION_DETAIL_PAYLOAD_KEYS],
   gototrack_agent_merchant_matched: ["merchant_id", "match_confidence", "matched", "conversation_id"],
   gototrack_disabled: ["days_active", "disable_reason"],
   gototrack_battery_warning_shown: ["os_version"],

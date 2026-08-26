@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@mobile/gototrack/telemetry", () => ({
   trackGoGoTrackPromptShown: vi.fn(),
   trackGoGoTrackPromptAccepted: vi.fn(),
+  trackGoGoTrackActivationStarted: vi.fn(),
   trackGoGoTrackDeeplinkOpened: vi.fn(),
 }));
 

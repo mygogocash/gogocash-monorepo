@@ -1,3 +1,5 @@
+import { activationDetailProperties } from "@gogocash/analytics-schema";
+
 import { trackClientEvent } from "@mobile/analytics/bus";
 
 /**
@@ -65,6 +67,20 @@ export function trackGoGoTrackPromptAccepted(input: {
   });
 }
 
+export function trackGoGoTrackActivationStarted(input: {
+  merchantId: string;
+  merchantName?: string;
+}): void {
+  trackClientEvent("cashback_activation_started", {
+    brand_id: input.merchantId,
+    source_section: "gototrack",
+    ...activationDetailProperties({
+      brandName: input.merchantName,
+      inventoryKind: "gototrack",
+    }),
+  });
+}
+
 /**
  * Emitted when the user is handed off through a merchant deeplink after a
  * successful GoGoTrack activation. Piggybacks on `affiliate_link_opened` so
@@ -75,11 +91,16 @@ export function trackGoGoTrackPromptAccepted(input: {
 export function trackGoGoTrackDeeplinkOpened(input: {
   merchantId: string;
   activationEventId: string;
+  merchantName?: string;
 }): void {
   trackClientEvent("affiliate_link_opened", {
     brand_id: input.merchantId,
     open_method: "app_deeplink",
     activation_event_id: input.activationEventId,
+    ...activationDetailProperties({
+      brandName: input.merchantName,
+      inventoryKind: "gototrack",
+    }),
   });
 }
 

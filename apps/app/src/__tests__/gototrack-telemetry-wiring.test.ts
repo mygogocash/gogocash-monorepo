@@ -54,6 +54,7 @@ describe("prompt + deeplink wiring (gototrack/promptCoordinator.ts)", () => {
     expect(source).toContain('from "./telemetry"');
     expect(source).toContain("trackGoGoTrackPromptShown");
     expect(source).toContain("trackGoGoTrackPromptAccepted");
+    expect(source).toContain("trackGoGoTrackActivationStarted");
     expect(source).toContain("trackGoGoTrackDeeplinkOpened");
   });
 
@@ -68,6 +69,9 @@ describe("prompt + deeplink wiring (gototrack/promptCoordinator.ts)", () => {
     // / failed activations must NOT emit accepted or deeplink-opened.
     expect(source).toMatch(
       /trackGoGoTrackPromptAccepted\(\{\s*merchantId:\s*payload\.merchantId/,
+    );
+    expect(source).toMatch(
+      /trackGoGoTrackActivationStarted\(\{\s*merchantId:\s*payload\.merchantId/,
     );
     expect(source).toMatch(
       /trackGoGoTrackDeeplinkOpened\(\{\s*merchantId:\s*payload\.merchantId,\s*activationEventId:\s*result\.activationEventId/,

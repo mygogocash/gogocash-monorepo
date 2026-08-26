@@ -1542,6 +1542,9 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       brand_id: "merchant-analytics-ok",
       offer_id: "339",
       source_section: "shop_detail",
+      brand_name: "Analytics Merchant",
+      inventory_kind: "offer",
+      occurred_local_date: expect.any(String),
     });
     // `affiliate_deeplink_generated` is source="server" in the schema catalog
     // (backend owns the mint) — the runtime projector (PH-1.2) rejects a

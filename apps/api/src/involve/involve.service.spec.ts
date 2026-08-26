@@ -3006,6 +3006,7 @@ describe('InvolveService', () => {
       source: 'involve',
       offer_id: 4242,
       merchant_id: 77,
+      offer_name: 'Shopee Thailand',
       tracking_link: 'https://invol.co/aff_m?offer_id=4242',
     };
     const xtraShop = {
@@ -3013,6 +3014,7 @@ describe('InvolveService', () => {
       shopId: 909,
       offerId: involveOffer._id,
       active: true,
+      shopName: 'Mall Shop',
       trackingLink: 'https://invol.co/xtra/shop-909?offer_id=4242',
     };
 
@@ -3040,6 +3042,9 @@ describe('InvolveService', () => {
       ).resolves.toEqual({
         deeplink:
           'https://invol.co/xtra/shop-909?offer_id=4242&aff_sub=user_id%3A68bf99fed9667685c1637607',
+        brandName: 'Shopee Thailand',
+        shopName: 'Mall Shop',
+        merchantId: 77,
       });
 
       const [filter, update, options] = deeplinkModel.updateOne.mock.calls[0];

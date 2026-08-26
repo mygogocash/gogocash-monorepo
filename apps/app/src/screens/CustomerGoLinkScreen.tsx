@@ -246,6 +246,7 @@ export function CustomerGoLinkScreen({
       // to the real product on this same paste. Hand that to the mint so the
       // member lands on the product rather than the store root.
       resolvedUrl: goLinkProductPreview?.resolvedUrl ?? null,
+      productTitle: goLinkProductPreview?.title ?? null,
       userId: requestIdentity.accountId,
     });
     // #1390 — this used to exclude `terms_required` from the toast on the

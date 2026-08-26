@@ -3,8 +3,9 @@
  *
  * Source-consumed (JIT) package shared by apps/app, apps/api, and apps/admin.
  * Prefer erasable TypeScript types and pure constants (no enums/classes).
- * Runtime helpers are intentional exceptions: consent purpose normalize and
- * PDPA-safe amount bands (`consent.ts`, `bands.ts`).
+ * Runtime helpers are intentional exceptions: consent purpose normalize,
+ * PDPA-safe amount bands (`consent.ts`, `bands.ts`), and activation-detail
+ * Bangkok clock / destination-host parse (`activation-detail.ts`).
  */
 
 export type { ConsentPurpose } from "./consent.ts";
@@ -29,6 +30,25 @@ export {
   FORBIDDEN_PII_KEYS,
   projectEventPayload,
 } from "./project.ts";
+export type {
+  ActivationDestinationKind,
+  ActivationDetailInput,
+  ActivationDetailPayloadKey,
+  ActivationDetailProperties,
+  ActivationDetailProps,
+  ActivationInventoryKind,
+  ActivationTimeFacets,
+} from "./activation-detail.ts";
+export {
+  ACTIVATION_DESTINATION_KINDS,
+  ACTIVATION_DETAIL_PAYLOAD_KEYS,
+  ACTIVATION_INVENTORY_KINDS,
+  BANGKOK_ACTIVATION_UTC_OFFSET_MINUTES,
+  activationDetailProperties,
+  bangkokActivationTime,
+  destinationHostFromUrl,
+  destinationKindFromUrl,
+} from "./activation-detail.ts";
 
 import { LEGITIMATE_INTEREST_EVENTS, type ConsentPurpose } from "./consent.ts";
 
@@ -379,8 +399,10 @@ export interface CouponActionProps {
   source_section?: string;
 }
 
+import type { ActivationDetailProps } from "./activation-detail.ts";
+
 // Intent & Activation
-export interface CashbackActivationStartedProps {
+export interface CashbackActivationStartedProps extends ActivationDetailProps {
   brand_id: string;
   offer_id?: string;
   cashback_rate?: string;
@@ -389,7 +411,7 @@ export interface CashbackActivationStartedProps {
   journey_id?: string;
 }
 
-export interface AffiliateDeeplinkGeneratedProps {
+export interface AffiliateDeeplinkGeneratedProps extends ActivationDetailProps {
   brand_id?: string;
   offer_id?: string | number;
   merchant_id?: string | number;
@@ -402,7 +424,7 @@ export interface AffiliateDeeplinkGeneratedProps {
   journey_id?: string;
 }
 
-export interface AffiliateLinkOpenedProps {
+export interface AffiliateLinkOpenedProps extends ActivationDetailProps {
   brand_id: string;
   /**
    * `web_same_tab` (#1405): the web click-out navigates the current tab via
@@ -708,7 +730,7 @@ export interface GoGoTrackMerchantDetectedProps {
   confidence?: number;
 }
 
-export interface GoGoTrackActivationCompletedProps {
+export interface GoGoTrackActivationCompletedProps extends ActivationDetailProps {
   merchant_id: string;
   elapsed_ms?: number;
   offer_id?: string | number;

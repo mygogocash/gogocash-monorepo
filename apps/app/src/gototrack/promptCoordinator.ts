@@ -7,6 +7,7 @@ import {
   runExclusiveGoGoTrackActivation,
 } from "./activationMutex";
 import {
+  trackGoGoTrackActivationStarted,
   trackGoGoTrackDeeplinkOpened,
   trackGoGoTrackPromptAccepted,
   trackGoGoTrackPromptShown,
@@ -195,10 +196,15 @@ export function createGoGoTrackPromptCoordinator(
             // openUrl handler resolves (or immediately when it's synchronous)
             // so a native intent failure does not inflate the funnel.
             trackGoGoTrackPromptAccepted({ merchantId: payload.merchantId });
+            trackGoGoTrackActivationStarted({
+              merchantId: payload.merchantId,
+              merchantName: payload.merchantName,
+            });
             await options.openUrl?.(result.deeplink);
             trackGoGoTrackDeeplinkOpened({
               merchantId: payload.merchantId,
               activationEventId: result.activationEventId,
+              merchantName: payload.merchantName,
             });
             return {
               status: "ok",

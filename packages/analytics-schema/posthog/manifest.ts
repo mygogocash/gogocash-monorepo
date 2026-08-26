@@ -738,6 +738,99 @@ const insights: PosthogManifest["insights"] = [
     retention: { period: "Week", totalIntervals: 8, retentionType: "retention_first_time" },
     properties: [ENV_PRODUCTION],
   },
+
+  // --- Activation detail (Bangkok clock + catalog identity) ---
+  {
+    key: "activations_by_bangkok_hour",
+    name: "Activations by Bangkok Hour",
+    description:
+      "cashback_activation_started counted by occurred_local_hour (0–23, Asia/Bangkok). Answers when members tap Shop Now / Activate.",
+    kind: "trends",
+    series: [{ kind: "event", ref: "cashback_activation_started", math: "total" }],
+    interval: "day",
+    breakdown: "occurred_local_hour",
+    properties: [ENV_PRODUCTION],
+  },
+  {
+    key: "activations_by_bangkok_dow",
+    name: "Activations by Bangkok Weekday",
+    description:
+      "cashback_activation_started by occurred_local_dow (0=Sunday … 6=Saturday, Asia/Bangkok).",
+    kind: "trends",
+    series: [{ kind: "event", ref: "cashback_activation_started", math: "total" }],
+    interval: "day",
+    breakdown: "occurred_local_dow",
+    properties: [ENV_PRODUCTION],
+  },
+  {
+    key: "activations_by_brand",
+    name: "Activations by Brand",
+    description: "cashback_activation_started broken down by public catalog brand_name.",
+    kind: "trends",
+    series: [{ kind: "event", ref: "cashback_activation_started", math: "total" }],
+    interval: "day",
+    breakdown: "brand_name",
+    properties: [ENV_PRODUCTION],
+  },
+  {
+    key: "activations_by_xtra_shop",
+    name: "Activations by Xtra Shop",
+    description:
+      "Xtra click-outs broken down by shop_name. Uses the server xtra_click hop because shop detail only has shop_id at tap time; the Involve shop row is resolved at registerXtraClick.",
+    kind: "trends",
+    series: [{ kind: "event", ref: "affiliate_deeplink_generated", math: "total" }],
+    interval: "day",
+    breakdown: "shop_name",
+    properties: [
+      ENV_PRODUCTION,
+      { key: "inventory_kind", value: "xtra_shop" },
+      { key: "source_flow", value: "xtra_click" },
+    ],
+  },
+  {
+    key: "activations_by_product_title",
+    name: "GoGoLink Activations by Product Title",
+    description:
+      "GoGoLink tap-throughs broken down by OG product_title. High-cardinality; review after 14 days of ingest.",
+    kind: "trends",
+    series: [{ kind: "event", ref: "cashback_activation_started", math: "total" }],
+    interval: "day",
+    breakdown: "product_title",
+    properties: [ENV_PRODUCTION, { key: "inventory_kind", value: "golink" }],
+  },
+  {
+    key: "activations_by_surface",
+    name: "Activations by Surface",
+    description:
+      "cashback_activation_started by inventory_kind (offer / xtra_shop / golink / gototrack).",
+    kind: "trends",
+    series: [{ kind: "event", ref: "cashback_activation_started", math: "total" }],
+    interval: "day",
+    breakdown: "inventory_kind",
+    properties: [ENV_PRODUCTION],
+  },
+  {
+    key: "activation_to_open_funnel",
+    name: "Activation → Open Funnel",
+    description: "cashback_activation_started → affiliate_link_opened, daily cohort.",
+    kind: "funnel",
+    series: [
+      { kind: "event", ref: "cashback_activation_started" },
+      { kind: "event", ref: "affiliate_link_opened" },
+    ],
+    interval: "day",
+    properties: [ENV_PRODUCTION],
+  },
+  {
+    key: "opens_by_brand",
+    name: "Affiliate Opens by Brand",
+    description: "affiliate_link_opened broken down by brand_name — the leading indicator, readable.",
+    kind: "trends",
+    series: [{ kind: "event", ref: "affiliate_link_opened", math: "total" }],
+    interval: "day",
+    breakdown: "brand_name",
+    properties: [ENV_PRODUCTION],
+  },
 ];
 
 // -----------------------------------------------------------------------------
@@ -875,6 +968,29 @@ const dashboards: PosthogManifest["dashboards"] = [
       "wau_reach",
       "mau_reach",
       "dau_cashback_intent",
+    ],
+  },
+  {
+    key: "activation_detail",
+    name: "Activation Detail",
+    owner: "founder",
+    description:
+      "When a member taps Activate / Shop Now: Bangkok hour and weekday, brand, Xtra shop, GoGoLink product title, and surface mix. Clock is Asia/Bangkok on the event, not PostHog UTC.",
+    sourceEvents: [
+      "cashback_activation_started",
+      "affiliate_link_opened",
+      "affiliate_deeplink_generated",
+    ],
+    freshness: "daily",
+    insightKeys: [
+      "activations_by_bangkok_hour",
+      "activations_by_bangkok_dow",
+      "activations_by_brand",
+      "activations_by_xtra_shop",
+      "activations_by_product_title",
+      "activations_by_surface",
+      "activation_to_open_funnel",
+      "opens_by_brand",
     ],
   },
 ];

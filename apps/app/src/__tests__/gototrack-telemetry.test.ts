@@ -97,6 +97,27 @@ describe("gototrack/telemetry", () => {
     );
   });
 
+  it("trackGoGoTrackActivationStarted > emits cashback_activation_started with gototrack inventory", async () => {
+    const { trackGoGoTrackActivationStarted } = await import(
+      "@mobile/gototrack/telemetry"
+    );
+
+    trackGoGoTrackActivationStarted({
+      merchantId: "shopee",
+      merchantName: "Shopee TH",
+    });
+
+    expect(trackClientEvent).toHaveBeenCalledWith(
+      "cashback_activation_started",
+      expect.objectContaining({
+        brand_id: "shopee",
+        source_section: "gototrack",
+        brand_name: "Shopee TH",
+        inventory_kind: "gototrack",
+      }),
+    );
+  });
+
   it("trackGoGoTrackDeeplinkOpened > emits affiliate_link_opened with brand_id + activation_event_id (deeplink open)", async () => {
     // Phase B telemetry plan called for a "deeplink-opened event with
     // activation_event_id + merchant_id". The taxonomy already has
@@ -110,14 +131,22 @@ describe("gototrack/telemetry", () => {
     trackGoGoTrackDeeplinkOpened({
       merchantId: "shopee",
       activationEventId: "act-42",
+      merchantName: "Shopee TH",
     });
 
     expect(trackClientEvent).toHaveBeenCalledOnce();
-    expect(trackClientEvent).toHaveBeenCalledWith("affiliate_link_opened", {
-      brand_id: "shopee",
-      open_method: "app_deeplink",
-      activation_event_id: "act-42",
-    });
+    expect(trackClientEvent).toHaveBeenCalledWith(
+      "affiliate_link_opened",
+      expect.objectContaining({
+        brand_id: "shopee",
+        open_method: "app_deeplink",
+        activation_event_id: "act-42",
+        brand_name: "Shopee TH",
+        inventory_kind: "gototrack",
+        occurred_local_date: expect.any(String),
+        occurred_local_hour: expect.any(Number),
+      }),
+    );
   });
 
   it("trackGoGoTrackDisabled > emits gototrack_disabled with disable_reason", async () => {

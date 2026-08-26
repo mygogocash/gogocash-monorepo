@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { activationDetailProperties } from '@gogocash/analytics-schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { AgentActivateCashbackDto } from './dto/agent-activate-cashback.dto';
 import { AgentMatchMerchantDto } from './dto/agent-match-merchant.dto';
@@ -105,6 +106,9 @@ export class GototrackAgentService {
         activation_event_id: activation.activationEventId,
         conversation_id: request.conversationId,
         source: 'gototrack_agent',
+        ...activationDetailProperties({
+          inventoryKind: 'gototrack',
+        }),
       },
     );
 

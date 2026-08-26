@@ -13,6 +13,7 @@ import {
   requireFiniteNumber,
   requireTrimmedString,
 } from 'src/common/mongo-query';
+import { activationDetailProperties } from '@gogocash/analytics-schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { InvolveService } from 'src/involve/involve.service';
 import { isTrustedInvolveTrackingLink } from 'src/affiliate/tracking-link-authority';
@@ -152,7 +153,11 @@ type AffiliateNetworkError = {
 };
 
 /** The Involve identity a merchant mints against: its offer and network merchant id. */
-type MintIdentity = { offer_id: number; network_merchant_id: number };
+type MintIdentity = {
+  offer_id: number;
+  network_merchant_id: number;
+  merchant_name?: string;
+};
 
 const GOGOSENSE_DEEPLINK_UNAVAILABLE = 'GOGOSENSE_DEEPLINK_UNAVAILABLE';
 /** Stable error code: Involve failed outside the mapped 400/404/422 band. */
@@ -625,6 +630,10 @@ export class GototrackService {
         offer_id: mintIdentity.offer_id,
         network_merchant_id: mintIdentity.network_merchant_id,
         source: request.source,
+        ...activationDetailProperties({
+          inventoryKind: 'gototrack',
+          brandName: mintIdentity.merchant_name,
+        }),
       },
     );
 
@@ -706,6 +715,10 @@ export class GototrackService {
           offer_id: mintIdentity.offer_id,
           network_merchant_id: mintIdentity.network_merchant_id,
           source: request.source,
+          ...activationDetailProperties({
+            inventoryKind: 'gototrack',
+            brandName: mintIdentity.merchant_name,
+          }),
         },
       );
 
@@ -753,6 +766,7 @@ export class GototrackService {
     return {
       offer_id: merchant.offer_id,
       network_merchant_id: merchant.network_merchant_id,
+      merchant_name: merchant.merchant_name,
     };
   }
 

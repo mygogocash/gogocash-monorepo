@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import {
   trackAffiliateLinkFailed,
   trackAffiliateLinkOpened,
+  trackCashbackActivationStarted,
+  type CashbackActivationDetailArgs,
 } from "@mobile/analytics/events";
 // #1464 — the one navigation primitive on the click-out money path. On web it
 // navigates the CURRENT TAB, because Linking.openURL is a window.open whose
@@ -365,6 +367,25 @@ async function resolveGoLinkClickTarget(options: {
   return goLinkTargetRequiresResolution(target) ? null : target;
 }
 
+function goLinkActivationDetail(
+  offer: GoLinkOfferLike,
+  destinationUrl: string,
+  productTitle?: string | null,
+): CashbackActivationDetailArgs {
+  const parentName = offer.offer_name?.trim();
+  const displayName = offer.offer_name_display?.trim();
+  const isXtra = offer.isXtra === true;
+  return {
+    brandName: isXtra ? parentName || displayName : displayName || parentName,
+    inventoryKind: isXtra ? "xtra_shop" : "golink",
+    ...(isXtra && offer.xtraShopId != null
+      ? { shopId: offer.xtraShopId, shopName: displayName }
+      : {}),
+    destinationUrl,
+    productTitle: productTitle ?? undefined,
+  };
+}
+
 export async function openGoLinkTracked(
   offer: GoLinkOfferLike,
   pastedUrl: string,
@@ -373,6 +394,7 @@ export async function openGoLinkTracked(
     region,
     requestIdentity,
     resolvedUrl,
+    productTitle,
   }: {
     apiUrl: string;
     /**
@@ -397,6 +419,8 @@ export async function openGoLinkTracked(
      * remove it.
      */
     resolvedUrl?: string | null;
+    /** OG title from the GoGoLink preview card — never a destination URL. */
+    productTitle?: string | null;
   },
 ): Promise<GoLinkOpenOutcome> {
   const brandId = goLinkBrandId(offer);
@@ -424,6 +448,17 @@ export async function openGoLinkTracked(
     apiUrl,
     pastedUrl: normalizedPastedUrl,
     resolvedUrl,
+  });
+  const detail = goLinkActivationDetail(
+    offer,
+    clickTarget || resolvedUrl?.trim() || pastedUrl,
+    productTitle,
+  );
+  trackCashbackActivationStarted(null, {
+    brandId,
+    offerId: offer.offer_id,
+    source: "golink",
+    ...detail,
   });
   if (!clickTarget) {
     trackAffiliateLinkFailed(null, {
@@ -519,6 +554,7 @@ export async function openGoLinkTracked(
       brandId,
       openMethod: outcome.method,
       timeToOpenMs: Date.now() - openStartedAt,
+      ...detail,
     });
     return { attributed: true };
   }
@@ -575,6 +611,7 @@ export async function openGoLinkTracked(
       brandId,
       openMethod: outcome.method,
       timeToOpenMs: Date.now() - openStartedAt,
+      ...detail,
     });
     // Both the aff_sub URL and its durable server receipt exist before opening.
     return { attributed: true };
@@ -643,6 +680,7 @@ export async function openGoLinkTracked(
     brandId,
     openMethod: outcome.method,
     timeToOpenMs: Date.now() - openStartedAt,
+    ...detail,
   });
   return { attributed: true };
 }
