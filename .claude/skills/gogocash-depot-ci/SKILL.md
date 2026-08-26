@@ -1,0 +1,75 @@
+---
+name: gogocash-depot-ci
+description: >
+  Run, debug, and trust GoGoCash CI. Use when CI is red, a check is queued,
+  someone mentions GitHub Actions, Depot workflows, pre-push, CI gate, or
+  "rerun the workflow". Native Depot CI in .depot/workflows is the scheduler;
+  GitHub Actions product jobs are retired.
+---
+
+# Native Depot CI (not GitHub Actions)
+
+Canonical: [knowledge/delivery/ci-workflows.md](../../../knowledge/delivery/ci-workflows.md),
+[docs/depot.md](../../../docs/depot.md).
+
+## Source of truth
+
+- Workflows: `.depot/workflows/*.yml` (project `8jr212srbj`, org `rf185j2sr5`).
+- Active `.github/workflows/*.yml` live under `_retired/`. Do not add product
+  jobs there.
+- Branch protection does **not** enforce required checks (GitHub Free private).
+  `.githooks/pre-commit` and `.githooks/pre-push` are load-bearing.
+
+## Merge gate
+
+The check that must exist and **pass on the PR head SHA** is **`CI / CI gate`**.
+"Every listed check is green" is not enough if the gate never started.
+
+```bash
+gh pr view <n> --json headRefOid,mergeable,mergeStateStatus,statusCheckRollup
+```
+
+Prefer REST check-runs on the commit over GraphQL rollup when a PAT cannot
+read Checks:
+
+```bash
+gh api "repos/mygogocash/gogocash-monorepo/commits/<sha>/check-runs?filter=latest&per_page=100"
+```
+
+`gh run list` is mostly Dependabot `dynamic` runs. Depot jobs report as GitHub
+**check runs**, not classic Actions runs. Debug with:
+
+```bash
+depot ci workflow list --org rf185j2sr5 --repo mygogocash/gogocash-monorepo --sha <prefix> -o json
+depot ci logs <attempt-id> --org rf185j2sr5
+depot ci diagnose --org rf185j2sr5 --workflow <workflow_id>
+```
+
+SKIPPED path-filtered jobs are success-equivalent. FAILURE, ERROR, CANCELLED,
+TIMED_OUT, STARTUP_FAILURE, STALE are not.
+
+## What each workflow is for
+
+| File | When | Role |
+| --- | --- | --- |
+| `ci.yml` | PR/`main` | Path-filtered typecheck/lint/tests. One `ci-gate`. |
+| `devsecops.yml` | PR + deploy branches | Gitleaks/Semgrep/Trivy + release-readiness aggregate. |
+| `images.yml` | push `preview`/`production` | Bake → Trivy exact digest → GHCR lane tags + preview app repin. |
+| `pre-deploy-verify.yml` | push `preview`/`production` | Railway identity + acceptance smoke. |
+| `promote.yml` | `main` push / dispatch | Auto preview; human production. |
+| `posthog-control-plane.yml` | manual | Plan/apply analytics. Personal keys never go to Railway. |
+
+PR `ci.yml` does **not** run `next build`, `expo export`, Mongo e2e, or EAS.
+
+## Local equivalent
+
+`.githooks/pre-push` mirrors the PR gate (path-filtered). Bypass only with
+`--no-verify` when the founder explicitly accepts it. Contract tests:
+`node --test scripts/ci-workflows.test.mjs`.
+
+## Secrets on Depot
+
+GHCR publish needs Depot secret `GHCR_TOKEN` (PAT `write:packages`).
+`GITHUB_TOKEN` cannot auth to ghcr.io on Depot CI. Promote/automerge pushes
+use `GH_AUTOMATION_PAT`, never the app token (app-token merges can suppress
+downstream workflows).

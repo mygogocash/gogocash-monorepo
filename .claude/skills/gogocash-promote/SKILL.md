@@ -1,0 +1,109 @@
+---
+name: gogocash-promote
+description: >
+  Merge a green PR and walk it main → preview → production on
+  mygogocash/gogocash-monorepo. Use when the user says merge, promote, ship
+  to preview, ship to production, or "if CI pass merge then promote". Encodes
+  the ff-only lane chain, Depot Promote dispatch, and what promote:status
+  SLEEPING actually means.
+---
+
+# Promote chain: main → preview → production
+
+Canonical policy: [knowledge/delivery/deploy-lanes.md](../../../knowledge/delivery/deploy-lanes.md).
+This skill is the **procedure**. Do not force-push `preview` or `production`.
+
+## Merge a PR
+
+Wait until **`CI / CI gate` is SUCCESS** on the **exact head SHA**. SKIPPED
+siblings are fine. FAILURE/ERROR/CANCELLED/TIMED_OUT are not. Do not merge
+while the gate is QUEUED or IN_PROGRESS.
+
+House merge is **squash**, bound to the checked SHA:
+
+```bash
+gh pr merge <n> --squash --match-head-commit <40-hex-head>
+```
+
+If the worktree is dirty with unrelated files, merge via the API instead of
+`gh pr merge` (that command may check out `main` and clash with local WIP):
+
+```bash
+gh api -X PUT repos/mygogocash/gogocash-monorepo/pulls/<n>/merge \
+  -f merge_method=squash \
+  -f sha=<40-hex-head>
+```
+
+Label `automerge` is the standing "squash when green" instruction
+(`.depot/workflows/automerge.yml`). Do not also push the feature branch onto
+`preview`.
+
+Squash-merging a **lane-reconcile** PR that must restore orphan commits is
+the exception — that needs a true merge commit. See deploy-lanes
+"Squash merges and promote ancestry".
+
+## Preview (usually automatic)
+
+Every push to `main` runs `Promote / Auto-promote main to preview`. It
+fast-forwards `preview` to that SHA once release-readiness evidence exists.
+Do **not** locally `git push origin main:preview` in parallel — it races CI.
+
+Local fallback (prints push; does **not** push):
+
+```bash
+npm run promote:preview   # git merge --ff-only; then a human git push
+```
+
+## Production (always human-triggered)
+
+After `origin/preview` is the SHA you reviewed **and**
+`Pre-deploy verify / Verify deploy is healthy` is SUCCESS on that SHA:
+
+```bash
+depot ci dispatch --org rf185j2sr5 \
+  --repo mygogocash/gogocash-monorepo \
+  --workflow promote.yml --ref main \
+  --input production_from_preview_sha=<40-hex-preview-sha> \
+  -o json
+```
+
+The job re-checks: preview still at that SHA, production is an ancestor,
+`--strict` release-readiness, green Pre-deploy verify, then
+`git push origin preview:production` (ff-only, no force).
+
+`npm run promote:production` is the local equivalent and also **does not push**.
+
+## What actually deploys
+
+| Push | Effect |
+| --- | --- |
+| `preview` | GitHub-sourced `gogocash-api-preview` / `gogocash-admin-preview`. App preview moves only when Images **repins** the scanned GHCR digest. |
+| `production` | Railway production API/admin/mobile watch branch `production`. |
+
+There is **no `staging` branch**. Staging hostnames are the `preview` git branch.
+
+`GET https://api.gogocash.co/offer/deployment-proof` is **503 on production by
+design**. Use `/health` plus `env-manifest.json` `commit`.
+
+## Status
+
+```bash
+npm run promote:status
+npm run railway:lane-check:all
+```
+
+- **SLEEPING** on a preview service is Railway idle, not a failed deploy.
+- Path-filtered Images/Pre-deploy **absent** on a SHA that did not touch those
+  paths is legitimate. Required on every tip: `CI gate` and
+  `Release readiness · DevSecOps`.
+- API/admin staying on an older Railway commit after an **app-only** SHA is
+  expected (no source change for those services).
+
+If `promote:check` is NOT PROMOTABLE, reconcile **through `main`**. Never
+force-overwrite a money-path branch.
+
+## Rollback
+
+```bash
+git push origin <previous-production-sha>:production
+```
