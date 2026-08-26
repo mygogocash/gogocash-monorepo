@@ -32,6 +32,8 @@ import {
   redactSecrets,
   requireAdminCredentialsForApply,
   requireApplyConfirmation,
+  requireClearBatchSize,
+  requireStuckRows,
   resolveAdminToken,
   resolveApiUrl,
 } from "./tiktok-shop-1525-lib.mjs";
@@ -58,7 +60,11 @@ function runAudit(json) {
 const FETCH_TIMEOUT_MS = 30_000;
 
 function fetchInit(init) {
-  return { ...init, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) };
+  return {
+    ...init,
+    redirect: "error",
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  };
 }
 
 async function fetchStuckRows(token, apiUrl) {
@@ -67,17 +73,12 @@ async function fetchStuckRows(token, apiUrl) {
     fetchInit({ headers: { authorization: `Bearer ${token}` } }),
   );
   if (!res.ok) {
-    const text = await res.text();
     throw new TiktokShop1525Error(
       "STUCK_LIST_FAILED",
-      redactSecrets(
-        `GET stuck-reservations failed (${res.status}): ${text.slice(0, 200)}`,
-        process.env,
-      ),
+      `GET stuck-reservations failed (${res.status}).`,
     );
   }
-  const body = await res.json();
-  return Array.isArray(body?.rows) ? body.rows : [];
+  return requireStuckRows(await res.json());
 }
 
 async function clearReservations(token, apiUrl, reservationIds) {
@@ -93,13 +94,9 @@ async function clearReservations(token, apiUrl, reservationIds) {
     }),
   );
   if (!res.ok) {
-    const text = await res.text();
     throw new TiktokShop1525Error(
       "STUCK_CLEAR_FAILED",
-      redactSecrets(
-        `POST stuck-reservations/clear failed (${res.status}): ${text.slice(0, 200)}`,
-        process.env,
-      ),
+      `POST stuck-reservations/clear failed (${res.status}).`,
     );
   }
   return res.json();
@@ -165,7 +162,9 @@ async function main() {
       audit.clear_result = await clearReservations(
         tokenResult.token,
         apiUrl,
-        tiktokClearable.map((row) => row.reservation_id),
+        requireClearBatchSize(
+          tiktokClearable.map((row) => row.reservation_id),
+        ),
       );
     }
 
@@ -211,7 +210,7 @@ async function main() {
   const result = await clearReservations(
     tokenResult.token,
     apiUrl,
-    tiktokClearable.map((row) => row.reservation_id),
+    requireClearBatchSize(tiktokClearable.map((row) => row.reservation_id)),
   );
   console.log("\nClear result:");
   console.log(JSON.stringify(result, null, 2));

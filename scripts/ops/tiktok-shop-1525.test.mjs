@@ -9,6 +9,7 @@ import test from "node:test";
 import {
   CONFIRM_APPLY_VALUE,
   CPS_OFFER_ID,
+  MAX_CLEAR_BATCH,
   WRONG_B2B_OFFER_ID,
   classifyStuckRow,
   filterClearableRows,
@@ -16,6 +17,8 @@ import {
   redactSecrets,
   requireAdminCredentialsForApply,
   requireApplyConfirmation,
+  requireClearBatchSize,
+  requireStuckRows,
   resolveAdminToken,
   resolveApiUrl,
   summarizeOffer,
@@ -90,6 +93,23 @@ test("parseRemediateArgs > given --include-cps-5005 > then also allows CPS offer
   assert.deepEqual(args.clearOfferIds, [WRONG_B2B_OFFER_ID, CPS_OFFER_ID]);
 });
 
+test("requireStuckRows > given a non-array payload > then throws", () => {
+  assert.throws(
+    () => requireStuckRows({ rows: { reservation_id: "x" } }),
+    (error) => error.code === "STUCK_LIST_SHAPE",
+  );
+  assert.deepEqual(requireStuckRows({ rows: [] }), []);
+});
+
+test("requireClearBatchSize > given more than MAX_CLEAR_BATCH > then throws", () => {
+  const ids = Array.from({ length: MAX_CLEAR_BATCH + 1 }, (_, i) => String(i));
+  assert.throws(
+    () => requireClearBatchSize(ids),
+    (error) => error.code === "CLEAR_BATCH_TOO_LARGE",
+  );
+  assert.equal(requireClearBatchSize(["a"]).length, 1);
+});
+
 test("filterClearableRows > given mixed offers > then defaults drop 5005 and keep 4896", () => {
   const rows = [
     { reservation_id: "a", offer_id: 4896, clearable: true },
@@ -124,6 +144,37 @@ test("resolveApiUrl > given --apply without API_URL > then refuses production de
   assert.throws(
     () => resolveApiUrl({}, { apply: true }),
     (error) => error.code === "API_URL_REQUIRED",
+  );
+});
+
+test("resolveApiUrl > given --apply with http or foreign origin > then refuses", () => {
+  assert.throws(
+    () =>
+      resolveApiUrl({ API_URL: "http://api.gogocash.co" }, { apply: true }),
+    (error) => error.code === "API_URL_UNTRUSTED",
+  );
+  assert.throws(
+    () =>
+      resolveApiUrl(
+        { API_URL: "https://evil.example/admin" },
+        { apply: true },
+      ),
+    (error) => error.code === "API_URL_UNTRUSTED",
+  );
+  assert.throws(
+    () =>
+      resolveApiUrl(
+        { API_URL: "https://user:pass@api.gogocash.co" },
+        { apply: true },
+      ),
+    (error) => error.code === "API_URL_UNTRUSTED",
+  );
+});
+
+test("resolveApiUrl > given --apply with pinned HTTPS origin > then accepts", () => {
+  assert.equal(
+    resolveApiUrl({ API_URL: "https://api.gogocash.co/" }, { apply: true }),
+    "https://api.gogocash.co",
   );
 });
 
@@ -222,11 +273,22 @@ test("remediate CLI > given --apply without confirmation > then exits 1 without 
 test("remediate CLI > given --apply without admin credentials > then exits 1", () => {
   const result = runRemediate(["--apply"], {
     MONGO_URI: "mongodb://127.0.0.1:1/should-not-connect",
-    API_URL: "https://api.example.test",
+    API_URL: "https://api.gogocash.co",
     CONFIRM_TIKTOK_SHOP_1525_CLEAR: CONFIRM_APPLY_VALUE,
   });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /GOGOCASH_ADMIN_ACCESS_TOKEN|ADMIN_JWT/);
+});
+
+test("remediate CLI > given --apply to a foreign API origin > then exits 1", () => {
+  const result = runRemediate(["--apply"], {
+    MONGO_URI: "mongodb://127.0.0.1:1/should-not-connect",
+    API_URL: "https://api.example.test",
+    CONFIRM_TIKTOK_SHOP_1525_CLEAR: CONFIRM_APPLY_VALUE,
+    GOGOCASH_ADMIN_ACCESS_TOKEN: "token-value-long",
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /API_URL origin must be https:\/\/api\.gogocash\.co/);
 });
 
 test("delivery suite registers the TikTok Shop #1525 contract", () => {

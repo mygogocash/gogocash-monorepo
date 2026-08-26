@@ -14,7 +14,9 @@ export const TIKTOK_OFFER_IDS = [WRONG_B2B_OFFER_ID, CPS_OFFER_ID];
 export const TIKTOK_MERCHANT_IDS = [103742, 103851];
 export const STUCK_GRACE_MS = 15 * 60 * 1000;
 export const CONFIRM_APPLY_VALUE = "tiktok-shop-1525-clear";
-const DEFAULT_API_URL = "https://api.gogocash.co";
+const PINNED_API_ORIGIN = "https://api.gogocash.co";
+export const MAX_CLEAR_BATCH = 200;
+const DEFAULT_API_URL = PINNED_API_ORIGIN;
 export const REVIEWED_TIKTOK_SHOP_DOMAINS = [
   "shop.tiktok.com",
   "tiktok.com",
@@ -65,16 +67,61 @@ export function requireApplyConfirmation(env) {
 
 export function resolveApiUrl(env, { apply }) {
   const raw = env.API_URL?.trim();
-  if (apply) {
-    if (!raw) {
-      throw new TiktokShop1525Error(
-        "API_URL_REQUIRED",
-        "API_URL is required with --apply (refusing to default to production).",
-      );
-    }
-    return raw.replace(/\/$/, "");
+  if (apply && !raw) {
+    throw new TiktokShop1525Error(
+      "API_URL_REQUIRED",
+      "API_URL is required with --apply (refusing to default to production).",
+    );
   }
-  return (raw || DEFAULT_API_URL).replace(/\/$/, "");
+  const candidate = raw || DEFAULT_API_URL;
+  if (/[\r\n]/.test(candidate)) {
+    throw new TiktokShop1525Error(
+      "API_URL_UNTRUSTED",
+      "API_URL must be HTTPS with no userinfo.",
+    );
+  }
+  let url;
+  try {
+    url = new URL(candidate);
+  } catch {
+    throw new TiktokShop1525Error(
+      "API_URL_INVALID",
+      "API_URL is not a valid URL.",
+    );
+  }
+  if (url.protocol !== "https:" || url.username || url.password) {
+    throw new TiktokShop1525Error(
+      "API_URL_UNTRUSTED",
+      "API_URL must be HTTPS with no userinfo.",
+    );
+  }
+  if (apply && url.origin !== PINNED_API_ORIGIN) {
+    throw new TiktokShop1525Error(
+      "API_URL_UNTRUSTED",
+      `API_URL origin must be ${PINNED_API_ORIGIN}.`,
+    );
+  }
+  return url.origin;
+}
+
+export function requireStuckRows(body) {
+  if (!Array.isArray(body?.rows)) {
+    throw new TiktokShop1525Error(
+      "STUCK_LIST_SHAPE",
+      "GET stuck-reservations returned a malformed payload.",
+    );
+  }
+  return body.rows;
+}
+
+export function requireClearBatchSize(reservationIds) {
+  if (reservationIds.length > MAX_CLEAR_BATCH) {
+    throw new TiktokShop1525Error(
+      "CLEAR_BATCH_TOO_LARGE",
+      `Clear batch exceeds MAX_CLEAR_BATCH=${MAX_CLEAR_BATCH}.`,
+    );
+  }
+  return reservationIds;
 }
 
 function adminCredentialState(env) {
