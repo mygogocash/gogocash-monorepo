@@ -654,6 +654,7 @@
   "mobileSocialLinkErrSessionExpired": "Your session expired. Sign in again, then link your account.",
   "mobileSocialLinkErrUnsupported": "Account linking is available on the GoGoCash website for now. Open your profile there to link this account.",
   "mobileSocialLinkGenericFailure": "We couldn't finish that just now. Please try again.",
+  "mobileSocialLinkErrInAppBrowser": "This sign-in method can't finish in this browser. Open GoGoCash in Safari or Chrome, sign in, then tap Link again.",
   "mobileLineLinkPendingTitle": "Linking your LINE account",
   "mobileLineLinkPendingBody": "Attaching your LINE account to your GoGoCash profile.",
   "mobileLineLinkSuccessTitle": "LINE account linked",
@@ -799,5 +800,9 @@
   "payoutCorrectionSave": "Save updated bank details",
   "payoutCorrectionSuccess": "Bank details updated. We will transfer your cash shortly.",
   "payoutCorrectionError": "Could not update bank details. Please try again.",
-  "walletTxUpdateBankDetails": "Update bank details"
+  "walletTxUpdateBankDetails": "Update bank details",
+  "lineAppLoginNoticeTitle": "Shopping with us on LINE?",
+  "lineAppLoginNoticeBody": "If you shop with us on LINE, do not create a new sign-in here. Open the LINE mini-app, go to Profile, tap Link Phone Number, then come back and sign in with that number. You keep the same account and cashback.",
+  "lineMiniAppSetupTitle": "Sign in on the GoGoCash app",
+  "lineMiniAppSetupBody": "Your LINE account has no phone number yet. Link a phone number here, then sign in on the app with that number. You keep this same account and cashback."
 }

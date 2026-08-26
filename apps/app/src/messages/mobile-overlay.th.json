@@ -654,6 +654,7 @@
   "mobileSocialLinkErrSessionExpired": "เซสชันของคุณหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง แล้วเชื่อมต่อบัญชีของคุณ",
   "mobileSocialLinkErrUnsupported": "การเชื่อมต่อบัญชีใช้งานได้บนเว็บไซต์ GoGoCash ในขณะนี้ กรุณาเปิดโปรไฟล์ของคุณที่นั่นเพื่อเชื่อมต่อบัญชีนี้",
   "mobileSocialLinkGenericFailure": "เราไม่สามารถดำเนินการให้เสร็จได้ในขณะนี้ กรุณาลองอีกครั้ง",
+  "mobileSocialLinkErrInAppBrowser": "วิธีเข้าสู่ระบบนี้ใช้ในเบราว์เซอร์นี้ไม่ได้ กรุณาเปิด GoGoCash ใน Safari หรือ Chrome เข้าสู่ระบบ แล้วกดเชื่อมต่ออีกครั้ง",
   "mobileLineLinkPendingTitle": "กำลังเชื่อมต่อบัญชี LINE ของคุณ",
   "mobileLineLinkPendingBody": "กำลังเชื่อมบัญชี LINE ของคุณเข้ากับโปรไฟล์ GoGoCash",
   "mobileLineLinkSuccessTitle": "เชื่อมต่อบัญชี LINE แล้ว",
@@ -799,5 +800,9 @@
   "payoutCorrectionSave": "บันทึกข้อมูลบัญชีที่แก้ไข",
   "payoutCorrectionSuccess": "อัปเดตข้อมูลบัญชีแล้ว เราจะโอนเงินให้ในไม่ช้า",
   "payoutCorrectionError": "ไม่สามารถอัปเดตข้อมูลบัญชีได้ กรุณาลองใหม่อีกครั้ง",
-  "walletTxUpdateBankDetails": "อัปเดตบัญชีธนาคาร"
+  "walletTxUpdateBankDetails": "อัปเดตบัญชีธนาคาร",
+  "lineAppLoginNoticeTitle": "กำลังช้อปกับเราบน LINE อยู่ใช่ไหม?",
+  "lineAppLoginNoticeBody": "ถ้าคุณช้อปกับเราบน LINE อยู่ อย่าสร้างบัญชีใหม่ที่นี่ เปิดมินิแอป LINE ไปที่โปรไฟล์ กดผูกเบอร์โทรศัพท์ แล้วกลับมาเข้าสู่ระบบด้วยเบอร์นั้น คุณจะใช้บัญชีและแคชแบ็กเดิม",
+  "lineMiniAppSetupTitle": "เข้าสู่ระบบบนแอป GoGoCash",
+  "lineMiniAppSetupBody": "บัญชี LINE ของคุณยังไม่มีเบอร์โทรศัพท์ ผูกเบอร์โทรที่นี่ แล้วเข้าสู่ระบบในแอปด้วยเบอร์นั้น คุณจะใช้บัญชีและแคชแบ็กเดิม"
 }

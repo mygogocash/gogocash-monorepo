@@ -1,5 +1,9 @@
 import { FIREBASE_NOT_CONFIGURED_CODE } from "@mobile/auth/authSendErrorKind";
 import {
+  isFirebasePopupUnusableCode,
+  SocialLinkInAppBrowserError,
+} from "@mobile/account/socialLinkInAppBrowser";
+import {
   LineLoginNotConfiguredError,
   LineLoginRedirectStartedError,
 } from "@mobile/auth/lineLogin";
@@ -16,7 +20,10 @@ import {
  */
 
 export type SocialLinkFailureCode =
-  SocialLinkErrorCode | "PROVIDER_NOT_CONFIGURED" | "UNSUPPORTED_PLATFORM";
+  | SocialLinkErrorCode
+  | "IN_APP_BROWSER"
+  | "PROVIDER_NOT_CONFIGURED"
+  | "UNSUPPORTED_PLATFORM";
 
 export type SocialLinkOutcome =
   | { status: "cancelled" }
@@ -47,8 +54,14 @@ export function toSocialLinkOutcome(error: unknown): SocialLinkOutcome {
   if (error instanceof LineLoginNotConfiguredError) {
     return { status: "failed", code: "PROVIDER_NOT_CONFIGURED" };
   }
+  if (error instanceof SocialLinkInAppBrowserError) {
+    return { status: "failed", code: "IN_APP_BROWSER" };
+  }
 
   const code = readErrorCode(error);
+  if (isFirebasePopupUnusableCode(code)) {
+    return { status: "failed", code: "IN_APP_BROWSER" };
+  }
   if (typeof code === "string" && PROVIDER_CANCELLED_CODES.has(code)) {
     return { status: "cancelled" };
   }
@@ -74,6 +87,8 @@ export const socialLinkFailureCopy: Record<SocialLinkFailureCode, string> = {
     "A different account for this provider is already linked. Unlink it first, then try again.",
   IDENTITY_TAKEN:
     "This account is already linked to another GoGoCash profile. Sign in with that profile, or unlink it there first.",
+  IN_APP_BROWSER:
+    "This sign-in method can't finish in this browser. Open GoGoCash in Safari or Chrome, sign in, then tap Link again.",
   LAST_METHOD:
     "This is the only way you can sign in, so it cannot be unlinked. Add another sign-in method first.",
   LINK_FAILED: "We couldn't finish that just now. Please try again.",

@@ -2,6 +2,9 @@ import { Link } from "expo-router";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { detectLineMiniAppRuntime } from "@mobile/account/lineAppSignInCompleteness";
+import { resolveProfilePhone } from "@mobile/account/profileIdentity";
+import { LineMiniAppSignInSetupCard } from "@mobile/components/LineMiniAppSignInSetupCard";
 import { ProfileInfoPanel } from "@mobile/components/ProfileInfoPanel";
 import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
@@ -121,6 +124,10 @@ export function CustomerProfileDetailScreen({ mode }: { mode: ProfileDetailMode 
         keyboardAware
         title={tc(PROFILE_INFO_TITLE)}
       >
+        <LineMiniAppSignInSetupCard
+          inLineMiniApp={detectLineMiniAppRuntime()}
+          phone={resolveProfilePhone(session)}
+        />
         <ProfileInfoPanel
           profileResource={profileResource}
           session={session ?? {}}

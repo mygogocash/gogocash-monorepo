@@ -40,6 +40,17 @@ describe("CustomerAuthScreen (render)", () => {
     expect(screen.getAllByText("Sign in").length).toBeGreaterThan(0);
   });
 
+  it("login > then tells LINE mini-app members to link a phone or email first", () => {
+    render(createElement(CustomerAuthScreen, { mode: "login" }));
+    expect(screen.getByTestId("line-app-login-notice")).toBeTruthy();
+    expect(screen.getByText("Shopping with us on LINE?")).toBeTruthy();
+  });
+
+  it("register > then still tells LINE members to link a phone first", () => {
+    render(createElement(CustomerAuthScreen, { mode: "register" }));
+    expect(screen.getByTestId("line-app-login-notice")).toBeTruthy();
+  });
+
   it("mounts the register form without throwing", () => {
     expect(() => render(createElement(CustomerAuthScreen, { mode: "register" }))).not.toThrow();
     expect(screen.getAllByText("Sign up").length).toBeGreaterThan(0);

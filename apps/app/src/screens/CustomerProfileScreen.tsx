@@ -12,10 +12,12 @@ import {
 import { useState } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
+import { detectLineMiniAppRuntime } from "@mobile/account/lineAppSignInCompleteness";
 import {
   resolveProfileDisplayName,
   resolveProfileLastUpdated,
   resolveProfileMaskedId,
+  resolveProfilePhone,
 } from "@mobile/account/profileIdentity";
 import type { ReferralPointRecord } from "@mobile/api/referralTypes";
 import { isReferralPointList } from "@mobile/api/referralTypes";
@@ -24,6 +26,7 @@ import { useProfileWalletAmount } from "@mobile/account/useProfileWalletAmount";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { AccountPageShell, AccountWalletHeroCard } from "@mobile/components/AccountPageShell";
+import { LineMiniAppSignInSetupCard } from "@mobile/components/LineMiniAppSignInSetupCard";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { ProfileInfoPanel } from "@mobile/components/ProfileInfoPanel";
 import { useToast } from "@mobile/hooks/useToast";
@@ -94,6 +97,12 @@ export function CustomerProfileScreen() {
         : null;
 
   const hasSession = Boolean(session?.access_token);
+  const lineMiniAppSignInSetup = (
+    <LineMiniAppSignInSetupCard
+      inLineMiniApp={detectLineMiniAppRuntime()}
+      phone={resolveProfilePhone(session)}
+    />
+  );
 
   if (isProfileResourceBlocking(profileResource.status, hasSession)) {
     return (
@@ -127,10 +136,13 @@ export function CustomerProfileScreen() {
       title={tc("Profile")}
     >
       {isDesktop ? (
-        <ProfileInfoPanel
-          profileResource={profileResource}
-          session={session ?? {}}
-        />
+        <>
+          {lineMiniAppSignInSetup}
+          <ProfileInfoPanel
+            profileResource={profileResource}
+            session={session ?? {}}
+          />
+        </>
       ) : (
       <View style={styles.profileHubStack}>
         <AccountWalletHeroCard
@@ -143,6 +155,7 @@ export function CustomerProfileScreen() {
           title={walletSummary.username}
           userId={walletSummary.userId}
         />
+        {lineMiniAppSignInSetup}
         <View style={styles.profilePanelShell}>
           <ProfilePanelHeader
             onPress={() => setProfileSubNavOpen((open) => !open)}

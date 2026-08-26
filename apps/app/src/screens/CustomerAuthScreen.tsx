@@ -71,6 +71,11 @@ import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { ToastContext } from "@mobile/hooks/useToast";
 import {
+  lineAppLoginNoticeBody,
+  lineAppLoginNoticeTitle,
+  shouldShowLineAppLoginNotice,
+} from "@mobile/account/lineAppSignInCompleteness";
+import {
   authEmailNoticeMessages,
   authSendErrorMessages,
   toastErrorMessages,
@@ -128,6 +133,7 @@ import {
   isBrowserSocialProviderId,
 } from "@mobile/auth/nativeSocialBrowserHandoff";
 import { isNativeFacebookSignInEnabled } from "@mobile/auth/nativeFacebookAuth";
+import { isNativeLineSignInEnabled } from "@mobile/auth/nativeLineAuth";
 import type { PlatformProviderAvailability } from "@gogocash/contracts";
 import {
   fetchAuthProviderAvailability,
@@ -616,6 +622,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const platform = Platform.OS;
   const minipayRuntime = platform === "web" && isMiniPayRuntime();
   const nativeFacebookEnabled = platform !== "web" && isNativeFacebookSignInEnabled();
+  const nativeLineEnabled = isNativeLineSignInEnabled();
   // #1782 — the env client IDs prove the app is CONFIGURED for native Google;
   // they say nothing about whether this binary can reach RNFB, which is where the
   // credential is actually minted. Without the availability probe the button
@@ -673,6 +680,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         nativeAppleEnabled,
         nativeFacebookEnabled,
         nativeGoogleEnabled,
+        nativeLineEnabled,
         platform,
         remoteAvailability,
       }),
@@ -682,6 +690,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       nativeAppleEnabled,
       nativeFacebookEnabled,
       nativeGoogleEnabled,
+      nativeLineEnabled,
       platform,
       remoteAvailability,
     ],
@@ -1577,7 +1586,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     }
 
     if (provider.id === "line") {
-      if (Platform.OS !== "web") {
+      if (Platform.OS !== "web" && !nativeLineEnabled) {
         toastCtx?.show(tc(authSendErrorMessages.webOnly));
         return;
       }
@@ -1592,13 +1601,14 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             isLineLoginConfigured,
             requestLineLogin,
           } = await import("@mobile/auth/lineLogin");
-          if (!isLineLoginConfigured()) {
+          if (Platform.OS === "web" && !isLineLoginConfigured()) {
             toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
             return;
           }
           const { LINE_DEVELOPING_CHANNEL_WARNING, shouldWarnLineDevelopingChannel } =
             await import("@mobile/auth/lineChannelStatus");
           if (
+            Platform.OS === "web" &&
             shouldWarnLineDevelopingChannel({
               appEnv: env.appEnv,
               apiUrl: env.apiUrl,
@@ -1615,7 +1625,12 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           }
           const lineAgeAttested =
             ageAttested || peekPendingAgeAttestation();
-          const { accessToken, profile } = await requestLineLogin();
+          const { accessToken, profile } =
+            Platform.OS === "web"
+              ? await requestLineLogin()
+              : await (
+                  await import("@mobile/auth/nativeLineAuth")
+                ).signInWithNativeLine();
           const session = await exchangeLineAuth({
             accessToken,
             ...(lineAgeAttested
@@ -1633,7 +1648,8 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         } catch (error) {
           if (
             error instanceof Error &&
-            error.name === "LineLoginNotConfiguredError"
+            (error.name === "LineLoginNotConfiguredError" ||
+              error.name === "NativeLineNotConfiguredError")
           ) {
             toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
             return;
@@ -2387,6 +2403,20 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                   <Text style={styles.formTitle}>{title}</Text>
                   <Text style={styles.formSubtitle}>{tc(webAuthPage.subtitle)}</Text>
                 </View>
+
+                {shouldShowLineAppLoginNotice(mode) ? (
+                  <View
+                    style={styles.lineAppLoginNotice}
+                    testID="line-app-login-notice"
+                  >
+                    <Text style={styles.lineAppLoginNoticeTitle}>
+                      {tc(lineAppLoginNoticeTitle)}
+                    </Text>
+                    <Text style={styles.lineAppLoginNoticeBody}>
+                      {tc(lineAppLoginNoticeBody)}
+                    </Text>
+                  </View>
+                ) : null}
 
                 {providerError ? (
                   <View
@@ -3468,6 +3498,31 @@ function createAuthScreenStyles(colors: ThemeColors) {
   brandBlockMobile: {
     gap: 4,
     paddingBottom: 24,
+  },
+  lineAppLoginNotice: {
+    backgroundColor: colors.warningSoft,
+    borderColor: pickThemed(colors, "#F0D9A8", "#6B5A2E"),
+    borderRadius: 14,
+    borderWidth: 1,
+    gap: 4,
+    marginBottom: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    width: "100%",
+  },
+  lineAppLoginNoticeTitle: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: 14,
+    fontWeight: "700",
+    lineHeight: 20,
+  },
+  lineAppLoginNoticeBody: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: 13,
+    fontWeight: "500",
+    lineHeight: 18,
   },
   authProviderErrorBanner: {
     alignItems: "flex-start",

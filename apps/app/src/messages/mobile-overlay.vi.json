@@ -586,6 +586,7 @@
   "mobileSocialLinkErrSessionExpired": "Phiên đăng nhập của bạn đã hết hạn. Hãy đăng nhập lại, sau đó liên kết tài khoản.",
   "mobileSocialLinkErrUnsupported": "Hiện tính năng liên kết tài khoản chỉ có trên trang web GoGoCash. Hãy mở hồ sơ của bạn tại đó để liên kết tài khoản này.",
   "mobileSocialLinkGenericFailure": "Chúng tôi chưa thể hoàn tất thao tác này. Vui lòng thử lại.",
+  "mobileSocialLinkErrInAppBrowser": "Phương thức đăng nhập này không dùng được trong trình duyệt này. Hãy mở GoGoCash trong Safari hoặc Chrome, đăng nhập, rồi nhấn Liên kết lại.",
   "mobileLineLinkPendingTitle": "Đang liên kết tài khoản LINE của bạn",
   "mobileLineLinkPendingBody": "Đang gắn tài khoản LINE của bạn vào hồ sơ GoGoCash.",
   "mobileLineLinkSuccessTitle": "Đã liên kết tài khoản LINE",
@@ -727,5 +728,9 @@
   "payoutCorrectionSave": "Lưu thông tin ngân hàng đã sửa",
   "payoutCorrectionSuccess": "Đã cập nhật thông tin ngân hàng. Chúng tôi sẽ chuyển tiền sớm.",
   "payoutCorrectionError": "Không thể cập nhật thông tin ngân hàng. Vui lòng thử lại.",
-  "walletTxUpdateBankDetails": "Cập nhật tài khoản ngân hàng"
+  "walletTxUpdateBankDetails": "Cập nhật tài khoản ngân hàng",
+  "lineAppLoginNoticeTitle": "Bạn đang mua sắm với chúng tôi trên LINE?",
+  "lineAppLoginNoticeBody": "Nếu bạn mua sắm với chúng tôi trên LINE, đừng tạo đăng nhập mới tại đây. Mở mini app LINE, vào Hồ sơ, nhấn Liên kết số điện thoại, rồi quay lại đăng nhập bằng số đó. Bạn vẫn giữ nguyên tài khoản và cashback.",
+  "lineMiniAppSetupTitle": "Đăng nhập trên ứng dụng GoGoCash",
+  "lineMiniAppSetupBody": "Tài khoản LINE của bạn chưa có số điện thoại. Hãy liên kết số điện thoại tại đây, rồi đăng nhập trên ứng dụng bằng số đó. Bạn vẫn giữ nguyên tài khoản và cashback này."
 }

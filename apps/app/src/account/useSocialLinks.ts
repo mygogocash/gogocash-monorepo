@@ -23,6 +23,10 @@ import {
   type SocialLinkState,
 } from "@mobile/auth/socialLinkClient";
 import {
+  isRestrictedInAppBrowser,
+  SocialLinkInAppBrowserError,
+} from "@mobile/account/socialLinkInAppBrowser";
+import {
   toSocialLinkOutcome,
   type SocialLinkOutcome,
 } from "@mobile/account/socialLinkOutcome";
@@ -116,6 +120,15 @@ async function acquireCredentialAndLink(
   if (provider === "google" || provider === "facebook") {
     let idToken: string;
     if (Platform.OS === "web") {
+      // Facebook Login (and Google popups) cannot complete inside LINE's
+      // webview. Trying anyway produces the generic "couldn't finish that"
+      // toast — the failure in IMG_1890. Refuse before the popup.
+      if (
+        typeof navigator !== "undefined" &&
+        isRestrictedInAppBrowser(navigator.userAgent)
+      ) {
+        throw new SocialLinkInAppBrowserError();
+      }
       const { requestFirebaseSocialLinkToken } =
         await loadWebFirebaseSocialLinkAuth();
       idToken = await requestFirebaseSocialLinkToken(provider);

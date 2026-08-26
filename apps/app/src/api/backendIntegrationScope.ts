@@ -73,6 +73,7 @@ export function resolveAuthSocialProviders<T extends { id: string }>(
     nativeAppleEnabled?: boolean;
     nativeFacebookEnabled?: boolean;
     nativeGoogleEnabled?: boolean;
+    nativeLineEnabled?: boolean;
     platform?: string;
     /**
      * The admin matrix row for THIS platform, already selected by the caller.
@@ -177,12 +178,10 @@ export function resolveAuthSocialProviders<T extends { id: string }>(
       .sort((a, b) => Number(b.id === "apple") - Number(a.id === "apple"));
   }
 
-  // Android native sign-in is phone plus Google only (founder, 2026-08-13).
-  //
-  // LINE and Telegram rely on browser-only OAuth/widget flows, so they could
-  // never complete on a native surface. Facebook is withdrawn for a different
-  // reason: the flow reached Firebase as a web-method credential and failed
-  // with "[auth/unknown] Exception in HostFunction: Sign in with Facebook is
+  // Android native sign-in is phone plus Google, and LINE when the native LINE
+  // SDK probe is on. Telegram stays browser-only. Facebook is withdrawn: the
+  // flow reached Firebase as a web-method credential and failed with
+  // "[auth/unknown] Exception in HostFunction: Sign in with Facebook is
   // not supported via this method; the Facebook TOS dictate that you must use
   // the Facebook Android SDK for Facebook login." Rather than leave a button
   // that always fails, it is hidden until that path is proven end to end.
@@ -190,10 +189,17 @@ export function resolveAuthSocialProviders<T extends { id: string }>(
   // `nativeFacebookEnabled` is intentionally NOT consulted: the native Meta SDK
   // seam in auth/nativeFacebookAuth.ts stays in place for a future re-enable,
   // but no environment configuration may surface the button before then.
+  //
+  // LINE is the opposite: the compiled ceiling includes it only when
+  // `nativeLineEnabled` is true, so a binary without the SDK cannot grow a
+  // LINE button from a remote toggle.
   return narrowByRemoteAvailability(
     sourceProviders.filter((provider) => {
       if (provider.id === "google") {
         return options.nativeGoogleEnabled === true;
+      }
+      if (provider.id === "line") {
+        return options.nativeLineEnabled === true;
       }
       return false;
     }),

@@ -62,6 +62,16 @@ describe("backendIntegrationScope", () => {
     ).toEqual([]);
   });
 
+  it("resolveAuthSocialProviders > backend Android > offers LINE when the native LINE probe is on", () => {
+    expect(
+      resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+        nativeGoogleEnabled: true,
+        nativeLineEnabled: true,
+        platform: "android",
+      }).map((p) => p.id),
+    ).toEqual(["google", "line"]);
+  });
+
   it("resolveAuthSocialProviders > backend Android > never offers Apple", () => {
     // expo-apple-authentication has no Android implementation. The flag is passed
     // true on purpose: platform, not configuration, is the gate.
