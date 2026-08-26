@@ -1657,7 +1657,10 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           const code = (error as { code?: string })?.code;
           if (
             code === "auth/popup-closed-by-user" ||
-            code === "auth/cancelled-popup-request"
+            code === "auth/cancelled-popup-request" ||
+            code === "auth/user-cancelled" ||
+            (error instanceof Error &&
+              error.name === "NativeLineSignInCancelledError")
           ) {
             return;
           }

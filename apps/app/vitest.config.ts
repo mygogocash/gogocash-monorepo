@@ -41,6 +41,13 @@ export default defineConfig({
         ),
       },
       { find: "react-native", replacement: "react-native-web" },
+      {
+        find: "@xmartlabs/react-native-line",
+        replacement: path.resolve(
+          __dirname,
+          "./src/test-support/reactNativeLineStub.ts",
+        ),
+      },
       // @shopify/flash-list is externalized in the node env, so its internal
       // require("react-native") bypasses the alias above and hits the real
       // Flow-typed package ("Unexpected token 'typeof'"). Stub it like the

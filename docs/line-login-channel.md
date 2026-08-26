@@ -41,6 +41,24 @@ Someone with Admin on the LINE provider must do **one** of the following:
 
 Official docs: [Getting started with LINE Login — Publish your channel](https://developers.line.biz/en/docs/line-login/getting-started/), [Managing roles](https://developers.line.biz/en/docs/line-developers-console/managing-roles/).
 
+## Native Android app (store LINE button)
+
+The Play store app uses the LINE **Android SDK**, not LIFF. On each LINE Login
+channel used by a store build, an Admin must add a **native Android app**:
+
+1. Open [LINE Developers Console](https://developers.line.biz/console/).
+2. Open the LINE Login channel (`2008237916` staging / `2008237918` production).
+3. LINE Login settings → enable **Use LINE Login in your native app**.
+4. Android package name: `co.gogocash.app`.
+5. SHA-1: Play Console → App integrity → App signing → **SHA-1 certificate fingerprint**
+   (the Play App Signing cert, not the upload key). The same public SHA-1 is
+   stored as `ANDROID_APP_SIGNING_CERT_SHA1` on the EAS production environment.
+
+Until those two values match what Play ships, LINE's consent screen returns
+after the member taps login and the app never receives a token.
+
+iOS native LINE stays off until Sign in with Apple is enabled (Guideline 4.8).
+
 ## Not a GoGoCash code bug
 
 Callback handoff, LIFF Endpoint URL, and `LINE_CHANNEL_ID` matching are separate concerns (covered by prior LINE callback PRs). This specific 400 is channel publication / role gating on LINE’s side.

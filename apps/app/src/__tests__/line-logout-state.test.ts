@@ -146,16 +146,30 @@ describe("clearLineAuthState — logout must let the user switch LINE accounts",
     expect(sessionStorage.getItem("gogocash.line.link.owner.v1")).toBeNull();
   });
 
-  it("is a no-op on native, where React Native defines window but no DOM storage", async () => {
+  it("is a no-op on iOS, where React Native defines window but no DOM storage", async () => {
     // `typeof window === "undefined"` is not a platform check: RN's
     // setUpGlobals does `global.window = global`, so window EXISTS on device
     // and the web teardown ran there, threw on the absent
     // sessionStorage/localStorage, and failed every native logout (#1307).
-    // LINE login is web-only, so native holds no LIFF state to clear.
+    // iOS still has no LINE SDK (Guideline 4.8).
     platformState.OS = "ios";
     vi.stubGlobal("window", { navigator: { product: "ReactNative" } });
 
     await expect(clearLineAuthState()).resolves.toBeUndefined();
+  });
+
+  it("revokes the Android LINE SDK session so the next tap cannot reuse it", async () => {
+    platformState.OS = "android";
+    const logoutNativeLineSdk = vi.fn().mockResolvedValue(undefined);
+    vi.doMock("@mobile/auth/nativeLineSdkClient", () => ({
+      logoutNativeLineSdk: () => logoutNativeLineSdk(),
+    }));
+    vi.resetModules();
+    const { clearLineAuthState: clearLine } =
+      await import("@mobile/auth/lineLogin");
+
+    await expect(clearLine()).resolves.toBeUndefined();
+    expect(logoutNativeLineSdk).toHaveBeenCalledOnce();
   });
 
   it("still reports unusable web storage — the native skip is not a blanket catch", async () => {

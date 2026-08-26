@@ -93,6 +93,7 @@ describe("native runtime roster", () => {
     { introducedIn: "0.5.0", pkg: "react-native-purchases" },
     { introducedIn: "0.7.0", pkg: "expo-observe" },
     { introducedIn: "0.8.0", pkg: "expo-apple-authentication" },
+    { introducedIn: "1.0.3", pkg: "@xmartlabs/react-native-line" },
   ] as const;
 
   const parse = (v: string) => v.split(".").map(Number);
@@ -129,6 +130,10 @@ describe("native runtime roster", () => {
     expect(NATIVE_RUNTIME.some((e) => e.pkg === "react-native-purchases")).toBe(
       true,
     );
+    expect(pkg.dependencies["@xmartlabs/react-native-line"]).toBeDefined();
+    expect(
+      NATIVE_RUNTIME.some((e) => e.pkg === "@xmartlabs/react-native-line"),
+    ).toBe(true);
   });
 
   it("version > given the glass module is present > then this is 0.4.0 or later", () => {
@@ -137,10 +142,10 @@ describe("native runtime roster", () => {
 
   // 2026-08-25: EAS IPA 0.9.0 (26) `697930d0` uploaded, then ASC rejected
   // (90062 / 90186): CFBundleShortVersionString 0.9.0 is not higher than the
-  // previously approved 0.9.0 train, which is closed. ASC version record is
-  // 1.0.2. Keep the binary marketing version on that train.
-  it("version > given App Store Connect 1.0.2 > then CFBundleShortVersionString matches the open train", () => {
-    expect(configVersion).toBe("1.0.2");
+  // previously approved 0.9.0 train, which is closed. 1.0.3 is the Android
+  // LINE SDK runtime and remains higher than that closed train.
+  it("version > given App Store Connect closed 0.9.0 > then CFBundleShortVersionString stays above it", () => {
+    expect(configVersion).toBe("1.0.3");
     expect(gte(configVersion, "0.9.1")).toBe(true);
   });
 });

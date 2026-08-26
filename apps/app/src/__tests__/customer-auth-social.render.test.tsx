@@ -445,8 +445,9 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     // Founder (2026-08-13): mobile is phone + Google. Facebook reached
     // Firebase as a web-method credential and always failed with
     // "[auth/unknown] ... you must use the Facebook Android SDK", so the
-    // button is withdrawn rather than left to fail. LINE and Telegram were
-    // already absent: both need browser-only OAuth/widget flows.
+    // button is withdrawn rather than left to fail. LINE stays hidden until
+    // the native SDK env (allowlist + channel id) is present; Telegram stays
+    // browser-only.
     platformState.OS = "android";
     isNativeFacebookSignInEnabled.mockReturnValue(true);
 
@@ -456,6 +457,18 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     expect(screen.queryByRole("button", { name: "LINE" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Telegram" })).toBeNull();
     expect(openURL).not.toHaveBeenCalled();
+  });
+
+  it("native social > Android LINE env > shows LINE next to Google", () => {
+    platformState.OS = "android";
+    vi.stubEnv("EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS", "line");
+    vi.stubEnv("EXPO_PUBLIC_LINE_CHANNEL_ID", "2008237916");
+
+    renderLogin();
+    expect(screen.queryByRole("button", { name: "Google" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "LINE" })).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Facebook" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Telegram" })).toBeNull();
   });
 
   it("native social > solo provider > is a full-width row button, not a half-width tile", () => {

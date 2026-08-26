@@ -1,19 +1,30 @@
 import { Platform } from "react-native";
 
+import { runAuthProviderLifecycle } from "@mobile/auth/authProviderLifecycle";
 import type { LineProfilePayload } from "@mobile/auth/lineLogin";
+import {
+  hasPendingNativeLineCleanup,
+  markNativeLineCleanupPending,
+} from "@mobile/auth/nativeLineSessionMarker";
+import {
+  isNativeLineUserCancelError,
+  loginNativeLineSdk,
+  logoutNativeLineSdk,
+  NATIVE_LINE_SDK_UNAVAILABLE_MESSAGE,
+} from "@mobile/auth/nativeLineSdkClient";
 
 /**
- * Android LINE Login for the store app (#2112 follow-up).
+ * Android LINE Login for the store app (#2112 follow-on).
  *
  * The credential is a LINE access token, exchanged by the existing
  * `POST /auth/line-login` path — the same one LIFF uses on web. iOS stays
  * off: Sign in with Apple is still disabled, and offering LINE without it is
  * Guideline 4.8.
  *
- * The native LINE SDK is not in this binary yet. `isNativeLineSignInEnabled`
- * stays false until a later store build ships the SDK AND
- * `EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS` contains `line`. That is what stops a
- * LINE button from rendering and then failing.
+ * The button stays hidden until this binary has the LINE Android SDK AND
+ * `EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS` contains `line` AND
+ * `EXPO_PUBLIC_LINE_CHANNEL_ID` is set. That is what stops a LINE button from
+ * rendering and then failing.
  */
 
 export class NativeLineNotConfiguredError extends Error {
@@ -49,17 +60,50 @@ export function isNativeLineSignInEnabled(): boolean {
   );
 }
 
-export async function signInWithNativeLine(): Promise<{
+export function signInWithNativeLine(): Promise<{
   accessToken: string;
   profile: LineProfilePayload;
 }> {
-  if (!isNativeLineSignInEnabled()) {
+  return runAuthProviderLifecycle(signInWithNativeLineOnce);
+}
+
+async function signInWithNativeLineOnce(): Promise<{
+  accessToken: string;
+  profile: LineProfilePayload;
+}> {
+  const channelId = readLineChannelId();
+  if (!isNativeLineSignInEnabled() || !channelId) {
     throw new NativeLineNotConfiguredError();
   }
-  // Filled when the LINE Android SDK lands in a store binary. Until then the
-  // login button is hidden by `isNativeLineSignInEnabled` (allowlist + channel
-  // id), so this throw is a backstop, not the first thing a member sees.
-  throw new NativeLineNotConfiguredError(
-    "Native LINE Sign-In requires a store build with the LINE SDK.",
-  );
+
+  if (await hasPendingNativeLineCleanup()) {
+    await logoutNativeLineSdk();
+  }
+
+  await markNativeLineCleanupPending();
+
+  try {
+    return await loginNativeLineSdk(channelId);
+  } catch (error) {
+    try {
+      await logoutNativeLineSdk();
+    } catch {
+      // Prefer the login failure; leftover cleanup is retried on the next tap.
+    }
+    if (error instanceof NativeLineSignInCancelledError) {
+      throw error;
+    }
+    if (isNativeLineUserCancelError(error)) {
+      throw new NativeLineSignInCancelledError();
+    }
+    if (
+      error instanceof Error &&
+      error.message === NATIVE_LINE_SDK_UNAVAILABLE_MESSAGE
+    ) {
+      throw new NativeLineNotConfiguredError(
+        "Native LINE Sign-In requires a store build with the LINE SDK.",
+      );
+    }
+    throw error;
+  }
 }

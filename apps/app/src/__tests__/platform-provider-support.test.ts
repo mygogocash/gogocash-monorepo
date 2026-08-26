@@ -39,6 +39,7 @@ const allCapabilitiesEnabled = (platform: AuthPlatform) => ({
   nativeAppleEnabled: true,
   nativeFacebookEnabled: true,
   nativeGoogleEnabled: true,
+  nativeLineEnabled: true,
   platform: RESOLVER_PLATFORM[platform],
 });
 

@@ -83,7 +83,8 @@ function validEnv(overrides = {}) {
     EXPO_PUBLIC_FACEBOOK_APP_ID: "1234567890",
     EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN: "public-client-token",
     EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co",
-    EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "facebook",
+    EXPO_PUBLIC_LINE_CHANNEL_ID: "2008237918",
+    EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "line",
     EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID:
       "production-web.apps.googleusercontent.com",
     EXPO_PUBLIC_POSTHOG_HOST: "https://us.i.posthog.com",

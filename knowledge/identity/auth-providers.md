@@ -347,7 +347,17 @@ mobile SDK identifiers; the Facebook App Secret must remain only in the
 provider consoles. The SDK/config plugin starts runtime `0.6.0`, so it requires
 a new native build and cannot be delivered to `0.5.x` binaries by OTA.
 
-LINE and Telegram remain web-only/Coming soon on native. `/auth/mobile/init`,
+Android LINE Login uses `@xmartlabs/react-native-line` (LINE Android SDK
+5.12.0). The access token is exchanged by the existing `POST /auth/line-login`
+path — the same one LIFF uses on web. It is enabled only when
+`EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS` contains `line` and
+`EXPO_PUBLIC_LINE_CHANNEL_ID` is the public LINE Login channel id (staging
+`2008237916`, production `2008237918`). The channel secret stays on the API.
+iOS LINE remains off until Sign in with Apple is on (Guideline 4.8). The
+vendor Expo plugin mutates iOS only and is not applied; iOS autolinking
+excludes the module. Runtime `1.0.3` — requires a fresh Android store build.
+
+Telegram remains web-only/Coming soon on native. `/auth/mobile/init`,
 `/auth/mobile/handoff`, `/auth/mobile/callback`, and web `nativeReturn` are
 disabled until GoGoCash uses verified HTTPS Universal/App Links or
 device-attested initiation; PKCE alone cannot authenticate a custom-scheme

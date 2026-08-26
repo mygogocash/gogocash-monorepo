@@ -147,7 +147,7 @@ export const PLATFORM_PROVIDER_SUPPORT: Readonly<
     google: null,
     facebook:
       "The native Facebook credential reaches Firebase as a web method and always fails; Meta requires their own SDK.",
-    line: "LINE sign-in is a browser-only OAuth flow and cannot complete natively.",
+    line: null,
     telegram:
       "Telegram sign-in needs the browser Login Widget and cannot complete natively.",
   },

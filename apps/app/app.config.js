@@ -151,6 +151,10 @@ const facebookClientToken =
 const facebookNativeConfigured = Boolean(
   nativeOAuthProviders.has("facebook") && facebookAppId && facebookClientToken,
 );
+const lineChannelId = process.env.EXPO_PUBLIC_LINE_CHANNEL_ID?.trim() ?? "";
+const lineNativeConfigured = Boolean(
+  nativeOAuthProviders.has("line") && lineChannelId,
+);
 
 const facebookSignInPlugin = [
   "./plugins/withFacebookAndroidLogin",
@@ -249,11 +253,16 @@ const mobileExpoConfig = ({ config }) => ({
   // receive this JS — they have no Apple module to call, so the button would
   // render and then fault. runtimeVersion follows appVersion, which is what
   // keeps that from happening.
+  // 1.0.3: adds @xmartlabs/react-native-line (Android LINE Login SDK). Existing
+  // 1.0.2 binaries do not contain that TurboModule; OTA-ing this JS to them
+  // would show a LINE button that then faults. runtimeVersion follows
+  // appVersion, which is what keeps the two lineages apart. iOS autolinking
+  // excludes the module until Sign in with Apple is on (Guideline 4.8).
   // 1.0.2: CFBundleShortVersionString must exceed the closed 0.9.0 train.
   // ASC already has 1.0.2 Prepare for Submission; 0.9.0 (26) was rejected
   // (Apple 90062 / 90186). runtimeVersion follows appVersion, so this also
   // isolates OTA from 0.9.0 binaries.
-  version: "1.0.2",
+  version: "1.0.3",
   // OTA: native builds with the same app version receive eas update bundles.
   // `production-gogopass` is the exact exception: native release only until
   // its dedicated channel has guarded branch + RevenueCat environment tooling.
@@ -496,6 +505,11 @@ const mobileExpoConfig = ({ config }) => ({
     // initializer. A local Expo module performs sdkInitialize + fullyInitialize
     // only after GoGoCash's consent gates (or to settle durable logout debt).
     ...(facebookNativeConfigured ? [facebookSignInPlugin] : []),
+    // LINE Android SDK package visibility (jp.naver.line.android). The vendor
+    // Expo plugin only patches iOS AppDelegate/Info.plist — do not apply it
+    // while iOS autolinking excludes the module. Channel ID is passed to
+    // Line.setup() at runtime, not compiled into the manifest.
+    ...(lineNativeConfigured ? ["./plugins/withLineAndroidLogin"] : []),
     // Facebook's Android libraries declare ad-ID and Privacy Sandbox
     // permissions and a process-start initializer even when collection is
     // disabled. Force-remove them from every merged Android manifest; Login

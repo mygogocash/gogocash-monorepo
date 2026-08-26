@@ -4,9 +4,10 @@ import { isLineInAppBrowser } from "@mobile/auth/lineMiniApp";
 
 /**
  * #2112 — LINE mini-app members land on the store-app login screen with no
- * phone. Native LINE is intentionally hidden (browser-only OAuth;
- * custom-scheme handoff is killed). Phone OTP is the identifier they can add
- * today: `/profile/verify-phone` already works inside LINE's webview.
+ * phone. iOS LINE stays off (Guideline 4.8 / Sign in with Apple still off).
+ * Android can use the native LINE SDK once that binary ships. Until then —
+ * and on iPhone — phone OTP is the identifier they can add today:
+ * `/profile/verify-phone` already works inside LINE's webview.
  *
  * A "create password" control cannot log them in: there is no email to attach a
  * Firebase password to, and LINE identities use a synthetic `line_<id>` uid.

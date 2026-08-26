@@ -407,10 +407,18 @@ async function clearLineAuthStateOnce(): Promise<void> {
   // `typeof window` is NOT a platform check: React Native's setUpGlobals aliases
   // `global.window = global`, so the web branch below ran on device and threw on
   // the absent sessionStorage/localStorage, failing every native logout (#1307).
-  // LINE login is web-only (`requestLineLoginOnce`/`loadLiffSdk` reject on
-  // native), so there is no LIFF state to tear down off web. Same comparator as
-  // `redirectLineAuthReturnToCallbackRoute` above.
-  if (Platform.OS !== "web" || typeof window === "undefined") {
+  // iOS still has no LINE SDK (Guideline 4.8). Android revokes the native LINE
+  // session so the next tap cannot silently reuse the previous LINE account.
+  if (Platform.OS === "ios") {
+    return;
+  }
+  if (Platform.OS === "android") {
+    const { logoutNativeLineSdk } =
+      await import("@mobile/auth/nativeLineSdkClient");
+    await logoutNativeLineSdk();
+    return;
+  }
+  if (typeof window === "undefined") {
     return;
   }
 

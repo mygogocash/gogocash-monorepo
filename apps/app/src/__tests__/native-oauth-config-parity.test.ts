@@ -16,14 +16,14 @@ describe("native oauth config parity", () => {
     expect(envExample).toContain("EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS=");
     expect(envExample).toContain("EXPO_PUBLIC_FACEBOOK_APP_ID=");
     expect(envExample).toContain("EXPO_PUBLIC_FACEBOOK_CLIENT_TOKEN=");
+    expect(envExample).toContain("EXPO_PUBLIC_LINE_CHANNEL_ID=");
   });
 
   it("eas.json non-production store builds carry the Google web client id", () => {
     // eas.json's schema REJECTS empty-string env values ("is not allowed to be
-    // empty" — it broke the staging OTA publish), so the dormant
-    // EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS flag must stay ABSENT here until it
-    // gets a real value (dormancy = unset). Only non-empty envs live in
-    // eas.json; pin both directions.
+    // empty" — it broke the staging OTA publish). LINE is now a real value
+    // (`line` + channel id). Only non-empty envs live in eas.json; pin both
+    // directions.
     const easJson = JSON.parse(readAppFile("eas.json")) as {
       build: Record<string, { extends?: string; env?: Record<string, string> }>;
     };
@@ -35,6 +35,18 @@ describe("native oauth config parity", () => {
       }
     }
     expect(easJson.build["production-closed"]?.extends).toBe("production");
+    expect(easJson.build.preview?.env?.EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS).toBe(
+      "line",
+    );
+    expect(easJson.build.preview?.env?.EXPO_PUBLIC_LINE_CHANNEL_ID).toBe(
+      "2008237916",
+    );
+    expect(easJson.build.production?.env?.EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS).toBe(
+      "line",
+    );
+    expect(easJson.build.production?.env?.EXPO_PUBLIC_LINE_CHANNEL_ID).toBe(
+      "2008237918",
+    );
   });
 
   it("eas.json > given a Google WEB client id > then pins the matching iOS client id (#1118)", () => {
@@ -87,6 +99,10 @@ describe("native oauth config parity", () => {
     expect(pkg.dependencies?.["react-native-fbsdk-next"]).toBe("13.4.3");
     expect(pkg.expo?.autolinking?.ios?.exclude).toContain(
       "react-native-fbsdk-next",
+    );
+    expect(pkg.dependencies?.["@xmartlabs/react-native-line"]).toBe("6.0.1");
+    expect(pkg.expo?.autolinking?.ios?.exclude).toContain(
+      "@xmartlabs/react-native-line",
     );
 
     const deferredModuleConfig = JSON.parse(
@@ -210,6 +226,9 @@ describe("native oauth config parity", () => {
       "--json",
     );
     expect(iosConfig.dependencies?.["react-native-fbsdk-next"]).toBeUndefined();
+    expect(
+      iosConfig.dependencies?.["@xmartlabs/react-native-line"],
+    ).toBeUndefined();
 
     const androidConfig = runAutolinker(
       "react-native-config",
@@ -221,6 +240,10 @@ describe("native oauth config parity", () => {
     );
     expect(
       androidConfig.dependencies?.["react-native-fbsdk-next"]?.platforms
+        ?.android,
+    ).toBeTruthy();
+    expect(
+      androidConfig.dependencies?.["@xmartlabs/react-native-line"]?.platforms
         ?.android,
     ).toBeTruthy();
   });
@@ -312,5 +335,85 @@ describe("native oauth config parity", () => {
     expect(enabledConfig.plugins).toContain(
       "./plugins/withFacebookStorePrivacy",
     );
+  });
+
+  it("registers the Android LINE package-query plugin only with complete config", () => {
+    const configPath = requireFromApp.resolve("./app.config.js");
+    const lineEnvNames = [
+      "EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS",
+      "EXPO_PUBLIC_LINE_CHANNEL_ID",
+    ] as const;
+    const evaluateConfig = (
+      env: Partial<Record<(typeof lineEnvNames)[number], string>>,
+    ) => {
+      const previous = Object.fromEntries(
+        lineEnvNames.map((name) => [name, process.env[name]]),
+      );
+      try {
+        for (const name of lineEnvNames) {
+          const value = env[name];
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+        }
+        delete requireFromApp.cache[configPath];
+        const factory = requireFromApp(configPath) as (context: {
+          config: Record<string, unknown>;
+        }) => { plugins?: Array<string | [string, Record<string, unknown>]> };
+        return factory({ config: {} });
+      } finally {
+        delete requireFromApp.cache[configPath];
+        for (const name of lineEnvNames) {
+          const value = previous[name];
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+        }
+      }
+    };
+    const linePlugin = (config: ReturnType<typeof evaluateConfig>) =>
+      config.plugins?.find(
+        (plugin) =>
+          plugin === "./plugins/withLineAndroidLogin" ||
+          (Array.isArray(plugin) &&
+            plugin[0] === "./plugins/withLineAndroidLogin"),
+      );
+
+    expect(
+      linePlugin(
+        evaluateConfig({
+          EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "line",
+        }),
+      ),
+    ).toBeUndefined();
+    expect(
+      linePlugin(
+        evaluateConfig({
+          EXPO_PUBLIC_LINE_CHANNEL_ID: "2008237916",
+        }),
+      ),
+    ).toBeUndefined();
+    expect(
+      linePlugin(
+        evaluateConfig({
+          EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "google, line",
+          EXPO_PUBLIC_LINE_CHANNEL_ID: "2008237916",
+        }),
+      ),
+    ).toBe("./plugins/withLineAndroidLogin");
+
+    const androidPlugin = requireFromApp("./plugins/withLineAndroidLogin") as {
+      LINE_ANDROID_PACKAGE: string;
+      addLinePackageQuery: (manifest: {
+        manifest: { queries?: Array<{ package?: Array<{ $?: { "android:name"?: string } }> }> };
+      }) => {
+        manifest: { queries?: Array<{ package?: Array<{ $?: { "android:name"?: string } }> }> };
+      };
+    };
+    expect(androidPlugin.LINE_ANDROID_PACKAGE).toBe("jp.naver.line.android");
+    const withQuery = androidPlugin.addLinePackageQuery({ manifest: {} });
+    expect(
+      withQuery.manifest.queries?.[0]?.package?.some(
+        (entry) => entry.$?.["android:name"] === "jp.naver.line.android",
+      ),
+    ).toBe(true);
   });
 });
