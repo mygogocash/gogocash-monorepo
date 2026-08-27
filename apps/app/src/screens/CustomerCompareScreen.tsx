@@ -21,7 +21,14 @@ import {
   type CompareRankedItem,
   type CompareSlotInput,
 } from "@mobile/api/compareRank";
-import { goLinkFailureRemedy } from "@mobile/features/goLinkFailureRemedy";
+import {
+  goLinkConsentWallBrand,
+  goLinkFailureRemedy,
+} from "@mobile/features/goLinkFailureRemedy";
+import { ShopRedirectOverlay } from "@mobile/components/ShopRedirectOverlay";
+import { useToast } from "@mobile/hooks/useToast";
+import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
+import { motion } from "@mobile/theme/motion";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { buildLoginRedirectWithCallback } from "@mobile/auth/routeGuard";
 import { resolveMobileSessionIdentity } from "@mobile/auth/session";
@@ -75,6 +82,9 @@ export function CustomerCompareScreen() {
     ReturnType<typeof buildCompareRankItems>
   >([]);
   const [estimatesVisible, setEstimatesVisible] = useState(false);
+  const [consentWallOffer, setConsentWallOffer] =
+    useState<GoLinkOfferLike | null>(null);
+  const { show: showToast } = useToast();
 
   useEffect(() => {
     if (!isCompareEnabled()) return;
@@ -178,12 +188,33 @@ export function CustomerCompareScreen() {
         requestIdentity: identity,
       });
       const remedy = goLinkFailureRemedy(outcome);
-      if (remedy !== "none") {
+      if (remedy === "consent") {
+        setConsentWallOffer(offer);
+        return;
+      }
+      if (remedy === "coverage") {
+        showToast(tc("Cashback isn't available for this shop's products yet."), {
+          durationMs: motion.duration.toastLong,
+        });
+        return;
+      }
+      if (remedy === "notice") {
         setError(tc(compareCopy.mintFailed));
       }
     } catch {
       setError(tc(compareCopy.mintFailed));
     }
+  };
+
+  const reviewTermsForConsentWall = () => {
+    if (requestLegalAcceptancePrompt() === 0) {
+      showToast(
+        tc("We could not open the Terms right now. Please try again in a moment."),
+        { durationMs: motion.duration.toastLong },
+      );
+      return;
+    }
+    setConsentWallOffer(null);
   };
 
   return (
@@ -287,6 +318,15 @@ export function CustomerCompareScreen() {
         >
           <Text style={styles.primaryButtonText}>{tc("Shop Now")}</Text>
         </Pressable>
+      ) : null}
+      {consentWallOffer ? (
+        <ShopRedirectOverlay
+          brand={goLinkConsentWallBrand(consentWallOffer)}
+          failed
+          failureKind="consent"
+          onCancel={() => setConsentWallOffer(null)}
+          onReviewTerms={reviewTermsForConsentWall}
+        />
       ) : null}
     </ProfileSubPageFrame>
   );
