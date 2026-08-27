@@ -29,6 +29,25 @@ function expectAllTranslatedToThai(strings: readonly string[]): void {
   expect(untranslated).toEqual([]);
 }
 
+describe("i18n screen copy coverage — GoGoCompare", () => {
+  it("translates Compare paste/rank prose to Thai", () => {
+    expectAllTranslatedToThai([
+      "Compare prices",
+      "Compare prices across apps",
+      "Paste shop links and sticker prices. We rank by what you pay after expected cashback.",
+      "Paste a shop URL",
+      "Sticker price (฿)",
+      "Rank these options",
+      "Best net",
+      "Est. cashback",
+      "You pay",
+      "Max cashback on this deal",
+      "Sign in to see your cashback estimate",
+      "This store isn't in GoGoCash yet",
+    ]);
+  });
+});
+
 describe("i18n screen copy coverage — LINE mini-app store launch", () => {
   it("translates store-launch and email-link prose to Thai", () => {
     expectAllTranslatedToThai([

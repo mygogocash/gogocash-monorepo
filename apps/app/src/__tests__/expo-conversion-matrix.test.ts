@@ -30,6 +30,7 @@ const publicBatchRoutes = [
     routeId: "category",
   },
   { component: "CustomerGoLinkScreen", file: "apps/app/app/golink.tsx", routeId: "golink" },
+  { component: "CustomerCompareScreen", file: "apps/app/app/compare.tsx", routeId: "compare" },
 ] as const;
 
 const publicDetailBatchRoutes = [

@@ -26,6 +26,7 @@ import { InvolveXtraModule } from './involve-xtra/involve-xtra.module';
 import { TasksModule } from './tasks/tasks.module';
 import { PdpaModule } from './pdpa/pdpa.module';
 import { GolinkModule } from './golink/golink.module';
+import { CompareModule } from './compare/compare.module';
 import { QuestTaskEngineModule } from './quest-task-engine/quest-task-engine.module';
 import { NotificationModule } from './notification/notification.module';
 import { AppOpenPopupModule } from './app-open-popup/app-open-popup.module';
@@ -50,6 +51,7 @@ import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
     CatalogModule,
     PdpaModule,
     GolinkModule,
+    CompareModule,
     QuestTaskEngineModule,
     NotificationModule,
     AppOpenPopupModule,

@@ -1,0 +1,382 @@
+import { Redirect, useRouter } from "expo-router";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+
+import {
+  trackCompareKitOpen,
+  trackCompareRankView,
+  trackCompareWinnerClick,
+} from "@mobile/analytics/events";
+import {
+  buildCompareRankItems,
+  formatMinorBaht,
+  postCompareRank,
+  type CompareItemStatus,
+  type CompareRankedItem,
+  type CompareSlotInput,
+} from "@mobile/api/compareRank";
+import { goLinkFailureRemedy } from "@mobile/features/goLinkFailureRemedy";
+import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
+import { buildLoginRedirectWithCallback } from "@mobile/auth/routeGuard";
+import { resolveMobileSessionIdentity } from "@mobile/auth/session";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
+import { getMobileEnv } from "@mobile/config/env";
+import { isCompareEnabled } from "@mobile/config/featureFlags";
+import { normalizeGoLinkUrl } from "@mobile/features/golink";
+import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
+import { openGoLinkTracked } from "@mobile/features/useGoLinkResolution";
+import { useCopy } from "@mobile/i18n/useCopy";
+import type { ThemeColors } from "@mobile/theme/colorPalettes";
+import { useTheme } from "@mobile/theme/ThemeProvider";
+import { useThemedStyles } from "@mobile/theme/useThemedStyles";
+import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { compareCopy } from "@mobile/screens/compareCopy";
+
+const EMPTY_SLOTS: CompareSlotInput[] = [
+  { url: "", priceBaht: "" },
+  { url: "", priceBaht: "" },
+  { url: "", priceBaht: "" },
+];
+
+function statusCopy(status: CompareItemStatus, tc: (value: string) => string) {
+  switch (status) {
+    case "unmatched":
+      return tc(compareCopy.unmatched);
+    case "zero_commission":
+      return tc(compareCopy.zeroCommission);
+    case "invalid_url":
+      return tc(compareCopy.invalidUrl);
+    case "needs_price":
+      return tc(compareCopy.needsPrice);
+    default:
+      return null;
+  }
+}
+
+export function CustomerCompareScreen() {
+  const styles = useThemedStyles(createCompareStyles);
+  const { colors } = useTheme();
+  const tc = useCopy();
+  const router = useRouter();
+  const { isAuthed, ready: authReady } = useAuthGuardSession();
+  const session = useMobileSessionSnapshot();
+  const [slots, setSlots] = useState(EMPTY_SLOTS);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [ranked, setRanked] = useState<CompareRankedItem[] | null>(null);
+  const [rankedPayload, setRankedPayload] = useState<
+    ReturnType<typeof buildCompareRankItems>
+  >([]);
+  const [estimatesVisible, setEstimatesVisible] = useState(false);
+
+  useEffect(() => {
+    if (!isCompareEnabled()) return;
+    trackCompareKitOpen({ kitId: "paste" });
+  }, []);
+
+  const winner = useMemo(
+    () => ranked?.find((item) => item.is_winner) ?? null,
+    [ranked],
+  );
+
+  if (!isCompareEnabled()) {
+    return <Redirect href="/" />;
+  }
+
+  const updateSlot = (index: number, patch: Partial<CompareSlotInput>) => {
+    setSlots((current) =>
+      current.map((slot, slotIndex) =>
+        slotIndex === index ? { ...slot, ...patch } : slot,
+      ),
+    );
+  };
+
+  const handleRank = async () => {
+    if (pending) return;
+    const hasUrl = slots.some((slot) => normalizeGoLinkUrl(slot.url));
+    if (!hasUrl) {
+      setError(tc(compareCopy.needUrl));
+      return;
+    }
+    setError(null);
+    setPending(true);
+    try {
+      const payload = buildCompareRankItems(slots);
+      const result = await postCompareRank({
+        apiUrl: getMobileEnv().apiUrl,
+        slots,
+        requestIdentity: resolveMobileSessionIdentity(session) ?? undefined,
+      });
+      setRankedPayload(payload);
+      setRanked(result.items);
+      setEstimatesVisible(result.estimates_visible);
+      trackCompareRankView({
+        kitId: result.kit_id,
+        itemCount: result.items.length,
+        matchedCount: result.items.filter((item) => item.status === "matched")
+          .length,
+        hasWinner: result.items.some((item) => item.is_winner),
+      });
+    } catch {
+      setRanked(null);
+      setError(tc(compareCopy.rankFailed));
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const handleWinner = async () => {
+    if (!winner?.mintable || !winner.shop_id) return;
+    if (!authReady) return;
+    if (!isAuthed) {
+      router.push(buildLoginRedirectWithCallback("/compare") as never);
+      return;
+    }
+    trackCompareWinnerClick({
+      kitId: "paste",
+      brandToken: winner.brand_token,
+    });
+    const pinned = rankedPayload.find((item) => item.slot === winner.slot);
+    const localUrl = pinned?.url;
+    if (
+      !localUrl ||
+      winner.brand_token == null ||
+      winner.catalog_offer_id == null ||
+      winner.merchant_id == null
+    ) {
+      router.push(`/shop/${winner.shop_id}` as never);
+      return;
+    }
+    const offer: GoLinkOfferLike = {
+      _id: winner.shop_id,
+      offer_id: winner.catalog_offer_id,
+      merchant_id: winner.merchant_id,
+      offer_name: winner.brand_name ?? undefined,
+      source:
+        winner.source === "involve" ||
+        winner.source === "optimise" ||
+        winner.source === "manual" ||
+        winner.source === "accesstrade"
+          ? winner.source
+          : undefined,
+    };
+    const identity = resolveMobileSessionIdentity(session);
+    if (!identity) {
+      router.push(buildLoginRedirectWithCallback("/compare") as never);
+      return;
+    }
+    try {
+      const outcome = await openGoLinkTracked(offer, localUrl, {
+        apiUrl: getMobileEnv().apiUrl,
+        requestIdentity: identity,
+      });
+      const remedy = goLinkFailureRemedy(outcome);
+      if (remedy !== "none") {
+        setError(tc(compareCopy.mintFailed));
+      }
+    } catch {
+      setError(tc(compareCopy.mintFailed));
+    }
+  };
+
+  return (
+    <ProfileSubPageFrame
+      keyboardAware
+      onBackPress={() => router.back()}
+      title={tc(compareCopy.title)}
+    >
+      <Text style={styles.intro}>{tc(compareCopy.intro)}</Text>
+      {slots.map((slot, index) => (
+        <View key={index} style={styles.slot}>
+          <TextInput
+            autoCapitalize="none"
+            autoCorrect={false}
+            data-ph-capture="false"
+            nativeID={`compare-url-${index}`}
+            onChangeText={(url) => updateSlot(index, { url })}
+            placeholder={tc(compareCopy.urlPlaceholder)}
+            placeholderTextColor={colors.placeholder}
+            style={styles.inputBox}
+            value={slot.url}
+          />
+          <TextInput
+            data-ph-capture="false"
+            keyboardType="decimal-pad"
+            nativeID={`compare-price-${index}`}
+            onChangeText={(priceBaht) => updateSlot(index, { priceBaht })}
+            placeholder={tc(compareCopy.pricePlaceholder)}
+            placeholderTextColor={colors.placeholder}
+            style={styles.inputBox}
+            value={slot.priceBaht}
+          />
+        </View>
+      ))}
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <Pressable
+        accessibilityRole="button"
+        disabled={pending}
+        onPress={() => {
+          void handleRank();
+        }}
+        style={styles.primaryButton}
+      >
+        <Text style={styles.primaryButtonText}>
+          {pending ? tc(compareCopy.ranking) : tc(compareCopy.rankAction)}
+        </Text>
+      </Pressable>
+      {authReady && !isAuthed ? (
+        <Pressable
+          accessibilityRole="link"
+          onPress={() =>
+            router.push(buildLoginRedirectWithCallback("/compare") as never)
+          }
+        >
+          <Text style={styles.guestPrompt}>{tc(compareCopy.guestPrompt)}</Text>
+          <Text style={styles.signIn}>{tc(compareCopy.signIn)}</Text>
+        </Pressable>
+      ) : null}
+      {ranked?.map((item) => (
+        <View
+          key={item.slot}
+          style={[styles.card, item.is_winner ? styles.winnerCard : null]}
+        >
+          {item.is_winner ? (
+            <Text style={styles.winnerLabel}>{tc(compareCopy.winner)}</Text>
+          ) : null}
+          <Text style={styles.brand}>
+            {item.brand_name ?? item.brand_token ?? tc(compareCopy.unmatched)}
+          </Text>
+          {statusCopy(item.status, tc) ? (
+            <Text style={styles.status}>{statusCopy(item.status, tc)}</Text>
+          ) : null}
+          {estimatesVisible && item.expected_cb_minor != null ? (
+            <>
+              <Text style={styles.metric}>
+                {tc(compareCopy.estCashback)} {formatMinorBaht(item.expected_cb_minor)}
+                {" · "}
+                {tc(compareCopy.estimateNote)}
+              </Text>
+              {item.net_pay_minor != null ? (
+                <Text style={styles.metric}>
+                  {tc(compareCopy.youPay)} {formatMinorBaht(item.net_pay_minor)}
+                </Text>
+              ) : null}
+            </>
+          ) : null}
+          {estimatesVisible && item.max_cap_minor != null ? (
+            <Text style={styles.metric}>
+              {tc(compareCopy.maxCashback)} {formatMinorBaht(item.max_cap_minor)}
+            </Text>
+          ) : null}
+        </View>
+      ))}
+      {winner?.mintable ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            void handleWinner();
+          }}
+          style={styles.primaryButton}
+        >
+          <Text style={styles.primaryButtonText}>{tc("Shop Now")}</Text>
+        </Pressable>
+      ) : null}
+    </ProfileSubPageFrame>
+  );
+}
+
+function createCompareStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    intro: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 14,
+      lineHeight: 20,
+    },
+    slot: {
+      gap: spacing.sm,
+    },
+    inputBox: {
+      backgroundColor: colors.field,
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 16,
+      minHeight: 44,
+      paddingHorizontal: spacing.md,
+    },
+    error: {
+      color: colors.danger,
+      fontFamily: typography.family,
+      fontSize: 13,
+    },
+    primaryButton: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: radii.chip,
+      justifyContent: "center",
+      minHeight: 44,
+      paddingHorizontal: spacing.lg,
+    },
+    primaryButtonText: {
+      color: colors.onPrimary,
+      fontFamily: typography.family,
+      fontSize: 15,
+      fontWeight: "600",
+    },
+    guestPrompt: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 14,
+      lineHeight: 20,
+    },
+    signIn: {
+      color: colors.link,
+      fontFamily: typography.family,
+      fontSize: 15,
+      fontWeight: "600",
+    },
+    card: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      gap: spacing.xs,
+      padding: spacing.md,
+    },
+    winnerCard: {
+      borderColor: colors.primary,
+    },
+    winnerLabel: {
+      color: colors.primary,
+      fontFamily: typography.family,
+      fontSize: 12,
+      fontWeight: "700",
+    },
+    brand: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 16,
+      fontWeight: "600",
+    },
+    status: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 13,
+    },
+    metric: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 14,
+    },
+  });
+}

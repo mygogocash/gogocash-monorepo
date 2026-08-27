@@ -472,6 +472,22 @@ export interface StoreReturnDetectedProps {
   purchase_intent_signal?: boolean;
 }
 
+export interface CompareKitOpenProps {
+  kit_id: string;
+}
+
+export interface CompareRankViewProps {
+  kit_id: string;
+  item_count: number;
+  matched_count: number;
+  has_winner: boolean;
+}
+
+export interface CompareWinnerClickProps {
+  kit_id: string;
+  brand_token?: string;
+}
+
 // Attribution & Earning
 export interface ConversionRecordedProps {
   brand_id?: string;
@@ -964,6 +980,9 @@ export interface EventPayloadMap {
   cashback_activation_confirmed: CashbackActivationConfirmedProps;
   cashback_activation_abandoned: CashbackActivationAbandonedProps;
   store_return_detected: StoreReturnDetectedProps;
+  compare_kit_open: CompareKitOpenProps;
+  compare_rank_view: CompareRankViewProps;
+  compare_winner_click: CompareWinnerClickProps;
 
   // Attribution & Earning
   conversion_recorded: ConversionRecordedProps;
@@ -1131,6 +1150,9 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   cashback_activation_confirmed: ["PH"],
   cashback_activation_abandoned: ["PH"],
   store_return_detected: ["PH"],
+  compare_kit_open: ["PH"],
+  compare_rank_view: ["PH"],
+  compare_winner_click: ["PH"],
 
   conversion_recorded: ["PH", "GA", "Ads"],
   conversion_status_changed: ["PH"],
@@ -1303,6 +1325,9 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "referral_link_shared",
   "coupon_viewed",
   "coupon_copied",
+  "compare_kit_open",
+  "compare_rank_view",
+  "compare_winner_click",
   // apps/app/src/gototrack/telemetry.ts
   "gototrack_permission_requested",
   "gototrack_permission_granted",
@@ -1689,6 +1714,27 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     pii: "none",
     owner: "growth",
     description: "User returned from merchant app",
+  },
+  compare_kit_open: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "GoGoCompare kit or paste surface opened",
+  },
+  compare_rank_view: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "GoGoCompare rank result rendered",
+  },
+  compare_winner_click: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "GoGoCompare winner Shop Now tapped",
   },
 
   conversion_recorded: {

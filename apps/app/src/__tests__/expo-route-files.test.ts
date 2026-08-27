@@ -26,6 +26,7 @@ const expoRouteFiles: Record<MobileRouteId, string> = {
   gototrackPermissions: "app/gototrack/permissions.tsx",
   gototrackSettings: "app/gototrack/settings.tsx",
   golink: "app/golink.tsx",
+  compare: "app/compare.tsx",
   home: "app/(tabs)/index.tsx",
   language: "app/language.tsx",
   legalDocument: "app/legal/[slug].tsx",

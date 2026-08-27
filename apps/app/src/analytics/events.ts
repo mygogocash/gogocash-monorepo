@@ -84,6 +84,9 @@ export const ANALYTICS_EVENTS = {
   referralLinkShared: "referral_link_shared",
   couponViewed: "coupon_viewed",
   couponCopied: "coupon_copied",
+  compareKitOpen: "compare_kit_open",
+  compareRankView: "compare_rank_view",
+  compareWinnerClick: "compare_winner_click",
 } as const satisfies Record<string, EventName>;
 
 export type AnalyticsEventName =
@@ -855,6 +858,48 @@ export function trackCouponCopied(
       brand_id: args.brandId,
       discount_type: args.discountType,
       source_section: args.sourceSection,
+    }),
+  );
+}
+
+const COMPARE_KIT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const COMPARE_BRAND_TOKEN_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
+
+function sanitizeCompareKitId(value: string): string {
+  const trimmed = value.trim().toLowerCase();
+  return COMPARE_KIT_ID_PATTERN.test(trimmed) ? trimmed : "paste";
+}
+
+export function trackCompareKitOpen(args: { kitId: string }): void {
+  trackClientEvent(ANALYTICS_EVENTS.compareKitOpen, {
+    kit_id: sanitizeCompareKitId(args.kitId),
+  });
+}
+
+export function trackCompareRankView(args: {
+  kitId: string;
+  itemCount: number;
+  matchedCount: number;
+  hasWinner: boolean;
+}): void {
+  trackClientEvent(ANALYTICS_EVENTS.compareRankView, {
+    kit_id: sanitizeCompareKitId(args.kitId),
+    item_count: args.itemCount,
+    matched_count: args.matchedCount,
+    has_winner: args.hasWinner,
+  });
+}
+
+export function trackCompareWinnerClick(args: {
+  kitId: string;
+  brandToken?: string | null;
+}): void {
+  const token = args.brandToken?.trim().toLowerCase() ?? "";
+  trackClientEvent(
+    ANALYTICS_EVENTS.compareWinnerClick,
+    compact({
+      kit_id: sanitizeCompareKitId(args.kitId),
+      brand_token: COMPARE_BRAND_TOKEN_PATTERN.test(token) ? token : undefined,
     }),
   );
 }

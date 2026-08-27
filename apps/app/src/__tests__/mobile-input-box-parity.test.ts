@@ -129,6 +129,10 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
     why: "Paste box at 1px.",
   },
   {
+    file: "src/screens/CustomerCompareScreen.tsx",
+    why: "P0 paste boxes; founder has not signed off the Personal Information shape on this surface.",
+  },
+  {
     file: "src/screens/home/DesktopGoLinkBanner.tsx",
     why: "Desktop-only banner field; the default is a mobile call.",
   },

@@ -150,6 +150,18 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "Customer pastes a product/shop URL, validates it, previews GoGoLink, and continues to a shop.",
   },
   {
+    appFile: "app/compare.tsx",
+    landmarks: ["Compare prices", "Rank these options", "Best net"],
+    routeId: "compare",
+    routeMarkers: ["CustomerCompareScreen"],
+    screenFiles: [
+      "src/screens/CustomerCompareScreen.tsx",
+      "src/screens/compareCopy.ts",
+    ],
+    userFlow:
+      "Customer pastes shop URLs and sticker prices, ranks net pay after cashback, and taps Shop Now on the winner.",
+  },
+  {
     appFile: "app/privacy-notice.tsx",
     landmarks: [
       "currentPrivacyNoticeMarkdown",

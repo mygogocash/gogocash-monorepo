@@ -1,5 +1,6 @@
 import {
   extractOpenGraphPreview,
+  goLinkBrandTokenFromHost,
   isAllowedGoLinkPreviewHost,
   isPublicGoLinkPreviewAddress,
   parseGoLinkPreviewUrl,
@@ -24,6 +25,22 @@ describe('isAllowedGoLinkPreviewHost', () => {
     expect(isAllowedGoLinkPreviewHost('169.254.169.254')).toBe(false);
     expect(isAllowedGoLinkPreviewHost('localhost')).toBe(false);
     expect(isAllowedGoLinkPreviewHost('127.0.0.1')).toBe(false);
+  });
+});
+
+describe('goLinkBrandTokenFromHost', () => {
+  it('maps allowlisted marketplace hosts to GoLink brand tokens', () => {
+    expect(goLinkBrandTokenFromHost('s.shopee.co.th')).toBe('shopee');
+    expect(goLinkBrandTokenFromHost('shp.ee')).toBe('shopee');
+    expect(goLinkBrandTokenFromHost('www.lazada.co.th')).toBe('lazada');
+    expect(goLinkBrandTokenFromHost('vt.tiktok.com')).toBe('tiktok');
+    expect(goLinkBrandTokenFromHost('agoda.com')).toBe('agoda');
+    expect(goLinkBrandTokenFromHost('www.trip.com')).toBe('trip');
+  });
+
+  it('rejects hosts Compare must not fetch', () => {
+    expect(goLinkBrandTokenFromHost('evil.com')).toBeNull();
+    expect(goLinkBrandTokenFromHost('127.0.0.1')).toBeNull();
   });
 });
 

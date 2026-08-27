@@ -231,6 +231,14 @@ export function isBiometricUnlockEnabled(): boolean {
   return process.env.EXPO_PUBLIC_ENABLE_BIOMETRIC_UNLOCK === "1";
 }
 
+/**
+ * #2122 GoGoCompare. Fail-closed like biometric: only the literal `"1"`
+ * shows `/compare` and the shop chip. Unset must not enable.
+ */
+export function isCompareEnabled(): boolean {
+  return process.env.EXPO_PUBLIC_ENABLE_COMPARE === "1";
+}
+
 // Which profile menu hrefs are hidden by which flag. Shared by ALL
 // profileHubMenuItems consumers (profile hub, desktop rail, account popover) so
 // no menu surface can be missed when a flag flips.

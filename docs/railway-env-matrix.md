@@ -32,6 +32,8 @@ secrets to _function_, but not to boot.
 ```bash
 # minimum to boot: MONGO_URI already set. Add:
 railway variables --set 'NODE_ENV=production' --service gogocash-api
+# GoGoCompare (#2122). Fail-closed. Unset/0 404s POST /compare/rank.
+# railway variables --set 'COMPARE_ENABLED=1' --service gogocash-api
 
 # minimum to be USABLE (auth + Mongo-touching routes)
 railway variables --set 'JWT_SECRET=<SET_ME: openssl rand -hex 32 — customer JWT>' --service gogocash-api
@@ -334,6 +336,9 @@ railway variables --set 'EXPO_PUBLIC_EAS_PROJECT_ID=0039c25f-f88e-491d-8da9-85b8
 # GoGoPass customer visibility (BUILD-TIME). Pin 0 until gogopass-launch §6 sign-off.
 # Fail-open: unset ≠ "0" reveals membership UI — always set explicitly.
 railway variables --set 'EXPO_PUBLIC_ENABLE_GOGOPASS=0' --service app-web
+# GoGoCompare (#2122). Fail-closed. Unset must not enable. Rebuild required.
+# railway variables --set 'EXPO_PUBLIC_ENABLE_COMPARE=0' --service app-web
+# API (runtime): COMPARE_ENABLED=1 to open POST /compare/rank; unset 404s.
 # Web Billing public key (rcb_…). Never bake test_ keys into production images.
 # railway variables --set 'EXPO_PUBLIC_REVENUECAT_WEB_API_KEY=<SET_ME: rcb_…>' --service app-web
 ```

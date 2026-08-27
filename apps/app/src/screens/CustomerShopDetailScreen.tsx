@@ -15,6 +15,7 @@ import {
   AppState,
   Image,
   Platform,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -64,7 +65,10 @@ import {
   type TrackingPeriodStep,
 } from "@mobile/api/merchantMapper";
 import { getMobileEnv } from "@mobile/config/env";
-import { isInvolveXtraShopsEnabled } from "@mobile/config/featureFlags";
+import {
+  isCompareEnabled,
+  isInvolveXtraShopsEnabled,
+} from "@mobile/config/featureFlags";
 import {
   trackAffiliateLinkFailed,
   trackAffiliateLinkOpened,
@@ -1086,6 +1090,7 @@ function ShopHero({
   shop: ShopDetail;
 }) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
+  const tc = useCopy();
   const [bannerFailed, setBannerFailed] = useState(false);
   useEffect(() => {
     setBannerFailed(false);
@@ -1128,6 +1133,18 @@ function ShopHero({
         onShopNow={onShopNow}
         shop={shop}
       />
+      {isCompareEnabled() ? (
+        <Link asChild href="/compare">
+          <Pressable
+            accessibilityRole="link"
+            style={styles.compareChip}
+          >
+            <Text style={styles.compareChipText}>
+              {tc("Compare prices across apps")}
+            </Text>
+          </Pressable>
+        </Link>
+      ) : null}
     </View>
   );
 }
@@ -1879,6 +1896,17 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       justifyContent: "center",
       minWidth: 126,
       paddingHorizontal: 18,
+    },
+    compareChip: {
+      alignSelf: "flex-start",
+      marginTop: spacing.sm,
+      paddingVertical: spacing.xs,
+    },
+    compareChipText: {
+      color: colors.link,
+      fontFamily: typography.family,
+      fontSize: 14,
+      fontWeight: "600",
     },
     shopNowText: {
       color: colors.white,

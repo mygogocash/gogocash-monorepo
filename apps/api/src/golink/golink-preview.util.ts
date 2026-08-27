@@ -75,6 +75,28 @@ export function isAllowedGoLinkPreviewHost(hostname: string): boolean {
   );
 }
 
+/** Brand token used by GoLink match and Compare rank. Never fetches the URL. */
+export function goLinkBrandTokenFromHost(hostname: string): string | null {
+  const host = hostname
+    .replace(/^www\./i, '')
+    .replace(/\.$/, '')
+    .toLowerCase();
+  if (!isAllowedGoLinkPreviewHost(host)) {
+    return null;
+  }
+  const suffix = ALLOWED_HOST_SUFFIXES.find(
+    (candidate) => host === candidate || host.endsWith(`.${candidate}`),
+  );
+  if (!suffix) {
+    return null;
+  }
+  if (suffix === 'shp.ee') {
+    return 'shopee';
+  }
+  const token = suffix.split('.')[0];
+  return token || null;
+}
+
 /** Parse the user URL and enforce the pre-DNS part of the preview boundary. */
 export function parseGoLinkPreviewUrl(value: string): URL | null {
   let parsed: URL;
