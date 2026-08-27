@@ -21,7 +21,7 @@ Dockerfile ARG + EAS pins stay `"0"` until founder enable. PostHog flags never g
 
 ## Rank
 
-`POST /compare/rank` — 1–3 `{ url?, sticker_minor? }`. Host allowlist is GoLink's. Match catalog like GoLink (brand token). Estimates for **logged-in** members only: reconstruct gross from `commission_store` (already net) then `cappedConversionNet`. Guest: match metadata, no baht. Unmatched / zero-comm cannot be คุ้มสุด. Never return inbound bps or raw URLs.
+`POST /compare/rank` — 1–3 `{ url?, sticker_minor? }` plus optional ISO-2 `country` (default TH). Host allowlist is GoLink's. Match catalog like GoLink (brand token **and** `countryEligibilityClause`). Estimates for **logged-in** members only: reconstruct gross from `commission_store` (already net, 0–100) then `cappedConversionNet`. Guest: match metadata, no baht. Unmatched / zero-comm cannot be คุ้มสุด. Never return inbound bps or raw URLs. Winner Shop Now passes the member `region` into `openGoLinkTracked`.
 
 Winner CTA is existing Shop Now / `openGoLinkTracked`. Do not compose Involve links.
 

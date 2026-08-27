@@ -5,7 +5,9 @@ import {
   IsArray,
   IsInt,
   IsOptional,
+  IsString,
   IsUrl,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -55,4 +57,13 @@ export class CompareRankDto {
   @ValidateNested({ each: true })
   @Type(() => CompareRankItemDto)
   items!: CompareRankItemDto[];
+
+  @ApiPropertyOptional({
+    description: 'Member market ISO-2. Defaults to TH so rank cannot mint a VN row for a TH URL.',
+    example: 'TH',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Za-z]{2}$/)
+  country?: string;
 }

@@ -38,6 +38,7 @@ export class CompareController {
     const userId = req.user?.sub ?? req.user?.userId;
     return this.compareService.rank({
       items: body.items,
+      country: body.country,
       authenticated: typeof userId === 'string' && userId.length > 0,
     });
   }

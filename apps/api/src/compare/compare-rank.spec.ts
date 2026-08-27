@@ -58,6 +58,15 @@ describe('parseCustomerNetRatePercent', () => {
   it('returns null when there is no customer-facing rate', () => {
     expect(parseCustomerNetRatePercent({})).toBeNull();
   });
+
+  it('accepts commission_store with a trailing percent sign', () => {
+    expect(parseCustomerNetRatePercent({ commission_store: '7%' })).toBe(7);
+  });
+
+  it('rejects commission_store values above 100 so inbound bps cannot win', () => {
+    expect(parseCustomerNetRatePercent({ commission_store: 150 })).toBeNull();
+    expect(parseCustomerNetRatePercent({ commission_store: '700' })).toBeNull();
+  });
 });
 
 describe('estimateCashbackMinor', () => {

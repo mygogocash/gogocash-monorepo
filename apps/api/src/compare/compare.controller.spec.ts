@@ -34,6 +34,7 @@ describe('CompareController', () => {
     ).resolves.toEqual({ kit_id: 'paste', items: [] });
     expect(rank).toHaveBeenCalledWith({
       items: [{ url: 'https://shopee.co.th/p/1' }],
+      country: undefined,
       authenticated: true,
     });
   });

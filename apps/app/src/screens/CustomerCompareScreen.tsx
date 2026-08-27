@@ -39,6 +39,7 @@ import { isCompareEnabled } from "@mobile/config/featureFlags";
 import { normalizeGoLinkUrl } from "@mobile/features/golink";
 import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
 import { openGoLinkTracked } from "@mobile/features/useGoLinkResolution";
+import { useRegion } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -74,6 +75,7 @@ export function CustomerCompareScreen() {
   const router = useRouter();
   const { isAuthed, ready: authReady } = useAuthGuardSession();
   const session = useMobileSessionSnapshot();
+  const { region } = useRegion();
   const [slots, setSlots] = useState(EMPTY_SLOTS);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -122,6 +124,7 @@ export function CustomerCompareScreen() {
       const result = await postCompareRank({
         apiUrl: getMobileEnv().apiUrl,
         slots,
+        country: region,
         requestIdentity: resolveMobileSessionIdentity(session) ?? undefined,
       });
       setRankedPayload(payload);
@@ -185,7 +188,9 @@ export function CustomerCompareScreen() {
     try {
       const outcome = await openGoLinkTracked(offer, localUrl, {
         apiUrl: getMobileEnv().apiUrl,
+        region,
         requestIdentity: identity,
+        userId: identity.accountId,
       });
       const remedy = goLinkFailureRemedy(outcome);
       if (remedy === "consent") {

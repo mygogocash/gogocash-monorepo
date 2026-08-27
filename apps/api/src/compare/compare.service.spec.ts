@@ -1,3 +1,5 @@
+import { BadRequestException } from '@nestjs/common';
+
 import { CompareService } from './compare.service';
 
 function offerDoc(overrides: Record<string, unknown> = {}) {
@@ -12,6 +14,7 @@ function offerDoc(overrides: Record<string, unknown> = {}) {
     commission_store: 7,
     commissions: [],
     max_cap: 200,
+    countries_iso: ['TH'],
     ...overrides,
   };
 }
@@ -79,6 +82,79 @@ describe('CompareService.rank', () => {
     expect(result.items[0].net_pay_minor).toBe(93_000);
     expect(result.items[0].max_cap_minor).toBe(20_000);
     expect(result.items[0].is_winner).toBe(true);
+  });
+
+  it('scopes catalog match to the member market so TH URLs cannot mint VN rows', async () => {
+    const th = offerDoc({
+      offer_id: 11,
+      merchant_id: 22,
+      offer_name: 'Lazada',
+      offer_name_display: 'Lazada',
+      lookup_value: 'lazada',
+      countries_iso: ['TH'],
+    });
+    const vn = offerDoc({
+      _id: { toString: () => 'offer-mongo-vn' },
+      offer_id: 99,
+      merchant_id: 88,
+      offer_name: 'Lazada',
+      offer_name_display: 'Lazada',
+      lookup_value: 'lazada',
+      countries_iso: ['VN'],
+    });
+    const serviceWithBoth = new CompareService(
+      {
+        find: (filter: { countries_iso?: { $in: string[] } }) => {
+          offerFind(filter);
+          const allowed = filter.countries_iso?.$in ?? [];
+          const rows = [th, vn].filter((row) =>
+            row.countries_iso.some((iso) => allowed.includes(iso)),
+          );
+          return {
+            select: () => ({
+              limit: () => ({
+                lean: async () => rows,
+              }),
+            }),
+          };
+        },
+      } as never,
+      { findOne: () => ({ lean: feeFindOne }) } as never,
+    );
+
+    const result = await serviceWithBoth.rank({
+      authenticated: true,
+      country: 'TH',
+      items: [
+        {
+          url: 'https://www.lazada.co.th/products/1',
+          sticker_minor: 100_000,
+        },
+      ],
+    });
+
+    expect(offerFind).toHaveBeenCalledWith(
+      expect.objectContaining({
+        countries_iso: { $in: expect.arrayContaining(['TH']) },
+      }),
+    );
+    expect(result.items[0]).toMatchObject({
+      catalog_offer_id: 11,
+      merchant_id: 22,
+    });
+    expect(result.items[0].catalog_offer_id).not.toBe(99);
+  });
+
+  it('rejects duplicate client slots so two rows cannot share a winner mint URL', async () => {
+    await expect(
+      service.rank({
+        authenticated: true,
+        items: [
+          { slot: 0, url: 'https://shopee.co.th/a', sticker_minor: 100_000 },
+          { slot: 0, url: 'https://lazada.co.th/b', sticker_minor: 90_000 },
+        ],
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('rejects hosts that would require a scrape or SSRF fetch', async () => {

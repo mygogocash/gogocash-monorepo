@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
@@ -8,6 +8,7 @@ import {
   parseGoLinkPreviewUrl,
 } from 'src/golink/golink-preview.util';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { countryEligibilityClause } from 'src/utils/country';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
 import {
@@ -21,6 +22,19 @@ import {
   type CompareRankedItem,
 } from './compare-rank';
 import type { CompareRankItemDto } from './dto/compare-rank.dto';
+
+const COMPARE_OFFER_SOURCES = new Set([
+  'involve',
+  'optimise',
+  'manual',
+  'accesstrade',
+]);
+
+function compareOfferSource(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim().toLowerCase();
+  return COMPARE_OFFER_SOURCES.has(normalized) ? normalized : null;
+}
 
 type OfferMatch = {
   _id: { toString(): string };
@@ -52,11 +66,14 @@ export class CompareService {
   async rank(args: {
     items: CompareRankItemDto[];
     authenticated: boolean;
+    country?: string;
   }): Promise<{
     kit_id: string;
     estimates_visible: boolean;
     items: CompareRankedItem[];
   }> {
+    this.assertUniqueSlots(args.items);
+    const country = (args.country ?? 'TH').trim() || 'TH';
     const fee = args.authenticated
       ? await this.feeRateModel.findOne().lean()
       : null;
@@ -67,18 +84,18 @@ export class CompareService {
         ? Number(fee.max_cap)
         : null;
 
-    const ranked: CompareRankedItem[] = [];
-    for (let slot = 0; slot < args.items.length; slot += 1) {
-      ranked.push(
-        await this.rankItem({
+    const ranked = await Promise.all(
+      args.items.map((item, slot) =>
+        this.rankItem({
           slot,
-          item: args.items[slot],
+          item,
+          country,
           authenticated: args.authenticated,
           feeSystemPercent,
           feeMaxCap,
         }),
-      );
-    }
+      ),
+    );
 
     return {
       kit_id: COMPARE_KIT_PASTE,
@@ -87,9 +104,27 @@ export class CompareService {
     };
   }
 
+  private assertUniqueSlots(items: CompareRankItemDto[]): void {
+    const slots = items.map((item, index) =>
+      typeof item.slot === 'number' &&
+      Number.isInteger(item.slot) &&
+      item.slot >= 0 &&
+      item.slot <= 2
+        ? item.slot
+        : index,
+    );
+    if (new Set(slots).size !== slots.length) {
+      throw new BadRequestException({
+        code: 'COMPARE_DUPLICATE_SLOT',
+        message: 'Each compare slot can only be used once.',
+      });
+    }
+  }
+
   private async rankItem(args: {
     slot: number;
     item: CompareRankItemDto;
+    country: string;
     authenticated: boolean;
     feeSystemPercent: number | null;
     feeMaxCap: number | null;
@@ -138,7 +173,7 @@ export class CompareService {
       return blank('invalid_url');
     }
 
-    const offer = await this.matchOffer(brandToken);
+    const offer = await this.matchOffer(brandToken, args.country);
     if (!offer) {
       return { ...blank('unmatched'), brand_token: brandToken };
     }
@@ -172,7 +207,7 @@ export class CompareService {
         shop_id: offer._id.toString(),
         catalog_offer_id: catalogOfferId,
         merchant_id: merchantId,
-        source: typeof offer.source === 'string' ? offer.source : null,
+        source: compareOfferSource(offer.source),
         brand_name: brandName,
         mintable,
         max_cap_minor: maxCapMinor,
@@ -187,7 +222,7 @@ export class CompareService {
         shop_id: offer._id.toString(),
         catalog_offer_id: catalogOfferId,
         merchant_id: merchantId,
-        source: typeof offer.source === 'string' ? offer.source : null,
+        source: compareOfferSource(offer.source),
         brand_name: brandName,
         mintable,
         max_cap_minor: maxCapMinor,
@@ -195,14 +230,15 @@ export class CompareService {
     }
 
     const conversionCap = offerCap ?? args.feeMaxCap;
-    const expectedCbMinor = estimatesVisible
-      ? estimateCashbackMinor({
-          stickerMinor,
-          netRatePercent: netRate,
-          feeSystemPercent: args.feeSystemPercent as number,
-          maxCapMajor: conversionCap,
-        })
-      : null;
+    const expectedCbMinor =
+      estimatesVisible && args.feeSystemPercent != null
+        ? estimateCashbackMinor({
+            stickerMinor,
+            netRatePercent: netRate,
+            feeSystemPercent: args.feeSystemPercent,
+            maxCapMajor: conversionCap,
+          })
+        : null;
     const netPayMinor =
       expectedCbMinor != null
         ? Math.max(0, stickerMinor - expectedCbMinor)
@@ -215,7 +251,7 @@ export class CompareService {
       shop_id: offer._id.toString(),
       catalog_offer_id: catalogOfferId,
       merchant_id: merchantId,
-      source: typeof offer.source === 'string' ? offer.source : null,
+      source: compareOfferSource(offer.source),
       brand_name: brandName,
       mintable,
       expected_cb_minor: expectedCbMinor,
@@ -226,13 +262,18 @@ export class CompareService {
     };
   }
 
-  private async matchOffer(brandToken: string): Promise<OfferMatch | null> {
+  private async matchOffer(
+    brandToken: string,
+    country: string,
+  ): Promise<OfferMatch | null> {
     const safe = escapeRegexLiteral(brandToken);
+    const countryClause = countryEligibilityClause(country);
     const rows = await this.offerModel
       .find({
         disabled: { $ne: true },
         status: { $nin: ['pending_review', 'rejected'] },
         partner_availability: { $ne: 'unavailable' },
+        ...(countryClause ?? {}),
         $or: [
           { offer_name: { $regex: safe, $options: 'i' } },
           { offer_name_display: { $regex: safe, $options: 'i' } },

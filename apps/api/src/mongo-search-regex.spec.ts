@@ -6,6 +6,7 @@ const apiRoot = path.resolve(__dirname, '..');
 const mongoSearchSources = [
   'src/admin/admin.service.ts',
   'src/admin/transactions/transactions.service.ts',
+  'src/compare/compare.service.ts',
   'src/offer/offer.service.ts',
   'src/user/user.service.ts',
 ] as const;

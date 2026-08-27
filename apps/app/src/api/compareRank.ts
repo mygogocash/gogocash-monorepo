@@ -34,6 +34,93 @@ export type CompareRankResponse = {
   items: CompareRankedItem[];
 };
 
+const COMPARE_STATUSES = new Set<CompareItemStatus>([
+  "matched",
+  "unmatched",
+  "invalid_url",
+  "zero_commission",
+  "needs_price",
+]);
+
+const COMPARE_SOURCES = new Set(["involve", "optimise", "manual", "accesstrade"]);
+
+function compareRankError(): Error {
+  return new Error("Invalid compare rank response.");
+}
+
+function optionalString(value: unknown): string | null {
+  if (value == null) return null;
+  if (typeof value !== "string") throw compareRankError();
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function optionalInt(value: unknown): number | null {
+  if (value == null) return null;
+  if (typeof value !== "number" || !Number.isInteger(value)) {
+    throw compareRankError();
+  }
+  return value;
+}
+
+function parseRankedItem(value: unknown): CompareRankedItem {
+  if (!value || typeof value !== "object") {
+    throw compareRankError();
+  }
+  const row = value as Record<string, unknown>;
+  const slot = optionalInt(row.slot);
+  if (slot == null || slot < 0 || slot > 2) {
+    throw compareRankError();
+  }
+  if (typeof row.status !== "string" || !COMPARE_STATUSES.has(row.status as CompareItemStatus)) {
+    throw compareRankError();
+  }
+  if (typeof row.mintable !== "boolean" || typeof row.is_winner !== "boolean") {
+    throw compareRankError();
+  }
+  const sourceRaw = optionalString(row.source)?.toLowerCase() ?? null;
+  const source = sourceRaw && COMPARE_SOURCES.has(sourceRaw) ? sourceRaw : null;
+  const item: CompareRankedItem = {
+    slot,
+    status: row.status as CompareItemStatus,
+    brand_token: optionalString(row.brand_token),
+    shop_id: optionalString(row.shop_id),
+    catalog_offer_id: optionalInt(row.catalog_offer_id),
+    merchant_id: optionalInt(row.merchant_id),
+    source,
+    brand_name: optionalString(row.brand_name),
+    mintable: row.mintable,
+    expected_cb_minor: optionalInt(row.expected_cb_minor),
+    sticker_minor: optionalInt(row.sticker_minor),
+    net_pay_minor: optionalInt(row.net_pay_minor),
+    max_cap_minor: optionalInt(row.max_cap_minor),
+    is_winner: row.is_winner,
+  };
+  if (item.mintable && (!item.shop_id || item.catalog_offer_id == null || item.merchant_id == null)) {
+    throw compareRankError();
+  }
+  return item;
+}
+
+export function parseCompareRankResponse(body: unknown): CompareRankResponse {
+  if (!body || typeof body !== "object") {
+    throw compareRankError();
+  }
+  const payload = body as Record<string, unknown>;
+  const kitId = optionalString(payload.kit_id);
+  if (!kitId || typeof payload.estimates_visible !== "boolean") {
+    throw compareRankError();
+  }
+  if (!Array.isArray(payload.items) || payload.items.length > COMPARE_MAX_SLOTS) {
+    throw compareRankError();
+  }
+  return {
+    kit_id: kitId,
+    estimates_visible: payload.estimates_visible,
+    items: payload.items.map(parseRankedItem),
+  };
+}
+
 export type CompareSlotInput = {
   url: string;
   priceBaht: string;
@@ -76,6 +163,7 @@ export function buildCompareRankItems(
 export async function postCompareRank(args: {
   apiUrl: string;
   slots: readonly CompareSlotInput[];
+  country?: string;
   requestIdentity?: MobileSessionIdentity;
 }): Promise<CompareRankResponse> {
   const client = await getSharedMobileApiClient(args.apiUrl);
@@ -83,14 +171,18 @@ export async function postCompareRank(args: {
     throw new Error("No mobile session store is available.");
   }
   const items = buildCompareRankItems(args.slots);
-  return client.post<CompareRankResponse>(
+  const body = await client.post<unknown>(
     "/compare/rank",
-    { items },
+    {
+      items,
+      ...(args.country ? { country: args.country } : {}),
+    },
     undefined,
     args.requestIdentity
       ? { expectedSessionIdentity: args.requestIdentity }
       : undefined,
   );
+  return parseCompareRankResponse(body);
 }
 
 export function formatMinorBaht(minor: number): string {

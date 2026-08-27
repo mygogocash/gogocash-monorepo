@@ -4,6 +4,7 @@ import { translateCopy } from "@mobile/i18n/messages";
 import {
   buildCompareRankItems,
   formatMinorBaht,
+  parseCompareRankResponse,
 } from "@mobile/api/compareRank";
 import { compareCopy } from "@mobile/screens/compareCopy";
 
@@ -29,6 +30,49 @@ describe("buildCompareRankItems", () => {
     ).toEqual([
       { slot: 0, url: "https://shopee.co.th/item/1", sticker_minor: 1000 },
     ]);
+  });
+});
+
+describe("parseCompareRankResponse", () => {
+  it("narrows a valid rank payload used for Shop Now mint", () => {
+    expect(
+      parseCompareRankResponse({
+        kit_id: "paste",
+        estimates_visible: true,
+        items: [
+          {
+            slot: 0,
+            status: "matched",
+            brand_token: "shopee",
+            shop_id: "abc",
+            catalog_offer_id: 11,
+            merchant_id: 22,
+            source: "involve",
+            brand_name: "Shopee",
+            mintable: true,
+            expected_cb_minor: 7000,
+            sticker_minor: 100000,
+            net_pay_minor: 93000,
+            max_cap_minor: 20000,
+            is_winner: true,
+          },
+        ],
+      }),
+    ).toMatchObject({
+      kit_id: "paste",
+      estimates_visible: true,
+      items: [{ slot: 0, catalog_offer_id: 11, merchant_id: 22, is_winner: true }],
+    });
+  });
+
+  it("rejects a payload that could mint with junk ids", () => {
+    expect(() =>
+      parseCompareRankResponse({
+        kit_id: "paste",
+        estimates_visible: true,
+        items: [{ slot: 0, status: "matched", mintable: true, is_winner: true }],
+      }),
+    ).toThrow(/compare rank/i);
   });
 });
 

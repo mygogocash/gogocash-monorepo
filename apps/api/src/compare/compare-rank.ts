@@ -60,10 +60,10 @@ export function parseCustomerNetRatePercent(offer: {
   commission_store?: unknown;
   commissions?: unknown;
 }): number | null {
-  const storeRate = Number(
-    String(offer.commission_store ?? '').replace(/%/g, ''),
-  );
-  if (Number.isFinite(storeRate) && storeRate > 0) {
+  const storeRaw = String(offer.commission_store ?? '').trim();
+  const storeMatch = storeRaw.match(/^([\d.]+)\s*%?$/);
+  const storeRate = storeMatch ? Number(storeMatch[1]) : Number.NaN;
+  if (Number.isFinite(storeRate) && storeRate > 0 && storeRate <= 100) {
     return storeRate;
   }
   const partnerRate = bestPartnerPercent(offer.commissions);

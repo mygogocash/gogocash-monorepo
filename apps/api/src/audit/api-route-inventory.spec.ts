@@ -263,11 +263,15 @@ describe('API route inventory', () => {
     // /auth/link/email-password. Member-owned attach of a verified email +
     // Firebase password uid onto the current session; Firebase + terms +
     // rate-limit. Does not mint a second cashback account.
+    // +1 controller / +1 path / +1 public 2026-08-27: POST /compare/rank
+    // (#2122). OptionalFirebaseAuthGuard + RateLimitGuard; COMPARE_ENABLED
+    // fail-closed 404s before catalog lookup. Public because guests may rank
+    // hosts; baht estimates stay member-only after JWT verify.
     expect(inventory.counts).toEqual({
-      total: 444,
-      controllers: 66,
-      paths: 385,
-      public: 70,
+      total: 445,
+      controllers: 67,
+      paths: 386,
+      public: 71,
       authenticated: 98,
       role_gated: 269,
       partner_scoped: 1,
@@ -342,6 +346,11 @@ describe('API route inventory', () => {
     expect(findRoute(inventory, 'POST', '/auth/mobile/init')).toMatchObject({
       classification: 'public',
       guards: ['RateLimitGuard'],
+      roles: [],
+    });
+    expect(findRoute(inventory, 'POST', '/compare/rank')).toMatchObject({
+      classification: 'public',
+      guards: ['OptionalFirebaseAuthGuard', 'RateLimitGuard'],
       roles: [],
     });
     expect(findRoute(inventory, 'POST', '/gototrack/detect')).toMatchObject({

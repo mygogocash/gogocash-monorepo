@@ -44,7 +44,14 @@ describe("Compare fail-closed pins", () => {
     const eas = JSON.parse(
       fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
     ) as { build: Record<string, { env?: Record<string, string> }> };
-    for (const name of ["closedtest", "beta", "production"]) {
+    for (const name of [
+      "development",
+      "preview",
+      "closedtest",
+      "beta",
+      "gototrack",
+      "production",
+    ]) {
       expect(eas.build[name].env?.EXPO_PUBLIC_ENABLE_COMPARE).toBe("0");
     }
   });
@@ -70,5 +77,16 @@ describe("Compare fail-closed pins", () => {
     expect(shop).toContain('href="/compare"');
     expect(screen).toContain("isCompareEnabled()");
     expect(screen).toContain('Redirect href="/"');
+  });
+
+  it("pins Shop Now to the ranked payload URL and the member region", () => {
+    const screen = fs.readFileSync(
+      path.join(mobileRoot, "src/screens/CustomerCompareScreen.tsx"),
+      "utf8",
+    );
+    expect(screen).toContain("rankedPayload.find((item) => item.slot === winner.slot)");
+    expect(screen).not.toMatch(/handleWinner[\s\S]*slots\[/);
+    expect(screen).toContain("useRegion()");
+    expect(screen).toContain("region,");
   });
 });
