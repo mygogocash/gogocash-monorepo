@@ -12,10 +12,10 @@ Issue #2122 / Linear GGC-293. Rank platforms on **จ่ายสุทธิ = 
 
 ## Flags
 
-| Side | Env | Open when |
-| --- | --- | --- |
-| App | `EXPO_PUBLIC_ENABLE_COMPARE` | literal `"1"` (fail-closed) |
-| API | `COMPARE_ENABLED` | literal `"1"` else `POST /compare/rank` 404s |
+| Side | Env                          | Open when                                    |
+| ---- | ---------------------------- | -------------------------------------------- |
+| App  | `EXPO_PUBLIC_ENABLE_COMPARE` | literal `"1"` (fail-closed)                  |
+| API  | `COMPARE_ENABLED`            | literal `"1"` else `POST /compare/rank` 404s |
 
 Dockerfile ARG + EAS pins stay `"0"` until founder enable. PostHog flags never gate mint or estimates.
 
@@ -27,6 +27,6 @@ Winner CTA is existing Shop Now / `openGoLinkTracked`. Do not compose Involve li
 
 ## P1 kit hub
 
-Hub on `/compare` lists the eight locked slugs. `/compare/[kit]` is leave-home → return-home playbook. CTAs mint public partner search/city URLs through existing Shop Now / GoLink — never Involve composers. No invented fares. Pattaya and Bangkok weekend omit flight rows. Osaka USJ/Disney/JR have no mint URL. Pre-trip packing rows use Shopee/Lazada search URLs. Native share is a static template. Reminders are not in this slice.
+Hub on `/compare` lists the eight locked slugs. `/compare/[kit]` is leave-home → return-home playbook. CTAs mint public partner search/city URLs through existing Shop Now / GoLink — never Involve composers. No invented fares. Pattaya and Bangkok weekend omit flight rows. Osaka USJ/Disney/JR have no mint URL. Pre-trip packing rows use Shopee/Lazada search URLs. LINE/OS share stays locked until 20 `compare_winner_click` events; the template is static and includes the kit city. At most one reminder per kit (shop packing 24h, travel flight/hotel/grab 72h).
 
 Frozen: Shop / GoLink / nav / wallet restyle. No 9th city.

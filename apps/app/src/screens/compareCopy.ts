@@ -29,4 +29,7 @@ export const compareCopy = {
   shareKit: "Share this kit",
   packingHeading: "Pre-trip shop",
   kitMissing: "That trip kit is not on the list",
+  shareKitLocked: "Share unlocks after 20 winner clicks",
+  reminderAction: "Set one reminder",
+  reminderSet: "Reminder already set for this kit",
 } as const;

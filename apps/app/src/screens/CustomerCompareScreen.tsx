@@ -1,12 +1,6 @@
 import { Link, Redirect, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import {
   trackCompareKitOpen,
@@ -47,6 +41,7 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { compareCopy } from "@mobile/screens/compareCopy";
 import { listCompareKits } from "@mobile/screens/compare/kitCatalog";
+import { recordCompareWinnerClick } from "@mobile/screens/compare/kitShare";
 
 const EMPTY_SLOTS: CompareSlotInput[] = [
   { url: "", priceBaht: "" },
@@ -157,6 +152,7 @@ export function CustomerCompareScreen() {
       kitId: "paste",
       brandToken: winner.brand_token,
     });
+    recordCompareWinnerClick();
     const pinned = rankedPayload.find((item) => item.slot === winner.slot);
     const localUrl = pinned?.url;
     if (
@@ -199,9 +195,12 @@ export function CustomerCompareScreen() {
         return;
       }
       if (remedy === "coverage") {
-        showToast(tc("Cashback isn't available for this shop's products yet."), {
-          durationMs: motion.duration.toastLong,
-        });
+        showToast(
+          tc("Cashback isn't available for this shop's products yet."),
+          {
+            durationMs: motion.duration.toastLong,
+          },
+        );
         return;
       }
       if (remedy === "notice") {
@@ -215,7 +214,9 @@ export function CustomerCompareScreen() {
   const reviewTermsForConsentWall = () => {
     if (requestLegalAcceptancePrompt() === 0) {
       showToast(
-        tc("We could not open the Terms right now. Please try again in a moment."),
+        tc(
+          "We could not open the Terms right now. Please try again in a moment.",
+        ),
         { durationMs: motion.duration.toastLong },
       );
       return;
@@ -307,7 +308,8 @@ export function CustomerCompareScreen() {
           {estimatesVisible && item.expected_cb_minor != null ? (
             <>
               <Text style={styles.metric}>
-                {tc(compareCopy.estCashback)} {formatMinorBaht(item.expected_cb_minor)}
+                {tc(compareCopy.estCashback)}{" "}
+                {formatMinorBaht(item.expected_cb_minor)}
                 {" · "}
                 {tc(compareCopy.estimateNote)}
               </Text>
@@ -320,7 +322,8 @@ export function CustomerCompareScreen() {
           ) : null}
           {estimatesVisible && item.max_cap_minor != null ? (
             <Text style={styles.metric}>
-              {tc(compareCopy.maxCashback)} {formatMinorBaht(item.max_cap_minor)}
+              {tc(compareCopy.maxCashback)}{" "}
+              {formatMinorBaht(item.max_cap_minor)}
             </Text>
           ) : null}
         </View>

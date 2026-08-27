@@ -163,7 +163,13 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   },
   {
     appFile: "app/compare/[kit].tsx",
-    landmarks: ["compareCopy.shareKit", "getCompareKit"],
+    landmarks: [
+      "compareCopy.shareKit",
+      "compareCopy.shareKitLocked",
+      "compareCopy.reminderAction",
+      "isCompareKitShareUnlocked",
+      "getCompareKit",
+    ],
     routeId: "compareKit",
     routeMarkers: ["CustomerCompareKitScreen"],
     screenFiles: [
@@ -378,7 +384,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   },
   {
     appFile: "app/profile/link-email.tsx",
-    expectedLinks: ["router.replace(\"/\")"],
+    expectedLinks: ['router.replace("/")'],
     landmarks: [
       "Link email and create a password",
       "Verify an email you own, then create a password",

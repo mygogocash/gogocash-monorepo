@@ -37,6 +37,17 @@ import {
   getCompareKit,
   type CompareKitRow,
 } from "@mobile/screens/compare/kitCatalog";
+import {
+  defaultReminderKindForKit,
+  rememberCompareKitReminder,
+  scheduledCompareKitSlugs,
+} from "@mobile/screens/compare/kitReminder";
+import {
+  compareKitShareTemplate,
+  getCompareWinnerClickCount,
+  isCompareKitShareUnlocked,
+  recordCompareWinnerClick,
+} from "@mobile/screens/compare/kitShare";
 import { compareOfferFromRank } from "@mobile/screens/compareGoLinkMint";
 
 export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
@@ -53,6 +64,8 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
   const [error, setError] = useState<string | null>(null);
   const [consentWallOffer, setConsentWallOffer] =
     useState<GoLinkOfferLike | null>(null);
+  const [winnerClicks, setWinnerClicks] = useState(getCompareWinnerClickCount);
+  const [reminderSlugs, setReminderSlugs] = useState(scheduledCompareKitSlugs);
   const { show: showToast } = useToast();
 
   useEffect(() => {
@@ -60,7 +73,9 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
     trackCompareKitOpen({ kitId: kit.slug });
     const indexed = kit.rows
       .map((item, index) => ({ index, url: item.url }))
-      .filter((item): item is { index: number; url: string } => Boolean(item.url));
+      .filter((item): item is { index: number; url: string } =>
+        Boolean(item.url),
+      );
     if (indexed.length === 0) return;
     void (async () => {
       const next: Record<number, CompareRankedItem> = {};
@@ -108,6 +123,7 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
       kitId: kit.slug,
       brandToken: ranked.brand_token,
     });
+    setWinnerClicks(recordCompareWinnerClick());
     const identity = resolveMobileSessionIdentity(session);
     if (!identity) {
       router.push(loginHref as never);
@@ -126,9 +142,12 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
         return;
       }
       if (remedy === "coverage") {
-        showToast(tc("Cashback isn't available for this shop's products yet."), {
-          durationMs: motion.duration.toastLong,
-        });
+        showToast(
+          tc("Cashback isn't available for this shop's products yet."),
+          {
+            durationMs: motion.duration.toastLong,
+          },
+        );
         return;
       }
       if (remedy === "notice") {
@@ -142,7 +161,9 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
   const reviewTermsForConsentWall = () => {
     if (requestLegalAcceptancePrompt() === 0) {
       showToast(
-        tc("We could not open the Terms right now. Please try again in a moment."),
+        tc(
+          "We could not open the Terms right now. Please try again in a moment.",
+        ),
         { durationMs: motion.duration.toastLong },
       );
       return;
@@ -150,10 +171,29 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
     setConsentWallOffer(null);
   };
 
+  const shareUnlocked = isCompareKitShareUnlocked(winnerClicks);
+  const reminderAlreadySet = reminderSlugs.includes(kit.slug);
+
   const shareKit = () => {
+    if (!isCompareKitShareUnlocked(winnerClicks)) return;
     void Share.share({
-      message: `${tc(kit.title)}\n${tc(kit.subtitle)}`,
+      message: compareKitShareTemplate({
+        city: kit.destination,
+        kitTitle: tc(kit.title),
+      }),
     });
+  };
+
+  const setReminder = () => {
+    const kind = defaultReminderKindForKit(kit.rows.map((row) => row.kind));
+    const decision = rememberCompareKitReminder(kit.slug, kind);
+    if (!decision.ok) {
+      showToast(tc(compareCopy.reminderSet), {
+        durationMs: motion.duration.toastLong,
+      });
+      return;
+    }
+    setReminderSlugs(scheduledCompareKitSlugs());
   };
 
   return (
@@ -162,9 +202,20 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
       title={tc(kit.title)}
     >
       <Text style={styles.intro}>{tc(kit.subtitle)}</Text>
-      <Pressable accessibilityRole="button" onPress={shareKit}>
-        <Text style={styles.share}>{tc(compareCopy.shareKit)}</Text>
-      </Pressable>
+      {shareUnlocked ? (
+        <Pressable accessibilityRole="button" onPress={shareKit}>
+          <Text style={styles.share}>{tc(compareCopy.shareKit)}</Text>
+        </Pressable>
+      ) : (
+        <Text style={styles.status}>{tc(compareCopy.shareKitLocked)}</Text>
+      )}
+      {reminderAlreadySet ? (
+        <Text style={styles.status}>{tc(compareCopy.reminderSet)}</Text>
+      ) : (
+        <Pressable accessibilityRole="button" onPress={setReminder}>
+          <Text style={styles.share}>{tc(compareCopy.reminderAction)}</Text>
+        </Pressable>
+      )}
       {error ? <Text style={styles.error}>{error}</Text> : null}
       {kit.rows.map((item, slot) => {
         const ranked = rankedBySlot[slot];
