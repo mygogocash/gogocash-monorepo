@@ -69,6 +69,7 @@ describe("filterGoGoPassMenuItems", () => {
   it("given the flag unset > then the menu is returned unchanged (GoGoPass row included)", () => {
     delete process.env.EXPO_PUBLIC_ENABLE_GOGOPASS;
     delete process.env.EXPO_PUBLIC_ENABLE_SPEND;
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_COMPARE", "1");
     const labels = filterGoGoPassMenuItems(profileHubMenuItems).map(
       (item) => item.label,
     );
@@ -77,6 +78,7 @@ describe("filterGoGoPassMenuItems", () => {
   });
 
   it('given the flag "0" > then only the /membership (GoGoPass) row is dropped, order preserved', () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_COMPARE", "1");
     vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "0");
     const filtered = filterGoGoPassMenuItems(profileHubMenuItems);
     expect(filtered.map((item) => item.label)).toEqual(
