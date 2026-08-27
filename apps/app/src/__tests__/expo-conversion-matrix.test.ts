@@ -106,6 +106,11 @@ const profileDetailBatchRoutes = [
     routeId: "profileVerifyPhone",
   },
   {
+    component: "CustomerProfileLinkEmailScreen",
+    file: "apps/app/app/profile/link-email.tsx",
+    routeId: "profileLinkEmail",
+  },
+  {
     component: "Redirect",
     file: "apps/app/app/profile/my-rating.tsx",
     routeId: "profileRating",

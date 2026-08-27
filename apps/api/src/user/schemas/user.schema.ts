@@ -215,6 +215,15 @@ export class User {
   @Prop({ type: String, required: false })
   id_facebook?: string;
 
+  /**
+   * Firebase password uid attached from Profile (`POST /auth/link/email-password`).
+   * Not stored in `id_firebase` — that field already holds the original LINE /
+   * social uid. `signInFirebase` resolves `sign_in_provider === 'password'`
+   * against this field so email login keeps the same account.
+   */
+  @Prop({ type: String, required: false })
+  id_password?: string;
+
   @Prop({ default: false })
   email_verified: boolean;
 
@@ -379,7 +388,12 @@ UserSchema.index(
 // `id_line` predates this index. If a duplicate pair exists in an environment,
 // the build fails there and must be reconciled before it can be created; see the
 // same operator step `uniq_user_id_telegram` needed.
-for (const field of ['id_line', 'id_google', 'id_facebook'] as const) {
+for (const field of [
+  'id_line',
+  'id_google',
+  'id_facebook',
+  'id_password',
+] as const) {
   UserSchema.index(
     { [field]: 1 },
     {

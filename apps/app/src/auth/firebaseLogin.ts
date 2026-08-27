@@ -29,6 +29,7 @@ export type BackendLoginResponse = {
     avatar_url?: string;
     membership_tier?: string;
     provider?: string;
+    id_password?: string;
   };
 };
 
@@ -88,6 +89,7 @@ function toFirebaseLoginExchangeError(
     typeof payload?.message === "string" ? payload.message.toLowerCase() : "";
   const phoneLinkRequired =
     code === "PHONE_LINK_REQUIRED" ||
+    code === "EMAIL_LINK_REQUIRED" ||
     (status === 401 &&
       (message.includes("not linked") ||
         message.includes("original method") ||
@@ -115,7 +117,9 @@ function toFirebaseLoginExchangeError(
 }
 
 // Maps the backend envelope into the persisted mobile session.
-export function mapLoginResponseToMobileSession(response: BackendLoginResponse): MobileSession {
+export function mapLoginResponseToMobileSession(
+  response: BackendLoginResponse,
+): MobileSession {
   const token = response.token?.trim();
   if (!token) {
     throw new Error("Backend login response is missing the session token.");
@@ -124,7 +128,10 @@ export function mapLoginResponseToMobileSession(response: BackendLoginResponse):
   const user = response.user ?? {};
   const session: MobileSession = {
     access_token: token,
-    provider: typeof user.provider === "string" && user.provider.trim() ? user.provider : "firebase",
+    provider:
+      typeof user.provider === "string" && user.provider.trim()
+        ? user.provider
+        : "firebase",
   };
 
   const refreshToken = response.refresh_token?.trim();
@@ -145,7 +152,11 @@ export function mapLoginResponseToMobileSession(response: BackendLoginResponse):
   if (user.id_telegram) session.id_telegram = user.id_telegram;
   if (user.avatar_url) session.avatar_url = user.avatar_url;
   if (user.membership_tier) session.membership_tier = user.membership_tier;
-  if (typeof response.is_new_user === "boolean") session.is_new_user = response.is_new_user;
+  if (typeof user.id_password === "string" && user.id_password.trim()) {
+    session.has_email_password = true;
+  }
+  if (typeof response.is_new_user === "boolean")
+    session.is_new_user = response.is_new_user;
   if (response.auth_flow) session.auth_flow = response.auth_flow;
 
   return session;
@@ -211,7 +222,9 @@ export async function exchangeFirebaseIdToken({
     method: "POST",
   });
 
-  const payload = (await response.json().catch(() => ({}))) as BackendLoginResponse & {
+  const payload = (await response
+    .json()
+    .catch(() => ({}))) as BackendLoginResponse & {
     code?: string;
     message?: string;
   };

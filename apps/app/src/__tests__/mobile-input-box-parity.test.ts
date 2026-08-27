@@ -117,6 +117,10 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
     why: "Phone number 52, OTP 58.",
   },
   {
+    file: "src/screens/CustomerProfileLinkEmailScreen.tsx",
+    why: "Email/OTP/password fields at 48; matches the auth email form, not Personal Information.",
+  },
+  {
     file: "src/screens/CustomerAccountSettingsScreen.tsx",
     why: "Password field is already 44 but at radius 12 / 1px.",
   },

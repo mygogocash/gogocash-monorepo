@@ -29,6 +29,7 @@ import {
 import {
   FirebaseIdTokenDto,
   LineAuthDto,
+  LinkEmailPasswordDto,
   LinkLineDto,
   MiniPaySiweDto,
   MiniPaySiweLinkDto,
@@ -338,6 +339,7 @@ export class AuthController {
     // Register/sign in the user
     const user = await this.auth.signInFirebase(token, body, {
       allowPhoneRegistration: true,
+      allowPasswordRegistration: true,
     });
 
     // Skips itself when auth_flow is 'register'; this endpoint also serves
@@ -505,6 +507,30 @@ export class AuthController {
     const token = body.idToken ? body.idToken : null;
     if (!token) throw new UnauthorizedException('Missing token');
     return this.auth.verifyPhone(token, id);
+  }
+
+  @Post('link/email-password')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('current_required')
+  @RateLimit({ windowMs: 60_000, max: 10 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: LinkEmailPasswordDto })
+  @ApiOperation({
+    summary:
+      'Link a verified email and Firebase password to the current member',
+  })
+  @ApiResponse({ status: 201, description: 'Email linked' })
+  async linkEmailPassword(
+    @Req() req: Request,
+    @Body() body: LinkEmailPasswordDto,
+  ) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    if (!body.idToken) throw new UnauthorizedException('Missing token');
+    if (!body.temp_token) {
+      throw new UnauthorizedException('Missing email verification token');
+    }
+    return this.auth.linkEmailPassword(body.idToken, id, body.temp_token);
   }
 
   // ── Social account linking (Profile → "Link to your Social Media") ────────

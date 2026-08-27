@@ -54,6 +54,9 @@ describe("Expo home design parity", () => {
     expect(homeFile).toContain("height: homeLayout.topBrandGridHeight");
     expect(homeFile).toContain("height: homeLayout.topBrandGridHeight");
     expect(homeFile).toContain("CustomerMobileBottomNav");
+    expect(readMobileFile("src/screens/home/MobileTabletHomeHeader.tsx")).toContain(
+      "LineMiniAppStoreLaunchSection",
+    );
     expect(homeFile).not.toContain('webHomeSectionOrder.includes("goLinkBanner")');
   });
 

@@ -77,6 +77,7 @@ type MockUser = {
   _id: { toString: () => string };
   id_firebase?: string;
   id_line?: string;
+  id_password?: string;
   disabled?: boolean;
   email?: string;
   email_verified?: boolean;
@@ -118,6 +119,7 @@ function makeService(
     findOne: jest.fn(),
     update: jest.fn(),
     claimVerifiedPhone: jest.fn(),
+    claimVerifiedEmail: jest.fn(),
     createFromFirebase: jest.fn(),
     // Duplicate-binding preflight (#620B). 0 and 1 both mean "not ambiguous";
     // the tests that need the ambiguous state override this with 2.
@@ -431,6 +433,75 @@ describe('AuthService', () => {
       );
     });
 
+    it('signInFirebase > given a verified email but no id_password on log-in > then it refuses to mint a second account', async () => {
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(null),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'password-uid',
+        email: 'member@gogocash.co',
+        email_verified: true,
+        firebase: { sign_in_provider: 'password' },
+      });
+
+      await expect(
+        service.signInFirebase('id-token', {
+          country: 'TH',
+          age_attested: true,
+        } as any),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: 'EMAIL_LINK_REQUIRED',
+        }),
+      });
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given a LINE account resolved by id_password > then it keeps the original LINE identity even when Firebase email is unverified', async () => {
+      const linked = makeUser({
+        id_firebase: 'line_U123',
+        id_password: 'password-uid',
+        email: 'member@gogocash.co',
+        email_verified: true,
+        provider: 'line',
+      });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest
+            .fn()
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(linked),
+          update: jest.fn().mockResolvedValue(linked),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'password-uid',
+        email: 'member@gogocash.co',
+        email_verified: false,
+        firebase: { sign_in_provider: 'password' },
+      });
+
+      const result = await service.signInFirebase('id-token', {
+        country: 'TH',
+      } as any);
+
+      expect(result.auth_flow).toBe('login');
+      expect(userService.findOne).toHaveBeenNthCalledWith(2, {
+        id_password: 'password-uid',
+      });
+      expect(userService.findOne).toHaveBeenCalledTimes(2);
+      expect(userService.update).toHaveBeenCalledWith(
+        linked._id,
+        expect.objectContaining({
+          id_firebase: 'line_U123',
+          provider: 'line',
+        }),
+      );
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
     it('signInFirebase > given an unknown phone identity and omitted options > then it fails closed', async () => {
       const { service, userService } = makeService({
         userService: {
@@ -494,7 +565,9 @@ describe('AuthService', () => {
       });
 
       await expect(
-        service.signInFirebase('id-token', { country: 'TH' } as any),
+        service.signInFirebase('id-token', { country: 'TH' } as any, {
+          allowPasswordRegistration: true,
+        }),
       ).rejects.toMatchObject({
         response: expect.objectContaining({
           code: 'AGE_ATTESTATION_REQUIRED',
@@ -516,10 +589,14 @@ describe('AuthService', () => {
       });
 
       await expect(
-        service.signInFirebase('id-token', {
-          country: 'TH',
-          age_attested: false,
-        } as any),
+        service.signInFirebase(
+          'id-token',
+          {
+            country: 'TH',
+            age_attested: false,
+          } as any,
+          { allowPasswordRegistration: true },
+        ),
       ).rejects.toMatchObject({
         response: expect.objectContaining({
           code: 'AGE_ATTESTATION_REQUIRED',
@@ -566,11 +643,15 @@ describe('AuthService', () => {
         firebase: { sign_in_provider: 'password' },
       });
 
-      const result = await service.signInFirebase('id-token', {
-        address: '',
-        referral_id: '',
-        age_attested: true,
-      } as any);
+      const result = await service.signInFirebase(
+        'id-token',
+        {
+          address: '',
+          referral_id: '',
+          age_attested: true,
+        } as any,
+        { allowPasswordRegistration: true },
+      );
 
       expect(result.is_new_user).toBe(true);
       expect(result.auth_flow).toBe('register');
@@ -712,7 +793,6 @@ describe('AuthService', () => {
     });
 
     it('signInFirebase > given an unverified email identity > then it cannot relink an existing account by email', async () => {
-      const victim = makeUser({ id_firebase: 'victim-line-id' });
       const attacker = makeUser({
         id_firebase: 'attacker-password-id',
         email: 'member@gogocash.co',
@@ -722,7 +802,7 @@ describe('AuthService', () => {
           findOne: jest
             .fn()
             .mockResolvedValueOnce(null)
-            .mockResolvedValueOnce(victim),
+            .mockResolvedValueOnce(null),
           createFromFirebase: jest.fn().mockResolvedValue(attacker),
         },
       });
@@ -733,17 +813,18 @@ describe('AuthService', () => {
         firebase: { sign_in_provider: 'password' },
       });
 
-      const result = await service.signInFirebase(
-        'id-token',
-        { country: 'TH', age_attested: true } as any,
-        { allowPhoneRegistration: false },
-      );
-
-      expect(result.auth_flow).toBe('register');
-      expect(userService.update).not.toHaveBeenCalled();
-      expect(userService.createFromFirebase).toHaveBeenCalledWith(
-        expect.objectContaining({ id_firebase: 'attacker-password-id' }),
-      );
+      await expect(
+        service.signInFirebase(
+          'id-token',
+          { country: 'TH', age_attested: true } as any,
+          { allowPhoneRegistration: false },
+        ),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: 'EMAIL_LINK_REQUIRED',
+        }),
+      });
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
     });
 
     it('signInFirebase > given a verified email identity > then it may link the matching account', async () => {
@@ -950,20 +1031,27 @@ describe('AuthService', () => {
         firebase: { sign_in_provider: 'password' },
       });
 
-      const result = await service.signInFirebase('id-token', {
-        address: '',
-        referral_id: 'null',
-        age_attested: true,
-      } as any);
+      const result = await service.signInFirebase(
+        'id-token',
+        {
+          address: '',
+          referral_id: 'null',
+          age_attested: true,
+        } as any,
+        { allowPasswordRegistration: true },
+      );
 
       expect(result.is_new_user).toBe(true);
       expect(result.auth_flow).toBe('register');
       expect(result.token).toBe('signed.jwt.token');
       expect(result.refresh_token).toBe('signed.refresh.token');
       expect(userService.createFromFirebase).toHaveBeenCalledTimes(1);
-      expect(userService.findOne).toHaveBeenCalledTimes(1);
-      expect(userService.findOne).toHaveBeenCalledWith({
+      expect(userService.findOne).toHaveBeenCalledTimes(2);
+      expect(userService.findOne).toHaveBeenNthCalledWith(1, {
         id_firebase: 'fb-new',
+      });
+      expect(userService.findOne).toHaveBeenNthCalledWith(2, {
+        id_password: 'fb-new',
       });
       expect(jwtService.sign).toHaveBeenCalledTimes(2);
     });
@@ -982,17 +1070,24 @@ describe('AuthService', () => {
         firebase: { sign_in_provider: 'password' },
       });
 
-      const result = await service.signInFirebase('id-token', {
-        address: '',
-        referral_id: 'not-an-object-id',
-        age_attested: true,
-      } as any);
+      const result = await service.signInFirebase(
+        'id-token',
+        {
+          address: '',
+          referral_id: 'not-an-object-id',
+          age_attested: true,
+        } as any,
+        { allowPasswordRegistration: true },
+      );
 
       expect(result.is_new_user).toBe(true);
       expect(result.auth_flow).toBe('register');
-      expect(userService.findOne).toHaveBeenCalledTimes(1);
-      expect(userService.findOne).toHaveBeenCalledWith({
+      expect(userService.findOne).toHaveBeenCalledTimes(2);
+      expect(userService.findOne).toHaveBeenNthCalledWith(1, {
         id_firebase: 'fb-new',
+      });
+      expect(userService.findOne).toHaveBeenNthCalledWith(2, {
+        id_password: 'fb-new',
       });
     });
 
@@ -1016,11 +1111,15 @@ describe('AuthService', () => {
         firebase: { sign_in_provider: 'password' },
       });
 
-      const result = await service.signInFirebase('id-token', {
-        address: '',
-        referral_id: REF_ID,
-        age_attested: true,
-      } as any);
+      const result = await service.signInFirebase(
+        'id-token',
+        {
+          address: '',
+          referral_id: REF_ID,
+          age_attested: true,
+        } as any,
+        { allowPasswordRegistration: true },
+      );
 
       expect(result.is_new_user).toBe(true);
       expect(result.auth_flow).toBe('register');
@@ -1112,6 +1211,104 @@ describe('AuthService', () => {
       );
       expect(userService.findOne).not.toHaveBeenCalled();
       expect(userService.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('linkEmailPassword', () => {
+    it('given a verified email and password credential > claims the email and keeps the LINE identity', async () => {
+      const currentUser = makeUser({
+        id_firebase: 'line_U123',
+        email: '',
+        email_verified: false,
+        provider: 'line',
+      });
+      const updatedUser = makeUser({
+        id_firebase: 'line_U123',
+        email: 'member@gogocash.co',
+        email_verified: true,
+        provider: 'line',
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(currentUser),
+          claimVerifiedEmail: jest.fn().mockResolvedValue(updatedUser),
+        },
+      });
+      jwtService.verify.mockReturnValue({
+        type: 'otp_verified',
+        email: 'Member@GoGoCash.co',
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'password-uid',
+        email: 'member@gogocash.co',
+        firebase: { sign_in_provider: 'password' },
+      });
+
+      await expect(
+        service.linkEmailPassword('fb-token', USER_ID, 'otp-token'),
+      ).resolves.toMatchObject({
+        uid: 'password-uid',
+        user: updatedUser,
+      });
+      expect(userService.claimVerifiedEmail).toHaveBeenCalledWith(
+        currentUser._id,
+        'member@gogocash.co',
+        'password-uid',
+      );
+      expect(userService.update).not.toHaveBeenCalled();
+    });
+
+    it('given a password uid that already belongs to another account > then refuses before claiming', async () => {
+      const currentUser = makeUser({
+        id_firebase: 'line_U123',
+        email: '',
+        provider: 'line',
+      });
+      const otherUser = makeUser({
+        _id: { toString: () => '507f191e810c19729de860eb' },
+        id_firebase: 'password-uid',
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest
+            .fn()
+            .mockResolvedValueOnce(currentUser)
+            .mockResolvedValueOnce(otherUser),
+        },
+      });
+      jwtService.verify.mockReturnValue({
+        type: 'otp_verified',
+        email: 'member@gogocash.co',
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'password-uid',
+        email: 'member@gogocash.co',
+        firebase: { sign_in_provider: 'password' },
+      });
+
+      await expect(
+        service.linkEmailPassword('fb-token', USER_ID, 'otp-token'),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(userService.claimVerifiedEmail).not.toHaveBeenCalled();
+    });
+
+    it('given a password for a different email than the OTP > refuses before claiming', async () => {
+      const { service, userService, jwtService } = makeService();
+      jwtService.verify.mockReturnValue({
+        type: 'otp_verified',
+        email: 'member@gogocash.co',
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'password-uid',
+        email: 'other@gogocash.co',
+        firebase: { sign_in_provider: 'password' },
+      });
+
+      await expect(
+        service.linkEmailPassword('fb-token', USER_ID, 'otp-token'),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(userService.findOne).not.toHaveBeenCalled();
+      expect(userService.claimVerifiedEmail).not.toHaveBeenCalled();
     });
   });
 

@@ -139,7 +139,7 @@ describe('AuthController', () => {
       expect(authService.signInFirebase).toHaveBeenCalledWith(
         'firebase-token',
         expect.objectContaining({ country: 'TH' }),
-        { allowPhoneRegistration: true },
+        { allowPhoneRegistration: true, allowPasswordRegistration: true },
       );
     });
 

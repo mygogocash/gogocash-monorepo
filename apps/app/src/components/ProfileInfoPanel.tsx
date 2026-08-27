@@ -1161,7 +1161,7 @@ function ProfilePersonalInformationPanel({
         {/* Link Email / Link Phone Number */}
         <View style={styles.linkGrid}>
           <View style={[styles.linkCell, cellStyle]}>
-            <Link asChild href="/profile/info">
+            <Link asChild href="/profile/link-email">
               <Text style={styles.linkText}>{tc("Link Email")}</Text>
             </Link>
             <View
@@ -1248,7 +1248,7 @@ function ProfilePersonalInformationPanel({
             {/* Linking stays reachable: navigation, not editing. */}
             <ProfileReadOnlyRow
               action={
-                <Link asChild href="/profile/info">
+                <Link asChild href="/profile/link-email">
                   <Text style={styles.linkText}>{tc("Link Email")}</Text>
                 </Link>
               }

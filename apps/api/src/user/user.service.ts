@@ -288,6 +288,49 @@ export class UserService {
   }
 
   /**
+   * Atomically claims a verified email (and optional Firebase password uid)
+   * for one user. Production `email_1` is UNIQUE sparse, so the database
+   * arbitrates races. Never write `''` — sparse still indexes empty string
+   * and the first writer claims it for everyone.
+   *
+   * `id_password` is the password credential's Firebase uid. LINE accounts
+   * keep `id_firebase = line_<id>`; email login resolves this field instead.
+   */
+  async claimVerifiedEmail(
+    id: Types.ObjectId | string,
+    email: string,
+    passwordUid?: string,
+  ) {
+    const normalized = email.trim().toLowerCase();
+    if (!normalized) {
+      throw new BadRequestException(
+        'Enter an email address before linking it to this account.',
+      );
+    }
+    const passwordId = passwordUid?.trim() ?? '';
+    try {
+      return await this.userModel.findByIdAndUpdate(
+        id,
+        {
+          $set: {
+            email: normalized,
+            email_verified: true,
+            ...(passwordId ? { id_password: passwordId } : {}),
+          },
+        },
+        { returnDocument: 'after', runValidators: true },
+      );
+    } catch (error) {
+      if ((error as { code?: number })?.code === 11000) {
+        throw new ConflictException(
+          'This email is already linked to another account. Sign in with that account or use a different email.',
+        );
+      }
+      throw error;
+    }
+  }
+
+  /**
    * Atomically claims a Firebase-verified canonical phone for one user.
    *
    * `verified_phone_e164` is protected by a sparse unique Mongo index. The

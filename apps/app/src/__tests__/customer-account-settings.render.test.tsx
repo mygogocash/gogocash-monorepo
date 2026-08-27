@@ -55,6 +55,8 @@ const activeSession = vi.hoisted(() => ({
   _id: "user-a",
   access_token: "backend-user-a",
   email: "seeker@example.com",
+  provider: undefined as string | undefined,
+  has_email_password: undefined as boolean | undefined,
 }));
 const sessionState = vi.hoisted(() => ({
   current: activeSession as
@@ -90,6 +92,7 @@ vi.mock("@mobile/auth/session", async () => {
 // keeps firebase/auth out of the render suite while exercising the UI wiring.
 const hasEmailPasswordCredential = vi.fn(() => false);
 const changeEmailPassword = vi.fn();
+const sendEmailPasswordReset = vi.fn();
 vi.mock("@mobile/auth/emailPasswordAuth", () => ({
   getEmailPasswordCredentialOwner: () =>
     hasEmailPasswordCredential()
@@ -100,6 +103,8 @@ vi.mock("@mobile/auth/emailPasswordAuth", () => ({
       : Promise.resolve(null),
   hasEmailPasswordCredential: () => hasEmailPasswordCredential(),
   changeEmailPassword: (...args: unknown[]) => changeEmailPassword(...args),
+  sendEmailPasswordReset: (...args: unknown[]) =>
+    sendEmailPasswordReset(...args),
 }));
 
 import { CustomerAccountSettingsScreen } from "@mobile/screens/CustomerAccountSettingsScreen";
@@ -890,9 +895,12 @@ describe("CustomerAccountSettingsScreen change-password (render)", () => {
   beforeEach(() => {
     hasEmailPasswordCredential.mockReset().mockReturnValue(true);
     changeEmailPassword.mockReset().mockResolvedValue(undefined);
+    sendEmailPasswordReset.mockReset().mockResolvedValue(undefined);
   });
 
   afterEach(() => {
+    activeSession.provider = undefined;
+    activeSession.has_email_password = undefined;
     vi.unstubAllEnvs();
   });
 
@@ -924,6 +932,25 @@ describe("CustomerAccountSettingsScreen change-password (render)", () => {
       );
     });
     expect(await screen.findByText(/Password updated/)).toBeTruthy();
+  });
+
+  it("given a LINE email without an in-place Firebase password session > then it offers a reset email", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    hasEmailPasswordCredential.mockReturnValue(false);
+    sendEmailPasswordReset.mockReset().mockResolvedValue(undefined);
+    activeSession.provider = "line";
+    activeSession.has_email_password = true;
+    renderScreen();
+
+    const sendReset = await screen.findByRole("button", {
+      name: "Send a password reset email",
+    });
+    fireEvent.click(sendReset);
+    await waitFor(() => {
+      expect(sendEmailPasswordReset).toHaveBeenCalledWith(
+        "seeker@example.com",
+      );
+    });
   });
 
   it("given mismatched confirmation > then it warns and never calls Firebase", async () => {

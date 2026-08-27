@@ -9,8 +9,9 @@ import { isLineInAppBrowser } from "@mobile/auth/lineMiniApp";
  * and on iPhone — phone OTP is the identifier they can add today:
  * `/profile/verify-phone` already works inside LINE's webview.
  *
- * A "create password" control cannot log them in: there is no email to attach a
- * Firebase password to, and LINE identities use a synthetic `line_<id>` uid.
+ * Email + password can log them in after they attach it from the homepage or
+ * Profile (`POST /auth/link/email-password`). A password with no email still
+ * cannot. LINE identities keep a synthetic `line_<id>` uid.
  */
 
 function hasTrimmedValue(value: string | null | undefined): boolean {

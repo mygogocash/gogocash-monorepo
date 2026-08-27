@@ -5,7 +5,11 @@ jest.mock('src/auth/firebase-admin.provider', () => ({
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
-import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { UserService } from './user.service';
 import { User } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
@@ -90,6 +94,79 @@ describe('UserService', () => {
       response: expect.objectContaining({
         code: 'CENTRAL_REGISTRATION_REQUIRED',
       }),
+    });
+  });
+
+  describe('claimVerifiedEmail', () => {
+    const id = new Types.ObjectId();
+    const email = 'member@gogocash.co';
+
+    it('claimVerifiedEmail > given an available email > then atomically persists the verified address', async () => {
+      const updated = { _id: id, email, email_verified: true };
+      findByIdAndUpdate.mockResolvedValue(updated);
+
+      await expect(
+        service.claimVerifiedEmail(id, '  Member@GoGoCash.co '),
+      ).resolves.toEqual(updated);
+      expect(findByIdAndUpdate).toHaveBeenCalledWith(
+        id,
+        {
+          $set: {
+            email,
+            email_verified: true,
+          },
+        },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('claimVerifiedEmail > given a Firebase password uid > then persists it beside the verified email', async () => {
+      const updated = {
+        _id: id,
+        email,
+        email_verified: true,
+        id_password: 'password-uid',
+      };
+      findByIdAndUpdate.mockResolvedValue(updated);
+
+      await expect(
+        service.claimVerifiedEmail(id, email, 'password-uid'),
+      ).resolves.toEqual(updated);
+      expect(findByIdAndUpdate).toHaveBeenCalledWith(
+        id,
+        {
+          $set: {
+            email,
+            email_verified: true,
+            id_password: 'password-uid',
+          },
+        },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('claimVerifiedEmail > given a blank email > then refuses before the unique index', async () => {
+      await expect(service.claimVerifiedEmail(id, '  ')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('claimVerifiedEmail > given another account owns the email > then returns a safe conflict', async () => {
+      findByIdAndUpdate.mockRejectedValue(
+        Object.assign(new Error('E11000 duplicate key with sensitive data'), {
+          code: 11000,
+          keyPattern: { email: 1 },
+        }),
+      );
+
+      await expect(service.claimVerifiedEmail(id, email)).rejects.toEqual(
+        expect.objectContaining({
+          constructor: ConflictException,
+          message:
+            'This email is already linked to another account. Sign in with that account or use a different email.',
+        }),
+      );
     });
   });
 

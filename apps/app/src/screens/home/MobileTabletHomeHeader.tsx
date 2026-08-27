@@ -12,6 +12,7 @@ import { pickThemed } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { motion } from "@mobile/theme/motion";
 import { DetectedRegionBanner } from "./DetectedRegionBanner";
+import { LineMiniAppStoreLaunchSection } from "@mobile/components/LineMiniAppStoreLaunchCard";
 import { MyCashbackSetupNudgeBanner } from "./MyCashbackSetupNudgeBanner";
 import { homeIconStrokeWidth, mobileTabletHeaderGradientStops } from "./homeAssets";
 import { LinearGradientFill } from "@mobile/components/GradientFill";
@@ -127,6 +128,7 @@ export function MobileTabletHomeHeader({
       </View>
 
       <DetectedRegionBanner onChangePress={() => setRegionSheetOpen(true)} />
+      <LineMiniAppStoreLaunchSection />
       <MyCashbackSetupNudgeBanner />
 
       {goLinkMode !== "hidden" ? (

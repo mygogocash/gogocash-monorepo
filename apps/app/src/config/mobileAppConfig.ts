@@ -49,6 +49,7 @@ export const mobileSessionFields = [
   "auth_flow",
   "avatar_url",
   "membership_tier",
+  "has_email_password",
 ] as const;
 
 export type MobileSessionField = (typeof mobileSessionFields)[number];

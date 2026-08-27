@@ -29,6 +29,29 @@ function expectAllTranslatedToThai(strings: readonly string[]): void {
   expect(untranslated).toEqual([]);
 }
 
+describe("i18n screen copy coverage — LINE mini-app store launch", () => {
+  it("translates store-launch and email-link prose to Thai", () => {
+    expectAllTranslatedToThai([
+      "GoGoCash is on the App Store",
+      "Download the iPhone app now. Google Play is coming soon. Before you download, link a phone number or an email and password so you can sign in with the same account and cashback.",
+      "Get it on the App Store",
+      "Coming soon to Google Play",
+      "Link email and create a password",
+      "You're ready for the GoGoCash app",
+      "Sign in on the app with your linked phone number or email. Same account, same cashback.",
+      "Verify an email you own, then create a password. You will sign in on the GoGoCash app with that email. This keeps your current LINE account and cashback.",
+      "This account already has an email. Verify it again here to create a password, or use Forgot password on the app login screen.",
+      "Email verification service is unavailable.",
+      "This email is already linked to another account. Sign in with that account or use a different email.",
+      "The verified email could not be linked.",
+      "Verify this email with a new code before creating the password.",
+      "Your sign-in session is required to link this email.",
+      "We'll email a link to change the password for this account.",
+      "Send a password reset email",
+    ]);
+  });
+});
+
 describe("i18n screen copy coverage — CustomerWalletScreen", () => {
   it("translates all wallet prose copy to Thai", () => {
     expectAllTranslatedToThai([

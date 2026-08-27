@@ -33,19 +33,29 @@ Auth guard runs **before** rate limiting. Do not reverse that.
 ## `/login` creates accounts
 
 Register CTA is disabled. Phone OTP / social / LINE on `/login` hit
-`POST /auth/register` or `POST /auth/line-login` (creates when unknown). Do
-not add "link required" pre-gates that block signup. Extra identities are
+`POST /auth/register` or `POST /auth/line-login` (creates when unknown).
+`POST /auth/log-in` must not mint phone or email-password accounts
+(`PHONE_LINK_REQUIRED` / `EMAIL_LINK_REQUIRED`). Extra identities are
 **Profile-side** linking.
 
 Age attestation is required on those create-account providers.
 
 ## LINE mini-app vs store app
 
-Native LINE login is **web-only** today. The website→app jump is a security
-kill switch. Creating a password with no email cannot log anyone in.
+Native LINE login ships on Android when the Play binary includes the LINE SDK
+and `EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS` contains `line`. iOS stays off
+(Guideline 4.8). The website→app jump is a security kill switch. Creating a
+password with no email cannot log anyone in.
 
-Path that works: mini-app Profile → **Link Phone Number** (`claimVerifiedPhone`)
-→ store app **SMS login** with that number (same account).
+Store-app identifiers, attached while signed in (never `/auth/register`):
+
+- Phone: homepage or Profile → **Link Phone Number** (`claimVerifiedPhone`)
+  → store app **SMS login**
+- Email + password: homepage or Profile → `POST /auth/link/email-password`
+  (OTP + Firebase password token). Persists `email` + `id_password`. Email
+  login resolves **only** that password uid and **keeps** `id_firebase`.
+  Do not merge by verified email — LINE signup OTP already marks
+  `email_verified` and that would be account takeover.
 
 Android LINE button is compiled behind `nativeLineEnabled` and stays hidden
 until a Play build ships the LINE SDK **and**

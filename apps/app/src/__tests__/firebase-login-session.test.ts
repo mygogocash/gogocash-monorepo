@@ -82,6 +82,15 @@ describe("firebase login > mapLoginResponseToMobileSession", () => {
     expect(session.provider).toBe("telegram");
   });
 
+  it("given a linked Firebase password uid > then it stores a boolean, not the uid", () => {
+    const session = mapLoginResponseToMobileSession({
+      token: "jwt-only",
+      user: { _id: "abc", id_password: "password-uid" },
+    });
+    expect(session.has_email_password).toBe(true);
+    expect("id_password" in session).toBe(false);
+  });
+
   it("emits only keys from the pinned session schema", () => {
     const session = mapLoginResponseToMobileSession(fullResponse);
     const allowed = new Set<string>(mobileSessionFields);
@@ -250,6 +259,28 @@ describe("firebase login > exchangeFirebaseIdToken", () => {
     );
     expect(isPhoneLinkRequiredError(error)).toBe(true);
     expect(String(error)).not.toContain("original method");
+  });
+
+  it("maps an unlinked email-password identity to the same safe store-app notice", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: () =>
+        Promise.resolve({
+          code: "EMAIL_LINK_REQUIRED",
+          message:
+            "This email is not linked to your GoGoCash account. Sign in with your original method, then link email and password from Profile.",
+        }),
+      ok: false,
+      status: 401,
+    } as unknown as Response);
+
+    const error = await exchangeFirebaseIdToken({
+      apiUrl: "https://api-staging.gogocash.co",
+      fetchImpl,
+      idToken: "password-token",
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({ kind: "phone-link-required", status: 401 });
+    expect(isPhoneLinkRequiredError(error)).toBe(true);
   });
 
   it.each([

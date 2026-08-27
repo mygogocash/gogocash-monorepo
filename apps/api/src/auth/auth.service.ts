@@ -73,6 +73,7 @@ import {
 
 type FirebaseSignInOptions = {
   allowPhoneRegistration?: boolean;
+  allowPasswordRegistration?: boolean;
 };
 
 /** Thai majority attestation required for every new-account mint path. */
@@ -228,10 +229,16 @@ export class AuthService {
         resolvedByLinkedSocial = Boolean(userExist);
       }
 
-      if (!userExist && data.email && data.email_verified === true) {
+      let resolvedByPasswordLink = false;
+      if (
+        !userExist &&
+        data.firebase?.sign_in_provider === 'password' &&
+        data.uid
+      ) {
         userExist = await this.userService.findOne({
-          email: data.email,
+          id_password: data.uid,
         });
+        resolvedByPasswordLink = Boolean(userExist);
       }
       if (!userExist && data.phone_number) {
         userExist = await this.findUserByPhone(data.phone_number);
@@ -254,7 +261,7 @@ export class AuthService {
         // (`FirebaseAuthGuard`) at it and orphan whatever the member originally
         // registered with.
         const preserveOriginalIdentity =
-          (isPhoneSignIn || resolvedByLinkedSocial) &&
+          (isPhoneSignIn || resolvedByLinkedSocial || resolvedByPasswordLink) &&
           Boolean(userExist.id_firebase);
 
         // Firebase has already proved ownership of this E.164 number. Claim it
@@ -337,6 +344,15 @@ export class AuthService {
           code: 'PHONE_LINK_REQUIRED',
           message:
             'This phone number is not linked to your GoGoCash account. Sign in with your original method, then link it from Profile.',
+        });
+      }
+
+      const isPasswordSignIn = data.firebase?.sign_in_provider === 'password';
+      if (isPasswordSignIn && options.allowPasswordRegistration !== true) {
+        throw new UnauthorizedException({
+          code: 'EMAIL_LINK_REQUIRED',
+          message:
+            'This email is not linked to your GoGoCash account. Sign in with your original method, then link email and password from Profile.',
         });
       }
 
@@ -980,6 +996,102 @@ export class AuthService {
         "We couldn't link this phone number right now. Please try again or contact support.",
       );
     }
+  }
+
+  /**
+   * Attach a verified email + Firebase password credential to the current
+   * member. Mirrors {@link verifyPhone}: the backend JWT says who you are;
+   * the OTP temp token proves the inbox; the Firebase password token proves
+   * the credential. Does not mint a session and does not replace `id_firebase`.
+   */
+  async linkEmailPassword(
+    firebaseIdToken: string,
+    userId: string,
+    tempToken: string,
+  ) {
+    const otp = await this.verifyTempToken(tempToken);
+    const email =
+      typeof otp.email === 'string' ? otp.email.trim().toLowerCase() : '';
+    if (!email) {
+      throw new UnauthorizedException('Invalid or expired temporary token');
+    }
+
+    let decoded: Awaited<
+      ReturnType<ReturnType<typeof getAdminAuth>['verifyIdToken']>
+    >;
+    try {
+      decoded = await verifyFirebaseIdToken(firebaseIdToken);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'unknown error';
+      this.logger.warn(`Email-password link token failed: ${message}`);
+      throw new UnauthorizedException(
+        'Your email sign-in expired. Verify the email again and create the password again.',
+      );
+    }
+
+    const tokenEmail =
+      typeof decoded.email === 'string'
+        ? decoded.email.trim().toLowerCase()
+        : '';
+    if (
+      decoded.firebase?.sign_in_provider !== 'password' ||
+      !tokenEmail ||
+      tokenEmail !== email
+    ) {
+      throw new BadRequestException(
+        'Create the password for the same email you just verified.',
+      );
+    }
+
+    const user = await this.requireLinkableUser(userId);
+
+    const existingEmail =
+      typeof user.email === 'string' ? user.email.trim().toLowerCase() : '';
+    if (
+      existingEmail &&
+      existingEmail !== email &&
+      user.email_verified === true
+    ) {
+      throw new ConflictException(
+        'This account already has a verified email. Sign in with that email, or contact support.',
+      );
+    }
+
+    const passwordUid = decoded.uid;
+    const existingByFirebase = await this.userService.findOne({
+      id_firebase: passwordUid,
+    });
+    if (
+      existingByFirebase &&
+      existingByFirebase._id.toString() !== user._id.toString()
+    ) {
+      throw new ConflictException(
+        'This email is already linked to another account. Sign in with that account or use a different email.',
+      );
+    }
+    const existingByPassword = await this.userService.findOne({
+      id_password: passwordUid,
+    });
+    if (
+      existingByPassword &&
+      existingByPassword._id.toString() !== user._id.toString()
+    ) {
+      throw new ConflictException(
+        'This email is already linked to another account. Sign in with that account or use a different email.',
+      );
+    }
+
+    const userUpdate = await this.userService.claimVerifiedEmail(
+      user._id,
+      email,
+      passwordUid,
+    );
+    if (!userUpdate) {
+      throw new UnauthorizedException(
+        'Your session has expired. Sign in again before linking an email.',
+      );
+    }
+    return { uid: passwordUid, user: userUpdate };
   }
 
   // ─────────────────────────────────────────────────────────────────────────

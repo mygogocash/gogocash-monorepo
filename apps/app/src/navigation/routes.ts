@@ -23,6 +23,7 @@ export type MobileRouteId =
   | "profileMycashback"
   | "profileConfirmPhone"
   | "profileVerifyPhone"
+  | "profileLinkEmail"
   | "profileRating"
   | "profileOffers"
   | "wallet"
@@ -260,6 +261,14 @@ export const mobileParityRoutes: MobileRoute[] = [
     webPath: "/profile/verify-phone",
     nativePath: "/profile/verify-phone",
     title: "Verify phone",
+    featureGroup: "profile",
+    requiresAuth: true,
+  },
+  {
+    id: "profileLinkEmail",
+    webPath: "/profile/link-email",
+    nativePath: "/profile/link-email",
+    title: "Link email",
     featureGroup: "profile",
     requiresAuth: true,
   },

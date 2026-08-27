@@ -1,0 +1,143 @@
+export type EmailLinkErrorCode =
+  | "AUTH_SERVICE_UNAVAILABLE"
+  | "EMAIL_ALREADY_LINKED"
+  | "EMAIL_LINK_FAILED"
+  | "EMAIL_VERIFICATION_REQUIRED"
+  | "SESSION_REAUTH_REQUIRED";
+
+const EMAIL_LINK_ERROR_MESSAGES: Record<EmailLinkErrorCode, string> = {
+  AUTH_SERVICE_UNAVAILABLE: "Email verification service is unavailable.",
+  EMAIL_ALREADY_LINKED:
+    "This email is already linked to another account. Sign in with that account or use a different email.",
+  EMAIL_LINK_FAILED: "The verified email could not be linked.",
+  EMAIL_VERIFICATION_REQUIRED:
+    "Verify this email with a new code before creating the password.",
+  SESSION_REAUTH_REQUIRED:
+    "Your sign-in session is required to link this email.",
+};
+
+export class EmailLinkError extends Error {
+  readonly code: EmailLinkErrorCode;
+  readonly status: number | undefined;
+
+  constructor(code: EmailLinkErrorCode, status?: number) {
+    super(EMAIL_LINK_ERROR_MESSAGES[code]);
+    this.name = "EmailLinkError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function getResponseMessage(payload: unknown): string {
+  if (!isRecord(payload) || typeof payload.message !== "string") {
+    return "";
+  }
+  return payload.message.toLowerCase();
+}
+
+export async function requestEmailOtp(input: {
+  apiUrl: string;
+  email: string;
+  fetchImpl?: typeof fetch;
+}): Promise<void> {
+  const response = await (input.fetchImpl ?? fetch)(
+    `${input.apiUrl.replace(/\/+$/, "")}/auth/email/request-otp`,
+    {
+      body: JSON.stringify({ email: input.email.trim().toLowerCase() }),
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      method: "POST",
+    },
+  );
+  if (!response.ok && response.status !== 201) {
+    throw new EmailLinkError(
+      response.status >= 500 || response.status === 429
+        ? "AUTH_SERVICE_UNAVAILABLE"
+        : "EMAIL_LINK_FAILED",
+      response.status,
+    );
+  }
+}
+
+export async function verifyEmailOtp(input: {
+  apiUrl: string;
+  email: string;
+  otp: string;
+  fetchImpl?: typeof fetch;
+}): Promise<{ tempToken: string }> {
+  const response = await (input.fetchImpl ?? fetch)(
+    `${input.apiUrl.replace(/\/+$/, "")}/auth/email/verify-otp`,
+    {
+      body: JSON.stringify({
+        email: input.email.trim().toLowerCase(),
+        otp: input.otp.trim(),
+      }),
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      method: "POST",
+    },
+  );
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new EmailLinkError("EMAIL_VERIFICATION_REQUIRED", response.status);
+  }
+  const tempToken =
+    isRecord(payload) && typeof payload.temp_token === "string"
+      ? payload.temp_token
+      : "";
+  if (!tempToken) {
+    throw new EmailLinkError("EMAIL_VERIFICATION_REQUIRED");
+  }
+  return { tempToken };
+}
+
+export async function linkEmailPassword(input: {
+  apiUrl: string;
+  backendAccessToken: string;
+  firebaseIdToken: string;
+  tempToken: string;
+  fetchImpl?: typeof fetch;
+}): Promise<{ email?: string }> {
+  const storedToken = input.backendAccessToken.trim();
+  if (!storedToken) {
+    throw new EmailLinkError("SESSION_REAUTH_REQUIRED");
+  }
+  const response = await (input.fetchImpl ?? fetch)(
+    `${input.apiUrl.replace(/\/+$/, "")}/auth/link/email-password`,
+    {
+      body: JSON.stringify({
+        idToken: input.firebaseIdToken,
+        temp_token: input.tempToken,
+      }),
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${storedToken}`,
+        "Content-Type": "application/json",
+      },
+      method: "POST",
+    },
+  );
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message = getResponseMessage(payload);
+    if (response.status === 409 || message.includes("already linked")) {
+      throw new EmailLinkError("EMAIL_ALREADY_LINKED", response.status);
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new EmailLinkError("SESSION_REAUTH_REQUIRED", response.status);
+    }
+    throw new EmailLinkError("EMAIL_LINK_FAILED", response.status);
+  }
+  const user =
+    isRecord(payload) && isRecord(payload.user) ? payload.user : null;
+  const email = user && typeof user.email === "string" ? user.email : undefined;
+  return email ? { email } : {};
+}

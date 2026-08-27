@@ -305,7 +305,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   },
   {
     appFile: "app/profile/info.tsx",
-    expectedLinks: ["/profile", "/withdraw"],
+    expectedLinks: ["/profile", "/withdraw", "/profile/link-email"],
     landmarks: [
       "ProfilePersonalInformationPanel",
       "webProfileInfoCashbackCard",
@@ -350,6 +350,19 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     screenFiles: ["src/screens/CustomerProfilePhoneScreen.tsx"],
     userFlow:
       "Customer enters a phone number, handles validation, and moves to OTP confirmation.",
+  },
+  {
+    appFile: "app/profile/link-email.tsx",
+    expectedLinks: ["router.replace(\"/\")"],
+    landmarks: [
+      "Link email and create a password",
+      "Verify an email you own, then create a password",
+    ],
+    routeId: "profileLinkEmail",
+    routeMarkers: ["CustomerProfileLinkEmailScreen"],
+    screenFiles: ["src/screens/CustomerProfileLinkEmailScreen.tsx"],
+    userFlow:
+      "Customer verifies an email in the LINE mini-app, creates a password, and keeps the same account for the store app.",
   },
   {
     appFile: "app/profile/cf-phone.tsx",

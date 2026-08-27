@@ -85,6 +85,7 @@ import { useMarketGoLinkMode } from "@mobile/navigation/appChrome";
 import { useSessionHomeComposer } from "@mobile/screens/home/homeComposer";
 import { DesktopGoLinkBanner } from "./home/DesktopGoLinkBanner";
 import { homeGoLinkShopNowRoute, homeIconStrokeWidth, webSearchInputFocusReset } from "./home/homeAssets";
+import { LineMiniAppStoreLaunchSection } from "@mobile/components/LineMiniAppStoreLaunchCard";
 import { HomeHeroBanners } from "./home/HomeHeroBanners";
 import { HomeSearchPopularPopover } from "./home/HomeSearchPopularPopover";
 import { filterHomePromoSectionsForSurface } from "./home/homePromoVisibility";
@@ -455,6 +456,7 @@ export function CustomerHomeScreen() {
   );
   const homeSections = (
     <>
+      {homeLayout.isDesktop ? <LineMiniAppStoreLaunchSection /> : null}
       {liveHomeModules.includes("hero_banners") ? null : chromeSandwich}
       {liveHomeModules.map((moduleId) => {
         if (moduleId === "hero_banners") {

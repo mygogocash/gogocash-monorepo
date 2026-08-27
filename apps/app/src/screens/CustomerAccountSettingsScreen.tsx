@@ -132,6 +132,7 @@ export function CustomerAccountSettingsScreen() {
       <AppearanceSection />
       <NavigationBarSection />
       <ChangePasswordSection />
+      <ResetPasswordViaEmailSection />
       {/* GoGoPass rollout flag: the Stripe subscription card is a GoGoPass
           surface — hidden builds drop it, neighbouring sections stay. */}
       {isGoGoPassEnabled() ? <SubscriptionSection /> : null}
@@ -353,6 +354,127 @@ function ChangePasswordSection() {
         >
           <Text style={styles.subscriptionButtonText}>
             {pending ? tc("Updating…") : tc("Update password")}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+function ResetPasswordViaEmailSection() {
+  const styles = useThemedStyles(createAccountSettingsScreenStyles);
+  const tc = useCopy();
+  const toast = useToast();
+  const [visible, setVisible] = useState(false);
+  const [pending, setPending] = useState(false);
+  const sessionSnapshot = useMobileSessionSnapshot();
+  const backendEmail =
+    typeof sessionSnapshot?.email === "string"
+      ? sessionSnapshot.email.trim().toLowerCase()
+      : "";
+  const sessionProvider =
+    typeof sessionSnapshot?.provider === "string"
+      ? sessionSnapshot.provider.trim().toLowerCase()
+      : "";
+  const resetAppliesToProvider =
+    sessionSnapshot?.has_email_password === true &&
+    (sessionProvider === "line" || sessionProvider === "password");
+
+  useEffect(() => {
+    if (
+      getMobileEnv().accountDataSource !== "backend" ||
+      !backendEmail ||
+      !resetAppliesToProvider
+    ) {
+      setVisible(false);
+      return undefined;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { getEmailPasswordCredentialOwner } =
+          await import("@mobile/auth/emailPasswordAuth");
+        const firebaseOwner = await getEmailPasswordCredentialOwner();
+        const backendFirebaseId =
+          resolveMobileSessionFirebaseId(sessionSnapshot);
+        const canChangeInPlace =
+          Boolean(firebaseOwner) &&
+          Boolean(
+            backendFirebaseId &&
+            firebaseOwner &&
+            backendFirebaseId === firebaseOwner.uid,
+          ) &&
+          Boolean(
+            backendEmail &&
+            firebaseOwner?.email?.trim().toLowerCase() === backendEmail,
+          );
+        if (!cancelled) {
+          setVisible(!canChangeInPlace);
+        }
+      } catch {
+        if (!cancelled) {
+          setVisible(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    backendEmail,
+    resetAppliesToProvider,
+    sessionSnapshot?._id,
+    sessionSnapshot?.access_token,
+    sessionSnapshot?.email,
+    sessionSnapshot?.provider,
+  ]);
+
+  if (!visible || !backendEmail) {
+    return null;
+  }
+
+  const submit = async () => {
+    if (pending) {
+      return;
+    }
+    setPending(true);
+    try {
+      const { sendEmailPasswordReset } =
+        await import("@mobile/auth/emailPasswordAuth");
+      try {
+        await sendEmailPasswordReset(backendEmail);
+      } catch (error) {
+        const { toEmailAuthErrorKind } =
+          await import("@mobile/auth/emailAuthErrorKind");
+        if (toEmailAuthErrorKind(error) === "rate-limit") {
+          throw error;
+        }
+      }
+      toast.show(tc(authEmailNoticeMessages.resetEmailSent));
+    } catch (error) {
+      const { emailAuthErrorCopy, toEmailAuthErrorKind } =
+        await import("@mobile/auth/emailAuthErrorKind");
+      toast.show(tc(emailAuthErrorCopy[toEmailAuthErrorKind(error)]));
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>{tc("Password")}</Text>
+      <View style={styles.subscriptionCard}>
+        <Text style={styles.subscriptionDescription}>
+          {tc("We'll email a link to change the password for this account.")}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          disabled={pending}
+          onPress={() => void submit()}
+          style={styles.passwordButton}
+        >
+          <Text style={styles.subscriptionButtonText}>
+            {pending ? tc("Sending...") : tc("Send a password reset email")}
           </Text>
         </Pressable>
       </View>

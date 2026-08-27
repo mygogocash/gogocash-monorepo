@@ -46,6 +46,7 @@ const expoRouteFiles: Record<MobileRouteId, string> = {
   profileMycashback: "app/profile/mycashback.tsx",
   profileOffers: "app/profile/offer.tsx",
   profileRating: "app/profile/my-rating.tsx",
+  profileLinkEmail: "app/profile/link-email.tsx",
   profileVerifyPhone: "app/profile/verify-phone.tsx",
   quest: "app/(tabs)/quest.tsx",
   questHistory: "app/quest/history.tsx",

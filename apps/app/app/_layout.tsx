@@ -117,6 +117,7 @@ const PROTECTED_SCREEN_NAMES = [
   "profile/mycashback",
   "profile/cf-phone",
   "profile/verify-phone",
+  "profile/link-email",
   "profile/my-rating",
   "profile/offer",
   "withdraw/index",

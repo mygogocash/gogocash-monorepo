@@ -56,6 +56,7 @@ const OWNED_BY_THE_FRAME = [
 const FRAME_PAGES: ReadonlyArray<{ file: string; contentStyle: string | null }> =
   [
     { file: "src/screens/CustomerProfileDetailScreen.tsx", contentStyle: null },
+    { file: "src/screens/CustomerProfileLinkEmailScreen.tsx", contentStyle: null },
     // Keeps a contentStyle for its desktop reading width only — no spacing in it.
     {
       file: "src/screens/CustomerCreditScoreScreen.tsx",

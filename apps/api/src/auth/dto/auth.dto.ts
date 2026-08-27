@@ -264,6 +264,25 @@ export class FirebaseIdTokenDto {
 }
 
 /**
+ * Attach an email + Firebase password credential to the already-authenticated
+ * account. The GoGoCash session stays in `Authorization`; `idToken` is the
+ * Firebase password user; `temp_token` is the email OTP proof.
+ */
+export class LinkEmailPasswordDto {
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  idToken: string;
+
+  @ApiProperty({
+    description: 'Email OTP temp token from POST /auth/email/verify-otp',
+  })
+  @IsString()
+  @IsNotEmpty()
+  temp_token: string;
+}
+
+/**
  * Link a LINE identity to the already-authenticated account.
  *
  * Deliberately narrower than {@link LineAuthDto}: linking carries no email,
