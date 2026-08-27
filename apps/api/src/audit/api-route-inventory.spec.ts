@@ -259,12 +259,16 @@ describe('API route inventory', () => {
     // +0 controllers / +1 path / +1 authenticated 2026-08-25: PATCH
     // /withdraw/payout-details. Member-owned correction of reserved bank
     // snapshots; Firebase + terms + rate-limit. Amounts stay frozen.
+    // +0 controllers / +1 path / +1 authenticated 2026-08-27: POST
+    // /auth/link/email-password. Member-owned attach of a verified email +
+    // Firebase password uid onto the current session; Firebase + terms +
+    // rate-limit. Does not mint a second cashback account.
     expect(inventory.counts).toEqual({
-      total: 443,
+      total: 444,
       controllers: 66,
-      paths: 384,
+      paths: 385,
       public: 70,
-      authenticated: 97,
+      authenticated: 98,
       role_gated: 269,
       partner_scoped: 1,
       internal: 6,
@@ -364,6 +368,13 @@ describe('API route inventory', () => {
     });
     expect(
       findRoute(inventory, 'PATCH', '/withdraw/payout-details'),
+    ).toMatchObject({
+      classification: 'authenticated',
+      guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
+      roles: [],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/auth/link/email-password'),
     ).toMatchObject({
       classification: 'authenticated',
       guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
