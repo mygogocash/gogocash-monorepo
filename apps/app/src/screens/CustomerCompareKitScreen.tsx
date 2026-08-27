@@ -1,0 +1,267 @@
+import { Redirect, useRouter } from "expo-router";
+import { useEffect, useState } from "react";
+import { Pressable, Share, StyleSheet, Text, View } from "react-native";
+
+import {
+  trackCompareKitOpen,
+  trackCompareWinnerClick,
+} from "@mobile/analytics/events";
+import {
+  postCompareRankItems,
+  type CompareRankedItem,
+} from "@mobile/api/compareRank";
+import {
+  goLinkConsentWallBrand,
+  goLinkFailureRemedy,
+} from "@mobile/features/goLinkFailureRemedy";
+import { ShopRedirectOverlay } from "@mobile/components/ShopRedirectOverlay";
+import { useToast } from "@mobile/hooks/useToast";
+import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
+import { motion } from "@mobile/theme/motion";
+import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
+import { buildLoginRedirectWithCallback } from "@mobile/auth/routeGuard";
+import { resolveMobileSessionIdentity } from "@mobile/auth/session";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
+import { getMobileEnv } from "@mobile/config/env";
+import { isCompareEnabled } from "@mobile/config/featureFlags";
+import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
+import { openGoLinkTracked } from "@mobile/features/useGoLinkResolution";
+import { useRegion } from "@mobile/i18n/LocaleProvider";
+import { useCopy } from "@mobile/i18n/useCopy";
+import type { ThemeColors } from "@mobile/theme/colorPalettes";
+import { useThemedStyles } from "@mobile/theme/useThemedStyles";
+import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { compareCopy } from "@mobile/screens/compareCopy";
+import {
+  getCompareKit,
+  type CompareKitRow,
+} from "@mobile/screens/compare/kitCatalog";
+import { compareOfferFromRank } from "@mobile/screens/compareGoLinkMint";
+
+export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
+  const styles = useThemedStyles(createKitStyles);
+  const tc = useCopy();
+  const router = useRouter();
+  const { isAuthed, ready: authReady } = useAuthGuardSession();
+  const session = useMobileSessionSnapshot();
+  const { region } = useRegion();
+  const kit = getCompareKit(kitSlug);
+  const [rankedBySlot, setRankedBySlot] = useState<
+    Record<number, CompareRankedItem>
+  >({});
+  const [error, setError] = useState<string | null>(null);
+  const [consentWallOffer, setConsentWallOffer] =
+    useState<GoLinkOfferLike | null>(null);
+  const { show: showToast } = useToast();
+
+  useEffect(() => {
+    if (!isCompareEnabled() || !kit) return;
+    trackCompareKitOpen({ kitId: kit.slug });
+    const indexed = kit.rows
+      .map((item, index) => ({ index, url: item.url }))
+      .filter((item): item is { index: number; url: string } => Boolean(item.url));
+    if (indexed.length === 0) return;
+    void (async () => {
+      const next: Record<number, CompareRankedItem> = {};
+      try {
+        for (let offset = 0; offset < indexed.length; offset += 3) {
+          const chunk = indexed.slice(offset, offset + 3);
+          const result = await postCompareRankItems({
+            apiUrl: getMobileEnv().apiUrl,
+            items: chunk.map((item, slot) => ({ slot, url: item.url })),
+            country: region,
+            requestIdentity: resolveMobileSessionIdentity(session) ?? undefined,
+          });
+          for (const ranked of result.items) {
+            const original = chunk[ranked.slot];
+            if (!original) continue;
+            next[original.index] = { ...ranked, slot: original.index };
+          }
+        }
+        setRankedBySlot(next);
+      } catch {
+        setError(tc(compareCopy.rankFailed));
+      }
+    })();
+  }, [kit, region, session, tc]);
+
+  if (!isCompareEnabled()) {
+    return <Redirect href="/" />;
+  }
+  if (!kit) {
+    return <Redirect href="/compare" />;
+  }
+
+  const loginHref = buildLoginRedirectWithCallback(`/compare/${kit.slug}`);
+
+  const mintRow = async (item: CompareKitRow, slot: number) => {
+    const ranked = rankedBySlot[slot];
+    const offer = ranked ? compareOfferFromRank(ranked) : null;
+    if (!item.url || !offer) return;
+    if (!authReady) return;
+    if (!isAuthed) {
+      router.push(loginHref as never);
+      return;
+    }
+    trackCompareWinnerClick({
+      kitId: kit.slug,
+      brandToken: ranked.brand_token,
+    });
+    const identity = resolveMobileSessionIdentity(session);
+    if (!identity) {
+      router.push(loginHref as never);
+      return;
+    }
+    try {
+      const outcome = await openGoLinkTracked(offer, item.url, {
+        apiUrl: getMobileEnv().apiUrl,
+        region,
+        requestIdentity: identity,
+        userId: identity.accountId,
+      });
+      const remedy = goLinkFailureRemedy(outcome);
+      if (remedy === "consent") {
+        setConsentWallOffer(offer);
+        return;
+      }
+      if (remedy === "coverage") {
+        showToast(tc("Cashback isn't available for this shop's products yet."), {
+          durationMs: motion.duration.toastLong,
+        });
+        return;
+      }
+      if (remedy === "notice") {
+        setError(tc(compareCopy.mintFailed));
+      }
+    } catch {
+      setError(tc(compareCopy.mintFailed));
+    }
+  };
+
+  const reviewTermsForConsentWall = () => {
+    if (requestLegalAcceptancePrompt() === 0) {
+      showToast(
+        tc("We could not open the Terms right now. Please try again in a moment."),
+        { durationMs: motion.duration.toastLong },
+      );
+      return;
+    }
+    setConsentWallOffer(null);
+  };
+
+  const shareKit = () => {
+    void Share.share({
+      message: `${tc(kit.title)}\n${tc(kit.subtitle)}`,
+    });
+  };
+
+  return (
+    <ProfileSubPageFrame
+      onBackPress={() => router.back()}
+      title={tc(kit.title)}
+    >
+      <Text style={styles.intro}>{tc(kit.subtitle)}</Text>
+      <Pressable accessibilityRole="button" onPress={shareKit}>
+        <Text style={styles.share}>{tc(compareCopy.shareKit)}</Text>
+      </Pressable>
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {kit.rows.map((item, slot) => {
+        const ranked = rankedBySlot[slot];
+        const canMint = Boolean(item.url && ranked?.mintable);
+        return (
+          <View key={item.id} style={styles.card}>
+            <Text style={styles.window}>{tc(item.window)}</Text>
+            <Text style={styles.title}>{tc(item.title)}</Text>
+            {item.kind === "exclusion" ? (
+              <Text style={styles.status}>{tc(compareCopy.noMint)}</Text>
+            ) : null}
+            {canMint ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  void mintRow(item, slot);
+                }}
+                style={styles.primaryButton}
+              >
+                <Text style={styles.primaryButtonText}>{tc("Shop Now")}</Text>
+              </Pressable>
+            ) : item.url ? (
+              <Text style={styles.status}>{tc(compareCopy.noMint)}</Text>
+            ) : null}
+          </View>
+        );
+      })}
+      {consentWallOffer ? (
+        <ShopRedirectOverlay
+          brand={goLinkConsentWallBrand(consentWallOffer)}
+          failed
+          failureKind="consent"
+          onCancel={() => setConsentWallOffer(null)}
+          onReviewTerms={reviewTermsForConsentWall}
+        />
+      ) : null}
+    </ProfileSubPageFrame>
+  );
+}
+
+function createKitStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    intro: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 14,
+      lineHeight: 20,
+    },
+    share: {
+      color: colors.link,
+      fontFamily: typography.family,
+      fontSize: 15,
+      fontWeight: "600",
+    },
+    error: {
+      color: colors.danger,
+      fontFamily: typography.family,
+      fontSize: 13,
+    },
+    card: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      gap: spacing.xs,
+      padding: spacing.md,
+    },
+    window: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 12,
+      fontWeight: "700",
+    },
+    title: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 16,
+      fontWeight: "600",
+    },
+    status: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 13,
+    },
+    primaryButton: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: radii.chip,
+      justifyContent: "center",
+      minHeight: 44,
+      paddingHorizontal: spacing.lg,
+    },
+    primaryButtonText: {
+      color: colors.onPrimary,
+      fontFamily: typography.family,
+      fontSize: 15,
+      fontWeight: "600",
+    },
+  });
+}

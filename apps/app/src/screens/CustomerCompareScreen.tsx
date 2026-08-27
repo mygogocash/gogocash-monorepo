@@ -1,4 +1,4 @@
-import { Redirect, useRouter } from "expo-router";
+import { Link, Redirect, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import {
   Pressable,
@@ -46,6 +46,7 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { compareCopy } from "@mobile/screens/compareCopy";
+import { listCompareKits } from "@mobile/screens/compare/kitCatalog";
 
 const EMPTY_SLOTS: CompareSlotInput[] = [
   { url: "", priceBaht: "" },
@@ -229,6 +230,17 @@ export function CustomerCompareScreen() {
       title={tc(compareCopy.title)}
     >
       <Text style={styles.intro}>{tc(compareCopy.intro)}</Text>
+      <Text style={styles.brand}>{tc(compareCopy.kitsHeading)}</Text>
+      <Text style={styles.intro}>{tc(compareCopy.kitsIntro)}</Text>
+      {listCompareKits().map((kit) => (
+        <Link key={kit.slug} asChild href={`/compare/${kit.slug}` as never}>
+          <Pressable accessibilityRole="link" style={styles.card}>
+            <Text style={styles.brand}>{tc(kit.title)}</Text>
+            <Text style={styles.status}>{tc(kit.subtitle)}</Text>
+            <Text style={styles.signIn}>{tc(compareCopy.openKit)}</Text>
+          </Pressable>
+        </Link>
+      ))}
       {slots.map((slot, index) => (
         <View key={index} style={styles.slot}>
           <TextInput

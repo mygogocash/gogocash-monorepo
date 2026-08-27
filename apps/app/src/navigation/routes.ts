@@ -9,6 +9,7 @@ export type MobileRouteId =
   | "quest"
   | "golink"
   | "compare"
+  | "compareKit"
   | "legalIndex"
   | "legalDocument"
   | "privacyNotice"
@@ -151,6 +152,14 @@ export const mobileParityRoutes: MobileRoute[] = [
     webPath: "/compare",
     nativePath: "/compare",
     title: "Compare",
+    featureGroup: "compare",
+    requiresAuth: false,
+  },
+  {
+    id: "compareKit",
+    webPath: "/compare/[kit]",
+    nativePath: "/compare/[kit]",
+    title: "Compare kit",
     featureGroup: "compare",
     requiresAuth: false,
   },

@@ -25,6 +25,8 @@ Dockerfile ARG + EAS pins stay `"0"` until founder enable. PostHog flags never g
 
 Winner CTA is existing Shop Now / `openGoLinkTracked`. Do not compose Involve links.
 
-## P1 (not this slice)
+## P1 kit hub
 
-Eight trip kits, LINE share, reminders, pre-trip packing. Frozen: Shop / GoLink / nav / wallet restyle.
+Hub on `/compare` lists the eight locked slugs. `/compare/[kit]` is leave-home → return-home playbook. CTAs mint public partner search/city URLs through existing Shop Now / GoLink — never Involve composers. No invented fares. Pattaya and Bangkok weekend omit flight rows. Osaka USJ/Disney/JR have no mint URL. Pre-trip packing rows use Shopee/Lazada search URLs. Native share is a static template. Reminders are not in this slice.
+
+Frozen: Shop / GoLink / nav / wallet restyle. No 9th city.

@@ -44,6 +44,9 @@ describe("i18n screen copy coverage — GoGoCompare", () => {
       "Max cashback on this deal",
       "Sign in to see your cashback estimate",
       "This store isn't in GoGoCash yet",
+      "Trip kits",
+      "Open kit",
+      "Share this kit",
     ]);
   });
 });

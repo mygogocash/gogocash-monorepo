@@ -21,4 +21,12 @@ export const compareCopy = {
   rankFailed: "Could not rank these options. Please try again.",
   mintFailed: "Could not open the tracked shop. Please try again.",
   needUrl: "Add at least one shop URL",
+  kitsHeading: "Trip kits",
+  kitsIntro:
+    "Pick a locked trip. Playbook plus tracked search — no live fares.",
+  openKit: "Open kit",
+  noMint: "No tracked link for this row yet",
+  shareKit: "Share this kit",
+  packingHeading: "Pre-trip shop",
+  kitMissing: "That trip kit is not on the list",
 } as const;

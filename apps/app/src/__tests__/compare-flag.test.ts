@@ -73,10 +73,16 @@ describe("Compare fail-closed pins", () => {
       path.join(mobileRoot, "src/screens/CustomerCompareScreen.tsx"),
       "utf8",
     );
+    const kit = fs.readFileSync(
+      path.join(mobileRoot, "src/screens/CustomerCompareKitScreen.tsx"),
+      "utf8",
+    );
     expect(shop).toContain("isCompareEnabled()");
     expect(shop).toContain('href="/compare"');
     expect(screen).toContain("isCompareEnabled()");
     expect(screen).toContain('Redirect href="/"');
+    expect(kit).toContain("isCompareEnabled()");
+    expect(kit).toContain('Redirect href="/"');
   });
 
   it("pins Shop Now to the ranked payload URL and the member region", () => {

@@ -23,6 +23,7 @@ export const expoConversionRouteOwnership: ExpoConversionRouteOwnership[] = [
   { webPath: "/favorite", expoRouteId: "favorite", status: "migrated", owner: "expo_customer" },
   { webPath: "/golink", expoRouteId: "golink", status: "migrated", owner: "expo_customer" },
   { webPath: "/compare", expoRouteId: "compare", status: "migrated", owner: "expo_customer" },
+  { webPath: "/compare/[kit]", expoRouteId: "compareKit", status: "migrated", owner: "expo_customer" },
   { webPath: "/language", expoRouteId: "language", status: "migrated", owner: "expo_customer" },
   { webPath: "/legal", expoRouteId: "legalIndex", status: "migrated", owner: "expo_customer" },
   { webPath: "/legal/[slug]", expoRouteId: "legalDocument", status: "migrated", owner: "expo_customer" },

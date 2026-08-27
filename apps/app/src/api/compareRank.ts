@@ -160,9 +160,9 @@ export function buildCompareRankItems(
   return items;
 }
 
-export async function postCompareRank(args: {
+export async function postCompareRankItems(args: {
   apiUrl: string;
-  slots: readonly CompareSlotInput[];
+  items: { slot: number; url?: string; sticker_minor?: number }[];
   country?: string;
   requestIdentity?: MobileSessionIdentity;
 }): Promise<CompareRankResponse> {
@@ -170,11 +170,10 @@ export async function postCompareRank(args: {
   if (!client) {
     throw new Error("No mobile session store is available.");
   }
-  const items = buildCompareRankItems(args.slots);
   const body = await client.post<unknown>(
     "/compare/rank",
     {
-      items,
+      items: args.items,
       ...(args.country ? { country: args.country } : {}),
     },
     undefined,
@@ -183,6 +182,20 @@ export async function postCompareRank(args: {
       : undefined,
   );
   return parseCompareRankResponse(body);
+}
+
+export async function postCompareRank(args: {
+  apiUrl: string;
+  slots: readonly CompareSlotInput[];
+  country?: string;
+  requestIdentity?: MobileSessionIdentity;
+}): Promise<CompareRankResponse> {
+  return postCompareRankItems({
+    apiUrl: args.apiUrl,
+    items: buildCompareRankItems(args.slots),
+    country: args.country,
+    requestIdentity: args.requestIdentity,
+  });
 }
 
 export function formatMinorBaht(minor: number): string {
