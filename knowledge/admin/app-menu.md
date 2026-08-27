@@ -22,7 +22,7 @@ Collection: `market_app_chrome`, one row per `(market, slot)`.
 
 | Layer     | Slots                                                                                                                                                                                                   | Meaning                                                                                                  |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Features  | `feature.golink` (`hidden` / `coming_soon` / `live`); `feature.quest`, `feature.gogopass`, `feature.gototrack`, `feature.referral`, `feature.credit_score`, `feature.missing_order` (`hidden` / `live`) | Is the product available in this country. A store `EXPO_PUBLIC_*` kill switch still hides it everywhere. |
+| Features  | `feature.golink` (`hidden` / `coming_soon` / `live`); `feature.quest`, `feature.gogopass`, `feature.gototrack`, `feature.referral`, `feature.credit_score`, `feature.missing_order`, `feature.spend`, `feature.compare` (`hidden` / `live`) | Is the product available in this country. A store `EXPO_PUBLIC_*` kill switch still hides it everywhere. `feature.spend` and `feature.compare` compiled defaults are **hidden**. |
 | Placement | `bottom_nav_4` (`quest` / `favorites` / `hidden`)                                                                                                                                                       | Which closed destination owns the 4th mobile tab.                                                        |
 | Density   | `mobile.density` (`5` / `3`)                                                                                                                                                                            | Country default for how many phone tabs to draw.                                                         |
 
@@ -30,7 +30,7 @@ Collection: `market_app_chrome`, one row per `(market, slot)`.
 
 Derived: desktop Quest pill and Profile → GoGoQuest History follow **GoGoQuest on**, not the 4th tab. Favorite Brands always stays in Profile.
 
-Rails: cannot put Quest on the 4th tab while GoGoQuest is off (409). Home, Wallet, Profile never move. No 6th tab. `EXPO_PUBLIC_ENABLE_GOLINK=0` still hides GoGoLink everywhere. The same ceiling applies to GoGoPass, GoGoTrack, referral reward, credit score, and missing-order evidence — admin On cannot override a binary hide.
+Rails: cannot put Quest on the 4th tab while GoGoQuest is off (409). Home, Wallet, Profile never move. No 6th tab. `EXPO_PUBLIC_ENABLE_GOLINK=0` still hides GoGoLink everywhere. The same ceiling applies to GoGoPass, GoGoTrack, referral reward, credit score, missing-order evidence, and GoGoSpend — admin On cannot override a binary hide.
 
 ## PH example
 

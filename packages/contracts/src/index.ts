@@ -27,6 +27,8 @@ export {
   COMPILED_DEFAULT_HIDDEN_LIVE,
   COMPILED_DEFAULT_MOBILE_DENSITY,
   COMPILED_DEFAULT_QUEST,
+  COMPILED_DEFAULT_SPEND,
+  COMPILED_DEFAULT_COMPARE,
   GOLINK_FEATURE_STATES,
   HIDDEN_LIVE_FEATURE_STATES,
   MOBILE_NAV_DENSITIES,
@@ -82,6 +84,27 @@ export type {
   HomeLayoutModuleLike,
   HomeLayoutModuleState,
 } from "./home-layout.ts";
+export {
+  SPEND_CSV_MIME,
+  SPEND_SLIP_MIME,
+  SPEND_XLSX_MIME,
+  SPEND_JOB_ERROR_CODES,
+  SPEND_JOB_STATUSES,
+  SPEND_MAPPERS,
+  SPEND_MAX_UPLOAD_BYTES,
+  SPEND_PARSE_ERROR_CODES,
+  SPEND_TX_SOURCES,
+  SPEND_TX_TYPES,
+} from "./spend.ts";
+export type {
+  SpendCsvMime,
+  SpendJobErrorCode,
+  SpendJobStatus,
+  SpendMapperId,
+  SpendParseErrorCode,
+  SpendTxSource,
+  SpendTxType,
+} from "./spend.ts";
 export {
   COMPILED_COUNTRIES,
   COMPILED_COUNTRY_CODES,

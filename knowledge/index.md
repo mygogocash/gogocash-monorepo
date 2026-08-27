@@ -47,6 +47,7 @@ third-party agent may read it. Everything else is `audience:internal`.
 - [testing](./testing/index.md) — E2E harness, local stack, CodeQL
 - [platform](./platform/index.md) — Mongo ops, workspaces, toolchain, PostHog + GA4 telemetry
 - [practice](./practice/index.md) — how agents work here (the CTO mandate)
+- [product](./product/index.md) — GoGoSpend and other non-cashback customer products
 
 ## Change history
 

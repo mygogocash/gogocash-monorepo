@@ -147,6 +147,11 @@ Money-path concepts. Getting these wrong costs real money.
 - **Session startup** — The opening move — greet, confirm Superpower Mode, state branch and status, ask the question. `knowledge/practice/session-startup.md`
 - **Working with the founder** — How feedback arrives, how wide a diff should be, which env to prefer, and maximize Depot + PostHog grant. `knowledge/practice/working-with-the-founder.md`
 
+## product
+
+- **GoGoCompare** — Rank pasted shop URLs by net baht after expected cashback. No scrape, no GDS, no LLM itinerary. `knowledge/product/gogocompare.md`
+- **GoGoSpend** — Personal spend diary. Second ledger, never withdraw. CSV/XLS migrate-in, PromptPay slip QR, autolog from cashback. `knowledge/product/gogospend.md`
+
 ## rewards
 
 - **Membership tiers** — The GoGoPass badge renders only for paid tiers. `knowledge/rewards/membership.md`

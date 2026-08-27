@@ -76,7 +76,11 @@ ARG EXPO_PUBLIC_ENABLE_REFERRAL_REWARD=0
 # Railway build ARG to "1" to enable. (Other flags default enabled; this one is
 # opt-in because its collections are empty until the sync has real credentials.)
 ARG EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS=0
-# #2122 GoGoCompare. Fail-closed: only the literal "1" enables /compare.
+# GoGoSpend (`/spend`). Launched fail-open: no =0 default. Chrome
+# `feature.spend` remains the country gate. Pin 0 on a Railway service to hide.
+ARG EXPO_PUBLIC_ENABLE_SPEND
+# GoGoCompare (`/compare`). Fail-closed: only the literal "1" enables.
+# ARG default 0 plus chrome `feature.compare` hidden. Unset must not enable.
 ARG EXPO_PUBLIC_ENABLE_COMPARE=0
 ARG EXPO_PUBLIC_TELEGRAM_BOT_USERNAME
 ARG EXPO_PUBLIC_TELEGRAM_BOT_ID
@@ -109,6 +113,7 @@ ENV EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL \
     EXPO_PUBLIC_ENABLE_CREDIT_SCORE=$EXPO_PUBLIC_ENABLE_CREDIT_SCORE \
     EXPO_PUBLIC_ENABLE_REFERRAL_REWARD=$EXPO_PUBLIC_ENABLE_REFERRAL_REWARD \
     EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS=$EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS \
+    EXPO_PUBLIC_ENABLE_SPEND=$EXPO_PUBLIC_ENABLE_SPEND \
     EXPO_PUBLIC_ENABLE_COMPARE=$EXPO_PUBLIC_ENABLE_COMPARE \
     EXPO_PUBLIC_TELEGRAM_BOT_USERNAME=$EXPO_PUBLIC_TELEGRAM_BOT_USERNAME \
     EXPO_PUBLIC_TELEGRAM_BOT_ID=$EXPO_PUBLIC_TELEGRAM_BOT_ID

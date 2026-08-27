@@ -39,6 +39,7 @@ const expoRouteFiles: Record<MobileRouteId, string> = {
   method: "app/method/index.tsx",
   methodCreate: "app/method/create.tsx",
   missingOrders: "app/missing-orders.tsx",
+  spend: "app/spend.tsx",
   pricing: "app/pricing.tsx",
   privacyCenter: "app/privacy-center.tsx",
   privacyNotice: "app/privacy-notice.tsx",

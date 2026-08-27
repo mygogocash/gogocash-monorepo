@@ -40,6 +40,8 @@ describe("parsePublicAppChrome", () => {
         referral: "live",
         credit_score: "live",
         missing_order: "live",
+        spend: "hidden",
+        compare: "hidden",
       },
       desktop: { quest_pill: true },
       profile_quest_history: true,

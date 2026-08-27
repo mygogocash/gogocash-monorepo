@@ -70,6 +70,18 @@ export class AppChromeFeaturesDto {
   @IsString()
   @IsIn(HIDDEN_LIVE_FEATURE_STATES as unknown as readonly string[])
   missing_order?: HiddenLiveFeatureState;
+
+  @ApiPropertyOptional({ enum: HIDDEN_LIVE_FEATURE_STATES })
+  @IsOptional()
+  @IsString()
+  @IsIn(HIDDEN_LIVE_FEATURE_STATES as unknown as readonly string[])
+  spend?: HiddenLiveFeatureState;
+
+  @ApiPropertyOptional({ enum: HIDDEN_LIVE_FEATURE_STATES })
+  @IsOptional()
+  @IsString()
+  @IsIn(HIDDEN_LIVE_FEATURE_STATES as unknown as readonly string[])
+  compare?: HiddenLiveFeatureState;
 }
 
 /**

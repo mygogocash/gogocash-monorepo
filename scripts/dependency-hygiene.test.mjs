@@ -183,6 +183,7 @@ test("npm policy > dependency install scripts are explicitly reviewed", () => {
     "fsevents@2.3.2 || 2.3.3": true,
     "protobufjs": false,
     "re2@1.26.1": true,
+    "tesseract.js": false,
     "unrs-resolver@1.12.2": true,
   });
 });
@@ -335,11 +336,13 @@ test("manifest > uuid > vulnerable legacy parents use narrow compatible override
   );
   assert.deepEqual(
     {
+      exceljs: manifest.overrides?.["exceljs@4.4.0"]?.uuid,
       gaxios: manifest.overrides?.["gaxios@6.7.1"]?.uuid,
       teenyRequest: manifest.overrides?.["teeny-request@9.0.0"]?.uuid,
       xcode: manifest.overrides?.["xcode@3.0.1"]?.uuid,
     },
     {
+      exceljs: "11.1.1",
       gaxios: "11.1.1",
       teenyRequest: "11.1.1",
       xcode: "11.1.1",

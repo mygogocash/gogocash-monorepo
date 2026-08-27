@@ -41,6 +41,7 @@
         "EXPO_PUBLIC_LINE_CHANNEL_ID": "2009098578",
         "EXPO_PUBLIC_ENABLE_COMPARE": "0",
         "SENTRY_DISABLE_AUTO_UPLOAD": "true",
+        "EXPO_PUBLIC_ENABLE_COMPARE": "0",
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
         "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",

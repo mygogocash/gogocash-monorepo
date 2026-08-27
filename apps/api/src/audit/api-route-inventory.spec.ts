@@ -263,16 +263,23 @@ describe('API route inventory', () => {
     // /auth/link/email-password. Member-owned attach of a verified email +
     // Firebase password uid onto the current session; Firebase + terms +
     // rate-limit. Does not mint a second cashback account.
-    // +1 controller / +1 path / +1 public 2026-08-27: POST /compare/rank
-    // (#2122). OptionalFirebaseAuthGuard + RateLimitGuard; COMPARE_ENABLED
-    // fail-closed 404s before catalog lookup. Public because guests may rank
-    // hosts; baht estimates stay member-only after JWT verify.
+    // +1 controller / +4 paths / +5 authenticated 2026-08-27: GoGoSpend
+    // diary. GET /spend/summary, GET+POST /spend/txs, POST /spend/imports,
+    // GET /spend/imports/{id}. Firebase + terms + rate-limit. Empty
+    // SPEND_ALLOWLIST_USER_IDS now admits everyone; a non-empty list is the
+    // dogfood brake. Chrome `feature.spend` remains the country gate.
+    // +1 controller / +3 paths / +2 authenticated / +2 public 2026-08-27:
+    // POST /compare/rank (#2122) is public OptionalFirebaseAuth + COMPARE_ENABLED
+    // fail-closed. Spend bank-link GET /spend/bank-link + POST
+    // /spend/bank-link/connect (Firebase + terms). Public POST
+    // /spend/bank-link/callbacks is the Salt Edge success/notify URL; we
+    // re-fetch the connection instead of trusting the body.
     expect(inventory.counts).toEqual({
-      total: 445,
-      controllers: 67,
-      paths: 386,
-      public: 71,
-      authenticated: 98,
+      total: 453,
+      controllers: 69,
+      paths: 393,
+      public: 72,
+      authenticated: 105,
       role_gated: 269,
       partner_scoped: 1,
       internal: 6,

@@ -32,6 +32,8 @@ type Draft = {
   referral: HiddenLiveFeatureState;
   credit_score: HiddenLiveFeatureState;
   missing_order: HiddenLiveFeatureState;
+  spend: HiddenLiveFeatureState;
+  compare: HiddenLiveFeatureState;
   bottom_nav_4: BottomNav4Destination;
   density: MobileNavDensity;
 };
@@ -45,6 +47,8 @@ function chromeToDraft(chrome: ResolvedAppChrome): Draft {
     referral: chrome.features.referral,
     credit_score: chrome.features.credit_score,
     missing_order: chrome.features.missing_order,
+    spend: chrome.features.spend,
+    compare: chrome.features.compare,
     bottom_nav_4: chrome.bottom_nav_4,
     density: chrome.mobile.density,
   };
@@ -267,6 +271,8 @@ export default function AppMenuPanel({
       draft.referral !== saved.features.referral ||
       draft.credit_score !== saved.features.credit_score ||
       draft.missing_order !== saved.features.missing_order ||
+      draft.spend !== saved.features.spend ||
+      draft.compare !== saved.features.compare ||
       draft.density !== saved.mobile.density);
   const questTabLocked = draft.quest === "hidden";
 
@@ -302,6 +308,8 @@ export default function AppMenuPanel({
           referral: draft.referral,
           credit_score: draft.credit_score,
           missing_order: draft.missing_order,
+          spend: draft.spend,
+          compare: draft.compare,
         },
         mobile_density: draft.density,
       });
@@ -523,6 +531,20 @@ export default function AppMenuPanel({
           value={draft.missing_order}
           onChange={(missing_order) =>
             setDraft((current) => ({ ...current, missing_order }))
+          }
+        />
+        <HiddenLiveRadios
+          name="spend"
+          legend="GoGoSpend"
+          value={draft.spend}
+          onChange={(spend) => setDraft((current) => ({ ...current, spend }))}
+        />
+        <HiddenLiveRadios
+          name="compare"
+          legend="GoGoCompare"
+          value={draft.compare}
+          onChange={(compare) =>
+            setDraft((current) => ({ ...current, compare }))
           }
         />
         <p className="mb-6 text-xs text-gray-500 dark:text-gray-400">

@@ -1386,6 +1386,8 @@ class ApiClient {
         referral?: "hidden" | "live";
         credit_score?: "hidden" | "live";
         missing_order?: "hidden" | "live";
+        spend?: "hidden" | "live";
+        compare?: "hidden" | "live";
       };
       mobile_density?: MobileNavDensity;
     },

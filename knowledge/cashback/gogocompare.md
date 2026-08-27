@@ -16,6 +16,7 @@ Issue #2122 / Linear GGC-293. Rank platforms on **จ่ายสุทธิ = 
 | ---- | ---------------------------- | -------------------------------------------- |
 | App  | `EXPO_PUBLIC_ENABLE_COMPARE` | literal `"1"` (fail-closed)                  |
 | API  | `COMPARE_ENABLED`            | literal `"1"` else `POST /compare/rank` 404s |
+| Chrome | `feature.compare`          | compiled **hidden** until Markets cell is live |
 
 Dockerfile ARG + EAS pins stay `"0"` until founder enable. PostHog flags never gate mint or estimates.
 

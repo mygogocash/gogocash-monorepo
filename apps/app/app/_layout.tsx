@@ -135,6 +135,8 @@ const PROTECTED_SCREEN_NAMES = [
   "membership",
   "credit-score",
   "missing-orders",
+  "spend",
+  "compare",
   "age-verification",
   "language",
   "quest/history",

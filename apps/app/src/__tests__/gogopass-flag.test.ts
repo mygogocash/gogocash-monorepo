@@ -68,6 +68,7 @@ describe("filterGoGoPassMenuItems", () => {
 
   it("given the flag unset > then the menu is returned unchanged (GoGoPass row included)", () => {
     delete process.env.EXPO_PUBLIC_ENABLE_GOGOPASS;
+    delete process.env.EXPO_PUBLIC_ENABLE_SPEND;
     const labels = filterGoGoPassMenuItems(profileHubMenuItems).map(
       (item) => item.label,
     );

@@ -76,6 +76,7 @@ export default defineConfig({
       // is a native module — same ExpoGlobal trap. Metrics only flow from device
       // builds, so the harness needs the API surface, not the behavior.
       { find: "expo-observe", replacement: stub("expoObserveStub.ts") },
+      { find: "expo-document-picker", replacement: stub("expoDocumentPickerStub.ts") },
       { find: "@xmartlabs/react-native-line", replacement: stub("reactNativeLineStub.ts") },
       // Dual-SDK platform files (firebase phone recaptcha precedent): force web
       // roots in the happy-dom harness so posthog-react-native stays out of the

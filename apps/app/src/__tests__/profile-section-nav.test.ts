@@ -29,6 +29,8 @@ describe("profile section nav", () => {
       "/method/create",
       "/membership",
       "/missing-orders",
+      "/spend",
+      "/compare",
       "/favorite",
       "/quest/history",
       "/age-verification",

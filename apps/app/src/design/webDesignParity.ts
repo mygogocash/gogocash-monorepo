@@ -3544,6 +3544,8 @@ export const profileHubMenuItems = [
     href: "/missing-orders",
     activePrefix: "/missing-orders",
   },
+  { label: "GoGoSpend", href: "/spend", activePrefix: "/spend" },
+  { label: "GoGoCompare", href: "/compare", activePrefix: "/compare" },
   { label: "Favorite Brands", href: "/favorite", activePrefix: "/favorite" },
   {
     label: "GoGoQuest History",

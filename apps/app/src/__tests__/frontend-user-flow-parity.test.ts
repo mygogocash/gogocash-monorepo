@@ -645,6 +645,22 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "Customer reviews missing-order guidance, disabled submit state, and claim examples.",
   },
   {
+    appFile: "app/spend.tsx",
+    expectedLinks: ["/profile"],
+    landmarks: [
+      "MeowJot",
+      "Spendee",
+      "Money Lover",
+      "Add by hand",
+      "ProfileSubPageFrame",
+    ],
+    routeId: "spend",
+    routeMarkers: ["CustomerSpendScreen"],
+    screenFiles: ["src/screens/CustomerSpendScreen.tsx"],
+    userFlow:
+      "Customer migrates MeowJot, Spendee, or Money Lover history, scans a PromptPay slip, or adds an expense by hand.",
+  },
+  {
     appFile: "app/age-verification.tsx",
     expectedLinks: ["/profile"],
     landmarks: ["Age verification", "Birth date", "Verification complete"],

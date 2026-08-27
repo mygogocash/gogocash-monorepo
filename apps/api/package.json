@@ -167,10 +167,12 @@
     "cookie-parser": "^1.4.7",
     "dotenv": "^17.4.2",
     "ethers": "^6.17.0",
+    "exceljs": "^4.4.0",
     "express": "^5.1.0",
     "firebase-admin": "^14.3.0",
     "googleapis": "^174.0.1",
     "helmet": "^8.3.0",
+    "jsqr": "^1.4.0",
     "jwks-rsa": "^4.1.0",
     "mime-types": "^3.0.1",
     "mongodb": "^7.4.0",
@@ -189,6 +191,7 @@
     "stripe": "22.4.0",
     "swagger-ui-express": "^5.0.1",
     "telegraf": "^4.16.3",
+    "tesseract.js": "^7.0.0",
     "tldts": "^7.4.10"
   },
   "devDependencies": {

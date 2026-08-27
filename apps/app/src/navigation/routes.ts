@@ -41,6 +41,8 @@ export type MobileRouteId =
   | "membership"
   | "creditScore"
   | "missingOrders"
+  | "spend"
+  | "compare"
   | "ageVerification"
   | "faqs"
   | "language"
@@ -408,6 +410,14 @@ export const mobileParityRoutes: MobileRoute[] = [
     webPath: "/missing-orders",
     nativePath: "/missing-orders",
     title: "Missing orders",
+    featureGroup: "profile",
+    requiresAuth: true,
+  },
+  {
+    id: "spend",
+    webPath: "/spend",
+    nativePath: "/spend",
+    title: "GoGoSpend",
     featureGroup: "profile",
     requiresAuth: true,
   },

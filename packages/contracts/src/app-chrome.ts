@@ -10,8 +10,8 @@
  *
  * Home, Wallet, and Profile never move. Admin cannot invent a href. A 6th
  * tab is not a slot. GoGoPass / GoGoTrack / referral reward / credit score /
- * missing-order evidence are chrome cells whose binary `EXPO_PUBLIC_*`
- * ceiling still wins. Members may override density on their device; the
+ * missing-order evidence / GoGoSpend are chrome cells whose binary
+ * `EXPO_PUBLIC_*` ceiling still wins. Members may override density on their device; the
  * override cannot surface a product the country has turned off.
  *
  * An empty collection is today's Thailand app: GoGoLink live, GoGoQuest on,
@@ -31,6 +31,8 @@ export const APP_CHROME_SLOTS = [
   "feature.referral",
   "feature.credit_score",
   "feature.missing_order",
+  "feature.spend",
+  "feature.compare",
   "mobile.density",
 ] as const;
 export type AppChromeSlot = (typeof APP_CHROME_SLOTS)[number];
@@ -70,6 +72,9 @@ export const COMPILED_DEFAULT_BOTTOM_NAV_4: BottomNav4Destination = "quest";
 export const COMPILED_DEFAULT_GOLINK: GolinkFeatureState = "live";
 export const COMPILED_DEFAULT_QUEST: QuestFeatureState = "live";
 export const COMPILED_DEFAULT_HIDDEN_LIVE: HiddenLiveFeatureState = "live";
+/** GoGoSpend/GoGoCompare: absent rows mean Off, not live. */
+export const COMPILED_DEFAULT_SPEND: HiddenLiveFeatureState = "hidden";
+export const COMPILED_DEFAULT_COMPARE: HiddenLiveFeatureState = "hidden";
 export const COMPILED_DEFAULT_MOBILE_DENSITY: MobileNavDensity = 5;
 
 export const QUEST_TAB_REQUIRES_QUEST_FEATURE_MESSAGE =
@@ -83,6 +88,8 @@ export type AppChromeFeatures = {
   referral: HiddenLiveFeatureState;
   credit_score: HiddenLiveFeatureState;
   missing_order: HiddenLiveFeatureState;
+  spend: HiddenLiveFeatureState;
+  compare: HiddenLiveFeatureState;
 };
 
 export type ResolvedAppChrome = {
@@ -104,6 +111,8 @@ export const COMPILED_DEFAULT_APP_CHROME: ResolvedAppChrome = {
     referral: COMPILED_DEFAULT_HIDDEN_LIVE,
     credit_score: COMPILED_DEFAULT_HIDDEN_LIVE,
     missing_order: COMPILED_DEFAULT_HIDDEN_LIVE,
+    spend: COMPILED_DEFAULT_SPEND,
+    compare: COMPILED_DEFAULT_COMPARE,
   },
   desktop: { quest_pill: true },
   profile_quest_history: true,
@@ -221,7 +230,9 @@ export function isKnownChromeDestination(
     slot === "feature.gototrack" ||
     slot === "feature.referral" ||
     slot === "feature.credit_score" ||
-    slot === "feature.missing_order"
+    slot === "feature.missing_order" ||
+    slot === "feature.spend" ||
+    slot === "feature.compare"
   ) {
     return isHiddenLiveFeatureState(destination);
   }
@@ -278,11 +289,10 @@ function recordedHiddenLive(
   rows: readonly AppChromeRowLike[],
   market: WithdrawMarket,
   slot: AppChromeSlot,
+  fallback: HiddenLiveFeatureState = COMPILED_DEFAULT_HIDDEN_LIVE,
 ): HiddenLiveFeatureState {
   const recorded = lastDestination(rows, market, slot);
-  return isHiddenLiveFeatureState(recorded)
-    ? recorded
-    : COMPILED_DEFAULT_HIDDEN_LIVE;
+  return isHiddenLiveFeatureState(recorded) ? recorded : fallback;
 }
 
 function finishChrome(
@@ -349,6 +359,18 @@ export function resolveAppChrome(
       referral: recordedHiddenLive(rows, code, "feature.referral"),
       credit_score: recordedHiddenLive(rows, code, "feature.credit_score"),
       missing_order: recordedHiddenLive(rows, code, "feature.missing_order"),
+      spend: recordedHiddenLive(
+        rows,
+        code,
+        "feature.spend",
+        COMPILED_DEFAULT_SPEND,
+      ),
+      compare: recordedHiddenLive(
+        rows,
+        code,
+        "feature.compare",
+        COMPILED_DEFAULT_COMPARE,
+      ),
     },
     density,
   );

@@ -118,6 +118,14 @@ railway variables --set 'POSTHOG_KEY=<SET_ME: empty disables analytics>' --servi
 
 railway variables --set 'R2_ACCESS_KEY_ID=<SET_ME: Cloudflare R2 S3 API token access key>' --service gogocash-api
 railway variables --set 'R2_SECRET_ACCESS_KEY=<SET_ME: Cloudflare R2 S3 API token secret>' --service gogocash-api
+
+# GoGoSpend Salt Edge (RUNTIME-LAZY). Empty = POST /spend/bank-link/connect
+# returns 503 BANK_LINK_UNAVAILABLE. Paid App-id/Secret only. Never store
+# bank passwords. Same names on gogocash-worker if env is copied.
+# railway variables --set 'SALT_EDGE_APP_ID=<SET_ME>' --service gogocash-api
+# railway variables --set 'SALT_EDGE_SECRET=<SET_ME>' --service gogocash-api
+# Slip text OCR after QR miss. Literal 0 disables Tesseract. Worker parses.
+# railway variables --set 'SPEND_OCR_ENABLED=1' --service gogocash-worker
 ```
 
 ### Production URL producers
@@ -336,6 +344,9 @@ railway variables --set 'EXPO_PUBLIC_EAS_PROJECT_ID=0039c25f-f88e-491d-8da9-85b8
 # GoGoPass customer visibility (BUILD-TIME). Pin 0 until gogopass-launch §6 sign-off.
 # Fail-open: unset ≠ "0" reveals membership UI — always set explicitly.
 railway variables --set 'EXPO_PUBLIC_ENABLE_GOGOPASS=0' --service app-web
+# GoGoSpend (`/spend`). Launched fail-open. Chrome `feature.spend` is the
+# country gate. Pin 0 on app-web only to hide the JS surface.
+# railway variables --set 'EXPO_PUBLIC_ENABLE_SPEND=1' --service app-web
 # GoGoCompare (#2122). Fail-closed. Unset must not enable. Rebuild required.
 # railway variables --set 'EXPO_PUBLIC_ENABLE_COMPARE=0' --service app-web
 # API (runtime): COMPARE_ENABLED=1 to open POST /compare/rank; unset 404s.

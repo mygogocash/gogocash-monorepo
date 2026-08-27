@@ -146,6 +146,8 @@ describe("filterHiddenProfileMenuItems", () => {
   it("returns everything unchanged when all flags default-on", () => {
     delete process.env.EXPO_PUBLIC_ENABLE_GOGOPASS;
     delete process.env.EXPO_PUBLIC_ENABLE_GOTOTRACK;
+    delete process.env.EXPO_PUBLIC_ENABLE_SPEND;
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_COMPARE", "1");
     expect(filterHiddenProfileMenuItems(profileHubMenuItems).length).toBe(
       profileHubMenuItems.length,
     );
@@ -158,9 +160,30 @@ describe("filterHiddenProfileMenuItems", () => {
       gototrack: "live",
       credit_score: "live",
       missing_order: "live",
+      spend: "hidden",
+      compare: "hidden",
     }).map((item) => item.href);
     expect(hrefs).not.toContain("/membership");
+    expect(hrefs).not.toContain("/spend");
     expect(hrefs).toContain("/gototrack");
+  });
+
+  it('drops the GoGoSpend (/spend) row when SPEND="0"', () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_SPEND", "0");
+    const hrefs = filterHiddenProfileMenuItems(profileHubMenuItems).map(
+      (i) => i.href,
+    );
+    expect(hrefs).not.toContain("/spend");
+    expect(hrefs).toContain("/wallet");
+  });
+
+  it('drops the GoGoCompare (/compare) row when COMPARE="0"', () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_COMPARE", "0");
+    const hrefs = filterHiddenProfileMenuItems(profileHubMenuItems).map(
+      (i) => i.href,
+    );
+    expect(hrefs).not.toContain("/compare");
+    expect(hrefs).toContain("/wallet");
   });
 });
 

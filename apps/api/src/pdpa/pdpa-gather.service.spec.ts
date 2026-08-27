@@ -226,6 +226,13 @@ function makeService(options?: {
     status: 'activated',
     user_id: new Types.ObjectId(USER_ID),
   });
+  const spendWalletModel = makeFindLean([{ name: 'Cash', user_id: USER_ID }]);
+  const spendCategoryModel = makeFindLean([
+    { name: 'อาหาร', type: 'expense', user_id: USER_ID },
+  ]);
+  const spendTxModel = makeFindLean([
+    { amount_minor: 29000, occurred_on: '2025-12-01', user_id: USER_ID },
+  ]);
 
   const service = new PdpaGatherService(
     userModel as never,
@@ -244,6 +251,9 @@ function makeService(options?: {
     termsDecisionModel as never,
     membershipModel as never,
     enrollmentPermitModel as never,
+    spendWalletModel as never,
+    spendCategoryModel as never,
+    spendTxModel as never,
   );
 
   return {
@@ -264,6 +274,9 @@ function makeService(options?: {
     termsDecisionModel,
     membershipModel,
     enrollmentPermitModel,
+    spendWalletModel,
+    spendCategoryModel,
+    spendTxModel,
   };
 }
 
@@ -287,6 +300,9 @@ describe('PdpaGatherService', () => {
       termsDecisionModel,
       membershipModel,
       enrollmentPermitModel,
+      spendWalletModel,
+      spendCategoryModel,
+      spendTxModel,
     } = makeService();
 
     const bundle = await service.gatherForUser(USER_ID);
@@ -326,6 +342,9 @@ describe('PdpaGatherService', () => {
     expect(termsAcceptanceModel.find).toHaveBeenCalledWith({ user_id: oid });
     expect(termsDecisionModel.find).toHaveBeenCalledWith({ user_id: oid });
     expect(membershipModel.findOne).toHaveBeenCalledWith({ user_id: oid });
+    expect(spendWalletModel.find).toHaveBeenCalledWith({ user_id: oid });
+    expect(spendCategoryModel.find).toHaveBeenCalledWith({ user_id: oid });
+    expect(spendTxModel.find).toHaveBeenCalledWith({ user_id: oid });
     expect(enrollmentPermitModel.findOne).toHaveBeenCalledWith({
       user_id: oid,
     });

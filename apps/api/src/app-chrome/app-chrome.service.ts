@@ -283,6 +283,18 @@ function patchedCells(dto: UpdateAppChromeDto): PatchedCell[] {
       destination: dto.features.missing_order,
     });
   }
+  if (dto.features?.spend) {
+    cells.push({
+      slot: 'feature.spend',
+      destination: dto.features.spend,
+    });
+  }
+  if (dto.features?.compare) {
+    cells.push({
+      slot: 'feature.compare',
+      destination: dto.features.compare,
+    });
+  }
   if (dto.mobile_density === 3 || dto.mobile_density === 5) {
     cells.push({
       slot: 'mobile.density',
@@ -313,6 +325,10 @@ function previousValue(
       return previous.features.credit_score;
     case 'feature.missing_order':
       return previous.features.missing_order;
+    case 'feature.spend':
+      return previous.features.spend;
+    case 'feature.compare':
+      return previous.features.compare;
     case 'mobile.density':
       return String(previous.mobile.density);
   }
@@ -340,6 +356,10 @@ function chromeAuditSummary(
       return `${market} credit score is now ${destination}`;
     case 'feature.missing_order':
       return `${market} missing-order evidence is now ${destination}`;
+    case 'feature.spend':
+      return `${market} GoGoSpend is now ${destination}`;
+    case 'feature.compare':
+      return `${market} GoGoCompare is now ${destination}`;
     case 'mobile.density':
       return `${market} nav density is now ${destination}`;
   }

@@ -15,6 +15,7 @@ import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-deletion.service';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
+import { SpendImportService } from 'src/spend/spend-import.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { InjectModel } from '@nestjs/mongoose';
@@ -175,6 +176,7 @@ export class UserService {
     private questTaskActivityModel: Model<QuestTaskActivity>,
     private readonly storedMediaService: StoredMediaService,
     private readonly goGoPassAccountLifecycle: GoGoPassAccountLifecycleService,
+    @Optional() private readonly spendImport?: SpendImportService,
     @Optional() private readonly analytics?: AnalyticsService,
     @Optional()
     private readonly posthogPersonDeletion?: PosthogPersonDeletionService,
@@ -650,6 +652,16 @@ export class UserService {
       } catch (error) {
         this.deletionLogger.error(
           `GoGoPass account cleanup failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      try {
+        await this.spendImport?.purgeForUser(user._id);
+      } catch (error) {
+        this.deletionLogger.error(
+          `Spend diary purge failed for user ${userIdHex} — retrying next run`,
           error instanceof Error ? error.stack : String(error),
         );
         continue;

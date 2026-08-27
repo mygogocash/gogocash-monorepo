@@ -23,6 +23,8 @@ const LIVE_FEATURES = {
   referral: 'live' as const,
   credit_score: 'live' as const,
   missing_order: 'live' as const,
+  spend: 'hidden' as const,
+  compare: 'hidden' as const,
 };
 
 const VN_SEEDED = {
@@ -38,6 +40,17 @@ describe('resolveAppChrome', () => {
     expect(resolveAppChrome([], 'TH')).toEqual(TH_DEFAULT);
     expect(resolveAppChrome([], 'LA')).toEqual(TH_DEFAULT);
     expect(COMPILED_DEFAULT_BOTTOM_NAV_4).toBe('quest');
+    expect(resolveAppChrome([], 'TH').features.spend).toBe('hidden');
+  });
+
+  it('keeps GoGoSpend hidden until a market records live', () => {
+    expect(resolveAppChrome([], 'VN').features.spend).toBe('hidden');
+    expect(
+      resolveAppChrome(
+        [{ market: 'TH', slot: 'feature.spend', destination: 'live' }],
+        'TH',
+      ).features.spend,
+    ).toBe('live');
   });
 
   it('seeds VN/PH 4th tab as Favorites without turning GoGoQuest off', () => {
