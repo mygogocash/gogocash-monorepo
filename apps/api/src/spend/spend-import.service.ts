@@ -172,7 +172,7 @@ export class SpendImportService implements OnModuleInit {
     }
 
     const parsed = parseSpendFile(payload, claimed.filename);
-    if (!parsed.ok) {
+    if (parsed.ok === false) {
       await this.failJob(claimed._id, parsed.error_code);
       this.capture(userId, 'spend_import_failed', {
         mapper: 'unknown',
