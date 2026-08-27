@@ -28,6 +28,7 @@ import {
   scheduleCompareKitReminder,
   scheduledCompareKitSlugs,
 } from "@mobile/screens/compare/kitReminder";
+import { applyCompareAccountScopeChange } from "@mobile/screens/compare/compareSessionReset";
 import { compareCopy } from "@mobile/screens/compareCopy";
 
 const mobileRoot = path.resolve(
@@ -164,7 +165,40 @@ describe("Compare kit screen store wiring", () => {
     expect(src).toContain("useFocusEffect");
     expect(src).toContain("getCompareWinnerClickCount()");
     expect(src).toContain("scheduledCompareKitSlugs()");
-    expect(src).toContain(".catch(() => undefined)");
+    expect(src).toContain("compareCopy.shareFailed");
+    expect(src).toContain("let cancelled = false");
+    const mintIdentity = src.indexOf(
+      "const identity = resolveMobileSessionIdentity(session);",
+      src.indexOf("const mintRow"),
+    );
+    const mintClick = src.indexOf(
+      "trackCompareWinnerClick",
+      src.indexOf("const mintRow"),
+    );
+    expect(mintIdentity).toBeGreaterThan(-1);
+    expect(mintIdentity).toBeLessThan(mintClick);
+  });
+
+  it("resets Compare session state from AppProviders", () => {
+    const src = fs.readFileSync(
+      path.join(mobileRoot, "src/providers/AppProviders.tsx"),
+      "utf8",
+    );
+    expect(src).toContain("CompareSessionReset");
+  });
+});
+
+describe("Compare session scope reset", () => {
+  it("clears winner clicks and reminders when the account changes", () => {
+    recordCompareWinnerClick();
+    rememberCompareKitReminder("seoul-5d-summer", "travel");
+    const first = applyCompareAccountScopeChange(undefined, "user-a");
+    expect(first.reset).toBe(false);
+    expect(getCompareWinnerClickCount()).toBe(1);
+    const swapped = applyCompareAccountScopeChange(first.scope, "user-b");
+    expect(swapped.reset).toBe(true);
+    expect(getCompareWinnerClickCount()).toBe(0);
+    expect(rememberCompareKitReminder("seoul-5d-summer", "shop").ok).toBe(true);
   });
 });
 
@@ -174,6 +208,7 @@ describe("Compare share/reminder overlay copy", () => {
       compareCopy.shareKitLocked,
       compareCopy.reminderAction,
       compareCopy.reminderSet,
+      compareCopy.shareFailed,
     ]) {
       expect(translateCopy(english, "th"), english).not.toBe(english);
       expect(translateCopy(english, "vi"), english).not.toBe(english);

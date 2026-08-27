@@ -1,5 +1,5 @@
 import { Link, Redirect, useRouter } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import {
@@ -9,6 +9,7 @@ import {
 } from "@mobile/analytics/events";
 import {
   buildCompareRankItems,
+  firstMintableCompareItem,
   formatMinorBaht,
   postCompareRank,
   type CompareItemStatus,
@@ -93,10 +94,8 @@ export function CustomerCompareScreen() {
     () => ranked?.find((item) => item.is_winner) ?? null,
     [ranked],
   );
-
-  if (!isCompareEnabled()) {
-    return <Redirect href="/" />;
-  }
+  const shopNowItem = winner ?? firstMintableCompareItem(ranked);
+  const prevAuthedRef = useRef(isAuthed);
 
   const updateSlot = (index: number, patch: Partial<CompareSlotInput>) => {
     setSlots((current) =>
@@ -141,47 +140,58 @@ export function CustomerCompareScreen() {
     }
   };
 
+  const handleRankRef = useRef(handleRank);
+  handleRankRef.current = handleRank;
+
+  useEffect(() => {
+    if (!isCompareEnabled() || !authReady) return;
+    const becameAuthed = isAuthed && !prevAuthedRef.current;
+    prevAuthedRef.current = isAuthed;
+    if (!becameAuthed) return;
+    void handleRankRef.current();
+  }, [authReady, isAuthed]);
+
   const handleWinner = async () => {
-    if (!winner?.mintable || !winner.shop_id) return;
+    if (!shopNowItem?.mintable || !shopNowItem.shop_id) return;
     if (!authReady) return;
     if (!isAuthed) {
       router.push(buildLoginRedirectWithCallback("/compare") as never);
       return;
     }
-    trackCompareWinnerClick({
-      kitId: "paste",
-      brandToken: winner.brand_token,
-    });
-    recordCompareWinnerClick();
-    const pinned = rankedPayload.find((item) => item.slot === winner.slot);
-    const localUrl = pinned?.url;
-    if (
-      !localUrl ||
-      winner.brand_token == null ||
-      winner.catalog_offer_id == null ||
-      winner.merchant_id == null
-    ) {
-      router.push(`/shop/${winner.shop_id}` as never);
-      return;
-    }
-    const offer: GoLinkOfferLike = {
-      _id: winner.shop_id,
-      offer_id: winner.catalog_offer_id,
-      merchant_id: winner.merchant_id,
-      offer_name: winner.brand_name ?? undefined,
-      source:
-        winner.source === "involve" ||
-        winner.source === "optimise" ||
-        winner.source === "manual" ||
-        winner.source === "accesstrade"
-          ? winner.source
-          : undefined,
-    };
     const identity = resolveMobileSessionIdentity(session);
     if (!identity) {
       router.push(buildLoginRedirectWithCallback("/compare") as never);
       return;
     }
+    const pinned = rankedPayload.find((item) => item.slot === shopNowItem.slot);
+    const localUrl = pinned?.url;
+    if (
+      !localUrl ||
+      shopNowItem.brand_token == null ||
+      shopNowItem.catalog_offer_id == null ||
+      shopNowItem.merchant_id == null
+    ) {
+      setError(tc(compareCopy.mintFailed));
+      return;
+    }
+    trackCompareWinnerClick({
+      kitId: "paste",
+      brandToken: shopNowItem.brand_token,
+    });
+    recordCompareWinnerClick();
+    const offer: GoLinkOfferLike = {
+      _id: shopNowItem.shop_id,
+      offer_id: shopNowItem.catalog_offer_id,
+      merchant_id: shopNowItem.merchant_id,
+      offer_name: shopNowItem.brand_name ?? undefined,
+      source:
+        shopNowItem.source === "involve" ||
+        shopNowItem.source === "optimise" ||
+        shopNowItem.source === "manual" ||
+        shopNowItem.source === "accesstrade"
+          ? shopNowItem.source
+          : undefined,
+    };
     try {
       const outcome = await openGoLinkTracked(offer, localUrl, {
         apiUrl: getMobileEnv().apiUrl,
@@ -223,6 +233,10 @@ export function CustomerCompareScreen() {
     }
     setConsentWallOffer(null);
   };
+
+  if (!isCompareEnabled()) {
+    return <Redirect href="/" />;
+  }
 
   return (
     <ProfileSubPageFrame
@@ -328,7 +342,7 @@ export function CustomerCompareScreen() {
           ) : null}
         </View>
       ))}
-      {winner?.mintable ? (
+      {shopNowItem?.mintable ? (
         <Pressable
           accessibilityRole="button"
           onPress={() => {

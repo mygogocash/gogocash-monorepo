@@ -861,6 +861,7 @@
   "compareShareKitLocked": "Share unlocks after 20 winner clicks",
   "compareReminderAction": "Set one reminder",
   "compareReminderSet": "Reminder already set for this kit",
+  "compareShareFailed": "Could not share this kit. Please try again.",
   "compareKitSeoulTitle": "Bangkok → Seoul, 5 days (summer)",
   "compareKitSeoulSubtitle": "Leave home to return home. Summer booking window T-60 to T-30.",
   "compareKitOsakaTitle": "Bangkok → Osaka, 4 days",

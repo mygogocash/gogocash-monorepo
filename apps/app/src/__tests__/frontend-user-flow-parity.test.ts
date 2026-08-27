@@ -151,7 +151,12 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   },
   {
     appFile: "app/compare.tsx",
-    landmarks: ["Compare prices", "Rank these options", "Best net"],
+    landmarks: [
+      "Compare prices",
+      "Rank these options",
+      "Best net",
+      "firstMintableCompareItem",
+    ],
     routeId: "compare",
     routeMarkers: ["CustomerCompareScreen"],
     screenFiles: [
@@ -169,6 +174,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "compareCopy.reminderAction",
       "isCompareKitShareUnlocked",
       "useFocusEffect",
+      "let cancelled = false",
       "getCompareKit",
     ],
     routeId: "compareKit",

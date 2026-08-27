@@ -90,7 +90,9 @@ describe("Compare fail-closed pins", () => {
       path.join(mobileRoot, "src/screens/CustomerCompareScreen.tsx"),
       "utf8",
     );
-    expect(screen).toContain("rankedPayload.find((item) => item.slot === winner.slot)");
+    expect(screen).toContain(
+      "rankedPayload.find((item) => item.slot === shopNowItem.slot)",
+    );
     expect(screen).not.toMatch(/handleWinner[\s\S]*slots\[/);
     expect(screen).toContain("useRegion()");
     expect(screen).toContain("region,");

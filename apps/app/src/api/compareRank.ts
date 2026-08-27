@@ -5,11 +5,7 @@ import { normalizeGoLinkUrl } from "@mobile/features/golink";
 export const COMPARE_MAX_SLOTS = 3;
 
 export type CompareItemStatus =
-  | "matched"
-  | "unmatched"
-  | "invalid_url"
-  | "zero_commission"
-  | "needs_price";
+  "matched" | "unmatched" | "invalid_url" | "zero_commission" | "needs_price";
 
 export type CompareRankedItem = {
   slot: number;
@@ -42,7 +38,12 @@ const COMPARE_STATUSES = new Set<CompareItemStatus>([
   "needs_price",
 ]);
 
-const COMPARE_SOURCES = new Set(["involve", "optimise", "manual", "accesstrade"]);
+const COMPARE_SOURCES = new Set([
+  "involve",
+  "optimise",
+  "manual",
+  "accesstrade",
+]);
 
 function compareRankError(): Error {
   return new Error("Invalid compare rank response.");
@@ -72,7 +73,10 @@ function parseRankedItem(value: unknown): CompareRankedItem {
   if (slot == null || slot < 0 || slot > 2) {
     throw compareRankError();
   }
-  if (typeof row.status !== "string" || !COMPARE_STATUSES.has(row.status as CompareItemStatus)) {
+  if (
+    typeof row.status !== "string" ||
+    !COMPARE_STATUSES.has(row.status as CompareItemStatus)
+  ) {
     throw compareRankError();
   }
   if (typeof row.mintable !== "boolean" || typeof row.is_winner !== "boolean") {
@@ -96,7 +100,13 @@ function parseRankedItem(value: unknown): CompareRankedItem {
     max_cap_minor: optionalInt(row.max_cap_minor),
     is_winner: row.is_winner,
   };
-  if (item.mintable && (!item.shop_id || item.catalog_offer_id == null || item.merchant_id == null)) {
+  if (
+    item.mintable &&
+    (!item.shop_id ||
+      item.catalog_offer_id == null ||
+      item.merchant_id == null ||
+      !item.source)
+  ) {
     throw compareRankError();
   }
   return item;
@@ -111,7 +121,10 @@ export function parseCompareRankResponse(body: unknown): CompareRankResponse {
   if (!kitId || typeof payload.estimates_visible !== "boolean") {
     throw compareRankError();
   }
-  if (!Array.isArray(payload.items) || payload.items.length > COMPARE_MAX_SLOTS) {
+  if (
+    !Array.isArray(payload.items) ||
+    payload.items.length > COMPARE_MAX_SLOTS
+  ) {
     throw compareRankError();
   }
   return {
@@ -147,7 +160,11 @@ export function buildCompareRankItems(
   slots: readonly CompareSlotInput[],
 ): { slot: number; url?: string; sticker_minor?: number }[] {
   const items: { slot: number; url?: string; sticker_minor?: number }[] = [];
-  for (let slot = 0; slot < Math.min(slots.length, COMPARE_MAX_SLOTS); slot += 1) {
+  for (
+    let slot = 0;
+    slot < Math.min(slots.length, COMPARE_MAX_SLOTS);
+    slot += 1
+  ) {
     const url = httpsCompareUrl(slots[slot].url);
     const sticker_minor = stickerMinorFromBaht(slots[slot].priceBaht);
     if (!url && sticker_minor == null) continue;
@@ -201,4 +218,11 @@ export async function postCompareRank(args: {
 export function formatMinorBaht(minor: number): string {
   const baht = minor / 100;
   return `฿${baht.toLocaleString("en-TH", { maximumFractionDigits: 2 })}`;
+}
+
+/** Guest / missing-fee ranks have no คุ้มสุด; mint still uses the first mintable row. */
+export function firstMintableCompareItem(
+  items: readonly CompareRankedItem[] | null | undefined,
+): CompareRankedItem | null {
+  return items?.find((item) => item.mintable && Boolean(item.shop_id)) ?? null;
 }

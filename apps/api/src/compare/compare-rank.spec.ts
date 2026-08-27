@@ -116,6 +116,21 @@ describe('resolveOfferMaxCapMajor', () => {
       }),
     ).toBe(200);
   });
+
+  it('treats HH:mm:ss upsize clocks as Asia/Bangkok, not the host timezone', () => {
+    const offer = {
+      max_cap: 200,
+      upsize_max_cap: 800,
+      upsize_start_date: '2026-08-27',
+      upsize_end_date: '2026-08-27',
+      upsize_start_time: '09:00:00',
+      upsize_end_time: '10:00:00',
+    };
+    const beforeBangkokNine = Date.parse('2026-08-27T01:30:00.000Z');
+    const duringBangkokNine = Date.parse('2026-08-27T02:30:00.000Z');
+    expect(resolveOfferMaxCapMajor(offer, beforeBangkokNine)).toBe(200);
+    expect(resolveOfferMaxCapMajor(offer, duringBangkokNine)).toBe(800);
+  });
 });
 
 describe('pickWinnerSlot', () => {

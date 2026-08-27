@@ -188,7 +188,9 @@ export class CompareService {
       Number.isFinite(offer.merchant_id)
         ? offer.merchant_id
         : null;
-    const mintable = catalogOfferId != null && merchantId != null;
+    const source = compareOfferSource(offer.source);
+    const mintable =
+      catalogOfferId != null && merchantId != null && source != null;
     const brandName =
       String(offer.offer_name_display ?? offer.offer_name ?? '').trim() ||
       brandToken;
@@ -207,7 +209,7 @@ export class CompareService {
         shop_id: offer._id.toString(),
         catalog_offer_id: catalogOfferId,
         merchant_id: merchantId,
-        source: compareOfferSource(offer.source),
+        source,
         brand_name: brandName,
         mintable,
         max_cap_minor: maxCapMinor,
@@ -222,7 +224,7 @@ export class CompareService {
         shop_id: offer._id.toString(),
         catalog_offer_id: catalogOfferId,
         merchant_id: merchantId,
-        source: compareOfferSource(offer.source),
+        source,
         brand_name: brandName,
         mintable,
         max_cap_minor: maxCapMinor,
@@ -251,7 +253,7 @@ export class CompareService {
       shop_id: offer._id.toString(),
       catalog_offer_id: catalogOfferId,
       merchant_id: merchantId,
-      source: compareOfferSource(offer.source),
+      source,
       brand_name: brandName,
       mintable,
       expected_cb_minor: expectedCbMinor,

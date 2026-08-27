@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { translateCopy } from "@mobile/i18n/messages";
 import {
   buildCompareRankItems,
+  firstMintableCompareItem,
   formatMinorBaht,
   parseCompareRankResponse,
 } from "@mobile/api/compareRank";
@@ -61,8 +62,37 @@ describe("parseCompareRankResponse", () => {
     ).toMatchObject({
       kit_id: "paste",
       estimates_visible: true,
-      items: [{ slot: 0, catalog_offer_id: 11, merchant_id: 22, is_winner: true }],
+      items: [
+        { slot: 0, catalog_offer_id: 11, merchant_id: 22, is_winner: true },
+      ],
     });
+  });
+
+  it("rejects a mintable payload with no affiliate source", () => {
+    expect(() =>
+      parseCompareRankResponse({
+        kit_id: "paste",
+        estimates_visible: true,
+        items: [
+          {
+            slot: 0,
+            status: "matched",
+            brand_token: "shopee",
+            shop_id: "abc",
+            catalog_offer_id: 11,
+            merchant_id: 22,
+            source: null,
+            brand_name: "Shopee",
+            mintable: true,
+            expected_cb_minor: 7000,
+            sticker_minor: 100000,
+            net_pay_minor: 93000,
+            max_cap_minor: 20000,
+            is_winner: true,
+          },
+        ],
+      }),
+    ).toThrow(/compare rank/i);
   });
 
   it("rejects a payload that could mint with junk ids", () => {
@@ -70,9 +100,52 @@ describe("parseCompareRankResponse", () => {
       parseCompareRankResponse({
         kit_id: "paste",
         estimates_visible: true,
-        items: [{ slot: 0, status: "matched", mintable: true, is_winner: true }],
+        items: [
+          { slot: 0, status: "matched", mintable: true, is_winner: true },
+        ],
       }),
     ).toThrow(/compare rank/i);
+  });
+});
+
+describe("firstMintableCompareItem", () => {
+  it("picks a mintable row when no คุ้มสุด winner exists", () => {
+    expect(
+      firstMintableCompareItem([
+        {
+          slot: 0,
+          status: "unmatched",
+          brand_token: null,
+          shop_id: null,
+          catalog_offer_id: null,
+          merchant_id: null,
+          source: null,
+          brand_name: null,
+          mintable: false,
+          expected_cb_minor: null,
+          sticker_minor: null,
+          net_pay_minor: null,
+          max_cap_minor: null,
+          is_winner: false,
+        },
+        {
+          slot: 1,
+          status: "matched",
+          brand_token: "shopee",
+          shop_id: "shop-1",
+          catalog_offer_id: 11,
+          merchant_id: 22,
+          source: "involve",
+          brand_name: "Shopee",
+          mintable: true,
+          expected_cb_minor: null,
+          net_pay_minor: null,
+          sticker_minor: 100000,
+          max_cap_minor: null,
+          is_winner: false,
+        },
+      ])?.shop_id,
+    ).toBe("shop-1");
   });
 });
 

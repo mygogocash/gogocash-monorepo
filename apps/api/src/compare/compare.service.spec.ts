@@ -157,6 +157,30 @@ describe('CompareService.rank', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('does not mark a row mintable when the offer source is unknown', async () => {
+    const unknownSource = new CompareService(
+      {
+        find: () => ({
+          select: () => ({
+            limit: () => ({
+              lean: async () => [offerDoc({ source: 'mystery-network' })],
+            }),
+          }),
+        }),
+      } as never,
+      { findOne: () => ({ lean: feeFindOne }) } as never,
+    );
+    const result = await unknownSource.rank({
+      authenticated: true,
+      items: [
+        { url: 'https://shopee.co.th/product/1', sticker_minor: 100_000 },
+      ],
+    });
+    expect(result.items[0].mintable).toBe(false);
+    expect(result.items[0].source).toBeNull();
+    expect(result.items[0].is_winner).toBe(false);
+  });
+
   it('rejects hosts that would require a scrape or SSRF fetch', async () => {
     const result = await service.rank({
       authenticated: true,

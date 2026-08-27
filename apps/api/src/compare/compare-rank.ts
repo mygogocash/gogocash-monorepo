@@ -70,15 +70,30 @@ export function parseCustomerNetRatePercent(offer: {
   return partnerRate > 0 ? partnerRate * 0.7 : null;
 }
 
+function normalizeUpsizeClock(raw: string, fallback: string): string | null {
+  const source = raw.trim() || fallback;
+  const match = source.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const seconds = match[3] != null ? Number(match[3]) : 0;
+  if (hours > 23 || minutes > 59 || seconds > 59) return null;
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
+/** Admin upsize clocks are Bangkok wall time, not the API host timezone. */
 function parseUpsizeBound(
   date: unknown,
   time: unknown,
   fallbackTime: string,
 ): number | null {
   if (typeof date !== 'string' || !date.trim()) return null;
-  const rawTime = typeof time === 'string' ? time.trim() : '';
-  const t = /^\d{1,2}:\d{2}$/.test(rawTime) ? rawTime : fallbackTime;
-  const ms = Date.parse(`${date.trim()}T${t}`);
+  const day = date.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const rawTime = typeof time === 'string' ? time : '';
+  const clock = normalizeUpsizeClock(rawTime, fallbackTime);
+  if (!clock) return null;
+  const ms = Date.parse(`${day}T${clock}+07:00`);
   return Number.isFinite(ms) ? ms : null;
 }
 
@@ -116,15 +131,18 @@ function isCompareUpsizeActive(
   return true;
 }
 
-export function resolveOfferMaxCapMajor(offer: {
-  max_cap?: unknown;
-  upsize_max_cap?: unknown;
-  upsize_start_date?: unknown;
-  upsize_end_date?: unknown;
-  upsize_start_time?: unknown;
-  upsize_end_time?: unknown;
-}): number | null {
-  if (isCompareUpsizeActive(offer)) {
+export function resolveOfferMaxCapMajor(
+  offer: {
+    max_cap?: unknown;
+    upsize_max_cap?: unknown;
+    upsize_start_date?: unknown;
+    upsize_end_date?: unknown;
+    upsize_start_time?: unknown;
+    upsize_end_time?: unknown;
+  },
+  nowMs: number = Date.now(),
+): number | null {
+  if (isCompareUpsizeActive(offer, nowMs)) {
     const upsize = Number(offer.upsize_max_cap);
     if (Number.isFinite(upsize) && upsize > 0) {
       return upsize;

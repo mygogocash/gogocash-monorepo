@@ -68,6 +68,10 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
   const [reminderSlugs, setReminderSlugs] = useState(scheduledCompareKitSlugs);
   const { show: showToast } = useToast();
 
+  const sessionIdentity = resolveMobileSessionIdentity(session);
+  const sessionAccountId = sessionIdentity?.accountId ?? "";
+  const sessionAccessToken = sessionIdentity?.accessToken ?? "";
+
   useFocusEffect(
     useCallback(() => {
       setWinnerClicks(getCompareWinnerClickCount());
@@ -78,16 +82,22 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
   useEffect(() => {
     if (!isCompareEnabled() || !kit) return;
     trackCompareKitOpen({ kitId: kit.slug });
+  }, [kitSlug]);
+
+  useEffect(() => {
+    if (!isCompareEnabled() || !kit) return;
     const indexed = kit.rows
       .map((item, index) => ({ index, url: item.url }))
       .filter((item): item is { index: number; url: string } =>
         Boolean(item.url),
       );
     if (indexed.length === 0) return;
+    let cancelled = false;
     void (async () => {
       const next: Record<number, CompareRankedItem> = {};
       try {
         for (let offset = 0; offset < indexed.length; offset += 3) {
+          if (cancelled) return;
           const chunk = indexed.slice(offset, offset + 3);
           const result = await postCompareRankItems({
             apiUrl: getMobileEnv().apiUrl,
@@ -95,18 +105,22 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
             country: region,
             requestIdentity: resolveMobileSessionIdentity(session) ?? undefined,
           });
+          if (cancelled) return;
           for (const ranked of result.items) {
             const original = chunk[ranked.slot];
             if (!original) continue;
             next[original.index] = { ...ranked, slot: original.index };
           }
         }
-        setRankedBySlot(next);
+        if (!cancelled) setRankedBySlot(next);
       } catch {
-        setError(tc(compareCopy.rankFailed));
+        if (!cancelled) setError(tc(compareCopy.rankFailed));
       }
     })();
-  }, [kit, region, session, tc]);
+    return () => {
+      cancelled = true;
+    };
+  }, [kit, region, sessionAccountId, sessionAccessToken, tc]);
 
   if (!isCompareEnabled()) {
     return <Redirect href="/" />;
@@ -126,16 +140,16 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
       router.push(loginHref as never);
       return;
     }
-    trackCompareWinnerClick({
-      kitId: kit.slug,
-      brandToken: ranked.brand_token,
-    });
-    setWinnerClicks(recordCompareWinnerClick());
     const identity = resolveMobileSessionIdentity(session);
     if (!identity) {
       router.push(loginHref as never);
       return;
     }
+    trackCompareWinnerClick({
+      kitId: kit.slug,
+      brandToken: ranked.brand_token,
+    });
+    setWinnerClicks(recordCompareWinnerClick());
     try {
       const outcome = await openGoLinkTracked(offer, item.url, {
         apiUrl: getMobileEnv().apiUrl,
@@ -144,6 +158,10 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
         userId: identity.accountId,
       });
       const remedy = goLinkFailureRemedy(outcome);
+      if (remedy === "none") {
+        setError(null);
+        return;
+      }
       if (remedy === "consent") {
         setConsentWallOffer(offer);
         return;
@@ -190,7 +208,11 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
         city: kit.destination,
         kitTitle: tc(kit.title),
       }),
-    }).catch(() => undefined);
+    }).catch(() => {
+      showToast(tc(compareCopy.shareFailed), {
+        durationMs: motion.duration.toastLong,
+      });
+    });
   };
 
   const setReminder = () => {

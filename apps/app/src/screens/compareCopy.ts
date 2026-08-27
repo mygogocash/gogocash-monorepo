@@ -32,4 +32,5 @@ export const compareCopy = {
   shareKitLocked: "Share unlocks after 20 winner clicks",
   reminderAction: "Set one reminder",
   reminderSet: "Reminder already set for this kit",
+  shareFailed: "Could not share this kit. Please try again.",
 } as const;
