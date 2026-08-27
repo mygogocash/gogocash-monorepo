@@ -3,7 +3,7 @@ type: Index
 title: Identity
 description: Auth providers, which token to send, and why guard order matters.
 tags: [audience:internal, identity]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-08-27T08:45:00+07:00
 ---
 
 # Identity
@@ -13,7 +13,7 @@ Sending the wrong token class is the most common cause of 401 noise.
 
 ## Concepts
 
-- [auth-providers](./auth-providers.md) — what is offered, what is hidden, LINE sticky callback errors
+- [auth-providers](./auth-providers.md) — what is offered, what is hidden; Firebase Apple already Enabled on prod; SIWA IPA still blocked on Apple Identifiers
 - [token-precedence](./token-precedence.md) — native sends the backend JWT, not the Firebase ID token
 - [guard-ordering](./guard-ordering.md) — auth before rate limiting; `key` + `authenticatedPrincipal` options
 - [minipay-siwe](./minipay-siwe.md) — where the SIWE flow lives on the client, and why partner deeplinks stay opaque

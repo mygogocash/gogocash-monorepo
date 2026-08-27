@@ -3,9 +3,12 @@
 This runbook prepares iOS releases. **iOS 1.0 is already public** on the App
 Store (App Store Connect: **Ready for Distribution**, founder receipt
 2026-08-24). Use [knowledge/delivery/app-store-review.md](../knowledge/delivery/app-store-review.md)
-for live status. Further IPAs that restore Apple/Google stay blocked until org
-enrollment finishes and Sign in with Apple is enabled on the App ID. **Option B**
-store updates (entitlement off, phone + email only) can ship meanwhile.
+for live status. Further IPAs that restore Apple/Google stay blocked until GOGO
+HOLDING org enrollment (`4J79CNBTJZ`) finishes, Identifiers load, and Sign in
+with Apple is enabled on the App ID. Live check 2026-08-26/27: team still
+**(Pending)** and membership migration disables Identifiers. **Option B**
+store updates (entitlement off, phone + email only) can ship meanwhile. GitHub
+#2027 / Linear GGC-277.
 
 ## Source contract
 

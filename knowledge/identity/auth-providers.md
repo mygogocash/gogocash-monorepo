@@ -3,7 +3,7 @@ type: Policy
 title: Auth providers
 description: What sign-in is offered, sticky Google redirect-resume errors, and how /login creates accounts.
 tags: [audience:internal, identity]
-timestamp: 2026-08-12T00:00:00Z
+timestamp: 2026-08-27T08:45:00+07:00
 ---
 
 # Auth providers
@@ -158,6 +158,13 @@ Console prerequisites, both founder-only:
   for the *web* redirect flow only, which is out of scope while Apple stays in
   `BACKEND_HIDDEN_PROVIDER_IDS` for web. No Services ID, Key ID, .p8, or Team ID
   is needed for the native iOS flow.
+
+**Live 2026-08-27:** prod `gogocash-7518f` already has Apple **Enabled**
+(`apple.com`), plus Email, Phone, Google, Facebook, Twitter, Microsoft. iOS
+app **GoGoCash iOS** is bundle `co.gogocash.app`. Staging
+`gogocash-staging` has Apple **off** (Google + Email + Phone only). Firebase
+is not the SIWA blocker — Apple Identifiers / org enrollment is (see
+[app-store-review](../delivery/app-store-review.md)).
 
 Enabling the Firebase provider early is inert: Twitter and Microsoft are Enabled
 in that console today and reachable by nobody, because the app-side registry

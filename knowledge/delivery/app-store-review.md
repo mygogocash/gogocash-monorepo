@@ -3,7 +3,7 @@ type: Runbook
 title: App Store review
 description: GoGoCash iOS is public on the App Store; retain 2.1/4.1 review history and the Sign in with Apple signing blocker for the next IPA.
 tags: [audience:internal, delivery, ios, app-store]
-timestamp: 2026-08-24T20:41:00+07:00
+timestamp: 2026-08-27T08:45:00+07:00
 ---
 
 # App Store review
@@ -35,21 +35,44 @@ The public 1.0 binary does **not** show Sign in with Apple or Google. Keep revie
 
 ## Next IPA
 
-**Option B in flight (2026-08-24):** store update with `ios.usesAppleSignIn:
-false` while GOGO HOLDING org enrollment is still processing (enrollment ID
-`4J79CNBTJZ`). Auth surface matches public 1.0 — phone + email only; Apple and
-Google stay coupled-off via `extra.appleSignInEntitlementEnabled`. Flip the
-`appleSignInEntitlementEnabled` constant in `apps/app/app.config.js` only after
-Identifiers can enable Sign In with Apple.
+**Option B still required (live check 2026-08-26/27):** keep
+`appleSignInEntitlementEnabled = false` in `apps/app/app.config.js`. Auth
+surface matches public 1.0 — phone + email only; Apple and Google stay
+coupled-off. Do **not** flip the flag or cut a SIWA IPA until Identifiers
+can enable Sign In with Apple on `co.gogocash.app`.
 
-**Option A (blocked on enrollment):** iOS **0.9.0 (22)**
-(`6c4d2f8a-37a3-43a5-9759-afdebf92fd7e`) **ERRORED**: App Store profile missing
-Sign In with Apple / `com.apple.developer.applesignin`. Source with
-`usesAppleSignIn: true` needs:
+**Apple org enrollment is the blocker, not the app.** Checked Apple
+Developer as Kunanon Jarat:
+
+- Team **GOGO HOLDING (THAILAND) LIMITED PARTNERSHIP (Pending)** —
+  enrollment ID `4J79CNBTJZ` — *Your enrollment is being processed.*
+- Individual team **Kunanon Jarat** (`N66J8AA6TA`) — *We're processing
+  your membership migration from an individual to an organization.
+  Membership benefits are temporarily disabled.*
+- Certificates, Identifiers & Profiles: *Unable to find a team* for both
+  `4J79CNBTJZ` and `N66J8AA6TA`. The SIWA checkbox is unreachable.
+
+Firebase prod `gogocash-7518f` already has Apple IdP **Enabled** (inert until
+the IPA carries the entitlement). Staging does not.
+
+**Option A still fails to sign** while Identifiers are down. Historical:
+
+- iOS **0.9.0 (22)** / **(23)** ERRORED: App Store profile
+  `*[expo] co.gogocash.app AppStore 2026-07-30T16:31:53.666Z` missing
+  Sign In with Apple / `com.apple.developer.applesignin`
+- iOS **1.0.2 (27)** `99407b49-dba8-40d3-85ca-0d41532879f4` **FINISHED**
+  with entitlement **off** (current store path)
+
+When Identifiers loads:
 
 1. Apple Developer → Identifiers → `co.gogocash.app` → enable **Sign In with Apple**
-2. New `eas build --platform ios --profile production` that signs
-3. Review notes switch to the “Next IPA” Apple-first-then-Google block in `DECLARATIONS.md`
+2. `eas credentials -p ios` so the App Store profile includes SIWA
+3. Flip `appleSignInEntitlementEnabled` to `true` (Apple+Google coupled, Guideline 4.8)
+4. New `eas build --platform ios --profile production` that **FINISHED**
+5. Review notes switch to the “Next IPA” Apple-first-then-Google block in `DECLARATIONS.md`
+
+Do not email Apple Support unless enrollment was submitted 2+ weeks ago.
+Typical remaining wait is 1–4 weeks. Tickets: GitHub #2027 / Linear GGC-277.
 
 See [auth-providers](../identity/auth-providers.md).
 

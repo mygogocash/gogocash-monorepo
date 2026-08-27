@@ -8,6 +8,12 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-08-27** — Updated [app-store-review](./delivery/app-store-review.md)
+  (GOGO HOLDING enrollment `4J79CNBTJZ` still Pending; Identifiers unreachable;
+  Firebase Apple already Enabled; 1.0.2(27) FINISHED entitlement-off). Updated
+  [auth-providers](./identity/auth-providers.md). Added
+  [email-auth](./delivery/email-auth.md) (duplicate apex SPF caused LINE
+  `550 5.7.0 DMARC Reject`; merged SPF + Google DKIM).
 - **2026-08-22** — Added [app-store-review](./delivery/app-store-review.md).
   Updated [play-production-access](./delivery/play-production-access.md)
   (Open testing 0.9.0/81 published; Production 81 in review; version-code 81

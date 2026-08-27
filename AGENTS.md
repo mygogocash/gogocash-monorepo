@@ -79,6 +79,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Cursor Cloud specific instructions** — Non-obvious startup/run caveats for Cursor Cloud agent VMs — Node 24, local Mongo replica set, and the three dev servers. `knowledge/delivery/cursor-cloud.md`
 - **Deploy lanes** — What actually deploys what, and the Depot CI gate that guards it. `knowledge/delivery/deploy-lanes.md`
 - **EAS build profiles** — Which profile targets which API, Android perf knobs, and the iOS credentials blocker. `knowledge/delivery/eas-profiles.md`
+- **Email authentication (gogocash.co)** — Apex SPF must be a single record; Google Workspace DKIM must be authenticating. Duplicate SPF plus DMARC p=reject made LINE reject outbound mail. `knowledge/delivery/email-auth.md`
 - **Environments and hosts** — Canonical hostnames for dev, staging, and production. Hyphens, not dots. `knowledge/delivery/environments.md`
 - **GoGoPass entitlement identifiers are frozen** — The entitlement stays `gogopass`; RevenueCat dashboard values must match exactly because eligibility fails closed. `knowledge/delivery/gogopass-entitlement-identifiers.md`
 - **GoGoPass launch and rollback** — Proof checklist for RevenueCat-backed GoGoPass on iOS, Android, and web. `knowledge/delivery/gogopass-launch.md`
