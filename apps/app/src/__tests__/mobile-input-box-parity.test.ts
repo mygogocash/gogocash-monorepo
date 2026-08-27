@@ -129,6 +129,10 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
     why: "Paste box at 1px.",
   },
   {
+    file: "src/screens/CustomerSpendScreen.tsx",
+    why: "GoGoSpend amount/note boxes; unlaunched surface, not yet signed off against Personal Information.",
+  },
+  {
     file: "src/screens/home/DesktopGoLinkBanner.tsx",
     why: "Desktop-only banner field; the default is a mobile call.",
   },
