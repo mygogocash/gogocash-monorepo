@@ -281,12 +281,21 @@ describe("D9 friction > api client wiring", () => {
     _resetAnalyticsAmbientForTesting();
     resetApiTelemetryBudgetForTests();
     unregisterAnalyticsAdapter("PH");
+    // writeGranularConsent POSTs /pdpa/consent to envDefaults.apiUrl.
+    // Unstubbed CI hangs until hookTimeout against api-staging (same as analytics-events.test.ts).
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ recorded: true }), { status: 200 }),
+      ),
+    );
     await writeGranularConsent({ product_analytics: true });
   });
 
   afterEach(() => {
     unregisterAnalyticsAdapter("PH");
     resetApiTelemetryBudgetForTests();
+    vi.unstubAllGlobals();
   });
 
   it("api client > given HTTP failure > then emits api_request_failed with endpoint_group", async () => {

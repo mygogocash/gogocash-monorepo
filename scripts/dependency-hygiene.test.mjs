@@ -177,7 +177,7 @@ test("npm policy > dependency install scripts are explicitly reviewed", () => {
     "@firebase/util": false,
     "@scarf/scarf": false,
     "@sentry/cli@2.58.4": true,
-    "@swc/core@1.16.0": true,
+    "@swc/core@1.16.1": true,
     "bcrypt@6.0.0": true,
     "core-js": false,
     "fsevents@2.3.2 || 2.3.3": true,
@@ -565,9 +565,9 @@ const OVERRIDE_EXPLAINED = [
   {
     requiredBy: "node_modules/@nestjs/swagger",
     dependency: "js-yaml",
-    wants: "5.2.1",
+    wants: "5.3.0",
     reason:
-      "@nestjs/swagger pins js-yaml to exactly 5.2.1, which is the top of Dependabot #68 (flow-collection exponential parse). The root override forces the 5.x line to ^5.2.2. Without it a regeneration drops this edge back to 5.2.1 and reopens #68.",
+      "@nestjs/swagger pins js-yaml to exactly 5.3.0. The root override keeps the 5.x line on ^5.2.2 so a regeneration cannot drop below the Dependabot #68 floor (5.2.1 flow-collection exponential parse). Deleting the override lets swagger's exact pin drive the tree.",
   },
 ];
 
