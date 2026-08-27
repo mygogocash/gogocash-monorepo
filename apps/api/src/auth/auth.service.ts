@@ -66,6 +66,10 @@ import {
   SOCIAL_IDENTITY_FIELDS,
   type LinkableSocialProvider,
 } from './social-link-policy';
+import {
+  isAllowedLineChannel,
+  resolveLineChannelAllowlist,
+} from './line-channel-allowlist';
 
 type FirebaseSignInOptions = {
   allowPhoneRegistration?: boolean;
@@ -1196,19 +1200,11 @@ export class AuthService {
     const verifiedLineToken = await this.verifyLineAccessToken(
       payload.accessToken,
     );
-    const expectedLineChannelId = this.config
-      .get<string>('env.LINE_CHANNEL_ID')
-      ?.trim();
-    if (!expectedLineChannelId) {
-      throw new ServiceUnavailableException(
-        'LINE linking is not configured. Please try again later.',
-      );
-    }
-    if (verifiedLineToken?.client_id !== expectedLineChannelId) {
-      throw new UnauthorizedException(
+    this.assertLineTokenChannel(verifiedLineToken?.client_id, {
+      mismatch:
         "We couldn't verify this LINE session. Start LINE linking again.",
-      );
-    }
+      unavailable: 'LINE linking is not configured. Please try again later.',
+    });
 
     const lineProfile = await this.getLineProfile(payload.accessToken);
     if (!lineProfile?.userId || lineProfile.userId !== payload.idLine) {
@@ -2212,19 +2208,12 @@ export class AuthService {
       // environment-specific LINE Login channel. A token from another LINE
       // channel is valid LINE identity, but not valid GoGoCash identity.
       const verifiedLineToken = await this.verifyLineAccessToken(accessToken);
-      const expectedLineChannelId = this.config
-        .get<string>('env.LINE_CHANNEL_ID')
-        ?.trim();
-      if (!expectedLineChannelId) {
-        throw new ServiceUnavailableException(
-          'LINE sign-in is not configured. Please try another sign-in method.',
-        );
-      }
-      if (verifiedLineToken?.client_id !== expectedLineChannelId) {
-        throw new UnauthorizedException(
+      this.assertLineTokenChannel(verifiedLineToken?.client_id, {
+        mismatch:
           "We couldn't verify this LINE sign-in session. Start LINE sign-in again.",
-        );
-      }
+        unavailable:
+          'LINE sign-in is not configured. Please try another sign-in method.',
+      });
 
       // CRITICAL: Verify the token belongs to the claimed LINE user ID.
       // This prevents attackers from using their valid token with someone else's LINE ID.
@@ -2401,6 +2390,29 @@ export class AuthService {
       throw new InternalServerErrorException(
         "We couldn't finish LINE sign-in. Try another sign-in method or contact support.",
       );
+    }
+  }
+
+  /**
+   * Mini-app LIFF and native Android LINE Login issue tokens for different
+   * LINE channel ids. Both are GoGoCash. An unset pair fails closed; a token
+   * from any other channel is refused.
+   */
+  private assertLineTokenChannel(
+    clientId: unknown,
+    messages: { mismatch: string; unavailable: string },
+  ): void {
+    const allowed = resolveLineChannelAllowlist({
+      LINE_CHANNEL_ID: this.config.get<string>('env.LINE_CHANNEL_ID'),
+      LINE_NATIVE_CHANNEL_ID: this.config.get<string>(
+        'env.LINE_NATIVE_CHANNEL_ID',
+      ),
+    });
+    if (allowed.length === 0) {
+      throw new ServiceUnavailableException(messages.unavailable);
+    }
+    if (!isAllowedLineChannel(clientId, allowed)) {
+      throw new UnauthorizedException(messages.mismatch);
     }
   }
 

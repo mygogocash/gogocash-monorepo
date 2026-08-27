@@ -23,7 +23,7 @@ const EXPECTED_VALUES = Object.freeze({
   // but OTA publishes read this environment instead, so an omission here
   // silently un-ships the feature on every update. Pinned so it cannot.
   EXPO_PUBLIC_GOLINK_COMING_SOON: "0",
-  EXPO_PUBLIC_LINE_CHANNEL_ID: "2008237918",
+  EXPO_PUBLIC_LINE_CHANNEL_ID: "2009098578",
   EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "line",
   EXPO_PUBLIC_POSTHOG_HOST: "https://us.i.posthog.com",
 });

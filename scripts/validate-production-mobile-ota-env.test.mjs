@@ -26,7 +26,7 @@ function validEnv(overrides = {}) {
     EXPO_PUBLIC_FIREBASE_PROJECT_ID: "gogocash-7518f",
     EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co",
     EXPO_PUBLIC_GOLINK_COMING_SOON: "0",
-    EXPO_PUBLIC_LINE_CHANNEL_ID: "2008237918",
+    EXPO_PUBLIC_LINE_CHANNEL_ID: "2009098578",
     EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS: "line",
     EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID:
       "production-ios.apps.googleusercontent.com",

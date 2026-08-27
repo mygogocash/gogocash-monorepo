@@ -72,6 +72,9 @@ export default registerAs('env', () => {
       process.env.EMAIL_LOGO_URL ||
       'https://media.gogocash.co/email/gogocash-logo.png',
     LINE_CHANNEL_ID: process.env.LINE_CHANNEL_ID,
+    // LINE Login channel for the Play store SDK. Mini-app LIFF keeps
+    // LINE_CHANNEL_ID (LIFF numeric prefix). Both client_ids are accepted.
+    LINE_NATIVE_CHANNEL_ID: process.env.LINE_NATIVE_CHANNEL_ID,
     ADMIN_APP_URL: process.env.ADMIN_APP_URL || 'https://admin.gogocash.co',
     WEB_URL: process.env.WEB_APP_URL,
   };

@@ -43,19 +43,27 @@ Official docs: [Getting started with LINE Login — Publish your channel](https:
 
 ## Native Android app (store LINE button)
 
-The Play store app uses the LINE **Android SDK**, not LIFF. On each LINE Login
-channel used by a store build, an Admin must add a **native Android app**:
+The Play store app uses the LINE **Android SDK**, not LIFF. Mini App channel
+`2008237916` / published LIFF `2008237918` is a different LINE product and
+cannot host Android package + SHA-1. Native LINE uses **LINE Login** channel
+`2009098578` (Published).
+
+On that Login channel, an Admin must add a **native Android app**:
 
 1. Open [LINE Developers Console](https://developers.line.biz/console/).
-2. Open the LINE Login channel (`2008237916` staging / `2008237918` production).
-3. LINE Login settings → enable **Use LINE Login in your native app**.
+2. Open LINE Login channel `2009098578` (provider GoGoCash).
+3. LINE Login settings → enable **Use LINE Login in your mobile app**.
 4. Android package name: `co.gogocash.app`.
 5. SHA-1: Play Console → App integrity → App signing → **SHA-1 certificate fingerprint**
-   (the Play App Signing cert, not the upload key). The same public SHA-1 is
-   stored as `ANDROID_APP_SIGNING_CERT_SHA1` on the EAS production environment.
+   (the Play App Signing cert, not the upload key).
 
 Until those two values match what Play ships, LINE's consent screen returns
 after the member taps login and the app never receives a token.
+
+Store builds set `EXPO_PUBLIC_LINE_CHANNEL_ID=2009098578`. The API keeps
+`LINE_CHANNEL_ID` as the Mini App prefix and additionally allowlists
+`LINE_NATIVE_CHANNEL_ID=2009098578`. Do not replace the Mini App
+`LINE_CHANNEL_ID`. Leave the iOS bundle ID empty.
 
 iOS native LINE stays off until Sign in with Apple is enabled (Guideline 4.8).
 

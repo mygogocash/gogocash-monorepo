@@ -39,13 +39,13 @@ describe("native oauth config parity", () => {
       "line",
     );
     expect(easJson.build.preview?.env?.EXPO_PUBLIC_LINE_CHANNEL_ID).toBe(
-      "2008237916",
+      "2009098578",
     );
     expect(easJson.build.production?.env?.EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS).toBe(
       "line",
     );
     expect(easJson.build.production?.env?.EXPO_PUBLIC_LINE_CHANNEL_ID).toBe(
-      "2008237918",
+      "2009098578",
     );
   });
 

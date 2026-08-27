@@ -47,6 +47,9 @@ railway variables --set 'WEB_APP_URL=https://app-staging.gogocash.co' --service 
 railway variables --set 'API_BASE_URL=https://api-staging.gogocash.co' --service gogocash-api
 railway variables --set 'ADMIN_APP_URL=https://admin-staging.gogocash.co' --service gogocash-api
 railway variables --set 'LINE_CHANNEL_ID=2008237916' --service gogocash-api # must match the staging LIFF channel
+# Native Android LINE Login channel (same id staging + production). Do not
+# replace LINE_CHANNEL_ID — the API allowlists both.
+railway variables --set 'LINE_NATIVE_CHANNEL_ID=2009098578' --service gogocash-api
 railway variables --set 'POSTHOG_HOST=https://us.i.posthog.com' --service gogocash-api
 railway variables --set 'POSTHOG_ENABLED=true' --service gogocash-api
 # Optional verbose server capture logs (RUNTIME-LAZY; default false)

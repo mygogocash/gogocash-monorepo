@@ -1179,6 +1179,58 @@ describe('AuthService', () => {
       expect(userService.findOne).not.toHaveBeenCalled();
     });
 
+    it('given a native Android LINE Login token > accepts it alongside the mini-app channel', async () => {
+      const existing = makeUser({ id_line: payload.id_line });
+      const updated = makeUser({ id_line: payload.id_line });
+      const { service, userService } = makeService({
+        config: {
+          'env.LINE_CHANNEL_ID': '2008237918',
+          'env.LINE_NATIVE_CHANNEL_ID': '2009098578',
+        },
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(updated),
+        },
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: '2009098578' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await expect(service.signInLine(payload, 'token')).resolves.toMatchObject(
+        {
+          is_new_user: false,
+          auth_flow: 'login',
+        },
+      );
+      expect(userService.findOne).toHaveBeenCalled();
+    });
+
+    it('given a mini-app LIFF token > still accepts it when native channel is also configured', async () => {
+      const existing = makeUser({ id_line: payload.id_line });
+      const updated = makeUser({ id_line: payload.id_line });
+      const { service, userService } = makeService({
+        config: {
+          'env.LINE_CHANNEL_ID': '2008237918',
+          'env.LINE_NATIVE_CHANNEL_ID': '2009098578',
+        },
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(updated),
+        },
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: '2008237918' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await expect(service.signInLine(payload, 'token')).resolves.toMatchObject(
+        {
+          is_new_user: false,
+          auth_flow: 'login',
+        },
+      );
+      expect(userService.findOne).toHaveBeenCalled();
+    });
+
     it('given the verified profile does not match the claimed LINE user > refuses the identity', async () => {
       const { service } = makeService();
       (axios.get as jest.Mock)
