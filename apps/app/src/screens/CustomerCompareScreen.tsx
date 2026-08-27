@@ -105,6 +105,8 @@ export function CustomerCompareScreen() {
     );
   };
 
+  const rankGeneration = useRef(0);
+
   const handleRank = async () => {
     if (pending) return;
     const hasUrl = slots.some((slot) => normalizeGoLinkUrl(slot.url));
@@ -112,6 +114,8 @@ export function CustomerCompareScreen() {
       setError(tc(compareCopy.needUrl));
       return;
     }
+    const generation = ++rankGeneration.current;
+    const requestIdentity = resolveMobileSessionIdentity(session) ?? undefined;
     setError(null);
     setPending(true);
     try {
@@ -120,8 +124,9 @@ export function CustomerCompareScreen() {
         apiUrl: getMobileEnv().apiUrl,
         slots,
         country: region,
-        requestIdentity: resolveMobileSessionIdentity(session) ?? undefined,
+        requestIdentity,
       });
+      if (generation !== rankGeneration.current) return;
       setRankedPayload(payload);
       setRanked(result.items);
       setEstimatesVisible(result.estimates_visible);
@@ -133,10 +138,13 @@ export function CustomerCompareScreen() {
         hasWinner: result.items.some((item) => item.is_winner),
       });
     } catch {
+      if (generation !== rankGeneration.current) return;
       setRanked(null);
       setError(tc(compareCopy.rankFailed));
     } finally {
-      setPending(false);
+      if (generation === rankGeneration.current) {
+        setPending(false);
+      }
     }
   };
 
@@ -146,7 +154,16 @@ export function CustomerCompareScreen() {
   useEffect(() => {
     if (!isCompareEnabled() || !authReady) return;
     const becameAuthed = isAuthed && !prevAuthedRef.current;
+    const becameGuest = !isAuthed && prevAuthedRef.current;
     prevAuthedRef.current = isAuthed;
+    if (becameGuest) {
+      rankGeneration.current += 1;
+      setRanked(null);
+      setRankedPayload([]);
+      setEstimatesVisible(false);
+      setPending(false);
+      return;
+    }
     if (!becameAuthed) return;
     void handleRankRef.current();
   }, [authReady, isAuthed]);

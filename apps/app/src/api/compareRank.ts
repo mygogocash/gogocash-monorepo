@@ -142,10 +142,19 @@ export type CompareSlotInput = {
 function httpsCompareUrl(value: string): string | undefined {
   const normalized = normalizeGoLinkUrl(value);
   if (!normalized) return undefined;
-  if (normalized.startsWith("http://")) {
-    return `https://${normalized.slice("http://".length)}`;
+  const https = normalized.startsWith("http://")
+    ? `https://${normalized.slice("http://".length)}`
+    : normalized;
+  try {
+    const parsed = new URL(https);
+    if (parsed.protocol !== "https:") return undefined;
+    parsed.username = "";
+    parsed.password = "";
+    parsed.hash = "";
+    return parsed.toString();
+  } catch {
+    return undefined;
   }
-  return normalized;
 }
 
 function stickerMinorFromBaht(value: string): number | undefined {

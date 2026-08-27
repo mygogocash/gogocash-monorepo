@@ -95,6 +95,8 @@ describe("Compare fail-closed pins", () => {
     );
     expect(screen).not.toMatch(/handleWinner[\s\S]*slots\[/);
     expect(screen).toContain("useRegion()");
+    expect(screen).toContain("becameGuest");
+    expect(screen).toContain("rankGeneration");
     expect(screen).toContain("region,");
   });
 });

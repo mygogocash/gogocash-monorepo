@@ -67,7 +67,7 @@ export const resetSessionVersionCacheForTests = (): void => {
  * user row predating it has none either. Both read as 0, so deploying this does
  * not sign anyone out — only an actual revocation moves the number.
  */
-const readSessionVersion = (value: unknown): number =>
+export const readSessionVersion = (value: unknown): number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
     ? value
     : 0;
@@ -90,6 +90,11 @@ export class FirebaseAuthGuard implements CanActivate {
    * than as "unknown, carry on", so a database outage cannot quietly disable
    * revocation for everyone.
    */
+  /** Optional-auth routes reuse this so revoked tokens fall through to guest. */
+  async liveSessionVersion(subject: string): Promise<number | null> {
+    return this.resolveSessionVersion(subject);
+  }
+
   private async resolveSessionVersion(subject: string): Promise<number | null> {
     const cached = SESSION_VERSION_CACHE.get(subject);
     if (cached && cached.expiresAt >= Date.now()) {

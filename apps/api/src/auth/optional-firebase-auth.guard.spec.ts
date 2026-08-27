@@ -6,6 +6,7 @@ import { OptionalFirebaseAuthGuard } from './optional-firebase-auth.guard';
 describe('OptionalFirebaseAuthGuard', () => {
   let jwtVerify: jest.Mock;
   let firebaseCanActivate: jest.Mock;
+  let liveSessionVersion: jest.Mock;
   let guard: OptionalFirebaseAuthGuard;
 
   const contextFor = (authorization?: string) => {
@@ -21,9 +22,11 @@ describe('OptionalFirebaseAuthGuard', () => {
   beforeEach(() => {
     jwtVerify = jest.fn();
     firebaseCanActivate = jest.fn();
+    liveSessionVersion = jest.fn().mockResolvedValue(0);
     const jwtService = { verify: jwtVerify } as unknown as JwtService;
     const firebaseAuthGuard = {
       canActivate: firebaseCanActivate,
+      liveSessionVersion,
     } as unknown as FirebaseAuthGuard;
     guard = new OptionalFirebaseAuthGuard(firebaseAuthGuard, jwtService);
   });
@@ -62,5 +65,27 @@ describe('OptionalFirebaseAuthGuard', () => {
     await expect(guard.canActivate(context)).resolves.toBe(true);
     expect(request.user).toBeUndefined();
     expect(firebaseCanActivate).not.toHaveBeenCalled();
+  });
+
+  it('given a refresh or OTP-shaped JWT > then stays anonymous', async () => {
+    jwtVerify.mockReturnValue({
+      userId: '68bf99fed9667685c1637607',
+      typ: 'refresh',
+    });
+    const { context, request } = contextFor('Bearer refresh.token');
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(request.user).toBeUndefined();
+    expect(liveSessionVersion).not.toHaveBeenCalled();
+  });
+
+  it('given a revoked session_version > then ranks as guest', async () => {
+    jwtVerify.mockReturnValue({
+      userId: '68bf99fed9667685c1637607',
+      session_version: 1,
+    });
+    liveSessionVersion.mockResolvedValue(2);
+    const { context, request } = contextFor('Bearer revoked.access');
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(request.user).toBeUndefined();
   });
 });

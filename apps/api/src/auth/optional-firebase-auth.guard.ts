@@ -1,6 +1,6 @@
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { FirebaseAuthGuard } from './firebase-auth.guard';
+import { FirebaseAuthGuard, readSessionVersion } from './firebase-auth.guard';
 
 /**
  * Never-rejects auth for public telemetry routes.
@@ -14,12 +14,9 @@ import { FirebaseAuthGuard } from './firebase-auth.guard';
 @Injectable()
 export class OptionalFirebaseAuthGuard implements CanActivate {
   constructor(
-    /** Kept for composition / module wiring; intentionally unused on the hardened path. */
-    private readonly _firebaseAuthGuard: FirebaseAuthGuard,
+    private readonly firebaseAuthGuard: FirebaseAuthGuard,
     private readonly jwtService: JwtService,
-  ) {
-    void this._firebaseAuthGuard;
-  }
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
@@ -33,10 +30,24 @@ export class OptionalFirebaseAuthGuard implements CanActivate {
       const decoded = this.jwtService.verify(token, {
         secret: process.env.JWT_SECRET,
       });
-      if (decoded?.typ === 'refresh') {
+      // Access tokens carry no `typ`. Refresh / OTP / future kinds stay guest.
+      if (decoded?.typ !== undefined && decoded?.typ !== null) {
         return true;
       }
-      request['user'] = { ...decoded, sub: decoded.userId };
+      const subject =
+        typeof decoded?.userId === 'string' ? decoded.userId.trim() : '';
+      if (!subject) {
+        return true;
+      }
+      const currentVersion =
+        await this.firebaseAuthGuard.liveSessionVersion(subject);
+      if (
+        currentVersion === null ||
+        readSessionVersion(decoded.session_version) !== currentVersion
+      ) {
+        return true;
+      }
+      request['user'] = { ...decoded, sub: subject, userId: subject };
       return true;
     } catch {
       // Backend-JWT-only: do not invoke FirebaseAuthGuard / JWKS for garbage.

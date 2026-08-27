@@ -32,6 +32,23 @@ describe("buildCompareRankItems", () => {
       { slot: 0, url: "https://shopee.co.th/item/1", sticker_minor: 1000 },
     ]);
   });
+
+  it("strips userinfo and hash but keeps search so packing mint URLs still work", () => {
+    expect(
+      buildCompareRankItems([
+        {
+          url: "https://user:pass@shopee.co.th/search?keyword=esim#frag",
+          priceBaht: "10",
+        },
+      ]),
+    ).toEqual([
+      {
+        slot: 0,
+        url: "https://shopee.co.th/search?keyword=esim",
+        sticker_minor: 1000,
+      },
+    ]);
+  });
 });
 
 describe("parseCompareRankResponse", () => {
