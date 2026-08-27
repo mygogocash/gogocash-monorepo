@@ -784,5 +784,9 @@
   "spendIncome": "Thu nhập GoGoSpend",
   "spendTooLarge": "File lớn hơn 12 MB. Hãy tách bản xuất thành từng khoảng 12 tháng.",
   "spendImportFailed": "Nhập thất bại. Kiểm tra đây là CSV từ MeowJot hoặc Spendee.",
-  "spendImportDone": "Nhập xong. Biểu đồ đã được cập nhật."
+  "spendImportDone": "Nhập xong. Biểu đồ đã được cập nhật.",
+  "spendImportInFlight": "Một lần nhập đang chạy. Đợi một lát rồi thử lại.",
+  "spendImportPersistFailed": "Nhập thất bại phía chúng tôi. Hãy thử lại cùng file.",
+  "spendImportUnreadable": "Không đọc được CSV này. Xuất CSV lại từ MeowJot hoặc Spendee.",
+  "spendImportStillRunning": "Vẫn đang nhập. Ở lại đây, hoặc quay lại sau một phút."
 }

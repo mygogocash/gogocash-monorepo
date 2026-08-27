@@ -195,6 +195,10 @@ describe("i18n screen copy coverage — GoGoSpend", () => {
       "That file is over 12 MB. Split the export into 12-month chunks.",
       "Import failed. Check it is a MeowJot or Spendee CSV.",
       "Import finished. Your pie is up to date.",
+      "An import is already running. Wait a moment, then try again.",
+      "Import failed on our side. Try the same file again.",
+      "That CSV could not be read. Export CSV again from MeowJot or Spendee.",
+      "Import is still running. Stay here, or come back in a minute.",
     ] as const;
     expectAllTranslatedToThai(copy);
     expect(translateCopy(copy[0], "th")).toBe(

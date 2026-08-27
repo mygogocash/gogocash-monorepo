@@ -856,5 +856,9 @@
   "spendIncome": "รายรับ GoGoSpend",
   "spendTooLarge": "ไฟล์นี้เกิน 12 MB แบ่งการส่งออกเป็นช่วงละ 12 เดือน",
   "spendImportFailed": "นำเข้าไม่สำเร็จ ตรวจว่าเป็น CSV จากเหมียวจดหรือ Spendee",
-  "spendImportDone": "นำเข้าเสร็จแล้ว วงกลมรายจ่ายอัปเดตแล้ว"
+  "spendImportDone": "นำเข้าเสร็จแล้ว วงกลมรายจ่ายอัปเดตแล้ว",
+  "spendImportInFlight": "กำลังนำเข้าไฟล์อื่นอยู่ รอสักครู่แล้วลองใหม่",
+  "spendImportPersistFailed": "นำเข้าไม่สำเร็จที่ฝั่งเรา ลองไฟล์เดิมอีกครั้ง",
+  "spendImportUnreadable": "อ่าน CSV นี้ไม่ได้ ส่งออก CSV ใหม่จากเหมียวจดหรือ Spendee",
+  "spendImportStillRunning": "ยังนำเข้าอยู่ อยู่หน้านี้ต่อ หรือกลับมาในอีกนาที"
 }

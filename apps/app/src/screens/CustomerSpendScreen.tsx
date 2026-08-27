@@ -17,6 +17,7 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
+import { ApiError } from "@mobile/api/client";
 import {
   addSpendTx,
   enqueueSpendImport,
@@ -26,6 +27,10 @@ import {
   type SpendSummary,
   type SpendTxRow,
 } from "@mobile/spend/spendResource";
+import {
+  SPEND_IMPORT_STILL_RUNNING,
+  spendImportUserMessage,
+} from "@mobile/spend/spendImportCopy";
 import {
   trackSpendImportStarted,
   trackSpendTxAdded,
@@ -91,21 +96,20 @@ export function CustomerSpendScreen() {
             void refresh();
           } else if (job.status === "failed") {
             setJobId(null);
-            setMessage(
-              tc("Import failed. Check it is a MeowJot or Spendee CSV."),
-            );
+            setMessage(tc(spendImportUserMessage(job.error_code)));
           }
         })
         .catch(() => {
           if (!cancelled) {
             setJobId(null);
-            setMessage(
-              tc("Import failed. Check it is a MeowJot or Spendee CSV."),
-            );
+            setMessage(tc(spendImportUserMessage()));
           }
         });
       if (ticks >= 20) {
         clearInterval(timer);
+        if (!cancelled) {
+          setMessage(tc(SPEND_IMPORT_STILL_RUNNING));
+        }
       }
     }, 1500);
     return () => {
@@ -132,8 +136,15 @@ export function CustomerSpendScreen() {
         setMessage(
           tc("Import queued. Stay on this page — we will refresh the pie."),
         );
-      } catch {
-        setMessage(tc("Could not start the import. Try the CSV again."));
+      } catch (error) {
+        const code = error instanceof ApiError ? error.code : undefined;
+        setMessage(
+          tc(
+            code === "IN_FLIGHT"
+              ? spendImportUserMessage("IN_FLIGHT")
+              : "Could not start the import. Try the CSV again.",
+          ),
+        );
       } finally {
         setBusy(false);
       }

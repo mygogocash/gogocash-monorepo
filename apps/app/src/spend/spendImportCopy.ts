@@ -1,0 +1,22 @@
+/** English copy keyed for overlay reverse-lookup. */
+export function spendImportUserMessage(errorCode?: string | null): string {
+  switch (errorCode) {
+    case "TOO_LARGE":
+      return "That file is over 12 MB. Split the export into 12-month chunks.";
+    case "IN_FLIGHT":
+      return "An import is already running. Wait a moment, then try again.";
+    case "PERSIST_FAILED":
+      return "Import failed on our side. Try the same file again.";
+    case "BAD_DATE":
+    case "BAD_AMOUNT":
+    case "GOLDEN_SUM_MISMATCH":
+    case "EMPTY":
+      return "That CSV could not be read. Export CSV again from MeowJot or Spendee.";
+    case "UNKNOWN_MAPPER":
+    default:
+      return "Import failed. Check it is a MeowJot or Spendee CSV.";
+  }
+}
+
+export const SPEND_IMPORT_STILL_RUNNING =
+  "Import is still running. Stay here, or come back in a minute.";

@@ -856,5 +856,9 @@
   "spendIncome": "GoGoSpend income",
   "spendTooLarge": "That file is over 12 MB. Split the export into 12-month chunks.",
   "spendImportFailed": "Import failed. Check it is a MeowJot or Spendee CSV.",
-  "spendImportDone": "Import finished. Your pie is up to date."
+  "spendImportDone": "Import finished. Your pie is up to date.",
+  "spendImportInFlight": "An import is already running. Wait a moment, then try again.",
+  "spendImportPersistFailed": "Import failed on our side. Try the same file again.",
+  "spendImportUnreadable": "That CSV could not be read. Export CSV again from MeowJot or Spendee.",
+  "spendImportStillRunning": "Import is still running. Stay here, or come back in a minute."
 }
