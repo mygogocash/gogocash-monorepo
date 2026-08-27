@@ -59,7 +59,8 @@ export class CompareRankDto {
   items!: CompareRankItemDto[];
 
   @ApiPropertyOptional({
-    description: 'Member market ISO-2. Defaults to TH so rank cannot mint a VN row for a TH URL.',
+    description:
+      'Member market ISO-2. Defaults to TH so rank cannot mint a VN row for a TH URL.',
     example: 'TH',
   })
   @IsOptional()
