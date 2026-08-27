@@ -14,8 +14,12 @@ export function spendImportUserMessage(errorCode?: string | null): string {
       return "That file could not be read. Export again from MeowJot, Spendee, or Money Lover.";
     case "SLIP_NO_QR":
       return "No PromptPay QR on that photo. Try a clearer slip.";
+    case "SLIP_OCR_EMPTY":
+      return "We could not read an amount from that slip photo. Try a clearer picture.";
     case "XLS_UNREADABLE":
       return "That spreadsheet could not be read. Export XLSX or CSV.";
+    case "BANK_LINK_UNAVAILABLE":
+      return "Bank Open API is not configured. Upload a CSV instead — we never ask for a bank login.";
     case "UNKNOWN_MAPPER":
     default:
       return "Import failed. Check it is a MeowJot, Spendee, or Money Lover file.";

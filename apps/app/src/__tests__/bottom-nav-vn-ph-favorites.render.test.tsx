@@ -46,6 +46,7 @@ vi.mock("@mobile/auth/useAuthGuardSession", () => ({
 vi.mock("@mobile/navigation/appChrome", () => ({
   useAppChrome: () => chromeState.chrome,
   useMarketSpendEnabled: () => false,
+  useMarketCompareEnabled: () => false,
   resolveMarketGoLinkMode: (
     chrome: { features: { golink: string } },
     envHidden: boolean,

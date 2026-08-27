@@ -8,6 +8,9 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-08-27** — Added [gogocompare](./product/gogocompare.md) (catalog
+  cashback ranker; no scrape). Salt Edge Connect is keys-gated. Slip OCR is
+  QR then Tesseract text.
 - **2026-08-27** — Updated [gogospend](./product/gogospend.md): native picker,
   Money Lover + XLSX, PromptPay slip QR, autolog, missed-cashback CTA, LINE
   pie share; `EXPO_PUBLIC_ENABLE_SPEND` launched fail-open; allowlist empty =

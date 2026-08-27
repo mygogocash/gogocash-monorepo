@@ -843,7 +843,7 @@
   "spendMoneyLoverStep1": "เปิด Money Lover → Settings → Export",
   "spendMoneyLoverStep2": "ส่งออก CSV หรือ Excel แล้วเลือกไฟล์ที่นี่",
   "spendSlipTitle": "สแกนสลิปพร้อมเพย์",
-  "spendSlipHint": "เลือกรูปสลิป เราอ่านเฉพาะ QR ไม่ได้แปลงทั้งภาพเป็นข้อความ",
+  "spendSlipHint": "เลือกรูปสลิป เราอ่าน QR ก่อน ถ้าไม่มี QR ค่อยอ่านยอดที่พิมพ์",
   "spendBankOpenApi": "Bank Open API",
   "spendSaltEdge": "Open API ของกสิกรและกรุงศรีต้องใช้ Salt Edge ให้อัปโหลด CSV แทน เราไม่ขอรหัสเข้าธนาคาร",
   "spendPickFile": "อัปโหลด CSV, XLS หรือสลิปพร้อมเพย์",
@@ -878,5 +878,15 @@
   "spendImportUnreadable": "อ่านไฟล์นี้ไม่ได้ ส่งออกใหม่จากเหมียวจด Spendee หรือ Money Lover",
   "spendImportStillRunning": "ยังนำเข้าอยู่ อยู่หน้านี้ต่อ หรือกลับมาในอีกนาที",
   "spendSlipNoQr": "ไม่พบ QR พร้อมเพย์ในรูปนี้ ลองสลิปที่ชัดกว่า",
-  "spendXlsUnreadable": "อ่านสเปรดชีตนี้ไม่ได้ ส่งออกเป็น XLSX หรือ CSV"
+  "spendXlsUnreadable": "อ่านสเปรดชีตนี้ไม่ได้ ส่งออกเป็น XLSX หรือ CSV",
+  "spendSlipOcrEmpty": "อ่านยอดเงินจากรูปสลิปนี้ไม่ได้ ลองรูปที่ชัดกว่า",
+  "spendBankLinkUnavailable": "Bank Open API ยังไม่พร้อม ให้อัปโหลด CSV แทน เราไม่ขอรหัสเข้าธนาคาร",
+  "spendBankLinkCta": "เชื่อมกสิกรหรือกรุงศรี",
+  "compareLead": "ค้นหาร้าน เราจัดอันดับแคชแบ็กจากเรทในแคตตาล็อก ค่าธรรมเนียมระบบ แล้วค่อยเพดาน ไม่มีการดึงทริปจากเว็บนอก",
+  "compareShopPlaceholder": "ชื่อร้านหรือโรงแรม",
+  "compareAmountPlaceholder": "ยอดใช้จ่ายเป็นบาท (ไม่บังคับ)",
+  "compareAction": "เทียบแคชแบ็ก",
+  "compareEmpty": "ไม่พบร้านที่ให้แคชแบ็กตรงกัน",
+  "compareFail": "เทียบร้านไม่ได้ตอนนี้ ลองอีกครั้ง",
+  "compareNeedAmount": "ใส่ยอดใช้จ่ายเพื่อประมาณการ"
 }

@@ -34,6 +34,8 @@ export const SPEND_MAPPERS = [
   "meowjot",
   "moneylover",
   "slip_qr",
+  "slip_ocr",
+  "saltedge",
 ] as const;
 export type SpendMapperId = (typeof SPEND_MAPPERS)[number];
 
@@ -46,6 +48,8 @@ export const SPEND_TX_SOURCES = [
   "meowjot",
   "moneylover",
   "slip_qr",
+  "slip_ocr",
+  "saltedge",
   "autolog",
 ] as const;
 export type SpendTxSource = (typeof SPEND_TX_SOURCES)[number];
@@ -66,6 +70,7 @@ export const SPEND_PARSE_ERROR_CODES = [
   "BAD_DATE",
   "BAD_AMOUNT",
   "SLIP_NO_QR",
+  "SLIP_OCR_EMPTY",
   "XLS_UNREADABLE",
 ] as const;
 export type SpendParseErrorCode = (typeof SPEND_PARSE_ERROR_CODES)[number];
@@ -77,5 +82,6 @@ export const SPEND_JOB_ERROR_CODES = [
   "ACCOUNT_DELETED",
   "CRON_DISABLED",
   "PERSIST_FAILED",
+  "BANK_LINK_UNAVAILABLE",
 ] as const;
 export type SpendJobErrorCode = (typeof SPEND_JOB_ERROR_CODES)[number];

@@ -60,6 +60,7 @@ const expectedRouteIds = [
   "creditScore",
   "missingOrders",
   "spend",
+  "compare",
   "ageVerification",
   "faqs",
   "language",
@@ -102,7 +103,7 @@ describe("GoGoCash mobile launch contract", () => {
     expect(mobileParityRoutes.map((route) => route.id)).toEqual(
       expectedRouteIds,
     );
-    expect(mobileParityRoutes).toHaveLength(51);
+    expect(mobileParityRoutes).toHaveLength(52);
     expect(
       mobileParityRoutes.every((route) => route.nativePath.length > 0),
     ).toBe(true);
@@ -135,6 +136,7 @@ describe("GoGoCash mobile launch contract", () => {
       "creditScore",
       "missingOrders",
       "spend",
+      "compare",
       "ageVerification",
       "faqs",
       "language",

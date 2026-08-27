@@ -19,13 +19,16 @@ Ticket: GitHub #2121 / Linear GGC-292.
 - Native in-app picker (`expo-document-picker`) for CSV, XLSX, and PromptPay
   slip photos. Needs an EAS rebuild (app version 1.0.4).
 - XLSX via exceljs. Legacy `.xls` fails closed (`XLS_UNREADABLE`).
-- PromptPay slip QR (not full OCR). No QR → `SLIP_NO_QR`.
-- Salt Edge / bank Open API is honest-unavailable until keys exist. We never
-  ask for a bank login.
+- PromptPay slip: QR first, then Tesseract text OCR (`tha`+`eng`) when the
+  image is ≥400px wide and `SPEND_OCR_ENABLED` is not `"0"`. Tiny/no-QR
+  images stay `SLIP_NO_QR`; unreadable text is `SLIP_OCR_EMPTY`.
+- Salt Edge / bank Open API is honest-unavailable until paid
+  `SALT_EDGE_APP_ID` + `SALT_EDGE_SECRET` exist. We never store bank
+  passwords (`store_credentials: false`) and never fake a bank session.
 - Autolog copies `sale_amount` from `/withdraw/list-check` into the diary.
 - Missed-cashback CTA when a merchant matches an approved offer.
-- Compare tag on travel-like rows. There is no `/compare` surface; the CTA
-  opens Home.
+- Compare tag on travel-like rows. CTA opens `/compare` only when Compare
+  is enabled.
 - LINE pie share uses the OS share sheet.
 - Original files are not stored on R2. The import job holds the bytes in Mongo
   until parse, then `$unset`s `payload`.
@@ -54,7 +57,7 @@ MyCashback setup banner. Home, Wallet, Profile tabs never move. No 6th tab.
   Paid Kasikorn / BAY history that is already in the export comes along. We
   never ask for a bank login. Legacy `.xls` is not parsed.
 - **Money Lover:** Settings → Export CSV or Excel. `Exclude Report` rows skip.
-- **PromptPay slip:** QR only. Not a MeowJot-style OCR clone.
+- **PromptPay slip:** QR first, then printed-amount OCR. Not a MeowJot clone.
 
 ## Isolation
 
@@ -65,8 +68,8 @@ Worker drain is `@Cron('*/15 * * * * *')` behind `isLegacyCronEnabled`
 PDPA gather/export includes spend wallets, categories, and txs. Account
 deletion purges spend jobs (payload unset first), txs, wallets, categories.
 
-## Still not live
+## Related
 
-- Salt Edge Connect (paid). UI is honest; no fake bank session.
-- Full slip OCR (text, not QR).
-- GoGoCompare product surface (`/compare` does not exist in this repo).
+Salt Edge Connect is keys-gated (`SALT_EDGE_APP_ID` + `SALT_EDGE_SECRET`).
+Slip photos try PromptPay QR then Tesseract text OCR. GoGoCompare is a
+separate `/compare` surface.

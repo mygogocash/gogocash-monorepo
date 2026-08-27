@@ -24,6 +24,7 @@ vi.mock("@mobile/navigation/appChrome", () => ({
   }),
   useMarketGoLinkMode: () => goLinkState.mode,
   useMarketSpendEnabled: () => false,
+  useMarketCompareEnabled: () => false,
   resolveMarketGoLinkMode: (_chrome: unknown, envHidden: boolean) =>
     envHidden ? "hidden" : goLinkState.mode,
 }));

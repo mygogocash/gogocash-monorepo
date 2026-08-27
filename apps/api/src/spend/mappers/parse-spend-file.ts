@@ -10,7 +10,9 @@ import jsQR from 'jsqr';
 import sharp from 'sharp';
 
 import { parseEmvQr } from './parse-emv-qr';
+import { parseSlipText } from './parse-slip-ocr';
 import { xlsxToCsvBuffer } from './xlsx-to-csv';
+import { createWorker } from 'tesseract.js';
 
 export type SpendParsedRow = {
   occurred_on: string;
@@ -419,36 +421,68 @@ function isImage(buf: Buffer, filename: string): boolean {
 }
 
 async function parseSlipImage(buf: Buffer): Promise<SpendParseResult> {
-  const payload = await decodeQrPayload(buf);
-  if (!payload) {
+  const decoded = await decodeQrPayload(buf);
+  if (decoded.payload) {
+    const parsed = parseEmvQr(decoded.payload);
+    if (parsed.amount_minor == null || parsed.amount_minor <= 0) {
+      return { ok: false, error_code: 'BAD_AMOUNT' };
+    }
+    return slipOk('slip_qr', buf, {
+      amount_minor: parsed.amount_minor,
+      merchant: parsed.merchant,
+      note: 'PromptPay slip',
+      occurred_on: bangkokIsoDate(new Date()),
+    });
+  }
+  if (decoded.width < 400 || process.env.SPEND_OCR_ENABLED === '0') {
     return { ok: false, error_code: 'SLIP_NO_QR' };
   }
-  const parsed = parseEmvQr(payload);
-  if (parsed.amount_minor == null || parsed.amount_minor <= 0) {
-    return { ok: false, error_code: 'BAD_AMOUNT' };
+  const text = await ocrSlipText(buf);
+  const ocr = parseSlipText(text ?? '');
+  if (ocr.amount_minor == null || ocr.amount_minor <= 0) {
+    return { ok: false, error_code: 'SLIP_OCR_EMPTY' };
   }
-  const occurredOn = bangkokIsoDate(new Date());
-  const row: SpendParsedRow = {
-    occurred_on: occurredOn,
+  return slipOk('slip_ocr', buf, {
+    amount_minor: ocr.amount_minor,
+    merchant: ocr.merchant,
+    note: 'OCR slip',
+    occurred_on: ocr.occurred_on ?? bangkokIsoDate(new Date()),
+  });
+}
+
+function slipOk(
+  mapper: 'slip_qr' | 'slip_ocr',
+  buf: Buffer,
+  row: {
+    amount_minor: number;
+    merchant: string;
+    note: string;
+    occurred_on: string;
+  },
+): SpendParseOk {
+  const parsedRow: SpendParsedRow = {
+    occurred_on: row.occurred_on,
     type: 'expense',
-    amount_minor: parsed.amount_minor,
+    amount_minor: row.amount_minor,
     category: 'Other',
-    wallet_name: 'PromptPay',
-    merchant: parsed.merchant,
-    note: 'PromptPay slip',
-    tags: withCompareTag(['slip'], 'Other', parsed.merchant, ''),
+    wallet_name: mapper === 'slip_qr' ? 'PromptPay' : 'Slip',
+    merchant: row.merchant,
+    note: row.note,
+    tags: withCompareTag(['slip'], 'Other', row.merchant, row.note),
   };
   return {
     ok: true,
-    mapper: 'slip_qr',
-    rows: [row],
-    file_sum_minor: parsed.amount_minor,
-    parsed_sum_minor: parsed.amount_minor,
+    mapper,
+    rows: [parsedRow],
+    file_sum_minor: row.amount_minor,
+    parsed_sum_minor: row.amount_minor,
     import_hash: createHash('sha256').update(buf).digest('hex'),
   };
 }
 
-async function decodeQrPayload(buf: Buffer): Promise<string | null> {
+async function decodeQrPayload(
+  buf: Buffer,
+): Promise<{ payload: string | null; width: number }> {
   try {
     const image = sharp(buf).rotate().ensureAlpha();
     const meta = await image.metadata();
@@ -462,7 +496,26 @@ async function decodeQrPayload(buf: Buffer): Promise<string | null> {
       info.width,
       info.height,
     );
-    return code?.data ?? null;
+    return { payload: code?.data ?? null, width };
+  } catch {
+    return { payload: null, width: 0 };
+  }
+}
+
+async function ocrSlipText(buf: Buffer): Promise<string | null> {
+  try {
+    const worker = await createWorker(['tha', 'eng']);
+    try {
+      const result = await Promise.race([
+        worker.recognize(buf),
+        new Promise<never>((_, reject) => {
+          setTimeout(() => reject(new Error('ocr-timeout')), 20_000);
+        }),
+      ]);
+      return result.data.text ?? null;
+    } finally {
+      await worker.terminate();
+    }
   } catch {
     return null;
   }

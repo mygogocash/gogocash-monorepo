@@ -89,6 +89,24 @@ export async function addSpendTx(body: {
   return client.post<{ id: string; duplicate?: boolean }>("/spend/txs", body);
 }
 
+export async function fetchSpendBankLinkStatus(): Promise<{
+  available: boolean;
+}> {
+  const client = await requireSpendClient();
+  return client.get<{ available: boolean }>("/spend/bank-link");
+}
+
+export async function startSpendBankLink(): Promise<{
+  connect_url: string;
+  expires_at?: string;
+}> {
+  const client = await requireSpendClient();
+  return client.post<{ connect_url: string; expires_at?: string }>(
+    "/spend/bank-link/connect",
+    {},
+  );
+}
+
 export async function autologCashbackPurchases(): Promise<{
   added: number;
   skipped: number;

@@ -7,6 +7,7 @@ import {
   Post,
   Query,
   Req,
+  ServiceUnavailableException,
   UnauthorizedException,
   UploadedFile,
   UseGuards,
@@ -38,6 +39,7 @@ import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 import { SPEND_MAX_UPLOAD_BYTES, SPEND_TX_TYPES } from '@gogocash/contracts';
 
 import { isSpendAllowlisted } from './spend-allowlist';
+import { SpendBankLinkService } from './spend-bank-link.service';
 import { SpendImportService } from './spend-import.service';
 import { SpendService } from './spend.service';
 
@@ -81,6 +83,7 @@ export class SpendController {
   constructor(
     private readonly spend: SpendService,
     private readonly imports: SpendImportService,
+    private readonly bankLink: SpendBankLinkService,
   ) {}
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
@@ -143,6 +146,31 @@ export class SpendController {
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 30 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Get('bank-link')
+  bankLinkStatus(@Req() req: Request) {
+    this.requireAllowlisted(req);
+    return this.bankLink.status();
+  }
+
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 10 * 60_000, max: 3, key: 'spend:bank-link' })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Post('bank-link/connect')
+  async startBankLink(@Req() req: Request) {
+    const userId = this.requireAllowlisted(req);
+    try {
+      return await this.bankLink.startConnect(userId);
+    } catch (error) {
+      if (error instanceof ServiceUnavailableException) throw error;
+      throw new ServiceUnavailableException({ code: 'BANK_LINK_UNAVAILABLE' });
+    }
+  }
+
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 60 })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -171,6 +199,29 @@ export class SpendController {
       throw new NotFoundException();
     }
     return sub;
+  }
+}
+
+@ApiTags('spend')
+@Controller('spend/bank-link')
+export class SpendBankLinkCallbackController {
+  constructor(private readonly bankLink: SpendBankLinkService) {}
+
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 30, key: 'spend:bank-link-callback' })
+  @Post('callbacks')
+  handleCallback(
+    @Body()
+    body: {
+      data?: {
+        connection_id?: string;
+        customer_id?: string;
+        stage?: string;
+        api_stage?: string;
+      };
+    },
+  ) {
+    return this.bankLink.handleCallback(body);
   }
 }
 

@@ -32,6 +32,7 @@ export const APP_CHROME_SLOTS = [
   "feature.credit_score",
   "feature.missing_order",
   "feature.spend",
+  "feature.compare",
   "mobile.density",
 ] as const;
 export type AppChromeSlot = (typeof APP_CHROME_SLOTS)[number];
@@ -71,8 +72,9 @@ export const COMPILED_DEFAULT_BOTTOM_NAV_4: BottomNav4Destination = "quest";
 export const COMPILED_DEFAULT_GOLINK: GolinkFeatureState = "live";
 export const COMPILED_DEFAULT_QUEST: QuestFeatureState = "live";
 export const COMPILED_DEFAULT_HIDDEN_LIVE: HiddenLiveFeatureState = "live";
-/** GoGoSpend is unlaunched: absent rows mean Off, not live. */
+/** GoGoSpend/GoGoCompare: absent rows mean Off, not live. */
 export const COMPILED_DEFAULT_SPEND: HiddenLiveFeatureState = "hidden";
+export const COMPILED_DEFAULT_COMPARE: HiddenLiveFeatureState = "hidden";
 export const COMPILED_DEFAULT_MOBILE_DENSITY: MobileNavDensity = 5;
 
 export const QUEST_TAB_REQUIRES_QUEST_FEATURE_MESSAGE =
@@ -87,6 +89,7 @@ export type AppChromeFeatures = {
   credit_score: HiddenLiveFeatureState;
   missing_order: HiddenLiveFeatureState;
   spend: HiddenLiveFeatureState;
+  compare: HiddenLiveFeatureState;
 };
 
 export type ResolvedAppChrome = {
@@ -109,6 +112,7 @@ export const COMPILED_DEFAULT_APP_CHROME: ResolvedAppChrome = {
     credit_score: COMPILED_DEFAULT_HIDDEN_LIVE,
     missing_order: COMPILED_DEFAULT_HIDDEN_LIVE,
     spend: COMPILED_DEFAULT_SPEND,
+    compare: COMPILED_DEFAULT_COMPARE,
   },
   desktop: { quest_pill: true },
   profile_quest_history: true,
@@ -227,7 +231,8 @@ export function isKnownChromeDestination(
     slot === "feature.referral" ||
     slot === "feature.credit_score" ||
     slot === "feature.missing_order" ||
-    slot === "feature.spend"
+    slot === "feature.spend" ||
+    slot === "feature.compare"
   ) {
     return isHiddenLiveFeatureState(destination);
   }
@@ -359,6 +364,12 @@ export function resolveAppChrome(
         code,
         "feature.spend",
         COMPILED_DEFAULT_SPEND,
+      ),
+      compare: recordedHiddenLive(
+        rows,
+        code,
+        "feature.compare",
+        COMPILED_DEFAULT_COMPARE,
       ),
     },
     density,

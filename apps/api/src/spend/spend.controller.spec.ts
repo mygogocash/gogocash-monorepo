@@ -26,9 +26,11 @@ describe('SpendController allowlist', () => {
       addTx: jest.fn(),
     };
     const imports = { enqueue: jest.fn(), getJob: jest.fn() };
+    const bankLink = { status: jest.fn(), startConnect: jest.fn() };
     const controller = new SpendController(
       spend as unknown as SpendService,
       imports as unknown as SpendImportService,
+      bankLink as never,
     );
 
     await expect(
@@ -46,6 +48,7 @@ describe('SpendController allowlist', () => {
         enqueue: jest.fn(),
         getJob: jest.fn(),
       } as unknown as SpendImportService,
+      { status: jest.fn(), startConnect: jest.fn() } as never,
     );
     await expect(
       controller.summary({ user: {} } as Request, '2025-12'),
@@ -71,6 +74,7 @@ describe('SpendController allowlist', () => {
         enqueue: jest.fn(),
         getJob: jest.fn(),
       } as unknown as SpendImportService,
+      { status: jest.fn(), startConnect: jest.fn() } as never,
     );
 
     await expect(

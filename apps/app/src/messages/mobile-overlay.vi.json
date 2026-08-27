@@ -771,7 +771,7 @@
   "spendMoneyLoverStep1": "Mở Money Lover → Settings → Export",
   "spendMoneyLoverStep2": "Xuất CSV hoặc Excel, rồi chọn file tại đây",
   "spendSlipTitle": "Quét phiếu PromptPay",
-  "spendSlipHint": "Chọn ảnh phiếu. Chúng tôi đọc mã QR, không OCR cả tấm ảnh.",
+  "spendSlipHint": "Chọn ảnh phiếu. Chúng tôi đọc QR trước, rồi số tiền in nếu không có QR.",
   "spendBankOpenApi": "Bank Open API",
   "spendSaltEdge": "Open API của Kasikorn và Krungsri cần Salt Edge. Hãy tải CSV — chúng tôi không hỏi đăng nhập ngân hàng.",
   "spendPickFile": "Tải CSV, XLS hoặc phiếu PromptPay",
@@ -806,5 +806,15 @@
   "spendImportUnreadable": "Không đọc được file này. Xuất lại từ MeowJot, Spendee hoặc Money Lover.",
   "spendImportStillRunning": "Vẫn đang nhập. Ở lại đây, hoặc quay lại sau một phút.",
   "spendSlipNoQr": "Không thấy QR PromptPay trên ảnh đó. Hãy thử phiếu rõ hơn.",
-  "spendXlsUnreadable": "Không đọc được bảng tính này. Hãy xuất XLSX hoặc CSV."
+  "spendXlsUnreadable": "Không đọc được bảng tính này. Hãy xuất XLSX hoặc CSV.",
+  "spendSlipOcrEmpty": "Không đọc được số tiền trên ảnh phiếu. Hãy thử ảnh rõ hơn.",
+  "spendBankLinkUnavailable": "Bank Open API chưa sẵn sàng. Hãy tải CSV — chúng tôi không hỏi đăng nhập ngân hàng.",
+  "spendBankLinkCta": "Liên kết Kasikorn hoặc Krungsri",
+  "compareLead": "Tìm cửa hàng. Chúng tôi xếp hoàn tiền theo tỷ lệ catalog, phí hệ thống, rồi hạn mức. Không cào lịch trình.",
+  "compareShopPlaceholder": "Tên cửa hàng hoặc khách sạn",
+  "compareAmountPlaceholder": "Số tiền chi bằng baht (không bắt buộc)",
+  "compareAction": "So sánh hoàn tiền",
+  "compareEmpty": "Không có cửa hàng hoàn tiền phù hợp.",
+  "compareFail": "Không so sánh được cửa hàng lúc này. Hãy thử lại.",
+  "compareNeedAmount": "Nhập số tiền chi để ước tính"
 }

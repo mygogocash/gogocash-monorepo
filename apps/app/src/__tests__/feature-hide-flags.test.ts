@@ -160,6 +160,7 @@ describe("filterHiddenProfileMenuItems", () => {
       credit_score: "live",
       missing_order: "live",
       spend: "hidden",
+      compare: "hidden",
     }).map((item) => item.href);
     expect(hrefs).not.toContain("/membership");
     expect(hrefs).not.toContain("/spend");
@@ -172,6 +173,15 @@ describe("filterHiddenProfileMenuItems", () => {
       (i) => i.href,
     );
     expect(hrefs).not.toContain("/spend");
+    expect(hrefs).toContain("/wallet");
+  });
+
+  it('drops the GoGoCompare (/compare) row when COMPARE="0"', () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_COMPARE", "0");
+    const hrefs = filterHiddenProfileMenuItems(profileHubMenuItems).map(
+      (i) => i.href,
+    );
+    expect(hrefs).not.toContain("/compare");
     expect(hrefs).toContain("/wallet");
   });
 });

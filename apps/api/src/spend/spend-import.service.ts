@@ -20,6 +20,7 @@ import {
 import type { SpendMapperId } from '@gogocash/contracts';
 import { SpendCategory } from './schemas/spend-category.schema';
 import { SpendImportJob } from './schemas/spend-import-job.schema';
+import { SpendBankConnection } from './schemas/spend-bank-connection.schema';
 import { SpendTx } from './schemas/spend-tx.schema';
 import { SpendWallet } from './schemas/spend-wallet.schema';
 import { createHash } from 'node:crypto';
@@ -43,6 +44,9 @@ export class SpendImportService implements OnModuleInit {
     @InjectModel(SpendTx.name)
     private readonly txModel: Model<SpendTx>,
     @Optional() private readonly analytics?: AnalyticsService,
+    @Optional()
+    @InjectModel(SpendBankConnection.name)
+    private readonly bankConnectionModel?: Model<SpendBankConnection>,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -244,6 +248,9 @@ export class SpendImportService implements OnModuleInit {
       this.txModel.deleteMany({ user_id: userId }),
       this.walletModel.deleteMany({ user_id: userId }),
       this.categoryModel.deleteMany({ user_id: userId }),
+      this.bankConnectionModel
+        ? this.bankConnectionModel.deleteMany({ user_id: userId })
+        : Promise.resolve(),
     ]);
   }
 
@@ -327,6 +334,9 @@ export class SpendImportService implements OnModuleInit {
       this.walletModel.createIndexes(),
       this.categoryModel.createIndexes(),
       this.txModel.createIndexes(),
+      this.bankConnectionModel
+        ? this.bankConnectionModel.createIndexes()
+        : Promise.resolve(),
     ]);
     this.indexesReady = true;
   }

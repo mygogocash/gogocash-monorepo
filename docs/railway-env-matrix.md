@@ -116,6 +116,14 @@ railway variables --set 'POSTHOG_KEY=<SET_ME: empty disables analytics>' --servi
 
 railway variables --set 'R2_ACCESS_KEY_ID=<SET_ME: Cloudflare R2 S3 API token access key>' --service gogocash-api
 railway variables --set 'R2_SECRET_ACCESS_KEY=<SET_ME: Cloudflare R2 S3 API token secret>' --service gogocash-api
+
+# GoGoSpend Salt Edge (RUNTIME-LAZY). Empty = POST /spend/bank-link/connect
+# returns 503 BANK_LINK_UNAVAILABLE. Paid App-id/Secret only. Never store
+# bank passwords. Same names on gogocash-worker if env is copied.
+# railway variables --set 'SALT_EDGE_APP_ID=<SET_ME>' --service gogocash-api
+# railway variables --set 'SALT_EDGE_SECRET=<SET_ME>' --service gogocash-api
+# Slip text OCR after QR miss. Literal 0 disables Tesseract. Worker parses.
+# railway variables --set 'SPEND_OCR_ENABLED=1' --service gogocash-worker
 ```
 
 ### Production URL producers
@@ -337,6 +345,8 @@ railway variables --set 'EXPO_PUBLIC_ENABLE_GOGOPASS=0' --service app-web
 # GoGoSpend (`/spend`). Launched fail-open. Chrome `feature.spend` is the
 # country gate. Pin 0 on app-web only to hide the JS surface.
 # railway variables --set 'EXPO_PUBLIC_ENABLE_SPEND=1' --service app-web
+# GoGoCompare (`/compare`). Unlaunched. Fail-open: unset ≠ "0" reveals it.
+# railway variables --set 'EXPO_PUBLIC_ENABLE_COMPARE=0' --service app-web
 # Web Billing public key (rcb_…). Never bake test_ keys into production images.
 # railway variables --set 'EXPO_PUBLIC_REVENUECAT_WEB_API_KEY=<SET_ME: rcb_…>' --service app-web
 ```

@@ -91,6 +91,7 @@ const FRAME_PAGES: ReadonlyArray<{ file: string; contentStyle: string | null }> 
     // three FAQ groups are direct children, and take the locked 24 between them.
     { file: "src/screens/CustomerFaqsScreen.tsx", contentStyle: null },
     { file: "src/screens/CustomerSpendScreen.tsx", contentStyle: null },
+    { file: "src/screens/CustomerCompareScreen.tsx", contentStyle: null },
   ];
 
 /** Pull one `StyleSheet.create` entry's body, comments stripped. */

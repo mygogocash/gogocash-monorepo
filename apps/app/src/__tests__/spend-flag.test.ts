@@ -107,6 +107,7 @@ describe("GoGoSpend surfaces (wiring)", () => {
         credit_score: "live",
         missing_order: "live",
         spend: "hidden",
+        compare: "hidden",
       }).some((entry) => entry.href === "/spend"),
     ).toBe(false);
   });

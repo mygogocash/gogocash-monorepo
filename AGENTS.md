@@ -148,7 +148,8 @@ Money-path concepts. Getting these wrong costs real money.
 
 ## product
 
-- **GoGoSpend** — Personal spend diary. Second ledger, never withdraw. CSV migrate-in from MeowJot and Spendee. `knowledge/product/gogospend.md`
+- **GoGoCompare** — Rank catalog shops by estimated cashback. No scrape, no GDS, no LLM itinerary. `knowledge/product/gogocompare.md`
+- **GoGoSpend** — Personal spend diary. Second ledger, never withdraw. CSV/XLS migrate-in, PromptPay slip QR, autolog from cashback. `knowledge/product/gogospend.md`
 
 ## rewards
 

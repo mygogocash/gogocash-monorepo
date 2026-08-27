@@ -7,9 +7,17 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { LegalDocumentModule } from 'src/legal-documents/legal-document.module';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
-import { SpendController } from './spend.controller';
+import {
+  SpendBankLinkCallbackController,
+  SpendController,
+} from './spend.controller';
+import { SpendBankLinkService } from './spend-bank-link.service';
 import { SpendImportService } from './spend-import.service';
 import { SpendService } from './spend.service';
+import {
+  SpendBankConnection,
+  SpendBankConnectionSchema,
+} from './schemas/spend-bank-connection.schema';
 import {
   SpendCategory,
   SpendCategorySchema,
@@ -37,13 +45,15 @@ import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
       { name: SpendCategory.name, schema: SpendCategorySchema },
       { name: SpendTx.name, schema: SpendTxSchema },
       { name: SpendImportJob.name, schema: SpendImportJobSchema },
+      { name: SpendBankConnection.name, schema: SpendBankConnectionSchema },
       { name: Offer.name, schema: OfferSchema },
     ]),
   ],
-  controllers: [SpendController],
+  controllers: [SpendController, SpendBankLinkCallbackController],
   providers: [
     SpendService,
     SpendImportService,
+    SpendBankLinkService,
     RateLimitGuard,
     FirebaseAuthGuard,
   ],

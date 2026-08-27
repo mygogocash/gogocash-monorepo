@@ -91,6 +91,7 @@ describe('AppChromeService', () => {
         credit_score: 'live',
         missing_order: 'live',
         spend: 'hidden',
+        compare: 'hidden',
       },
       desktop: { quest_pill: true },
       profile_quest_history: true,
@@ -115,6 +116,7 @@ describe('AppChromeService', () => {
         credit_score: 'live',
         missing_order: 'live',
         spend: 'hidden',
+        compare: 'hidden',
       },
       profile_quest_history: true,
     });

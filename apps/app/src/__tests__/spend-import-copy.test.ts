@@ -36,4 +36,16 @@ describe("spendImportUserMessage", () => {
       "ยังนำเข้าอยู่ อยู่หน้านี้ต่อ หรือกลับมาในอีกนาที",
     );
   });
+
+  it("maps OCR empty and bank-link unavailable to distinct copy", () => {
+    expect(spendImportUserMessage("SLIP_OCR_EMPTY")).toBe(
+      "We could not read an amount from that slip photo. Try a clearer picture.",
+    );
+    expect(translateCopy(spendImportUserMessage("SLIP_OCR_EMPTY"), "th")).toBe(
+      "อ่านยอดเงินจากรูปสลิปนี้ไม่ได้ ลองรูปที่ชัดกว่า",
+    );
+    expect(translateCopy(spendImportUserMessage("BANK_LINK_UNAVAILABLE"), "vi")).toBe(
+      "Bank Open API chưa sẵn sàng. Hãy tải CSV — chúng tôi không hỏi đăng nhập ngân hàng.",
+    );
+  });
 });

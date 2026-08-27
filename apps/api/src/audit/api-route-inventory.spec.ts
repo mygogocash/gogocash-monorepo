@@ -268,12 +268,17 @@ describe('API route inventory', () => {
     // GET /spend/imports/{id}. Firebase + terms + rate-limit. Empty
     // SPEND_ALLOWLIST_USER_IDS now admits everyone; a non-empty list is the
     // dogfood brake. Chrome `feature.spend` remains the country gate.
+    // +2 controllers / +4 paths / +3 authenticated / +1 public 2026-08-27:
+    // GoGoCompare GET /compare/quotes. Spend bank-link GET /spend/bank-link
+    // + POST /spend/bank-link/connect (Firebase + terms). Public POST
+    // /spend/bank-link/callbacks is the Salt Edge success/notify URL; we
+    // re-fetch the connection instead of trusting the body.
     expect(inventory.counts).toEqual({
-      total: 449,
-      controllers: 67,
-      paths: 389,
-      public: 70,
-      authenticated: 103,
+      total: 453,
+      controllers: 69,
+      paths: 393,
+      public: 71,
+      authenticated: 106,
       role_gated: 269,
       partner_scoped: 1,
       internal: 6,

@@ -10,7 +10,10 @@ import {
 } from "@gogocash/contracts";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
-import { isSpendEnabled } from "@mobile/config/featureFlags";
+import {
+  isCompareEnabled,
+  isSpendEnabled,
+} from "@mobile/config/featureFlags";
 import { useRegion } from "@mobile/i18n/LocaleProvider";
 import { resolveBottomNavMarket } from "@mobile/navigation/bottomNavMarketItems";
 import { useEffect, useState } from "react";
@@ -67,6 +70,7 @@ export function parsePublicAppChrome(
       credit_score?: unknown;
       missing_order?: unknown;
       spend?: unknown;
+      compare?: unknown;
     };
     mobile?: { density?: unknown };
   };
@@ -86,6 +90,7 @@ export function parsePublicAppChrome(
       | "feature.credit_score"
       | "feature.missing_order"
       | "feature.spend"
+      | "feature.compare"
       | "mobile.density";
     destination: string;
   }[] = [];
@@ -117,6 +122,7 @@ export function parsePublicAppChrome(
     ["credit_score", "feature.credit_score"],
     ["missing_order", "feature.missing_order"],
     ["spend", "feature.spend"],
+    ["compare", "feature.compare"],
   ] as const;
   for (const [key, slot] of liveFeatures) {
     const value = body.features?.[key];
@@ -256,4 +262,12 @@ export function useMarketGoLinkMode(): ChromeGoLinkMode {
 export function useMarketSpendEnabled(): boolean {
   const chrome = useSessionAppChrome();
   return resolveMarketLiveFeature(chrome.features.spend, isSpendEnabled());
+}
+
+export function useMarketCompareEnabled(): boolean {
+  const chrome = useSessionAppChrome();
+  return resolveMarketLiveFeature(
+    chrome.features.compare,
+    isCompareEnabled(),
+  );
 }

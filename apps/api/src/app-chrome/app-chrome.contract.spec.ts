@@ -24,6 +24,7 @@ const LIVE_FEATURES = {
   credit_score: 'live' as const,
   missing_order: 'live' as const,
   spend: 'hidden' as const,
+  compare: 'hidden' as const,
 };
 
 const VN_SEEDED = {

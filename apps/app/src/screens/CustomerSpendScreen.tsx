@@ -12,8 +12,11 @@ import {
 } from "react-native";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
-import { isSpendEnabled } from "@mobile/config/featureFlags";
-import { useMarketSpendEnabled } from "@mobile/navigation/appChrome";
+import { isCompareEnabled, isSpendEnabled } from "@mobile/config/featureFlags";
+import {
+  useMarketCompareEnabled,
+  useMarketSpendEnabled,
+} from "@mobile/navigation/appChrome";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
@@ -24,6 +27,8 @@ import {
   addSpendTx,
   autologCashbackPurchases,
   enqueueSpendImport,
+  startSpendBankLink,
+  fetchSpendBankLinkStatus,
   fetchSpendImportJob,
   fetchSpendSummary,
   fetchSpendTxs,
@@ -64,6 +69,7 @@ export function CustomerSpendScreen() {
   const tc = useCopy();
   const router = useRouter();
   const spendLive = useMarketSpendEnabled();
+  const compareLive = useMarketCompareEnabled();
   const { isAuthed } = useAuthGuardSession();
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
@@ -72,17 +78,20 @@ export function CustomerSpendScreen() {
   const [summary, setSummary] = useState<SpendSummary | null>(null);
   const [txs, setTxs] = useState<SpendTxRow[]>([]);
   const [jobId, setJobId] = useState<string | null>(null);
+  const [bankAvailable, setBankAvailable] = useState(false);
 
   const today = useMemo(() => bangkokToday(), []);
 
   const refresh = useCallback(async () => {
     try {
-      const [nextSummary, nextTxs] = await Promise.all([
+      const [nextSummary, nextTxs, bank] = await Promise.all([
         fetchSpendSummary(),
         fetchSpendTxs(),
+        fetchSpendBankLinkStatus().catch(() => ({ available: false })),
       ]);
       setSummary(nextSummary);
       setTxs(nextTxs);
+      setBankAvailable(bank.available);
     } catch {
       // Allowlist 404 or session gap: keep the migrate hub on screen.
     }
@@ -226,6 +235,30 @@ export function CustomerSpendScreen() {
     }
   }, [refresh, tc]);
 
+  const onBankLink = useCallback(async () => {
+    if (!bankAvailable) {
+      setMessage(tc(spendImportUserMessage("BANK_LINK_UNAVAILABLE")));
+      return;
+    }
+    setBusy(true);
+    setMessage(null);
+    try {
+      const session = await startSpendBankLink();
+      await Linking.openURL(session.connect_url);
+    } catch (error) {
+      const code = error instanceof ApiError ? error.code : undefined;
+      setMessage(
+        tc(
+          code === "BANK_LINK_UNAVAILABLE"
+            ? spendImportUserMessage("BANK_LINK_UNAVAILABLE")
+            : "Bank Open API is not configured. Upload a CSV instead — we never ask for a bank login.",
+        ),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }, [bankAvailable, tc]);
+
   const onSharePie = useCallback(async () => {
     if (!summary) return;
     const lines = [
@@ -298,8 +331,8 @@ export function CustomerSpendScreen() {
                   </Text>
                 </Pressable>
               ) : null}
-              {row.compare ? (
-                <Pressable onPress={() => router.push("/")}>
+              {row.compare && isCompareEnabled() && compareLive ? (
+                <Pressable onPress={() => router.push("/compare")}>
                   <Text style={styles.link}>
                     {tc("Compare next trip on GoGoCash")}
                   </Text>
@@ -364,7 +397,7 @@ export function CustomerSpendScreen() {
         <Text style={styles.cardTitle}>{tc("Scan a PromptPay slip")}</Text>
         <Text style={styles.step}>
           {tc(
-            "Pick a slip photo. We read the QR, not the whole image as text.",
+            "Pick a slip photo. We read the QR first, then the printed amount if there is no QR.",
           )}
         </Text>
         <SpendFilePicker busy={busy} onPress={onNativePick} styles={styles} tc={tc} />
@@ -377,6 +410,15 @@ export function CustomerSpendScreen() {
             "Kasikorn and Krungsri Open API needs Salt Edge. Upload CSV instead — we never ask for a bank login.",
           )}
         </Text>
+        <Pressable
+          onPress={() => void onBankLink()}
+          disabled={busy}
+          style={styles.secondaryButton}
+        >
+          <Text style={styles.secondaryLabel}>
+            {tc("Link Kasikorn or Krungsri")}
+          </Text>
+        </Pressable>
       </View>
 
       <View style={styles.card}>

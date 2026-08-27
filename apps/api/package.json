@@ -191,6 +191,7 @@
     "stripe": "22.4.0",
     "swagger-ui-express": "^5.0.1",
     "telegraf": "^4.16.3",
+    "tesseract.js": "^7.0.0",
     "tldts": "^7.4.10"
   },
   "devDependencies": {

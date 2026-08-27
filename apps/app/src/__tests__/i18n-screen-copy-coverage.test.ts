@@ -142,7 +142,12 @@ describe("i18n screen copy coverage — linked MyCashback conditions (#1209)", (
 });
 
 // Brand names render identically in en/th (like "LINE"), so they are excluded from the translate check.
-const BRAND_LABELS = new Set<string>(["GoGoPass", "GoGoTrack", "GoGoSpend"]);
+const BRAND_LABELS = new Set<string>([
+  "GoGoPass",
+  "GoGoTrack",
+  "GoGoSpend",
+  "GoGoCompare",
+]);
 
 describe("i18n screen copy coverage — AccountPageShell (shared chrome)", () => {
   it("translates the desktop profile rail labels to Thai", () => {
@@ -181,7 +186,7 @@ describe("i18n screen copy coverage — GoGoSpend", () => {
       "Open Money Lover → Settings → Export",
       "Export CSV or Excel, then pick the file here",
       "Scan a PromptPay slip",
-      "Pick a slip photo. We read the QR, not the whole image as text.",
+      "Pick a slip photo. We read the QR first, then the printed amount if there is no QR.",
       "Kasikorn and Krungsri Open API needs Salt Edge. Upload CSV instead — we never ask for a bank login.",
       "Upload CSV, XLS, or a PromptPay slip",
       "This app build cannot pick files yet. Update GoGoCash, or open in the browser.",
@@ -215,6 +220,16 @@ describe("i18n screen copy coverage — GoGoSpend", () => {
       "Import is still running. Stay here, or come back in a minute.",
       "No PromptPay QR on that photo. Try a clearer slip.",
       "That spreadsheet could not be read. Export XLSX or CSV.",
+      "We could not read an amount from that slip photo. Try a clearer picture.",
+      "Bank Open API is not configured. Upload a CSV instead — we never ask for a bank login.",
+      "Link Kasikorn or Krungsri",
+      "Search a shop. We rank cashback using the catalog rate, system fee, then max cap. No travel scrape.",
+      "Shop or hotel name",
+      "Spend amount in baht (optional)",
+      "Compare cashback",
+      "No matching shops with cashback.",
+      "Could not compare shops right now. Try again.",
+      "Add a spend amount to estimate",
     ] as const;
     expectAllTranslatedToThai(copy);
     expect(translateCopy(copy[0], "th")).toBe(
