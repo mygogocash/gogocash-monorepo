@@ -27,6 +27,7 @@
     "fsevents@2.3.2 || 2.3.3": true,
     "protobufjs": false,
     "re2@1.26.1": true,
+    "tesseract.js": false,
     "unrs-resolver@1.12.2": true
   },
   "scripts": {
@@ -150,6 +151,9 @@
     },
     "@istanbuljs/load-nyc-config": {
       "js-yaml": "^4.3.1"
+    },
+    "exceljs@4.4.0": {
+      "uuid": "11.1.1"
     },
     "gaxios@6.7.1": {
       "uuid": "11.1.1"
