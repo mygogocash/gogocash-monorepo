@@ -12,5 +12,8 @@ export function parseSpendAllowlist(
 }
 
 export function isSpendAllowlisted(userId: string): boolean {
-  return parseSpendAllowlist().has(userId.trim().toLowerCase());
+  const allowlist = parseSpendAllowlist();
+  // Empty/unset = everyone. A non-empty list is the dogfood brake.
+  if (allowlist.size === 0) return true;
+  return allowlist.has(userId.trim().toLowerCase());
 }

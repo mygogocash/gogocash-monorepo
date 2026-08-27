@@ -14,8 +14,8 @@ import {
 } from "@mobile/design/webDesignParity";
 
 /**
- * GoGoSpend is unlaunched. EXPO_PUBLIC_ENABLE_* is fail-open (unset = on),
- * so every hosted/store pin must be the literal "0" or the surface leaks.
+ * GoGoSpend is launched fail-open (unset = on). Hosted/store pins must not
+ * force `"0"`. Chrome `feature.spend` stays the country gate.
  */
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
@@ -55,21 +55,24 @@ describe("isSpendEnabled", () => {
   });
 });
 
-describe("GoGoSpend hidden pins", () => {
-  it('eas.json > given unlaunched store/preview profiles > then they pin the flag to "0"', () => {
+describe("GoGoSpend launched pins", () => {
+  it("eas.json > given launched store/preview profiles > then they do not pin the flag to \"0\"", () => {
     const easJson = JSON.parse(readMobileFile("eas.json")) as {
       build: Record<string, { extends?: string; env?: Record<string, string> }>;
     };
     for (const profile of ["preview", "closedtest", "beta", "production"]) {
-      expect(easJson.build[profile].env?.EXPO_PUBLIC_ENABLE_SPEND).toBe("0");
+      expect(easJson.build[profile].env?.EXPO_PUBLIC_ENABLE_SPEND).not.toBe("0");
     }
     expect(easJson.build["production-closed"].extends).toBe("production");
   });
 
   it.each(["Dockerfile.web.railway", "Dockerfile.web.depot"])(
-    "%s > hosted web builds keep Spend dark unless explicitly launched",
+    "%s > hosted web builds do not fail-close Spend with ARG default 0",
     (dockerfile) => {
       expect(readMobileFile(dockerfile)).toMatch(
+        /^ARG EXPO_PUBLIC_ENABLE_SPEND$/m,
+      );
+      expect(readMobileFile(dockerfile)).not.toMatch(
         /^ARG EXPO_PUBLIC_ENABLE_SPEND=0$/m,
       );
       expect(readMobileFile(dockerfile)).toContain(
@@ -121,9 +124,15 @@ describe("GoGoSpend surfaces (wiring)", () => {
   it("spend screen and home strip exist and honour the flag", () => {
     const screen = readMobileFile("src/screens/CustomerSpendScreen.tsx");
     expect(screen).toContain("isSpendEnabled");
+    expect(screen).toContain("useMarketSpendEnabled");
     expect(screen).toContain('<Redirect href="/profile" />');
     expect(screen).toContain("MeowJot");
     expect(screen).toContain("Spendee");
+    expect(screen).toContain("Money Lover");
+    expect(screen).toContain("pickSpendImportFile");
+    expect(screen).not.toContain(
+      "Open in browser to upload a CSV on this phone.",
+    );
     expect(readMobileFile("app/spend.tsx")).toContain("CustomerSpendScreen");
     expect(readMobileFile("app/_layout.tsx")).toMatch(/"spend"/);
     expect(

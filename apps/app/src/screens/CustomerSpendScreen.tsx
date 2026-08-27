@@ -1,9 +1,10 @@
-import { Redirect } from "expo-router";
+import { Redirect, useRouter, type Href } from "expo-router";
 import { SPEND_MAX_UPLOAD_BYTES } from "@gogocash/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Platform,
+  Linking,
   Pressable,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -12,6 +13,7 @@ import {
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { isSpendEnabled } from "@mobile/config/featureFlags";
+import { useMarketSpendEnabled } from "@mobile/navigation/appChrome";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
@@ -20,6 +22,7 @@ import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { ApiError } from "@mobile/api/client";
 import {
   addSpendTx,
+  autologCashbackPurchases,
   enqueueSpendImport,
   fetchSpendImportJob,
   fetchSpendSummary,
@@ -31,6 +34,7 @@ import {
   SPEND_IMPORT_STILL_RUNNING,
   spendImportUserMessage,
 } from "@mobile/spend/spendImportCopy";
+import { pickSpendImportFile } from "@mobile/spend/pickSpendImportFile";
 import {
   trackSpendImportStarted,
   trackSpendTxAdded,
@@ -45,14 +49,21 @@ const MEOWJOT_STEPS = [
 
 const SPENDEE_STEPS = [
   "Open Spendee on your phone → More → Export",
-  "Choose CSV (not XLS) and the longest period you have",
+  "Choose CSV or XLS and the longest period you have",
   "Wait for the email, open the file, then upload it here",
   "Free Spendee only exports the last 365 days. That is their limit, not ours.",
+] as const;
+
+const MONEY_LOVER_STEPS = [
+  "Open Money Lover → Settings → Export",
+  "Export CSV or Excel, then pick the file here",
 ] as const;
 
 export function CustomerSpendScreen() {
   const styles = useThemedStyles(createSpendStyles);
   const tc = useCopy();
+  const router = useRouter();
+  const spendLive = useMarketSpendEnabled();
   const { isAuthed } = useAuthGuardSession();
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
@@ -142,7 +153,7 @@ export function CustomerSpendScreen() {
           tc(
             code === "IN_FLIGHT"
               ? spendImportUserMessage("IN_FLIGHT")
-              : "Could not start the import. Try the CSV again.",
+              : "Could not start the import. Try the file again.",
           ),
         );
       } finally {
@@ -151,6 +162,25 @@ export function CustomerSpendScreen() {
     },
     [tc],
   );
+
+  const onNativePick = useCallback(async () => {
+    const picked = await pickSpendImportFile();
+    if (!picked.ok) {
+      if (picked.reason === "too_large") {
+        setMessage(
+          tc("That file is over 12 MB. Split the export into 12-month chunks."),
+        );
+      } else if (picked.reason === "unavailable") {
+        setMessage(
+          tc(
+            "This app build cannot pick files yet. Update GoGoCash, or open in the browser.",
+          ),
+        );
+      }
+      return;
+    }
+    await onPickFile(picked.blob, picked.filename);
+  }, [onPickFile, tc]);
 
   const onAdd = useCallback(async () => {
     const baht = Number(amount.replace(/,/g, ""));
@@ -177,7 +207,46 @@ export function CustomerSpendScreen() {
     }
   }, [amount, note, refresh, tc, today]);
 
-  if (!isSpendEnabled()) {
+  const onAutolog = useCallback(async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const result = await autologCashbackPurchases();
+      trackSpendTxAdded("autolog");
+      if (result.added === 0 && result.skipped === 0) {
+        setMessage(tc("No new cashback purchases to add."));
+      } else {
+        setMessage(tc("Added purchases from your cashback history."));
+      }
+      void refresh();
+    } catch {
+      setMessage(tc("Could not add cashback purchases. Try again."));
+    } finally {
+      setBusy(false);
+    }
+  }, [refresh, tc]);
+
+  const onSharePie = useCallback(async () => {
+    if (!summary) return;
+    const lines = [
+      `GoGoSpend ${summary.month}`,
+      `${tc("GoGoSpend expenses")}: ${formatBaht(summary.expense_minor)}`,
+      ...summary.pie.map(
+        (slice) => `${slice.category} · ${formatBaht(slice.amount_minor)}`,
+      ),
+    ];
+    const messageText = lines.join("\n");
+    try {
+      await Share.share({ message: messageText });
+    } catch {
+      const url = `https://line.me/R/share?text=${encodeURIComponent(messageText)}`;
+      await Linking.openURL(url).catch(() => {
+        setMessage(tc("Could not open LINE to share this month."));
+      });
+    }
+  }, [summary, tc]);
+
+  if (!isSpendEnabled() || !spendLive) {
     return <Redirect href="/profile" />;
   }
 
@@ -214,14 +283,45 @@ export function CustomerSpendScreen() {
             </View>
           ))}
           {txs.slice(0, 8).map((row) => (
-            <Text key={row.id} style={styles.step}>
-              {row.occurred_on} · {row.category} · {formatBaht(row.amount_minor)}
-            </Text>
+            <View key={row.id} style={styles.txBlock}>
+              <Text style={styles.step}>
+                {row.occurred_on} · {row.category} · {formatBaht(row.amount_minor)}
+              </Text>
+              {row.missed_cashback ? (
+                <Pressable
+                  onPress={() =>
+                    router.push(row.missed_cashback!.href as Href)
+                  }
+                >
+                  <Text style={styles.link}>
+                    {tc("Shop this with cashback")}
+                  </Text>
+                </Pressable>
+              ) : null}
+              {row.compare ? (
+                <Pressable onPress={() => router.push("/")}>
+                  <Text style={styles.link}>
+                    {tc("Compare next trip on GoGoCash")}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
           ))}
+          <Pressable
+            onPress={() => void onSharePie()}
+            disabled={busy}
+            style={styles.button}
+          >
+            <Text style={styles.buttonLabel}>
+              {tc("Share this month on LINE")}
+            </Text>
+          </Pressable>
         </View>
       ) : (
         <Text style={styles.lead}>
-          {tc("Move your history from MeowJot or Spendee in about 90 seconds.")}
+          {tc(
+            "Move your history from MeowJot, Spendee, or Money Lover in about 90 seconds.",
+          )}
         </Text>
       )}
 
@@ -232,7 +332,7 @@ export function CustomerSpendScreen() {
             {tc(step)}
           </Text>
         ))}
-        <CsvPicker busy={busy} onPickFile={onPickFile} styles={styles} tc={tc} />
+        <SpendFilePicker busy={busy} onPress={onNativePick} styles={styles} tc={tc} />
       </View>
 
       <View style={styles.card}>
@@ -247,7 +347,36 @@ export function CustomerSpendScreen() {
             "Kasikorn and BAY rows come in that file. We never ask for a bank login.",
           )}
         </Text>
-        <CsvPicker busy={busy} onPickFile={onPickFile} styles={styles} tc={tc} />
+        <SpendFilePicker busy={busy} onPress={onNativePick} styles={styles} tc={tc} />
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>{tc("Money Lover")}</Text>
+        {MONEY_LOVER_STEPS.map((step) => (
+          <Text key={step} style={styles.step}>
+            {tc(step)}
+          </Text>
+        ))}
+        <SpendFilePicker busy={busy} onPress={onNativePick} styles={styles} tc={tc} />
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>{tc("Scan a PromptPay slip")}</Text>
+        <Text style={styles.step}>
+          {tc(
+            "Pick a slip photo. We read the QR, not the whole image as text.",
+          )}
+        </Text>
+        <SpendFilePicker busy={busy} onPress={onNativePick} styles={styles} tc={tc} />
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>{tc("Bank Open API")}</Text>
+        <Text style={styles.step}>
+          {tc(
+            "Kasikorn and Krungsri Open API needs Salt Edge. Upload CSV instead — we never ask for a bank login.",
+          )}
+        </Text>
       </View>
 
       <View style={styles.card}>
@@ -274,6 +403,15 @@ export function CustomerSpendScreen() {
         >
           <Text style={styles.buttonLabel}>{tc("Save expense")}</Text>
         </Pressable>
+        <Pressable
+          onPress={() => void onAutolog()}
+          disabled={busy}
+          style={styles.secondaryButton}
+        >
+          <Text style={styles.secondaryLabel}>
+            {tc("Add my GoGoCash purchases")}
+          </Text>
+        </Pressable>
       </View>
 
       {message ? <Text style={styles.message}>{message}</Text> : null}
@@ -281,36 +419,27 @@ export function CustomerSpendScreen() {
   );
 }
 
-function CsvPicker({
+function SpendFilePicker({
   busy,
-  onPickFile,
+  onPress,
   styles,
   tc,
 }: {
   busy: boolean;
-  onPickFile: (file: Blob | null, filename: string) => Promise<void>;
+  onPress: () => Promise<void>;
   styles: ReturnType<typeof createSpendStyles>;
   tc: (value: string) => string;
 }) {
-  if (Platform.OS !== "web") {
-    return (
-      <Text style={styles.step}>
-        {tc("Open in browser to upload a CSV on this phone.")}
-      </Text>
-    );
-  }
   return (
-    <input
-      type="file"
-      accept=".csv,text/csv"
+    <Pressable
+      onPress={() => void onPress()}
       disabled={busy}
-      onChange={(event) => {
-        const input = event.target as unknown as HTMLInputElement;
-        const file = input.files?.[0] ?? null;
-        void onPickFile(file, file?.name || "import.csv");
-        input.value = "";
-      }}
-    />
+      style={styles.button}
+    >
+      <Text style={styles.buttonLabel}>
+        {tc("Upload CSV, XLS, or a PromptPay slip")}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -361,6 +490,16 @@ function createSpendStyles(colors: ThemeColors) {
       fontWeight: typography.captionWeight,
       lineHeight: typography.captionLineHeight,
     },
+    link: {
+      color: colors.primary,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: typography.captionWeight,
+      lineHeight: typography.captionLineHeight,
+    },
+    txBlock: {
+      gap: spacing.xs,
+    },
     metric: {
       color: colors.ink,
       fontFamily: typography.family,
@@ -397,6 +536,21 @@ function createSpendStyles(colors: ThemeColors) {
     },
     buttonLabel: {
       color: colors.onPrimary,
+      fontFamily: typography.family,
+      fontSize: typography.action,
+      fontWeight: typography.actionWeight,
+      lineHeight: typography.actionLineHeight,
+    },
+    secondaryButton: {
+      alignItems: "center",
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      marginTop: spacing.xs,
+      padding: spacing.sm,
+    },
+    secondaryLabel: {
+      color: colors.ink,
       fontFamily: typography.family,
       fontSize: typography.action,
       fontWeight: typography.actionWeight,

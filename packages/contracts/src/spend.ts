@@ -14,10 +14,27 @@ export const SPEND_CSV_MIME = [
 ] as const;
 export type SpendCsvMime = (typeof SPEND_CSV_MIME)[number];
 
+export const SPEND_XLSX_MIME = [
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel",
+] as const;
+
+export const SPEND_SLIP_MIME = [
+  "image/jpeg",
+  "image/png",
+  "image/heic",
+  "image/webp",
+] as const;
+
 /** 12 MiB — under Mongo 16 MiB BSON so the queued job can hold the payload. */
 export const SPEND_MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
 
-export const SPEND_MAPPERS = ["spendee", "meowjot"] as const;
+export const SPEND_MAPPERS = [
+  "spendee",
+  "meowjot",
+  "moneylover",
+  "slip_qr",
+] as const;
 export type SpendMapperId = (typeof SPEND_MAPPERS)[number];
 
 export const SPEND_TX_TYPES = ["expense", "income", "transfer"] as const;
@@ -27,6 +44,8 @@ export const SPEND_TX_SOURCES = [
   "manual",
   "spendee",
   "meowjot",
+  "moneylover",
+  "slip_qr",
   "autolog",
 ] as const;
 export type SpendTxSource = (typeof SPEND_TX_SOURCES)[number];
@@ -46,6 +65,8 @@ export const SPEND_PARSE_ERROR_CODES = [
   "TOO_LARGE",
   "BAD_DATE",
   "BAD_AMOUNT",
+  "SLIP_NO_QR",
+  "XLS_UNREADABLE",
 ] as const;
 export type SpendParseErrorCode = (typeof SPEND_PARSE_ERROR_CODES)[number];
 

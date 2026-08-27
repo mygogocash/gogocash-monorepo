@@ -1,7 +1,7 @@
 ---
 type: Surface
 title: GoGoSpend
-description: Personal spend diary. Second ledger, never withdraw. CSV migrate-in from MeowJot and Spendee.
+description: Personal spend diary. Second ledger, never withdraw. CSV/XLS migrate-in, PromptPay slip QR, autolog from cashback.
 tags: [audience:internal, product, spend]
 timestamp: 2026-08-27T00:00:00Z
 ---
@@ -13,10 +13,20 @@ stays payouts. Spend writes never touch withdraw collections.
 
 Ticket: GitHub #2121 / Linear GGC-292.
 
-## What ships in P0
+## What ships
 
-- Empty state is a migrate-in hub: MeowJot, Spendee, add by hand.
-- CSV only. No OCR, no bank Open API, no Salt Edge, no XLS.
+- Empty state is a migrate-in hub: MeowJot, Spendee, Money Lover, add by hand.
+- Native in-app picker (`expo-document-picker`) for CSV, XLSX, and PromptPay
+  slip photos. Needs an EAS rebuild (app version 1.0.4).
+- XLSX via exceljs. Legacy `.xls` fails closed (`XLS_UNREADABLE`).
+- PromptPay slip QR (not full OCR). No QR → `SLIP_NO_QR`.
+- Salt Edge / bank Open API is honest-unavailable until keys exist. We never
+  ask for a bank login.
+- Autolog copies `sale_amount` from `/withdraw/list-check` into the diary.
+- Missed-cashback CTA when a merchant matches an approved offer.
+- Compare tag on travel-like rows. There is no `/compare` surface; the CTA
+  opens Home.
+- LINE pie share uses the OS share sheet.
 - Original files are not stored on R2. The import job holds the bytes in Mongo
   until parse, then `$unset`s `payload`.
 - Upload cap 12 MiB (Mongo BSON 16 MiB).
@@ -28,9 +38,9 @@ Ticket: GitHub #2121 / Linear GGC-292.
 
 | Layer | Default | Meaning |
 | --- | --- | --- |
-| `EXPO_PUBLIC_ENABLE_SPEND` | `"0"` on hosted/store pins | Fail-open if omitted (`unset` = on). Pins live in `eas.json`, Dockerfiles, bake, OTA validator. |
-| `feature.spend` chrome | compiled **hidden** | Admin Markets cell. Unlike GoGoPass, absent rows mean Off. |
-| `SPEND_ALLOWLIST_USER_IDS` | empty = nobody | Server 404 on `/spend/*` unless the Firebase `sub` is a 24-hex id in the list. This is the real gate if someone flips EXPO. |
+| `EXPO_PUBLIC_ENABLE_SPEND` | launched fail-open | Hosted bake is `"1"`. Literal `"0"` hides the JS. |
+| `feature.spend` chrome | compiled **hidden** | Admin Markets cell. Country gate. Absent rows mean Off. |
+| `SPEND_ALLOWLIST_USER_IDS` | empty = everyone | A non-empty list is the dogfood brake. |
 
 Entry points: Profile menu row `GoGoSpend` → `/spend`, Home strip next to the
 MyCashback setup banner. Home, Wallet, Profile tabs never move. No 6th tab.
@@ -40,9 +50,11 @@ MyCashback setup banner. Home, Wallet, Profile tabs never move. No 6th tab.
 - **MeowJot (เหมียวจด):** Human menu → Saved items → Export data. Thai headers.
   Buddhist year ≥ 2400 minus 543. Signed จำนวน. รายจ่าย / รายรับ. Export in
   12-month chunks; we stitch uploads.
-- **Spendee:** More → Export → CSV (not XLS), emailed. Free plan last 365 days.
+- **Spendee:** More → Export → CSV or XLSX, emailed. Free plan last 365 days.
   Paid Kasikorn / BAY history that is already in the export comes along. We
-  never ask for a bank login.
+  never ask for a bank login. Legacy `.xls` is not parsed.
+- **Money Lover:** Settings → Export CSV or Excel. `Exclude Report` rows skip.
+- **PromptPay slip:** QR only. Not a MeowJot-style OCR clone.
 
 ## Isolation
 
@@ -53,7 +65,8 @@ Worker drain is `@Cron('*/15 * * * * *')` behind `isLegacyCronEnabled`
 PDPA gather/export includes spend wallets, categories, and txs. Account
 deletion purges spend jobs (payload unset first), txs, wallets, categories.
 
-## Not P0
+## Still not live
 
-LINE pie, autolog, Money Lover, Compare tag, missed-cashback CTA, OCR, XLS,
-Salt Edge, bank Open API.
+- Salt Edge Connect (paid). UI is honest; no fake bank session.
+- Full slip OCR (text, not QR).
+- GoGoCompare product surface (`/compare` does not exist in this repo).

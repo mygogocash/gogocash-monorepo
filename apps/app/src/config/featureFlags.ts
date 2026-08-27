@@ -30,8 +30,8 @@ export function isGoGoPassEnabled(): boolean {
 }
 
 /**
- * GoGoSpend (`/spend`). Unlaunched: hosted/store builds pin `"0"`.
- * Fail-open if the pin is omitted — same leak class as GoGoPass.
+ * GoGoSpend (`/spend`). Launched fail-open. Chrome `feature.spend` is the
+ * country gate; only the literal `"0"` hides the JS surface.
  */
 export function resolveSpendEnabled(value: string | undefined): boolean {
   return resolveFeatureEnabled(value);

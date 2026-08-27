@@ -68,6 +68,10 @@ class AddSpendTxDto {
   @IsOptional()
   @IsString()
   merchant?: string;
+
+  @IsOptional()
+  @IsIn(['manual', 'autolog'] as const)
+  source?: 'manual' | 'autolog';
 }
 
 @ApiTags('spend')

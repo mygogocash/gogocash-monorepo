@@ -3,6 +3,8 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import { Offer } from 'src/offer/schemas/offer.schema';
+import type { SpendTxSource } from '@gogocash/contracts';
 
 import { spendRowFingerprint } from './mappers/parse-spend-file';
 import { SpendCategory } from './schemas/spend-category.schema';
@@ -17,6 +19,7 @@ export type AddSpendTxInput = {
   wallet_name?: string;
   note?: string;
   merchant?: string;
+  source?: SpendTxSource;
 };
 
 @Injectable()
@@ -31,6 +34,9 @@ export class SpendService {
     @InjectModel(SpendTx.name)
     private readonly txModel: Model<SpendTx>,
     @Optional() private readonly analytics?: AnalyticsService,
+    @Optional()
+    @InjectModel(Offer.name)
+    private readonly offerModel?: Model<Offer>,
   ) {}
 
   async summary(userId: string, month: string) {
@@ -98,16 +104,26 @@ export class SpendService {
     const nameById = new Map(
       categories.map((cat) => [String(cat._id), cat.name]),
     );
-    return txs.map((row) => ({
-      id: String(row._id),
-      occurred_on: row.occurred_on,
-      type: row.type,
-      amount_minor: row.amount_minor,
-      category: nameById.get(String(row.category_id)) ?? 'Other',
-      merchant: row.merchant,
-      note: row.note,
-      source: row.source,
-    }));
+    const cashbackByMerchant = await this.matchMissedCashback(
+      txs.map((row) => row.merchant ?? ''),
+    );
+    return txs.map((row) => {
+      const merchant = row.merchant ?? '';
+      const tags = row.tags ?? [];
+      return {
+        id: String(row._id),
+        occurred_on: row.occurred_on,
+        type: row.type,
+        amount_minor: row.amount_minor,
+        category: nameById.get(String(row.category_id)) ?? 'Other',
+        merchant,
+        note: row.note,
+        source: row.source,
+        tags,
+        compare: tags.includes('compare'),
+        missed_cashback: cashbackByMerchant.get(normalizeMerchant(merchant)),
+      };
+    });
   }
 
   async addTx(userId: string, input: AddSpendTxInput) {
@@ -144,45 +160,125 @@ export class SpendService {
     if (!wallet || !category) {
       throw new Error('spend wallet or category upsert failed');
     }
+    const source: SpendTxSource =
+      input.source === 'autolog' ? 'autolog' : 'manual';
+    const merchant = input.merchant ?? '';
+    const note = input.note ?? '';
+    const tags = withCompareTag([], categoryName, merchant, note);
     const row = {
       occurred_on: input.occurred_on,
       type: input.type,
       amount_minor: input.amount_minor,
       category: categoryName,
       wallet_name: walletName,
-      merchant: input.merchant ?? '',
-      note: input.note ?? '',
-      tags: [] as string[],
+      merchant,
+      note,
+      tags,
     };
-    const created = await this.txModel.create({
-      user_id: userOid,
-      wallet_id: wallet._id,
-      category_id: category._id,
-      type: input.type,
-      amount_minor: input.amount_minor,
-      occurred_on: input.occurred_on,
-      note: row.note,
-      merchant: row.merchant,
-      tags: [],
-      source: 'manual',
-      import_id: null,
-      fingerprint: spendRowFingerprint('manual', row),
-    });
-    void this.analytics
-      ?.capture(
-        'spend_tx_added',
-        { userId, distinctId: userId, platform: 'api' },
-        { source: 'manual' },
-      )
-      .catch((error: unknown) => {
-        this.logger.error(
-          `Analytics emit failed for spend_tx_added: ${
-            error instanceof Error ? error.name : 'unknown error'
-          }`,
+    const fingerprint = spendRowFingerprint(source, row);
+    try {
+      const created = await this.txModel.create({
+        user_id: userOid,
+        wallet_id: wallet._id,
+        category_id: category._id,
+        type: input.type,
+        amount_minor: input.amount_minor,
+        occurred_on: input.occurred_on,
+        note,
+        merchant,
+        tags,
+        source,
+        import_id: null,
+        fingerprint,
+      });
+      void this.analytics
+        ?.capture(
+          'spend_tx_added',
+          { userId, distinctId: userId, platform: 'api' },
+          { source },
+        )
+        .catch((error: unknown) => {
+          this.logger.error(
+            `Analytics emit failed for spend_tx_added: ${
+              error instanceof Error ? error.name : 'unknown error'
+            }`,
+          );
+        });
+      return { id: String(created._id), duplicate: false };
+    } catch (error) {
+      if (!isDuplicateKey(error)) throw error;
+      const existing = await this.txModel
+        .findOne({ user_id: userOid, fingerprint })
+        .lean();
+      return { id: String(existing?._id ?? fingerprint), duplicate: true };
+    }
+  }
+
+  private async matchMissedCashback(
+    merchants: string[],
+  ): Promise<Map<string, { href: string; offer_name: string }>> {
+    const found = new Map<string, { href: string; offer_name: string }>();
+    if (!this.offerModel) return found;
+    const unique = [
+      ...new Set(
+        merchants.map(normalizeMerchant).filter((name) => name.length >= 3),
+      ),
+    ];
+    if (unique.length === 0) return found;
+    const offers = await this.offerModel
+      .find({ status: 'approved' })
+      .select({ offer_name: 1, merchant_id: 1 })
+      .limit(2000)
+      .lean();
+    for (const merchant of unique) {
+      const match = offers.find((offer) => {
+        const name = normalizeMerchant(String(offer.offer_name ?? ''));
+        return (
+          name.length >= 3 &&
+          (name.includes(merchant) || merchant.includes(name))
         );
       });
-    return { id: String(created._id) };
+      if (match) {
+        found.set(merchant, {
+          href: `/offer/${match.merchant_id}`,
+          offer_name: String(match.offer_name),
+        });
+      }
+    }
+    return found;
   }
+}
+
+const COMPARE_HINT =
+  /hotel|flight|airbnb|agoda|booking|klook|travel|trip|โรงแรม|ตั๋ว|เที่ยว|เครื่องบิน|vé máy bay|khách sạn/i;
+
+function withCompareTag(
+  tags: string[],
+  category: string,
+  merchant: string,
+  note: string,
+): string[] {
+  if (tags.includes('compare')) return tags;
+  if (COMPARE_HINT.test(`${category} ${merchant} ${note}`)) {
+    return [...tags, 'compare'];
+  }
+  return tags;
+}
+
+function normalizeMerchant(value: string): string {
+  return value
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0e00-\u0e7f]+/g, '');
+}
+
+function isDuplicateKey(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: number }).code === 11000
+  );
 }
 
 function monthBounds(month: string): { start: string; end: string } {

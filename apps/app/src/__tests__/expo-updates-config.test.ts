@@ -94,6 +94,7 @@ describe("native runtime roster", () => {
     { introducedIn: "0.7.0", pkg: "expo-observe" },
     { introducedIn: "0.8.0", pkg: "expo-apple-authentication" },
     { introducedIn: "1.0.3", pkg: "@xmartlabs/react-native-line" },
+    { introducedIn: "1.0.4", pkg: "expo-document-picker" },
   ] as const;
 
   const parse = (v: string) => v.split(".").map(Number);
@@ -134,6 +135,10 @@ describe("native runtime roster", () => {
     expect(
       NATIVE_RUNTIME.some((e) => e.pkg === "@xmartlabs/react-native-line"),
     ).toBe(true);
+    expect(pkg.dependencies["expo-document-picker"]).toBeDefined();
+    expect(
+      NATIVE_RUNTIME.some((e) => e.pkg === "expo-document-picker"),
+    ).toBe(true);
   });
 
   it("version > given the glass module is present > then this is 0.4.0 or later", () => {
@@ -145,7 +150,7 @@ describe("native runtime roster", () => {
   // previously approved 0.9.0 train, which is closed. 1.0.3 is the Android
   // LINE SDK runtime and remains higher than that closed train.
   it("version > given App Store Connect closed 0.9.0 > then CFBundleShortVersionString stays above it", () => {
-    expect(configVersion).toBe("1.0.3");
+    expect(configVersion).toBe("1.0.4");
     expect(gte(configVersion, "0.9.1")).toBe(true);
   });
 });

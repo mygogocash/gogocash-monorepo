@@ -1,4 +1,4 @@
-import { NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { UnauthorizedException } from '@nestjs/common';
 import type { Request } from 'express';
 
 import { SpendController } from './spend.controller';
@@ -12,10 +12,16 @@ describe('SpendController allowlist', () => {
     delete process.env.SPEND_ALLOWLIST_USER_IDS;
   });
 
-  it('404s every spend read when the allowlist is empty', async () => {
+  it('admits every spend read when the allowlist is empty', async () => {
     delete process.env.SPEND_ALLOWLIST_USER_IDS;
     const spend = {
-      summary: jest.fn(),
+      summary: jest.fn().mockResolvedValue({
+        month: '2025-12',
+        expense_minor: 0,
+        income_minor: 0,
+        pie: [],
+        tx_count: 0,
+      }),
       listTxs: jest.fn(),
       addTx: jest.fn(),
     };
@@ -27,8 +33,8 @@ describe('SpendController allowlist', () => {
 
     await expect(
       controller.summary(reqWithSub(USER_ID), '2025-12'),
-    ).rejects.toBeInstanceOf(NotFoundException);
-    expect(spend.summary).not.toHaveBeenCalled();
+    ).resolves.toMatchObject({ month: '2025-12' });
+    expect(spend.summary).toHaveBeenCalledWith(USER_ID, '2025-12');
   });
 
   it('401s when the session has no subject', async () => {

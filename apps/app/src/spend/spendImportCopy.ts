@@ -11,10 +11,14 @@ export function spendImportUserMessage(errorCode?: string | null): string {
     case "BAD_AMOUNT":
     case "GOLDEN_SUM_MISMATCH":
     case "EMPTY":
-      return "That CSV could not be read. Export CSV again from MeowJot or Spendee.";
+      return "That file could not be read. Export again from MeowJot, Spendee, or Money Lover.";
+    case "SLIP_NO_QR":
+      return "No PromptPay QR on that photo. Try a clearer slip.";
+    case "XLS_UNREADABLE":
+      return "That spreadsheet could not be read. Export XLSX or CSV.";
     case "UNKNOWN_MAPPER":
     default:
-      return "Import failed. Check it is a MeowJot or Spendee CSV.";
+      return "Import failed. Check it is a MeowJot, Spendee, or Money Lover file.";
   }
 }
 

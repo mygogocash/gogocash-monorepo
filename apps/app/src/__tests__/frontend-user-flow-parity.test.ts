@@ -611,6 +611,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     landmarks: [
       "MeowJot",
       "Spendee",
+      "Money Lover",
       "Add by hand",
       "ProfileSubPageFrame",
     ],
@@ -618,7 +619,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     routeMarkers: ["CustomerSpendScreen"],
     screenFiles: ["src/screens/CustomerSpendScreen.tsx"],
     userFlow:
-      "Customer migrates MeowJot or Spendee CSV history, or adds an expense by hand.",
+      "Customer migrates MeowJot, Spendee, or Money Lover history, scans a PromptPay slip, or adds an expense by hand.",
   },
   {
     appFile: "app/age-verification.tsx",

@@ -6,6 +6,11 @@ import {
   type SpendParseErrorCode,
   type SpendTxType,
 } from '@gogocash/contracts';
+import jsQR from 'jsqr';
+import sharp from 'sharp';
+
+import { parseEmvQr } from './parse-emv-qr';
+import { xlsxToCsvBuffer } from './xlsx-to-csv';
 
 export type SpendParsedRow = {
   occurred_on: string;
@@ -35,6 +40,36 @@ export type SpendParseFail = {
 export type SpendParseResult = SpendParseOk | SpendParseFail;
 
 const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+const COMPARE_HINT =
+  /hotel|flight|airbnb|agoda|booking|klook|travel|trip|โรงแรม|ตั๋ว|เที่ยว|เครื่องบิน|vé máy bay|khách sạn/i;
+
+export async function parseSpendUpload(
+  buf: Buffer,
+  filename = 'import.csv',
+): Promise<SpendParseResult> {
+  if (buf.length > SPEND_MAX_UPLOAD_BYTES) {
+    return { ok: false, error_code: 'TOO_LARGE' };
+  }
+  if (buf.length === 0) {
+    return { ok: false, error_code: 'EMPTY' };
+  }
+  if (isLegacyXls(buf, filename)) {
+    return { ok: false, error_code: 'XLS_UNREADABLE' };
+  }
+  if (isXlsx(buf, filename)) {
+    try {
+      const csv = await xlsxToCsvBuffer(buf);
+      return parseSpendFile(csv, filename.replace(/\.xlsx$/i, '.csv'));
+    } catch {
+      return { ok: false, error_code: 'XLS_UNREADABLE' };
+    }
+  }
+  if (isImage(buf, filename)) {
+    return parseSlipImage(buf);
+  }
+  return parseSpendFile(buf, filename);
+}
 
 export function parseSpendFile(
   buf: Buffer,
@@ -98,6 +133,11 @@ export function parseSpendFile(
     const noteCell = cell(raw, col, ['โน๊ต', 'note', 'notes', 'description']);
     const tagsCell = cell(raw, col, ['แท็ก', 'tags', 'tag']);
 
+    const excludeCell = cell(raw, col, ['exclude report', 'exclude']);
+    if (/^(true|1|yes)$/i.test(excludeCell.trim())) {
+      continue;
+    }
+
     const type = classifyType(typeCell, amountCell);
     const amountMinor = bahtToSatang(amountCell);
     if (amountMinor === null) {
@@ -112,15 +152,19 @@ export function parseSpendFile(
       fileSum += amountMinor;
     }
 
+    const category = categoryCell.trim() || 'Other';
+    const displayName = cell(raw, col, ['display name', 'content']);
+    const merchant = merchantCell.trim() || displayName.trim();
+    const note = noteCell.trim();
     rows.push({
       occurred_on: occurredOn,
       type,
       amount_minor: amountMinor,
-      category: categoryCell.trim() || 'Other',
+      category,
       wallet_name: (walletCell || channelCell).trim() || 'Cash',
-      merchant: merchantCell.trim(),
-      note: noteCell.trim(),
-      tags: splitTags(tagsCell),
+      merchant,
+      note,
+      tags: withCompareTag(splitTags(tagsCell), category, merchant, note),
     });
   }
 
@@ -228,6 +272,13 @@ function sniffMapper(headers: string[]): SpendMapperId | null {
   if (set.has('วันที่') && set.has('จำนวน') && set.has('ประเภท')) {
     return 'meowjot';
   }
+  if (
+    set.has('display name') ||
+    set.has('exclude report') ||
+    (set.has('account') && set.has('currency') && set.has('category'))
+  ) {
+    return 'moneylover';
+  }
   const hasDate = set.has('date') || set.has('วันที่');
   const hasAmount = set.has('amount') || set.has('จำนวน');
   const hasCategory =
@@ -271,7 +322,11 @@ function classifyType(typeCell: string, amountCell: string): SpendTxType {
 }
 
 function bahtToSatang(raw: string): number | null {
-  const cleaned = raw.replace(/,/g, '').trim();
+  const cleaned = raw
+    .replace(/,/g, '')
+    .replace(/฿/g, '')
+    .replace(/thb/gi, '')
+    .trim();
   if (!cleaned) return null;
   const n = Number(cleaned);
   if (!Number.isFinite(n)) return null;
@@ -324,4 +379,91 @@ function splitTags(raw: string): string[] {
     .split(/[,#]/)
     .map((part) => part.trim())
     .filter(Boolean);
+}
+
+function withCompareTag(
+  tags: string[],
+  category: string,
+  merchant: string,
+  note: string,
+): string[] {
+  if (tags.includes('compare')) return tags;
+  if (COMPARE_HINT.test(`${category} ${merchant} ${note}`)) {
+    return [...tags, 'compare'];
+  }
+  return tags;
+}
+
+function isXlsx(buf: Buffer, filename: string): boolean {
+  if (/\.xlsx$/i.test(filename)) return true;
+  return buf[0] === 0x50 && buf[1] === 0x4b;
+}
+
+function isLegacyXls(buf: Buffer, filename: string): boolean {
+  if (isXlsx(buf, filename)) return false;
+  if (buf[0] === 0xd0 && buf[1] === 0xcf) return true;
+  return /\.xls$/i.test(filename);
+}
+
+function isImage(buf: Buffer, filename: string): boolean {
+  if (/\.(jpe?g|png|webp|heic|heif)$/i.test(filename)) return true;
+  if (buf[0] === 0xff && buf[1] === 0xd8) return true;
+  if (buf[0] === 0x89 && buf[1] === 0x50) return true;
+  if (
+    buf.toString('ascii', 0, 4) === 'RIFF' &&
+    buf.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+async function parseSlipImage(buf: Buffer): Promise<SpendParseResult> {
+  const payload = await decodeQrPayload(buf);
+  if (!payload) {
+    return { ok: false, error_code: 'SLIP_NO_QR' };
+  }
+  const parsed = parseEmvQr(payload);
+  if (parsed.amount_minor == null || parsed.amount_minor <= 0) {
+    return { ok: false, error_code: 'BAD_AMOUNT' };
+  }
+  const occurredOn = bangkokIsoDate(new Date());
+  const row: SpendParsedRow = {
+    occurred_on: occurredOn,
+    type: 'expense',
+    amount_minor: parsed.amount_minor,
+    category: 'Other',
+    wallet_name: 'PromptPay',
+    merchant: parsed.merchant,
+    note: 'PromptPay slip',
+    tags: withCompareTag(['slip'], 'Other', parsed.merchant, ''),
+  };
+  return {
+    ok: true,
+    mapper: 'slip_qr',
+    rows: [row],
+    file_sum_minor: parsed.amount_minor,
+    parsed_sum_minor: parsed.amount_minor,
+    import_hash: createHash('sha256').update(buf).digest('hex'),
+  };
+}
+
+async function decodeQrPayload(buf: Buffer): Promise<string | null> {
+  try {
+    const image = sharp(buf).rotate().ensureAlpha();
+    const meta = await image.metadata();
+    const width = meta.width ?? 0;
+    const prepared = width > 1600 ? image.resize(1600) : image;
+    const { data, info } = await prepared.raw().toBuffer({
+      resolveWithObject: true,
+    });
+    const code = jsQR(
+      new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength),
+      info.width,
+      info.height,
+    );
+    return code?.data ?? null;
+  } catch {
+    return null;
+  }
 }

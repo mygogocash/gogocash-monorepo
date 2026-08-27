@@ -21,7 +21,7 @@ describe('spend allowlist', () => {
     const previous = process.env.SPEND_ALLOWLIST_USER_IDS;
     try {
       delete process.env.SPEND_ALLOWLIST_USER_IDS;
-      expect(isSpendAllowlisted('507f1f77bcf86cd799439011')).toBe(false);
+      expect(isSpendAllowlisted('507f1f77bcf86cd799439011')).toBe(true);
       process.env.SPEND_ALLOWLIST_USER_IDS = '507f1f77bcf86cd799439011';
       expect(isSpendAllowlisted('507F1F77BCF86CD799439011')).toBe(true);
       expect(isSpendAllowlisted('507f1f77bcf86cd799439012')).toBe(false);

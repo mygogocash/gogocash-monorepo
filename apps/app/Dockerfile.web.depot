@@ -76,10 +76,9 @@ ARG EXPO_PUBLIC_ENABLE_REFERRAL_REWARD=0
 # Railway build ARG to "1" to enable. (Other flags default enabled; this one is
 # opt-in because its collections are empty until the sync has real credentials.)
 ARG EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS=0
-# GoGoSpend (`/spend`). Unlaunched: default 0 so an omitted Railway ARG cannot
-# fail-open the diary onto public web. Set the build ARG to 1 only for allowlisted
-# preview dogfood after golden-sum is signed.
-ARG EXPO_PUBLIC_ENABLE_SPEND=0
+# GoGoSpend (`/spend`). Launched fail-open: no =0 default. Chrome
+# `feature.spend` remains the country gate. Pin 0 on a Railway service to hide.
+ARG EXPO_PUBLIC_ENABLE_SPEND
 ARG EXPO_PUBLIC_TELEGRAM_BOT_USERNAME
 ARG EXPO_PUBLIC_TELEGRAM_BOT_ID
 # Not an EXPO_PUBLIC_* value and never inlined into the bundle: it is recorded in

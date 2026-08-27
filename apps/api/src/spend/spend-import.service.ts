@@ -13,10 +13,11 @@ import { AnalyticsService } from 'src/analytics/analytics.service';
 import { Optional } from '@nestjs/common';
 
 import {
-  parseSpendFile,
+  parseSpendUpload,
   spendRowFingerprint,
   type SpendParsedRow,
 } from './mappers/parse-spend-file';
+import type { SpendMapperId } from '@gogocash/contracts';
 import { SpendCategory } from './schemas/spend-category.schema';
 import { SpendImportJob } from './schemas/spend-import-job.schema';
 import { SpendTx } from './schemas/spend-tx.schema';
@@ -174,7 +175,7 @@ export class SpendImportService implements OnModuleInit {
       return;
     }
 
-    const parsed = parseSpendFile(payload, claimed.filename);
+    const parsed = await parseSpendUpload(payload, claimed.filename);
     if (parsed.ok === false) {
       await this.failJob(claimed._id, parsed.error_code);
       this.capture(userId, 'spend_import_failed', {
@@ -249,7 +250,7 @@ export class SpendImportService implements OnModuleInit {
   private async persistRows(
     userId: Types.ObjectId,
     importId: Types.ObjectId,
-    mapper: 'spendee' | 'meowjot',
+    mapper: SpendMapperId,
     rows: SpendParsedRow[],
   ): Promise<void> {
     for (const row of rows) {

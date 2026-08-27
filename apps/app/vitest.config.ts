@@ -81,6 +81,13 @@ export default defineConfig({
           "./src/test-support/expoCryptoStub.ts",
         ),
       },
+      {
+        find: "expo-document-picker",
+        replacement: path.resolve(
+          __dirname,
+          "./src/test-support/expoDocumentPickerStub.ts",
+        ),
+      },
       { find: "@mobile", replacement: path.resolve(__dirname, "./src") },
     ],
   },

@@ -85,6 +85,8 @@ export type {
 } from "./home-layout.ts";
 export {
   SPEND_CSV_MIME,
+  SPEND_SLIP_MIME,
+  SPEND_XLSX_MIME,
   SPEND_JOB_ERROR_CODES,
   SPEND_JOB_STATUSES,
   SPEND_MAPPERS,

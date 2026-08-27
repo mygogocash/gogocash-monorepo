@@ -3,7 +3,10 @@ import path from 'node:path';
 
 import { SPEND_MAX_UPLOAD_BYTES } from '@gogocash/contracts';
 
-import { parseSpendFile } from './parse-spend-file';
+import ExcelJS from 'exceljs';
+
+import { parseEmvQr } from './parse-emv-qr';
+import { parseSpendFile, parseSpendUpload } from './parse-spend-file';
 
 const FIXTURES = path.resolve(__dirname, '../fixtures');
 
@@ -62,6 +65,81 @@ describe('parseSpendFile', () => {
     expect(parseSpendFile(Buffer.from(csv, 'utf8'))).toEqual({
       ok: false,
       error_code: 'BAD_DATE',
+    });
+  });
+
+  it('maps a Money Lover CSV, skips Exclude Report, and tags travel for Compare', () => {
+    const buf = readFileSync(path.join(FIXTURES, 'moneylover-sample.csv'));
+    const result = parseSpendFile(buf, 'moneylover.csv');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.mapper).toBe('moneylover');
+    expect(result.rows).toHaveLength(2);
+    expect(result.rows[0]).toMatchObject({
+      occurred_on: '2026-08-15',
+      type: 'expense',
+      amount_minor: 12000,
+      category: 'Food & Beverage',
+      merchant: 'Pad Thai',
+    });
+    expect(result.rows[1].type).toBe('income');
+    expect(result.file_sum_minor).toBe(12000 + 200000);
+    const travel = parseSpendFile(
+      Buffer.from(
+        'Display Name,Category,Amount,Currency,Account,Note,Date,Exclude Report,Id\nAgoda hotel,Travel,-3500,THB,Cash,Bangkok,01/08/2026,False,ml-h\n',
+        'utf8',
+      ),
+    );
+    expect(travel.ok).toBe(true);
+    if (!travel.ok) return;
+    expect(travel.rows[0].tags).toContain('compare');
+  });
+
+  it('parses an XLSX Spendee sheet through parseSpendUpload', async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Export');
+    sheet.addRow(['Date', 'Wallet', 'Type', 'Category', 'Amount', 'Note']);
+    sheet.addRow(['2025-01-15', 'Cash', 'expense', 'อาหาร', 120.5, 'Lunch']);
+    sheet.addRow([
+      '2025-01-16',
+      'Cash',
+      'income',
+      'เงินเดือน',
+      1000,
+      'January',
+    ]);
+    const buf = Buffer.from(await workbook.xlsx.writeBuffer());
+    const result = await parseSpendUpload(buf, 'spendee.xlsx');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.mapper).toBe('spendee');
+    expect(result.rows).toHaveLength(2);
+    expect(result.file_sum_minor).toBe(12050 + 100000);
+  });
+
+  it('rejects a legacy .xls without pretending to parse it', async () => {
+    const buf = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+    await expect(parseSpendUpload(buf, 'spendee.xls')).resolves.toEqual({
+      ok: false,
+      error_code: 'XLS_UNREADABLE',
+    });
+  });
+
+  it('reads amount and merchant from a PromptPay EMV payload', () => {
+    expect(parseEmvQr('0002015406120.505908CoffeeCo')).toEqual({
+      amount_minor: 12050,
+      merchant: 'CoffeeCo',
+    });
+  });
+
+  it('fails closed when a slip photo has no QR', async () => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    await expect(parseSpendUpload(png, 'slip.png')).resolves.toEqual({
+      ok: false,
+      error_code: 'SLIP_NO_QR',
     });
   });
 });

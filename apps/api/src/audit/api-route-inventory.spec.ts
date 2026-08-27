@@ -266,7 +266,8 @@ describe('API route inventory', () => {
     // +1 controller / +4 paths / +5 authenticated 2026-08-27: GoGoSpend
     // diary. GET /spend/summary, GET+POST /spend/txs, POST /spend/imports,
     // GET /spend/imports/{id}. Firebase + terms + rate-limit. Empty
-    // SPEND_ALLOWLIST_USER_IDS still 404s the handler.
+    // SPEND_ALLOWLIST_USER_IDS now admits everyone; a non-empty list is the
+    // dogfood brake. Chrome `feature.spend` remains the country gate.
     expect(inventory.counts).toEqual({
       total: 449,
       controllers: 67,
