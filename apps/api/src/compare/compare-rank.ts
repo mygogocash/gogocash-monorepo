@@ -82,7 +82,7 @@ function parseUpsizeBound(
   return Number.isFinite(ms) ? ms : null;
 }
 
-export function isCompareUpsizeActive(
+function isCompareUpsizeActive(
   offer: {
     upsize_start_date?: unknown;
     upsize_end_date?: unknown;
