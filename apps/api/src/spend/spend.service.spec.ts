@@ -32,9 +32,7 @@ describe('SpendService diary', () => {
       income_minor: 0,
       tx_count: 1,
     });
-    expect(summary.pie).toEqual([
-      { category: 'อาหาร', amount_minor: 29000 },
-    ]);
+    expect(summary.pie).toEqual([{ category: 'อาหาร', amount_minor: 29000 }]);
 
     const list = await service.listTxs(USER_ID, '2025-12');
     expect(list).toEqual([
@@ -94,7 +92,11 @@ describe('SpendService diary', () => {
 
 function makeService(): {
   service: SpendService;
-  created: { txs: Record<string, unknown>[]; wallets: unknown[]; categories: unknown[] };
+  created: {
+    txs: Record<string, unknown>[];
+    wallets: unknown[];
+    categories: unknown[];
+  };
 } {
   const wallets: Array<{ _id: Types.ObjectId; name: string }> = [];
   const categories: Array<{
@@ -135,9 +137,7 @@ function makeService(): {
     ),
     find: jest.fn((filter: { _id?: { $in: Types.ObjectId[] } }) => ({
       lean: async () => {
-        const ids = new Set(
-          (filter._id?.$in ?? []).map((id) => String(id)),
-        );
+        const ids = new Set((filter._id?.$in ?? []).map((id) => String(id)));
         return categories.filter((row) => ids.has(String(row._id)));
       },
     })),

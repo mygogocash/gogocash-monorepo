@@ -60,7 +60,9 @@ export function parseSpendFile(
   }
 
   const col = columnIndex(headers);
-  const dataRows = table.slice(1).filter((row) => row.some((cell) => cell.trim()));
+  const dataRows = table
+    .slice(1)
+    .filter((row) => row.some((cell) => cell.trim()));
   if (dataRows.length === 0) {
     return { ok: false, error_code: 'EMPTY' };
   }
@@ -69,13 +71,30 @@ export function parseSpendFile(
   let fileSum = 0;
 
   for (const raw of dataRows) {
-    const amountCell = cell(raw, col, mapper === 'meowjot' ? ['จำนวน', 'amount'] : ['amount', 'จำนวน']);
-    const typeCell = cell(raw, col, mapper === 'meowjot' ? ['ประเภท', 'type'] : ['type', 'ประเภท']);
-    const dateCell = cell(raw, col, mapper === 'meowjot' ? ['วันที่', 'date'] : ['date', 'วันที่']);
+    const amountCell = cell(
+      raw,
+      col,
+      mapper === 'meowjot' ? ['จำนวน', 'amount'] : ['amount', 'จำนวน'],
+    );
+    const typeCell = cell(
+      raw,
+      col,
+      mapper === 'meowjot' ? ['ประเภท', 'type'] : ['type', 'ประเภท'],
+    );
+    const dateCell = cell(
+      raw,
+      col,
+      mapper === 'meowjot' ? ['วันที่', 'date'] : ['date', 'วันที่'],
+    );
     const categoryCell = cell(raw, col, ['หมวดหมู่', 'category', 'หมวด']);
     const walletCell = cell(raw, col, ['จ่ายจาก', 'wallet', 'account']);
     const channelCell = cell(raw, col, ['ช่องทางจ่าย']);
-    const merchantCell = cell(raw, col, ['ผู้รับ', 'payee', 'merchant', 'description']);
+    const merchantCell = cell(raw, col, [
+      'ผู้รับ',
+      'payee',
+      'merchant',
+      'description',
+    ]);
     const noteCell = cell(raw, col, ['โน๊ต', 'note', 'notes', 'description']);
     const tagsCell = cell(raw, col, ['แท็ก', 'tags', 'tag']);
 
@@ -198,7 +217,10 @@ function parseCsv(text: string): string[][] {
 }
 
 function normalizeHeader(value: string): string {
-  return value.replace(/^\uFEFF/, '').trim().toLowerCase();
+  return value
+    .replace(/^\uFEFF/, '')
+    .trim()
+    .toLowerCase();
 }
 
 function sniffMapper(headers: string[]): SpendMapperId | null {

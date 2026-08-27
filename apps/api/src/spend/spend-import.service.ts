@@ -67,7 +67,10 @@ export class SpendImportService implements OnModuleInit {
         duplicate: true,
       };
     }
-    if (existing && (existing.status === 'queued' || existing.status === 'running')) {
+    if (
+      existing &&
+      (existing.status === 'queued' || existing.status === 'running')
+    ) {
       throw new ConflictException({ code: 'IN_FLIGHT' });
     }
     if (existing?.status === 'failed') {
@@ -183,7 +186,12 @@ export class SpendImportService implements OnModuleInit {
     }
 
     try {
-      await this.persistRows(claimed.user_id, claimed._id, parsed.mapper, parsed.rows);
+      await this.persistRows(
+        claimed.user_id,
+        claimed._id,
+        parsed.mapper,
+        parsed.rows,
+      );
       await this.jobModel.updateOne(
         { _id: claimed._id },
         {
@@ -325,17 +333,11 @@ export class SpendImportService implements OnModuleInit {
   private capture(
     userId: string,
     event:
-      | 'spend_import_started'
-      | 'spend_import_completed'
-      | 'spend_import_failed',
+      'spend_import_started' | 'spend_import_completed' | 'spend_import_failed',
     props: { mapper: string; row_ok?: number; error_code?: string },
   ): void {
     void this.analytics
-      ?.capture(
-        event,
-        { userId, distinctId: userId, platform: 'api' },
-        props,
-      )
+      ?.capture(event, { userId, distinctId: userId, platform: 'api' }, props)
       .catch((error: unknown) => {
         this.logger.error(
           `Analytics emit failed for ${event}: ${

@@ -58,7 +58,8 @@ export class SpendImportJob {
   filename: string;
 }
 
-export const SpendImportJobSchema = SchemaFactory.createForClass(SpendImportJob);
+export const SpendImportJobSchema =
+  SchemaFactory.createForClass(SpendImportJob);
 
 SpendImportJobSchema.index(
   { user_id: 1 },

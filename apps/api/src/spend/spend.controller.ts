@@ -84,10 +84,7 @@ export class SpendController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Get('summary')
-  async summary(
-    @Req() req: Request,
-    @Query('month') month?: string,
-  ) {
+  async summary(@Req() req: Request, @Query('month') month?: string) {
     const userId = this.requireAllowlisted(req);
     return this.spend.summary(userId, month || currentBangkokMonth());
   }
@@ -134,7 +131,11 @@ export class SpendController {
     if (!file?.buffer?.length) {
       throw new NotFoundException();
     }
-    return this.imports.enqueue(userId, file.buffer, file.originalname || 'import.csv');
+    return this.imports.enqueue(
+      userId,
+      file.buffer,
+      file.originalname || 'import.csv',
+    );
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)

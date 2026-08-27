@@ -226,9 +226,7 @@ function makeService(options?: {
     status: 'activated',
     user_id: new Types.ObjectId(USER_ID),
   });
-  const spendWalletModel = makeFindLean([
-    { name: 'Cash', user_id: USER_ID },
-  ]);
+  const spendWalletModel = makeFindLean([{ name: 'Cash', user_id: USER_ID }]);
   const spendCategoryModel = makeFindLean([
     { name: 'อาหาร', type: 'expense', user_id: USER_ID },
   ]);

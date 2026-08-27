@@ -46,9 +46,9 @@ describe('SpendImportService drain', () => {
         $or: Array<{ started_at?: { $lte: Date } }>;
       }
     ).$or[1].started_at?.$lte as Date;
-    expect(
-      Date.now() - staleCutoff.getTime(),
-    ).toBeGreaterThanOrEqual(SPEND_IMPORT_STALE_RUNNING_MS - 50);
+    expect(Date.now() - staleCutoff.getTime()).toBeGreaterThanOrEqual(
+      SPEND_IMPORT_STALE_RUNNING_MS - 50,
+    );
     expect(jobModel.updateOne).toHaveBeenCalledWith(
       { _id: jobId },
       expect.objectContaining({
@@ -172,7 +172,9 @@ describe('SpendImportService enqueue', () => {
       status: 'queued',
       payload: buf,
     });
-    jobModel.create.mockRejectedValue(Object.assign(new Error('dup'), { code: 11000 }));
+    jobModel.create.mockRejectedValue(
+      Object.assign(new Error('dup'), { code: 11000 }),
+    );
 
     const result = await service.enqueue(
       USER_ID.toHexString(),
@@ -247,21 +249,17 @@ function makeImportService(claimed: {
   };
   const walletModel = {
     createIndexes: jest.fn().mockResolvedValue([]),
-    findOneAndUpdate: jest.fn(
-      async (filter: { name: string }) => ({
-        _id: new Types.ObjectId(),
-        name: filter.name,
-      }),
-    ),
+    findOneAndUpdate: jest.fn(async (filter: { name: string }) => ({
+      _id: new Types.ObjectId(),
+      name: filter.name,
+    })),
   };
   const categoryModel = {
     createIndexes: jest.fn().mockResolvedValue([]),
-    findOneAndUpdate: jest.fn(
-      async (filter: { name: string }) => ({
-        _id: new Types.ObjectId(),
-        name: filter.name,
-      }),
-    ),
+    findOneAndUpdate: jest.fn(async (filter: { name: string }) => ({
+      _id: new Types.ObjectId(),
+      name: filter.name,
+    })),
   };
   const txModel = {
     createIndexes: jest.fn().mockResolvedValue([]),

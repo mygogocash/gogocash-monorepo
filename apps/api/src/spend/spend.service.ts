@@ -90,7 +90,9 @@ export class SpendService {
     const categoryIds = [...new Set(txs.map((row) => String(row.category_id)))];
     const categories = categoryIds.length
       ? await this.categoryModel
-          .find({ _id: { $in: categoryIds.map((id) => new Types.ObjectId(id)) } })
+          .find({
+            _id: { $in: categoryIds.map((id) => new Types.ObjectId(id)) },
+          })
           .lean()
       : [];
     const nameById = new Map(

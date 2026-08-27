@@ -36,7 +36,10 @@ describe('SpendController allowlist', () => {
     const spend = { summary: jest.fn(), listTxs: jest.fn(), addTx: jest.fn() };
     const controller = new SpendController(
       spend as unknown as SpendService,
-      { enqueue: jest.fn(), getJob: jest.fn() } as unknown as SpendImportService,
+      {
+        enqueue: jest.fn(),
+        getJob: jest.fn(),
+      } as unknown as SpendImportService,
     );
     await expect(
       controller.summary({ user: {} } as Request, '2025-12'),
@@ -58,7 +61,10 @@ describe('SpendController allowlist', () => {
     };
     const controller = new SpendController(
       spend as unknown as SpendService,
-      { enqueue: jest.fn(), getJob: jest.fn() } as unknown as SpendImportService,
+      {
+        enqueue: jest.fn(),
+        getJob: jest.fn(),
+      } as unknown as SpendImportService,
     );
 
     await expect(

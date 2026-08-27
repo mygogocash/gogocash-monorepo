@@ -58,8 +58,7 @@ describe('parseSpendFile', () => {
   });
 
   it('rejects a Buddhist date that cannot be calendared', () => {
-    const csv =
-      'วันที่,ประเภท,หมวดหมู่,จำนวน\n32/13/2568,รายจ่าย,อาหาร,-10\n';
+    const csv = 'วันที่,ประเภท,หมวดหมู่,จำนวน\n32/13/2568,รายจ่าย,อาหาร,-10\n';
     expect(parseSpendFile(Buffer.from(csv, 'utf8'))).toEqual({
       ok: false,
       error_code: 'BAD_DATE',
