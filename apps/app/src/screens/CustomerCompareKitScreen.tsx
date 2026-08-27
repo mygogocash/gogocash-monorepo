@@ -1,5 +1,5 @@
-import { Redirect, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { Redirect, useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
 import { Pressable, Share, StyleSheet, Text, View } from "react-native";
 
 import {
@@ -67,6 +67,13 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
   const [winnerClicks, setWinnerClicks] = useState(getCompareWinnerClickCount);
   const [reminderSlugs, setReminderSlugs] = useState(scheduledCompareKitSlugs);
   const { show: showToast } = useToast();
+
+  useFocusEffect(
+    useCallback(() => {
+      setWinnerClicks(getCompareWinnerClickCount());
+      setReminderSlugs([...scheduledCompareKitSlugs()]);
+    }, []),
+  );
 
   useEffect(() => {
     if (!isCompareEnabled() || !kit) return;
@@ -175,13 +182,15 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
   const reminderAlreadySet = reminderSlugs.includes(kit.slug);
 
   const shareKit = () => {
-    if (!isCompareKitShareUnlocked(winnerClicks)) return;
+    const clicks = getCompareWinnerClickCount();
+    setWinnerClicks(clicks);
+    if (!isCompareKitShareUnlocked(clicks)) return;
     void Share.share({
       message: compareKitShareTemplate({
         city: kit.destination,
         kitTitle: tc(kit.title),
       }),
-    });
+    }).catch(() => undefined);
   };
 
   const setReminder = () => {

@@ -168,6 +168,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "compareCopy.shareKitLocked",
       "compareCopy.reminderAction",
       "isCompareKitShareUnlocked",
+      "useFocusEffect",
       "getCompareKit",
     ],
     routeId: "compareKit",

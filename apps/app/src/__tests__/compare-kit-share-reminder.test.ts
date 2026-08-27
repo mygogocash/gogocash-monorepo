@@ -1,7 +1,13 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { translateCopy } from "@mobile/i18n/messages";
-import { getCompareKit } from "@mobile/screens/compare/kitCatalog";
+import {
+  getCompareKit,
+  type CompareKitRowKind,
+} from "@mobile/screens/compare/kitCatalog";
 import {
   COMPARE_KIT_SHARE_UNLOCK_CLICKS,
   compareKitShareTemplate,
@@ -13,14 +19,21 @@ import {
 import {
   COMPARE_REMINDER_SHOP_MS,
   COMPARE_REMINDER_TRAVEL_MS,
+  REMINDER_KIND_BY_ROW,
   compareReminderWindowMs,
   defaultReminderKindForKit,
   rememberCompareKitReminder,
   reminderKindForRow,
   resetCompareKitReminders,
   scheduleCompareKitReminder,
+  scheduledCompareKitSlugs,
 } from "@mobile/screens/compare/kitReminder";
 import { compareCopy } from "@mobile/screens/compareCopy";
+
+const mobileRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../..",
+);
 
 afterEach(() => {
   resetCompareWinnerClicks();
@@ -67,6 +80,22 @@ describe("Compare kit one reminder max (#2122 rank 6)", () => {
     expect(reminderKindForRow("stay")).toBe("travel");
     expect(reminderKindForRow("local")).toBe("travel");
     expect(reminderKindForRow("transfer")).toBe("travel");
+    const kinds = Object.keys(REMINDER_KIND_BY_ROW) as CompareKitRowKind[];
+    expect(kinds).toEqual([
+      "packing",
+      "flight",
+      "stay",
+      "transfer",
+      "local",
+      "leave_home",
+      "activity",
+      "return_home",
+      "exclusion",
+    ]);
+    expect(reminderKindForRow("leave_home")).toBeNull();
+    expect(reminderKindForRow("activity")).toBeNull();
+    expect(reminderKindForRow("return_home")).toBeNull();
+    expect(reminderKindForRow("exclusion")).toBeNull();
   });
 
   it("accepts the first reminder for a kit and refuses a second", () => {
@@ -103,6 +132,13 @@ describe("Compare kit one reminder max (#2122 rank 6)", () => {
       "travel",
     );
     expect(defaultReminderKindForKit(["packing"])).toBe("shop");
+    expect(defaultReminderKindForKit(["leave_home", "exclusion"])).toBe("shop");
+  });
+
+  it("does not let a leaked slug snapshot schedule a reminder", () => {
+    const leaked = [...scheduledCompareKitSlugs()];
+    leaked.push("seoul-5d-summer");
+    expect(rememberCompareKitReminder("seoul-5d-summer", "shop").ok).toBe(true);
   });
 
   it("rememberCompareKitReminder refuses a second schedule for the same slug", () => {
@@ -116,6 +152,19 @@ describe("Compare kit one reminder max (#2122 rank 6)", () => {
       ok: false,
       reason: "already_scheduled",
     });
+  });
+});
+
+describe("Compare kit screen store wiring", () => {
+  it("resyncs share unlock and reminders when the kit route focuses", () => {
+    const src = fs.readFileSync(
+      path.join(mobileRoot, "src/screens/CustomerCompareKitScreen.tsx"),
+      "utf8",
+    );
+    expect(src).toContain("useFocusEffect");
+    expect(src).toContain("getCompareWinnerClickCount()");
+    expect(src).toContain("scheduledCompareKitSlugs()");
+    expect(src).toContain(".catch(() => undefined)");
   });
 });
 
