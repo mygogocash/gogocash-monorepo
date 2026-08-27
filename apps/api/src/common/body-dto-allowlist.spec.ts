@@ -29,6 +29,12 @@ const ALLOWED_NON_CLASS_BODIES: ReadonlyArray<{
     reason:
       'HMAC + Authorization verified before parse; raw body is load-bearing',
   },
+  {
+    file: 'spend/spend.controller.ts',
+    snippet: '@Body() body: Record<string, unknown>',
+    reason:
+      'Salt Edge success/notify JSON; verified by re-GET connection, shape owned by Salt Edge',
+  },
 ];
 
 const BODY_LINE =

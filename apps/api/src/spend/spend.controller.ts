@@ -210,17 +210,7 @@ export class SpendBankLinkCallbackController {
   @UseGuards(RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 30, key: 'spend:bank-link-callback' })
   @Post('callbacks')
-  handleCallback(
-    @Body()
-    body: {
-      data?: {
-        connection_id?: string;
-        customer_id?: string;
-        stage?: string;
-        api_stage?: string;
-      };
-    },
-  ) {
+  handleCallback(@Body() body: Record<string, unknown>) {
     return this.bankLink.handleCallback(body);
   }
 }

@@ -191,13 +191,13 @@ export class SpendService {
         import_id: null,
         fingerprint,
       });
-      void this.analytics
+      this.analytics
         ?.capture(
           'spend_tx_added',
           { userId, distinctId: userId, platform: 'api' },
           { source },
         )
-        .catch((error: unknown) => {
+        ?.catch((error: unknown) => {
           this.logger.error(
             `Analytics emit failed for spend_tx_added: ${
               error instanceof Error ? error.name : 'unknown error'

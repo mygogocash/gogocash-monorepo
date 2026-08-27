@@ -347,9 +347,9 @@ export class SpendImportService implements OnModuleInit {
       'spend_import_started' | 'spend_import_completed' | 'spend_import_failed',
     props: { mapper: string; row_ok?: number; error_code?: string },
   ): void {
-    void this.analytics
+    this.analytics
       ?.capture(event, { userId, distinctId: userId, platform: 'api' }, props)
-      .catch((error: unknown) => {
+      ?.catch((error: unknown) => {
         this.logger.error(
           `Analytics emit failed for ${event}: ${
             error instanceof Error ? error.name : 'unknown error'

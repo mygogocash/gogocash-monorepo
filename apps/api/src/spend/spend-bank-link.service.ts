@@ -98,21 +98,21 @@ export class SpendBankLinkService {
     };
   }
 
-  async handleCallback(body: {
-    data?: {
-      connection_id?: string;
-      customer_id?: string;
-      stage?: string;
-      api_stage?: string;
-    };
-  }): Promise<{ ok: true; imported: number }> {
+  async handleCallback(
+    body: Record<string, unknown>,
+  ): Promise<{ ok: true; imported: number }> {
     if (!this.client.isConfigured()) {
       throw new ServiceUnavailableException({
         code: 'BANK_LINK_UNAVAILABLE',
       });
     }
-    const connectionId = body.data?.connection_id?.trim();
-    const stage = body.data?.api_stage || body.data?.stage;
+    const data = isRecord(body.data) ? body.data : undefined;
+    const connectionId =
+      typeof data?.connection_id === 'string' ? data.connection_id.trim() : '';
+    const stage =
+      (typeof data?.api_stage === 'string' && data.api_stage) ||
+      (typeof data?.stage === 'string' && data.stage) ||
+      undefined;
     const skipStages = new Set([
       'start',
       'connect',
@@ -228,6 +228,10 @@ export class SpendBankLinkService {
     }
     return { ok: true, imported };
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function bangkokToday(): string {
