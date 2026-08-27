@@ -1,0 +1,175 @@
+import {
+  Body,
+  Controller,
+  Get,
+  NotFoundException,
+  Param,
+  Post,
+  Query,
+  Req,
+  UnauthorizedException,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  ApiBearerAuth,
+  ApiConsumes,
+  ApiSecurity,
+  ApiTags,
+} from '@nestjs/swagger';
+import type { Request } from 'express';
+import {
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Matches,
+  Min,
+} from 'class-validator';
+import { Type } from 'class-transformer';
+
+import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { RateLimit } from 'src/auth/rate-limit.decorator';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
+import { SPEND_MAX_UPLOAD_BYTES, SPEND_TX_TYPES } from '@gogocash/contracts';
+
+import { isSpendAllowlisted } from './spend-allowlist';
+import { SpendImportService } from './spend-import.service';
+import { SpendService } from './spend.service';
+
+class AddSpendTxDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  amount_minor!: number;
+
+  @IsIn(SPEND_TX_TYPES as unknown as string[])
+  type!: 'expense' | 'income' | 'transfer';
+
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  occurred_on!: string;
+
+  @IsString()
+  category!: string;
+
+  @IsOptional()
+  @IsString()
+  wallet_name?: string;
+
+  @IsOptional()
+  @IsString()
+  note?: string;
+
+  @IsOptional()
+  @IsString()
+  merchant?: string;
+}
+
+@ApiTags('spend')
+@Controller('spend')
+@TermsAccess('current_required')
+export class SpendController {
+  constructor(
+    private readonly spend: SpendService,
+    private readonly imports: SpendImportService,
+  ) {}
+
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Get('summary')
+  async summary(
+    @Req() req: Request,
+    @Query('month') month?: string,
+  ) {
+    const userId = this.requireAllowlisted(req);
+    return this.spend.summary(userId, month || currentBangkokMonth());
+  }
+
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Get('txs')
+  async listTxs(@Req() req: Request, @Query('month') month?: string) {
+    const userId = this.requireAllowlisted(req);
+    return this.spend.listTxs(userId, month || currentBangkokMonth());
+  }
+
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 30 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Post('txs')
+  async addTx(@Req() req: Request, @Body() body: AddSpendTxDto) {
+    const userId = this.requireAllowlisted(req);
+    return this.spend.addTx(userId, body);
+  }
+
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({
+    windowMs: 10 * 60_000,
+    max: 3,
+    key: 'spend:import',
+    authenticatedPrincipal: { maxPerClient: 3 },
+  })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: SPEND_MAX_UPLOAD_BYTES } }),
+  )
+  @Post('imports')
+  async enqueueImport(
+    @Req() req: Request,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    const userId = this.requireAllowlisted(req);
+    if (!file?.buffer?.length) {
+      throw new NotFoundException();
+    }
+    return this.imports.enqueue(userId, file.buffer, file.originalname || 'import.csv');
+  }
+
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Get('imports/:id')
+  async getImport(@Req() req: Request, @Param('id') id: string) {
+    const userId = this.requireAllowlisted(req);
+    const job = await this.imports.getJob(userId, id);
+    if (!job) throw new NotFoundException();
+    return {
+      job_id: String(job._id),
+      status: job.status,
+      mapper: job.mapper,
+      error_code: job.error_code,
+      row_ok: job.row_ok,
+      parsed_sum_minor: job.parsed_sum_minor,
+    };
+  }
+
+  private requireAllowlisted(req: Request): string {
+    const user = req['user'] as { sub?: string } | undefined;
+    const sub = user?.sub?.trim();
+    if (!sub) {
+      throw new UnauthorizedException('Authenticated subject missing');
+    }
+    if (!isSpendAllowlisted(sub)) {
+      throw new NotFoundException();
+    }
+    return sub;
+  }
+}
+
+function currentBangkokMonth(): string {
+  const shifted = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  return shifted.toISOString().slice(0, 7);
+}

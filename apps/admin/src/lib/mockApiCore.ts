@@ -4101,6 +4101,7 @@ async function handleMockPATCH(
       "referral",
       "credit_score",
       "missing_order",
+      "spend",
     ] as const) {
       if (features[key] === undefined) continue;
       const destination = String(features[key]);

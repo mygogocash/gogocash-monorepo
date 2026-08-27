@@ -10,6 +10,7 @@ import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
+import { SpendImportService } from 'src/spend/spend-import.service';
 
 jest.mock('src/auth/firebase-admin.provider', () => ({
   getAdminAuth: jest.fn(),
@@ -38,6 +39,7 @@ describe('UserService account deletion', () => {
   let analytics: { capture: jest.Mock };
   let posthogPersonDeletion: { enqueueDeletion: jest.Mock };
   let goGoPassLifecycle: { prepareAnonymization: jest.Mock };
+  let spendImport: { purgeForUser: jest.Mock };
 
   const userId = new Types.ObjectId().toHexString();
 
@@ -55,6 +57,9 @@ describe('UserService account deletion', () => {
     };
     goGoPassLifecycle = {
       prepareAnonymization: jest.fn().mockResolvedValue(undefined),
+    };
+    spendImport = {
+      purgeForUser: jest.fn().mockResolvedValue(undefined),
     };
     (getAdminAuth as jest.Mock).mockReturnValue({
       deleteUser: deleteFirebaseUser,
@@ -84,6 +89,10 @@ describe('UserService account deletion', () => {
         {
           provide: GoGoPassAccountLifecycleService,
           useValue: goGoPassLifecycle,
+        },
+        {
+          provide: SpendImportService,
+          useValue: spendImport,
         },
       ],
     }).compile();
@@ -185,6 +194,7 @@ describe('UserService account deletion', () => {
       dueUser._id,
       new Date('2026-08-11T00:00:00Z'),
     );
+    expect(spendImport.purgeForUser).toHaveBeenCalledWith(dueUser._id);
     expect(updateOne).toHaveBeenCalledWith(
       { _id: dueUser._id },
       expect.objectContaining({

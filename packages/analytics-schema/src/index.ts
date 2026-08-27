@@ -562,6 +562,25 @@ export interface MissingConversionReportedProps {
   has_receipt?: boolean;
 }
 
+export interface SpendImportStartedProps {
+  mapper: string;
+}
+
+export interface SpendImportCompletedProps {
+  mapper: string;
+  row_ok: number;
+}
+
+export interface SpendImportFailedProps {
+  mapper: string;
+  error_code: string;
+  row_ok?: number;
+}
+
+export interface SpendTxAddedProps {
+  source: string;
+}
+
 export interface PointsGrantedProps {
   points: number;
   reason?: string;
@@ -972,6 +991,10 @@ export interface EventPayloadMap {
   conversion_orphaned: ConversionOrphanedProps;
   analytics_consent_suppressed: AnalyticsConsentSuppressedProps;
   missing_conversion_reported: MissingConversionReportedProps;
+  spend_import_started: SpendImportStartedProps;
+  spend_import_completed: SpendImportCompletedProps;
+  spend_import_failed: SpendImportFailedProps;
+  spend_tx_added: SpendTxAddedProps;
   points_granted: PointsGrantedProps;
   points_clawed_back: PointsClawedBackProps;
   involve_xtra_sync: InvolveXtraSyncProps;
@@ -1138,6 +1161,10 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   conversion_orphaned: ["PH"],
   analytics_consent_suppressed: ["PH"],
   missing_conversion_reported: ["PH"],
+  spend_import_started: ["PH"],
+  spend_import_completed: ["PH"],
+  spend_import_failed: ["PH"],
+  spend_tx_added: ["PH"],
   points_granted: ["PH"],
   points_clawed_back: ["PH"],
   involve_xtra_sync: ["PH"],
@@ -1258,6 +1285,10 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "gototrack_activation_completed",
   "gototrack_agent_merchant_matched",
   "missing_conversion_reported",
+  "spend_import_started",
+  "spend_import_completed",
+  "spend_import_failed",
+  "spend_tx_added",
   "consent_banner_shown",
   "consent_granted",
   "consent_denied",
@@ -1732,6 +1763,34 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     pii: "none",
     owner: "support",
     description: "User reported missing cashback",
+  },
+  spend_import_started: {
+    source: "both",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "GoGoSpend CSV import queued",
+  },
+  spend_import_completed: {
+    source: "server",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "GoGoSpend CSV import succeeded",
+  },
+  spend_import_failed: {
+    source: "server",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "GoGoSpend CSV import failed closed",
+  },
+  spend_tx_added: {
+    source: "both",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "GoGoSpend manual transaction added",
   },
   points_granted: {
     source: "server",

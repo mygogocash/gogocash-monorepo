@@ -146,6 +146,10 @@ Money-path concepts. Getting these wrong costs real money.
 - **Session startup** — The opening move — greet, confirm Superpower Mode, state branch and status, ask the question. `knowledge/practice/session-startup.md`
 - **Working with the founder** — How feedback arrives, how wide a diff should be, which env to prefer, and maximize Depot + PostHog grant. `knowledge/practice/working-with-the-founder.md`
 
+## product
+
+- **GoGoSpend** — Personal spend diary. Second ledger, never withdraw. CSV migrate-in from MeowJot and Spendee. `knowledge/product/gogospend.md`
+
 ## rewards
 
 - **Membership tiers** — The GoGoPass badge renders only for paid tiers. `knowledge/rewards/membership.md`

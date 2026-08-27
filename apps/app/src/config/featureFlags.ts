@@ -30,6 +30,18 @@ export function isGoGoPassEnabled(): boolean {
 }
 
 /**
+ * GoGoSpend (`/spend`). Unlaunched: hosted/store builds pin `"0"`.
+ * Fail-open if the pin is omitted — same leak class as GoGoPass.
+ */
+export function resolveSpendEnabled(value: string | undefined): boolean {
+  return resolveFeatureEnabled(value);
+}
+
+export function isSpendEnabled(): boolean {
+  return resolveFeatureEnabled(process.env.EXPO_PUBLIC_ENABLE_SPEND);
+}
+
+/**
  * The ฿20 referral reward.
  *
  * Founder call 2026-08-14: the payout is not live, so every claim of it is hidden — the
@@ -236,7 +248,7 @@ export function isBiometricUnlockEnabled(): boolean {
 // no menu surface can be missed when a flag flips.
 type ProfileChromeGate = keyof Pick<
   AppChromeFeatures,
-  "gogopass" | "gototrack" | "credit_score" | "missing_order"
+  "gogopass" | "gototrack" | "credit_score" | "missing_order" | "spend"
 >;
 
 const PROFILE_MENU_FEATURE_GATES: ReadonlyArray<{
@@ -259,6 +271,7 @@ const PROFILE_MENU_FEATURE_GATES: ReadonlyArray<{
     enabled: () => true,
     chrome: "missing_order",
   },
+  { href: "/spend", enabled: isSpendEnabled, chrome: "spend" },
 ];
 
 export function filterHiddenProfileMenuItems<

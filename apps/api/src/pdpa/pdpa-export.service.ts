@@ -232,6 +232,9 @@ export class PdpaExportService {
       ['goGoPassEnrollment', bundle.goGoPassEnrollment ? 1 : 0],
       ['termsAcceptances', bundle.termsAcceptances.length],
       ['termsDecisions', bundle.termsDecisions.length],
+      ['spendWallets', bundle.spendWallets.length],
+      ['spendCategories', bundle.spendCategories.length],
+      ['spendTxs', bundle.spendTxs.length],
     ] as const;
     const rows = counts.map(([k, n]) => `<li>${k}: ${n}</li>`).join('');
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title></head><body><h1>${title}</h1><ul>${rows}</ul><p>Full records are in data.json.</p></body></html>`;

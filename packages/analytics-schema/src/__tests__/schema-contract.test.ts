@@ -43,6 +43,10 @@ export const SERVER_EMITTER_COVERAGE: Readonly<
   gototrack_agent_merchant_matched:
     "apps/api/src/gototrack/gototrack-agent.service.ts",
   missing_conversion_reported: "apps/api/src/offer/offer.service.ts",
+  spend_import_started: "apps/api/src/spend/spend-import.service.ts",
+  spend_import_completed: "apps/api/src/spend/spend-import.service.ts",
+  spend_import_failed: "apps/api/src/spend/spend-import.service.ts",
+  spend_tx_added: "apps/api/src/spend/spend.service.ts",
   consent_banner_shown: "apps/api/src/pdpa/pdpa-consent.service.ts",
   consent_granted: "apps/api/src/pdpa/pdpa-consent.service.ts",
   consent_denied: "apps/api/src/pdpa/pdpa-consent.service.ts",

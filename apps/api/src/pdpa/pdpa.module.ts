@@ -67,6 +67,15 @@ import {
   GoGoPassEnrollmentPermit,
   GoGoPassEnrollmentPermitSchema,
 } from 'src/customer-billing/schemas/gogopass-enrollment-permit.schema';
+import {
+  SpendWallet,
+  SpendWalletSchema,
+} from 'src/spend/schemas/spend-wallet.schema';
+import {
+  SpendCategory,
+  SpendCategorySchema,
+} from 'src/spend/schemas/spend-category.schema';
+import { SpendTx, SpendTxSchema } from 'src/spend/schemas/spend-tx.schema';
 
 @Module({
   imports: [
@@ -101,6 +110,9 @@ import {
         name: GoGoPassEnrollmentPermit.name,
         schema: GoGoPassEnrollmentPermitSchema,
       },
+      { name: SpendWallet.name, schema: SpendWalletSchema },
+      { name: SpendCategory.name, schema: SpendCategorySchema },
+      { name: SpendTx.name, schema: SpendTxSchema },
     ]),
   ],
   controllers: [PdpaController],

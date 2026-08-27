@@ -142,7 +142,7 @@ describe("i18n screen copy coverage — linked MyCashback conditions (#1209)", (
 });
 
 // Brand names render identically in en/th (like "LINE"), so they are excluded from the translate check.
-const BRAND_LABELS = new Set<string>(["GoGoPass", "GoGoTrack"]);
+const BRAND_LABELS = new Set<string>(["GoGoPass", "GoGoTrack", "GoGoSpend"]);
 
 describe("i18n screen copy coverage — AccountPageShell (shared chrome)", () => {
   it("translates the desktop profile rail labels to Thai", () => {
@@ -162,6 +162,47 @@ describe("i18n screen copy coverage — AccountPageShell (shared chrome)", () =>
       "Withdraw",
       "Profile avatar",
     ]);
+  });
+});
+
+describe("i18n screen copy coverage — GoGoSpend", () => {
+  it("translates migrate-hub and hand-add prose to Thai and Vietnamese", () => {
+    const copy = [
+      "Move your history from MeowJot or Spendee in about 90 seconds.",
+      "Open MeowJot → Human menu → Saved items → Export data",
+      "Pick a range of at most 12 months, then create the CSV",
+      "Share or save the file, then upload it here",
+      "Have more than a year? Upload each file. We stitch them.",
+      "Open Spendee on your phone → More → Export",
+      "Choose CSV (not XLS) and the longest period you have",
+      "Wait for the email, open the file, then upload it here",
+      "Free Spendee only exports the last 365 days. That is their limit, not ours.",
+      "Kasikorn and BAY rows come in that file. We never ask for a bank login.",
+      "Add by hand",
+      "Amount in baht",
+      "Note for this expense",
+      "Save expense",
+      "Import queued. Stay on this page — we will refresh the pie.",
+      "Could not start the import. Try the CSV again.",
+      "Expense saved.",
+      "Could not save that expense. Try again.",
+      "Open in browser to upload a CSV on this phone.",
+      "Track spending from MeowJot or Spendee.",
+      "Open GoGoSpend",
+      "This month in GoGoSpend",
+      "GoGoSpend expenses",
+      "GoGoSpend income",
+      "That file is over 12 MB. Split the export into 12-month chunks.",
+      "Import failed. Check it is a MeowJot or Spendee CSV.",
+      "Import finished. Your pie is up to date.",
+    ] as const;
+    expectAllTranslatedToThai(copy);
+    expect(translateCopy(copy[0], "th")).toBe(
+      "ย้ายประวัติจากเหมียวจดหรือ Spendee ได้ในราว 90 วินาที",
+    );
+    expect(translateCopy(copy[0], "vi")).toBe(
+      "Chuyển lịch sử từ MeowJot hoặc Spendee trong khoảng 90 giây.",
+    );
   });
 });
 

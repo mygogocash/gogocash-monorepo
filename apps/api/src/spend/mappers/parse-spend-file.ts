@@ -1,0 +1,305 @@
+import { createHash } from 'node:crypto';
+
+import {
+  SPEND_MAX_UPLOAD_BYTES,
+  type SpendMapperId,
+  type SpendParseErrorCode,
+  type SpendTxType,
+} from '@gogocash/contracts';
+
+export type SpendParsedRow = {
+  occurred_on: string;
+  type: SpendTxType;
+  amount_minor: number;
+  category: string;
+  wallet_name: string;
+  merchant: string;
+  note: string;
+  tags: string[];
+};
+
+export type SpendParseOk = {
+  ok: true;
+  mapper: SpendMapperId;
+  rows: SpendParsedRow[];
+  file_sum_minor: number;
+  parsed_sum_minor: number;
+  import_hash: string;
+};
+
+export type SpendParseFail = {
+  ok: false;
+  error_code: SpendParseErrorCode;
+};
+
+export type SpendParseResult = SpendParseOk | SpendParseFail;
+
+const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+export function parseSpendFile(
+  buf: Buffer,
+  _filename = 'import.csv',
+): SpendParseResult {
+  if (buf.length > SPEND_MAX_UPLOAD_BYTES) {
+    return { ok: false, error_code: 'TOO_LARGE' };
+  }
+  if (buf.length === 0) {
+    return { ok: false, error_code: 'EMPTY' };
+  }
+
+  const text = decodeCsvBuffer(buf);
+  const table = parseCsv(text);
+  if (table.length < 2) {
+    return { ok: false, error_code: 'EMPTY' };
+  }
+
+  const headers = table[0].map(normalizeHeader);
+  const mapper = sniffMapper(headers);
+  if (!mapper) {
+    return { ok: false, error_code: 'UNKNOWN_MAPPER' };
+  }
+
+  const col = columnIndex(headers);
+  const dataRows = table.slice(1).filter((row) => row.some((cell) => cell.trim()));
+  if (dataRows.length === 0) {
+    return { ok: false, error_code: 'EMPTY' };
+  }
+
+  const rows: SpendParsedRow[] = [];
+  let fileSum = 0;
+
+  for (const raw of dataRows) {
+    const amountCell = cell(raw, col, mapper === 'meowjot' ? ['จำนวน', 'amount'] : ['amount', 'จำนวน']);
+    const typeCell = cell(raw, col, mapper === 'meowjot' ? ['ประเภท', 'type'] : ['type', 'ประเภท']);
+    const dateCell = cell(raw, col, mapper === 'meowjot' ? ['วันที่', 'date'] : ['date', 'วันที่']);
+    const categoryCell = cell(raw, col, ['หมวดหมู่', 'category', 'หมวด']);
+    const walletCell = cell(raw, col, ['จ่ายจาก', 'wallet', 'account']);
+    const channelCell = cell(raw, col, ['ช่องทางจ่าย']);
+    const merchantCell = cell(raw, col, ['ผู้รับ', 'payee', 'merchant', 'description']);
+    const noteCell = cell(raw, col, ['โน๊ต', 'note', 'notes', 'description']);
+    const tagsCell = cell(raw, col, ['แท็ก', 'tags', 'tag']);
+
+    const type = classifyType(typeCell, amountCell);
+    const amountMinor = bahtToSatang(amountCell);
+    if (amountMinor === null) {
+      return { ok: false, error_code: 'BAD_AMOUNT' };
+    }
+    const occurredOn = parseOccurredOn(dateCell);
+    if (!occurredOn) {
+      return { ok: false, error_code: 'BAD_DATE' };
+    }
+
+    if (type !== 'transfer') {
+      fileSum += amountMinor;
+    }
+
+    rows.push({
+      occurred_on: occurredOn,
+      type,
+      amount_minor: amountMinor,
+      category: categoryCell.trim() || 'Other',
+      wallet_name: (walletCell || channelCell).trim() || 'Cash',
+      merchant: merchantCell.trim(),
+      note: noteCell.trim(),
+      tags: splitTags(tagsCell),
+    });
+  }
+
+  const parsedSum = rows
+    .filter((row) => row.type !== 'transfer')
+    .reduce((sum, row) => sum + row.amount_minor, 0);
+
+  if (parsedSum !== fileSum) {
+    return { ok: false, error_code: 'GOLDEN_SUM_MISMATCH' };
+  }
+
+  return {
+    ok: true,
+    mapper,
+    rows,
+    file_sum_minor: fileSum,
+    parsed_sum_minor: parsedSum,
+    import_hash: createHash('sha256').update(buf).digest('hex'),
+  };
+}
+
+export function spendRowFingerprint(
+  mapper: string,
+  row: SpendParsedRow,
+): string {
+  const material = [
+    mapper,
+    row.occurred_on,
+    String(row.amount_minor),
+    row.type,
+    row.merchant.normalize('NFKC'),
+    row.note.normalize('NFKC'),
+    row.wallet_name.normalize('NFKC'),
+  ].join('|');
+  return createHash('sha256').update(material).digest('hex');
+}
+
+function decodeCsvBuffer(buf: Buffer): string {
+  const utf8 = buf.toString('utf8').replace(/^\uFEFF/, '');
+  if (!utf8.includes('\uFFFD')) {
+    return utf8;
+  }
+  try {
+    return new TextDecoder('windows-874').decode(buf).replace(/^\uFEFF/, '');
+  } catch {
+    return utf8;
+  }
+}
+
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+  const input = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (input[i + 1] === '"') {
+          cell += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cell += ch;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inQuotes = true;
+      continue;
+    }
+    if (ch === ',') {
+      row.push(cell);
+      cell = '';
+      continue;
+    }
+    if (ch === '\n') {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+      continue;
+    }
+    cell += ch;
+  }
+  row.push(cell);
+  if (row.some((value) => value.length > 0)) {
+    rows.push(row);
+  }
+  return rows;
+}
+
+function normalizeHeader(value: string): string {
+  return value.replace(/^\uFEFF/, '').trim().toLowerCase();
+}
+
+function sniffMapper(headers: string[]): SpendMapperId | null {
+  const set = new Set(headers);
+  if (set.has('วันที่') && set.has('จำนวน') && set.has('ประเภท')) {
+    return 'meowjot';
+  }
+  const hasDate = set.has('date') || set.has('วันที่');
+  const hasAmount = set.has('amount') || set.has('จำนวน');
+  const hasCategory =
+    set.has('category') || set.has('หมวดหมู่') || set.has('หมวด');
+  if (hasDate && hasAmount && hasCategory) {
+    return 'spendee';
+  }
+  return null;
+}
+
+function columnIndex(headers: string[]): Map<string, number> {
+  const map = new Map<string, number>();
+  headers.forEach((header, index) => {
+    if (!map.has(header)) map.set(header, index);
+  });
+  return map;
+}
+
+function cell(
+  row: string[],
+  col: Map<string, number>,
+  names: string[],
+): string {
+  for (const name of names) {
+    const index = col.get(name.toLowerCase());
+    if (index !== undefined && row[index] !== undefined) {
+      return row[index];
+    }
+  }
+  return '';
+}
+
+function classifyType(typeCell: string, amountCell: string): SpendTxType {
+  const t = typeCell.trim().toLowerCase();
+  if (t.includes('transfer') || t.includes('โอน')) return 'transfer';
+  if (t.includes('income') || t.includes('รายรับ')) return 'income';
+  if (t.includes('expense') || t.includes('รายจ่าย')) return 'expense';
+  const n = Number(amountCell.replace(/,/g, '').trim());
+  if (Number.isFinite(n) && n > 0) return 'income';
+  return 'expense';
+}
+
+function bahtToSatang(raw: string): number | null {
+  const cleaned = raw.replace(/,/g, '').trim();
+  if (!cleaned) return null;
+  const n = Number(cleaned);
+  if (!Number.isFinite(n)) return null;
+  return Math.round(Math.abs(n) * 100);
+}
+
+function parseOccurredOn(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const asNumber = Number(trimmed);
+  if (Number.isFinite(asNumber) && asNumber >= 20000 && asNumber <= 60000) {
+    const utcMs = Date.UTC(1899, 11, 30) + Math.round(asNumber) * 86400000;
+    return bangkokIsoDate(new Date(utcMs));
+  }
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
+  if (iso) {
+    return toIsoDate(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+  }
+  const dmy = /^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/.exec(trimmed);
+  if (dmy) {
+    let year = Number(dmy[3]);
+    if (year >= 2400) year -= 543;
+    if (year < 100) year += 2000;
+    return toIsoDate(year, Number(dmy[2]), Number(dmy[1]));
+  }
+  return null;
+}
+
+function toIsoDate(year: number, month: number, day: number): string | null {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const stamp = Date.UTC(year, month - 1, day);
+  const check = new Date(stamp);
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function bangkokIsoDate(date: Date): string {
+  const shifted = new Date(date.getTime() + BANGKOK_OFFSET_MS);
+  return shifted.toISOString().slice(0, 10);
+}
+
+function splitTags(raw: string): string[] {
+  return raw
+    .split(/[,#]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}

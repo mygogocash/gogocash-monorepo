@@ -24,6 +24,9 @@ import { TermsAcceptance } from 'src/legal-documents/schemas/terms-acceptance.sc
 import { TermsDecision } from 'src/legal-documents/schemas/terms-decision.schema';
 import { Membership } from 'src/admin/membership/schemas/membership.schema';
 import { GoGoPassEnrollmentPermit } from 'src/customer-billing/schemas/gogopass-enrollment-permit.schema';
+import { SpendWallet } from 'src/spend/schemas/spend-wallet.schema';
+import { SpendCategory } from 'src/spend/schemas/spend-category.schema';
+import { SpendTx } from 'src/spend/schemas/spend-tx.schema';
 
 /** Explicit allowlist — never dump the full User document (lock seq, etc.). */
 const PROFILE_EXPORT_FIELDS = [
@@ -108,6 +111,9 @@ export type PdpaDataBundle = {
   goGoPassMembership: Record<string, unknown> | null;
   termsAcceptances: Record<string, unknown>[];
   termsDecisions: Record<string, unknown>[];
+  spendWallets: Record<string, unknown>[];
+  spendCategories: Record<string, unknown>[];
+  spendTxs: Record<string, unknown>[];
 };
 
 @Injectable()
@@ -141,6 +147,12 @@ export class PdpaGatherService {
     private readonly membershipModel: Model<Membership>,
     @InjectModel(GoGoPassEnrollmentPermit.name)
     private readonly enrollmentPermitModel: Model<GoGoPassEnrollmentPermit>,
+    @InjectModel(SpendWallet.name)
+    private readonly spendWalletModel: Model<SpendWallet>,
+    @InjectModel(SpendCategory.name)
+    private readonly spendCategoryModel: Model<SpendCategory>,
+    @InjectModel(SpendTx.name)
+    private readonly spendTxModel: Model<SpendTx>,
   ) {}
 
   async gatherForUser(userId: string): Promise<PdpaDataBundle> {
@@ -179,6 +191,9 @@ export class PdpaGatherService {
       termsDecisions,
       goGoPassMembership,
       goGoPassEnrollment,
+      spendWallets,
+      spendCategories,
+      spendTxs,
     ] = await Promise.all([
       this.findMyCashbacks(user as unknown as MyCashbackLinkableUser),
       this.withdrawMethodModel.find({ user_id: oid }).lean(),
@@ -200,6 +215,9 @@ export class PdpaGatherService {
       this.termsDecisionModel.find({ user_id: oid }).lean(),
       this.membershipModel.findOne({ user_id: oid }).lean(),
       this.enrollmentPermitModel.findOne({ user_id: oid }).lean(),
+      this.spendWalletModel.find({ user_id: oid }).lean(),
+      this.spendCategoryModel.find({ user_id: oid }).lean(),
+      this.spendTxModel.find({ user_id: oid }).lean(),
     ]);
 
     return {
@@ -239,6 +257,9 @@ export class PdpaGatherService {
       termsAcceptances: termsAcceptances.map((row) =>
         this.pickTermsAcceptance(row as unknown as Record<string, unknown>),
       ),
+      spendWallets: spendWallets as unknown as Record<string, unknown>[],
+      spendCategories: spendCategories as unknown as Record<string, unknown>[],
+      spendTxs: spendTxs as unknown as Record<string, unknown>[],
       termsDecisions: termsDecisions.map((row) =>
         this.pickTermsDecision(row as unknown as Record<string, unknown>),
       ),

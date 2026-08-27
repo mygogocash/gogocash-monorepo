@@ -73,6 +73,10 @@ ARG EXPO_PUBLIC_ENABLE_REFERRAL_REWARD=0
 # Railway build ARG to "1" to enable. (Other flags default enabled; this one is
 # opt-in because its collections are empty until the sync has real credentials.)
 ARG EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS=0
+# GoGoSpend (`/spend`). Unlaunched: default 0 so an omitted Railway ARG cannot
+# fail-open the diary onto public web. Set the build ARG to 1 only for allowlisted
+# preview dogfood after golden-sum is signed.
+ARG EXPO_PUBLIC_ENABLE_SPEND=0
 ARG EXPO_PUBLIC_TELEGRAM_BOT_USERNAME
 ARG EXPO_PUBLIC_TELEGRAM_BOT_ID
 # Not an EXPO_PUBLIC_* value and never inlined into the bundle: it is recorded in
@@ -104,6 +108,7 @@ ENV EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL \
     EXPO_PUBLIC_ENABLE_CREDIT_SCORE=$EXPO_PUBLIC_ENABLE_CREDIT_SCORE \
     EXPO_PUBLIC_ENABLE_REFERRAL_REWARD=$EXPO_PUBLIC_ENABLE_REFERRAL_REWARD \
     EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS=$EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS \
+    EXPO_PUBLIC_ENABLE_SPEND=$EXPO_PUBLIC_ENABLE_SPEND \
     EXPO_PUBLIC_TELEGRAM_BOT_USERNAME=$EXPO_PUBLIC_TELEGRAM_BOT_USERNAME \
     EXPO_PUBLIC_TELEGRAM_BOT_ID=$EXPO_PUBLIC_TELEGRAM_BOT_ID
 

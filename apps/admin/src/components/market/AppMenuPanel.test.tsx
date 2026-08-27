@@ -115,6 +115,7 @@ describe("AppMenuPanel", () => {
           referral: "live",
           credit_score: "live",
           missing_order: "live",
+          spend: "hidden",
         },
         mobile_density: 5,
       });
@@ -145,6 +146,7 @@ describe("AppMenuPanel", () => {
           referral: "live",
           credit_score: "live",
           missing_order: "live",
+          spend: "hidden",
         },
         mobile_density: 5,
       });
@@ -190,6 +192,7 @@ describe("AppMenuPanel", () => {
           referral: "live",
           credit_score: "live",
           missing_order: "live",
+          spend: "hidden",
         },
         mobile_density: 3,
       });

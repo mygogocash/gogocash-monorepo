@@ -8,6 +8,10 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-08-27** — Added [gogospend](./product/gogospend.md) (CSV migrate-in
+  from MeowJot and Spendee; second ledger; `feature.spend` compiled hidden;
+  `SPEND_ALLOWLIST_USER_IDS` empty = nobody). Updated
+  [app-menu](./admin/app-menu.md) and [kill-switches](./delivery/kill-switches.md).
 - **2026-08-27** — Updated [app-store-review](./delivery/app-store-review.md)
   (GOGO HOLDING enrollment `4J79CNBTJZ` still Pending; Identifiers unreachable;
   Firebase Apple already Enabled; 1.0.2(27) FINISHED entitlement-off). Updated

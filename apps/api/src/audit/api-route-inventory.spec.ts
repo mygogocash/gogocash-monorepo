@@ -263,12 +263,16 @@ describe('API route inventory', () => {
     // /auth/link/email-password. Member-owned attach of a verified email +
     // Firebase password uid onto the current session; Firebase + terms +
     // rate-limit. Does not mint a second cashback account.
+    // +1 controller / +4 paths / +5 authenticated 2026-08-27: GoGoSpend
+    // diary. GET /spend/summary, GET+POST /spend/txs, POST /spend/imports,
+    // GET /spend/imports/{id}. Firebase + terms + rate-limit. Empty
+    // SPEND_ALLOWLIST_USER_IDS still 404s the handler.
     expect(inventory.counts).toEqual({
-      total: 444,
-      controllers: 66,
-      paths: 385,
+      total: 449,
+      controllers: 67,
+      paths: 389,
       public: 70,
-      authenticated: 98,
+      authenticated: 103,
       role_gated: 269,
       partner_scoped: 1,
       internal: 6,
