@@ -107,11 +107,14 @@ export function CustomerCompareScreen() {
 
   const rankGeneration = useRef(0);
 
-  const handleRank = async () => {
-    if (pending) return;
+  const handleRank = async (opts?: {
+    silentEmpty?: boolean;
+    force?: boolean;
+  }) => {
+    if (pending && !opts?.force) return;
     const hasUrl = slots.some((slot) => normalizeGoLinkUrl(slot.url));
     if (!hasUrl) {
-      setError(tc(compareCopy.needUrl));
+      if (!opts?.silentEmpty) setError(tc(compareCopy.needUrl));
       return;
     }
     const generation = ++rankGeneration.current;
@@ -165,7 +168,7 @@ export function CustomerCompareScreen() {
       return;
     }
     if (!becameAuthed) return;
-    void handleRankRef.current();
+    void handleRankRef.current({ silentEmpty: true, force: true });
   }, [authReady, isAuthed]);
 
   const handleWinner = async () => {

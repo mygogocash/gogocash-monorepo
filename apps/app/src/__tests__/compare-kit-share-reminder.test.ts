@@ -167,6 +167,10 @@ describe("Compare kit screen store wiring", () => {
     expect(src).toContain("scheduledCompareKitSlugs()");
     expect(src).toContain("compareCopy.shareFailed");
     expect(src).toContain("let cancelled = false");
+    expect(src).toContain(
+      "if (!isCompareEnabled() || !kit || !authReady) return",
+    );
+    expect(src).toContain("setRankedBySlot({})");
     const mintIdentity = src.indexOf(
       "const identity = resolveMobileSessionIdentity(session);",
       src.indexOf("const mintRow"),

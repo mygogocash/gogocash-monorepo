@@ -175,6 +175,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "isCompareKitShareUnlocked",
       "useFocusEffect",
       "let cancelled = false",
+      "authReady",
       "getCompareKit",
     ],
     routeId: "compareKit",

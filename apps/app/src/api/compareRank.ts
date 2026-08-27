@@ -229,9 +229,14 @@ export function formatMinorBaht(minor: number): string {
   return `฿${baht.toLocaleString("en-TH", { maximumFractionDigits: 2 })}`;
 }
 
-/** Guest / missing-fee ranks have no คุ้มสุด; mint still uses the first mintable row. */
+/** Guest / missing-fee ranks have no คุ้มสุด; mint the first matched mintable row. */
 export function firstMintableCompareItem(
   items: readonly CompareRankedItem[] | null | undefined,
 ): CompareRankedItem | null {
-  return items?.find((item) => item.mintable && Boolean(item.shop_id)) ?? null;
+  return (
+    items?.find(
+      (item) =>
+        item.status === "matched" && item.mintable && Boolean(item.shop_id),
+    ) ?? null
+  );
 }

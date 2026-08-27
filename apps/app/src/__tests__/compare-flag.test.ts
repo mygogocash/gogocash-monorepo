@@ -97,6 +97,7 @@ describe("Compare fail-closed pins", () => {
     expect(screen).toContain("useRegion()");
     expect(screen).toContain("becameGuest");
     expect(screen).toContain("rankGeneration");
+    expect(screen).toContain("silentEmpty: true");
     expect(screen).toContain("region,");
   });
 });

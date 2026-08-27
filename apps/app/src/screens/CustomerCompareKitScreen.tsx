@@ -70,7 +70,6 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
 
   const sessionIdentity = resolveMobileSessionIdentity(session);
   const sessionAccountId = sessionIdentity?.accountId ?? "";
-  const sessionAccessToken = sessionIdentity?.accessToken ?? "";
 
   useFocusEffect(
     useCallback(() => {
@@ -85,13 +84,15 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
   }, [kitSlug]);
 
   useEffect(() => {
-    if (!isCompareEnabled() || !kit) return;
+    if (!isCompareEnabled() || !kit || !authReady) return;
     const indexed = kit.rows
       .map((item, index) => ({ index, url: item.url }))
       .filter((item): item is { index: number; url: string } =>
         Boolean(item.url),
       );
     if (indexed.length === 0) return;
+    setError(null);
+    setRankedBySlot({});
     let cancelled = false;
     void (async () => {
       const next: Record<number, CompareRankedItem> = {};
@@ -112,15 +113,21 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
             next[original.index] = { ...ranked, slot: original.index };
           }
         }
-        if (!cancelled) setRankedBySlot(next);
+        if (!cancelled) {
+          setRankedBySlot(next);
+          setError(null);
+        }
       } catch {
-        if (!cancelled) setError(tc(compareCopy.rankFailed));
+        if (!cancelled) {
+          setRankedBySlot({});
+          setError(tc(compareCopy.rankFailed));
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [kit, region, sessionAccountId, sessionAccessToken, tc]);
+  }, [kit, region, sessionAccountId, authReady, tc]);
 
   if (!isCompareEnabled()) {
     return <Redirect href="/" />;

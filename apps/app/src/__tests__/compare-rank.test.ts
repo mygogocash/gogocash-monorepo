@@ -126,6 +126,45 @@ describe("parseCompareRankResponse", () => {
 });
 
 describe("firstMintableCompareItem", () => {
+  it("skips zero-commission mintable rows", () => {
+    expect(
+      firstMintableCompareItem([
+        {
+          slot: 0,
+          status: "zero_commission",
+          brand_token: "lazada",
+          shop_id: "shop-0",
+          catalog_offer_id: 1,
+          merchant_id: 2,
+          source: "involve",
+          brand_name: "Lazada",
+          mintable: true,
+          expected_cb_minor: 0,
+          sticker_minor: 100000,
+          net_pay_minor: 100000,
+          max_cap_minor: null,
+          is_winner: false,
+        },
+        {
+          slot: 1,
+          status: "matched",
+          brand_token: "shopee",
+          shop_id: "shop-1",
+          catalog_offer_id: 11,
+          merchant_id: 22,
+          source: "involve",
+          brand_name: "Shopee",
+          mintable: true,
+          expected_cb_minor: null,
+          sticker_minor: 100000,
+          net_pay_minor: null,
+          max_cap_minor: null,
+          is_winner: false,
+        },
+      ])?.shop_id,
+    ).toBe("shop-1");
+  });
+
   it("picks a mintable row when no คุ้มสุด winner exists", () => {
     expect(
       firstMintableCompareItem([
