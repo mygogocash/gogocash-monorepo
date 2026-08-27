@@ -810,11 +810,14 @@
   "spendSlipOcrEmpty": "Không đọc được số tiền trên ảnh phiếu. Hãy thử ảnh rõ hơn.",
   "spendBankLinkUnavailable": "Bank Open API chưa sẵn sàng. Hãy tải CSV — chúng tôi không hỏi đăng nhập ngân hàng.",
   "spendBankLinkCta": "Liên kết Kasikorn hoặc Krungsri",
+  "spendBankLinked": "Đã liên kết ngân hàng. Giao dịch mới nhập sau khi bạn hoàn tất trên app ngân hàng.",
+  "spendBankPending": "Hãy hoàn tất liên kết trên trang ngân hàng. Chúng tôi không lưu mật khẩu.",
   "compareLead": "Tìm cửa hàng. Chúng tôi xếp hoàn tiền theo tỷ lệ catalog, phí hệ thống, rồi hạn mức. Không cào lịch trình.",
   "compareShopPlaceholder": "Tên cửa hàng hoặc khách sạn",
   "compareAmountPlaceholder": "Số tiền chi bằng baht (không bắt buộc)",
   "compareAction": "So sánh hoàn tiền",
   "compareEmpty": "Không có cửa hàng hoàn tiền phù hợp.",
   "compareFail": "Không so sánh được cửa hàng lúc này. Hãy thử lại.",
-  "compareNeedAmount": "Nhập số tiền chi để ước tính"
+  "compareNeedAmount": "Nhập số tiền chi để ước tính",
+  "compareMinQuery": "Nhập ít nhất 2 chữ để so sánh cửa hàng."
 }

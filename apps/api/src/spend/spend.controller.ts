@@ -151,8 +151,8 @@ export class SpendController {
   @ApiBearerAuth()
   @Get('bank-link')
   bankLinkStatus(@Req() req: Request) {
-    this.requireAllowlisted(req);
-    return this.bankLink.status();
+    const userId = this.requireAllowlisted(req);
+    return this.bankLink.status(userId);
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)

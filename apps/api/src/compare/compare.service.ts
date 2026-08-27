@@ -32,6 +32,11 @@ export class CompareService {
         $or: [
           { offer_name: { $regex: escaped, $options: 'i' } },
           { offer_name_display: { $regex: escaped, $options: 'i' } },
+          {
+            merchant_domains: {
+              $elemMatch: { $regex: escaped, $options: 'i' },
+            },
+          },
         ],
       })
       .select({
@@ -40,6 +45,7 @@ export class CompareService {
         merchant_id: 1,
         commission_store: 1,
         max_cap: 1,
+        merchant_domains: 1,
       })
       .limit(20)
       .lean();

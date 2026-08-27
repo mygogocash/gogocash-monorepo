@@ -15,22 +15,57 @@ export function parseSlipText(text: string): SlipOcrParse {
   };
 }
 
+const TH_MONTHS: Readonly<Record<string, number>> = {
+  'ม.ค.': 1,
+  มกราคม: 1,
+  'ก.พ.': 2,
+  กุมภาพันธ์: 2,
+  'มี.ค.': 3,
+  มีนาคม: 3,
+  'เม.ย.': 4,
+  เมษายน: 4,
+  'พ.ค.': 5,
+  พฤษภาคม: 5,
+  'มิ.ย.': 6,
+  มิถุนายน: 6,
+  'ก.ค.': 7,
+  กรกฎาคม: 7,
+  'ส.ค.': 8,
+  สิงหาคม: 8,
+  'ก.ย.': 9,
+  กันยายน: 9,
+  'ต.ค.': 10,
+  ตุลาคม: 10,
+  'พ.ย.': 11,
+  พฤศจิกายน: 11,
+  'ธ.ค.': 12,
+  ธันวาคม: 12,
+};
+
+const TH_MONTH_PATTERN = Object.keys(TH_MONTHS)
+  .map((name) => name.replace(/\./g, '\\.'))
+  .join('|');
+
 function pickAmountMinor(text: string): number | null {
+  const usable = text
+    .split('\n')
+    .filter((line) => !/(ค่าธรรมเนียม|fee|charge)/i.test(line))
+    .join('\n');
   const labeled = [
-    /(?:จำนวนเงิน|ยอด(?:รวม|ชำระ|เงิน)|amount|total)\s*[:-]?\s*฿?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})|[0-9]+(?:\.[0-9]{1,2})?)/gi,
+    /(?:จำนวนเงิน(?:ที่โอน)?|ยอด(?:โอน|รวม|ชำระ|เงิน)|amount|total)\s*[:-]?\s*฿?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})|[0-9]+(?:\.[0-9]{1,2})?)/gi,
     /฿\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})|[0-9]+(?:\.[0-9]{1,2})?)/g,
     /([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{2}))\s*(?:บาท|thb)/gi,
   ];
   const found: number[] = [];
   for (const re of labeled) {
     re.lastIndex = 0;
-    let match: RegExpExecArray | null = re.exec(text);
+    let match: RegExpExecArray | null = re.exec(usable);
     while (match) {
       const n = Number(match[1].replace(/,/g, ''));
       if (Number.isFinite(n) && n > 0 && n < 10_000_000) {
         found.push(Math.round(n * 100));
       }
-      match = re.exec(text);
+      match = re.exec(usable);
     }
   }
   if (found.length === 0) return null;
@@ -39,7 +74,7 @@ function pickAmountMinor(text: string): number | null {
 
 function pickMerchant(text: string): string {
   const labeled =
-    /(?:ร้าน(?:ค้า)?|ผู้รับ(?:เงิน)?|บริษัท|merchant|payee)\s*[:-]?\s*([^\n]{3,80})/i.exec(
+    /(?:ร้าน(?:ค้า)?|ผู้รับ(?:เงิน)?|ชื่อบัญชี|โอนไปที่|บริษัท|merchant|payee)\s*[:-]?\s*([^\n]{3,80})/i.exec(
       text,
     );
   if (labeled?.[1]) {
@@ -49,12 +84,28 @@ function pickMerchant(text: string): string {
     .split('\n')
     .map((line) => line.trim())
     .filter(
-      (line) => line.length >= 4 && !/promptpay|พร้อมเพย์|qr/i.test(line),
+      (line) =>
+        line.length >= 4 &&
+        !/promptpay|พร้อมเพย์|qr|กสิกร|กรุงศรี|ไทยพาณิชย์|ธนาคาร/i.test(line),
     );
   return (lines[0] ?? '').slice(0, 80);
 }
 
 function pickOccurredOn(text: string): string | null {
+  const named = new RegExp(
+    `(\\d{1,2})\\s+(${TH_MONTH_PATTERN})\\s+(\\d{2,4})`,
+    'i',
+  ).exec(text);
+  if (named) {
+    const month = TH_MONTHS[named[2]] ?? TH_MONTHS[named[2].toLowerCase()];
+    if (month) {
+      let year = Number(named[3]);
+      if (year >= 2400) year -= 543;
+      if (year < 100) year += 2000;
+      const iso = toIsoDate(year, month, Number(named[1]));
+      if (iso) return iso;
+    }
+  }
   const dmy =
     /(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})/.exec(text) ??
     /(\d{1,2})\s+(\d{1,2})\s+(\d{2,4})/.exec(text);

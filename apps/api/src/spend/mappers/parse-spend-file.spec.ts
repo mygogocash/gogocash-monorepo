@@ -6,7 +6,11 @@ import { SPEND_MAX_UPLOAD_BYTES } from '@gogocash/contracts';
 import ExcelJS from 'exceljs';
 
 import { parseEmvQr } from './parse-emv-qr';
-import { parseSpendFile, parseSpendUpload } from './parse-spend-file';
+import {
+  parseSpendFile,
+  parseSpendUpload,
+  prepareSlipForOcr,
+} from './parse-spend-file';
 
 const FIXTURES = path.resolve(__dirname, '../fixtures');
 
@@ -141,5 +145,17 @@ describe('parseSpendFile', () => {
       ok: false,
       error_code: 'SLIP_NO_QR',
     });
+  });
+
+  it('prepares a grayscale PNG for Tesseract without throwing', async () => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const prepared = await prepareSlipForOcr(png);
+    expect(prepared[0]).toBe(0x89);
+    expect(prepared[1]).toBe(0x50);
+    expect(prepared[2]).toBe(0x4e);
+    expect(prepared[3]).toBe(0x47);
   });
 });

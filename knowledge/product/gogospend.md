@@ -66,7 +66,12 @@ Worker drain is `@Cron('*/15 * * * * *')` behind `isLegacyCronEnabled`
 (`CRON_ENABLED=true` only on `gogocash-worker`).
 
 PDPA gather/export includes spend wallets, categories, and txs. Account
-deletion purges spend jobs (payload unset first), txs, wallets, categories.
+deletion purges spend jobs (payload unset first), txs, wallets, categories,
+and bank-link rows.
+
+Salt Edge imports only **posted THB** rows, pages transactions, and verifies
+the connection with GET before write. Pending/duplicated/foreign-currency
+rows skip.
 
 ## Related
 

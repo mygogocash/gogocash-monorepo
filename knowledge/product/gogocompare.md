@@ -12,7 +12,7 @@ A catalog cashback ranker at `/compare`. It is **not** a travel scraper.
 
 ## What it does
 
-- Search approved offers by name.
+- Search approved offers by name or `merchant_domains`.
 - Estimate net cashback: catalog `commission_store` % of the typed spend,
   then `FeeRate.system`, then `offer.max_cap ?? fee.max_cap`.
 - Shop Now opens the existing offer page and reuses Shop Now / GoLink mint.

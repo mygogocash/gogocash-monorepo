@@ -1,6 +1,6 @@
 import { Redirect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput } from "react-native";
+import { Keyboard, Pressable, StyleSheet, Text, TextInput } from "react-native";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { isCompareEnabled } from "@mobile/config/featureFlags";
@@ -28,12 +28,19 @@ export function CustomerCompareScreen() {
   const [message, setMessage] = useState<string | null>(null);
 
   const onSearch = useCallback(async () => {
+    const term = query.trim();
+    if (term.length < 2) {
+      setQuotes([]);
+      setMessage(tc("Type at least 2 letters to compare shops."));
+      return;
+    }
     const baht = Number(amount.replace(/,/g, ""));
     setBusy(true);
     setMessage(null);
+    Keyboard.dismiss();
     try {
       const rows = await fetchCompareQuotes(
-        query,
+        term,
         Number.isFinite(baht) && baht > 0 ? Math.round(baht * 100) : undefined,
       );
       setQuotes(rows);
@@ -67,6 +74,8 @@ export function CustomerCompareScreen() {
         placeholder={tc("Shop or hotel name")}
         placeholderTextColor={styles.placeholder.color}
         style={styles.input}
+        returnKeyType="search"
+        onSubmitEditing={() => void onSearch()}
       />
       <TextInput
         value={amount}
@@ -75,10 +84,12 @@ export function CustomerCompareScreen() {
         placeholder={tc("Spend amount in baht (optional)")}
         placeholderTextColor={styles.placeholder.color}
         style={styles.input}
+        returnKeyType="search"
+        onSubmitEditing={() => void onSearch()}
       />
       <Pressable
         onPress={() => void onSearch()}
-        disabled={busy}
+        disabled={busy || query.trim().length < 2}
         style={styles.button}
       >
         <Text style={styles.buttonLabel}>{tc("Compare cashback")}</Text>

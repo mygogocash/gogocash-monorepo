@@ -223,6 +223,8 @@ describe("i18n screen copy coverage — GoGoSpend", () => {
       "We could not read an amount from that slip photo. Try a clearer picture.",
       "Bank Open API is not configured. Upload a CSV instead — we never ask for a bank login.",
       "Link Kasikorn or Krungsri",
+      "Bank linked. New rows import after you finish in the bank app.",
+      "Finish linking in the bank page. We never store the password.",
       "Search a shop. We rank cashback using the catalog rate, system fee, then max cap. No travel scrape.",
       "Shop or hotel name",
       "Spend amount in baht (optional)",
@@ -230,6 +232,7 @@ describe("i18n screen copy coverage — GoGoSpend", () => {
       "No matching shops with cashback.",
       "Could not compare shops right now. Try again.",
       "Add a spend amount to estimate",
+      "Type at least 2 letters to compare shops.",
     ] as const;
     expectAllTranslatedToThai(copy);
     expect(translateCopy(copy[0], "th")).toBe(

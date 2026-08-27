@@ -23,4 +23,20 @@ describe('parseSlipText', () => {
   it('returns null amount when the slip has no money line', () => {
     expect(parseSlipText('KBank slip copy').amount_minor).toBeNull();
   });
+
+  it('reads a Kasikorn transfer slip and ignores the fee line', () => {
+    const text = `
+กสิกรไทย
+โอนเงินสำเร็จ
+ผู้รับเงิน: ร้านกาแฟบ้านสวน
+จำนวนเงิน 1,250.00 บาท
+ค่าธรรมเนียม 25.00 บาท
+วันที่ 27 ส.ค. 2569
+`;
+    expect(parseSlipText(text)).toEqual({
+      amount_minor: 125000,
+      merchant: 'ร้านกาแฟบ้านสวน',
+      occurred_on: '2026-08-27',
+    });
+  });
 });

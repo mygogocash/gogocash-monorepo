@@ -52,4 +52,43 @@ describe('CompareService quotes', () => {
     );
     await expect(service.quotes('a')).resolves.toEqual([]);
   });
+
+  it('searches merchant_domains as well as offer names', async () => {
+    const offerModel = {
+      find: jest.fn(() => ({
+        select: () => ({
+          limit: () => ({
+            lean: async () => [
+              {
+                merchant_id: 33,
+                offer_name: 'Agoda',
+                offer_name_display: 'Agoda',
+                commission_store: 4,
+                merchant_domains: ['agoda.com'],
+              },
+            ],
+          }),
+        }),
+      })),
+    };
+    const service = new CompareService(
+      offerModel as never,
+      {
+        findOne: jest.fn(() => ({
+          select: () => ({ lean: async () => ({ system: 0, max_cap: 0 }) }),
+        })),
+      } as never,
+    );
+    const quotes = await service.quotes('agoda.com');
+    expect(quotes).toHaveLength(1);
+    expect(offerModel.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        $or: expect.arrayContaining([
+          expect.objectContaining({
+            merchant_domains: expect.anything(),
+          }),
+        ]),
+      }),
+    );
+  });
 });

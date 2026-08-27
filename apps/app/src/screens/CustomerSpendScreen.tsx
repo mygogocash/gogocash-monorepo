@@ -79,6 +79,9 @@ export function CustomerSpendScreen() {
   const [txs, setTxs] = useState<SpendTxRow[]>([]);
   const [jobId, setJobId] = useState<string | null>(null);
   const [bankAvailable, setBankAvailable] = useState(false);
+  const [bankLinkStatus, setBankLinkStatus] = useState<
+    "none" | "pending" | "active"
+  >("none");
 
   const today = useMemo(() => bangkokToday(), []);
 
@@ -87,11 +90,15 @@ export function CustomerSpendScreen() {
       const [nextSummary, nextTxs, bank] = await Promise.all([
         fetchSpendSummary(),
         fetchSpendTxs(),
-        fetchSpendBankLinkStatus().catch(() => ({ available: false })),
+        fetchSpendBankLinkStatus().catch(() => ({
+          available: false,
+          link_status: "none" as const,
+        })),
       ]);
       setSummary(nextSummary);
       setTxs(nextTxs);
       setBankAvailable(bank.available);
+      setBankLinkStatus(bank.link_status ?? "none");
     } catch {
       // Allowlist 404 or session gap: keep the migrate hub on screen.
     }
@@ -407,7 +414,11 @@ export function CustomerSpendScreen() {
         <Text style={styles.cardTitle}>{tc("Bank Open API")}</Text>
         <Text style={styles.step}>
           {tc(
-            "Kasikorn and Krungsri Open API needs Salt Edge. Upload CSV instead — we never ask for a bank login.",
+            bankLinkStatus === "active"
+              ? "Bank linked. New rows import after you finish in the bank app."
+              : bankLinkStatus === "pending"
+                ? "Finish linking in the bank page. We never store the password."
+                : "Kasikorn and Krungsri Open API needs Salt Edge. Upload CSV instead — we never ask for a bank login.",
           )}
         </Text>
         <Pressable

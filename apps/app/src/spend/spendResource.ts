@@ -89,11 +89,15 @@ export async function addSpendTx(body: {
   return client.post<{ id: string; duplicate?: boolean }>("/spend/txs", body);
 }
 
-export async function fetchSpendBankLinkStatus(): Promise<{
+export type SpendBankLinkStatus = {
   available: boolean;
-}> {
+  link_status?: "none" | "pending" | "active";
+  provider_code?: string | null;
+};
+
+export async function fetchSpendBankLinkStatus(): Promise<SpendBankLinkStatus> {
   const client = await requireSpendClient();
-  return client.get<{ available: boolean }>("/spend/bank-link");
+  return client.get<SpendBankLinkStatus>("/spend/bank-link");
 }
 
 export async function startSpendBankLink(): Promise<{

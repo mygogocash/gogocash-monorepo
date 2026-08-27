@@ -882,11 +882,14 @@
   "spendSlipOcrEmpty": "We could not read an amount from that slip photo. Try a clearer picture.",
   "spendBankLinkUnavailable": "Bank Open API is not configured. Upload a CSV instead — we never ask for a bank login.",
   "spendBankLinkCta": "Link Kasikorn or Krungsri",
+  "spendBankLinked": "Bank linked. New rows import after you finish in the bank app.",
+  "spendBankPending": "Finish linking in the bank page. We never store the password.",
   "compareLead": "Search a shop. We rank cashback using the catalog rate, system fee, then max cap. No travel scrape.",
   "compareShopPlaceholder": "Shop or hotel name",
   "compareAmountPlaceholder": "Spend amount in baht (optional)",
   "compareAction": "Compare cashback",
   "compareEmpty": "No matching shops with cashback.",
   "compareFail": "Could not compare shops right now. Try again.",
-  "compareNeedAmount": "Add a spend amount to estimate"
+  "compareNeedAmount": "Add a spend amount to estimate",
+  "compareMinQuery": "Type at least 2 letters to compare shops."
 }

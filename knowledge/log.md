@@ -8,6 +8,9 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-08-27** — Salt Edge pages THB posted txs and reports link status.
+  Slip OCR preprocesses the image and reads Thai month dates / fee-skip.
+  GoGoCompare also matches `merchant_domains`.
 - **2026-08-27** — Added [gogocompare](./product/gogocompare.md) (catalog
   cashback ranker; no scrape). Salt Edge Connect is keys-gated. Slip OCR is
   QR then Tesseract text.

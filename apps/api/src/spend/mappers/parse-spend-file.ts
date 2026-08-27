@@ -502,12 +502,24 @@ async function decodeQrPayload(
   }
 }
 
+export async function prepareSlipForOcr(buf: Buffer): Promise<Buffer> {
+  return sharp(buf)
+    .rotate()
+    .grayscale()
+    .normalize()
+    .sharpen()
+    .resize({ width: 1600, withoutEnlargement: true })
+    .png()
+    .toBuffer();
+}
+
 async function ocrSlipText(buf: Buffer): Promise<string | null> {
   try {
+    const prepared = await prepareSlipForOcr(buf);
     const worker = await createWorker(['tha', 'eng']);
     try {
       const result = await Promise.race([
-        worker.recognize(buf),
+        worker.recognize(prepared),
         new Promise<never>((_, reject) => {
           setTimeout(() => reject(new Error('ocr-timeout')), 20_000);
         }),

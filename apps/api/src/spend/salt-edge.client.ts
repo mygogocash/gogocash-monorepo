@@ -12,8 +12,24 @@ export type SaltEdgeTransaction = {
   currency_code?: string;
   description?: string;
   made_on?: string;
+  status?: string;
+  duplicated?: boolean;
   extra?: { merchant?: string; payee?: string };
 };
+
+const TX_PAGE_SIZE = 250;
+const TX_MAX_PAGES = 8;
+
+export function importableSaltEdgeTransaction(
+  tx: SaltEdgeTransaction,
+): boolean {
+  if (tx.duplicated) return false;
+  if (tx.status && tx.status !== 'posted') return false;
+  const currency = (tx.currency_code ?? 'THB').trim().toUpperCase();
+  if (currency !== 'THB') return false;
+  const amount = Number(tx.amount);
+  return Number.isFinite(amount) && amount !== 0;
+}
 
 export function saltEdgeConfigured(
   env: NodeJS.ProcessEnv = process.env,
@@ -103,11 +119,25 @@ export class SaltEdgeClient {
   }
 
   async listTransactions(connectionId: string): Promise<SaltEdgeTransaction[]> {
-    const body = await this.request<{ data: SaltEdgeTransaction[] }>(
-      'GET',
-      `/transactions?connection_id=${encodeURIComponent(connectionId)}&per_page=250`,
-    );
-    return Array.isArray(body.data) ? body.data : [];
+    const rows: SaltEdgeTransaction[] = [];
+    let fromId: string | undefined;
+    for (let page = 0; page < TX_MAX_PAGES; page += 1) {
+      const query = new URLSearchParams({
+        connection_id: connectionId,
+        per_page: String(TX_PAGE_SIZE),
+      });
+      if (fromId) query.set('from_id', fromId);
+      const body = await this.request<{
+        data: SaltEdgeTransaction[];
+        meta?: { next_id?: string | number | null };
+      }>('GET', `/transactions?${query.toString()}`);
+      const batch = Array.isArray(body.data) ? body.data : [];
+      rows.push(...batch);
+      const next = body.meta?.next_id;
+      if (!next || batch.length === 0) break;
+      fromId = String(next);
+    }
+    return rows;
   }
 
   private async request<T>(

@@ -22,7 +22,11 @@ describe('SpendBankLinkService', () => {
       { findOneAndUpdate: jest.fn() } as never,
       { create: jest.fn() } as never,
     );
-    expect(service.status()).toEqual({ available: false });
+    await expect(service.status('507f1f77bcf86cd799439011')).resolves.toEqual({
+      available: false,
+      link_status: 'none',
+      provider_code: null,
+    });
     await expect(
       service.startConnect('507f1f77bcf86cd799439011'),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);

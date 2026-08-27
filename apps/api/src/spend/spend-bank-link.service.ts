@@ -7,7 +7,10 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
 import { spendRowFingerprint } from './mappers/parse-spend-file';
-import { SaltEdgeClient } from './salt-edge.client';
+import {
+  importableSaltEdgeTransaction,
+  SaltEdgeClient,
+} from './salt-edge.client';
 import { SpendBankConnection } from './schemas/spend-bank-connection.schema';
 import { SpendCategory } from './schemas/spend-category.schema';
 import { SpendTx } from './schemas/spend-tx.schema';
@@ -29,8 +32,26 @@ export class SpendBankLinkService {
     private readonly txModel: Model<SpendTx>,
   ) {}
 
-  status(): { available: boolean } {
-    return { available: this.client.isConfigured() };
+  async status(userId: string): Promise<{
+    available: boolean;
+    link_status: 'none' | 'pending' | 'active';
+    provider_code: string | null;
+  }> {
+    const available = this.client.isConfigured();
+    if (!available) {
+      return { available: false, link_status: 'none', provider_code: null };
+    }
+    const row = await this.connectionModel
+      .findOne({ user_id: new Types.ObjectId(userId) })
+      .lean();
+    if (!row) {
+      return { available: true, link_status: 'none', provider_code: null };
+    }
+    return {
+      available: true,
+      link_status: row.status === 'active' ? 'active' : 'pending',
+      provider_code: row.provider_code ?? null,
+    };
   }
 
   async startConnect(
@@ -115,21 +136,25 @@ export class SpendBankLinkService {
       this.logger.warn('saltedge callback customer is not mapped');
       return { ok: true, imported: 0 };
     }
+    const active = remote.status === 'active';
     await this.connectionModel.updateOne(
       { _id: link._id },
       {
         $set: {
           connection_id: remote.id,
           provider_code: remote.provider_code ?? null,
-          status: 'active',
+          status: active ? 'active' : 'pending',
         },
       },
     );
+    if (!active) {
+      return { ok: true, imported: 0 };
+    }
     const txs = await this.client.listTransactions(connectionId);
     let imported = 0;
     for (const tx of txs) {
+      if (!importableSaltEdgeTransaction(tx)) continue;
       const amount = Number(tx.amount);
-      if (!Number.isFinite(amount) || amount === 0) continue;
       const amountMinor = Math.round(Math.abs(amount) * 100);
       const type = amount < 0 ? ('expense' as const) : ('income' as const);
       const merchant = (
