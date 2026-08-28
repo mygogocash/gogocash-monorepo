@@ -78,6 +78,57 @@ describe('SpendService diary', () => {
     );
   });
 
+  it('skips autolog when an imported row already has the same merchant, day, and amount', async () => {
+    const { service, created } = makeService();
+    await service.addTx(USER_ID, {
+      amount_minor: 1250,
+      type: 'expense',
+      occurred_on: '2026-08-01',
+      category: 'Shopping',
+      merchant: 'Shopee',
+      source: 'manual',
+    });
+    const autolog = await service.addTx(USER_ID, {
+      amount_minor: 1250,
+      type: 'income',
+      occurred_on: '2026-08-01',
+      category: 'Cashback',
+      merchant: 'Shopee',
+      note: 'cashback:C-1',
+      source: 'autolog',
+    });
+    expect(autolog.duplicate).toBe(true);
+    expect(created.txs).toHaveLength(1);
+    expect(created.txs[0]).toMatchObject({ source: 'manual', type: 'expense' });
+  });
+
+  it('still writes autolog income when merchant or amount differs from imported rows', async () => {
+    const { service, created } = makeService();
+    await service.addTx(USER_ID, {
+      amount_minor: 99000,
+      type: 'expense',
+      occurred_on: '2026-08-01',
+      category: 'Shopping',
+      merchant: 'Shopee',
+    });
+    const autolog = await service.addTx(USER_ID, {
+      amount_minor: 1250,
+      type: 'income',
+      occurred_on: '2026-08-01',
+      category: 'Cashback',
+      merchant: 'Shopee',
+      note: 'cashback:C-1',
+      source: 'autolog',
+    });
+    expect(autolog.duplicate).toBe(false);
+    expect(created.txs).toHaveLength(2);
+    expect(created.txs[1]).toMatchObject({
+      source: 'autolog',
+      type: 'income',
+      amount_minor: 1250,
+    });
+  });
+
   it('does not write withdraw collections', async () => {
     const { service, created } = makeService();
     await service.addTx(USER_ID, {
@@ -151,15 +202,30 @@ function makeService(): {
     find: jest.fn(
       (filter: {
         user_id: Types.ObjectId;
-        occurred_on: { $gte: string; $lte: string };
+        occurred_on?: string | { $gte: string; $lte: string };
+        amount_minor?: number;
+        source?: { $ne: string };
       }) => {
         const matched = txs.filter((row) => {
+          if (String(row.user_id) !== String(filter.user_id)) return false;
           const on = String(row.occurred_on);
-          return (
-            String(row.user_id) === String(filter.user_id) &&
-            on >= filter.occurred_on.$gte &&
-            on <= filter.occurred_on.$lte
-          );
+          if (typeof filter.occurred_on === 'string') {
+            if (on !== filter.occurred_on) return false;
+          } else if (filter.occurred_on) {
+            if (on < filter.occurred_on.$gte || on > filter.occurred_on.$lte) {
+              return false;
+            }
+          }
+          if (
+            typeof filter.amount_minor === 'number' &&
+            row.amount_minor !== filter.amount_minor
+          ) {
+            return false;
+          }
+          if (filter.source?.$ne && row.source === filter.source.$ne) {
+            return false;
+          }
+          return true;
         });
         const lean = async () => matched;
         return {

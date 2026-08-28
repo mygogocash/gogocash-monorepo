@@ -849,6 +849,7 @@
   "spendPickFile": "อัปโหลด CSV, XLS หรือสลิปพร้อมเพย์",
   "spendPickerUnavailable": "แอปเวอร์ชันนี้ยังเลือกไฟล์ไม่ได้ อัปเดต GoGoCash หรือเปิดในเบราว์เซอร์",
   "spendShareLine": "แชร์เดือนนี้บน LINE",
+  "spendShareLocked": "แชร์ได้หลังนำเข้าสำเร็จ 20 ครั้ง",
   "spendShareLineFail": "เปิด LINE เพื่อแชร์เดือนนี้ไม่ได้",
   "spendAutolog": "เพิ่มรายการจากแคชแบ็ก GoGoCash",
   "spendAutologDone": "เพิ่มรายการจากประวัติแคชแบ็กแล้ว",

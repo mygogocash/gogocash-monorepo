@@ -849,6 +849,7 @@
   "spendPickFile": "Upload CSV, XLS, or a PromptPay slip",
   "spendPickerUnavailable": "This app build cannot pick files yet. Update GoGoCash, or open in the browser.",
   "spendShareLine": "Share this month on LINE",
+  "spendShareLocked": "Share unlocks after 20 successful imports",
   "spendShareLineFail": "Could not open LINE to share this month.",
   "spendAutolog": "Add my GoGoCash purchases",
   "spendAutologDone": "Added purchases from your cashback history.",

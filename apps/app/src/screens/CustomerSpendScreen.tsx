@@ -40,6 +40,7 @@ import {
   spendImportUserMessage,
 } from "@mobile/spend/spendImportCopy";
 import { pickSpendImportFile } from "@mobile/spend/pickSpendImportFile";
+import { isSpendPieShareUnlocked } from "@mobile/spend/spendShare";
 import {
   trackSpendImportStarted,
   trackSpendTxAdded,
@@ -325,13 +326,12 @@ export function CustomerSpendScreen() {
           {txs.slice(0, 8).map((row) => (
             <View key={row.id} style={styles.txBlock}>
               <Text style={styles.step}>
-                {row.occurred_on} · {row.category} · {formatBaht(row.amount_minor)}
+                {row.occurred_on} · {row.category} ·{" "}
+                {formatBaht(row.amount_minor)}
               </Text>
               {row.missed_cashback ? (
                 <Pressable
-                  onPress={() =>
-                    router.push(row.missed_cashback!.href as Href)
-                  }
+                  onPress={() => router.push(row.missed_cashback!.href as Href)}
                 >
                   <Text style={styles.link}>
                     {tc("Shop this with cashback")}
@@ -347,15 +347,21 @@ export function CustomerSpendScreen() {
               ) : null}
             </View>
           ))}
-          <Pressable
-            onPress={() => void onSharePie()}
-            disabled={busy}
-            style={styles.button}
-          >
-            <Text style={styles.buttonLabel}>
-              {tc("Share this month on LINE")}
+          {isSpendPieShareUnlocked(summary.successful_import_count) ? (
+            <Pressable
+              onPress={() => void onSharePie()}
+              disabled={busy}
+              style={styles.button}
+            >
+              <Text style={styles.buttonLabel}>
+                {tc("Share this month on LINE")}
+              </Text>
+            </Pressable>
+          ) : (
+            <Text style={styles.step}>
+              {tc("Share unlocks after 20 successful imports")}
             </Text>
-          </Pressable>
+          )}
         </View>
       ) : (
         <Text style={styles.lead}>
@@ -372,7 +378,12 @@ export function CustomerSpendScreen() {
             {tc(step)}
           </Text>
         ))}
-        <SpendFilePicker busy={busy} onPress={onNativePick} styles={styles} tc={tc} />
+        <SpendFilePicker
+          busy={busy}
+          onPress={onNativePick}
+          styles={styles}
+          tc={tc}
+        />
       </View>
 
       <View style={styles.card}>
@@ -387,7 +398,12 @@ export function CustomerSpendScreen() {
             "Kasikorn and BAY rows come in that file. We never ask for a bank login.",
           )}
         </Text>
-        <SpendFilePicker busy={busy} onPress={onNativePick} styles={styles} tc={tc} />
+        <SpendFilePicker
+          busy={busy}
+          onPress={onNativePick}
+          styles={styles}
+          tc={tc}
+        />
       </View>
 
       <View style={styles.card}>
@@ -397,7 +413,12 @@ export function CustomerSpendScreen() {
             {tc(step)}
           </Text>
         ))}
-        <SpendFilePicker busy={busy} onPress={onNativePick} styles={styles} tc={tc} />
+        <SpendFilePicker
+          busy={busy}
+          onPress={onNativePick}
+          styles={styles}
+          tc={tc}
+        />
       </View>
 
       <View style={styles.card}>
@@ -407,7 +428,12 @@ export function CustomerSpendScreen() {
             "Pick a slip photo. We read the QR first, then the printed amount if there is no QR.",
           )}
         </Text>
-        <SpendFilePicker busy={busy} onPress={onNativePick} styles={styles} tc={tc} />
+        <SpendFilePicker
+          busy={busy}
+          onPress={onNativePick}
+          styles={styles}
+          tc={tc}
+        />
       </View>
 
       <View style={styles.card}>

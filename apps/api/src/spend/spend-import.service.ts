@@ -53,6 +53,13 @@ export class SpendImportService implements OnModuleInit {
     await this.ensureIndexReady();
   }
 
+  async countSucceeded(userId: string): Promise<number> {
+    return this.jobModel.countDocuments({
+      user_id: new Types.ObjectId(userId),
+      status: 'succeeded',
+    });
+  }
+
   async enqueue(
     userId: string,
     buf: Buffer,

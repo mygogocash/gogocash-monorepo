@@ -213,6 +213,7 @@ describe("i18n screen copy coverage — GoGoSpend", () => {
       "Upload CSV, XLS, or a PromptPay slip",
       "This app build cannot pick files yet. Update GoGoCash, or open in the browser.",
       "Share this month on LINE",
+      "Share unlocks after 20 successful imports",
       "Could not open LINE to share this month.",
       "Add my GoGoCash purchases",
       "Could not add cashback purchases. Try again.",

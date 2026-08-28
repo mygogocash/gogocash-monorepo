@@ -10,7 +10,23 @@ export type ProductAccessMe = {
 const ACCESS_TIMEOUT_MS = 2_500;
 const DENIED: ProductAccessMe = { spend: false, compare: false };
 
-let lastGood: ProductAccessMe = DENIED;
+const lastGoodBySession = new Map<string, ProductAccessMe>();
+
+/** Session-scoped cache key. Never stores the token. */
+export function productAccessSessionKey(accessToken?: string | null): string {
+  const token = accessToken?.trim() ?? "";
+  if (!token) return "guest";
+  let hash = 2166136261;
+  for (let i = 0; i < token.length; i += 1) {
+    hash ^= token.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `auth:${token.length}:${(hash >>> 0).toString(16)}`;
+}
+
+function cachedAccess(sessionKey: string): ProductAccessMe {
+  return lastGoodBySession.get(sessionKey) ?? DENIED;
+}
 
 export function parseProductAccessMe(payload: unknown): ProductAccessMe | null {
   if (typeof payload !== "object" || payload === null) return null;
@@ -26,7 +42,9 @@ export async function fetchProductAccessMe(
   accessToken?: string | null,
   fetchImpl: typeof fetch = fetch,
 ): Promise<ProductAccessMe> {
-  if (!apiUrl) return lastGood;
+  const sessionKey = productAccessSessionKey(accessToken);
+  const cached = cachedAccess(sessionKey);
+  if (!apiUrl) return cached;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), ACCESS_TIMEOUT_MS);
   try {
@@ -37,27 +55,35 @@ export async function fetchProductAccessMe(
       `${apiUrl.replace(/\/+$/, "")}/product-access/me`,
       { headers, signal: controller.signal },
     );
-    if (!response.ok) return lastGood;
+    if (!response.ok) return cached;
     const parsed = parseProductAccessMe(await response.json());
-    if (!parsed) return lastGood;
-    lastGood = parsed;
+    if (!parsed) return cached;
+    lastGoodBySession.set(sessionKey, parsed);
     return parsed;
   } catch {
-    return lastGood;
+    return cached;
   } finally {
     clearTimeout(timeout);
   }
 }
 
 export function resetProductAccessMeForTests(): void {
-  lastGood = DENIED;
+  lastGoodBySession.clear();
 }
 
 export function useProductAccessMe(): ProductAccessMe {
   const session = useMobileSessionSnapshot();
   const token =
     typeof session?.access_token === "string" ? session.access_token : "";
-  const [access, setAccess] = useState<ProductAccessMe>(lastGood);
+  const sessionKey = productAccessSessionKey(token);
+  const [access, setAccess] = useState<ProductAccessMe>(() =>
+    cachedAccess(sessionKey),
+  );
+  const [seenKey, setSeenKey] = useState(sessionKey);
+  if (seenKey !== sessionKey) {
+    setSeenKey(sessionKey);
+    setAccess(cachedAccess(sessionKey));
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -67,7 +93,7 @@ export function useProductAccessMe(): ProductAccessMe {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [sessionKey, token]);
 
   return access;
 }

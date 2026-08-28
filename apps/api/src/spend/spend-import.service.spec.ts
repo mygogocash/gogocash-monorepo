@@ -197,6 +197,26 @@ describe('SpendImportService enqueue', () => {
     );
   });
 
+  it('counts succeeded import jobs for LINE pie share unlock', async () => {
+    const buf = readFileSync(path.join(FIXTURES, 'meowjot-export-sample.csv'));
+    const { service, jobModel } = makeImportService({
+      _id: new Types.ObjectId(),
+      user_id: USER_ID,
+      payload: buf,
+      filename: 'Export_sample.csv',
+      status: 'succeeded',
+    });
+    jobModel.countDocuments.mockResolvedValue(20);
+
+    await expect(service.countSucceeded(USER_ID.toHexString())).resolves.toBe(
+      20,
+    );
+    expect(jobModel.countDocuments).toHaveBeenCalledWith({
+      user_id: USER_ID,
+      status: 'succeeded',
+    });
+  });
+
   it('maps a unique in-flight collision on retry to IN_FLIGHT', async () => {
     const buf = readFileSync(path.join(FIXTURES, 'meowjot-export-sample.csv'));
     const jobId = new Types.ObjectId();
@@ -246,6 +266,7 @@ function makeImportService(claimed: {
     updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
     findOne: jest.fn(),
     create: jest.fn(),
+    countDocuments: jest.fn().mockResolvedValue(0),
   };
   const walletModel = {
     createIndexes: jest.fn().mockResolvedValue([]),

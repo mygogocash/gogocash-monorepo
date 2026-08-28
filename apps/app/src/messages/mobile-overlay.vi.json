@@ -777,6 +777,7 @@
   "spendPickFile": "Tải CSV, XLS hoặc phiếu PromptPay",
   "spendPickerUnavailable": "Bản ứng dụng này chưa chọn được file. Hãy cập nhật GoGoCash hoặc mở trên trình duyệt.",
   "spendShareLine": "Chia sẻ tháng này trên LINE",
+  "spendShareLocked": "Chia sẻ mở sau 20 lần nhập thành công",
   "spendShareLineFail": "Không mở được LINE để chia sẻ tháng này.",
   "spendAutolog": "Thêm giao dịch từ hoàn tiền GoGoCash",
   "spendAutologDone": "Đã thêm giao dịch từ lịch sử hoàn tiền.",

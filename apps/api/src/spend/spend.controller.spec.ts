@@ -68,8 +68,42 @@ describe('SpendController allowlist', () => {
 
     await expect(
       controller.summary(reqWithSub(USER_ID), '2025-12'),
-    ).resolves.toMatchObject({ expense_minor: 29000, month: '2025-12' });
+    ).resolves.toMatchObject({
+      expense_minor: 29000,
+      month: '2025-12',
+      successful_import_count: 0,
+    });
     expect(spend.summary).toHaveBeenCalledWith(USER_ID, '2025-12');
+  });
+
+  it('attaches successful import count for the LINE share gate', async () => {
+    const spend = {
+      summary: jest.fn().mockResolvedValue({
+        month: '2025-12',
+        expense_minor: 0,
+        income_minor: 0,
+        pie: [],
+        tx_count: 0,
+      }),
+      listTxs: jest.fn(),
+      addTx: jest.fn(),
+    };
+    const controller = new SpendController(
+      spend as unknown as SpendService,
+      {
+        enqueue: jest.fn(),
+        getJob: jest.fn(),
+        countSucceeded: jest.fn().mockResolvedValue(20),
+      } as unknown as SpendImportService,
+      { status: jest.fn(), startConnect: jest.fn() } as never,
+      {
+        canUse: jest.fn().mockResolvedValue(true),
+      } as unknown as ProductAccessService,
+    );
+
+    await expect(
+      controller.summary(reqWithSub(USER_ID), '2025-12'),
+    ).resolves.toMatchObject({ successful_import_count: 20 });
   });
 });
 
@@ -82,6 +116,7 @@ function makeController(
     {
       enqueue: jest.fn(),
       getJob: jest.fn(),
+      countSucceeded: jest.fn().mockResolvedValue(0),
     } as unknown as SpendImportService,
     { status: jest.fn(), startConnect: jest.fn() } as never,
     {

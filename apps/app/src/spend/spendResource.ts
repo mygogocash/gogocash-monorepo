@@ -1,5 +1,6 @@
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { getMobileEnv } from "@mobile/config/env";
+import { planSpendAutologFromListCheck } from "@mobile/spend/spendAutolog";
 
 export type SpendTxType = "expense" | "income" | "transfer";
 
@@ -9,6 +10,7 @@ export type SpendSummary = {
   income_minor: number;
   pie: Array<{ category: string; amount_minor: number }>;
   tx_count: number;
+  successful_import_count: number;
 };
 
 export type SpendTxRow = {
@@ -43,12 +45,17 @@ async function requireSpendClient() {
   return client;
 }
 
-export async function fetchSpendSummary(
-  month?: string,
-): Promise<SpendSummary> {
+export async function fetchSpendSummary(month?: string): Promise<SpendSummary> {
   const client = await requireSpendClient();
   const query = month ? `?month=${encodeURIComponent(month)}` : "";
-  return client.get<SpendSummary>(`/spend/summary${query}`);
+  const payload = await client.get<SpendSummary>(`/spend/summary${query}`);
+  const successfulImportCount = Number(payload?.successful_import_count);
+  return {
+    ...payload,
+    successful_import_count: Number.isFinite(successfulImportCount)
+      ? successfulImportCount
+      : 0,
+  };
 }
 
 export async function fetchSpendTxs(month?: string): Promise<SpendTxRow[]> {
@@ -120,50 +127,12 @@ export async function autologCashbackPurchases(): Promise<{
     "/withdraw/list-check",
     {},
   );
-  const conversions = Array.isArray(payload.allConversions)
-    ? payload.allConversions
-    : [];
   let added = 0;
   let skipped = 0;
-  for (const raw of conversions) {
-    if (!raw || typeof raw !== "object") continue;
-    const row = raw as Record<string, unknown>;
-    const status = String(row.conversion_status ?? "").toLowerCase();
-    if (status === "rejected" || status === "declined") continue;
-    const sale = Number(row.sale_amount);
-    if (!Number.isFinite(sale) || sale <= 0) continue;
-    const occurredOn = spendOccurredOn(
-      row.datetime_conversion ?? row.createdAt,
-    );
-    const conversionId = String(
-      row.conversion_id ?? row._id ?? `${occurredOn}-${sale}`,
-    );
-    const result = await addSpendTx({
-      amount_minor: Math.round(sale * 100),
-      type: "expense",
-      occurred_on: occurredOn,
-      category: "Shopping",
-      merchant: String(
-        row.offer_name_display || row.offer_name || "Cashback",
-      ).slice(0, 120),
-      note: `cashback:${conversionId}`,
-      source: "autolog",
-    });
+  for (const row of planSpendAutologFromListCheck(payload)) {
+    const result = await addSpendTx(row);
     if (result.duplicate) skipped += 1;
     else added += 1;
   }
   return { added, skipped };
-}
-
-function spendOccurredOn(value: unknown): string {
-  const ms =
-    typeof value === "number"
-      ? value
-      : typeof value === "string"
-        ? Date.parse(value)
-        : value instanceof Date
-          ? value.getTime()
-          : NaN;
-  const stamp = Number.isFinite(ms) ? ms : Date.now();
-  return new Date(stamp + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }

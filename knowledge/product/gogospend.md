@@ -25,11 +25,14 @@ Ticket: GitHub #2121 / Linear GGC-292.
 - Salt Edge / bank Open API is honest-unavailable until paid
   `SALT_EDGE_APP_ID` + `SALT_EDGE_SECRET` exist. We never store bank
   passwords (`store_credentials: false`) and never fake a bank session.
-- Autolog copies `sale_amount` from `/withdraw/list-check` into the diary.
+- Autolog is **income-only on approved** cashback (`payoutNew` / `payout` /
+  `base_payout` satang). Never pending. Never GMV `sale_amount` as an expense.
+  Skip when an imported row already has the same merchant + day + amount.
 - Missed-cashback CTA when a merchant matches an approved offer.
 - Compare tag on travel-like rows. CTA opens `/compare` only when Compare
   is enabled.
-- LINE pie share uses the OS share sheet.
+- LINE pie share uses the OS share sheet and stays locked until the member has
+  20 successful import jobs (`successful_import_count` on `/spend/summary`).
 - Original files are not stored on R2. The import job holds the bytes in Mongo
   until parse, then `$unset`s `payload`.
 - Upload cap 12 MiB (Mongo BSON 16 MiB).

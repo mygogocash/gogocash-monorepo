@@ -8,6 +8,9 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-08-28** — GoGoSpend P1: autolog is approved cashback income (never GMV
+  expense); LINE pie share unlocks after 20 successful imports; product-access
+  last-good is per session so grants cannot leak across logins.
 - **2026-08-28** — Admin **Product access** (`/product-access`): Spend/Compare
   Off / Allowlist / Everyone. Empty allowlist = nobody. Customer JS Compare is
   fail-open. `COMPARE_ENABLED` stays the Railway API brake.

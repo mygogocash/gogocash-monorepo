@@ -164,6 +164,17 @@ export class SpendService {
       input.source === 'autolog' ? 'autolog' : 'manual';
     const merchant = input.merchant ?? '';
     const note = input.note ?? '';
+    if (source === 'autolog') {
+      const importedDup = await this.findImportedDup(
+        userOid,
+        input.occurred_on,
+        input.amount_minor,
+        merchant,
+      );
+      if (importedDup) {
+        return { id: importedDup, duplicate: true };
+      }
+    }
     const tags = withCompareTag([], categoryName, merchant, note);
     const row = {
       occurred_on: input.occurred_on,
@@ -212,6 +223,27 @@ export class SpendService {
         .lean();
       return { id: String(existing?._id ?? fingerprint), duplicate: true };
     }
+  }
+
+  private async findImportedDup(
+    userOid: Types.ObjectId,
+    occurredOn: string,
+    amountMinor: number,
+    merchant: string,
+  ): Promise<string | null> {
+    const candidates = await this.txModel
+      .find({
+        user_id: userOid,
+        occurred_on: occurredOn,
+        amount_minor: amountMinor,
+        source: { $ne: 'autolog' },
+      })
+      .lean();
+    const needle = normalizeMerchant(merchant);
+    const hit = candidates.find(
+      (row) => normalizeMerchant(String(row.merchant ?? '')) === needle,
+    );
+    return hit ? String(hit._id) : null;
   }
 
   private async matchMissedCashback(

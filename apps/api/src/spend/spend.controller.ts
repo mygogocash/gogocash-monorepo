@@ -94,7 +94,11 @@ export class SpendController {
   @Get('summary')
   async summary(@Req() req: Request, @Query('month') month?: string) {
     const userId = await this.requireAllowlisted(req);
-    return this.spend.summary(userId, month || currentBangkokMonth());
+    const [body, successful_import_count] = await Promise.all([
+      this.spend.summary(userId, month || currentBangkokMonth()),
+      this.imports.countSucceeded(userId),
+    ]);
+    return { ...body, successful_import_count };
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)

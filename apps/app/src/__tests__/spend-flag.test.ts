@@ -131,6 +131,9 @@ describe("GoGoSpend surfaces (wiring)", () => {
     expect(screen).toContain("Spendee");
     expect(screen).toContain("Money Lover");
     expect(screen).toContain("pickSpendImportFile");
+    expect(screen).toContain("isSpendPieShareUnlocked");
+    expect(screen).toContain("successful_import_count");
+    expect(screen).toContain("Share unlocks after 20 successful imports");
     expect(screen).not.toContain(
       "Open in browser to upload a CSV on this phone.",
     );
