@@ -117,6 +117,35 @@ export type AppChromeView = {
   recorded: AppChromeRecord[];
 };
 
+export type ProductAccessProduct = "spend" | "compare";
+export type ProductAccessMode = "off" | "allowlist" | "everyone";
+
+export type ProductAccessView = {
+  spend: {
+    product: "spend";
+    mode: ProductAccessMode;
+    grant_count: number;
+  };
+  compare: {
+    product: "compare";
+    mode: ProductAccessMode;
+    grant_count: number;
+    api_brake_on: boolean;
+  };
+};
+
+export type ProductAccessGrantRow = {
+  user_id: string;
+  email: string | null;
+  phone: string | null;
+  granted_by: string;
+  granted_at: string | null;
+};
+
+export type ProductAccessGrantsView = {
+  grants: ProductAccessGrantRow[];
+};
+
 export type HomeLayoutView = {
   market: string | null;
   modules: HomeLayoutModule[];
@@ -1357,6 +1386,72 @@ class ApiClient {
       method: "PATCH",
       headers,
       body: JSON.stringify(input),
+    });
+  }
+
+  async getProductAccess(token?: string): Promise<ProductAccessView> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request<ProductAccessView>("/admin/product-access", {
+      method: "GET",
+      headers,
+    });
+  }
+
+  async updateProductAccessMode(
+    product: ProductAccessProduct,
+    mode: ProductAccessMode,
+    token?: string,
+  ): Promise<{ product: ProductAccessProduct; mode: ProductAccessMode }> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request(`/admin/product-access/${product}`, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ mode }),
+    });
+  }
+
+  async getProductAccessGrants(
+    product: ProductAccessProduct,
+    q?: string,
+    token?: string,
+  ): Promise<ProductAccessGrantsView> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const suffix = q?.trim()
+      ? `?q=${encodeURIComponent(q.trim())}`
+      : "";
+    return this.request<ProductAccessGrantsView>(
+      `/admin/product-access/${product}/grants${suffix}`,
+      { method: "GET", headers },
+    );
+  }
+
+  async addProductAccessGrant(
+    product: ProductAccessProduct,
+    userId: string,
+    token?: string,
+  ): Promise<{ product: ProductAccessProduct; user_id: string }> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request(`/admin/product-access/${product}/grants`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ user_id: userId }),
+    });
+  }
+
+  async removeProductAccessGrant(
+    product: ProductAccessProduct,
+    userId: string,
+    token?: string,
+  ): Promise<{ ok: true }> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request(`/admin/product-access/${product}/grants/${userId}`, {
+      method: "DELETE",
+      headers,
     });
   }
 

@@ -347,8 +347,8 @@ railway variables --set 'EXPO_PUBLIC_ENABLE_GOGOPASS=0' --service app-web
 # GoGoSpend (`/spend`). Launched fail-open. Chrome `feature.spend` is the
 # country gate. Pin 0 on app-web only to hide the JS surface.
 # railway variables --set 'EXPO_PUBLIC_ENABLE_SPEND=1' --service app-web
-# GoGoCompare (#2122). Fail-closed. Unset must not enable. Rebuild required.
-# railway variables --set 'EXPO_PUBLIC_ENABLE_COMPARE=0' --service app-web
+# GoGoCompare. Fail-open JS. Chrome + admin product-access decide who sees it.
+# railway variables --set 'EXPO_PUBLIC_ENABLE_COMPARE=1' --service app-web
 # API (runtime): COMPARE_ENABLED=1 to open POST /compare/rank; unset 404s.
 # Web Billing public key (rcb_…). Never bake test_ keys into production images.
 # railway variables --set 'EXPO_PUBLIC_REVENUECAT_WEB_API_KEY=<SET_ME: rcb_…>' --service app-web

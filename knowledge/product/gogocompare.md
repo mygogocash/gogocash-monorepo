@@ -16,11 +16,12 @@ It is **not** a travel scraper. Canonical flow:
 
 | Layer | Default |
 | --- | --- |
-| `EXPO_PUBLIC_ENABLE_COMPARE` | fail-closed: only literal `"1"` |
-| `COMPARE_ENABLED` | fail-closed: only literal `"1"` opens `POST /compare/rank` |
-| `feature.compare` chrome | compiled **hidden** |
+| `EXPO_PUBLIC_ENABLE_COMPARE` | fail-open: only `"0"` hides JS |
+| `COMPARE_ENABLED` | Railway emergency brake: only `"1"` opens `POST /compare/rank` |
+| `feature.compare` chrome | compiled **hidden** — Markets country gate |
+| Admin product-access | Off / Allowlist / Everyone. Empty allowlist = nobody. `/product-access` |
 
-Hosted/store pins stay `"0"`. Production stays dark until founder enable.
+Production stays dark until chrome is live, access is not Off, and `COMPARE_ENABLED=1`.
 
 ## Non-goals
 

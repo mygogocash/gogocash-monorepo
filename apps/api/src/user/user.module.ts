@@ -36,6 +36,7 @@ import {
   GoGoPassEnrollmentPermitSchema,
 } from 'src/customer-billing/schemas/gogopass-enrollment-permit.schema';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
+import { ProductAccessModule } from 'src/product-access/product-access.module';
 import { SpendModule } from 'src/spend/spend.module';
 
 @Module({
@@ -57,6 +58,7 @@ import { SpendModule } from 'src/spend/spend.module';
     LegalDocumentModule,
     AdminScopeModule,
     SpendModule,
+    ProductAccessModule,
   ],
   controllers: [UserController],
   providers: [

@@ -5,6 +5,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { LegalDocumentModule } from 'src/legal-documents/legal-document.module';
+import { ProductAccessModule } from 'src/product-access/product-access.module';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
 import {
@@ -38,6 +39,7 @@ import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 @Module({
   imports: [
     LegalDocumentModule,
+    ProductAccessModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },

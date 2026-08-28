@@ -1,6 +1,7 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import type { Request } from 'express';
 
+import { ProductAccessService } from 'src/product-access/product-access.service';
 import { SpendController } from './spend.controller';
 import { SpendImportService } from './spend-import.service';
 import { SpendService } from './spend.service';
@@ -8,12 +9,7 @@ import { SpendService } from './spend.service';
 const USER_ID = '507f1f77bcf86cd799439011';
 
 describe('SpendController allowlist', () => {
-  afterEach(() => {
-    delete process.env.SPEND_ALLOWLIST_USER_IDS;
-  });
-
-  it('admits every spend read when the allowlist is empty', async () => {
-    delete process.env.SPEND_ALLOWLIST_USER_IDS;
+  it('404s when product access denies the member', async () => {
     const spend = {
       summary: jest.fn().mockResolvedValue({
         month: '2025-12',
@@ -25,38 +21,23 @@ describe('SpendController allowlist', () => {
       listTxs: jest.fn(),
       addTx: jest.fn(),
     };
-    const imports = { enqueue: jest.fn(), getJob: jest.fn() };
-    const bankLink = { status: jest.fn(), startConnect: jest.fn() };
-    const controller = new SpendController(
-      spend as unknown as SpendService,
-      imports as unknown as SpendImportService,
-      bankLink as never,
-    );
+    const controller = makeController(spend, false);
 
     await expect(
       controller.summary(reqWithSub(USER_ID), '2025-12'),
-    ).resolves.toMatchObject({ month: '2025-12' });
-    expect(spend.summary).toHaveBeenCalledWith(USER_ID, '2025-12');
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(spend.summary).not.toHaveBeenCalled();
   });
 
   it('401s when the session has no subject', async () => {
-    process.env.SPEND_ALLOWLIST_USER_IDS = USER_ID;
     const spend = { summary: jest.fn(), listTxs: jest.fn(), addTx: jest.fn() };
-    const controller = new SpendController(
-      spend as unknown as SpendService,
-      {
-        enqueue: jest.fn(),
-        getJob: jest.fn(),
-      } as unknown as SpendImportService,
-      { status: jest.fn(), startConnect: jest.fn() } as never,
-    );
+    const controller = makeController(spend, true);
     await expect(
       controller.summary({ user: {} } as Request, '2025-12'),
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
-  it('forwards an allowlisted add then summary in satang', async () => {
-    process.env.SPEND_ALLOWLIST_USER_IDS = USER_ID;
+  it('forwards an allowed add then summary in satang', async () => {
     const spend = {
       summary: jest.fn().mockResolvedValue({
         month: '2025-12',
@@ -68,14 +49,7 @@ describe('SpendController allowlist', () => {
       listTxs: jest.fn(),
       addTx: jest.fn().mockResolvedValue({ id: 'abc' }),
     };
-    const controller = new SpendController(
-      spend as unknown as SpendService,
-      {
-        enqueue: jest.fn(),
-        getJob: jest.fn(),
-      } as unknown as SpendImportService,
-      { status: jest.fn(), startConnect: jest.fn() } as never,
-    );
+    const controller = makeController(spend, true);
 
     await expect(
       controller.addTx(reqWithSub(USER_ID), {
@@ -98,6 +72,21 @@ describe('SpendController allowlist', () => {
     expect(spend.summary).toHaveBeenCalledWith(USER_ID, '2025-12');
   });
 });
+
+function makeController(
+  spend: Record<string, unknown>,
+  allowed: boolean,
+): SpendController {
+  return new SpendController(
+    spend as unknown as SpendService,
+    {
+      enqueue: jest.fn(),
+      getJob: jest.fn(),
+    } as unknown as SpendImportService,
+    { status: jest.fn(), startConnect: jest.fn() } as never,
+    { canUse: jest.fn().mockResolvedValue(allowed) } as unknown as ProductAccessService,
+  );
+}
 
 function reqWithSub(sub: string): Request {
   return { user: { sub } } as unknown as Request;

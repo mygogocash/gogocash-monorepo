@@ -8,6 +8,9 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-08-28** — Admin **Product access** (`/product-access`): Spend/Compare
+  Off / Allowlist / Everyone. Empty allowlist = nobody. Customer JS Compare is
+  fail-open. `COMPARE_ENABLED` stays the Railway API brake.
 - **2026-08-27** — Merged GoGoCompare P0/P1 (#2122) onto Spend: paste-and-rank
   `POST /compare/rank` is fail-closed (`COMPARE_ENABLED` +
   `EXPO_PUBLIC_ENABLE_COMPARE` literal `"1"`). Chrome `feature.compare` stays

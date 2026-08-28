@@ -14,6 +14,7 @@ import {
   isCompareEnabled,
   isSpendEnabled,
 } from "@mobile/config/featureFlags";
+import { useProductAccessMe } from "@mobile/productAccess";
 import { useRegion } from "@mobile/i18n/LocaleProvider";
 import { resolveBottomNavMarket } from "@mobile/navigation/bottomNavMarketItems";
 import { useEffect, useState } from "react";
@@ -261,13 +262,18 @@ export function useMarketGoLinkMode(): ChromeGoLinkMode {
 
 export function useMarketSpendEnabled(): boolean {
   const chrome = useSessionAppChrome();
-  return resolveMarketLiveFeature(chrome.features.spend, isSpendEnabled());
+  const access = useProductAccessMe();
+  return (
+    access.spend &&
+    resolveMarketLiveFeature(chrome.features.spend, isSpendEnabled())
+  );
 }
 
 export function useMarketCompareEnabled(): boolean {
   const chrome = useSessionAppChrome();
-  return resolveMarketLiveFeature(
-    chrome.features.compare,
-    isCompareEnabled(),
+  const access = useProductAccessMe();
+  return (
+    access.compare &&
+    resolveMarketLiveFeature(chrome.features.compare, isCompareEnabled())
   );
 }

@@ -109,6 +109,7 @@ const ROUTE_VIEW_PERMISSION: { prefix: string; permission: Permission }[] = [
   // `/markets` does not swallow `/market-availability` (no `/markets/` prefix
   // match). Keep the two old prefixes in v1 so the redirect pages stay gated.
   { prefix: "/markets", permission: "adminUsers:manage" },
+  { prefix: "/product-access", permission: "adminUsers:manage" },
   { prefix: "/users", permission: "users:view" },
   { prefix: "/membership", permission: "users:view" },
   { prefix: "/subscription", permission: "users:view" },

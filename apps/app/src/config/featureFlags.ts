@@ -244,11 +244,16 @@ export function isBiometricUnlockEnabled(): boolean {
 }
 
 /**
- * #2122 GoGoCompare. Fail-closed like biometric: only the literal `"1"`
- * shows `/compare` and the shop chip. Unset must not enable.
+ * GoGoCompare (`/compare`). Fail-open like Spend: only the literal `"0"`
+ * hides the JS. Country chrome and admin product-access decide who sees it.
+ * COMPARE_ENABLED remains the API emergency brake.
  */
+export function resolveCompareEnabled(value: string | undefined): boolean {
+  return resolveFeatureEnabled(value);
+}
+
 export function isCompareEnabled(): boolean {
-  return process.env.EXPO_PUBLIC_ENABLE_COMPARE === "1";
+  return resolveFeatureEnabled(process.env.EXPO_PUBLIC_ENABLE_COMPARE);
 }
 
 // Which profile menu hrefs are hidden by which flag. Shared by ALL

@@ -76,9 +76,9 @@ ARG EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS=0
 # GoGoSpend (`/spend`). Launched fail-open: no =0 default. Chrome
 # `feature.spend` remains the country gate. Pin 0 on a Railway service to hide.
 ARG EXPO_PUBLIC_ENABLE_SPEND
-# GoGoCompare (`/compare`). Fail-closed: only the literal "1" enables.
-# ARG default 0 plus chrome `feature.compare` hidden. Unset must not enable.
-ARG EXPO_PUBLIC_ENABLE_COMPARE=0
+# GoGoCompare (`/compare`). Fail-open like Spend: no =0 default. Chrome
+# `feature.compare` plus admin product-access decide who sees it. Pin 0 to hide.
+ARG EXPO_PUBLIC_ENABLE_COMPARE
 ARG EXPO_PUBLIC_TELEGRAM_BOT_USERNAME
 ARG EXPO_PUBLIC_TELEGRAM_BOT_ID
 # Not an EXPO_PUBLIC_* value and never inlined into the bundle: it is recorded in

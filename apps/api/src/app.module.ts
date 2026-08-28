@@ -36,6 +36,7 @@ import { AppChromeModule } from './app-chrome/app-chrome.module';
 import { CountriesModule } from './countries/countries.module';
 import { HomeLayoutModule } from './home-layout/home-layout.module';
 import { MarketAvailabilityModule } from './market-availability/market-availability.module';
+import { ProductAccessModule } from './product-access/product-access.module';
 import { SpendModule } from './spend/spend.module';
 import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
 
@@ -51,6 +52,7 @@ import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
     CustomerBillingModule,
     CatalogModule,
     PdpaModule,
+    ProductAccessModule,
     SpendModule,
     CompareModule,
     GolinkModule,

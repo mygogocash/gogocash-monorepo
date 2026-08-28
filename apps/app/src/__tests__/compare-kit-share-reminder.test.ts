@@ -168,7 +168,7 @@ describe("Compare kit screen store wiring", () => {
     expect(src).toContain("compareCopy.shareFailed");
     expect(src).toContain("let cancelled = false");
     expect(src).toContain(
-      "if (!isCompareEnabled() || !kit || !authReady) return",
+      "if (!isCompareEnabled() || !compareLive || !kit || !authReady) return",
     );
     expect(src).toContain("setRankedBySlot({})");
     const mintIdentity = src.indexOf(

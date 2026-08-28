@@ -1,0 +1,44 @@
+import { Module } from '@nestjs/common';
+import { JwtModule } from '@nestjs/jwt';
+import { MongooseModule } from '@nestjs/mongoose';
+
+import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
+import { RolesGuard } from '../admin/roles.guard';
+import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
+import { OptionalFirebaseAuthGuard } from '../auth/optional-firebase-auth.guard';
+import { RateLimitGuard } from '../auth/rate-limit.guard';
+import { User, UserSchema } from '../user/schemas/user.schema';
+
+import { AdminProductAccessController } from './admin-product-access.controller';
+import { ProductAccessMeController } from './product-access-me.controller';
+import { ProductAccessService } from './product-access.service';
+import {
+  ProductAccessGrant,
+  ProductAccessGrantSchema,
+} from './schemas/product-access-grant.schema';
+import {
+  ProductAccess,
+  ProductAccessSchema,
+} from './schemas/product-access.schema';
+
+@Module({
+  imports: [
+    JwtModule.register({ secret: process.env.JWT_SECRET }),
+    MongooseModule.forFeature([
+      { name: ProductAccess.name, schema: ProductAccessSchema },
+      { name: ProductAccessGrant.name, schema: ProductAccessGrantSchema },
+      { name: User.name, schema: UserSchema },
+    ]),
+  ],
+  controllers: [AdminProductAccessController, ProductAccessMeController],
+  providers: [
+    ProductAccessService,
+    AuthAdminGuard,
+    RolesGuard,
+    RateLimitGuard,
+    FirebaseAuthGuard,
+    OptionalFirebaseAuthGuard,
+  ],
+  exports: [ProductAccessService],
+})
+export class ProductAccessModule {}

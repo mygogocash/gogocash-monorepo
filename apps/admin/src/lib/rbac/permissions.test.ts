@@ -125,6 +125,7 @@ describe("permissionForRoute", () => {
     expect(permissionForRoute("/auth-providers")).toBe("adminUsers:manage");
     expect(permissionForRoute("/markets")).toBe("adminUsers:manage");
     expect(permissionForRoute("/markets/VN")).toBe("adminUsers:manage");
+    expect(permissionForRoute("/product-access")).toBe("adminUsers:manage");
     // `/markets` must not swallow the old Availability URL.
     expect(permissionForRoute("/market-availability")).toBe(
       "adminUsers:manage",

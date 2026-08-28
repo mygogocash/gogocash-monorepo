@@ -14,11 +14,12 @@ Issue #2122 / Linear GGC-293. Rank platforms on **จ่ายสุทธิ = 
 
 | Side | Env                          | Open when                                    |
 | ---- | ---------------------------- | -------------------------------------------- |
-| App  | `EXPO_PUBLIC_ENABLE_COMPARE` | literal `"1"` (fail-closed)                  |
+| App  | `EXPO_PUBLIC_ENABLE_COMPARE` | fail-open: only `"0"` hides JS               |
 | API  | `COMPARE_ENABLED`            | literal `"1"` else `POST /compare/rank` 404s |
 | Chrome | `feature.compare`          | compiled **hidden** until Markets cell is live |
+| Access | Admin `/product-access`    | Off / Allowlist / Everyone. Empty = nobody   |
 
-Dockerfile ARG + EAS pins stay `"0"` until founder enable. PostHog flags never gate mint or estimates.
+`COMPARE_ENABLED` is the Railway emergency brake; admin cannot set it. PostHog flags never gate mint or estimates.
 
 ## Rank
 

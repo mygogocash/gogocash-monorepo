@@ -31,6 +31,7 @@ import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot"
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { getMobileEnv } from "@mobile/config/env";
 import { isCompareEnabled } from "@mobile/config/featureFlags";
+import { useMarketCompareEnabled } from "@mobile/navigation/appChrome";
 import { normalizeGoLinkUrl } from "@mobile/features/golink";
 import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
 import { openGoLinkTracked } from "@mobile/features/useGoLinkResolution";
@@ -70,6 +71,7 @@ export function CustomerCompareScreen() {
   const { colors } = useTheme();
   const tc = useCopy();
   const router = useRouter();
+  const compareLive = useMarketCompareEnabled();
   const { isAuthed, ready: authReady } = useAuthGuardSession();
   const session = useMobileSessionSnapshot();
   const { region } = useRegion();
@@ -86,9 +88,9 @@ export function CustomerCompareScreen() {
   const { show: showToast } = useToast();
 
   useEffect(() => {
-    if (!isCompareEnabled()) return;
+    if (!isCompareEnabled() || !compareLive) return;
     trackCompareKitOpen({ kitId: "paste" });
-  }, []);
+  }, [compareLive]);
 
   const winner = useMemo(
     () => ranked?.find((item) => item.is_winner) ?? null,
@@ -155,7 +157,7 @@ export function CustomerCompareScreen() {
   handleRankRef.current = handleRank;
 
   useEffect(() => {
-    if (!isCompareEnabled() || !authReady) return;
+    if (!isCompareEnabled() || !compareLive || !authReady) return;
     const becameAuthed = isAuthed && !prevAuthedRef.current;
     const becameGuest = !isAuthed && prevAuthedRef.current;
     prevAuthedRef.current = isAuthed;
@@ -169,7 +171,7 @@ export function CustomerCompareScreen() {
     }
     if (!becameAuthed) return;
     void handleRankRef.current({ silentEmpty: true, force: true });
-  }, [authReady, isAuthed]);
+  }, [authReady, isAuthed, compareLive]);
 
   const handleWinner = async () => {
     if (!shopNowItem?.mintable || !shopNowItem.shop_id) return;
@@ -254,7 +256,7 @@ export function CustomerCompareScreen() {
     setConsentWallOffer(null);
   };
 
-  if (!isCompareEnabled()) {
+  if (!isCompareEnabled() || !compareLive) {
     return <Redirect href="/" />;
   }
 

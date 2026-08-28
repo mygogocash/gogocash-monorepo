@@ -38,7 +38,7 @@ import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard
 import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 import { SPEND_MAX_UPLOAD_BYTES, SPEND_TX_TYPES } from '@gogocash/contracts';
 
-import { isSpendAllowlisted } from './spend-allowlist';
+import { ProductAccessService } from 'src/product-access/product-access.service';
 import { SpendBankLinkService } from './spend-bank-link.service';
 import { SpendImportService } from './spend-import.service';
 import { SpendService } from './spend.service';
@@ -84,6 +84,7 @@ export class SpendController {
     private readonly spend: SpendService,
     private readonly imports: SpendImportService,
     private readonly bankLink: SpendBankLinkService,
+    private readonly productAccess: ProductAccessService,
   ) {}
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
@@ -92,7 +93,7 @@ export class SpendController {
   @ApiBearerAuth()
   @Get('summary')
   async summary(@Req() req: Request, @Query('month') month?: string) {
-    const userId = this.requireAllowlisted(req);
+    const userId = await this.requireAllowlisted(req);
     return this.spend.summary(userId, month || currentBangkokMonth());
   }
 
@@ -102,7 +103,7 @@ export class SpendController {
   @ApiBearerAuth()
   @Get('txs')
   async listTxs(@Req() req: Request, @Query('month') month?: string) {
-    const userId = this.requireAllowlisted(req);
+    const userId = await this.requireAllowlisted(req);
     return this.spend.listTxs(userId, month || currentBangkokMonth());
   }
 
@@ -112,7 +113,7 @@ export class SpendController {
   @ApiBearerAuth()
   @Post('txs')
   async addTx(@Req() req: Request, @Body() body: AddSpendTxDto) {
-    const userId = this.requireAllowlisted(req);
+    const userId = await this.requireAllowlisted(req);
     return this.spend.addTx(userId, body);
   }
 
@@ -134,7 +135,7 @@ export class SpendController {
     @Req() req: Request,
     @UploadedFile() file: Express.Multer.File,
   ) {
-    const userId = this.requireAllowlisted(req);
+    const userId = await this.requireAllowlisted(req);
     if (!file?.buffer?.length) {
       throw new NotFoundException();
     }
@@ -150,8 +151,8 @@ export class SpendController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Get('bank-link')
-  bankLinkStatus(@Req() req: Request) {
-    const userId = this.requireAllowlisted(req);
+  async bankLinkStatus(@Req() req: Request) {
+    const userId = await this.requireAllowlisted(req);
     return this.bankLink.status(userId);
   }
 
@@ -161,7 +162,7 @@ export class SpendController {
   @ApiBearerAuth()
   @Post('bank-link/connect')
   async startBankLink(@Req() req: Request) {
-    const userId = this.requireAllowlisted(req);
+    const userId = await this.requireAllowlisted(req);
     try {
       return await this.bankLink.startConnect(userId);
     } catch (error) {
@@ -176,7 +177,7 @@ export class SpendController {
   @ApiBearerAuth()
   @Get('imports/:id')
   async getImport(@Req() req: Request, @Param('id') id: string) {
-    const userId = this.requireAllowlisted(req);
+    const userId = await this.requireAllowlisted(req);
     const job = await this.imports.getJob(userId, id);
     if (!job) throw new NotFoundException();
     return {
@@ -189,13 +190,13 @@ export class SpendController {
     };
   }
 
-  private requireAllowlisted(req: Request): string {
+  private async requireAllowlisted(req: Request): Promise<string> {
     const user = req['user'] as { sub?: string } | undefined;
     const sub = user?.sub?.trim();
     if (!sub) {
       throw new UnauthorizedException('Authenticated subject missing');
     }
-    if (!isSpendAllowlisted(sub)) {
+    if (!(await this.productAccess.canUse('spend', sub))) {
       throw new NotFoundException();
     }
     return sub;

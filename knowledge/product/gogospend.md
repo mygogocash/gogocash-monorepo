@@ -43,7 +43,7 @@ Ticket: GitHub #2121 / Linear GGC-292.
 | --- | --- | --- |
 | `EXPO_PUBLIC_ENABLE_SPEND` | launched fail-open | Hosted bake is `"1"`. Literal `"0"` hides the JS. |
 | `feature.spend` chrome | compiled **hidden** | Admin Markets cell. Country gate. Absent rows mean Off. |
-| `SPEND_ALLOWLIST_USER_IDS` | empty = everyone | A non-empty list is the dogfood brake. |
+| Admin product-access | Off / Allowlist / Everyone | Empty allowlist = nobody. `/product-access`. Env `SPEND_ALLOWLIST_USER_IDS` seeds grants once. |
 
 Entry points: Profile menu row `GoGoSpend` → `/spend`, Home strip next to the
 MyCashback setup banner. Home, Wallet, Profile tabs never move. No 6th tab.

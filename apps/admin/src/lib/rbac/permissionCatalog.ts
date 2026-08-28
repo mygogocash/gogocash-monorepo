@@ -234,6 +234,7 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
       "/market-availability",
       "/app-menu",
       "/markets",
+      "/product-access",
     ],
     implies: [viewOf("adminUsers")],
   }),

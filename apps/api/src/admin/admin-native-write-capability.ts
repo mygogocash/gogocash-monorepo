@@ -77,6 +77,12 @@ export const ADMIN_NATIVE_WRITE_CAPABILITIES = {
    * review; do not add this to ADMIN_NATIVE_WRITE_APPROVALS.
    */
   TRACKING_LIVENESS_WRITE: 'tracking.liveness',
+  /**
+   * PATCH/POST/DELETE /admin/product-access — Spend/Compare who-can-use.
+   * Declared so native sessions stay refused until a separate review; do
+   * not add this to ADMIN_NATIVE_WRITE_APPROVALS.
+   */
+  PRODUCT_ACCESS_WRITE: 'product.access',
 } as const;
 
 export type AdminNativeWriteCapabilityName =

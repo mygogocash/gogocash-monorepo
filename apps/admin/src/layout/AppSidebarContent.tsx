@@ -275,6 +275,12 @@ export const navItems: NavItem[] = [
         pro: false,
         permission: "adminUsers:manage",
       },
+      {
+        name: "Product access",
+        path: "/product-access",
+        pro: false,
+        permission: "adminUsers:manage",
+      },
     ],
   },
   {

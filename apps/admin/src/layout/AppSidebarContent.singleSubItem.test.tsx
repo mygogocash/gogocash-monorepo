@@ -89,7 +89,6 @@ describe("sidebar > a menu with a single visible sub-item", () => {
       ["Withdraw Management", "/withdraw"],
       ["Social Login", "/auth-providers"],
       ["Fee", "/fee"],
-      ["Markets", "/markets"],
     ];
 
     for (const [label, href] of expected) {

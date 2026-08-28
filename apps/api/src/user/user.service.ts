@@ -15,6 +15,7 @@ import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-deletion.service';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
+import { ProductAccessService } from 'src/product-access/product-access.service';
 import { SpendImportService } from 'src/spend/spend-import.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -177,6 +178,7 @@ export class UserService {
     private readonly storedMediaService: StoredMediaService,
     private readonly goGoPassAccountLifecycle: GoGoPassAccountLifecycleService,
     @Optional() private readonly spendImport?: SpendImportService,
+    @Optional() private readonly productAccess?: ProductAccessService,
     @Optional() private readonly analytics?: AnalyticsService,
     @Optional()
     private readonly posthogPersonDeletion?: PosthogPersonDeletionService,
@@ -662,6 +664,16 @@ export class UserService {
       } catch (error) {
         this.deletionLogger.error(
           `Spend diary purge failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      try {
+        await this.productAccess?.purgeForUser(user._id);
+      } catch (error) {
+        this.deletionLogger.error(
+          `Product-access grant purge failed for user ${userIdHex} — retrying next run`,
           error instanceof Error ? error.stack : String(error),
         );
         continue;

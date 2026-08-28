@@ -14,33 +14,32 @@ describe("isCompareEnabled", () => {
     vi.unstubAllEnvs();
   });
 
-  it("given unset > then Compare stays hidden", () => {
+  it("given unset > then Compare JS is on (fail-open)", () => {
     delete process.env.EXPO_PUBLIC_ENABLE_COMPARE;
+    expect(isCompareEnabled()).toBe(true);
+  });
+
+  it('given the literal "0" > then Compare JS is hidden', () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_COMPARE", "0");
     expect(isCompareEnabled()).toBe(false);
   });
 
-  it('given any value other than the literal "1" > then Compare stays hidden', () => {
-    for (const value of ["", "0", "true", "yes", "on"]) {
-      vi.stubEnv("EXPO_PUBLIC_ENABLE_COMPARE", value);
-      expect(isCompareEnabled()).toBe(false);
-    }
-  });
-
-  it('given the literal "1" > then Compare is on', () => {
+  it('given "1" > then Compare JS is on', () => {
     vi.stubEnv("EXPO_PUBLIC_ENABLE_COMPARE", "1");
     expect(isCompareEnabled()).toBe(true);
   });
 });
 
-describe("Compare fail-closed pins", () => {
-  it("pins ARG=0 in both web Dockerfiles", () => {
+describe("Compare fail-open pins", () => {
+  it("declares ARG without =0 in both web Dockerfiles", () => {
     for (const file of ["Dockerfile.web.railway", "Dockerfile.web.depot"]) {
       const src = fs.readFileSync(path.join(mobileRoot, file), "utf8");
-      expect(src).toMatch(/^ARG EXPO_PUBLIC_ENABLE_COMPARE=0$/m);
+      expect(src).toMatch(/^ARG EXPO_PUBLIC_ENABLE_COMPARE$/m);
+      expect(src).not.toMatch(/^ARG EXPO_PUBLIC_ENABLE_COMPARE=0$/m);
     }
   });
 
-  it("pins 0 on unlaunched EAS profiles", () => {
+  it("does not pin 0 on launched EAS profiles", () => {
     const eas = JSON.parse(
       fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
     ) as { build: Record<string, { env?: Record<string, string> }> };
@@ -52,7 +51,7 @@ describe("Compare fail-closed pins", () => {
       "gototrack",
       "production",
     ]) {
-      expect(eas.build[name].env?.EXPO_PUBLIC_ENABLE_COMPARE).toBe("0");
+      expect(eas.build[name].env?.EXPO_PUBLIC_ENABLE_COMPARE).not.toBe("0");
     }
   });
 
@@ -64,7 +63,7 @@ describe("Compare fail-closed pins", () => {
     expect(runbook).toContain("`COMPARE_ENABLED`");
   });
 
-  it("hides the shop chip and /compare behind isCompareEnabled", () => {
+  it("hides the shop chip and /compare behind isCompareEnabled and chrome", () => {
     const shop = fs.readFileSync(
       path.join(mobileRoot, "src/screens/CustomerShopDetailScreen.tsx"),
       "utf8",
@@ -80,6 +79,7 @@ describe("Compare fail-closed pins", () => {
     expect(shop).toContain("isCompareEnabled()");
     expect(shop).toContain('href="/compare"');
     expect(screen).toContain("isCompareEnabled()");
+    expect(screen).toContain("useMarketCompareEnabled");
     expect(screen).toContain('Redirect href="/"');
     expect(kit).toContain("isCompareEnabled()");
     expect(kit).toContain('Redirect href="/"');

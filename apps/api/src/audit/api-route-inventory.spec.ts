@@ -274,13 +274,17 @@ describe('API route inventory', () => {
     // /spend/bank-link/connect (Firebase + terms). Public POST
     // /spend/bank-link/callbacks is the Salt Edge success/notify URL; we
     // re-fetch the connection instead of trusting the body.
+    // +2 controllers / +6 paths / +5 role_gated / +1 public 2026-08-28:
+    // Admin product-access (Spend/Compare Off|Allowlist|Everyone + grants)
+    // plus public GET /product-access/me (OptionalFirebaseAuth). Empty
+    // allowlist admits nobody. COMPARE_ENABLED remains the API brake.
     expect(inventory.counts).toEqual({
-      total: 453,
-      controllers: 69,
-      paths: 393,
-      public: 72,
+      total: 459,
+      controllers: 71,
+      paths: 398,
+      public: 73,
       authenticated: 105,
-      role_gated: 269,
+      role_gated: 274,
       partner_scoped: 1,
       internal: 6,
     });
@@ -359,6 +363,23 @@ describe('API route inventory', () => {
       classification: 'public',
       guards: ['OptionalFirebaseAuthGuard', 'RateLimitGuard'],
       roles: [],
+    });
+    expect(findRoute(inventory, 'GET', '/product-access/me')).toMatchObject({
+      classification: 'public',
+      guards: ['OptionalFirebaseAuthGuard', 'RateLimitGuard'],
+      roles: [],
+    });
+    expect(findRoute(inventory, 'GET', '/admin/product-access')).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['viewer'],
+    });
+    expect(
+      findRoute(inventory, 'PATCH', '/admin/product-access/{product}'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
     });
     expect(findRoute(inventory, 'POST', '/gototrack/detect')).toMatchObject({
       classification: 'authenticated',

@@ -2133,6 +2133,30 @@ function handleMockGET(
     return ok(mockAppChromeView());
   }
 
+  if (path[0] === "admin" && path[1] === "product-access") {
+    if (path.length === 2) {
+      return ok(mockProductAccessView());
+    }
+    if (path[3] === "grants" && path.length === 4) {
+      const product = path[2];
+      if (product !== "spend" && product !== "compare") {
+        return jsonErr(404, { message: "Unknown product" });
+      }
+      const q = String(searchParams.get("q") ?? "")
+        .trim()
+        .toLowerCase();
+      const grants = mockProductAccessGrants[product].filter((row) => {
+        if (!q) return true;
+        return (
+          row.user_id.includes(q) ||
+          (row.email ?? "").toLowerCase().includes(q) ||
+          (row.phone ?? "").toLowerCase().includes(q)
+        );
+      });
+      return ok({ grants });
+    }
+  }
+
   if (path[0] === "admin" && path[1] === "countries") {
     return ok({ countries: mockCountries.map((row) => ({ ...row })) });
   }
@@ -2161,6 +2185,38 @@ async function handleMockPOST(
 
   // Notification inbox read-state. Shared across admins, exactly as the real API
   // behaves, so a module-level Set is the correct model rather than per-session.
+  if (
+    path[0] === "admin" &&
+    path[1] === "product-access" &&
+    path[3] === "grants" &&
+    path.length === 4
+  ) {
+    const product = path[2];
+    if (product !== "spend" && product !== "compare") {
+      return jsonErr(404, { message: "Unknown product" });
+    }
+    const userId = String(
+      (body as { user_id?: unknown } | null)?.user_id ?? "",
+    ).trim();
+    if (!/^[a-f0-9]{24}$/i.test(userId)) {
+      return jsonErr(400, { message: "Bad user id" });
+    }
+    if (
+      !mockProductAccessGrants[product].some(
+        (row) => row.user_id === userId.toLowerCase(),
+      )
+    ) {
+      mockProductAccessGrants[product].push({
+        user_id: userId.toLowerCase(),
+        email: null,
+        phone: null,
+        granted_by: "mock-operator",
+        granted_at: new Date().toISOString(),
+      });
+    }
+    return ok({ product, user_id: userId.toLowerCase() });
+  }
+
   if (joined === "admin/notifications/read") {
     const b = body as { keys?: unknown } | null;
     const keys = Array.isArray(b?.keys) ? b.keys : [];
@@ -3887,6 +3943,38 @@ function mockAppChromeView() {
   };
 }
 
+const mockProductAccessModes: {
+  spend: "off" | "allowlist" | "everyone";
+  compare: "off" | "allowlist" | "everyone";
+} = { spend: "off", compare: "off" };
+
+const mockProductAccessGrants: Record<
+  "spend" | "compare",
+  Array<{
+    user_id: string;
+    email: string | null;
+    phone: string | null;
+    granted_by: string;
+    granted_at: string | null;
+  }>
+> = { spend: [], compare: [] };
+
+function mockProductAccessView() {
+  return {
+    spend: {
+      product: "spend" as const,
+      mode: mockProductAccessModes.spend,
+      grant_count: mockProductAccessGrants.spend.length,
+    },
+    compare: {
+      product: "compare" as const,
+      mode: mockProductAccessModes.compare,
+      grant_count: mockProductAccessGrants.compare.length,
+      api_brake_on: false,
+    },
+  };
+}
+
 const mockCountries: CountryRecord[] = SEEDED_COUNTRIES.map((row) => ({
   ...row,
 }));
@@ -4747,10 +4835,40 @@ async function handleMockPATCH(
     return ok(mockAdminUsers[idx]);
   }
 
+  if (path[0] === "admin" && path[1] === "product-access" && path.length === 3) {
+    const product = path[2];
+    if (product !== "spend" && product !== "compare") {
+      return jsonErr(404, { message: "Unknown product" });
+    }
+    const mode = String(b.mode ?? "");
+    if (mode !== "off" && mode !== "allowlist" && mode !== "everyone") {
+      return jsonErr(400, { message: "Bad mode" });
+    }
+    mockProductAccessModes[product] = mode;
+    return ok({ product, mode });
+  }
+
   return jsonErr(404, { message: `Mock endpoint not found: PATCH /${joined}` });
 }
 
 function handleMockDELETE(path: string[], joined: string): MockApiResult {
+  if (
+    path[0] === "admin" &&
+    path[1] === "product-access" &&
+    path[3] === "grants" &&
+    path.length === 5
+  ) {
+    const product = path[2];
+    const userId = path[4]?.toLowerCase();
+    if (product !== "spend" && product !== "compare") {
+      return jsonErr(404, { message: "Unknown product" });
+    }
+    mockProductAccessGrants[product] = mockProductAccessGrants[product].filter(
+      (row) => row.user_id !== userId,
+    );
+    return ok({ ok: true });
+  }
+
   if (path[0] === "offer" && path[1] === "coupons" && path.length === 3) {
     const id = path[2];
     const coupon = mockCoupons.find((item) => item._id === id);

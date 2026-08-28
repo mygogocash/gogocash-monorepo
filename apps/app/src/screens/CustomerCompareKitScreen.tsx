@@ -25,6 +25,7 @@ import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot"
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { getMobileEnv } from "@mobile/config/env";
 import { isCompareEnabled } from "@mobile/config/featureFlags";
+import { useMarketCompareEnabled } from "@mobile/navigation/appChrome";
 import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
 import { openGoLinkTracked } from "@mobile/features/useGoLinkResolution";
 import { useRegion } from "@mobile/i18n/LocaleProvider";
@@ -54,6 +55,7 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
   const styles = useThemedStyles(createKitStyles);
   const tc = useCopy();
   const router = useRouter();
+  const compareLive = useMarketCompareEnabled();
   const { isAuthed, ready: authReady } = useAuthGuardSession();
   const session = useMobileSessionSnapshot();
   const { region } = useRegion();
@@ -79,12 +81,12 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
   );
 
   useEffect(() => {
-    if (!isCompareEnabled() || !kit) return;
+    if (!isCompareEnabled() || !compareLive || !kit) return;
     trackCompareKitOpen({ kitId: kit.slug });
-  }, [kitSlug]);
+  }, [compareLive, kitSlug]);
 
   useEffect(() => {
-    if (!isCompareEnabled() || !kit || !authReady) return;
+    if (!isCompareEnabled() || !compareLive || !kit || !authReady) return;
     const indexed = kit.rows
       .map((item, index) => ({ index, url: item.url }))
       .filter((item): item is { index: number; url: string } =>
@@ -127,9 +129,9 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
     return () => {
       cancelled = true;
     };
-  }, [kit, region, sessionAccountId, authReady, tc]);
+  }, [compareLive, kit, region, sessionAccountId, authReady, tc]);
 
-  if (!isCompareEnabled()) {
+  if (!isCompareEnabled() || !compareLive) {
     return <Redirect href="/" />;
   }
   if (!kit) {
