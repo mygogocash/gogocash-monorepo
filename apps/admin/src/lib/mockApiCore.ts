@@ -4835,7 +4835,11 @@ async function handleMockPATCH(
     return ok(mockAdminUsers[idx]);
   }
 
-  if (path[0] === "admin" && path[1] === "product-access" && path.length === 3) {
+  if (
+    path[0] === "admin" &&
+    path[1] === "product-access" &&
+    path.length === 3
+  ) {
     const product = path[2];
     if (product !== "spend" && product !== "compare") {
       return jsonErr(404, { message: "Unknown product" });

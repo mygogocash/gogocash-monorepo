@@ -1,7 +1,4 @@
-import {
-  canUseProduct,
-  resolveProductAccessSnapshot,
-} from './can-use-product';
+import { canUseProduct, resolveProductAccessSnapshot } from './can-use-product';
 
 const USER = '507f1f77bcf86cd799439011';
 
@@ -35,9 +32,9 @@ describe('canUseProduct', () => {
   it('off admits nobody, including everyone-mode guests', () => {
     const snap = resolveProductAccessSnapshot({ mode: 'off' }, [USER]);
     expect(canUseProduct(snap, USER)).toBe(false);
-    expect(
-      canUseProduct(snap, null, { allowGuestWhenEveryone: true }),
-    ).toBe(false);
+    expect(canUseProduct(snap, null, { allowGuestWhenEveryone: true })).toBe(
+      false,
+    );
   });
 
   it('allowlist with zero grants admits nobody', () => {
@@ -62,8 +59,8 @@ describe('canUseProduct', () => {
     const snap = resolveProductAccessSnapshot({ mode: 'everyone' });
     expect(canUseProduct(snap, USER)).toBe(true);
     expect(canUseProduct(snap, null)).toBe(false);
-    expect(
-      canUseProduct(snap, null, { allowGuestWhenEveryone: true }),
-    ).toBe(true);
+    expect(canUseProduct(snap, null, { allowGuestWhenEveryone: true })).toBe(
+      true,
+    );
   });
 });

@@ -57,18 +57,26 @@ export class AdminProductAccessController {
 
   @Patch(':product')
   @Roles('superadmin')
-  @AdminNativeWriteCapability(ADMIN_NATIVE_WRITE_CAPABILITIES.PRODUCT_ACCESS_WRITE)
+  @AdminNativeWriteCapability(
+    ADMIN_NATIVE_WRITE_CAPABILITIES.PRODUCT_ACCESS_WRITE,
+  )
   setMode(
     @Param('product') product: string,
     @Body(writePipe) body: UpdateProductAccessModeDto,
     @Req() req: Request,
   ) {
-    return this.productAccess.setMode(product, body.mode, requireAdminActor(req));
+    return this.productAccess.setMode(
+      product,
+      body.mode,
+      requireAdminActor(req),
+    );
   }
 
   @Post(':product/grants')
   @Roles('superadmin')
-  @AdminNativeWriteCapability(ADMIN_NATIVE_WRITE_CAPABILITIES.PRODUCT_ACCESS_WRITE)
+  @AdminNativeWriteCapability(
+    ADMIN_NATIVE_WRITE_CAPABILITIES.PRODUCT_ACCESS_WRITE,
+  )
   addGrant(
     @Param('product') product: string,
     @Body(writePipe) body: AddProductAccessGrantDto,
@@ -83,7 +91,9 @@ export class AdminProductAccessController {
 
   @Delete(':product/grants/:userId')
   @Roles('superadmin')
-  @AdminNativeWriteCapability(ADMIN_NATIVE_WRITE_CAPABILITIES.PRODUCT_ACCESS_WRITE)
+  @AdminNativeWriteCapability(
+    ADMIN_NATIVE_WRITE_CAPABILITIES.PRODUCT_ACCESS_WRITE,
+  )
   async removeGrant(
     @Param('product') product: string,
     @Param('userId') userId: string,

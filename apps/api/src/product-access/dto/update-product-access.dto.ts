@@ -1,6 +1,9 @@
 import { IsIn, IsString } from 'class-validator';
 
-import { PRODUCT_ACCESS_MODES, type ProductAccessMode } from '../can-use-product';
+import {
+  PRODUCT_ACCESS_MODES,
+  type ProductAccessMode,
+} from '../can-use-product';
 
 export class UpdateProductAccessModeDto {
   @IsString()

@@ -83,8 +83,9 @@ function makeService(seed: {
         }),
       }),
     })),
-    countDocuments: jest.fn(async ({ product }: { product: string }) =>
-      seed.grants.filter((row) => row.product === product).length,
+    countDocuments: jest.fn(
+      async ({ product }: { product: string }) =>
+        seed.grants.filter((row) => row.product === product).length,
     ),
     updateOne: jest.fn(),
     deleteOne: jest.fn(),

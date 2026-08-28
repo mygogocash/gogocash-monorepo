@@ -14,7 +14,7 @@ describe("ProductAccessPanel", () => {
     expect(src).toContain("updateProductAccessMode");
     expect(src).toContain("Empty allowlist");
     expect(src).toContain("means nobody");
-    expect(src).toContain('href={`/markets/${market}`}');
+    expect(src).toContain("href={`/markets/${market}`}");
     expect(src).toContain("getApiErrorMessage");
     expect(src).toContain("COMPARE_ENABLED");
   });

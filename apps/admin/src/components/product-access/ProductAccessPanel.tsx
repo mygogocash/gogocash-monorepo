@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { startTransition, useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
 
 import { WITHDRAW_MARKETS } from "@gogocash/contracts";
@@ -48,7 +48,9 @@ export default function ProductAccessPanel() {
   }, []);
 
   useEffect(() => {
-    void load();
+    startTransition(() => {
+      void load();
+    });
   }, [load]);
 
   if (loading && !view) {
@@ -121,7 +123,9 @@ function ProductCard({
   }, [mode, product]);
 
   useEffect(() => {
-    void loadGrants();
+    startTransition(() => {
+      void loadGrants();
+    });
   }, [loadGrants]);
 
   const setMode = async (next: ProductAccessMode) => {
@@ -209,14 +213,12 @@ function ProductCard({
         Chrome:{" "}
         {WITHDRAW_MARKETS.map((market) => {
           const state =
-            chrome?.chrome[market]?.features[product] === "live"
-              ? "On"
-              : "Off";
+            chrome?.chrome[market]?.features[product] === "live" ? "On" : "Off";
           return (
             <Link
               key={market}
               href={`/markets/${market}`}
-              className="mr-3 text-brand-500"
+              className="text-brand-500 mr-3"
             >
               {market} {state}
             </Link>
@@ -224,8 +226,8 @@ function ProductCard({
         })}
         {product === "compare" ? (
           <>
-            · API brake {apiBrakeOn ? "open (COMPARE_ENABLED=1)" : "closed"}
-            . Admin cannot set Railway.
+            · API brake {apiBrakeOn ? "open (COMPARE_ENABLED=1)" : "closed"}.
+            Admin cannot set Railway.
           </>
         ) : null}
       </p>

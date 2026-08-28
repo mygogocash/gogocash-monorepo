@@ -84,7 +84,9 @@ function makeController(
       getJob: jest.fn(),
     } as unknown as SpendImportService,
     { status: jest.fn(), startConnect: jest.fn() } as never,
-    { canUse: jest.fn().mockResolvedValue(allowed) } as unknown as ProductAccessService,
+    {
+      canUse: jest.fn().mockResolvedValue(allowed),
+    } as unknown as ProductAccessService,
   );
 }
 

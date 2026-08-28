@@ -17,7 +17,6 @@ import {
   canUseProduct,
   isProductAccessMode,
   isProductAccessProduct,
-  PRODUCT_ACCESS_PRODUCTS,
   resolveProductAccessSnapshot,
   type ProductAccessMode,
   type ProductAccessProduct,
@@ -261,7 +260,9 @@ export class ProductAccessService implements OnApplicationBootstrap {
   }
 
   private async ensureSpendFromEnvOrOff(): Promise<void> {
-    const existing = await this.accessModel.findOne({ product: 'spend' }).lean();
+    const existing = await this.accessModel
+      .findOne({ product: 'spend' })
+      .lean();
     if (existing) return;
     const ids = [...parseSpendAllowlist()];
     if (ids.length === 0) {

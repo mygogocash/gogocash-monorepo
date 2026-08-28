@@ -1419,9 +1419,7 @@ class ApiClient {
   ): Promise<ProductAccessGrantsView> {
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
-    const suffix = q?.trim()
-      ? `?q=${encodeURIComponent(q.trim())}`
-      : "";
+    const suffix = q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
     return this.request<ProductAccessGrantsView>(
       `/admin/product-access/${product}/grants${suffix}`,
       { method: "GET", headers },
