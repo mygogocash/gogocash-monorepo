@@ -30,8 +30,8 @@ import {
   type ProductAccessDocument,
 } from './schemas/product-access.schema';
 
-export const PRODUCT_ACCESS_SEED_ACTOR = 'seed:product-access';
-export const PRODUCT_ACCESS_ENV_MIGRATION_ACTOR = 'seed:spend-env-allowlist';
+const PRODUCT_ACCESS_SEED_ACTOR = 'seed:product-access';
+const PRODUCT_ACCESS_ENV_MIGRATION_ACTOR = 'seed:spend-env-allowlist';
 
 @Injectable()
 export class ProductAccessService implements OnApplicationBootstrap {
