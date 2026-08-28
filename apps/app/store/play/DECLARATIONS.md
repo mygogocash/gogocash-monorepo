@@ -37,6 +37,61 @@ itself does not process card checkout for merchants.
 
 ---
 
+## Target audience and Families (Play Policy 2026-08-28)
+
+Play rejected an update: **Families Policy Requirements: Neutral Age Screen**.
+
+GoGoCash is **not** a mixed-audience or Designed for Families app. Terms §3.1
+require Thai majority (**20+**). Cashback wallet + PromptPay/bank withdraw are
+adult financial features. Do **not** enrol in Designed for Families / Teacher
+Approved. Do **not** ship a Families “neutral age screen” unless Play still
+classifies the listing as child-directed after the console fix below.
+
+A “I am 20+” checkbox is a **leading age gate**. Google’s Neutral Age Screen
+is only required when the target audience includes children **and** older
+users. For this product the correct declaration is adults only.
+
+### Console clicks (solves the rejection)
+
+Play Console → **Policy** → **App content** → **Target audience and content**
+→ **Manage**:
+
+1. **Target age:** select **18 and over** only. Uncheck every younger group
+   (5 and under, 6–8, 9–12, 13–15, 16–17).
+2. Enable **Restrict Minor Access** (shown after 18+ is the only group).
+3. Ads to children: **No** (the app contains no ads).
+4. Designed primarily for children: **No**.
+5. Save. Reply on the Policy issue that this is a cashback/withdraw app for
+   adults (Thai majority 20), not designed for children, and that target
+   audience is now 18+ with Restrict Minor Access.
+
+Do **not** wait for a new AAB for this declaration. Play reviews Target
+audience changes even before the next binary. The “Update in review” row can
+still proceed; the Families Neutral Age Screen issue is this form, not the
+Quest UI.
+
+If Play still says the **store listing** looks child-directed (cartoon /
+youthful marketing), remove those assets from the listing. Do not add children
+to the target age groups to “match” the art.
+
+### Appeal paste
+
+```text
+GoGoCash is a Thai cashback and wallet app. Users earn affiliate cashback and
+withdraw to PromptPay or a bank. Terms require users to be at least 20 (Thai
+age of majority). The app is not designed for children and is not in Designed
+for Families.
+
+We set Target audience to 18 and over only and enabled Restrict Minor Access.
+The in-app “I confirm I am at least 20” checkbox is a legal capacity
+attestation for account creation under Thai law, not a mixed-audience age
+screen.
+
+We do not serve ads. We do not collect data from children.
+```
+
+---
+
 ## Content rating (IARC) — answer guide
 
 | Theme | Guidance |
@@ -49,7 +104,7 @@ itself does not process card checkout for merchants.
 | Unrestricted internet | Users open merchant sites / browsers for checkout |
 | Digital purchases | External merchants; no Play Billing SKUs in this build |
 | Account creation | Yes |
-| Age | General audience; cashback/withdraw imply adult financial use — follow IARC questionnaire outcomes |
+| Age | 18+ / adult financial use (Thai majority 20). Play Target audience = **18 and over only**. |
 
 ---
 

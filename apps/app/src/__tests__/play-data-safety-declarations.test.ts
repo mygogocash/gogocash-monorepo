@@ -50,6 +50,9 @@ describe("Play Data safety declarations kit (#1124)", () => {
     expect(declarations).toMatch(/Financial features/i);
     expect(declarations).toMatch(/App access|reviewer/i);
     expect(declarations).toMatch(/GoGoPass.*(?:off|disabled|not)/i);
+    expect(declarations).toMatch(/18 and over/i);
+    expect(declarations).toMatch(/Restrict Minor Access/);
+    expect(declarations).toMatch(/Neutral Age Screen/i);
     expect(declarations).not.toMatch(/REPLACE_WITH|CHANGE_ME|TODO_FILL/i);
   });
 
