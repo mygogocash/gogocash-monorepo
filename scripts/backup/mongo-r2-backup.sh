@@ -130,6 +130,14 @@ export AWS_DEFAULT_REGION=auto   # R2 ignores region; the aws cli demands one
 # moves. See aws/aws-cli#9214.
 export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
 export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
+# R2 UploadPart can stall past aws-cli's 60s default read timeout.
+# Production 2026-08-27: mongodump finished, then
+#   upload failed: Read timeout on endpoint URL ... partNumber=3
+export AWS_MAX_ATTEMPTS="${AWS_MAX_ATTEMPTS:-8}"
+export AWS_RETRY_MODE="${AWS_RETRY_MODE:-standard}"
+aws_r2() {
+  aws --cli-read-timeout 0 --cli-connect-timeout 60 "$@"
+}
 
 label="${BACKUP_LABEL:-railway}"
 stamp="$(date -u +%Y-%m-%dT%H%M%SZ)"
@@ -170,7 +178,7 @@ sha256sum < "$checksum_fifo" > "$checksum_file" &
 checksum_pid=$!
 mongodump --uri="$MONGO_BACKUP_URI" --gzip --archive --oplog \
   | tee "$checksum_fifo" \
-  | aws s3 cp - "s3://${bucket}/${tmp_key}" --endpoint-url "$endpoint" --no-progress
+  | aws_r2 s3 cp - "s3://${bucket}/${tmp_key}" --endpoint-url "$endpoint" --no-progress
 wait "$checksum_pid"
 checksum_pid=''
 archive_sha="$(awk '{print $1}' "$checksum_file")"
@@ -178,13 +186,13 @@ if ! printf '%s' "$archive_sha" | grep -Eq '^[0-9a-f]{64}$'; then
   die 'streamed archive checksum is malformed'
 fi
 printf '%s\n' "$archive_sha" > "$checksum_file"
-aws s3 cp "$checksum_file" "s3://${bucket}/${tmp_checksum_key}" \
+aws_r2 s3 cp "$checksum_file" "s3://${bucket}/${tmp_checksum_key}" \
   --endpoint-url "$endpoint" --no-progress
 
 # --- 3. Verify staged object --------------------------------------------------
 # An upload that "succeeded" with a truncated body is the failure mode that
 # matters — it looks green and restores nothing.
-size="$(aws s3api head-object \
+size="$(aws_r2 s3api head-object \
   --bucket "$bucket" --key "$tmp_key" \
   --endpoint-url "$endpoint" \
   --query 'ContentLength' --output text)"
@@ -202,7 +210,7 @@ fi
 promote_object() {
   local source_key="$1"
   local destination_key="$2"
-  aws s3api copy-object \
+  aws_r2 s3api copy-object \
     --bucket "$bucket" \
     --copy-source "${bucket}/${source_key}" \
     --key "$destination_key" \
@@ -213,7 +221,7 @@ promote_object() {
 promote_object "$tmp_checksum_key" "$final_checksum_key"
 promote_object "$tmp_key" "$final_key"
 
-final_size="$(aws s3api head-object \
+final_size="$(aws_r2 s3api head-object \
   --bucket "$bucket" --key "$final_key" \
   --endpoint-url "$endpoint" \
   --query 'ContentLength' --output text)"
@@ -221,10 +229,10 @@ if [ "$final_size" != "$size" ]; then
   die "promoted archive size mismatch (staged=${size}, final=${final_size})"
 fi
 
-aws s3api delete-object \
+aws_r2 s3api delete-object \
   --bucket "$bucket" --key "$tmp_checksum_key" \
   --endpoint-url "$endpoint" >/dev/null
-aws s3api delete-object \
+aws_r2 s3api delete-object \
   --bucket "$bucket" --key "$tmp_key" \
   --endpoint-url "$endpoint" >/dev/null
 log "promoted ${final_key} with SHA-256 sidecar"
@@ -234,7 +242,7 @@ log "promoted ${final_key} with SHA-256 sidecar"
 # clearing them after a successful promote is safe. Age filter keeps a concurrent
 # sibling run's in-flight object if schedules ever overlap.
 cutoff_incoming="$(date -u -d '-1 day' +%s)"
-aws s3api list-objects-v2 \
+aws_r2 s3api list-objects-v2 \
   --bucket "$bucket" \
   --prefix 'mongo/.incoming/' \
   --endpoint-url "$endpoint" \
@@ -246,7 +254,7 @@ aws s3api list-objects-v2 \
       ts="$(date -u -d "$last_mod" +%s 2>/dev/null || echo 0)"
       if [ "$ts" -gt 0 ] && [ "$ts" -lt "$cutoff_incoming" ]; then
         log "sweeping stale incoming ${key_path}"
-        aws s3 rm "s3://${bucket}/${key_path}" --endpoint-url "$endpoint"
+        aws_r2 s3 rm "s3://${bucket}/${key_path}" --endpoint-url "$endpoint"
       fi
     done || true
 
@@ -254,7 +262,7 @@ aws s3api list-objects-v2 \
 if [ -n "${BACKUP_RETENTION_DAYS:-}" ]; then
   cutoff="$(date -u -d "-${BACKUP_RETENTION_DAYS} days" +%s)"
   log "pruning archives older than ${BACKUP_RETENTION_DAYS} days"
-  aws s3 ls "s3://${bucket}/mongo/" --endpoint-url "$endpoint" \
+  aws_r2 s3 ls "s3://${bucket}/mongo/" --endpoint-url "$endpoint" \
     | while read -r d t _ name; do
         # Skip PRE directory markers (e.g. .incoming/) and empty names.
         case "${name:-}" in
@@ -266,7 +274,7 @@ if [ -n "${BACKUP_RETENTION_DAYS:-}" ]; then
         ts="$(date -u -d "$d $t" +%s 2>/dev/null || echo 0)"
         if [ "$ts" -gt 0 ] && [ "$ts" -lt "$cutoff" ]; then
           log "pruning $name"
-          aws s3 rm "s3://${bucket}/mongo/${name}" --endpoint-url "$endpoint"
+          aws_r2 s3 rm "s3://${bucket}/mongo/${name}" --endpoint-url "$endpoint"
         fi
       done
 else

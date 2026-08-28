@@ -30,13 +30,13 @@ test("mongo-r2-backup.sh > uploads to .incoming/ then promotes to final mongo/ k
   );
   assert.match(
     script,
-    /aws s3api copy-object/,
+    /aws_r2 s3api copy-object/,
     "must promote with low-level copy-object only after the size check",
   );
 
   const incomingIdx = script.indexOf("mongo/.incoming/");
-  const headIdx = script.search(/aws s3api head-object/);
-  const copyIdx = script.search(/aws s3api copy-object/);
+  const headIdx = script.search(/aws_r2 s3api head-object/);
+  const copyIdx = script.search(/aws_r2 s3api copy-object/);
   assert.ok(incomingIdx >= 0 && headIdx >= 0 && copyIdx >= 0);
   assert.ok(
     incomingIdx < headIdx && headIdx < copyIdx,
@@ -91,7 +91,7 @@ test("mongo-r2-backup.sh > appends replicaSet=rs0 when missing from URI", () => 
 test("mongo-r2-backup.sh > captures the replica-set oplog for point-in-time consistency", () => {
   const dumpCommand = script.slice(
     script.indexOf("mongodump --uri="),
-    script.indexOf("| aws s3 cp"),
+    script.indexOf("s3 cp -"),
   );
   assert.match(
     dumpCommand,
@@ -151,7 +151,7 @@ test("mongo-r2-backup.sh > promotes through R2-compatible low-level copies", () 
   const promote = script.slice(promoteStart, script.indexOf("\nlog ", promoteStart));
   assert.match(
     promote,
-    /aws s3api copy-object/,
+    /aws_r2 s3api copy-object/,
     "promotion must use low-level copy-object without tagging directives",
   );
   assert.doesNotMatch(promote, /aws s3 mv/);
@@ -164,12 +164,27 @@ test("mongo-r2-backup.sh > promotes through R2-compatible low-level copies", () 
   const archiveCopy = promote.indexOf(
     'promote_object "$tmp_key" "$final_key"',
   );
-  const firstDelete = promote.indexOf("aws s3api delete-object");
+  const firstDelete = promote.indexOf("aws_r2 s3api delete-object");
   assert.ok(
     checksumCopy >= 0 &&
       archiveCopy > checksumCopy &&
       firstDelete > archiveCopy,
     "copy checksum then archive before deleting either quarantine source",
+  );
+});
+
+test("mongo-r2-backup.sh > disables aws-cli socket timeout for R2 UploadPart", () => {
+  assert.match(
+    script,
+    /aws --cli-read-timeout 0 --cli-connect-timeout 60/,
+    "R2 UploadPart stalled past the 60s default on 2026-08-27",
+  );
+  assert.match(script, /AWS_MAX_ATTEMPTS=/);
+  assert.match(script, /aws_r2 s3 cp -/);
+  assert.doesNotMatch(
+    script.replace(/#.*/g, ""),
+    /^\s*aws s3 /m,
+    "live S3 calls must go through aws_r2 so the timeout flags apply",
   );
 });
 
