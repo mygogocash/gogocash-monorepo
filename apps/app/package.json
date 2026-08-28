@@ -82,7 +82,7 @@
     "libphonenumber-js": "^1.13.11",
     "phosphor-react-native": "^3.0.6",
     "posthog-js": "1.417.4",
-    "posthog-react-native": "4.63.2",
+    "posthog-react-native": "4.63.3",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "react-intl": "^10.1.22",
