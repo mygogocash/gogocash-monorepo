@@ -37,6 +37,7 @@ import { isProfileResourceBlocking, isUserProfileResponse } from "@mobile/api/pr
 import { readMembershipTier } from "@mobile/lib/membershipTier";
 import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
 import { useSessionAppChrome } from "@mobile/navigation/appChrome";
+import { useProductAccessMe } from "@mobile/productAccess";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import {
@@ -62,6 +63,7 @@ export function CustomerProfileScreen() {
   const profileMenuItems = useLegalProfileMenuItems();
   const session = useMobileSessionSnapshot();
   const chrome = useSessionAppChrome();
+  const access = useProductAccessMe();
   const { amount: profileWalletAmount } = useProfileWalletAmount();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
@@ -163,7 +165,7 @@ export function CustomerProfileScreen() {
           />
           {profileSubNavOpen ? (
             <View style={styles.profileSubNavGroup}>
-              {filterHiddenProfileMenuItems(profileHubSubNavItems, chrome.features).map((item) => (
+              {filterHiddenProfileMenuItems(profileHubSubNavItems, chrome.features, access).map((item) => (
                 <Link asChild href={item.href as never} key={item.href}>
                   <MotionPressable pressScale={0.98} style={styles.profileSubNavRow}>
                     <Text style={styles.profileSubNavText}>{tc(item.label)}</Text>
@@ -173,7 +175,7 @@ export function CustomerProfileScreen() {
             </View>
           ) : null}
           <View style={styles.profileNavGroup}>
-            {filterHiddenProfileMenuItems(profileMenuItems, chrome.features)
+            {filterHiddenProfileMenuItems(profileMenuItems, chrome.features, access)
               .filter((item) => item.label !== "Profile")
               .map((item) =>
                 item.label === "Invite your Friends" ? (

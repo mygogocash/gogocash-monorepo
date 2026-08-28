@@ -148,9 +148,20 @@ describe("filterHiddenProfileMenuItems", () => {
     delete process.env.EXPO_PUBLIC_ENABLE_GOTOTRACK;
     delete process.env.EXPO_PUBLIC_ENABLE_SPEND;
     vi.stubEnv("EXPO_PUBLIC_ENABLE_COMPARE", "1");
-    expect(filterHiddenProfileMenuItems(profileHubMenuItems).length).toBe(
-      profileHubMenuItems.length,
-    );
+    expect(
+      filterHiddenProfileMenuItems(
+        profileHubMenuItems,
+        {
+          gogopass: "live",
+          gototrack: "live",
+          credit_score: "live",
+          missing_order: "live",
+          spend: "live",
+          compare: "live",
+        },
+        { spend: true, compare: true },
+      ).length,
+    ).toBe(profileHubMenuItems.length);
   });
 
   it("chrome hidden drops GoGoPass even when the env flag is on", () => {
@@ -225,6 +236,7 @@ describe("hide wiring across surfaces (source-pinned)", () => {
       "src/screens/CustomerProfileScreen.tsx",
     ]) {
       expect(readMobileFile(f)).toContain("filterHiddenProfileMenuItems");
+      expect(readMobileFile(f)).toContain("useProductAccessMe");
     }
   });
 

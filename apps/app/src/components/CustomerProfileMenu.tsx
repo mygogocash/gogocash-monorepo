@@ -34,6 +34,7 @@ import { useMobileLogout } from "@mobile/auth/useMobileLogout";
 import { webProfileWalletHeroSurface, webProfileWalletSummary } from "@mobile/design/webDesignParity";
 import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
 import { useSessionAppChrome } from "@mobile/navigation/appChrome";
+import { useProductAccessMe } from "@mobile/productAccess";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { ExternalLink as ExternalLinkIcon, LogOut as LogOutIcon } from "@mobile/theme/icons";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
@@ -271,6 +272,7 @@ export function CustomerProfileMenu({
   const summary = deriveSummary(session);
   const profileMenuItems = useLegalProfileMenuItems();
   const chrome = useSessionAppChrome();
+  const access = useProductAccessMe();
 
   return (
     <ScrollView
@@ -290,7 +292,7 @@ export function CustomerProfileMenu({
       />
 
       <View style={styles.menuGroup}>
-        {filterHiddenProfileMenuItems(profileMenuItems, chrome.features).map((item) => (
+        {filterHiddenProfileMenuItems(profileMenuItems, chrome.features, access).map((item) => (
           <MenuRow
             external={"external" in item && item.external === true}
             href={item.href}

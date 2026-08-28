@@ -61,6 +61,17 @@ describe("isGoGoPassEnabled", () => {
   });
 });
 
+const LIVE_PROFILE_CHROME = {
+  gogopass: "live",
+  gototrack: "live",
+  credit_score: "live",
+  missing_order: "live",
+  spend: "live",
+  compare: "live",
+} as const;
+
+const OPEN_PRODUCT_ACCESS = { spend: true, compare: true } as const;
+
 describe("filterGoGoPassMenuItems", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -70,9 +81,11 @@ describe("filterGoGoPassMenuItems", () => {
     delete process.env.EXPO_PUBLIC_ENABLE_GOGOPASS;
     delete process.env.EXPO_PUBLIC_ENABLE_SPEND;
     vi.stubEnv("EXPO_PUBLIC_ENABLE_COMPARE", "1");
-    const labels = filterGoGoPassMenuItems(profileHubMenuItems).map(
-      (item) => item.label,
-    );
+    const labels = filterGoGoPassMenuItems(
+      profileHubMenuItems,
+      LIVE_PROFILE_CHROME,
+      OPEN_PRODUCT_ACCESS,
+    ).map((item) => item.label);
     expect(labels).toEqual(profileHubMenuItems.map((item) => item.label));
     expect(labels).toContain("GoGoPass");
   });
@@ -80,7 +93,11 @@ describe("filterGoGoPassMenuItems", () => {
   it('given the flag "0" > then only the /membership (GoGoPass) row is dropped, order preserved', () => {
     vi.stubEnv("EXPO_PUBLIC_ENABLE_COMPARE", "1");
     vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "0");
-    const filtered = filterGoGoPassMenuItems(profileHubMenuItems);
+    const filtered = filterGoGoPassMenuItems(
+      profileHubMenuItems,
+      LIVE_PROFILE_CHROME,
+      OPEN_PRODUCT_ACCESS,
+    );
     expect(filtered.map((item) => item.label)).toEqual(
       profileHubMenuItems
         .filter((item) => item.href !== "/membership")

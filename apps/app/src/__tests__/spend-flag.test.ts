@@ -56,12 +56,14 @@ describe("isSpendEnabled", () => {
 });
 
 describe("GoGoSpend launched pins", () => {
-  it("eas.json > given launched store/preview profiles > then they do not pin the flag to \"0\"", () => {
+  it('eas.json > given launched store/preview profiles > then they do not pin the flag to "0"', () => {
     const easJson = JSON.parse(readMobileFile("eas.json")) as {
       build: Record<string, { extends?: string; env?: Record<string, string> }>;
     };
     for (const profile of ["preview", "closedtest", "beta", "production"]) {
-      expect(easJson.build[profile].env?.EXPO_PUBLIC_ENABLE_SPEND).not.toBe("0");
+      expect(easJson.build[profile].env?.EXPO_PUBLIC_ENABLE_SPEND).not.toBe(
+        "0",
+      );
     }
     expect(easJson.build["production-closed"].extends).toBe("production");
   });
@@ -82,7 +84,9 @@ describe("GoGoSpend launched pins", () => {
   );
 
   it("env example > given the new env var > then .env.example declares it", () => {
-    expect(readMobileFile(".env.example")).toContain("EXPO_PUBLIC_ENABLE_SPEND");
+    expect(readMobileFile(".env.example")).toContain(
+      "EXPO_PUBLIC_ENABLE_SPEND",
+    );
   });
 });
 
@@ -92,14 +96,30 @@ describe("GoGoSpend surfaces (wiring)", () => {
   });
 
   it("profile menu includes a GoGoSpend row gated by the spend flag and chrome", () => {
-    const item = profileHubMenuItems.find((entry) => entry.label === "GoGoSpend");
+    const item = profileHubMenuItems.find(
+      (entry) => entry.label === "GoGoSpend",
+    );
     expect(item?.href).toBe("/spend");
     delete process.env.EXPO_PUBLIC_ENABLE_SPEND;
+    const liveChrome = {
+      gogopass: "live",
+      gototrack: "live",
+      credit_score: "live",
+      missing_order: "live",
+      spend: "live",
+      compare: "hidden",
+    } as const;
+    expect(
+      filterHiddenProfileMenuItems(profileHubMenuItems, liveChrome, {
+        spend: true,
+        compare: false,
+      }).some((entry) => entry.href === "/spend"),
+    ).toBe(true);
     expect(
       filterHiddenProfileMenuItems(profileHubMenuItems).some(
         (entry) => entry.href === "/spend",
       ),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       filterHiddenProfileMenuItems(profileHubMenuItems, {
         gogopass: "live",
@@ -110,6 +130,29 @@ describe("GoGoSpend surfaces (wiring)", () => {
         compare: "hidden",
       }).some((entry) => entry.href === "/spend"),
     ).toBe(false);
+  });
+
+  it("profile menu drops GoGoSpend when product-access is false even if chrome is live", () => {
+    const liveChrome = {
+      gogopass: "live",
+      gototrack: "live",
+      credit_score: "live",
+      missing_order: "live",
+      spend: "live",
+      compare: "hidden",
+    } as const;
+    expect(
+      filterHiddenProfileMenuItems(profileHubMenuItems, liveChrome, {
+        spend: false,
+        compare: false,
+      }).some((entry) => entry.href === "/spend"),
+    ).toBe(false);
+    expect(
+      filterHiddenProfileMenuItems(profileHubMenuItems, liveChrome, {
+        spend: true,
+        compare: false,
+      }).some((entry) => entry.href === "/spend"),
+    ).toBe(true);
   });
 
   it("does not add a 6th tab or move Home/Wallet/Profile", () => {

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 
@@ -18,7 +19,13 @@ import {
 
 import NoData from "@/components/common/NoData";
 import { countryCodeToFlagEmoji } from "@/data/feeCountrySelectOptions";
-import apiClient, { type AppChromeView } from "@/lib/api";
+import apiClient, {
+  type AppChromeView,
+  type ProductAccessMode,
+  type ProductAccessProduct,
+  type ProductAccessView,
+} from "@/lib/api";
+import { gatedFeatureCustomerCopy } from "@/lib/customerFeatureVisibility";
 import { formatDateTime } from "@/lib/dateFormat";
 import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -102,6 +109,134 @@ function HiddenLiveRadios({
         ))}
       </div>
     </fieldset>
+  );
+}
+
+const WHO_MODES: ReadonlyArray<{ value: ProductAccessMode; label: string }> = [
+  { value: "off", label: "Off" },
+  { value: "allowlist", label: "Allowlist" },
+  { value: "everyone", label: "Everyone" },
+];
+
+function GatedFeatureBlock({
+  name,
+  legend,
+  value,
+  onChange,
+  whoMode,
+  grantCount,
+  apiBrakeClosed,
+  whoBusy,
+  onWho,
+}: {
+  name: string;
+  legend: string;
+  value: HiddenLiveFeatureState;
+  onChange: (next: HiddenLiveFeatureState) => void;
+  whoMode: ProductAccessMode;
+  grantCount: number;
+  apiBrakeClosed?: boolean;
+  whoBusy: boolean;
+  onWho: (mode: ProductAccessMode) => void;
+}) {
+  const copy = gatedFeatureCustomerCopy({
+    productLabel: legend,
+    countryLive: value === "live",
+    mode: whoMode,
+    grantCount,
+    apiBrakeClosed,
+  });
+  const toneClass =
+    copy.tone === "warn"
+      ? "text-amber-800 dark:text-amber-300"
+      : "text-gray-500 dark:text-gray-400";
+  return (
+    <div className="mb-6">
+      <HiddenLiveRadios
+        legend={legend}
+        name={name}
+        onChange={onChange}
+        value={value}
+      />
+      <p className={`mb-3 text-xs ${toneClass}`}>{copy.message}</p>
+      <fieldset className="mb-2">
+        <legend className="mb-2 text-sm text-gray-700 dark:text-gray-300">
+          Who can use {legend}
+        </legend>
+        <div
+          role="radiogroup"
+          aria-label={`${legend} who can use it`}
+          className="flex flex-wrap gap-2"
+        >
+          {WHO_MODES.map((option) => (
+            <label
+              key={option.value}
+              className={`cursor-pointer rounded-lg border px-3 py-2 text-sm ${
+                whoMode === option.value
+                  ? "border-brand-400 bg-brand-50/60 dark:border-brand-500/40 dark:bg-brand-500/10"
+                  : "border-gray-200 dark:border-gray-800"
+              }`}
+            >
+              <input
+                type="radio"
+                name={`${name}-who`}
+                value={option.value}
+                checked={whoMode === option.value}
+                disabled={whoBusy}
+                className="mr-2"
+                onChange={() => onWho(option.value)}
+              />
+              {option.label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <p className="text-xs text-gray-500 dark:text-gray-400">
+        Country On/Off is this market. Who applies to every country.{" "}
+        <Link className="text-brand-500" href="/product-access">
+          Allowlist people
+        </Link>
+        .
+      </p>
+    </div>
+  );
+}
+
+function MenuSaveBar({
+  dirty,
+  saving,
+  selected,
+  view,
+  onSave,
+}: {
+  dirty: boolean;
+  saving: boolean;
+  selected: WithdrawMarket;
+  view: AppChromeView;
+  onSave: () => void;
+}) {
+  return (
+    <div
+      className={`sticky bottom-[calc(5.75rem+env(safe-area-inset-bottom,0px))] z-30 my-4 flex flex-wrap items-center gap-4 rounded-xl border p-3 lg:bottom-4 ${
+        dirty
+          ? "border-brand-300 dark:border-brand-500/40 bg-white/95 shadow-lg dark:bg-gray-900/95"
+          : "border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]"
+      }`}
+    >
+      <button
+        type="button"
+        onClick={onSave}
+        disabled={!dirty || saving}
+        className="bg-brand-500 rounded-lg px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        {saving ? "Saving…" : "Save"}
+      </button>
+      <p className="text-xs text-gray-500 dark:text-gray-400">
+        {dirty
+          ? `Unsaved ${marketDisplayName(selected)} menu. Customers do not see these radios until Save.`
+          : provenance(view, selected)}
+      </p>
+    </div>
   );
 }
 
@@ -215,6 +350,8 @@ export default function AppMenuPanel({
     view: AppChromeView | null;
   }>({ market: "TH", view: null });
   const [saving, setSaving] = useState(false);
+  const [access, setAccess] = useState<ProductAccessView | null>(null);
+  const [whoBusy, setWhoBusy] = useState(false);
 
   if (view !== draftKey.view || selected !== draftKey.market) {
     setDraftKey({ market: selected, view });
@@ -234,7 +371,10 @@ export default function AppMenuPanel({
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setView(await apiClient.getAppChrome());
+      const nextView = await apiClient.getAppChrome();
+      setView(nextView);
+      const nextAccess = await apiClient.getProductAccess().catch(() => null);
+      setAccess(nextAccess);
     } catch (error) {
       applyFailure(error);
     } finally {
@@ -248,6 +388,8 @@ export default function AppMenuPanel({
       try {
         const next = await apiClient.getAppChrome();
         if (!cancelled) setView(next);
+        const nextAccess = await apiClient.getProductAccess().catch(() => null);
+        if (!cancelled) setAccess(nextAccess);
       } catch (error) {
         if (!cancelled) applyFailure(error);
       } finally {
@@ -258,6 +400,23 @@ export default function AppMenuPanel({
       cancelled = true;
     };
   }, [applyFailure]);
+
+  const setWho = useCallback(
+    async (product: ProductAccessProduct, mode: ProductAccessMode) => {
+      setWhoBusy(true);
+      try {
+        await apiClient.updateProductAccessMode(product, mode);
+        const label = product === "spend" ? "GoGoSpend" : "GoGoCompare";
+        toast.success(`${label} is now ${mode}.`);
+        setAccess(await apiClient.getProductAccess());
+      } catch (error) {
+        toast.error(getApiErrorMessage(error));
+      } finally {
+        setWhoBusy(false);
+      }
+    },
+    [],
+  );
 
   const saved = view?.chrome[selected];
   const dirty =
@@ -409,6 +568,11 @@ export default function AppMenuPanel({
         <h3 className="mb-3 text-sm font-medium text-gray-800 dark:text-gray-200">
           Features available
         </h3>
+        <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">
+          These radios decide what the customer app shows in this country. Home,
+          Wallet, and Profile never move. GoGoSpend and GoGoCompare also need
+          Who below — country On plus who Off is nobody.
+        </p>
         <fieldset className="mb-4">
           <legend className="mb-2 text-sm text-gray-700 dark:text-gray-300">
             GoGoLink
@@ -533,19 +697,41 @@ export default function AppMenuPanel({
             setDraft((current) => ({ ...current, missing_order }))
           }
         />
-        <HiddenLiveRadios
+        <GatedFeatureBlock
           name="spend"
           legend="GoGoSpend"
           value={draft.spend}
           onChange={(spend) => setDraft((current) => ({ ...current, spend }))}
+          whoMode={access?.spend.mode ?? "off"}
+          grantCount={access?.spend.grant_count ?? 0}
+          whoBusy={whoBusy}
+          onWho={(mode) => {
+            void setWho("spend", mode);
+          }}
         />
-        <HiddenLiveRadios
+        <GatedFeatureBlock
           name="compare"
           legend="GoGoCompare"
           value={draft.compare}
           onChange={(compare) =>
             setDraft((current) => ({ ...current, compare }))
           }
+          whoMode={access?.compare.mode ?? "off"}
+          grantCount={access?.compare.grant_count ?? 0}
+          apiBrakeClosed={access ? !access.compare.api_brake_on : true}
+          whoBusy={whoBusy}
+          onWho={(mode) => {
+            void setWho("compare", mode);
+          }}
+        />
+        <MenuSaveBar
+          dirty={dirty}
+          saving={saving}
+          selected={selected}
+          view={view}
+          onSave={() => {
+            void save();
+          }}
         />
         <p className="mb-6 text-xs text-gray-500 dark:text-gray-400">
           Favorites always stays in Profile. A store kill switch still hides a
@@ -704,19 +890,15 @@ export default function AppMenuPanel({
           </span>
         </label>
 
-        <div className="flex flex-wrap items-center gap-4">
-          <button
-            type="button"
-            onClick={() => void save()}
-            disabled={!dirty || saving}
-            className="bg-brand-500 rounded-lg px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {saving ? "Saving…" : "Save"}
-          </button>
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            {provenance(view, selected)}
-          </p>
-        </div>
+        <MenuSaveBar
+          dirty={dirty}
+          saving={saving}
+          selected={selected}
+          view={view}
+          onSave={() => {
+            void save();
+          }}
+        />
       </section>
     </div>
   );

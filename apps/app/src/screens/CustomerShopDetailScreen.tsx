@@ -70,6 +70,7 @@ import {
   isInvolveXtraShopsEnabled,
   isWebMcpEnabled,
 } from "@mobile/config/featureFlags";
+import { useMarketCompareEnabled } from "@mobile/navigation/appChrome";
 import { ActivateConfirmSheet } from "@mobile/webmcp/ActivateConfirmSheet";
 import { getWebMcpSession, useWebMcpSnapshot } from "@mobile/webmcp/session";
 import {
@@ -1132,6 +1133,7 @@ function ShopHero({
 }) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const tc = useCopy();
+  const compareLive = useMarketCompareEnabled();
   const [bannerFailed, setBannerFailed] = useState(false);
   useEffect(() => {
     setBannerFailed(false);
@@ -1174,7 +1176,7 @@ function ShopHero({
         onShopNow={onShopNow}
         shop={shop}
       />
-      {isCompareEnabled() ? (
+      {isCompareEnabled() && compareLive ? (
         <Link asChild href="/compare">
           <Pressable
             accessibilityRole="link"

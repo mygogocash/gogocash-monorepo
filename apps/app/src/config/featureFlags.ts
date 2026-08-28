@@ -305,17 +305,27 @@ const PROFILE_MENU_FEATURE_GATES: ReadonlyArray<{
   { href: "/compare", enabled: isCompareEnabled, chrome: "compare" },
 ];
 
+export type ProfileProductAccessGate = {
+  spend: boolean;
+  compare: boolean;
+};
+
 export function filterHiddenProfileMenuItems<
   T extends { readonly href: string },
 >(
   items: readonly T[],
   chrome?: Pick<AppChromeFeatures, ProfileChromeGate>,
+  access?: ProfileProductAccessGate,
 ): readonly T[] {
   return items.filter((item) => {
     const gate = PROFILE_MENU_FEATURE_GATES.find((g) => g.href === item.href);
     if (!gate) return true;
     if (!gate.enabled()) return false;
     if (gate.chrome && chrome?.[gate.chrome] === "hidden") return false;
+    if (gate.chrome === "spend" || gate.chrome === "compare") {
+      if (chrome?.[gate.chrome] !== "live") return false;
+      if (access?.[gate.chrome] !== true) return false;
+    }
     return true;
   });
 }

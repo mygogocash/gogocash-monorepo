@@ -13,11 +13,16 @@ import { resolveAppChromeMatrix } from "@gogocash/contracts";
 
 const getAppChrome = vi.fn();
 const updateAppChrome = vi.fn();
+const getProductAccess = vi.fn();
+const updateProductAccessMode = vi.fn();
 
 vi.mock("@/lib/api", () => ({
   default: {
     getAppChrome: (...args: unknown[]) => getAppChrome(...args),
     updateAppChrome: (...args: unknown[]) => updateAppChrome(...args),
+    getProductAccess: (...args: unknown[]) => getProductAccess(...args),
+    updateProductAccessMode: (...args: unknown[]) =>
+      updateProductAccessMode(...args),
   },
 }));
 
@@ -50,6 +55,16 @@ const seededView = {
   ],
 };
 
+const defaultAccess = {
+  spend: { product: "spend" as const, mode: "off" as const, grant_count: 0 },
+  compare: {
+    product: "compare" as const,
+    mode: "off" as const,
+    grant_count: 0,
+    api_brake_on: false,
+  },
+};
+
 afterEach(() => {
   cleanup();
 });
@@ -57,8 +72,15 @@ afterEach(() => {
 beforeEach(() => {
   getAppChrome.mockReset();
   updateAppChrome.mockReset();
+  getProductAccess.mockReset();
+  updateProductAccessMode.mockReset();
   getAppChrome.mockResolvedValue(seededView);
   updateAppChrome.mockResolvedValue(seededView);
+  getProductAccess.mockResolvedValue(defaultAccess);
+  updateProductAccessMode.mockResolvedValue({
+    product: "spend",
+    mode: "everyone",
+  });
 });
 
 describe("AppMenuPanel", () => {
@@ -101,7 +123,7 @@ describe("AppMenuPanel", () => {
     render(<AppMenuPanel />);
     await screen.findByRole("heading", { name: /Thailand/ });
     await userEvent.click(screen.getByRole("radio", { name: /^Favorites/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
 
     await waitFor(() => {
       expect(updateAppChrome).toHaveBeenCalledWith({
@@ -133,7 +155,7 @@ describe("AppMenuPanel", () => {
     expect(screen.queryByRole("button", { name: /Thailand/ })).toBeNull();
 
     await userEvent.click(screen.getByRole("radio", { name: /^Hide/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
 
     await waitFor(() => {
       expect(updateAppChrome).toHaveBeenCalledWith({
@@ -164,7 +186,7 @@ describe("AppMenuPanel", () => {
         { name: /^Off/ },
       ),
     );
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
 
     await waitFor(() => {
       expect(updateAppChrome).toHaveBeenCalledWith(
@@ -180,7 +202,7 @@ describe("AppMenuPanel", () => {
     render(<AppMenuPanel />);
     await screen.findByRole("heading", { name: /Thailand/ });
     await userEvent.click(screen.getByRole("radio", { name: /^3 tabs/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
 
     await waitFor(() => {
       expect(updateAppChrome).toHaveBeenCalledWith({
@@ -200,5 +222,54 @@ describe("AppMenuPanel", () => {
         mobile_density: 3,
       });
     });
+  });
+
+  it("country On plus who Off tells the operator nobody sees GoGoSpend", async () => {
+    render(<AppMenuPanel />);
+    await screen.findByRole("heading", { name: /Thailand/ });
+    await userEvent.click(
+      within(screen.getByRole("radiogroup", { name: "GoGoSpend" })).getByRole(
+        "radio",
+        { name: /^On/ },
+      ),
+    );
+    expect(screen.getByText(/nobody sees it/i)).toBeTruthy();
+    expect(screen.getAllByText(/unsaved/i).length).toBeGreaterThan(0);
+  });
+
+  it("Save writes GoGoSpend live for one market", async () => {
+    render(<AppMenuPanel />);
+    await screen.findByRole("heading", { name: /Thailand/ });
+    await userEvent.click(
+      within(screen.getByRole("radiogroup", { name: "GoGoSpend" })).getByRole(
+        "radio",
+        { name: /^On/ },
+      ),
+    );
+    await userEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
+
+    await waitFor(() => {
+      expect(updateAppChrome).toHaveBeenCalledWith(
+        expect.objectContaining({
+          market: "TH",
+          features: expect.objectContaining({ spend: "live" }),
+        }),
+      );
+    });
+  });
+
+  it("Who Everyone PATCHes product-access without waiting for chrome Save", async () => {
+    render(<AppMenuPanel />);
+    await screen.findByRole("heading", { name: /Thailand/ });
+    await userEvent.click(
+      within(
+        screen.getByRole("radiogroup", { name: "GoGoSpend who can use it" }),
+      ).getByRole("radio", { name: /^Everyone/ }),
+    );
+
+    await waitFor(() => {
+      expect(updateProductAccessMode).toHaveBeenCalledWith("spend", "everyone");
+    });
+    expect(updateAppChrome).not.toHaveBeenCalled();
   });
 });

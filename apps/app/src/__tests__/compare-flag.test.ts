@@ -77,6 +77,7 @@ describe("Compare fail-open pins", () => {
       "utf8",
     );
     expect(shop).toContain("isCompareEnabled()");
+    expect(shop).toContain("useMarketCompareEnabled");
     expect(shop).toContain('href="/compare"');
     expect(screen).toContain("isCompareEnabled()");
     expect(screen).toContain("useMarketCompareEnabled");
