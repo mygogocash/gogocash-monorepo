@@ -109,7 +109,7 @@ export class WebMcpSession {
   }
 
   showOffer(input: { shopId?: string; shopHint?: string }) {
-    const pool = this.visible.length > 0 ? this.visible : this.localShops;
+    const pool = this.catalogPool();
     const resolved = matchShop(pool, input);
     if (!resolved.ok) {
       return { ok: false as const, reason: "Offer is not on the current grid." };
@@ -125,7 +125,7 @@ export class WebMcpSession {
   }
 
   matchShop(input: { shopId?: string; shopHint?: string }): MatchResult {
-    const pool = this.visible.length > 0 ? this.visible : this.localShops;
+    const pool = this.catalogPool();
     const result = matchShop(pool, input);
     if (!result.ok) {
       this.lastMatch = null;
@@ -202,6 +202,14 @@ export class WebMcpSession {
     if (this.navigationHref == null) return;
     this.navigationHref = null;
     this.emit();
+  }
+
+  private catalogPool(): readonly CatalogShop[] {
+    // After a filter, the grid (even empty) is the only legal match pool.
+    // Falling back to localShops here would let the agent bind a stall the
+    // shopper can no longer see.
+    if (this.filterEpoch > 0) return this.visible;
+    return this.visible.length > 0 ? this.visible : this.localShops;
   }
 
   private emit() {

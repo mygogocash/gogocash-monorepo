@@ -213,6 +213,10 @@ import {
   _resetConsentCacheForTesting,
 } from "@mobile/pdpa/cookieConsentStorage";
 import { CustomerShopDetailScreen } from "@mobile/screens/CustomerShopDetailScreen";
+import {
+  getWebMcpSession,
+  resetWebMcpSessionForTests,
+} from "@mobile/webmcp/session";
 
 // Wave B (B4 — discovery cluster) per-screen UX adoption for the merchant/SHOP DETAIL
 // screen. RENDER suite: it MOUNTS the screen (react-native -> react-native-web, happy-dom)
@@ -2625,6 +2629,64 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       expect(
         screen.getByRole("alert", { name: "Moving to Inflight Merchant" }),
       ).toBeTruthy();
+    });
+  });
+
+  describe("WebMCP confirm sheet (flag on)", () => {
+    const groceryId = "brand-grocery-galaxy-1001";
+
+    beforeEach(() => {
+      vi.stubEnv("EXPO_PUBLIC_ENABLE_WEBMCP", "1");
+      resetWebMcpSessionForTests([
+        {
+          id: groceryId,
+          brand: "Grocery Galaxy",
+          cashback: "26.5%",
+          category: "others",
+          href: `/shop/${groceryId}`,
+        },
+      ]);
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      resetWebMcpSessionForTests();
+    });
+
+    it("does not show the confirm sheet until stage_activate", () => {
+      renderScreen();
+      expect(screen.queryByText("Confirm cashback tracking")).toBeNull();
+    });
+
+    it("given a staged match > then the sheet waits for the human and confirm mints", async () => {
+      const session = getWebMcpSession();
+      expect(session.matchShop({ shopId: groceryId }).ok).toBe(true);
+      expect(session.stageActivate({ shopId: groceryId }).ok).toBe(true);
+
+      renderScreen();
+      expect(screen.getByText("Confirm cashback tracking")).toBeTruthy();
+      expect(screen.getByText("Turn on tracking")).toBeTruthy();
+      expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByText("Turn on tracking"));
+
+      expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalled();
+      await waitFor(() => {
+        expect(session.getSnapshot().mintedShopId).toBe(groceryId);
+      });
+    });
+
+    it("given Keep browsing > then the sheet dismisses and nothing is minted", () => {
+      const session = getWebMcpSession();
+      session.matchShop({ shopId: groceryId });
+      session.stageActivate({ shopId: groceryId });
+
+      renderScreen();
+      fireEvent.click(screen.getByText("Keep browsing"));
+
+      expect(screen.queryByText("Confirm cashback tracking")).toBeNull();
+      expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
+      expect(session.getSnapshot().mintedShopId).toBeNull();
     });
   });
 });

@@ -99,6 +99,13 @@ export function matchShop(
     .filter((row) => row.score >= 0.8)
     .sort((a, b) => b.score - a.score);
 
+  // An exact brand/id hit wins even when a sibling prefixes the same stem
+  // (Shopee vs Shopee Mall). Prefix-only ties still refuse.
+  const exact = ranked.filter((row) => row.score === 1);
+  if (exact.length === 1 && exact[0]) {
+    return toMatchOk(exact[0].shop);
+  }
+
   if (ranked.length !== 1 || !ranked[0]) {
     return { ok: false, reason: REFUSE_MATCH };
   }

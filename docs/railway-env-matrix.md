@@ -351,10 +351,10 @@ railway variables --set 'EXPO_PUBLIC_ENABLE_GOGOPASS=0' --service app-web
 # railway variables --set 'EXPO_PUBLIC_ENABLE_COMPARE=1' --service app-web
 # API (runtime): COMPARE_ENABLED=1 to open POST /compare/rank; unset 404s.
 # WebMCP site tools (BUILD-TIME, fail-closed). ONLY literal "1" registers
-# document.modelContext tools on customer web. docker-bake pins 0 on every
-# app-web* target. Preview ChatGPT smoke: rebuild with 1. Production stays 0
-# until that smoke. Unset must not enable agent actions.
-# railway variables --set 'EXPO_PUBLIC_ENABLE_WEBMCP=1' --service app-web
+# document.modelContext tools on customer web. Dockerfile ARG defaults 0.
+# docker-bake: app-web-preview = "1" (ChatGPT / Chrome smoke on
+# preview.gogocash.co). app-web + app-web-production stay "0". Unset must
+# not enable agent actions. Do not pin production to 1 until smoke passes.
 # Web Billing public key (rcb_…). Never bake test_ keys into production images.
 # railway variables --set 'EXPO_PUBLIC_REVENUECAT_WEB_API_KEY=<SET_ME: rcb_…>' --service app-web
 ```

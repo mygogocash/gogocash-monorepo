@@ -239,6 +239,18 @@ describe("Shop detail parity", () => {
     expect(shopFile).toContain("ShopRedirectOverlay");
   });
 
+  it("shop detail parity > given WebMCP confirm > then existing Shop Now mint runs", () => {
+    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+
+    expect(shopFile).toContain("confirmWebMcpActivate");
+    expect(shopFile).toContain("getWebMcpSession().confirmActivate(shop.id)");
+    expect(shopFile).toContain("handleShopNow()");
+    expect(shopFile).toContain("getWebMcpSession().markMinted(shop.id)");
+    expect(shopFile).not.toMatch(
+      /confirmWebMcpActivate[\s\S]{0,240}mintUserTrackingLink/,
+    );
+  });
+
   // #432 — Favorite is hidden (not login-gated) when the user is logged out.
   it("shop detail parity > given an unsigned user > then favorite is hidden until auth", () => {
     const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");

@@ -70,6 +70,25 @@ describe("WebMCP flag wiring (source-pinned, fail-closed)", () => {
     expect(example).toMatch(/ONLY the literal "1"/);
   });
 
+  it("docker-bake enables WebMCP on preview only", () => {
+    const bake = fs.readFileSync(
+      path.join(mobileRoot, "../../docker-bake.hcl"),
+      "utf8",
+    );
+    const preview = bake.slice(
+      bake.indexOf('target "app-web-preview"'),
+      bake.indexOf('target "backup-preview"'),
+    );
+    const cacheWarm = bake.slice(
+      bake.indexOf('target "app-web"'),
+      bake.indexOf('target "backup"'),
+    );
+    const production = bake.slice(bake.indexOf('target "app-web-production"'));
+    expect(preview).toMatch(/EXPO_PUBLIC_ENABLE_WEBMCP\s+=\s+"1"/);
+    expect(cacheWarm).toMatch(/EXPO_PUBLIC_ENABLE_WEBMCP\s+=\s+"0"/);
+    expect(production).toMatch(/EXPO_PUBLIC_ENABLE_WEBMCP\s+=\s+"0"/);
+  });
+
   it("the root layout mounts WebMcpRoot", () => {
     const layout = readMobileFile("app/_layout.tsx");
     expect(layout).toContain("WebMcpRoot");

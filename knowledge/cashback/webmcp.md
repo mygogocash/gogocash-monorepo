@@ -33,7 +33,8 @@ This is **not** `@gogocash/gototrack-mcp` and **not**
 ## Flag
 
 `EXPO_PUBLIC_ENABLE_WEBMCP` is fail-closed. Only the literal `"1"` registers
-tools. Production stays `"0"` until preview ChatGPT smoke.
+tools. `docker-bake` sets preview (`app-web-preview`) to `"1"` and production
+to `"0"`. Dockerfile ARG and EAS store profiles stay `"0"`.
 
 ## Related
 
