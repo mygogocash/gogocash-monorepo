@@ -90,7 +90,12 @@ describe("WithdrawFeeCouponTable", () => {
     expect(
       screen.getByRole("button", { name: "Create fee coupon" }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "12 free withdrawals" }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Disable" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(screen.getByText("1 use")).toBeInTheDocument();
   });
 
   it("keeps coupon writes hidden from a viewer", async () => {
@@ -102,6 +107,10 @@ describe("WithdrawFeeCouponTable", () => {
       screen.queryByRole("button", { name: "Create fee coupon" }),
     ).toBeNull();
     expect(screen.queryByRole("button", { name: "Disable" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "12 free withdrawals" }),
+    ).toBeNull();
   });
 
   it("queries beyond the first 50 rows and debounces server search", async () => {
@@ -152,6 +161,50 @@ describe("WithdrawFeeCouponTable", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Coupon is attached to a pending withdrawal.",
+    );
+  });
+
+  it("prefills a 12-use full fee waiver for the team coupon", async () => {
+    permissions.can.mockReturnValue(true);
+    renderTable();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "12 free withdrawals" }),
+    );
+
+    expect(screen.getByDisplayValue("12 free withdrawals")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("12")).toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", { name: /Discount mode/i }),
+    ).toHaveValue("waive");
+
+    await userEvent.click(screen.getByRole("button", { name: "Save coupon" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    const payload = api.post.mock.calls[0][1] as {
+      discount_mode: string;
+      usage_per_user: number;
+      name: string;
+    };
+    expect(payload.discount_mode).toBe("waive");
+    expect(payload.usage_per_user).toBe(12);
+    expect(payload.name).toBe("12 free withdrawals");
+  });
+
+  it("PATCHes an existing fee coupon from Edit", async () => {
+    permissions.can.mockReturnValue(true);
+    renderTable();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(
+      screen.getByRole("heading", { name: "Edit withdraw-fee coupon" }),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByDisplayValue("Save ten"), {
+      target: { value: "Save ten still" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Save coupon" }));
+    await waitFor(() =>
+      expect(api.patch).toHaveBeenCalledWith(
+        "/admin/withdraw-fee-coupons/coupon-1",
+        expect.objectContaining({ name: "Save ten still" }),
+      ),
     );
   });
 });

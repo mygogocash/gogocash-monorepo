@@ -82,18 +82,50 @@ type FormState = {
   disabled: boolean;
 };
 
+function isoDatePlusDays(days: number): string {
+  return new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+}
+
 const EMPTY_FORM: FormState = {
   code: "",
   name: "",
   discount_mode: "fixed",
   discount_value: "10",
   start_at: new Date().toISOString().slice(0, 10),
-  end_at: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
+  end_at: isoDatePlusDays(30),
   unlimited_quantity: true,
   quantity: "100",
   usage_per_user: "1",
   disabled: false,
 };
+
+function twelveFreeWithdrawalsForm(code: string): FormState {
+  return {
+    ...EMPTY_FORM,
+    code,
+    name: "12 free withdrawals",
+    discount_mode: "waive",
+    discount_value: "0",
+    end_at: isoDatePlusDays(365),
+    usage_per_user: "12",
+    unlimited_quantity: true,
+  };
+}
+
+function rowToForm(row: WithdrawFeeCoupon): FormState {
+  return {
+    code: row.code,
+    name: row.name,
+    discount_mode: row.discount_mode,
+    discount_value: String(row.discount_value),
+    start_at: row.start_at.slice(0, 10),
+    end_at: row.end_at.slice(0, 10),
+    unlimited_quantity: row.unlimited_quantity,
+    quantity: String(row.quantity ?? 100),
+    usage_per_user: String(row.usage_per_user),
+    disabled: row.disabled,
+  };
+}
 
 function randomCode(): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -115,6 +147,7 @@ export default function WithdrawFeeCouponTable() {
   const canManage = permissions.ready && permissions.can("coupon:manage");
   const queryClient = useQueryClient();
   const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [formError, setFormError] = useState<string | null>(null);
   const [toggleError, setToggleError] = useState<string | null>(null);
@@ -146,10 +179,9 @@ export default function WithdrawFeeCouponTable() {
         .then((res) => res.data),
   });
 
-  const createMutation = useMutation({
+  const saveMutation = useMutation({
     mutationFn: async () => {
       const payload = {
-        code: form.code.trim(),
         name: form.name.trim(),
         discount_mode: form.discount_mode,
         discount_value:
@@ -163,12 +195,21 @@ export default function WithdrawFeeCouponTable() {
         disabled: form.disabled,
         applies_to: ["bank_transfer"],
       };
+      if (editingId) {
+        return client
+          .patch(`/admin/withdraw-fee-coupons/${editingId}`, payload)
+          .then((r) => r.data);
+      }
       return client
-        .post("/admin/withdraw-fee-coupons", payload)
+        .post("/admin/withdraw-fee-coupons", {
+          ...payload,
+          code: form.code.trim(),
+        })
         .then((r) => r.data);
     },
     onSuccess: async () => {
       setFormOpen(false);
+      setEditingId(null);
       setForm(EMPTY_FORM);
       setFormError(null);
       await queryClient.invalidateQueries({
@@ -176,7 +217,12 @@ export default function WithdrawFeeCouponTable() {
       });
     },
     onError: (err) => {
-      setFormError(getApiErrorMessage(err, "Could not create coupon."));
+      setFormError(
+        getApiErrorMessage(
+          err,
+          editingId ? "Could not update coupon." : "Could not create coupon.",
+        ),
+      );
     },
   });
 
@@ -216,22 +262,39 @@ export default function WithdrawFeeCouponTable() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-gray-500 dark:text-gray-400">
-          Marketing codes that discount the flat bank-transfer withdrawal fee.
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <p className="max-w-2xl text-sm text-gray-500 dark:text-gray-400">
+          GoGoCash team codes for the bank-transfer withdrawal fee. Shop
+          merchant codes stay on Coupon History. Full fee waiver plus 12 uses
+          per user is twelve free withdrawals.
         </p>
         {canManage ? (
-          <button
-            type="button"
-            className={SUPPORT_BUTTON_CLASS}
-            onClick={() => {
-              setForm({ ...EMPTY_FORM, code: randomCode() });
-              setFormOpen(true);
-              setFormError(null);
-            }}
-          >
-            Create fee coupon
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={SUPPORT_BUTTON_CLASS}
+              onClick={() => {
+                setEditingId(null);
+                setForm({ ...EMPTY_FORM, code: randomCode() });
+                setFormOpen(true);
+                setFormError(null);
+              }}
+            >
+              Create fee coupon
+            </button>
+            <button
+              type="button"
+              className="rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600"
+              onClick={() => {
+                setEditingId(null);
+                setForm(twelveFreeWithdrawalsForm(randomCode()));
+                setFormOpen(true);
+                setFormError(null);
+              }}
+            >
+              12 free withdrawals
+            </button>
+          </div>
         ) : null}
       </div>
 
@@ -261,7 +324,7 @@ export default function WithdrawFeeCouponTable() {
       {formOpen ? (
         <div className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]">
           <h3 className="mb-3 text-base font-semibold text-gray-800 dark:text-white/90">
-            New withdraw-fee coupon
+            {editingId ? "Edit withdraw-fee coupon" : "New withdraw-fee coupon"}
           </h3>
           <div className="grid gap-3 md:grid-cols-2">
             <label className="text-sm">
@@ -271,6 +334,7 @@ export default function WithdrawFeeCouponTable() {
               <input
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-900"
                 value={form.code}
+                disabled={editingId != null}
                 onChange={(e) =>
                   setForm((prev) => ({
                     ...prev,
@@ -296,6 +360,7 @@ export default function WithdrawFeeCouponTable() {
                 Discount mode
               </span>
               <select
+                aria-label="Discount mode"
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-900"
                 value={form.discount_mode}
                 onChange={(e) =>
@@ -357,11 +422,12 @@ export default function WithdrawFeeCouponTable() {
             </label>
             <label className="text-sm">
               <span className="mb-1 block text-gray-600 dark:text-gray-400">
-                Usage per user
+                Uses per user
               </span>
               <input
                 type="number"
                 min={1}
+                max={1000}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-900"
                 value={form.usage_per_user}
                 onChange={(e) =>
@@ -371,6 +437,10 @@ export default function WithdrawFeeCouponTable() {
                   }))
                 }
               />
+              <span className="mt-1 block text-xs text-gray-500">
+                Each paid withdrawal spends one use. 12 + full fee waiver = 12
+                free withdrawals.
+              </span>
             </label>
             <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
               <input
@@ -409,15 +479,18 @@ export default function WithdrawFeeCouponTable() {
             <button
               type="button"
               className={SUPPORT_BUTTON_CLASS}
-              disabled={createMutation.isPending}
-              onClick={() => createMutation.mutate()}
+              disabled={saveMutation.isPending}
+              onClick={() => saveMutation.mutate()}
             >
-              {createMutation.isPending ? "Saving…" : "Save coupon"}
+              {saveMutation.isPending ? "Saving…" : "Save coupon"}
             </button>
             <button
               type="button"
               className="rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600"
-              onClick={() => setFormOpen(false)}
+              onClick={() => {
+                setFormOpen(false);
+                setEditingId(null);
+              }}
             >
               Cancel
             </button>
@@ -439,6 +512,7 @@ export default function WithdrawFeeCouponTable() {
                 <th className="px-3 py-2 font-medium">Code</th>
                 <th className="px-3 py-2 font-medium">Name</th>
                 <th className="px-3 py-2 font-medium">Discount</th>
+                <th className="px-3 py-2 font-medium">Per user</th>
                 <th className="px-3 py-2 font-medium">Used</th>
                 <th className="px-3 py-2 font-medium">Window</th>
                 <th className="px-3 py-2 font-medium">Status</th>
@@ -463,6 +537,10 @@ export default function WithdrawFeeCouponTable() {
                     {formatDiscount(row)}
                   </td>
                   <td className="px-3 py-2 text-gray-700 dark:text-gray-300">
+                    {row.usage_per_user}{" "}
+                    {row.usage_per_user === 1 ? "use" : "uses"}
+                  </td>
+                  <td className="px-3 py-2 text-gray-700 dark:text-gray-300">
                     {row.unlimited_quantity
                       ? `${row.quantity_used} / ∞`
                       : `${row.quantity_used} / ${row.quantity ?? 0}`}
@@ -484,14 +562,28 @@ export default function WithdrawFeeCouponTable() {
                   </td>
                   {canManage ? (
                     <td className="px-3 py-2">
-                      <button
-                        type="button"
-                        className="text-brand-500 text-sm underline"
-                        disabled={toggleMutation.isPending}
-                        onClick={() => toggleMutation.mutate(row)}
-                      >
-                        {row.disabled ? "Enable" : "Disable"}
-                      </button>
+                      <div className="flex flex-wrap gap-3">
+                        <button
+                          type="button"
+                          className="text-brand-500 text-sm underline"
+                          onClick={() => {
+                            setEditingId(row._id);
+                            setForm(rowToForm(row));
+                            setFormOpen(true);
+                            setFormError(null);
+                          }}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="text-brand-500 text-sm underline"
+                          disabled={toggleMutation.isPending}
+                          onClick={() => toggleMutation.mutate(row)}
+                        >
+                          {row.disabled ? "Enable" : "Disable"}
+                        </button>
+                      </div>
                     </td>
                   ) : null}
                 </tr>

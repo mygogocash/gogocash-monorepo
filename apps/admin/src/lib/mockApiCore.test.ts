@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   __resetCouponArchivesForTest,
+  __resetWithdrawFeeCouponsForTest,
   handleMockApiRequest,
   type MockApiResult,
 } from "@/lib/mockApiCore";
@@ -9,6 +10,7 @@ import { __resetRolesForTest } from "@/lib/rbac/roleStore";
 beforeEach(() => {
   __resetRolesForTest();
   __resetCouponArchivesForTest();
+  __resetWithdrawFeeCouponsForTest();
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -39,6 +41,43 @@ describe("pagination clamping", () => {
     expect(body.pagination.limit).toBeGreaterThanOrEqual(1);
     expect(Number.isFinite(body.pagination.totalPages)).toBe(true);
     expect(body.data.length).toBeGreaterThan(0);
+  });
+});
+
+describe("withdraw-fee team coupons", () => {
+  it("lists the seeded 12 free withdrawals coupon", async () => {
+    const res = await call("GET", ["admin", "withdraw-fee-coupons"]);
+    expect(res.status).toBe(200);
+    const body = res.body as {
+      data: Array<{
+        code: string;
+        usage_per_user: number;
+        discount_mode: string;
+      }>;
+    };
+    expect(body.data[0]?.code).toBe("FREEWD12");
+    expect(body.data[0]?.usage_per_user).toBe(12);
+    expect(body.data[0]?.discount_mode).toBe("waive");
+  });
+
+  it("creates a waive coupon and rejects a viewer write", async () => {
+    const created = await call("POST", ["admin", "withdraw-fee-coupons"], {
+      body: {
+        code: "TEAM12B",
+        name: "12 free withdrawals",
+        discount_mode: "waive",
+        usage_per_user: 12,
+        unlimited_quantity: true,
+        start_at: "2026-01-01T00:00:00.000Z",
+        end_at: "2026-12-31T23:59:59.000Z",
+      },
+    });
+    expect(created.status).toBe(200);
+    const denied = await call("POST", ["admin", "withdraw-fee-coupons"], {
+      role: "viewer",
+      body: { code: "NOPE", name: "x", discount_mode: "waive" },
+    });
+    expect(denied.status).toBe(403);
   });
 });
 

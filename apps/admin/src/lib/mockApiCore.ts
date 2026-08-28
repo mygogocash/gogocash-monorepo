@@ -2172,6 +2172,30 @@ function handleMockGET(
     return ok(mockHomeLayoutView(market));
   }
 
+  if (path[0] === "admin" && path[1] === "withdraw-fee-coupons") {
+    const page = Math.max(1, Number(searchParams.get("page") || 1));
+    const limit = Math.min(
+      100,
+      Math.max(1, Number(searchParams.get("limit") || 20)),
+    );
+    const q = String(searchParams.get("search") ?? "")
+      .trim()
+      .toLowerCase();
+    const filtered = mockWithdrawFeeCoupons.filter((row) => {
+      if (!q) return true;
+      return (
+        row.code.toLowerCase().includes(q) || row.name.toLowerCase().includes(q)
+      );
+    });
+    const start = (page - 1) * limit;
+    return ok({
+      data: filtered.slice(start, start + limit),
+      total: filtered.length,
+      page,
+      limit,
+    });
+  }
+
   return jsonErr(404, { message: `Mock endpoint not found: GET /${joined}` });
 }
 
@@ -2215,6 +2239,51 @@ async function handleMockPOST(
       });
     }
     return ok({ product, user_id: userId.toLowerCase() });
+  }
+
+  if (path[0] === "admin" && path[1] === "withdraw-fee-coupons") {
+    const b = (body ?? {}) as Record<string, unknown>;
+    const code = String(b.code ?? "")
+      .trim()
+      .toUpperCase();
+    if (!/^[A-Z0-9]{3,32}$/.test(code)) {
+      return jsonErr(400, { message: "code must be alphanumeric" });
+    }
+    if (mockWithdrawFeeCoupons.some((row) => row.code === code)) {
+      return jsonErr(409, { message: `Coupon code ${code} already exists` });
+    }
+    const discountMode = String(b.discount_mode ?? "fixed");
+    if (
+      discountMode !== "fixed" &&
+      discountMode !== "percent" &&
+      discountMode !== "waive"
+    ) {
+      return jsonErr(400, { message: "Bad discount_mode" });
+    }
+    const usage = Number(b.usage_per_user ?? 1);
+    if (!Number.isInteger(usage) || usage < 1 || usage > 1000) {
+      return jsonErr(400, { message: "usage_per_user must be 1–1000" });
+    }
+    const created: MockWithdrawFeeCoupon = {
+      _id: `wfc-mock-${mockWithdrawFeeCouponSeq++}`,
+      code,
+      name: String(b.name ?? code).trim() || code,
+      discount_mode: discountMode,
+      discount_value:
+        discountMode === "waive" ? 0 : Number(b.discount_value ?? 0),
+      currency: "THB",
+      start_at: String(b.start_at ?? new Date().toISOString()),
+      end_at: String(
+        b.end_at ?? new Date(Date.now() + 30 * 86400000).toISOString(),
+      ),
+      disabled: Boolean(b.disabled),
+      quantity: b.unlimited_quantity === false ? Number(b.quantity) : undefined,
+      quantity_used: 0,
+      unlimited_quantity: b.unlimited_quantity !== false,
+      usage_per_user: usage,
+    };
+    mockWithdrawFeeCoupons = [created, ...mockWithdrawFeeCoupons];
+    return ok(created);
   }
 
   if (joined === "admin/notifications/read") {
@@ -3959,6 +4028,49 @@ const mockProductAccessGrants: Record<
   }>
 > = { spend: [], compare: [] };
 
+type MockWithdrawFeeCoupon = {
+  _id: string;
+  code: string;
+  name: string;
+  discount_mode: "fixed" | "percent" | "waive";
+  discount_value: number;
+  currency: string;
+  start_at: string;
+  end_at: string;
+  disabled: boolean;
+  quantity?: number;
+  quantity_used: number;
+  unlimited_quantity: boolean;
+  usage_per_user: number;
+};
+
+function seedWithdrawFeeCoupons(): MockWithdrawFeeCoupon[] {
+  return [
+    {
+      _id: "wfc-team-12",
+      code: "FREEWD12",
+      name: "12 free withdrawals",
+      discount_mode: "waive",
+      discount_value: 0,
+      currency: "THB",
+      start_at: new Date().toISOString(),
+      end_at: new Date(Date.now() + 365 * 86400000).toISOString(),
+      disabled: false,
+      quantity_used: 0,
+      unlimited_quantity: true,
+      usage_per_user: 12,
+    },
+  ];
+}
+
+let mockWithdrawFeeCouponSeq = 1;
+let mockWithdrawFeeCoupons: MockWithdrawFeeCoupon[] = seedWithdrawFeeCoupons();
+
+export function __resetWithdrawFeeCouponsForTest() {
+  mockWithdrawFeeCouponSeq = 1;
+  mockWithdrawFeeCoupons = seedWithdrawFeeCoupons();
+}
+
 function mockProductAccessView() {
   return {
     spend: {
@@ -4852,6 +4964,61 @@ async function handleMockPATCH(
     return ok({ product, mode });
   }
 
+  if (
+    path[0] === "admin" &&
+    path[1] === "withdraw-fee-coupons" &&
+    path.length === 3
+  ) {
+    const id = path[2];
+    const idx = mockWithdrawFeeCoupons.findIndex((row) => row._id === id);
+    if (idx < 0) {
+      return jsonErr(404, { message: "Coupon not found" });
+    }
+    const current = mockWithdrawFeeCoupons[idx];
+    const discountMode =
+      typeof b.discount_mode === "string"
+        ? b.discount_mode
+        : current.discount_mode;
+    if (
+      discountMode !== "fixed" &&
+      discountMode !== "percent" &&
+      discountMode !== "waive"
+    ) {
+      return jsonErr(400, { message: "Bad discount_mode" });
+    }
+    const next: MockWithdrawFeeCoupon = {
+      ...current,
+      name:
+        typeof b.name === "string" && b.name.trim()
+          ? b.name.trim()
+          : current.name,
+      discount_mode: discountMode,
+      discount_value:
+        discountMode === "waive"
+          ? 0
+          : typeof b.discount_value === "number"
+            ? b.discount_value
+            : current.discount_value,
+      start_at: typeof b.start_at === "string" ? b.start_at : current.start_at,
+      end_at: typeof b.end_at === "string" ? b.end_at : current.end_at,
+      disabled: typeof b.disabled === "boolean" ? b.disabled : current.disabled,
+      unlimited_quantity:
+        typeof b.unlimited_quantity === "boolean"
+          ? b.unlimited_quantity
+          : current.unlimited_quantity,
+      quantity:
+        b.unlimited_quantity === false && typeof b.quantity === "number"
+          ? b.quantity
+          : current.quantity,
+      usage_per_user:
+        typeof b.usage_per_user === "number"
+          ? b.usage_per_user
+          : current.usage_per_user,
+    };
+    mockWithdrawFeeCoupons[idx] = next;
+    return ok(next);
+  }
+
   return jsonErr(404, { message: `Mock endpoint not found: PATCH /${joined}` });
 }
 
@@ -5082,6 +5249,9 @@ function requiredWritePermission(
 
   // Coupon creation/update/archive is separate from general brand management.
   if (p0 === "offer" && (p1 === "coupons" || p1 === "update-coupon")) {
+    return "coupon:manage";
+  }
+  if (p0 === "admin" && p1 === "withdraw-fee-coupons") {
     return "coupon:manage";
   }
 
