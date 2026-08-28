@@ -219,7 +219,7 @@ function MenuSaveBar({
     <div
       className={`sticky bottom-[calc(5.75rem+env(safe-area-inset-bottom,0px))] z-30 my-4 flex flex-wrap items-center gap-4 rounded-xl border p-3 lg:bottom-4 ${
         dirty
-          ? "border-brand-300 dark:border-brand-500/40 bg-white/95 shadow-lg dark:bg-gray-900/95"
+          ? "border-brand-300 bg-white/95 shadow-lg dark:border-brand-500/40 dark:bg-white/[0.03]"
           : "border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]"
       }`}
     >
