@@ -35,9 +35,9 @@ const PHONE_WIDTH = 390;
 const DESKTOP_WIDTH = mobileShellLayout.desktopBreakpoint;
 
 describe("APP_OPEN_POPUP_IMAGE_WIDTH", () => {
-  it("given a full-bleed launch modal > then it shares the hero banner's 1600px CDN variant", () => {
+  it("given a full-bleed launch modal > then it shares the hero banner's 1920px CDN variant", () => {
     expect(APP_OPEN_POPUP_IMAGE_WIDTH).toBe(HERO_BANNER_IMAGE_WIDTH);
-    expect(APP_OPEN_POPUP_IMAGE_WIDTH).toBe(1600);
+    expect(APP_OPEN_POPUP_IMAGE_WIDTH).toBe(1920);
   });
 });
 

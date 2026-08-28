@@ -138,6 +138,39 @@ describe("MediaSlotInput", () => {
       expect(screen.getByLabelText(heroField.label)).not.toBeDisabled();
     });
 
+    it("warns when a saved Sub banner is far below the 1216×930 spec", () => {
+      const howToEarn = QUEST_BANNER_FIELDS.find(
+        (field) => field.slotKey === "sub_banner_en",
+      )!;
+      render(
+        <MediaSlotInput
+          field={howToEarn}
+          currentUrl="https://cdn.example.com/sub-en.webp"
+          provenance={{
+            sha256: "a".repeat(64),
+            original_name: "EN.webp",
+            uploaded_at: "2026-08-01T00:00:00.000Z",
+          }}
+          file={null}
+          creatingNew={false}
+          disabled={false}
+          onSelect={() => {}}
+        />,
+      );
+
+      const saved = screen.getByAltText(`Current ${howToEarn.label}`);
+      Object.defineProperty(saved, "naturalWidth", { value: 360 });
+      Object.defineProperty(saved, "naturalHeight", { value: 695 });
+      fireEvent.load(saved);
+
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "360×695px, expected 1216×930px",
+      );
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "phones will stretch it and it will look soft",
+      );
+    });
+
     it("says nothing when the pending image matches the slot spec", () => {
       renderSlot({
         file: new File(["x"], "right.png", { type: "image/png" }),
@@ -191,9 +224,9 @@ describe("MediaSlotInput", () => {
  * Every preview used to carry `aspect-ratio: width / height` from the registry
  * plus `object-cover`, which meant an image of any other shape was silently
  * cropped to fit. The section promises "uploaded artwork shows here so you can
- * check it before launch", and the dimension warning below it says in as many
- * words that an off-spec image "will still upload, but may crop" — so the one
- * preview an operator has to judge it by must not be the cropped version.
+ * check it before launch", and the dimension warning names the real pixel size
+ * — so the one preview an operator has to judge it by must not be the cropped
+ * version.
  */
 describe("preview height", () => {
   const anyImageUrl = "https://cdn.example.com/hero.png";

@@ -32,6 +32,8 @@ type LiffSdk = {
   logout?: () => void;
   getAccessToken: () => string | null;
   getProfile: () => Promise<LineProfilePayload>;
+  /** Opens a full URL in LINE's IAB (`external: false`) or Safari/Chrome. */
+  openWindow?: (params: { url: string; external?: boolean }) => void;
 };
 
 declare global {

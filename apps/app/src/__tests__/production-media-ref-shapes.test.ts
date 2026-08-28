@@ -70,7 +70,7 @@ const ROWS: CatalogRow[] = [
     expectedLogo:
       "https://drive.google.com/thumbnail?id=12EGxE4BoGdsrwzToHf4LyCDO91ORqhyc&sz=w320",
     expectedBanner:
-      "https://drive.google.com/thumbnail?id=1wetAtRDvutgrZtYmvIsWYUXzcaGxXoUE&sz=w1600",
+      "https://drive.google.com/thumbnail?id=1wetAtRDvutgrZtYmvIsWYUXzcaGxXoUE&sz=w1920",
   },
   {
     name: "bare Drive id logo with NO cover field at all (99/218 production offers)",
@@ -90,7 +90,7 @@ const ROWS: CatalogRow[] = [
     // banner the shop hero legitimately reuses it — at the hero width, not the
     // logo width. Pinning that keeps the dual-surface widths honest.
     expectedBanner:
-      "https://drive.google.com/thumbnail?id=1dWtIcyyK6bMJw_Gyv5b_vuT8hv1-1ix5&sz=w1600",
+      "https://drive.google.com/thumbnail?id=1dWtIcyyK6bMJw_Gyv5b_vuT8hv1-1ix5&sz=w1920",
   },
   {
     name: "legacy img.involve.asia logo, no cover",

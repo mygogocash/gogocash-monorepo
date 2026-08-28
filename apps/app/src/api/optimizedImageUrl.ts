@@ -19,16 +19,18 @@
 // Per-surface transform widths. Shared constants so the same asset resolves to
 // the same URL everywhere (one CDN variant, one expo-image cache entry) when
 // resizing is enabled.
-export const HERO_BANNER_IMAGE_WIDTH = 1600;
+export const HERO_BANNER_IMAGE_WIDTH = 1920;
 export const SIDE_BANNER_IMAGE_WIDTH = 800;
 // #493 — the shop-detail hero fills full device width, so it shares the home hero's
-// 1600px variant. At 1080 a 1920px stored brand banner was undersampled and upscaled on
-// high-DPR phones (the reported soft banner). 1600 <= 1920 stored, so no upscale.
+// 1920px variant (the admin/design target). A 1080 request undersampled 1920 art
+// and upscaled on high-DPR phones. fit=scale-down will not invent pixels if the
+// stored file is smaller — that needs a re-upload.
+
 export const SHOP_BANNER_IMAGE_WIDTH = HERO_BANNER_IMAGE_WIDTH;
 export const BRAND_LOGO_IMAGE_WIDTH = 320;
 // The app-open popup is a full-bleed launch modal — it fills the viewport on a
 // phone and a large centered card on desktop, so it sits at the hero tier, not
-// the logo tier. Aliasing HERO_BANNER_IMAGE_WIDTH (rather than repeating 1600)
+// the logo tier. Aliasing HERO_BANNER_IMAGE_WIDTH (rather than repeating 1920)
 // means a popup reusing a hero asset resolves to the SAME CDN variant and the
 // same expo-image cache entry instead of forcing a second transform.
 export const APP_OPEN_POPUP_IMAGE_WIDTH = HERO_BANNER_IMAGE_WIDTH;

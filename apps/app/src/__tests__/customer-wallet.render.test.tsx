@@ -111,6 +111,17 @@ describe("CustomerWalletScreen (render)", () => {
     expect(screen.queryByTestId("wallet-metric-gogocash")).toBeNull();
   });
 
+  it("phone MyCashback > then the amount stays inside the mint cell, not the coupon link", () => {
+    renderScreen();
+    const cell = screen.getByTestId("wallet-metric-mycashback");
+    const coupon = screen.getByTestId("wallet-redeem-coupon");
+
+    expect(cell.textContent).toMatch(/MyCashback/);
+    expect(cell.textContent).toMatch(/THB/);
+    expect(cell.textContent).not.toMatch(/Redeem coupon/);
+    expect(cell.contains(coupon)).toBe(false);
+  });
+
   it("renders the Wallet reference card with username, masked user ID, and copy action", () => {
     renderScreen();
 
@@ -243,6 +254,17 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
   // (`compact={!isDesktop}`) while the real constraint is the account shell's
   // right pane, so desktop got the widest label type at ~115px per card and RNW
   // broke the labels mid-word ("Withdrawa / ble — …").
+  it("MyCashback full cell > does not inherit the two-by-two flex collapse", () => {
+    const fullCellBlock =
+      walletSource.match(/ {2}phoneMetricCellFull: \{[\s\S]*?\n {2}\},/)?.[0] ??
+      "";
+    expect(fullCellBlock).toContain('width: "100%"');
+    expect(fullCellBlock).toContain('alignSelf: "stretch"');
+    expect(fullCellBlock).toContain("flexGrow: 0");
+    expect(fullCellBlock).toContain('flexBasis: "auto"');
+    expect(fullCellBlock).toContain('flexDirection: "column"');
+  });
+
   it("sizes the metric row from the measured container, not the viewport breakpoint", () => {
     expect(walletSource).toContain("onLayout=");
     expect(walletSource).toContain("walletMetricRowIsCramped(");

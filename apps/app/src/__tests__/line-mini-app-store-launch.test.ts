@@ -16,8 +16,10 @@ import {
 } from "@mobile/account/lineMiniAppStoreLaunch";
 
 describe("shouldShowLineMiniAppStoreLaunch", () => {
-  it("LINE mini-app > then show the store launch section", () => {
-    expect(shouldShowLineMiniAppStoreLaunch({ inLineMiniApp: true })).toBe(true);
+  it("LINE mini-app > then hide the store launch section", () => {
+    expect(shouldShowLineMiniAppStoreLaunch({ inLineMiniApp: true })).toBe(
+      false,
+    );
   });
 
   it("outside LINE mini-app > then hide", () => {

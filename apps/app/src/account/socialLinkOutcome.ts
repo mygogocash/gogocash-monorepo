@@ -1,6 +1,7 @@
 import { FIREBASE_NOT_CONFIGURED_CODE } from "@mobile/auth/authSendErrorKind";
 import {
   isFirebasePopupUnusableCode,
+  SocialLinkExternalBrowserRedirectStartedError,
   SocialLinkInAppBrowserError,
 } from "@mobile/account/socialLinkInAppBrowser";
 import {
@@ -29,7 +30,7 @@ export type SocialLinkOutcome =
   | { status: "cancelled" }
   | { status: "failed"; code: SocialLinkFailureCode }
   | { status: "linked" }
-  /** LINE handed off to the provider; the callback route finishes the job. */
+  /** Handoff in flight: LINE login redirect or Safari/Chrome breakout. */
   | { status: "redirecting" }
   | { status: "unlinked" };
 
@@ -49,6 +50,9 @@ export function toSocialLinkOutcome(error: unknown): SocialLinkOutcome {
   // the same `auth/popup-closed-by-user` code (so sign-in callers stop spinning),
   // but a redirect is in-progress work, not an abandoned attempt.
   if (error instanceof LineLoginRedirectStartedError) {
+    return { status: "redirecting" };
+  }
+  if (error instanceof SocialLinkExternalBrowserRedirectStartedError) {
     return { status: "redirecting" };
   }
   if (error instanceof LineLoginNotConfiguredError) {

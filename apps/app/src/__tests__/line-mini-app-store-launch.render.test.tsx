@@ -18,63 +18,31 @@ import {
 import { LineMiniAppStoreLaunchCard } from "@mobile/components/LineMiniAppStoreLaunchCard";
 
 describe("LineMiniAppStoreLaunchCard", () => {
-  it("LINE mini-app with no identifier > then it offers phone, email, and App Store", () => {
-    render(
-      createElement(LineMiniAppStoreLaunchCard, {
-        inLineMiniApp: true,
-        phone: "",
-      }),
-    );
-
-    expect(screen.getByTestId("line-mini-app-store-launch")).toBeTruthy();
-    expect(screen.getByText(lineMiniAppStoreLaunchTitle)).toBeTruthy();
-    expect(screen.getByText(lineMiniAppStoreLaunchBody)).toBeTruthy();
-    expect(
-      screen
-        .getByRole("link", { name: lineMiniAppStoreLaunchPhoneAction })
-        .getAttribute("href"),
-    ).toBe("/profile/verify-phone");
-    expect(
-      screen
-        .getByRole("link", { name: lineMiniAppStoreLaunchEmailAction })
-        .getAttribute("href"),
-    ).toBe("/profile/link-email");
-    expect(
-      screen.getByRole("link", { name: lineMiniAppStoreLaunchAppStoreAction }),
-    ).toBeTruthy();
-    expect(screen.getByText(lineMiniAppStoreLaunchPlaySoon)).toBeTruthy();
-  });
-
-  it("LINE mini-app with a password already linked > then it offers download, not link CTAs", () => {
+  it("LINE mini-app > then it renders nothing", () => {
     render(
       createElement(LineMiniAppStoreLaunchCard, {
         hasEmailPassword: true,
-        inLineMiniApp: true,
-        phone: "",
-      }),
-    );
-
-    expect(screen.getByText(lineMiniAppStoreLaunchReadyTitle)).toBeTruthy();
-    expect(
-      screen.queryByRole("link", { name: lineMiniAppStoreLaunchEmailAction }),
-    ).toBeNull();
-  });
-
-  it("LINE mini-app with a phone already linked > then it offers download, not link CTAs", () => {
-    render(
-      createElement(LineMiniAppStoreLaunchCard, {
         inLineMiniApp: true,
         phone: "+66812345678",
       }),
     );
 
-    expect(screen.getByText(lineMiniAppStoreLaunchReadyTitle)).toBeTruthy();
+    expect(screen.queryByTestId("line-mini-app-store-launch")).toBeNull();
+    expect(screen.queryByText(lineMiniAppStoreLaunchTitle)).toBeNull();
+    expect(screen.queryByText(lineMiniAppStoreLaunchReadyTitle)).toBeNull();
+    expect(screen.queryByText(lineMiniAppStoreLaunchBody)).toBeNull();
     expect(
       screen.queryByRole("link", { name: lineMiniAppStoreLaunchPhoneAction }),
     ).toBeNull();
     expect(
-      screen.getByRole("link", { name: lineMiniAppStoreLaunchAppStoreAction }),
-    ).toBeTruthy();
+      screen.queryByRole("link", { name: lineMiniAppStoreLaunchEmailAction }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("link", {
+        name: lineMiniAppStoreLaunchAppStoreAction,
+      }),
+    ).toBeNull();
+    expect(screen.queryByText(lineMiniAppStoreLaunchPlaySoon)).toBeNull();
   });
 
   it("outside LINE mini-app > then it renders nothing", () => {

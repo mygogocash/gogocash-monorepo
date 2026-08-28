@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { SocialLinkExternalBrowserRedirectStartedError } from "@mobile/account/socialLinkInAppBrowser";
 import { toSocialLinkOutcome } from "@mobile/account/socialLinkOutcome";
 import {
   LineLoginNotConfiguredError,
@@ -13,6 +14,14 @@ describe("toSocialLinkOutcome", () => {
   // would be wrong in the opposite direction: work IS in flight.
   it("given the LINE redirect started > then it reports redirecting, not cancelled", () => {
     expect(toSocialLinkOutcome(new LineLoginRedirectStartedError())).toEqual({
+      status: "redirecting",
+    });
+  });
+
+  it("given the Safari breakout started > then it reports redirecting, not a toast", () => {
+    expect(
+      toSocialLinkOutcome(new SocialLinkExternalBrowserRedirectStartedError()),
+    ).toEqual({
       status: "redirecting",
     });
   });

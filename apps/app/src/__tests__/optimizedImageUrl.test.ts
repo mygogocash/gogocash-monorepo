@@ -96,9 +96,9 @@ describe("optimizedImageUrl", () => {
   });
 
   it("shared width constants > pin the per-surface transform sizes", () => {
-    expect(HERO_BANNER_IMAGE_WIDTH).toBe(1600);
+    expect(HERO_BANNER_IMAGE_WIDTH).toBe(1920);
     expect(SIDE_BANNER_IMAGE_WIDTH).toBe(800);
-    expect(SHOP_BANNER_IMAGE_WIDTH).toBe(1600);
+    expect(SHOP_BANNER_IMAGE_WIDTH).toBe(1920);
     expect(SHOP_BANNER_IMAGE_WIDTH).toBe(HERO_BANNER_IMAGE_WIDTH);
     expect(BRAND_LOGO_IMAGE_WIDTH).toBe(320);
   });

@@ -96,14 +96,37 @@ export function MediaSlotInput({
     width: number;
     height: number;
   } | null>(null);
-  const pendingSize = measured && measured.url === previewUrl ? measured : null;
+  const measureFromImg = (img: HTMLImageElement, url: string) => {
+    if (!url || !img.naturalWidth || !img.naturalHeight) {
+      return;
+    }
+    setMeasured((current) =>
+      current &&
+      current.url === url &&
+      current.width === img.naturalWidth &&
+      current.height === img.naturalHeight
+        ? current
+        : {
+            url,
+            width: img.naturalWidth,
+            height: img.naturalHeight,
+          },
+    );
+  };
+  // Prefer the pending pick: that is what save will write. Fall back to the
+  // saved file so an already-live undersized banner is not silent.
+  const measuredSize =
+    (previewUrl && measured?.url === previewUrl && measured) ||
+    (currentUrl && measured?.url === currentUrl && measured) ||
+    null;
 
   const state = mediaSlotState(currentUrl, provenance);
   const fieldId = `quest-campaign-${field.draftKey}`;
   const spec = `${field.width}×${field.height}px`;
   const sizeMismatch =
-    pendingSize &&
-    (pendingSize.width !== field.width || pendingSize.height !== field.height);
+    measuredSize &&
+    (measuredSize.width !== field.width ||
+      measuredSize.height !== field.height);
 
   return (
     <div>
@@ -147,6 +170,14 @@ export function MediaSlotInput({
               src={currentUrl}
               alt={`Current ${field.label}`}
               className="h-auto w-full rounded-lg border border-gray-200 object-contain dark:border-gray-800"
+              onLoad={(event) =>
+                measureFromImg(event.currentTarget, currentUrl)
+              }
+              ref={(node) => {
+                if (node?.complete) {
+                  measureFromImg(node, currentUrl);
+                }
+              }}
             />
             <figcaption className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">
               {provenanceCaption(state, provenance)}
@@ -160,11 +191,7 @@ export function MediaSlotInput({
               src={previewUrl}
               alt={`New ${field.label}`}
               onLoad={(event) =>
-                setMeasured({
-                  url: previewUrl,
-                  width: event.currentTarget.naturalWidth,
-                  height: event.currentTarget.naturalHeight,
-                })
+                measureFromImg(event.currentTarget, previewUrl)
               }
               className="border-brand-500 h-auto w-full rounded-lg border-2 object-contain"
             />
@@ -214,7 +241,7 @@ export function MediaSlotInput({
           role="status"
           className="mt-1 text-xs text-amber-600 dark:text-amber-400"
         >
-          {`This image is ${pendingSize.width}×${pendingSize.height}px, expected ${spec}. It will still upload, but may crop.`}
+          {`This image is ${measuredSize.width}×${measuredSize.height}px, expected ${spec}. It will still upload, but phones will stretch it and it will look soft.`}
         </p>
       ) : null}
     </div>

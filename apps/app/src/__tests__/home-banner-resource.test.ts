@@ -105,7 +105,7 @@ describe("mapBackendHomeBanners", () => {
         href: "/quest",
         placement: "main",
         imageUri:
-          "https://drive.google.com/thumbnail?id=1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh&sz=w1600",
+          "https://drive.google.com/thumbnail?id=1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh&sz=w1920",
       },
     ]);
   });
@@ -292,7 +292,7 @@ describe("mapBackendHomeBanners > image ref resolution", () => {
     };
 
     expect(mapBackendHomeBanners(doc)[0]?.imageUri).toBe(
-      "https://drive.google.com/thumbnail?id=12EGxE4BoGdsrwzToHf4LyCDO91ORqhyc&sz=w1600",
+      "https://drive.google.com/thumbnail?id=12EGxE4BoGdsrwzToHf4LyCDO91ORqhyc&sz=w1920",
     );
   });
 });

@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { describe, expect, it } from "vitest";
 import {
   QUEST_MEDIA_SLOTS,
@@ -122,6 +125,19 @@ describe("resolveQuestMediaSources", () => {
  * the registry that already described those slots. It now derives them, so a
  * dimension change lands in one place.
  */
+describe("quest promo sharpness", () => {
+  it("promo and how-to-earn request the hero width, not the 800px side tile", () => {
+    const source = readFileSync(
+      resolve(__dirname, "../quest/questMedia.ts"),
+      "utf8",
+    );
+    expect(source).not.toContain("SIDE_BANNER_IMAGE_WIDTH");
+    expect(source.match(/HERO_BANNER_IMAGE_WIDTH/g)?.length).toBeGreaterThanOrEqual(
+      3,
+    );
+  });
+});
+
 describe("questMediaAspectRatio", () => {
   it("given each surface > then the ratio matches the registry's own dimensions", () => {
     expect(questMediaAspectRatio("hero")).toBeCloseTo(1200 / 675, 10);

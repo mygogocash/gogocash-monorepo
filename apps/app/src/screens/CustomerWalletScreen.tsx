@@ -1119,8 +1119,17 @@ function createWalletScreenStyles(colors: ThemeColors) {
     borderStyle: "dashed",
   },
   phoneMetricCellFull: {
+    // LINE's in-app browser collapses the inherited grid cell (`flexBasis: 0`
+    // + `flexGrow: 1`) to a label-sized box, so the amount painted outside the
+    // mint bar. This row is a column sibling of the two-by-two, not a grid cell.
+    alignSelf: "stretch",
+    flexBasis: "auto",
+    flexDirection: "column",
+    flexGrow: 0,
+    flexShrink: 0,
     marginTop: spacing.sm,
     minWidth: "100%",
+    width: "100%",
   },
   /** MyCashback — the one live balance the hero above does not already show. */
   phoneMetricCellLinked: {
@@ -1159,6 +1168,7 @@ function createWalletScreenStyles(colors: ThemeColors) {
   },
   phoneMetricValue: {
     color: colors.ink,
+    flexShrink: 0,
     fontFamily: typography.family,
     // 20, not 22: at 375pt a grid cell is ~134pt of usable width, and "3,187.25 THB"
     // at 22 wraps the currency onto its own line. Never truncate a money figure to fit

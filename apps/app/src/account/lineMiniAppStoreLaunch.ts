@@ -26,10 +26,15 @@ function hasTrimmedValue(value: string | null | undefined): boolean {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-export function shouldShowLineMiniAppStoreLaunch(input: {
+/**
+ * Always hidden. The LINE mini-app App Store announcement ("You're ready for
+ * the GoGoCash app") was removed from Home after production QA. Keep the card
+ * and copy so the launch can be switched back on without rewriting i18n.
+ */
+export function shouldShowLineMiniAppStoreLaunch(_input: {
   inLineMiniApp: boolean;
 }): boolean {
-  return input.inLineMiniApp;
+  return false;
 }
 
 export function lineMiniAppHasStoreSignInIdentifier(input: {

@@ -1,10 +1,7 @@
 import type { ImageSourcePropType } from "react-native";
 
 import { resolveRemoteImageUri } from "@mobile/api/mediaUrl";
-import {
-  HERO_BANNER_IMAGE_WIDTH,
-  SIDE_BANNER_IMAGE_WIDTH,
-} from "@mobile/api/optimizedImageUrl";
+import { HERO_BANNER_IMAGE_WIDTH } from "@mobile/api/optimizedImageUrl";
 import type { QuestWindow } from "@mobile/quest/questRankMapper";
 
 export type QuestMediaFallbacks = {
@@ -64,7 +61,7 @@ export function resolveQuestMediaSources(
       subBannerRightRef,
       fallbacks.promo,
       apiBaseUrl,
-      SIDE_BANNER_IMAGE_WIDTH,
+      HERO_BANNER_IMAGE_WIDTH,
     ),
   };
 }
