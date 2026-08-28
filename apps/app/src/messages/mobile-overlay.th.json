@@ -994,5 +994,10 @@
   "comparePlaceDoiSuthep": "ดอยสุเทพ",
   "comparePlaceSanctuary": "ปราสาทสัจธรรมหรือสวนนงนุช",
   "comparePlaceBeach": "ชายหาด",
-  "comparePlaceBangkokSights": "จตุจักรหรือไอคอนสยาม วัดอรุณหรือวัดโพธิ์ ริมน้ำ"
+  "comparePlaceBangkokSights": "จตุจักรหรือไอคอนสยาม วัดอรุณหรือวัดโพธิ์ ริมน้ำ",
+  "webmcpConfirmTitle": "ยืนยันการเปิดติดตามแคชแบ็ก",
+  "webmcpConfirmBody": "การเปิดติดตามแคชแบ็กจะเปิดลิงก์ร้านที่บันทึกเข้าบัญชีนี้ ซื้อหลังจากแตะนี้",
+  "webmcpConfirmAction": "เปิดการติดตาม",
+  "webmcpConfirmCancel": "เลือกดูต่อ",
+  "webmcpConfirmMaxCap": "เพดานสูงสุดของร้านนี้"
 }

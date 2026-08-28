@@ -994,5 +994,10 @@
   "comparePlaceDoiSuthep": "Doi Suthep",
   "comparePlaceSanctuary": "Sanctuary of Truth or Nong Nooch",
   "comparePlaceBeach": "Beach",
-  "comparePlaceBangkokSights": "Chatuchak or Iconsiam, Wat Arun or Wat Pho, riverside"
+  "comparePlaceBangkokSights": "Chatuchak or Iconsiam, Wat Arun or Wat Pho, riverside",
+  "webmcpConfirmTitle": "Confirm cashback tracking",
+  "webmcpConfirmBody": "Cashback tracking opens a shop link that credits this account. Buy after this tap.",
+  "webmcpConfirmAction": "Turn on tracking",
+  "webmcpConfirmCancel": "Keep browsing",
+  "webmcpConfirmMaxCap": "Max cap on this shop"
 }

@@ -922,5 +922,10 @@
   "comparePlaceDoiSuthep": "Đồi Doi Suthep",
   "comparePlaceSanctuary": "Sanctuary of Truth hoặc Nong Nooch",
   "comparePlaceBeach": "Bãi biển",
-  "comparePlaceBangkokSights": "Chatuchak hoặc Iconsiam, Wat Arun hoặc Wat Pho, ven sông"
+  "comparePlaceBangkokSights": "Chatuchak hoặc Iconsiam, Wat Arun hoặc Wat Pho, ven sông",
+  "webmcpConfirmTitle": "Xác nhận theo dõi hoàn tiền",
+  "webmcpConfirmBody": "Theo dõi hoàn tiền sẽ mở liên kết cửa hàng ghi nhận vào tài khoản này. Hãy mua sau khi chạm.",
+  "webmcpConfirmAction": "Bật theo dõi",
+  "webmcpConfirmCancel": "Tiếp tục xem",
+  "webmcpConfirmMaxCap": "Hạn mức tối đa của cửa hàng này"
 }

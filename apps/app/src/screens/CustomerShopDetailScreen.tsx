@@ -68,7 +68,10 @@ import { getMobileEnv } from "@mobile/config/env";
 import {
   isCompareEnabled,
   isInvolveXtraShopsEnabled,
+  isWebMcpEnabled,
 } from "@mobile/config/featureFlags";
+import { ActivateConfirmSheet } from "@mobile/webmcp/ActivateConfirmSheet";
+import { getWebMcpSession, useWebMcpSnapshot } from "@mobile/webmcp/session";
 import {
   trackAffiliateLinkFailed,
   trackAffiliateLinkOpened,
@@ -310,6 +313,7 @@ export function CustomerShopDetailScreen({
   // credit the buyer. Mint failures stay closed until the member explicitly
   // chooses whether to continue without cashback.
   const session = useMobileSessionSnapshot();
+  const webmcp = useWebMcpSnapshot();
   const snapshotIdentity = resolveMobileSessionIdentity(session);
   const screenOwnerRef = useRef(snapshotIdentity);
   if (!screenOwnerRef.current && snapshotIdentity) {
@@ -461,6 +465,7 @@ export function CustomerShopDetailScreen({
   const openMerchantUrl = async (attempt: ClickoutAttempt) => {
     const minted = await (mintedLinkRef.current ?? Promise.resolve(null));
     if (minted) {
+      getWebMcpSession().markMinted(shop.id);
       await openDestination(minted, attempt);
       return;
     }
@@ -659,7 +664,11 @@ export function CustomerShopDetailScreen({
       brandId: shop.id,
       offerId: shop.offerId,
       cashbackRate: shop.cashback,
-      source: liveXtra ? "shop_detail_xtra" : "shop_detail",
+      source: liveXtra
+        ? "shop_detail_xtra"
+        : getWebMcpSession().isConfirmed(shop.id)
+          ? "shop_detail_webmcp"
+          : "shop_detail",
       ...shopActivationDetail(shop, liveXtra, xtraShopId),
     });
 
@@ -685,6 +694,36 @@ export function CustomerShopDetailScreen({
 
     beginShopNowRedirect();
   };
+
+  const handleShopNowRef = useRef(handleShopNow);
+  handleShopNowRef.current = handleShopNow;
+
+  useEffect(() => {
+    getWebMcpSession().setCheckoutOpener(() => {
+      clickoutInFlightRef.current = false;
+      handleShopNowRef.current();
+    });
+    return () => {
+      getWebMcpSession().setCheckoutOpener(null);
+    };
+  }, []);
+
+  const confirmWebMcpActivate = () => {
+    getWebMcpSession().confirmActivate(shop.id);
+    handleShopNow();
+  };
+
+  const webmcpSheet =
+    isWebMcpEnabled() && webmcp.pendingConfirm?.shopId === shop.id ? (
+      <ActivateConfirmSheet
+        brand={shop.brand}
+        cashback={shop.cashback}
+        maxCap={shop.maxCap}
+        maxCapCurrency={shop.maxCapCurrency}
+        onCancel={() => getWebMcpSession().cancelStage()}
+        onConfirm={confirmWebMcpActivate}
+      />
+    ) : null;
 
   const handleUseCoupon = (coupon: ShopCoupon) => {
     if (!coupon.destinationUrl) return;
@@ -1023,6 +1062,7 @@ export function CustomerShopDetailScreen({
             onReviewTerms={reviewTermsForFailedRedirect}
           />
         ) : null}
+        {webmcpSheet}
       </View>
     );
   }
@@ -1076,6 +1116,7 @@ export function CustomerShopDetailScreen({
           onReviewTerms={reviewTermsForFailedRedirect}
         />
       ) : null}
+      {webmcpSheet}
     </View>
   );
 }

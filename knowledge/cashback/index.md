@@ -22,6 +22,7 @@ covers what an offer *is*, not how to turn one on.
 - [logo-resolution](./logo-resolution.md) — `resolvePublicOfferLogo` fallback order
 - [golink](./golink.md) — paste-a-link → match offer → mint tracked deeplink
 - [gogocompare](./gogocompare.md) — paste shop URLs, rank by จ่ายสุทธิ, mint via GoLink
+- [webmcp](./webmcp.md) — catalog site tools on customer web; not GoGoTrack MCP
 
 Wallet / withdrawable nets (fee + Max-cap gate) live in
 [conversion-net](../ledger/conversion-net.md), not here.

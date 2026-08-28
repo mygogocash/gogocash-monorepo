@@ -79,6 +79,10 @@ ARG EXPO_PUBLIC_ENABLE_SPEND
 # GoGoCompare (`/compare`). Fail-open like Spend: no =0 default. Chrome
 # `feature.compare` plus admin product-access decide who sees it. Pin 0 to hide.
 ARG EXPO_PUBLIC_ENABLE_COMPARE
+# WebMCP site tools on customer web. Fail-closed: ONLY the literal "1"
+# registers document.modelContext tools. Preview may bake 1; production stays 0
+# until ChatGPT desktop smoke. Unset must not enable agent actions.
+ARG EXPO_PUBLIC_ENABLE_WEBMCP=0
 ARG EXPO_PUBLIC_TELEGRAM_BOT_USERNAME
 ARG EXPO_PUBLIC_TELEGRAM_BOT_ID
 # Not an EXPO_PUBLIC_* value and never inlined into the bundle: it is recorded in
@@ -112,6 +116,7 @@ ENV EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL \
     EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS=$EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS \
     EXPO_PUBLIC_ENABLE_SPEND=$EXPO_PUBLIC_ENABLE_SPEND \
     EXPO_PUBLIC_ENABLE_COMPARE=$EXPO_PUBLIC_ENABLE_COMPARE \
+    EXPO_PUBLIC_ENABLE_WEBMCP=$EXPO_PUBLIC_ENABLE_WEBMCP \
     EXPO_PUBLIC_TELEGRAM_BOT_USERNAME=$EXPO_PUBLIC_TELEGRAM_BOT_USERNAME \
     EXPO_PUBLIC_TELEGRAM_BOT_ID=$EXPO_PUBLIC_TELEGRAM_BOT_ID
 

@@ -256,6 +256,18 @@ export function isCompareEnabled(): boolean {
   return resolveFeatureEnabled(process.env.EXPO_PUBLIC_ENABLE_COMPARE);
 }
 
+// ── WebMCP site tools (customer web) ────────────────────────────────────────
+// Fail-closed: ONLY the literal "1" registers document.modelContext tools.
+// An omitted Docker ARG must not expose agent actions on a money-adjacent
+// surface. Native no-ops even when the flag is on — WebMCP is a document API.
+export function resolveWebMcpEnabled(value: string | undefined): boolean {
+  return value === "1";
+}
+
+export function isWebMcpEnabled(): boolean {
+  return resolveWebMcpEnabled(process.env.EXPO_PUBLIC_ENABLE_WEBMCP);
+}
+
 // Which profile menu hrefs are hidden by which flag. Shared by ALL
 // profileHubMenuItems consumers (profile hub, desktop rail, account popover) so
 // no menu surface can be missed when a flag flips.

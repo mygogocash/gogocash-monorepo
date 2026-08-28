@@ -32,7 +32,9 @@ import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFoo
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { MotionPressable } from "@mobile/components/MotionPressable";
-import { isInvolveXtraShopsEnabled } from "@mobile/config/featureFlags";
+import { isInvolveXtraShopsEnabled, isWebMcpEnabled } from "@mobile/config/featureFlags";
+import { directoryStoreToCatalogShop } from "@mobile/webmcp/catalog";
+import { getWebMcpSession, useWebMcpSnapshot } from "@mobile/webmcp/session";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { haptics } from "@mobile/lib/haptics";
@@ -74,6 +76,7 @@ export function CustomerShopDirectoryScreen() {
   const { width } = useWindowDimensions();
   const homeLayout = getResponsiveHomeLayoutMetrics(width);
   const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
+  const webmcp = useWebMcpSnapshot();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [selectedShopType, setSelectedShopType] = useState<WebShopType>("all");
@@ -218,6 +221,29 @@ export function CustomerShopDirectoryScreen() {
     setSearchQuery(value);
     setCurrentPage(1);
   };
+
+  useEffect(() => {
+    if (!isWebMcpEnabled()) return;
+    getWebMcpSession().setLocalShops(
+      shopResults.map(directoryStoreToCatalogShop),
+    );
+  }, [shopResults]);
+
+  useEffect(() => {
+    if (!isWebMcpEnabled() || webmcp.filterEpoch === 0) return;
+    updateSearchQuery(webmcp.filter.query ?? "");
+    if (webmcp.filter.category) {
+      setSelectedCategory(webmcp.filter.category);
+    }
+    if (
+      webmcp.filter.sort === "highest_cashback" ||
+      webmcp.filter.sort === "lowest_cashback"
+    ) {
+      setSortBy(webmcp.filter.sort);
+    }
+    setCurrentPage(1);
+  }, [webmcp.filter, webmcp.filterEpoch]);
+
   const updateCategory = (value: string) => {
     haptics.impact();
     setSelectedCategory(value);

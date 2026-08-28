@@ -54,6 +54,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Brand logo resolution** — resolvePublicOfferLogo fallback order, and when to drop the brand tint. `knowledge/cashback/logo-resolution.md`
 - **Offer** — The admin catalog offer, which owns Involve commissions and optional Max cap. Not the GoGoTrack merchant. `knowledge/cashback/offer.md`
 - **Rate display** — Customer-facing cashback labels are compact, with no "Up to " prefix. `knowledge/cashback/rate-display.md`
+- **Catalog WebMCP** — Page site tools on customer web for catalog Shop Now. Not GoGoTrack MCP. `knowledge/cashback/webmcp.md`
 
 ## compliance
 
