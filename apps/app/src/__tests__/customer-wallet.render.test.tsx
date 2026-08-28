@@ -79,6 +79,7 @@ describe("CustomerWalletScreen (render)", () => {
     // on the empty-state screen and on the /wallet->/login "Connect Wallet" redirect).
     renderScreen();
     expect(screen.getByTestId("wallet-dashboard")).toBeTruthy();
+    expect(screen.getByTestId("wallet-redeem-coupon")).toBeTruthy();
   });
 
   it("renders the cashback summary header + the transactions area", () => {

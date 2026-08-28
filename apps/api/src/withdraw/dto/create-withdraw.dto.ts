@@ -157,6 +157,15 @@ export class CreateWithdrawDto {
   include_mycashback?: boolean;
 }
 
+export class LookupWithdrawFeeCouponDto {
+  @ApiProperty({ example: 'FREEWD12' })
+  @IsString()
+  @Matches(/^[A-Za-z0-9]+$/, {
+    message: 'coupon_code must be alphanumeric',
+  })
+  code!: string;
+}
+
 export class PreviewWithdrawFeeDto {
   @ApiProperty()
   @IsNumber({ maxDecimalPlaces: 6 })

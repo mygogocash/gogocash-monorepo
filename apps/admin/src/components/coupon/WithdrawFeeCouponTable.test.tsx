@@ -164,6 +164,25 @@ describe("WithdrawFeeCouponTable", () => {
     );
   });
 
+  it("lets operators generate a code or type a custom one", async () => {
+    permissions.can.mockReturnValue(true);
+    renderTable();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Create fee coupon" }),
+    );
+    const codeField = screen.getByRole("textbox", { name: "Coupon code" });
+    expect(codeField).toBeDisabled();
+    expect((codeField as HTMLInputElement).value).toMatch(/^GGC[A-Z2-9]{6}$/);
+    const first = (codeField as HTMLInputElement).value;
+    await userEvent.click(screen.getByRole("button", { name: "Generate" }));
+    expect((codeField as HTMLInputElement).value).not.toBe(first);
+    await userEvent.click(screen.getByRole("radio", { name: "Custom" }));
+    expect(codeField).toBeEnabled();
+    await userEvent.clear(codeField);
+    await userEvent.type(codeField, "team12");
+    expect(codeField).toHaveValue("TEAM12");
+  });
+
   it("prefills a 12-use full fee waiver for the team coupon", async () => {
     permissions.can.mockReturnValue(true);
     renderTable();

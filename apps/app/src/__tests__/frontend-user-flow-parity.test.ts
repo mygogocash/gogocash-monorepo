@@ -442,7 +442,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     // #1343 — LINE support is reached through the shared ContactSupportSection,
     // which sources the href from webLineOfficialFab rather than repeating the
     // URL. Asserting the constant keeps one source of truth for that link.
-    expectedLinks: ["/profile", "webLineOfficialFab"],
+    expectedLinks: ["/profile", "webLineOfficialFab", "/wallet/coupons"],
     landmarks: [
       "webWalletCashbackSummary",
       "webWalletTransactionTabs",
@@ -458,6 +458,16 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     ],
     userFlow:
       "Customer views wallet support, cashback summary, transaction tabs, and empty transaction state.",
+  },
+  {
+    appFile: "app/wallet/coupons.tsx",
+    expectedLinks: ["/withdraw?coupon=", "/wallet"],
+    landmarks: ["Redeem coupon", "Check coupon", "Use on withdraw"],
+    routeId: "walletCoupons",
+    routeMarkers: ["CustomerWalletCouponsScreen"],
+    screenFiles: ["src/screens/CustomerWalletCouponsScreen.tsx"],
+    userFlow:
+      "Customer checks a GoGoCash withdrawal coupon without spending a use and continues to withdraw with the code.",
   },
   {
     appFile: "app/withdraw/index.tsx",

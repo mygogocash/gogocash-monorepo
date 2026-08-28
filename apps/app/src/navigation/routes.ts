@@ -29,6 +29,7 @@ export type MobileRouteId =
   | "profileRating"
   | "profileOffers"
   | "wallet"
+  | "walletCoupons"
   | "withdraw"
   | "withdrawMycashback"
   | "method"
@@ -314,6 +315,14 @@ export const mobileParityRoutes: MobileRoute[] = [
     webPath: "/wallet",
     nativePath: "/wallet",
     title: "Wallet",
+    featureGroup: "wallet",
+    requiresAuth: true,
+  },
+  {
+    id: "walletCoupons",
+    webPath: "/wallet/coupons",
+    nativePath: "/wallet/coupons",
+    title: "Redeem coupon",
     featureGroup: "wallet",
     requiresAuth: true,
   },

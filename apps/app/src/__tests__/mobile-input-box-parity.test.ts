@@ -93,6 +93,10 @@ const ADOPTED: ReadonlyArray<{ file: string; styles: readonly string[] }> = [
     file: "src/components/PayoutDetailCorrectionPanel.tsx",
     styles: ["input"],
   },
+  {
+    file: "src/screens/CustomerWalletCouponsScreen.tsx",
+    styles: ["inputRow"],
+  },
 ];
 
 /**

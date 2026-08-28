@@ -76,7 +76,7 @@ describe("CustomerMoneyActionScreen — withdraw web parity (form step)", () => 
     // only place the wallet itself is stated.
     expect(screen.queryByText("Active Balance")).toBeNull();
     expect(screen.queryByText("Remaining cashback")).toBeNull();
-    expect(screen.getByText("Discount code")).toBeTruthy();
+    expect(screen.getByText("Coupon code")).toBeTruthy();
     expect(screen.getByText("Optional")).toBeTruthy();
     expect(screen.getByTestId("withdraw-coupon-input")).toBeTruthy();
 

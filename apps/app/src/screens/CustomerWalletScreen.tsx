@@ -840,6 +840,17 @@ function WalletCashbackSummary({
           </View>
         </View>
       )}
+      <Link asChild href="/wallet/coupons">
+        <MotionPressable
+          accessibilityLabel={tc("Redeem coupon")}
+          accessibilityRole="link"
+          pressScale={0.98}
+          style={styles.couponLink}
+          testID="wallet-redeem-coupon"
+        >
+          <Text style={styles.couponLinkText}>{tc("Redeem coupon")}</Text>
+        </MotionPressable>
+      </Link>
       {showUnlinkedCashbackNotice ? (
         <View style={styles.cashbackHelpPanel} testID="wallet-unlinked-cashback-notice">
           <Text style={styles.cashbackHelpLine}>
@@ -1223,6 +1234,18 @@ function createWalletScreenStyles(colors: ThemeColors) {
     fontFamily: typography.family,
     fontSize: 13,
     lineHeight: 19,
+  },
+  couponLink: {
+    alignSelf: "flex-start",
+    justifyContent: "center",
+    minHeight: 44,
+    paddingVertical: spacing.sm,
+  },
+  couponLinkText: {
+    color: colors.primaryDark,
+    fontFamily: typography.family,
+    fontSize: 15,
+    fontWeight: "600",
   },
   walletMetricLayout: {
     gap: spacing.sm,

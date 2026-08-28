@@ -19,6 +19,7 @@ import {
   GETSignDTO,
   GetWithdrawTransactionsDTO,
   MarkWithdrawPaidDto,
+  LookupWithdrawFeeCouponDto,
   PreviewWithdrawFeeDto,
   RequestCreateRewardList,
 } from './dto/create-withdraw.dto';
@@ -328,6 +329,23 @@ export class WithdrawController {
       id,
       requireAdminActor(req),
       await this.resolveAccess(req),
+    );
+  }
+
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 20 })
+  @ApiBody({ type: LookupWithdrawFeeCouponDto })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Post('coupons/lookup')
+  lookupWithdrawFeeCoupon(
+    @Req() req: Request,
+    @Body() body: LookupWithdrawFeeCouponDto,
+  ) {
+    const user = req['user'] as { sub?: string };
+    return this.withdrawService.lookupWithdrawFeeCoupon(
+      body.code,
+      user?.sub as string,
     );
   }
 

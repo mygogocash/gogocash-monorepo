@@ -151,6 +151,17 @@ export type WithdrawFeePreviewResponse = {
   coupon?: { code: string; name: string; id?: string };
 };
 
+export type WithdrawFeeCouponLookupResponse = {
+  code: string;
+  name: string;
+  id: string;
+  discount_mode: "fixed" | "percent" | "waive";
+  remaining_uses: number;
+  usage_per_user: number;
+  start_at: string;
+  end_at: string;
+};
+
 export type WithdrawBankTransferRecord = {
   _id: string;
   status: string;
@@ -281,6 +292,11 @@ export function createWithdrawApi(
         ...(body.couponCode?.trim()
           ? { coupon_code: body.couponCode.trim().toUpperCase() }
           : {}),
+      });
+    },
+    lookupCoupon(code: string) {
+      return post<WithdrawFeeCouponLookupResponse>("/withdraw/coupons/lookup", {
+        code: code.trim().toUpperCase(),
       });
     },
     async submitBankTransfer(

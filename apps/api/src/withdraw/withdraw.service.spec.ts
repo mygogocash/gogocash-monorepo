@@ -581,6 +581,82 @@ describe('WithdrawService', () => {
     expect(mocks.gogopassIndexReadiness.assertReady).not.toHaveBeenCalled();
   });
 
+  describe('lookupWithdrawFeeCoupon', () => {
+    const couponId = new Types.ObjectId();
+    const now = Date.now();
+    const couponDoc = {
+      _id: couponId,
+      applies_to: ['bank_transfer'],
+      code: 'FREEWD12',
+      currency: 'THB',
+      disabled: false,
+      discount_mode: 'waive' as const,
+      discount_value: 0,
+      end_at: new Date(now + 86400000),
+      name: '12 free withdrawals',
+      quantity_used: 0,
+      start_at: new Date(now - 86400000),
+      unlimited_quantity: true,
+      usage_per_user: 12,
+    };
+
+    it('lookupWithdrawFeeCoupon > given a 12-use waiver with 1 redemption > then remaining_uses is 11 and quantity is not incremented', async () => {
+      mocks.withdrawFeeCouponModel.findOne.mockReturnValue(
+        queryResult(couponDoc),
+      );
+      mocks.withdrawFeeCouponRedemptionModel.countDocuments.mockReturnValue(
+        queryResult(1),
+      );
+
+      await expect(
+        mocks.service.lookupWithdrawFeeCoupon('freewd12', VALID_USER_ID),
+      ).resolves.toMatchObject({
+        code: 'FREEWD12',
+        discount_mode: 'waive',
+        name: '12 free withdrawals',
+        remaining_uses: 11,
+        usage_per_user: 12,
+      });
+      expect(mocks.withdrawFeeCouponModel.updateOne).not.toHaveBeenCalled();
+      expect(
+        mocks.withdrawFeeCouponModel.findOneAndUpdate,
+      ).not.toHaveBeenCalled();
+      expect(
+        mocks.withdrawFeeCouponRedemptionModel.create,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('lookupWithdrawFeeCoupon > given a missing code > then rejects without counting redemptions', async () => {
+      mocks.withdrawFeeCouponModel.findOne.mockReturnValue(queryResult(null));
+
+      await expect(
+        mocks.service.lookupWithdrawFeeCoupon('NOPE', VALID_USER_ID),
+      ).rejects.toMatchObject({
+        response: { message: 'Coupon code not found.' },
+        status: 400,
+      });
+      expect(
+        mocks.withdrawFeeCouponRedemptionModel.countDocuments,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('lookupWithdrawFeeCoupon > given the user has used every allowance > then rejects with user limit', async () => {
+      mocks.withdrawFeeCouponModel.findOne.mockReturnValue(
+        queryResult({ ...couponDoc, usage_per_user: 1 }),
+      );
+      mocks.withdrawFeeCouponRedemptionModel.countDocuments.mockReturnValue(
+        queryResult(1),
+      );
+
+      await expect(
+        mocks.service.lookupWithdrawFeeCoupon('FREEWD12', VALID_USER_ID),
+      ).rejects.toMatchObject({
+        response: { message: 'You have already used this coupon.' },
+        status: 400,
+      });
+    });
+  });
+
   describe('withdrawals kill-switch (WITHDRAWALS_ENABLED)', () => {
     const originalFlag = process.env.WITHDRAWALS_ENABLED;
     const originalRequestsFlag = process.env.WITHDRAWAL_REQUESTS_ENABLED;

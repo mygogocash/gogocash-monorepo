@@ -278,12 +278,15 @@ describe('API route inventory', () => {
     // Admin product-access (Spend/Compare Off|Allowlist|Everyone + grants)
     // plus public GET /product-access/me (OptionalFirebaseAuth). Empty
     // allowlist admits nobody. COMPARE_ENABLED remains the API brake.
+    // +0 controllers / +1 path / +1 authenticated 2026-08-28:
+    // POST /withdraw/coupons/lookup. Member lookup of a team withdraw-fee
+    // coupon; remaining uses, no quantity increment.
     expect(inventory.counts).toEqual({
-      total: 459,
+      total: 460,
       controllers: 71,
-      paths: 398,
+      paths: 399,
       public: 73,
-      authenticated: 105,
+      authenticated: 106,
       role_gated: 274,
       partner_scoped: 1,
       internal: 6,
@@ -530,6 +533,13 @@ describe('API route inventory', () => {
     });
     expect(
       findRoute(inventory, 'POST', '/customer-billing/gogopass/permit/start'),
+    ).toMatchObject({
+      classification: 'authenticated',
+      guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
+      roles: [],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/withdraw/coupons/lookup'),
     ).toMatchObject({
       classification: 'authenticated',
       guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],

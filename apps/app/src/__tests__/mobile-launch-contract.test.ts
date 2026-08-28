@@ -49,6 +49,7 @@ const expectedRouteIds = [
   "profileRating",
   "profileOffers",
   "wallet",
+  "walletCoupons",
   "withdraw",
   "withdrawMycashback",
   "method",
@@ -104,7 +105,7 @@ describe("GoGoCash mobile launch contract", () => {
     expect(mobileParityRoutes.map((route) => route.id)).toEqual(
       expectedRouteIds,
     );
-    expect(mobileParityRoutes).toHaveLength(53);
+    expect(mobileParityRoutes).toHaveLength(54);
     expect(
       mobileParityRoutes.every((route) => route.nativePath.length > 0),
     ).toBe(true);
@@ -124,6 +125,7 @@ describe("GoGoCash mobile launch contract", () => {
       "profileRating",
       "profileOffers",
       "wallet",
+      "walletCoupons",
       "withdraw",
       "withdrawMycashback",
       "method",

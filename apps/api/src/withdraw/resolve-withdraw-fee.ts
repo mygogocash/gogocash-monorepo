@@ -87,6 +87,15 @@ export function normalizeWithdrawFeeCouponCode(code: string): string {
   return code.trim().toUpperCase();
 }
 
+export function remainingWithdrawFeeCouponUses(
+  usagePerUser: number,
+  redemptionCount: number,
+): number {
+  const usage = Number.isFinite(usagePerUser) ? usagePerUser : 0;
+  const used = Number.isFinite(redemptionCount) ? redemptionCount : 0;
+  return Math.max(0, usage - used);
+}
+
 /**
  * Base fee and minimum for a withdrawal.
  *

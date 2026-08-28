@@ -82,4 +82,15 @@ describe("translateCopy reverse-lookup catalog reuse", () => {
       "รหัสคูปองไม่พร้อมใช้งาน",
     );
   });
+
+  it("translates withdraw-fee coupon redeem copy", () => {
+    expect(translateCopy("Redeem coupon", "th")).toBe("ใช้รหัสคูปองถอนเงิน");
+    expect(translateCopy("Redeem coupon", "vi")).toBe("Đổi mã phí rút tiền");
+    expect(translateCopy("Coupon code", "th")).toBe("รหัสคูปอง");
+    expect(translateCopy("Enter coupon code", "th")).toBe("กรอกรหัสคูปอง");
+    expect(translateCopy("{count} free withdrawals left", "th")).toBe(
+      "เหลือถอนฟรี {count} ครั้ง",
+    );
+    expect(translateCopy("Use on withdraw", "vi")).toBe("Dùng khi rút tiền");
+  });
 });

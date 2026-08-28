@@ -10,6 +10,9 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const backend = vi.hoisted(() => ({ post: vi.fn() }));
+const searchParams = vi.hoisted(() => ({
+  current: {} as Record<string, string | undefined>,
+}));
 const auth = vi.hoisted(() => ({
   getSession: vi.fn(),
   session: {
@@ -42,6 +45,14 @@ const analytics = vi.hoisted(() => ({
 vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
+
+vi.mock("expo-router", async () => {
+  const actual = await vi.importActual<Record<string, unknown>>("expo-router");
+  return {
+    ...actual,
+    useLocalSearchParams: () => searchParams.current,
+  };
+});
 
 vi.mock("@mobile/config/env", () => ({
   getMobileEnv: () => ({
@@ -149,14 +160,13 @@ function enterValidWithdrawal() {
   fireEvent.change(screen.getByPlaceholderText("0.00"), {
     target: { value: "1000" },
   });
-  fireEvent.click(
-    screen.getByRole("button", { name: /^Select your bank:/ }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: /^Select your bank:/ }));
   fireEvent.click(screen.getByRole("button", { name: "Bangkok Bank" }));
 }
 
 describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
   beforeEach(() => {
+    searchParams.current = {};
     backend.post.mockReset();
     auth.getSession.mockReset();
     auth.getSession.mockResolvedValue(auth.session);
@@ -439,7 +449,7 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     fireEvent.change(screen.getByPlaceholderText("0.00"), {
       target: { value: "1000" },
     });
-    const couponInput = screen.getByPlaceholderText("Enter discount code");
+    const couponInput = screen.getByPlaceholderText("Enter coupon code");
     fireEvent.change(couponInput, { target: { value: "save10" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 
@@ -489,9 +499,7 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     // 2,100.00 was the remaining-cashback row, which the summary no longer shows.
     expect(screen.queryByText("2,100.00 THB")).toBeNull();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /^Select your bank:/ }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: /^Select your bank:/ }));
     fireEvent.click(screen.getByRole("button", { name: "Bangkok Bank" }));
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
 
@@ -544,15 +552,13 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     fireEvent.change(screen.getByPlaceholderText("0.00"), {
       target: { value: "1000" },
     });
-    fireEvent.change(screen.getByPlaceholderText("Enter discount code"), {
+    fireEvent.change(screen.getByPlaceholderText("Enter coupon code"), {
       target: { value: "limited" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     await screen.findByText("LIMITED applied · You save 5.00 THB");
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /^Select your bank:/ }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: /^Select your bank:/ }));
     fireEvent.click(screen.getByRole("button", { name: "Bangkok Bank" }));
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
 
@@ -606,6 +612,29 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
       rejection,
       { surface: "CustomerMoneyActionScreen.withdraw" },
     );
+  });
+
+  it("prefills the coupon field from the coupon query param", () => {
+    searchParams.current = { coupon: "freewd12" };
+    renderWithdrawScreen();
+    expect(
+      (screen.getByTestId("withdraw-coupon-input") as HTMLInputElement).value,
+    ).toBe("FREEWD12");
+  });
+
+  it("surfaces the coupon 400 reason from Apply", async () => {
+    backend.post.mockRejectedValue(
+      new ApiError("This coupon has expired.", 400),
+    );
+    renderWithdrawScreen();
+    fireEvent.change(screen.getByPlaceholderText("0.00"), {
+      target: { value: "1000" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("Enter coupon code"), {
+      target: { value: "OLDCODE" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(await screen.findByText("This coupon has expired.")).toBeTruthy();
   });
 
   it("reuses a persisted command after remount and clears it only after confirmation", async () => {

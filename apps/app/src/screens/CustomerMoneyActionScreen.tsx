@@ -295,8 +295,8 @@ const withdrawCopy = {
   totalLabel: "Total Withdrawal Amount",
   activeBalanceLabel: "Active Balance",
   feeLabel: "Withdraw fee",
-  couponLabel: "Discount code",
-  couponPlaceholder: "Enter discount code",
+  couponLabel: "Coupon code",
+  couponPlaceholder: "Enter coupon code",
   couponApply: "Apply",
   couponRemove: "Remove",
   couponDiscountLabel: "Coupon discount",
@@ -315,6 +315,11 @@ const withdrawCopy = {
     "Withdrawn is what you have already cashed out.",
   ],
 } as const;
+
+function firstSearchParam(value: string | string[] | undefined): string {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return typeof raw === "string" ? raw.trim().toUpperCase() : "";
+}
 
 function formatThb(value: number): string {
   return value.toLocaleString("en-US", {
@@ -393,7 +398,7 @@ function MoneyActionSelect({
         accessibilityLabel={
           selected?.selectedLabel
             ? `${accessibilityLabel ?? placeholder}: ${selected.selectedLabel}`
-            : accessibilityLabel ?? placeholder
+            : (accessibilityLabel ?? placeholder)
         }
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
@@ -521,7 +526,10 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     ? "bank"
     : (payoutMethodTabs[0] ?? "bank");
   const { methods, saveMethod, findMethodById } = usePayoutMethods();
-  const { id: editMethodId } = useLocalSearchParams<{ id?: string }>();
+  const { id: editMethodId, coupon: couponQuery } = useLocalSearchParams<{
+    coupon?: string | string[];
+    id?: string;
+  }>();
   const editMethod = editMethodId ? findMethodById(editMethodId) : undefined;
   const isEditingMethod = Boolean(editMethod);
 
@@ -540,7 +548,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const [helpOpen, setHelpOpen] = useState(false);
   const [fixturesWithdrawn, setFixturesWithdrawn] = useState(0);
   const [withdrawing, setWithdrawing] = useState(false);
-  const [couponInput, setCouponInput] = useState("");
+  const [couponInput, setCouponInput] = useState(firstSearchParam(couponQuery));
   const [appliedCouponCode, setAppliedCouponCode] = useState<string | null>(
     null,
   );
@@ -552,6 +560,11 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   /** #1159 — opt-in; default OFF so MCB is never invisible. */
   const [includeMyCashback, setIncludeMyCashback] = useState(false);
   const couponApplyGenerationRef = useRef(0);
+  useEffect(() => {
+    const next = firstSearchParam(couponQuery);
+    if (!next) return;
+    setCouponInput((current) => (current.trim() ? current : next));
+  }, [couponQuery]);
   const withdrawCommandRef = useRef<{
     effectFingerprint: string;
     key: string;
@@ -603,8 +616,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   );
 
   // Form states (methodCreate)
-  const [createTab, setCreateTab] =
-    useState<PayoutMethodTab>(defaultPayoutTab);
+  const [createTab, setCreateTab] = useState<PayoutMethodTab>(defaultPayoutTab);
   const [ppIdType, setPpIdType] = useState<"phone" | "citizen">("phone");
   const [ppCode, setPpCode] = useState("");
   const [ppThaiName, setPpThaiName] = useState("");
@@ -1157,10 +1169,15 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         setAppliedFeePreview(null);
         setCouponError(
           tc(
-            userErrorMessageFromUnknown(
-              error,
-              toastErrorMessages.requestFailed,
-            ),
+            error instanceof ApiError &&
+              error.status >= 400 &&
+              error.status < 500 &&
+              error.message.trim()
+              ? error.message
+              : userErrorMessageFromUnknown(
+                  error,
+                  toastErrorMessages.requestFailed,
+                ),
           ),
         );
       } finally {

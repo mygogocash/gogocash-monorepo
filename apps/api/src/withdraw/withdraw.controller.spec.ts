@@ -18,6 +18,7 @@ import {
   CreateWithdrawDto,
   GETSignDTO,
   GetWithdrawTransactionsDTO,
+  LookupWithdrawFeeCouponDto,
   MarkWithdrawPaidDto,
   RequestCreateRewardList,
 } from './dto/create-withdraw.dto';
@@ -58,6 +59,9 @@ function makeService(): jest.Mocked<Partial<WithdrawService>> {
     approveWithdrawRequest: jest
       .fn()
       .mockResolvedValue({ success: true, data: { status: 'approved' } }),
+    lookupWithdrawFeeCoupon: jest
+      .fn()
+      .mockResolvedValue({ remaining_uses: 12 }),
     createBankTransfer: jest.fn().mockResolvedValue({ _id: 'bt1' }),
     findAll: jest.fn().mockResolvedValue({ data: [], total: 0 }),
     detailWithdraw: jest.fn().mockResolvedValue({ _id: 'w1' }),
@@ -273,6 +277,33 @@ describe('WithdrawController', () => {
 
   it('should be defined', () => {
     expect(controller).toBeDefined();
+  });
+
+  it('lookupWithdrawFeeCoupon > given an authenticated request > then it forwards the caller sub', async () => {
+    await controller.lookupWithdrawFeeCoupon(reqWithUser('user-self'), {
+      code: 'FREEWD12',
+    });
+
+    expect(service.lookupWithdrawFeeCoupon).toHaveBeenCalledWith(
+      'FREEWD12',
+      'user-self',
+    );
+  });
+
+  it('LookupWithdrawFeeCouponDto > rejects empty and non-alphanumeric codes', async () => {
+    expect(
+      await validate(plainToInstance(LookupWithdrawFeeCouponDto, { code: '' })),
+    ).not.toHaveLength(0);
+    expect(
+      await validate(
+        plainToInstance(LookupWithdrawFeeCouponDto, { code: 'SAVE-10' }),
+      ),
+    ).not.toHaveLength(0);
+    expect(
+      await validate(
+        plainToInstance(LookupWithdrawFeeCouponDto, { code: 'FREEWD12' }),
+      ),
+    ).toHaveLength(0);
   });
 
   it('create / createBankTransfer / request-manual > delegate analytics to the service', async () => {

@@ -2,6 +2,7 @@ import {
   applyWithdrawFeeCouponDiscount,
   isWithdrawAmountAboveAvailableBalance,
   normalizeWithdrawFeeCouponCode,
+  remainingWithdrawFeeCouponUses,
   resolveBaseWithdrawFee,
   resolveWithdrawFeePreview,
   type WithdrawFeeCouponLike,
@@ -477,6 +478,12 @@ describe('applyWithdrawFeeCouponDiscount', () => {
       now,
     });
     expect(result).toEqual({ ok: false, reason: 'coupon_exhausted' });
+  });
+
+  it('remainingWithdrawFeeCouponUses > given 12 uses and 1 redemption > then 11 remain', () => {
+    expect(remainingWithdrawFeeCouponUses(12, 1)).toBe(11);
+    expect(remainingWithdrawFeeCouponUses(12, 12)).toBe(0);
+    expect(remainingWithdrawFeeCouponUses(12, 20)).toBe(0);
   });
 
   it('applyWithdrawFeeCouponDiscount > given usage_per_user reached > then rejects', () => {

@@ -82,10 +82,12 @@ import {
 import { decideWithdrawCommandReplay } from './withdraw-command-replay';
 import { assertMiniPayEnabled } from 'src/common/minipay-gate';
 import {
+  applyWithdrawFeeCouponDiscount,
   hasWithdrawCurrencyPrecision,
   isWithdrawAmountAboveAvailableBalance,
   normalizeWithdrawAmount,
   normalizeWithdrawFeeCouponCode,
+  remainingWithdrawFeeCouponUses,
   resolveWithdrawFeePreview,
   type WithdrawFeeCouponLike,
 } from './resolve-withdraw-fee';
@@ -835,6 +837,50 @@ export class WithdrawService {
       .lean();
     const market = (requester as { market?: unknown } | null)?.market;
     return typeof market === 'string' && market.trim() ? market : undefined;
+  }
+
+  async lookupWithdrawFeeCoupon(codeRaw: string, userId: string) {
+    const code = normalizeWithdrawFeeCouponCode(codeRaw);
+    if (!code) {
+      throw new HttpException({ message: 'Coupon code not found.' }, 400);
+    }
+    const found = await this.withdrawFeeCouponModel.findOne({ code }).exec();
+    if (!found) {
+      throw new HttpException({ message: 'Coupon code not found.' }, 400);
+    }
+    const coupon = this.toCouponLike(found);
+    const userRedemptionCount = await this.withdrawFeeCouponRedemptionModel
+      .countDocuments({
+        coupon_id: found._id,
+        user_id: new Types.ObjectId(userId),
+      })
+      .exec();
+    const applied = applyWithdrawFeeCouponDiscount({
+      baseFee: 1,
+      currency: coupon.currency,
+      method: 'bank_transfer',
+      coupon,
+      userRedemptionCount,
+    });
+    if (applied.ok === false) {
+      throw new HttpException(
+        { message: this.previewFailureMessage(applied.reason) },
+        400,
+      );
+    }
+    return {
+      code: applied.couponCode,
+      name: applied.couponName,
+      id: applied.couponId,
+      discount_mode: coupon.discount_mode,
+      remaining_uses: remainingWithdrawFeeCouponUses(
+        coupon.usage_per_user,
+        userRedemptionCount,
+      ),
+      usage_per_user: coupon.usage_per_user,
+      start_at: coupon.start_at.toISOString(),
+      end_at: coupon.end_at.toISOString(),
+    };
   }
 
   async previewWithdrawFee(dto: PreviewWithdrawFeeDto, userId: string) {

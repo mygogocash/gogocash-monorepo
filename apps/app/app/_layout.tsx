@@ -121,6 +121,7 @@ const PROTECTED_SCREEN_NAMES = [
   "profile/link-email",
   "profile/my-rating",
   "profile/offer",
+  "wallet/coupons",
   "withdraw/index",
   "withdraw/my-cashback",
   "method/index",

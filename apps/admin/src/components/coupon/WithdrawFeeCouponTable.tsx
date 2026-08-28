@@ -148,6 +148,7 @@ export default function WithdrawFeeCouponTable() {
   const queryClient = useQueryClient();
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [codeMode, setCodeMode] = useState<"generate" | "custom">("generate");
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [formError, setFormError] = useState<string | null>(null);
   const [toggleError, setToggleError] = useState<string | null>(null);
@@ -275,6 +276,7 @@ export default function WithdrawFeeCouponTable() {
               className={SUPPORT_BUTTON_CLASS}
               onClick={() => {
                 setEditingId(null);
+                setCodeMode("generate");
                 setForm({ ...EMPTY_FORM, code: randomCode() });
                 setFormOpen(true);
                 setFormError(null);
@@ -287,6 +289,7 @@ export default function WithdrawFeeCouponTable() {
               className="rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600"
               onClick={() => {
                 setEditingId(null);
+                setCodeMode("generate");
                 setForm(twelveFreeWithdrawalsForm(randomCode()));
                 setFormOpen(true);
                 setFormError(null);
@@ -327,22 +330,74 @@ export default function WithdrawFeeCouponTable() {
             {editingId ? "Edit withdraw-fee coupon" : "New withdraw-fee coupon"}
           </h3>
           <div className="grid gap-3 md:grid-cols-2">
-            <label className="text-sm">
+            <div className="text-sm">
               <span className="mb-1 block text-gray-600 dark:text-gray-400">
                 Code
               </span>
-              <input
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-900"
-                value={form.code}
-                disabled={editingId != null}
-                onChange={(e) =>
-                  setForm((prev) => ({
-                    ...prev,
-                    code: e.target.value.toUpperCase(),
-                  }))
-                }
-              />
-            </label>
+              {editingId == null ? (
+                <div
+                  role="radiogroup"
+                  aria-label="Code source"
+                  className="mb-2 flex flex-wrap gap-3"
+                >
+                  <label className="flex items-center gap-2 text-gray-700 dark:text-gray-300">
+                    <input
+                      type="radio"
+                      name="withdraw-fee-code-mode"
+                      checked={codeMode === "generate"}
+                      onChange={() => {
+                        setCodeMode("generate");
+                        if (!form.code) {
+                          setForm((prev) => ({ ...prev, code: randomCode() }));
+                        }
+                      }}
+                    />
+                    Generate
+                  </label>
+                  <label className="flex items-center gap-2 text-gray-700 dark:text-gray-300">
+                    <input
+                      type="radio"
+                      name="withdraw-fee-code-mode"
+                      checked={codeMode === "custom"}
+                      onChange={() => setCodeMode("custom")}
+                    />
+                    Custom
+                  </label>
+                </div>
+              ) : null}
+              <div className="flex gap-2">
+                <input
+                  aria-label="Coupon code"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-900"
+                  value={form.code}
+                  disabled={editingId != null || codeMode === "generate"}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      code: e.target.value.toUpperCase(),
+                    }))
+                  }
+                />
+                {editingId == null && codeMode === "generate" ? (
+                  <button
+                    type="button"
+                    className="shrink-0 rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600"
+                    onClick={() =>
+                      setForm((prev) => ({ ...prev, code: randomCode() }))
+                    }
+                  >
+                    Generate
+                  </button>
+                ) : null}
+              </div>
+              <span className="mt-1 block text-xs text-gray-500">
+                {editingId
+                  ? "Code cannot change after save."
+                  : codeMode === "custom"
+                    ? "Letters and numbers only, 3 to 32 characters."
+                    : "We fill a unique code. Generate again for a new one."}
+              </span>
+            </div>
             <label className="text-sm">
               <span className="mb-1 block text-gray-600 dark:text-gray-400">
                 Name
@@ -568,6 +623,7 @@ export default function WithdrawFeeCouponTable() {
                           className="text-brand-500 text-sm underline"
                           onClick={() => {
                             setEditingId(row._id);
+                            setCodeMode("custom");
                             setForm(rowToForm(row));
                             setFormOpen(true);
                             setFormError(null);
