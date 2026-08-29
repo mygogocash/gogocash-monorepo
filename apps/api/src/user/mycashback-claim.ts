@@ -96,6 +96,7 @@ export type ClaimCandidate = {
   id: string;
   phoneNumber?: string | null;
   email?: string | null;
+  banned?: boolean | null;
 };
 
 export type ClaimDecision = {

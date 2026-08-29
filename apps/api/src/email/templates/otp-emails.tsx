@@ -6,6 +6,40 @@ type Props = {
   otp: string;
 };
 
+type MyCashbackLinkOtpProps = {
+  logoUrl: string;
+  otp: string;
+  userHint: string;
+};
+
+/** Admin MyCashback balance-link OTP. Must not reuse OtpEmail (that one says never share with staff). */
+export function MyCashbackLinkOtpEmail({
+  logoUrl,
+  otp,
+  userHint,
+}: MyCashbackLinkOtpProps) {
+  return (
+    <BrandedLayout
+      logoUrl={logoUrl}
+      previewText="MyCashback link verification code"
+      locale="en"
+      tag="Link"
+    >
+      <BodyHeading>MyCashback link code</BodyHeading>
+      <BodyText>
+        A GoGoCash operator asked to attach your MyCashback balance to GoGoCash
+        account {userHint}. Give this code to that operator. It is valid for 10
+        minutes.
+      </BodyText>
+      <CodeBox code={otp} />
+      <FineText>
+        If no GoGoCash operator contacted you about linking MyCashback, ignore
+        this email. No balance is moved until the operator enters this code.
+      </FineText>
+    </BrandedLayout>
+  );
+}
+
 /** Email-verification OTP (English) — the LINE-signup / contact-verification flow. */
 export function OtpEmail({ logoUrl, otp }: Props) {
   return (
@@ -17,7 +51,8 @@ export function OtpEmail({ logoUrl, otp }: Props) {
     >
       <BodyHeading>Here's your verification code</BodyHeading>
       <BodyText>
-        Enter this code to confirm your email address and keep your account secure.
+        Enter this code to confirm your email address and keep your account
+        secure.
       </BodyText>
       <CodeBox code={otp} />
       <BodyText>
@@ -25,8 +60,8 @@ export function OtpEmail({ logoUrl, otp }: Props) {
         anyone — not even GoGoCash staff.
       </BodyText>
       <FineText>
-        Didn't request this? You can safely ignore this email; no changes will be
-        made to your account.
+        Didn't request this? You can safely ignore this email; no changes will
+        be made to your account.
       </FineText>
     </BrandedLayout>
   );
@@ -47,7 +82,9 @@ export function LoginOtpEmail({ logoUrl, otp }: Props) {
       <BodyText>
         รหัสนี้จะหมดอายุใน 5 นาที เพื่อความปลอดภัย อย่าเปิดเผยรหัสนี้กับผู้อื่น
       </BodyText>
-      <FineText>หากคุณไม่ได้เป็นผู้ขอรหัสนี้ สามารถเพิกเฉยอีเมลฉบับนี้ได้</FineText>
+      <FineText>
+        หากคุณไม่ได้เป็นผู้ขอรหัสนี้ สามารถเพิกเฉยอีเมลฉบับนี้ได้
+      </FineText>
     </BrandedLayout>
   );
 }

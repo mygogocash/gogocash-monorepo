@@ -446,7 +446,7 @@ export class AdminController {
    * Admin-only MyCashback link via OTP. Must stay a literal path so Nest does
    * not treat `mycashback-claim` as an admin-user id.
    */
-  @UseGuards(RateLimitGuard, AuthAdminGuard, RolesGuard)
+  @UseGuards(AuthAdminGuard, RateLimitGuard, RolesGuard)
   @RateLimit({ windowMs: 60_000, max: 5 })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -465,7 +465,7 @@ export class AdminController {
     );
   }
 
-  @UseGuards(RateLimitGuard, AuthAdminGuard, RolesGuard)
+  @UseGuards(AuthAdminGuard, RateLimitGuard, RolesGuard)
   @RateLimit({ windowMs: 60_000, max: 10 })
   @ApiSecurity('access-token')
   @ApiBearerAuth()

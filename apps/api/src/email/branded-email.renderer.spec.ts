@@ -148,5 +148,16 @@ describe('BrandedEmailRenderer', () => {
       expect(html).toContain('508213');
       expect(html).toContain('รหัสเข้าสู่ระบบ');
     });
+
+    it('renders the MyCashback link mail without telling the customer to hide the code from staff', async () => {
+      const html = await makeRenderer().renderMyCashbackLinkOtp(
+        '824159',
+        '…9011',
+      );
+      expect(html).toContain('824159');
+      expect(html).toContain('…9011');
+      expect(html).toContain('10 minutes');
+      expect(html).not.toContain('not even GoGoCash staff');
+    });
   });
 });

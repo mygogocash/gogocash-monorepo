@@ -39,6 +39,24 @@ describe('EmailService (Resend)', () => {
     service = moduleRef.get(EmailService);
   });
 
+  it('sendMyCashbackLinkOtp > does not reuse the LINE signup copy', async () => {
+    await service.sendMyCashbackLinkOtp({
+      to: 'owner@example.com',
+      otp: '123456',
+      userHint: '…9011',
+    });
+
+    expect(send).toHaveBeenCalledTimes(1);
+    const payload = send.mock.calls[0][0];
+    expect(payload.to).toBe('owner@example.com');
+    expect(payload.subject).toMatch(/MyCashback/i);
+    expect(`${payload.html ?? ''} ${payload.text ?? ''}`).toContain('123456');
+    expect(`${payload.html ?? ''} ${payload.text ?? ''}`).toContain('…9011');
+    expect(`${payload.html ?? ''} ${payload.text ?? ''}`).not.toContain(
+      'not even GoGoCash staff',
+    );
+  });
+
   it('sendOtp > given an email+code > sends via Resend from the configured address', async () => {
     await service.sendOtp('user@example.com', '123456');
 

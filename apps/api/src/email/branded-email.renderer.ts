@@ -16,7 +16,11 @@ import {
   type NotificationCategoryTag,
 } from './templates/notification-email';
 import { OpsAlertEmail } from './templates/ops-alert-email';
-import { OtpEmail, LoginOtpEmail } from './templates/otp-emails';
+import {
+  OtpEmail,
+  LoginOtpEmail,
+  MyCashbackLinkOtpEmail,
+} from './templates/otp-emails';
 import type { EmailLocale } from './theme';
 
 /**
@@ -108,6 +112,17 @@ export class BrandedEmailRenderer {
   renderLoginOtp(otp: string): Promise<string> {
     return renderEmailHtml(
       createElement(LoginOtpEmail, { logoUrl: this.logoUrl, otp }),
+    );
+  }
+
+  /** Admin MyCashback balance-link OTP (English). */
+  renderMyCashbackLinkOtp(otp: string, userHint: string): Promise<string> {
+    return renderEmailHtml(
+      createElement(MyCashbackLinkOtpEmail, {
+        logoUrl: this.logoUrl,
+        otp,
+        userHint,
+      }),
     );
   }
 }

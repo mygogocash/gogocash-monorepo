@@ -104,6 +104,28 @@ export class EmailService {
   }
 
   /**
+   * Admin MyCashback link OTP. Separate from sendOtp: that template tells the
+   * customer never to share the code with staff, which is the opposite of this
+   * flow.
+   */
+  async sendMyCashbackLinkOtp(opts: {
+    to: string;
+    otp: string;
+    userHint: string;
+  }): Promise<void> {
+    const html = await this.branded.renderMyCashbackLinkOtp(
+      opts.otp,
+      opts.userHint,
+    );
+    await this.sendEmail({
+      to: opts.to,
+      subject: 'Your GoGoCash MyCashback link code',
+      html,
+      text: `A GoGoCash operator asked to attach your MyCashback balance to account ${opts.userHint}. Your code is ${opts.otp}. It expires in 10 minutes. Give it to that operator. If nobody contacted you, ignore this email.`,
+    });
+  }
+
+  /**
    * Send a closed-beta invite (EN/TH) onboarding a tester into the invite-only
    * Google Play closed test. The body carries the User ID and Play app version
    * so bug reports stay traceable; the plain-text fallback repeats them and the

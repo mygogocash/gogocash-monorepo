@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { Types } from 'mongoose';
@@ -39,6 +40,7 @@ describe('AdminMyCashbackClaimService', () => {
   };
   const emailService = {
     sendOtp: jest.fn(),
+    sendMyCashbackLinkOtp: jest.fn(),
   };
   const adminActivity = {
     append: jest.fn(),
@@ -67,10 +69,16 @@ describe('AdminMyCashbackClaimService', () => {
       work(),
     );
     userModel.findById.mockReturnValue({
+      select: jest.fn().mockReturnThis(),
       exec: jest.fn().mockResolvedValue({
         _id: new Types.ObjectId(USER_ID),
         market: 'TH',
       }),
+    });
+    otpModel.findOne.mockReturnValue({
+      select: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue(null),
     });
   });
 
@@ -114,7 +122,7 @@ describe('AdminMyCashbackClaimService', () => {
     otpModel.findOneAndUpdate.mockReturnValue({
       exec: jest.fn().mockResolvedValue({}),
     });
-    emailService.sendOtp.mockResolvedValue(undefined);
+    emailService.sendMyCashbackLinkOtp.mockResolvedValue(undefined);
     adminActivity.append.mockResolvedValue(undefined);
 
     const result = await service.requestClaim(
@@ -127,10 +135,12 @@ describe('AdminMyCashbackClaimService', () => {
       HQ_ACCESS,
     );
 
-    expect(emailService.sendOtp).toHaveBeenCalledWith(
-      'owner@gogocash.co',
-      '123456',
-    );
+    expect(emailService.sendOtp).not.toHaveBeenCalled();
+    expect(emailService.sendMyCashbackLinkOtp).toHaveBeenCalledWith({
+      to: 'owner@gogocash.co',
+      otp: '123456',
+      userHint: expect.stringMatching(/…/),
+    });
     expect(JSON.stringify(result)).not.toContain('123456');
     expect(result.success).toBe(true);
     expect(result.message).toMatch(/sent/i);
@@ -147,7 +157,7 @@ describe('AdminMyCashbackClaimService', () => {
     otpModel.findOneAndUpdate.mockReturnValue({
       exec: jest.fn().mockResolvedValue({}),
     });
-    emailService.sendOtp.mockResolvedValue(undefined);
+    emailService.sendMyCashbackLinkOtp.mockResolvedValue(undefined);
     adminActivity.append.mockResolvedValue(undefined);
 
     const result = await service.requestClaim(
@@ -160,10 +170,12 @@ describe('AdminMyCashbackClaimService', () => {
       HQ_ACCESS,
     );
 
-    expect(emailService.sendOtp).toHaveBeenCalledWith(
-      'owner@gogocash.co',
-      '123456',
-    );
+    expect(emailService.sendOtp).not.toHaveBeenCalled();
+    expect(emailService.sendMyCashbackLinkOtp).toHaveBeenCalledWith({
+      to: 'owner@gogocash.co',
+      otp: '123456',
+      userHint: expect.stringMatching(/…/),
+    });
     expect(JSON.stringify(result)).not.toContain('123456');
   });
 
@@ -227,7 +239,7 @@ describe('AdminMyCashbackClaimService', () => {
     otpModel.findOneAndUpdate.mockReturnValue({
       exec: jest.fn().mockResolvedValue({}),
     });
-    emailService.sendOtp.mockResolvedValue(undefined);
+    emailService.sendMyCashbackLinkOtp.mockResolvedValue(undefined);
     adminActivity.append.mockResolvedValue(undefined);
 
     await service.requestClaim(
@@ -243,6 +255,49 @@ describe('AdminMyCashbackClaimService', () => {
     expect(myCashbackModel.find).toHaveBeenCalledWith({
       email: { $in: ['owner@gogocash.co', 'Owner@gogocash.co'] },
     });
+    expect(emailService.sendOtp).not.toHaveBeenCalled();
+  });
+
+  it('requestClaim > given a non-HQ operator > then it refuses without looking up contacts', async () => {
+    await expect(
+      service.requestClaim(
+        actor,
+        {
+          userId: USER_ID,
+          channel: 'email',
+          target: 'owner@gogocash.co',
+        },
+        {
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH'],
+        },
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(myCashbackModel.find).not.toHaveBeenCalled();
+    expect(emailService.sendMyCashbackLinkOtp).not.toHaveBeenCalled();
+  });
+
+  it('requestClaim > given a banned MyCashback account > then it refuses', async () => {
+    stubFind([
+      {
+        _id: new Types.ObjectId(ACCOUNT_ID),
+        email: 'owner@gogocash.co',
+        banned: true,
+      },
+    ]);
+
+    await expect(
+      service.requestClaim(
+        actor,
+        {
+          userId: USER_ID,
+          channel: 'email',
+          target: 'owner@gogocash.co',
+        },
+        HQ_ACCESS,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(emailService.sendMyCashbackLinkOtp).not.toHaveBeenCalled();
   });
 
   it('verifyClaim > given a wrong code > then it refuses without writing a link', async () => {

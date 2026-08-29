@@ -30,7 +30,7 @@ export default function AdminMyCashbackLinkCard({
   onLinked,
   showMockOtpHint = false,
 }: Props) {
-  const { can } = usePermissions();
+  const { can, isHq } = usePermissions();
   const mockContact = showMockOtpHint
     ? mockMyCashbackContactForUserId(userId)
     : null;
@@ -39,7 +39,7 @@ export default function AdminMyCashbackLinkCard({
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState<"idle" | "sending" | "verifying">("idle");
 
-  if (linked || !can("withdraw:approve") || !userId) {
+  if (linked || !isHq || !can("withdraw:approve") || !userId) {
     return null;
   }
 
@@ -117,8 +117,9 @@ export default function AdminMyCashbackLinkCard({
         Link MyCashback account
       </h4>
       <p className="mb-4 text-sm text-gray-500 dark:text-gray-400">
-        Send a code to the email or phone stored on the MyCashback account — not
-        the GoGoCash profile fields above. Admin-only.
+        Send a code to the email stored on the MyCashback account — not the
+        GoGoCash profile fields above. Phone is a lookup only: the code is
+        emailed, SMS is not available. HQ admin-only.
       </p>
       {mockContact ? (
         <p className="mb-4 text-xs text-amber-800 dark:text-amber-300">

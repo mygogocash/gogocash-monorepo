@@ -12,11 +12,13 @@ const requestAdminMyCashbackClaim = vi.hoisted(() => vi.fn());
 const verifyAdminMyCashbackClaim = vi.hoisted(() => vi.fn());
 const permissionState = vi.hoisted(() => ({
   can: (permission: string): boolean => permission === "withdraw:approve",
+  isHq: true,
 }));
 
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     can: (permission: string) => permissionState.can(permission),
+    isHq: permissionState.isHq,
   }),
 }));
 
@@ -38,6 +40,7 @@ describe("AdminMyCashbackLinkCard", () => {
     verifyAdminMyCashbackClaim.mockReset();
     permissionState.can = (permission: string) =>
       permission === "withdraw:approve";
+    permissionState.isHq = true;
   });
   afterEach(() => cleanup());
 
@@ -46,6 +49,18 @@ describe("AdminMyCashbackLinkCard", () => {
       <AdminMyCashbackLinkCard
         userId="u-1"
         linked
+        onLinked={() => undefined}
+      />,
+    );
+    expect(screen.queryByText(/Link MyCashback account/i)).toBeNull();
+  });
+
+  it("hides the form when the operator is not HQ", () => {
+    permissionState.isHq = false;
+    render(
+      <AdminMyCashbackLinkCard
+        userId="u-1"
+        linked={false}
         onLinked={() => undefined}
       />,
     );
