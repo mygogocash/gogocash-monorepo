@@ -20,6 +20,17 @@ vi.mock("@mobile/i18n/regionStorage", () => ({
   readStoredRegion: vi.fn(async () => null),
 }));
 
+const sessionState = vi.hoisted(() => ({
+  session: null as { market?: string } | null,
+}));
+
+vi.mock("@mobile/auth/sharedSessionStore", () => ({
+  getSharedSessionStore: async () => ({
+    getSession: async () => sessionState.session,
+  }),
+  resetSharedSessionStoreForTests: () => {},
+}));
+
 vi.mock("@mobile/hooks/useReducedMotion", () => ({
   useReducedMotion: vi.fn(() => false),
 }));
@@ -61,6 +72,7 @@ describe("AppOpenPopupModal", () => {
     vi.mocked(fetchActiveAppOpenPopups).mockResolvedValue([]);
     vi.mocked(readStoredRegion).mockReset();
     vi.mocked(readStoredRegion).mockResolvedValue(null);
+    sessionState.session = null;
   });
 
   afterEach(() => {
@@ -200,6 +212,20 @@ describe("AppOpenPopupModal", () => {
 
   it("given stored region VN > then the fetch includes that region", async () => {
     vi.mocked(readStoredRegion).mockResolvedValue("VN");
+    vi.mocked(fetchActiveAppOpenPopups).mockResolvedValue([popup()]);
+
+    await mountPopup();
+
+    expect(vi.mocked(fetchActiveAppOpenPopups)).toHaveBeenCalledWith(
+      expect.any(String),
+      fetch,
+      "VN",
+    );
+  });
+
+  it("given a signed-in VN market and a TH picker > then the fetch uses VN", async () => {
+    sessionState.session = { market: "VN" };
+    vi.mocked(readStoredRegion).mockResolvedValue("TH");
     vi.mocked(fetchActiveAppOpenPopups).mockResolvedValue([popup()]);
 
     await mountPopup();

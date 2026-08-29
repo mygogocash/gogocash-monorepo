@@ -68,7 +68,11 @@ export function LanguageRegionSection() {
       <View style={styles.settingGroup}>
         <Text style={styles.settingLabel}>{tc("Country")}</Text>
         {membershipMarket ? (
-          <View style={styles.countryRow}>
+          <View
+            accessibilityLabel={active?.label ?? displayRegion}
+            accessibilityRole="text"
+            style={styles.countryRow}
+          >
             <Text style={styles.countryFlag}>{active?.flag ?? ""}</Text>
             <Text numberOfLines={1} style={styles.countryLabel}>
               {active?.label ?? displayRegion}

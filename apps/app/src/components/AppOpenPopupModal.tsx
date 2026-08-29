@@ -20,6 +20,8 @@ import {
   resolveAppOpenPopupImageUri,
 } from "@mobile/features/appOpenPopup/appOpenPopupMedia";
 import { consumeAppOpenPopupSlot } from "@mobile/features/appOpenPopup/appOpenPopupSession";
+import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
+import { resolveCatalogCountry } from "@mobile/i18n/regionCatalogFilter";
 import { readStoredRegion } from "@mobile/i18n/regionStorage";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
@@ -54,8 +56,9 @@ const ENTRANCE_SCALE_FROM = 0.96;
  *    every failure; the extra `.catch` here covers a rejection that is not the
  *    network (a mocked/patched module, a future refactor). Nothing about the
  *    home screen may depend on this component succeeding.
- * 3. **Region before consume.** Await `readStoredRegion()` so VN does not
- *    fetch the Thai singleton and then burn the session slot. Unknown region
+ * 3. **Region before consume.** Await stored picker AND session.market so a
+ *    VN member with TH still in the globe does not fetch the Thai singleton
+ *    and then burn the session slot. Membership market wins. Unknown region
  *    omits `?country=` (Thai public read).
  *
  * Popups render one at a time in the server's `order`. `duration` "3"/"5"
@@ -75,7 +78,14 @@ export function AppOpenPopupModal() {
     void (async () => {
       let region: string | null = null;
       try {
-        region = await readStoredRegion();
+        const storedRegion = await readStoredRegion();
+        const sessionStore = await getSharedSessionStore();
+        const session = (await sessionStore?.getSession()) ?? null;
+        const catalogCountry = resolveCatalogCountry(
+          typeof session?.market === "string" ? session.market : undefined,
+          storedRegion ?? "",
+        );
+        region = catalogCountry || null;
       } catch {
         region = null;
       }
