@@ -30,6 +30,11 @@ import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import { requireObjectId } from 'src/common/mongo-query';
 import { User } from 'src/user/schemas/user.schema';
 import { ResponseGenerateDeeplink } from './dto/deeplink.dto';
+import {
+  assertBrandMintCircuitAllowsAttempt,
+  brandMintFailureCircuitInc,
+  brandMintSuccessCircuitSet,
+} from './brand-mint-circuit';
 import { convertToTHB, convertToUSD } from 'src/utils/helper';
 import { Category } from 'src/offer/schemas/category.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -2095,6 +2100,32 @@ export class InvolveService implements OnModuleInit {
     }
   }
 
+  private async recordBrandMintCircuitFailure(
+    offerObjectId: Types.ObjectId | undefined,
+  ): Promise<void> {
+    if (!offerObjectId) return;
+    const now = new Date();
+    await this.offerModel
+      .updateOne(
+        { _id: offerObjectId },
+        {
+          $inc: { consecutive_mint_failures: 1 },
+          $set: brandMintFailureCircuitInc(now),
+        },
+      )
+      .catch(() => undefined);
+  }
+
+  private async recordBrandMintCircuitSuccess(
+    offerObjectId: Types.ObjectId | undefined,
+  ): Promise<void> {
+    if (!offerObjectId) return;
+    const now = new Date();
+    await this.offerModel
+      .updateOne({ _id: offerObjectId }, { $set: brandMintSuccessCircuitSet(now) })
+      .catch(() => undefined);
+  }
+
   private async runOwnedMintAttempt(
     createInvolveDto: CreateAffiliateDto,
     userId: string,
@@ -2108,7 +2139,7 @@ export class InvolveService implements OnModuleInit {
           offer_id: identity.offer_id,
           source: { $in: ['involve', null] },
         },
-        'offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id',
+        'offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id consecutive_mint_failures mint_circuit_last_failure_at',
       )
       .lean<{
         _id?: Types.ObjectId;
@@ -2119,7 +2150,10 @@ export class InvolveService implements OnModuleInit {
         tracking_link?: string;
         provider_offer_id?: number;
         provider_merchant_id?: number;
+        consecutive_mint_failures?: number;
+        mint_circuit_last_failure_at?: Date | null;
       } | null>();
+    assertBrandMintCircuitAllowsAttempt(storedOffer);
     const liveIds = storedOffer ? liveInvolveGenerateIds(storedOffer) : null;
     const providerInput = {
       offer_id: liveIds?.offer_id ?? identity.offer_id,
@@ -2164,6 +2198,7 @@ export class InvolveService implements OnModuleInit {
       // instead of the permanent `provider_started` fence that left SHEIN at
       // 0/31 for 30 days (#2149). The cooldown still bounds retry spend.
       if (error instanceof ProviderTrackingUrlRejected) {
+        await this.recordBrandMintCircuitFailure(storedOffer?._id);
         await this.fenceProviderRejection(
           identity,
           ownerToken,
@@ -2175,6 +2210,7 @@ export class InvolveService implements OnModuleInit {
       }
       if (isDefinitiveProviderRejection(error)) {
         const status = providerHttpStatus(error) ?? 400;
+        await this.recordBrandMintCircuitFailure(storedOffer?._id);
         await this.fenceProviderRejection(
           identity,
           ownerToken,
@@ -2183,6 +2219,7 @@ export class InvolveService implements OnModuleInit {
         );
         throw providerRejectionException(status, error);
       }
+      await this.recordBrandMintCircuitFailure(storedOffer?._id);
       const statusCode = providerHttpStatus(error);
       this.logAffiliateMintReservationDiagnostic({
         level: 'warn',
@@ -2225,6 +2262,7 @@ export class InvolveService implements OnModuleInit {
       attemptToken,
       trackedDeeplink,
     );
+    await this.recordBrandMintCircuitSuccess(storedOffer?._id);
     return this.finalizePersistedProviderResult(
       createInvolveDto,
       userId,

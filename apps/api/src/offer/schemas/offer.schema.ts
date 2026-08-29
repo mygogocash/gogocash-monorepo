@@ -387,6 +387,20 @@ export class Offer {
   tracking_liveness_skip_auto_hide?: boolean;
 
   /**
+   * #2162 — consecutive Involve mint failures for this brand. Reaches the
+   * circuit threshold in `brand-mint-circuit.ts`, then mint refuses until a
+   * success or the half-open cooldown. Absent on legacy rows (= 0).
+   */
+  @Prop({ type: Number, required: false })
+  consecutive_mint_failures?: number;
+
+  @Prop({ type: Date, required: false })
+  mint_circuit_last_failure_at?: Date | null;
+
+  @Prop({ type: Date, required: false })
+  mint_circuit_updated_at?: Date | null;
+
+  /**
    * Affiliate network this brand line belongs to (`involve_asia`, `optimise`,
    * `accesstrade`). Distinct from `source`, which records where the row was
    * imported from — they usually agree, but an offer can be re-homed to a
