@@ -42,9 +42,9 @@ describe('INVOLVE_TRUSTED_TRACKING_HOSTS (#2155)', () => {
     expect(
       isTrustedInvolveTrackingLink('https://invol.co.attacker.example/x'),
     ).toBe(false);
-    expect(
-      isInvolveTrackingUrl('https://invol.co.attacker.example/x'),
-    ).toBe(false);
+    expect(isInvolveTrackingUrl('https://invol.co.attacker.example/x')).toBe(
+      false,
+    );
     expect(
       isTrustedInvolveTrackingLink('https://miniurl.app.attacker.example/x'),
     ).toBe(false);
