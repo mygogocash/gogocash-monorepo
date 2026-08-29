@@ -18,7 +18,6 @@ import {
   resolveMobileSessionIdentity,
   type MobileSession,
 } from "@mobile/auth/session";
-import { DEFAULT_REGION } from "@mobile/i18n/regionTypes";
 
 const AUTHED_PREFETCH_RESOURCE_IDS = ["profile", "wallet"] as const satisfies readonly CustomerAccountResourceId[];
 
@@ -47,6 +46,7 @@ async function prefetchResource(
   accountDataSource: AccountDataSource,
   resourceId: CustomerAccountResourceId,
   session: Pick<MobileSession, "_id" | "access_token"> | null | undefined,
+  catalogCountry: string,
 ): Promise<void> {
   if (
     !shouldFetchCustomerAccountResourceFromBackend({
@@ -76,8 +76,8 @@ async function prefetchResource(
     return;
   }
 
-  const endpoint = resolveCustomerAccountResourceEndpoint({ regionCode: DEFAULT_REGION, resourceId });
-  const request = resolveCustomerAccountResourceRequest({ regionCode: DEFAULT_REGION, resourceId });
+  const endpoint = resolveCustomerAccountResourceEndpoint({ regionCode: catalogCountry, resourceId });
+  const request = resolveCustomerAccountResourceRequest({ regionCode: catalogCountry, resourceId });
   const requestOptions = requestIdentity
     ? { expectedSessionIdentity: requestIdentity }
     : undefined;
@@ -90,7 +90,7 @@ async function prefetchResource(
     queryKey: resolveCustomerAccountResourceQueryKey({
       apiUrl,
       endpoint,
-      regionCode: DEFAULT_REGION,
+      regionCode: catalogCountry,
       resourceId,
       sessionScope,
     }),
@@ -102,10 +102,18 @@ export async function prefetchPublicHomeResources(
   queryClient: QueryClient,
   apiUrl: string,
   accountDataSource: AccountDataSource,
+  catalogCountry: string,
 ): Promise<void> {
   await Promise.all(
     PUBLIC_PREFETCH_RESOURCE_IDS.map((resourceId) =>
-      prefetchResource(queryClient, apiUrl, accountDataSource, resourceId, null),
+      prefetchResource(
+        queryClient,
+        apiUrl,
+        accountDataSource,
+        resourceId,
+        null,
+        catalogCountry,
+      ),
     ),
   );
 }
@@ -115,10 +123,18 @@ export async function prefetchAuthedAccountResources(
   apiUrl: string,
   accountDataSource: AccountDataSource,
   session: Pick<MobileSession, "_id" | "access_token"> | null | undefined,
+  catalogCountry: string,
 ): Promise<void> {
   await Promise.all(
     AUTHED_PREFETCH_RESOURCE_IDS.map((resourceId) =>
-      prefetchResource(queryClient, apiUrl, accountDataSource, resourceId, session),
+      prefetchResource(
+        queryClient,
+        apiUrl,
+        accountDataSource,
+        resourceId,
+        session,
+        catalogCountry,
+      ),
     ),
   );
 }

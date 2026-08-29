@@ -65,4 +65,37 @@ describe("membership catalog country lock", () => {
       "Quốc gia mua sắm được gắn với tài khoản. Bạn vẫn có thể đổi ngôn ngữ.",
     );
   });
+
+  it("home warmup > then prefetches the membership catalog country, not hardcoded TH", () => {
+    const prefetch = read("src/account/accountResourcePrefetch.ts");
+    const warmup = read("src/providers/AccountResourceWarmup.tsx");
+    expect(prefetch).toContain("catalogCountry");
+    expect(prefetch).not.toMatch(/regionCode:\s*DEFAULT_REGION/);
+    expect(warmup).toContain("useCatalogCountry");
+    expect(warmup).toContain("useMobileSessionHydrated");
+    expect(warmup).toContain("catalogCountry");
+  });
+
+  it("native bootstrap > then withholds catalog until the session snapshot is hydrated", () => {
+    const providers = read("src/providers/AppProviders.tsx");
+    const resource = read("src/account/customerAccountResource.ts");
+    expect(providers).toContain("useMobileSessionHydrated");
+    expect(providers).toContain("sessionHydrated");
+    expect(resource).toContain("useMobileSessionHydrated");
+    expect(resource).toContain("sessionHydrated");
+  });
+
+  it("directory / search / claim / GoLink fetchers > then wait for session hydration", () => {
+    const files = [
+      "src/account/useDirectoryOfferBrowse.ts",
+      "src/account/useDirectoryOfferSearch.ts",
+      "src/account/useCategoryOfferBrowse.ts",
+      "src/account/useOfferSearch.ts",
+      "src/account/useClaimBrandOptions.ts",
+      "src/features/useGoLinkResolution.ts",
+    ];
+    for (const file of files) {
+      expect(read(file), file).toContain("useMobileSessionHydrated");
+    }
+  });
 });

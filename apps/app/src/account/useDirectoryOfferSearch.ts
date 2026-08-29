@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { mapOffersToCatalogBrands } from "@mobile/api/catalogMapper";
 import { isOfferListResponse, type OfferListResponse } from "@mobile/api/catalogTypes";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
+import { useMobileSessionHydrated } from "@mobile/auth/useMobileSessionHydrated";
 import { getMobileEnv } from "@mobile/config/env";
 import { filterCatalogItemsByRegion } from "@mobile/i18n/regionCatalogFilter";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
@@ -14,8 +15,9 @@ import type { BrandDirectoryStore } from "@mobile/screens/discovery/discoveryTyp
 export function useDirectoryOfferSearch(query: string, enabled: boolean) {
   const env = getMobileEnv();
   const catalogCountry = useCatalogCountry();
+  const sessionHydrated = useMobileSessionHydrated();
   const trimmed = query.trim();
-  const shouldFetch = enabled && trimmed.length > 0;
+  const shouldFetch = enabled && sessionHydrated && trimmed.length > 0;
 
   const searchQuery = useQuery<OfferListResponse, Error>({
     enabled: shouldFetch,

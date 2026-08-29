@@ -21,6 +21,7 @@ import { PostHogRoot } from "@mobile/analytics/PostHogRoot";
 import { RouteAnalyticsTracker } from "@mobile/analytics/RouteAnalyticsTracker";
 import { SessionReplayGate } from "@mobile/analytics/SessionReplayGate";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
+import { useMobileSessionHydrated } from "@mobile/auth/useMobileSessionHydrated";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { resolveMobileSessionAccountScope } from "@mobile/auth/session";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
@@ -59,6 +60,7 @@ export function AppProviders({ children }: PropsWithChildren) {
   useOtaUpdateOnLaunch();
   const [fontsLoaded, fontError] = useFonts(gogoCashRuntimeFonts);
   const { isAuthed, ready: sessionReady } = useAuthGuardSession();
+  const sessionHydrated = useMobileSessionHydrated();
   const session = useMobileSessionSnapshot();
   const sessionScope = resolveMobileSessionAccountScope(session);
   const accountTreeKey = sessionScope ?? (isAuthed ? "auth-pending" : "guest");
@@ -84,7 +86,7 @@ export function AppProviders({ children }: PropsWithChildren) {
     [posthogConfig, consent.product_analytics],
   );
   const fontsReady = fontsLoaded || Boolean(fontError);
-  const appReady = fontsReady && sessionReady;
+  const appReady = fontsReady && sessionReady && sessionHydrated;
 
   useEffect(() => {
     initConsentStoreAsync();

@@ -2,6 +2,7 @@ import type { MissingOrderBrandOption } from "@gogocash/contracts";
 import { useQuery } from "@tanstack/react-query";
 
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
+import { useMobileSessionHydrated } from "@mobile/auth/useMobileSessionHydrated";
 import { getMobileEnv } from "@mobile/config/env";
 import { resolveApiCountryParam } from "@mobile/i18n/regionCatalogFilter";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
@@ -38,10 +39,12 @@ export function sortClaimBrandOptionsLiveFirst<T extends { live: boolean }>(
 export function useClaimBrandOptions(enabled: boolean) {
   const env = getMobileEnv();
   const catalogCountry = useCatalogCountry();
+  const sessionHydrated = useMobileSessionHydrated();
   const country = resolveApiCountryParam(catalogCountry);
+  const canFetch = enabled && sessionHydrated;
 
   const optionsQuery = useQuery<readonly MissingOrderBrandOption[], Error>({
-    enabled,
+    enabled: canFetch,
     queryFn: async () => {
       const client = await getSharedMobileApiClient(env.apiUrl);
       if (!client) {

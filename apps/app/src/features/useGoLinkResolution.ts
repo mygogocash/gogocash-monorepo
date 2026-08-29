@@ -42,12 +42,13 @@ import {
   type GoLinkOfferLike,
   type GoLinkXtraShopRow,
 } from "@mobile/features/golinkResolve";
-import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
-import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import {
   mobileSessionMatchesIdentity,
   type MobileSessionIdentity,
 } from "@mobile/auth/session";
+import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
+import { useMobileSessionHydrated } from "@mobile/auth/useMobileSessionHydrated";
+import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 
 function goLinkBrandId(offer: GoLinkOfferLike): string {
   if (typeof offer._id === "string" && offer._id) return offer._id;
@@ -130,6 +131,7 @@ export function useGoLinkResolution(
   const env = getMobileEnv();
   const live = env.accountDataSource === "backend";
   const catalogCountry = useCatalogCountry();
+  const sessionHydrated = useMobileSessionHydrated();
   const [match, setMatch] = useState<GoLinkResolutionState>({
     offer: null,
     status: "loading",
@@ -139,7 +141,7 @@ export function useGoLinkResolution(
   );
 
   useEffect(() => {
-    if (!open || !href || !live) {
+    if (!open || !href || !live || !sessionHydrated) {
       return;
     }
     let active = true;
@@ -310,7 +312,7 @@ export function useGoLinkResolution(
     return () => {
       active = false;
     };
-  }, [catalogCountry, env.apiUrl, href, live, open]);
+  }, [catalogCountry, env.apiUrl, href, live, open, sessionHydrated]);
 
   return { live, match, productPreview };
 }

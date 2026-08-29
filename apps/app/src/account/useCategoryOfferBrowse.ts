@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { isOfferListResponse, type OfferListResponse } from "@mobile/api/catalogTypes";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
+import { useMobileSessionHydrated } from "@mobile/auth/useMobileSessionHydrated";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 
@@ -18,9 +19,13 @@ import {
 export function useCategoryOfferBrowse(category: string, enabled: boolean) {
   const env = getMobileEnv();
   const catalogCountry = useCatalogCountry();
+  const sessionHydrated = useMobileSessionHydrated();
   const trimmedCategory = category.trim();
   const shouldFetch =
-    enabled && trimmedCategory.length > 0 && trimmedCategory.toLowerCase() !== "all";
+    enabled &&
+    sessionHydrated &&
+    trimmedCategory.length > 0 &&
+    trimmedCategory.toLowerCase() !== "all";
 
   const browseQuery = useQuery<OfferListResponse, Error>({
     enabled: shouldFetch,

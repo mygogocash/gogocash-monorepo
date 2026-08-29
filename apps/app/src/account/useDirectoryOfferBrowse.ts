@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { mapOffersToCatalogBrands } from "@mobile/api/catalogMapper";
 import { isOfferListResponse, type OfferListResponse } from "@mobile/api/catalogTypes";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
+import { useMobileSessionHydrated } from "@mobile/auth/useMobileSessionHydrated";
 import { getMobileEnv } from "@mobile/config/env";
 import { filterCatalogItemsByRegion } from "@mobile/i18n/regionCatalogFilter";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
@@ -19,9 +20,11 @@ import { buildOfferSearchPath, CATEGORY_OFFER_BROWSE_LIMIT } from "./searchResou
 export function useDirectoryOfferBrowse(enabled: boolean) {
   const env = getMobileEnv();
   const catalogCountry = useCatalogCountry();
+  const sessionHydrated = useMobileSessionHydrated();
+  const canFetch = enabled && sessionHydrated;
 
   const browseQuery = useQuery<OfferListResponse, Error>({
-    enabled,
+    enabled: canFetch,
     queryFn: async () => {
       const client = await getSharedMobileApiClient(env.apiUrl);
       if (!client) {

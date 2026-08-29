@@ -47,6 +47,7 @@ import {
   resolveMobileSessionIdentity,
   type MobileSessionIdentity,
 } from "@mobile/auth/session";
+import { useMobileSessionHydrated } from "@mobile/auth/useMobileSessionHydrated";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
@@ -84,6 +85,7 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
 > {
   const env = useMemo(() => getMobileEnv(), []);
   const session = useMobileSessionSnapshot();
+  const sessionHydrated = useMobileSessionHydrated();
   const catalogCountry = useCatalogCountry();
   const endpoint = resolveCustomerAccountResourceEndpoint({
     merchantId,
@@ -106,6 +108,7 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
     apiUrl: env.apiUrl,
     enabled:
       enabled &&
+      sessionHydrated &&
       (!isAuthScoped || (Boolean(requestIdentity) && sessionScope !== "anon")),
     resourceId,
   });
@@ -183,6 +186,17 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
       retry,
       source: env.accountDataSource,
       status: "disabled",
+    };
+  }
+
+  if (!sessionHydrated) {
+    return {
+      data: null,
+      endpoint,
+      error: null,
+      retry,
+      source: env.accountDataSource,
+      status: "loading",
     };
   }
 

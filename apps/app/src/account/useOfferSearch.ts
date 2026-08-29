@@ -5,6 +5,7 @@ import { type OfferListResponse } from "@mobile/api/catalogTypes";
 import { buildOfferSearchPath } from "@mobile/account/searchResource";
 import { resolveOfferSearchResult } from "@mobile/account/resolveOfferSearchResult";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
+import { useMobileSessionHydrated } from "@mobile/auth/useMobileSessionHydrated";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 
@@ -22,8 +23,10 @@ export type OfferSearchMatch = {
 export function useOfferSearch(query: string) {
   const env = useMemo(() => getMobileEnv(), []);
   const catalogCountry = useCatalogCountry();
+  const sessionHydrated = useMobileSessionHydrated();
   const trimmed = query.trim();
-  const shouldSearch = env.accountDataSource === "backend" && trimmed.length > 0;
+  const shouldSearch =
+    env.accountDataSource === "backend" && sessionHydrated && trimmed.length > 0;
 
   const searchQuery = useQuery<OfferListResponse, Error>({
     enabled: shouldSearch,
@@ -39,6 +42,10 @@ export function useOfferSearch(query: string) {
     queryKey: ["offer-search", trimmed, env.apiUrl, catalogCountry],
     retry: false,
   });
+
+  if (env.accountDataSource === "backend" && trimmed.length > 0 && !sessionHydrated) {
+    return { matches: [], status: "loading" as const };
+  }
 
   return resolveOfferSearchResult(query, env.accountDataSource, searchQuery, catalogCountry);
 }
