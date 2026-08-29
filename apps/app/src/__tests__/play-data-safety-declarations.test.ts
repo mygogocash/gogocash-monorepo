@@ -61,8 +61,10 @@ describe("Play Data safety declarations kit (#1124)", () => {
     expect(dataSafety).toMatch(/production-closed|closed test|alpha/i);
   });
 
-  it("store kit > given listing identity > then title is GoGoCash and short description is the Cashback tagline", () => {
-    expect(listing).toMatch(/\*\*App name \/ title \(≤30\):\*\* GoGoCash\n/);
+  it("store kit > given listing identity > then the title is GoGoCash: Cashback Shopping and the short description is the Cashback tagline", () => {
+    expect(listing).toMatch(
+      /\*\*App name \/ title \(≤30\):\*\* GoGoCash: Cashback Shopping\n/,
+    );
     expect(listing).toContain("Cashback on Shop & Travel");
     expect(listing).toContain("https://gogocash.co/privacy-notice");
   });
