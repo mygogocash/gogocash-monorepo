@@ -4,7 +4,6 @@ import {
   type CatalogBrand,
 } from "@mobile/api/catalogMapper";
 import type { OfferListResponse } from "@mobile/api/catalogTypes";
-import type { RegionCode } from "@mobile/i18n/regionTypes";
 import { resolveApiCountryParam } from "@mobile/i18n/regionCatalogFilter";
 
 export type SearchPanelItem = {
@@ -33,7 +32,7 @@ export function buildOfferSearchPath({
   limit?: number;
   page?: number;
   query?: string;
-  regionCode?: RegionCode;
+  regionCode?: string;
 }): string {
   const params = new URLSearchParams({
     limit: String(limit),

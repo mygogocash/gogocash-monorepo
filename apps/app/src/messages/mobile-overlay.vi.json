@@ -454,6 +454,7 @@
   "mobileRegionBannerDismissAria": "Đóng thông báo khu vực",
   "mobileSettingsLanguageCountryTitle": "Ngôn ngữ & Quốc gia",
   "mobileSettingsLanguageCountryHelper": "Chọn ngôn ngữ và quốc gia bạn mua sắm.",
+  "mobileSettingsLanguageCountryHelperLocked": "Quốc gia mua sắm được gắn với tài khoản. Bạn vẫn có thể đổi ngôn ngữ.",
   "mobileSettingsChangeCountryAria": "Đổi quốc gia",
   "mobileLocaleRegionButtonAria": "Ngôn ngữ và khu vực",
   "mobileLocaleRegionSheetCloseAria": "Đóng ngôn ngữ và khu vực",

@@ -24,7 +24,7 @@ import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFoo
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { useLocale } from "@mobile/i18n/LocaleProvider";
+import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import { haptics } from "@mobile/lib/haptics";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -55,7 +55,7 @@ export function CustomerBrandDirectoryScreen() {
   const styles = useThemedStyles(createDiscoveryScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
-  const { region } = useLocale();
+  const region = useCatalogCountry();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const homeLayout = getResponsiveHomeLayoutMetrics(width);

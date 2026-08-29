@@ -82,7 +82,7 @@ function isRenderableTopBrand(
  */
 export function mapBackendTopBrands(
   payload: TopBrandsPayload,
-  regionCode: RegionCode = DEFAULT_REGION,
+  regionCode: RegionCode | string = DEFAULT_REGION,
   apiBaseUrl?: string,
   device: TopBrandDevice = "desktop",
 ): TopBrandCard[] {
@@ -114,7 +114,7 @@ export function mapBackendTopBrands(
 
 export function mapOfferCatalogToTopBrands(
   payload: unknown,
-  regionCode: RegionCode = DEFAULT_REGION,
+  regionCode: RegionCode | string = DEFAULT_REGION,
 ): TopBrandCard[] {
   if (!isOfferListResponse(payload)) {
     return [];
@@ -139,7 +139,7 @@ export function resolveTopBrands(
   data: unknown,
   fallback: readonly TopBrandCard[],
   _catalogData?: unknown,
-  regionCode: RegionCode = DEFAULT_REGION,
+  regionCode: RegionCode | string = DEFAULT_REGION,
   apiBaseUrl?: string,
   device: TopBrandDevice = "desktop",
 ): TopBrandCard[] {

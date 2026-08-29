@@ -483,6 +483,7 @@
   "mobileRegionBannerDismissAria": "ปิดการแจ้งเตือนประเทศ",
   "mobileSettingsLanguageCountryTitle": "ภาษาและประเทศ",
   "mobileSettingsLanguageCountryHelper": "เลือกภาษาและประเทศที่คุณช้อปปิ้ง",
+  "mobileSettingsLanguageCountryHelperLocked": "ประเทศที่คุณช้อปถูกกำหนดตามบัญชีของคุณ เปลี่ยนได้เฉพาะภาษา",
   "mobileSettingsChangeCountryAria": "เปลี่ยนประเทศ",
   "mobileLocaleRegionButtonAria": "ภาษาและภูมิภาค",
   "mobileLocaleRegionSheetCloseAria": "ปิดตัวเลือกภาษาและภูมิภาค",

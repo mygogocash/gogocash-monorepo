@@ -16,7 +16,7 @@ import {
   webHomePromoSections,
 } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { useLocale } from "@mobile/i18n/LocaleProvider";
+import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import { chunkDirectoryGridRows } from "@mobile/screens/discovery/directoryVirtualizedGrid";
 import { type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -39,7 +39,7 @@ const exploreOtherShops = webHomePromoSections.find((section) => section.id === 
 export function ExploreOtherShopsSection({ contentWidth }: { contentWidth: number }) {
   const styles = useThemedStyles(createExploreOtherShopsStyles);
   const tc = useCopy();
-  const { region } = useLocale();
+  const region = useCatalogCountry();
   const { width: viewportWidth } = useWindowDimensions();
   const fallbackCards = exploreOtherShops?.cards ?? [];
   const brandCatalogResource = useCustomerAccountResource({

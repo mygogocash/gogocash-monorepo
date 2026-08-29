@@ -6,7 +6,9 @@ import {
   LocaleSectionTitle,
 } from "@mobile/components/CustomerLocaleRegionControl";
 import { webLocaleRegionPanel } from "@mobile/design/webDesignParity";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
+import { sessionMembershipMarket } from "@mobile/i18n/regionCatalogFilter";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -24,6 +26,9 @@ export function CustomerLocaleRegionSheet({ onClose }: { onClose: () => void }) 
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   const { locale, region, setLocale, setRegion } = useLocale();
+  const lockShoppingCountry = Boolean(
+    sessionMembershipMarket(useMobileSessionSnapshot()),
+  );
 
   return (
     // onRequestClose: Android routes hardware/gesture back exclusively here
@@ -57,30 +62,39 @@ export function CustomerLocaleRegionSheet({ onClose }: { onClose: () => void }) 
                 key={language.code}
                 label={language.label}
                 selected={locale === language.code}
-                onPress={() => setLocale(language.code)}
-              />
-            ))}
-          </View>
-          <View style={styles.sheetDivider} />
-          <LocaleSectionTitle>{webLocaleRegionPanel.sections.region}</LocaleSectionTitle>
-          <ScrollView
-            contentContainerStyle={styles.sheetRegionList}
-            showsVerticalScrollIndicator
-            style={styles.sheetRegionScroller}
-          >
-            {webLocaleRegionPanel.regions.map((regionOption) => (
-              <LocaleOption
-                flag={regionOption.flag}
-                key={regionOption.code}
-                label={regionOption.label}
-                selected={region === regionOption.code}
                 onPress={() => {
-                  setRegion(regionOption.code);
-                  onClose();
+                  setLocale(language.code);
+                  if (lockShoppingCountry) {
+                    onClose();
+                  }
                 }}
               />
             ))}
-          </ScrollView>
+          </View>
+          {lockShoppingCountry ? null : (
+            <>
+              <View style={styles.sheetDivider} />
+              <LocaleSectionTitle>{webLocaleRegionPanel.sections.region}</LocaleSectionTitle>
+              <ScrollView
+                contentContainerStyle={styles.sheetRegionList}
+                showsVerticalScrollIndicator
+                style={styles.sheetRegionScroller}
+              >
+                {webLocaleRegionPanel.regions.map((regionOption) => (
+                  <LocaleOption
+                    flag={regionOption.flag}
+                    key={regionOption.code}
+                    label={regionOption.label}
+                    selected={region === regionOption.code}
+                    onPress={() => {
+                      setRegion(regionOption.code);
+                      onClose();
+                    }}
+                  />
+                ))}
+              </ScrollView>
+            </>
+          )}
         </View>
       </View>
     </Modal>

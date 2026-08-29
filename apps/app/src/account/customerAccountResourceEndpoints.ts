@@ -2,7 +2,6 @@ import { shouldAppendPublicCmsCountryQuery } from "@gogocash/contracts";
 import type { CustomerAccountResourceId } from "@mobile/account/customerAccountResourceIds";
 import { isPublicAdminConfiguredResource } from "@mobile/account/customerAccountResourceIds";
 import { resolveApiCountryParam } from "@mobile/i18n/regionCatalogFilter";
-import type { RegionCode } from "@mobile/i18n/regionTypes";
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
 import { resolveSpecificPageBannerTargetForResource } from "@mobile/account/specificPageBannerTargets";
 
@@ -37,7 +36,7 @@ export function shouldFetchCustomerAccountResourceFromBackend({
   return false;
 }
 
-function appendCountryQueryParam(path: string, regionCode: RegionCode): string {
+function appendCountryQueryParam(path: string, regionCode: string): string {
   const country = resolveApiCountryParam(regionCode);
   if (!country) {
     return path;
@@ -72,7 +71,7 @@ export function resolveCustomerAccountResourceEndpoint({
   resourceId,
 }: {
   merchantId?: string;
-  regionCode?: RegionCode;
+  regionCode?: string;
   resourceId: CustomerAccountResourceId;
 }): string {
   if (resourceId === "profile") {
@@ -202,7 +201,7 @@ export function resolveCustomerAccountResourceRequest({
   resourceId,
 }: {
   merchantId?: string;
-  regionCode?: RegionCode;
+  regionCode?: string;
   resourceId: CustomerAccountResourceId;
 }): CustomerAccountResourceRequest {
   if (resourceId === "offers") {

@@ -4,7 +4,7 @@ import { Platform } from "react-native";
 
 import { getMobileEnv } from "@mobile/config/env";
 import { isWebMcpEnabled } from "@mobile/config/featureFlags";
-import { useLocale } from "@mobile/i18n/LocaleProvider";
+import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 
 import { createOfferCatalogSearchPort } from "./catalogPort";
 import { attachWebMcp } from "./register";
@@ -12,7 +12,7 @@ import { getWebMcpSession, useWebMcpSnapshot } from "./session";
 
 export function WebMcpRoot() {
   const enabled = isWebMcpEnabled();
-  const { region } = useLocale();
+  const catalogCountry = useCatalogCountry();
   const router = useRouter();
   const snapshot = useWebMcpSnapshot();
   const env = getMobileEnv();
@@ -22,10 +22,10 @@ export function WebMcpRoot() {
     getWebMcpSession().setSearchPort(
       createOfferCatalogSearchPort({
         apiUrl: env.apiUrl,
-        regionCode: region,
+        regionCode: catalogCountry,
       }),
     );
-  }, [enabled, env.apiUrl, region]);
+  }, [catalogCountry, enabled, env.apiUrl]);
 
   useEffect(() => {
     if (Platform.OS !== "web" || !enabled) return;

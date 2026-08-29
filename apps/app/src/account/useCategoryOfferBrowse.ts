@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { isOfferListResponse, type OfferListResponse } from "@mobile/api/catalogTypes";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { getMobileEnv } from "@mobile/config/env";
-import { useLocale } from "@mobile/i18n/LocaleProvider";
+import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 
 import {
   buildOfferSearchPath,
@@ -17,7 +17,7 @@ import {
  */
 export function useCategoryOfferBrowse(category: string, enabled: boolean) {
   const env = getMobileEnv();
-  const { region } = useLocale();
+  const catalogCountry = useCatalogCountry();
   const trimmedCategory = category.trim();
   const shouldFetch =
     enabled && trimmedCategory.length > 0 && trimmedCategory.toLowerCase() !== "all";
@@ -34,11 +34,11 @@ export function useCategoryOfferBrowse(category: string, enabled: boolean) {
           category: trimmedCategory,
           limit: CATEGORY_OFFER_BROWSE_LIMIT,
           page: 1,
-          regionCode: region,
+          regionCode: catalogCountry,
         }),
       );
     },
-    queryKey: ["category-offer-browse", trimmedCategory, env.apiUrl, region],
+    queryKey: ["category-offer-browse", trimmedCategory, env.apiUrl, catalogCountry],
     retry: false,
   });
 

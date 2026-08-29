@@ -4,8 +4,8 @@ import { mapOffersToCatalogBrands } from "@mobile/api/catalogMapper";
 import { isOfferListResponse, type OfferListResponse } from "@mobile/api/catalogTypes";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { getMobileEnv } from "@mobile/config/env";
-import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { filterCatalogItemsByRegion } from "@mobile/i18n/regionCatalogFilter";
+import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import type { BrandDirectoryStore } from "@mobile/screens/discovery/discoveryTypes";
 
 import { mapCatalogBrandsToDirectoryStores } from "./directoryCatalogResource";
@@ -18,7 +18,7 @@ import { buildOfferSearchPath, CATEGORY_OFFER_BROWSE_LIMIT } from "./searchResou
  */
 export function useDirectoryOfferBrowse(enabled: boolean) {
   const env = getMobileEnv();
-  const { region } = useLocale();
+  const catalogCountry = useCatalogCountry();
 
   const browseQuery = useQuery<OfferListResponse, Error>({
     enabled,
@@ -31,11 +31,11 @@ export function useDirectoryOfferBrowse(enabled: boolean) {
         buildOfferSearchPath({
           limit: CATEGORY_OFFER_BROWSE_LIMIT,
           page: 1,
-          regionCode: region,
+          regionCode: catalogCountry,
         }),
       );
     },
-    queryKey: ["directory-offer-browse", env.apiUrl, region],
+    queryKey: ["directory-offer-browse", env.apiUrl, catalogCountry],
     retry: false,
   });
 
@@ -75,7 +75,7 @@ export function useDirectoryOfferBrowse(enabled: boolean) {
     retry,
     status: "ready" as const,
     stores: mapCatalogBrandsToDirectoryStores(
-      filterCatalogItemsByRegion(mapOffersToCatalogBrands(browseQuery.data), region),
+      filterCatalogItemsByRegion(mapOffersToCatalogBrands(browseQuery.data), catalogCountry),
     ),
   };
 }

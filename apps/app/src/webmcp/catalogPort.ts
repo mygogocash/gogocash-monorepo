@@ -4,8 +4,6 @@ import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { mapCatalogBrandsToDirectoryStores } from "@mobile/account/directoryCatalogResource";
 import { buildOfferSearchPath } from "@mobile/account/searchResource";
 import { filterCatalogItemsByRegion } from "@mobile/i18n/regionCatalogFilter";
-import type { RegionCode } from "@mobile/i18n/regionTypes";
-
 import {
   directoryStoreToCatalogShop,
   type CatalogSearchPort,
@@ -13,7 +11,7 @@ import {
 
 export function createOfferCatalogSearchPort(args: {
   apiUrl: string;
-  regionCode: RegionCode;
+  regionCode: string;
 }): CatalogSearchPort {
   return {
     async search(query) {

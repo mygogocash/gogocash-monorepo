@@ -28,7 +28,7 @@ import { isCompareEnabled } from "@mobile/config/featureFlags";
 import { useMarketCompareEnabled } from "@mobile/navigation/appChrome";
 import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
 import { openGoLinkTracked } from "@mobile/features/useGoLinkResolution";
-import { useRegion } from "@mobile/i18n/LocaleProvider";
+import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -58,7 +58,7 @@ export function CustomerCompareKitScreen({ kitSlug }: { kitSlug: string }) {
   const compareLive = useMarketCompareEnabled();
   const { isAuthed, ready: authReady } = useAuthGuardSession();
   const session = useMobileSessionSnapshot();
-  const { region } = useRegion();
+  const region = useCatalogCountry();
   const kit = getCompareKit(kitSlug);
   const [rankedBySlot, setRankedBySlot] = useState<
     Record<number, CompareRankedItem>

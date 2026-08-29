@@ -4,7 +4,9 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { X as CloseIcon } from "@mobile/theme/icons";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { webLocaleRegionPanel } from "@mobile/design/webDesignParity";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useRegion } from "@mobile/i18n/LocaleProvider";
+import { sessionMembershipMarket } from "@mobile/i18n/regionCatalogFilter";
 import {
   readRegionBannerDismissed,
   writeRegionBannerDismissed,
@@ -25,6 +27,7 @@ export function DetectedRegionBanner({ onChangePress }: { onChangePress: () => v
   const styles = useThemedStyles(createDetectedRegionBannerStyles);
   const tc = useCopy();
   const { region, regionSource } = useRegion();
+  const membershipMarket = sessionMembershipMarket(useMobileSessionSnapshot());
   // null = dismissal state still loading — render nothing rather than flashing.
   const [dismissed, setDismissed] = useState<boolean | null>(null);
 
@@ -40,7 +43,11 @@ export function DetectedRegionBanner({ onChangePress }: { onChangePress: () => v
     };
   }, []);
 
-  if (regionSource !== "detected" || dismissed !== false) {
+  if (
+    membershipMarket ||
+    regionSource !== "detected" ||
+    dismissed !== false
+  ) {
     return null;
   }
 

@@ -67,7 +67,7 @@ import {
   webHomeSectionOrder,
 } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { useLocale } from "@mobile/i18n/LocaleProvider";
+import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import { normalizeSearchQuery } from "@mobile/search/searchHistoryCore";
 import { getThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -127,7 +127,7 @@ export function CustomerHomeScreen() {
   const topBrandsAnchorRef = useRef<View>(null);
   const tc = useCopy();
   const { show: showToast } = useToast();
-  const { region } = useLocale();
+  const region = useCatalogCountry();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { section: homeSectionParam } = useLocalSearchParams<{

@@ -124,7 +124,7 @@ export function filterShopDirectoryStores({
 
 export function filterDirectoryStoresByRegion<T extends { brand: string }>(
   stores: readonly T[],
-  regionCode: RegionCode,
+  regionCode: RegionCode | string,
 ): T[] {
   return stores.filter((store) =>
     offerMatchesRegion(resolveFixtureBrandCountries(store.brand), regionCode),
@@ -135,7 +135,7 @@ export function resolveLiveDirectoryStores(
   source: AccountDataSource,
   data: unknown,
   fallback: readonly BrandDirectoryStore[],
-  regionCode: RegionCode = DEFAULT_REGION,
+  regionCode: RegionCode | string = DEFAULT_REGION,
 ): readonly BrandDirectoryStore[] {
   if (source === "backend" && isOfferListResponse(data)) {
     const brands = filterCatalogItemsByRegion(mapOffersToCatalogBrands(data), regionCode);
@@ -148,7 +148,7 @@ export function resolveLiveDirectoryStores(
 export function getFixtureBrandDirectoryResults(args: {
   category?: string;
   query?: string;
-  regionCode?: RegionCode;
+  regionCode?: RegionCode | string;
   sortBy?: WebBrandDirectorySort | string;
 }) {
   const regionCode = args.regionCode ?? DEFAULT_REGION;
@@ -158,7 +158,7 @@ export function getFixtureBrandDirectoryResults(args: {
 export function getFixtureShopDirectoryResults(args: {
   category?: string;
   query?: string;
-  regionCode?: RegionCode;
+  regionCode?: RegionCode | string;
   shopType?: WebShopType | string;
   sortBy?: WebShopDirectorySort | string;
 }) {
@@ -370,7 +370,7 @@ export function resolveCategoryExploreStores({
   category: string;
   data: unknown;
   query?: string;
-  regionCode?: RegionCode;
+  regionCode?: RegionCode | string;
   sortBy?: WebBrandDirectorySort | WebCategoryExploreSort | string;
   source: AccountDataSource;
 }): CategoryExploreStore[] {

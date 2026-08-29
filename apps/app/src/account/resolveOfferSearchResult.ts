@@ -2,7 +2,7 @@ import { isOfferListResponse } from "@mobile/api/catalogTypes";
 import { mapOffersToCatalogBrands } from "@mobile/api/catalogMapper";
 import { filterCatalogItemsByRegion, offerMatchesRegion } from "@mobile/i18n/regionCatalogFilter";
 import { resolveFixtureBrandCountries } from "@mobile/i18n/fixtureRegionCountries";
-import type { RegionCode } from "@mobile/i18n/regionTypes";
+
 import { getHomeSearchMatches } from "@mobile/design/webDesignParity";
 
 import type { OfferSearchMatch } from "./useOfferSearch";
@@ -18,7 +18,7 @@ export type OfferSearchResult = {
   readonly status: "error" | "loading" | "ready";
 };
 
-function filterFixtureSearchMatches(query: string, regionCode: RegionCode): OfferSearchMatch[] {
+function filterFixtureSearchMatches(query: string, regionCode: string): OfferSearchMatch[] {
   return getHomeSearchMatches(query)
     .filter((item) =>
       offerMatchesRegion(resolveFixtureBrandCountries(item.brand), regionCode),
@@ -36,7 +36,7 @@ export function resolveOfferSearchResult(
   query: string,
   accountDataSource: string,
   searchQuery: OfferSearchQueryState,
-  regionCode: RegionCode = "TH",
+  regionCode: string = "TH",
 ): OfferSearchResult {
   const trimmed = query.trim();
   const shouldSearch = accountDataSource === "backend" && trimmed.length > 0;

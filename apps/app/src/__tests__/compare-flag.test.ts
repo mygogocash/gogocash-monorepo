@@ -95,7 +95,7 @@ describe("Compare fail-open pins", () => {
       "rankedPayload.find((item) => item.slot === shopNowItem.slot)",
     );
     expect(screen).not.toMatch(/handleWinner[\s\S]*slots\[/);
-    expect(screen).toContain("useRegion()");
+    expect(screen).toContain("useCatalogCountry()");
     expect(screen).toContain("becameGuest");
     expect(screen).toContain("rankGeneration");
     expect(screen).toContain("silentEmpty: true");

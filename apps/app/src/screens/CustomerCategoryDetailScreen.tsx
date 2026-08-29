@@ -32,7 +32,7 @@ import { MotionPressable } from "@mobile/components/MotionPressable";
 import { haptics } from "@mobile/lib/haptics";
 import { resolveCategoryChips } from "@mobile/catalog/categoryChips";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { useLocale } from "@mobile/i18n/LocaleProvider";
+import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import {
   getDesktopShellOffset,
   getResponsiveHomeLayoutMetrics,
@@ -86,7 +86,7 @@ function getVisibleStoreCountLabel(count: number) {
 export function CustomerCategoryDetailScreen({ categoryName }: { categoryName?: string }) {
   const styles = useThemedStyles(createCategoryDetailScreenStyles);
   const tc = useCopy();
-  const { region } = useLocale();
+  const region = useCatalogCountry();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const homeLayout = getResponsiveHomeLayoutMetrics(width);

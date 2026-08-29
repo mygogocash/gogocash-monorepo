@@ -56,7 +56,7 @@ export function mapOfferCatalogToCompactBrandCards(payload: unknown): LiveCompac
 
 function filterCompactBrandCardsByRegion<T extends { brand: string; countries?: string; isGlobal?: boolean }>(
   cards: readonly T[],
-  regionCode: RegionCode,
+  regionCode: RegionCode | string,
   source: AccountDataSource,
 ): T[] {
   if (source === "backend") {
@@ -76,7 +76,7 @@ export function resolveLiveBrandCards<TFallback extends FallbackCompactBrandCard
   source: AccountDataSource,
   data: unknown,
   fallback: readonly TFallback[],
-  regionCode: RegionCode = DEFAULT_REGION,
+  regionCode: RegionCode | string = DEFAULT_REGION,
 ): readonly (TFallback | LiveCompactBrandCard)[] {
   if (source === "backend") {
     return filterCompactBrandCardsByRegion(
@@ -110,7 +110,7 @@ export function resolveHomePromoSections<TSection extends HomePromoSection>(
   source: AccountDataSource,
   data: unknown,
   fallbackSections: readonly TSection[],
-  regionCode: RegionCode = DEFAULT_REGION,
+  regionCode: RegionCode | string = DEFAULT_REGION,
 ): readonly TSection[] {
   if (source !== "backend") {
     return fallbackSections.map((section) => ({
@@ -194,7 +194,7 @@ export function resolveApiLandingRails<TSection extends HomePromoSection>(
   source: AccountDataSource,
   data: unknown,
   fallbackSections: readonly TSection[],
-  regionCode: RegionCode = DEFAULT_REGION,
+  regionCode: RegionCode | string = DEFAULT_REGION,
 ): readonly TSection[] {
   const withFixtureCards = (section: TSection): TSection => ({
     ...section,
@@ -260,7 +260,7 @@ export function resolveHomeLandingRails<TSection extends HomePromoSection>(
   landingRailsData: unknown,
   catalogData: unknown,
   fallbackSections: readonly TSection[],
-  regionCode: RegionCode = DEFAULT_REGION,
+  regionCode: RegionCode | string = DEFAULT_REGION,
 ): readonly TSection[] {
   const curatedSections = resolveApiLandingRails(
     source,

@@ -4,6 +4,8 @@ import {
   filterCatalogItemsByRegion,
   offerMatchesRegion,
   resolveApiCountryParam,
+  resolveCatalogCountry,
+  sessionMembershipMarket,
 } from "@mobile/i18n/regionCatalogFilter";
 
 describe("regionCatalogFilter > resolveApiCountryParam", () => {
@@ -63,6 +65,32 @@ describe("regionCatalogFilter > offerMatchesRegion", () => {
   it("given missing countries on a legacy offer > then remains visible in every region", () => {
     expect(offerMatchesRegion(undefined, "TH")).toBe(true);
     expect(offerMatchesRegion("", "TW")).toBe(true);
+  });
+});
+
+describe("regionCatalogFilter > resolveCatalogCountry", () => {
+  it("given a signed-in launch market > then ignores the region picker", () => {
+    expect(resolveCatalogCountry("VN", "TH")).toBe("VN");
+    expect(resolveCatalogCountry("ph", "TW")).toBe("PH");
+  });
+
+  it("given no launch market > then uses the region picker", () => {
+    expect(resolveCatalogCountry(undefined, "PH")).toBe("PH");
+    expect(resolveCatalogCountry(null, "TH")).toBe("TH");
+    expect(resolveCatalogCountry("  ", "MY")).toBe("MY");
+  });
+});
+
+describe("regionCatalogFilter > sessionMembershipMarket", () => {
+  it("given a session market string > then returns the uppercase ISO-2", () => {
+    expect(sessionMembershipMarket({ market: "vn" })).toBe("VN");
+  });
+
+  it("given no usable market > then returns undefined", () => {
+    expect(sessionMembershipMarket(null)).toBeUndefined();
+    expect(sessionMembershipMarket({})).toBeUndefined();
+    expect(sessionMembershipMarket({ market: true })).toBeUndefined();
+    expect(sessionMembershipMarket({ market: "  " })).toBeUndefined();
   });
 });
 

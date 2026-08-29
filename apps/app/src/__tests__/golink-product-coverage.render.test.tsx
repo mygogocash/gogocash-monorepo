@@ -11,6 +11,7 @@ vi.mock("@mobile/config/env", () => ({
 }));
 
 vi.mock("@mobile/i18n/LocaleProvider", () => ({
+  useLocale: () => ({ region: "TH" }),
   useRegion: () => ({ region: "TH" }),
 }));
 

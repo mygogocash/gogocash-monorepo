@@ -2,8 +2,6 @@ import {
   resolveMobileSessionAccountScope,
   type MobileSession,
 } from "@mobile/auth/session";
-import type { RegionCode } from "@mobile/i18n/regionTypes";
-
 import type { CustomerAccountResourceId } from "./customerAccountResourceIds";
 
 /** Resources whose backend payloads are identity-scoped and must not leak across sessions. */
@@ -41,7 +39,7 @@ export function resolveCustomerAccountResourceQueryKey({
 }: {
   apiUrl: string;
   endpoint: string;
-  regionCode: RegionCode;
+  regionCode: string;
   resourceId: CustomerAccountResourceId;
   sessionScope: string;
 }) {

@@ -9,7 +9,9 @@ import {
 } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
+import { sessionMembershipMarket } from "@mobile/i18n/regionCatalogFilter";
 import { webLocaleRegionPanel } from "@mobile/design/webDesignParity";
 import { Globe } from "@mobile/theme/icons";
 import { resolveLocaleGlobeColor } from "@mobile/theme/localeGlobeColor";
@@ -38,6 +40,8 @@ export function CustomerLocaleRegionControl({
   const [localePanelOpen, setLocalePanelOpen] = useState(false);
   const [localePanelMounted, setLocalePanelMounted] = useState(false);
   const { locale, region, setLocale, setRegion } = useLocale();
+  const membershipMarket = sessionMembershipMarket(useMobileSessionSnapshot());
+  const lockShoppingCountry = Boolean(membershipMarket);
   const localePanelProgress = useMemo(() => new Animated.Value(0), []);
   const rootRef = useRef<RNView>(null);
 
@@ -183,23 +187,27 @@ export function CustomerLocaleRegionControl({
               />
             ))}
           </View>
-          <View style={styles.desktopLocaleDivider} />
-          <LocaleSectionTitle>{webLocaleRegionPanel.sections.region}</LocaleSectionTitle>
-          <ScrollView
-            contentContainerStyle={styles.desktopLocaleRegionList}
-            showsVerticalScrollIndicator
-            style={styles.desktopLocaleRegionScroller}
-          >
-            {webLocaleRegionPanel.regions.map((regionOption) => (
-              <LocaleOption
-                flag={regionOption.flag}
-                key={regionOption.code}
-                label={regionOption.label}
-                selected={region === regionOption.code}
-                onPress={() => setRegion(regionOption.code)}
-              />
-            ))}
-          </ScrollView>
+          {lockShoppingCountry ? null : (
+            <>
+              <View style={styles.desktopLocaleDivider} />
+              <LocaleSectionTitle>{webLocaleRegionPanel.sections.region}</LocaleSectionTitle>
+              <ScrollView
+                contentContainerStyle={styles.desktopLocaleRegionList}
+                showsVerticalScrollIndicator
+                style={styles.desktopLocaleRegionScroller}
+              >
+                {webLocaleRegionPanel.regions.map((regionOption) => (
+                  <LocaleOption
+                    flag={regionOption.flag}
+                    key={regionOption.code}
+                    label={regionOption.label}
+                    selected={region === regionOption.code}
+                    onPress={() => setRegion(regionOption.code)}
+                  />
+                ))}
+              </ScrollView>
+            </>
+          )}
         </Animated.View>
       ) : null}
     </View>

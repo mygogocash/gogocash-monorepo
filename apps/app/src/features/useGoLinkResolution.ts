@@ -42,7 +42,7 @@ import {
   type GoLinkOfferLike,
   type GoLinkXtraShopRow,
 } from "@mobile/features/golinkResolve";
-import { useRegion } from "@mobile/i18n/LocaleProvider";
+import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import {
   mobileSessionMatchesIdentity,
@@ -129,7 +129,7 @@ export function useGoLinkResolution(
 } {
   const env = getMobileEnv();
   const live = env.accountDataSource === "backend";
-  const { region } = useRegion();
+  const catalogCountry = useCatalogCountry();
   const [match, setMatch] = useState<GoLinkResolutionState>({
     offer: null,
     status: "loading",
@@ -162,7 +162,7 @@ export function useGoLinkResolution(
           return;
         }
 
-        const catalogParams = buildGoLinkCatalogQuery({ brandToken, region });
+        const catalogParams = buildGoLinkCatalogQuery({ brandToken, region: catalogCountry });
         const catalogPromise = fetch(
           `${env.apiUrl}/offer?${catalogParams.toString()}`,
           { headers: { Accept: "application/json" } },
@@ -224,7 +224,7 @@ export function useGoLinkResolution(
         const shopId = parseShopeeShopIdFromUrl(matchUrl);
         if (
           shopId &&
-          shouldLookupGoLinkXtraShop({ brandToken, region }) &&
+          shouldLookupGoLinkXtraShop({ brandToken, region: catalogCountry }) &&
           isInvolveXtraShopsEnabled()
         ) {
           const xtraParams = buildGoLinkXtraShopQuery({ shopId });
@@ -270,7 +270,7 @@ export function useGoLinkResolution(
           // The expanded destination, never the pasted short form — judging
           // the pasted form is how the reported short link bypassed the gate.
           url: matchUrl,
-          region,
+          region: catalogCountry,
         });
         const offer = xtraOffer ?? (requiresCoverage ? null : parentOffer);
 
@@ -310,7 +310,7 @@ export function useGoLinkResolution(
     return () => {
       active = false;
     };
-  }, [env.apiUrl, href, live, open, region]);
+  }, [catalogCountry, env.apiUrl, href, live, open]);
 
   return { live, match, productPreview };
 }

@@ -6,7 +6,7 @@ import { CustomerLocaleRegionSheet } from "@mobile/components/CustomerLocaleRegi
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useMarketGoLinkMode } from "@mobile/navigation/appChrome";
 import { webLocaleRegionPanel } from "@mobile/design/webDesignParity";
-import { useRegion } from "@mobile/i18n/LocaleProvider";
+import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { pickThemed } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -33,14 +33,14 @@ export function MobileTabletHomeHeader({
   const styles = useHomeScreenStyles();
   const { colors } = useTheme();
   const tc = useCopy();
-  const { region } = useRegion();
+  const catalogCountry = useCatalogCountry();
   const insets = useSafeAreaInsets();
   const [regionSheetOpen, setRegionSheetOpen] = useState(false);
   const isTabletFrame = homeLayout.contentWidth === 768;
   const horizontalPadding = isTabletFrame ? homeLayout.contentHorizontalPadding : 16;
   const headerActionIconSize = isTabletFrame ? 24 : 20;
   const regionFlag =
-    webLocaleRegionPanel.regions.find((option) => option.code === region)?.flag ?? "";
+    webLocaleRegionPanel.regions.find((option) => option.code === catalogCountry)?.flag ?? "";
   const headerIconColor = pickThemed(colors, "#303846", "rgba(255, 255, 255, 0.92)");
   // GoLink 3-state: render the paste box unless HIDDEN; coming-soon shows it disabled.
   const goLinkMode = useMarketGoLinkMode();

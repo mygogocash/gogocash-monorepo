@@ -483,6 +483,7 @@
   "mobileRegionBannerDismissAria": "Dismiss region notice",
   "mobileSettingsLanguageCountryTitle": "Language & Country",
   "mobileSettingsLanguageCountryHelper": "Choose your language and the country you shop in.",
+  "mobileSettingsLanguageCountryHelperLocked": "Your shopping country is set by your account. You can still change language.",
   "mobileSettingsChangeCountryAria": "Change country",
   "mobileLocaleRegionButtonAria": "Language and region",
   "mobileLocaleRegionSheetCloseAria": "Close language and region",

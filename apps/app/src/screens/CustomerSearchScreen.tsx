@@ -14,7 +14,7 @@ import { useFeaturedSearchTerms } from "@mobile/account/useFeaturedSearch";
 import { useOfferSearch } from "@mobile/account/useOfferSearch";
 import { trackSearchOpen, trackSearchSubmit } from "@mobile/analytics/events";
 import { getResponsiveHomeLayoutMetrics, webHomePromoSections } from "@mobile/design/webDesignParity";
-import { useLocale } from "@mobile/i18n/LocaleProvider";
+import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import {
   clearSearchHistory,
   normalizeSearchQuery,
@@ -44,7 +44,7 @@ const TRENDING_TERM_LIMIT = 5;
 export function CustomerSearchScreen() {
   const styles = useThemedStyles(createSearchScreenStyles);
   const { colors } = useTheme();
-  const { region } = useLocale();
+  const region = useCatalogCountry();
   const router = useRouter();
   const searchOpenTrackedRef = useRef(false);
   const insets = useSafeAreaInsets();

@@ -22,7 +22,7 @@ import {
   resolveCategoryIconKeys,
 } from "@mobile/account/directoryCatalogResource";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { useLocale } from "@mobile/i18n/LocaleProvider";
+import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import { haptics } from "@mobile/lib/haptics";
 import { motion } from "@mobile/theme/motion";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -58,7 +58,7 @@ export function CustomerProductDiscoveryScreen() {
   const styles = useThemedStyles(createDiscoveryScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
-  const { region } = useLocale();
+  const region = useCatalogCountry();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const homeLayout = getResponsiveHomeLayoutMetrics(width);

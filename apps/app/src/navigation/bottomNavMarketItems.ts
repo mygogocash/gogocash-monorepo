@@ -13,6 +13,7 @@ import {
   type MobileNavDensity,
   type ResolvedAppChrome,
 } from "@gogocash/contracts";
+import { resolveCatalogCountry } from "@mobile/i18n/regionCatalogFilter";
 
 const COMPACT_BOTTOM_NAV_HREFS = new Set(["/", "/wallet", "/profile"]);
 
@@ -33,10 +34,7 @@ export function resolveBottomNavMarket(
   sessionMarket: string | null | undefined,
   region: string,
 ): string {
-  if (typeof sessionMarket === "string" && sessionMarket.trim()) {
-    return sessionMarket.trim().toUpperCase();
-  }
-  return region.trim().toUpperCase();
+  return resolveCatalogCountry(sessionMarket, region);
 }
 
 export function isFavoritesBottomNav(

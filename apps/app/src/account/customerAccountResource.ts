@@ -49,7 +49,7 @@ import {
 } from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
-import { useLocale } from "@mobile/i18n/LocaleProvider";
+import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 
 export const accountDataSourceEnvName = "EXPO_PUBLIC_ACCOUNT_DATA_SOURCE";
 
@@ -84,10 +84,10 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
 > {
   const env = useMemo(() => getMobileEnv(), []);
   const session = useMobileSessionSnapshot();
-  const { region } = useLocale();
+  const catalogCountry = useCatalogCountry();
   const endpoint = resolveCustomerAccountResourceEndpoint({
     merchantId,
-    regionCode: region,
+    regionCode: catalogCountry,
     resourceId,
   });
   const sessionScope = resolveCustomerAccountResourceSessionScope(
@@ -127,7 +127,7 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
 
       const request = resolveCustomerAccountResourceRequest({
         merchantId,
-        regionCode: region,
+        regionCode: catalogCountry,
         resourceId,
       });
       const requestOptions =
@@ -146,7 +146,7 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
     queryKey: resolveCustomerAccountResourceQueryKey({
       apiUrl: env.apiUrl,
       endpoint,
-      regionCode: region,
+      regionCode: catalogCountry,
       resourceId,
       sessionScope,
     }),

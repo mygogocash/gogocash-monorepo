@@ -31,7 +31,7 @@ import {
   GoLinkGuidelineStepIllustration,
 } from "@mobile/components/golink/GoLinkGuidelineIllustrations";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { useRegion } from "@mobile/i18n/LocaleProvider";
+import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import {
   mobileShellLayout,
   webGoLinkFeature,
@@ -214,7 +214,7 @@ export function CustomerGoLinkScreen({
   // hook is shared with the home hero card so every dialog caller resolves.
   const env = getMobileEnv();
   const { show: showToast } = useToast();
-  const { region } = useRegion();
+  const region = useCatalogCountry();
   const { isAuthed } = useAuthGuardSession();
   const session = useMobileSessionSnapshot();
   const snapshotIdentity = resolveMobileSessionIdentity(session);

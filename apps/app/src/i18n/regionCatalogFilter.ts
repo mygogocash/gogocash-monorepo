@@ -46,6 +46,31 @@ export function resolveApiCountryParam(regionCode: string): string | undefined {
   return normalized;
 }
 
+/**
+ * Membership market on the session, if the account has one. Distinct from the
+ * browse picker: a VN member who still has TH in the globe is still VN.
+ */
+export function sessionMembershipMarket(
+  session: { market?: unknown } | null | undefined,
+): string | undefined {
+  if (typeof session?.market !== "string") {
+    return undefined;
+  }
+  const market = session.market.trim().toUpperCase();
+  return market || undefined;
+}
+
+/**
+ * Catalog `?country=` for brand / store / product reads. Signed-in launch
+ * market wins; logged-out (or a session with no market yet) uses the picker.
+ */
+export function resolveCatalogCountry(
+  sessionMarket: string | null | undefined,
+  region: string,
+): string {
+  return sessionMembershipMarket({ market: sessionMarket }) ?? region.trim().toUpperCase();
+}
+
 export function offerMatchesRegion(
   countries: string | undefined,
   regionCode: RegionCode | string,

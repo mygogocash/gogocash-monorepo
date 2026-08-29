@@ -15,7 +15,7 @@ import {
 } from "@mobile/theme/tapTarget";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { useLocale } from "@mobile/i18n/LocaleProvider";
+import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import { prefetchRemoteImages } from "@mobile/lib/prefetchRemoteImages";
 import { webTopBrandCards } from "@mobile/design/webDesignParity";
 import { motion } from "@mobile/theme/motion";
@@ -37,7 +37,7 @@ export function TopBrandSection({
   const styles = useHomeScreenStyles();
   const colors = useHomeScreenColors();
   const tc = useCopy();
-  const { region } = useLocale();
+  const region = useCatalogCountry();
   const topBrandResource = useCustomerAccountResource<readonly TopBrandCardProps[], TopBrandsPayload>({
     fixtureData: webTopBrandCards,
     resourceId: "topBrand",

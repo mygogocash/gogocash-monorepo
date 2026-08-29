@@ -128,7 +128,7 @@ import {
   webShopDetailGroceryGalaxy,
   getScaledCompactBrandCardMetrics,
 } from "@mobile/design/webDesignParity";
-import { useLocale } from "@mobile/i18n/LocaleProvider";
+import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -1622,7 +1622,7 @@ function ShopExploreRelated({
 }) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const tc = useCopy();
-  const { region } = useLocale();
+  const region = useCatalogCountry();
   const { isAuthed, ready: authReady } = useAuthGuardSession();
   const showFavoriteHeart = authReady && isAuthed;
   const session = useMobileSessionSnapshot();

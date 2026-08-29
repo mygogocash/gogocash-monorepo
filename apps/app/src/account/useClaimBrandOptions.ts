@@ -3,8 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { getMobileEnv } from "@mobile/config/env";
-import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { resolveApiCountryParam } from "@mobile/i18n/regionCatalogFilter";
+import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 
 type ClaimBrandOptionsResponse = { data?: readonly MissingOrderBrandOption[] };
 
@@ -37,8 +37,8 @@ export function sortClaimBrandOptionsLiveFirst<T extends { live: boolean }>(
 
 export function useClaimBrandOptions(enabled: boolean) {
   const env = getMobileEnv();
-  const { region } = useLocale();
-  const country = resolveApiCountryParam(region);
+  const catalogCountry = useCatalogCountry();
+  const country = resolveApiCountryParam(catalogCountry);
 
   const optionsQuery = useQuery<readonly MissingOrderBrandOption[], Error>({
     enabled,

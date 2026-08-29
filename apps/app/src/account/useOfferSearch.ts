@@ -6,7 +6,7 @@ import { buildOfferSearchPath } from "@mobile/account/searchResource";
 import { resolveOfferSearchResult } from "@mobile/account/resolveOfferSearchResult";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { getMobileEnv } from "@mobile/config/env";
-import { useLocale } from "@mobile/i18n/LocaleProvider";
+import { useCatalogCountry } from "@mobile/i18n/useCatalogCountry";
 
 export type OfferSearchMatch = {
   readonly brand: string;
@@ -21,7 +21,7 @@ export type OfferSearchMatch = {
 
 export function useOfferSearch(query: string) {
   const env = useMemo(() => getMobileEnv(), []);
-  const { region } = useLocale();
+  const catalogCountry = useCatalogCountry();
   const trimmed = query.trim();
   const shouldSearch = env.accountDataSource === "backend" && trimmed.length > 0;
 
@@ -33,12 +33,12 @@ export function useOfferSearch(query: string) {
         throw new Error("No mobile session store is available.");
       }
       return client.get<OfferListResponse>(
-        buildOfferSearchPath({ limit: 20, page: 1, query: trimmed, regionCode: region }),
+        buildOfferSearchPath({ limit: 20, page: 1, query: trimmed, regionCode: catalogCountry }),
       );
     },
-    queryKey: ["offer-search", trimmed, env.apiUrl, region],
+    queryKey: ["offer-search", trimmed, env.apiUrl, catalogCountry],
     retry: false,
   });
 
-  return resolveOfferSearchResult(query, env.accountDataSource, searchQuery, region);
+  return resolveOfferSearchResult(query, env.accountDataSource, searchQuery, catalogCountry);
 }

@@ -8,7 +8,9 @@ import {
 import { CustomerLocaleRegionSheet } from "@mobile/components/CustomerLocaleRegionSheet";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { webLocaleRegionPanel } from "@mobile/design/webDesignParity";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
+import { sessionMembershipMarket } from "@mobile/i18n/regionCatalogFilter";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
@@ -27,14 +29,23 @@ export function LanguageRegionSection() {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { locale, region, setLocale } = useLocale();
+  const membershipMarket = sessionMembershipMarket(useMobileSessionSnapshot());
   const [sheetOpen, setSheetOpen] = useState(false);
-
-  const active = webLocaleRegionPanel.regions.find((option) => option.code === region);
+  const displayRegion = membershipMarket ?? region;
+  const active = webLocaleRegionPanel.regions.find(
+    (option) => option.code === displayRegion,
+  );
 
   return (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>{tc("Language & Country")}</Text>
-      <Text style={styles.helper}>{tc("Choose your language and the country you shop in.")}</Text>
+      <Text style={styles.helper}>
+        {membershipMarket
+          ? tc(
+              "Your shopping country is set by your account. You can still change language.",
+            )
+          : tc("Choose your language and the country you shop in.")}
+      </Text>
       {/* #1428 — the section header named both settings at once and neither
           control said which it was, so the flag list and the flag row read as one
           ambiguous group. Both labels are already in the catalogs with Thai
@@ -56,19 +67,28 @@ export function LanguageRegionSection() {
 
       <View style={styles.settingGroup}>
         <Text style={styles.settingLabel}>{tc("Country")}</Text>
-        <MotionPressable
-          accessibilityLabel={tc("Change country")}
-          accessibilityRole="button"
-          onPress={() => setSheetOpen(true)}
-          pressScale={motion.scale.subtlePress}
-          style={styles.countryRow}
-        >
-          <Text style={styles.countryFlag}>{active?.flag ?? ""}</Text>
-          <Text numberOfLines={1} style={styles.countryLabel}>
-            {active?.label ?? region}
-          </Text>
-          <ChevronRight color={colors.muted} size={18} strokeWidth={1.75} />
-        </MotionPressable>
+        {membershipMarket ? (
+          <View style={styles.countryRow}>
+            <Text style={styles.countryFlag}>{active?.flag ?? ""}</Text>
+            <Text numberOfLines={1} style={styles.countryLabel}>
+              {active?.label ?? displayRegion}
+            </Text>
+          </View>
+        ) : (
+          <MotionPressable
+            accessibilityLabel={tc("Change country")}
+            accessibilityRole="button"
+            onPress={() => setSheetOpen(true)}
+            pressScale={motion.scale.subtlePress}
+            style={styles.countryRow}
+          >
+            <Text style={styles.countryFlag}>{active?.flag ?? ""}</Text>
+            <Text numberOfLines={1} style={styles.countryLabel}>
+              {active?.label ?? region}
+            </Text>
+            <ChevronRight color={colors.muted} size={18} strokeWidth={1.75} />
+          </MotionPressable>
+        )}
       </View>
 
       {sheetOpen ? <CustomerLocaleRegionSheet onClose={() => setSheetOpen(false)} /> : null}
