@@ -286,13 +286,16 @@ describe('API route inventory', () => {
     // POST /webhooks/line-messaging, GET+POST /webhooks/facebook-messenger
     // (public; signature/hub verify in service). Admin list/detail viewer,
     // POST send + POST link support+.
+    // +0 controllers / +1 path / +2 total / +2 role_gated 2026-08-29:
+    // PATCH /admin/profile (same path as GET) + POST /admin/change-password.
+    // Self-service; viewer+; token subject only.
     expect(inventory.counts).toEqual({
-      total: 467,
+      total: 469,
       controllers: 73,
-      paths: 405,
+      paths: 406,
       public: 76,
       authenticated: 106,
-      role_gated: 278,
+      role_gated: 280,
       partner_scoped: 1,
       internal: 6,
     });
