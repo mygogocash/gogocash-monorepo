@@ -189,7 +189,11 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
     };
   }
 
-  if (!sessionHydrated) {
+  if (
+    isAuthScoped &&
+    env.accountDataSource === "backend" &&
+    (!requestIdentity || sessionScope === "anon")
+  ) {
     return {
       data: null,
       endpoint,
@@ -200,11 +204,7 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
     };
   }
 
-  if (
-    isAuthScoped &&
-    env.accountDataSource === "backend" &&
-    (!requestIdentity || sessionScope === "anon")
-  ) {
+  if (!sessionHydrated) {
     return {
       data: null,
       endpoint,

@@ -75,6 +75,9 @@ describe("Account resource state parity", () => {
     expect(resourceFile.slice(identityStart, nextBranch)).toContain(
       'status: "loading"',
     );
+    expect(resourceFile.slice(identityStart, nextBranch)).toContain(
+      "sessionHydrated",
+    );
   });
 
   it("account_routes__given_fixture_backed_priority_flows__then_backend_state_gates_are_wired", () => {
