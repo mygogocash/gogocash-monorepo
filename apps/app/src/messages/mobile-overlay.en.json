@@ -684,6 +684,8 @@
   "mobileCreditScoreStreakTitle": "Rating streak",
   "mobileCreditScoreStreakSubtitle": "Hold Silver or higher for 3 months in a row",
   "authAgeAttestationLabel": "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law.",
+  "playAgeSignalsMinorRefused": "GoGoCash is for adults 18 and over. You cannot create an account.",
+  "playAgeSignalsVerificationRequired": "Finish age verification in the Google Play Store, then try again.",
   "mobileQuestProvisionalPoints": "Provisional Quest points",
   "mobileQuestProvisionalPointsHelp": "Includes tracked purchases while pending. Rejected, reversed, or corrected purchases may change your points. Withdrawable cashback still requires approval.",
   "mobileQuestRecordedPoints": "Recorded Quest points",

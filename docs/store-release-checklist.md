@@ -11,7 +11,11 @@ Run one reviewed platform at a time. Never submit `--latest` or use
 ```bash
 cd apps/app
 
-# Android production-backed closed cohort
+# Android production (granted 2026-08-22) — explicit build ID only
+eas build --platform android --profile production
+eas submit --platform android --profile production --id <BUILD_ID>
+
+# Android closed cohort
 eas build --platform android --profile production-closed
 eas submit --platform android --profile production-closed --id <BUILD_ID>
 
@@ -20,35 +24,32 @@ eas build --platform ios --profile production
 eas submit --platform ios --profile production --id <BUILD_ID>
 ```
 
-The Android `production` submit profile is deliberately absent from that block.
-It cannot succeed today, and printing it beside the lanes that work is how it was
-retried across two release cycles (#1793). Ask the gate instead of copying a
-command:
+Ask the gate before every Play submit:
 
 ```bash
 npm run store-release:play-production-gate -- --profile production
 ```
 
-It exits `1` with the live remaining-day count while access is gated, and `0`
-only once a dated Play grant is recorded.
+It exits `0` with `grantedOn: 2026-08-22`. An undated grant still fails closed.
+Never `--latest`. Public listing:
+https://play.google.com/store/apps/details?id=co.gogocash.app
 
-### Current Android production gate (#1793)
+### Current Android production gate (#1793, granted 2026-08-22)
 
-The GoGoCash Play account is a personal account, so Play requires a closed test
+The GoGoCash Play account is a personal account. Play required a closed test
 with 12 testers opted in for 14 **continuous** days, then an approved
-production-access application, before the production track accepts any API
-write. The dated provider readback and the day count live in one place —
-`scripts/check-play-production-access.mjs` — because the same number copied into
-three runbooks was already wrong the morning after it was written. Until Play
-grants access:
+production-access application, before the production track accepted any API
+write. That clock is **historical**. The public listing (Install, Updated Aug
+22, 2026) is the grant. `PLAY_PRODUCTION_ACCESS` is `granted`.
 
-- use `production-closed` to deliver reviewed builds to the closed `alpha`
-  track;
-- do not run the final `production` submit profile, because Play will return
-  `Precondition check failed` before it can create a draft;
-- do not read the 14-day clock as permission — elapsed days enable the
-  *application*, not the submission; and
-- do not treat an internal or closed-track release as public production proof.
+Standing rules now:
+
+- `eas submit --platform android --profile production --id <BUILD_ID>` is
+  allowed after the gate exits 0;
+- do not read the old 14-day clock as the current gate;
+- do not treat an internal or closed-track release as the public listing
+  (the public listing is the URL above); and
+- keep `production-closed` for Alpha-only AABs.
 
 Build 0.7.0/version code 72 remains internal-only. It uses the normal
 `production` OTA channel, so the attempted closed Alpha promotion was removed
@@ -109,14 +110,14 @@ detail that most often looks like "the token isn't set" when it is.
 | ---------------------------------------------- | ----------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | Production Android + iOS Firebase files in EAS | Founder                 | Blocked        | Download prod files → local validator PASS → EAS `production` secrets; project `gogocash-7518f`; device OTP proof        |
 | Play app + internal/closed tracks              | Founder                 | ◐ active / gated | App 4972038426485039964 exists; internal 0.7.0/72; Alpha 0.5.1/70; fresh `production-closed` AAB + opt-in URL required |
-| Play tester clock                              | Founder                 | ◐ running      | 12 testers continuously opted in; run `npm run store-release:play-production-gate -- --profile production` for the live remaining-day count instead of trusting a number written here |
+| Play tester clock                              | Founder                 | ✅ granted 2026-08-22 | Public listing https://play.google.com/store/apps/details?id=co.gogocash.app ; run `npm run store-release:play-production-gate -- --profile production` (exit 0) |
 | Play Google OAuth signing association          | Founder + repo          | Blocked        | Play App Signing SHA-1 registered in Firebase; refreshed JSON passes type-1 OAuth validator; device Google login         |
 | Play App Links signing association              | Founder + repo          | Blocked        | 32-pair SHA-256 committed, live assetlinks match, device verification                                                    |
 | Apple credentials + ASC app                    | Founder                 | Blocked        | team, distribution certificate, provisioning profile, numeric ASC app ID                                                 |
 | Store declarations + reviewer access           | Founder                 | ◐ kits ready   | Play `store/play/*` + iOS `store/ios/*`; evidence = submitted forms + working reviewer sign-in                            |
 | Closed-test withdrawal containment             | Founder + API owner     | ◐ names ready  | Apply printed posture → restart → blocked settlement probe                                                               |
 | Physical-device acceptance                     | Founder + release owner | Blocked        | Android and iPhone receipts for auth, wallet, deep links, consent, and production API                                    |
-| Store releases                                 | Founder                 | Blocked        | public App Store and Play listing URLs                                                                                   |
+| Store releases                                 | Founder                 | ✅ Play live / iOS live | Play https://play.google.com/store/apps/details?id=co.gogocash.app (verified 2026-08-29, Updated Aug 22, 2026). iOS 1.0 Ready for Distribution. |
 
 ## Build and device evidence
 
@@ -131,7 +132,7 @@ Append one row per exact artifact. Do not overwrite failed or superseded rows.
 | 2026-08-14 | `32580ec7` | iOS / `production`            | `2ddf744b-6ec1-45e3-bed5-90c3c1614cc0` | 0.7.0 (19)        | `production`    | n/a — cancelled | not submitted     |                     |           | `https://api.gogocash.co` | Agent   | **CANCELLED, wrong source.** Started from the main checkout (`codex/fix-1497-posthog-drift`, 1 file uncommitted) while the intended tree was a worktree on `main`; `32580ec7` predates #1807 so it carried neither fix. Caught by comparing EAS `gitCommitHash` against the intended SHA. Lesson: verify git state **at the build directory**, not in whichever tree you last ran `git` in. |
 | 2026-08-14 | `ebe0fb95` | iOS / `production`            | `228adb1f-46e9-4fc4-bec6-8b5d941dc382` | 0.7.0 (20)        | `production`    | sha256 not published by EAS; IPA 41 MB, artifact `vAdeld2bSDX026VkGWLuFfzW6Mt-tDukSs568IViQCY.ipa` | TestFlight upload 2026-08-14 (EAS submission `4ce0fc0e-ee20-4768-839c-d8c9577a4098`), then **SUBMITTED FOR APP REVIEW 2026-08-14** by the founder in ASC against version record `1.0`, replacing the rejected build 10. | Team `N66J8AA6TA`, `get-task-allow=false`, `beta-reports-active=true` | **4.8 verified on device** — founder confirmed the social row is absent on the installed build. OTA ruled out as an explanation: no update exists for runtime `0.7.0` (the production branch carries only 0.6.0 and 0.5.0), so a 0.7.0 binary runs its embedded JS, and build 18's embedded JS *does* show Google — therefore the device was running build 20. **5.1.2(i) NOT device-verified** — the consent wording was covered statically only (IPA has zero ATT keys, `NSPrivacyTracking=false`, tests pin that no native string says "cookie"). The prompt shows once per install, so re-checking it needs a fresh install. | `https://api.gogocash.co` | Founder | Resubmission candidate. Contains both App Review fixes (`ebe0fb95` descends from `5b6b8442`/#1807). Binary verified from the downloaded IPA: `co.gogocash.app`, 0.7.0 (20), min iOS 16.4; **zero** `NSUserTrackingUsageDescription` / `NSPrivacyTrackingDomains` / `SKAdNetworkItems`; `PrivacyInfo.xcprivacy` → `NSPrivacyTracking=false`; only usage string is `NSFaceIDUsageDescription`; no ad or attribution SDK among 14 embedded frameworks. Static checks only — the consent prompt and sign-in screen still need on-device QA. |
 | 2026-08-22 | `ebe0fb95` | iOS / `production`            | `228adb1f-46e9-4fc4-bec6-8b5d941dc382` | 0.7.0 (20)        | `production`    | same IPA as row above | ASC version record `1.0` — **Waiting for Review** 2026-08-22 after A1 (`appstore-review@gogocash.co`, Sign-in required on) + A2 (4.1 reply). Password not recorded in git. | same as row above | Founder: 1 Item Submitted modal; status Waiting for Review | `https://api.gogocash.co` | Founder | **A3 done.** Same 0.7.0 (20) IPA. Do not upload a new build while this review is open. Recovery plan: `docs/superpowers/plans/2026-08-22-ios-app-review-2-1-4-1.md`. |
-| 2026-08-22 | `6a9c6607` | Android / Play Console Production | `df9f7fc0-026e-46ef-ba73-3c1a553439ed` | 0.9.0 (81)        | `production`    | same AAB as Open testing | Founder sent **Production** 81 (`Start full rollout`) for review from Publishing overview. Managed publishing off. Executable `PLAY_PRODUCTION_ACCESS` gate still `gated` (no dated Play grant). | Play App Signing | Console UI | `https://api.gogocash.co` | Founder | **In Google review (founder-reported).** Not yet a public listing URL. Keep Closed testing live. If Play rejects, closed-test clock still applies. If it publishes, record `grantedOn` then flip the gate. |
+| 2026-08-22 | `6a9c6607` | Android / Play Console Production | `df9f7fc0-026e-46ef-ba73-3c1a553439ed` | 0.9.0 (81)        | `production`    | same AAB as Open testing | Founder sent **Production** 81 (`Start full rollout`) from Publishing overview. | Play App Signing | Console UI | `https://api.gogocash.co` | Founder | **Published.** Public listing https://play.google.com/store/apps/details?id=co.gogocash.app reports Updated Aug 22, 2026. Verified Install 2026-08-29. `PLAY_PRODUCTION_ACCESS` `grantedOn: 2026-08-22`. |
 
 ## Privacy and release policy
 

@@ -49,6 +49,10 @@ point ships — share sheet, in-app browser, or Safari extension — not when an
 approval arrives. The backend already supports that path: `browser_url`
 detection with domain matching works for any platform.
 
+Peer scopes (neither is approved to build until #1582 Gate 1 + Gate 2 post):
+[gogotrack-ios-phase1-share-sheet-plan.md](../../docs/gogotrack-ios-phase1-share-sheet-plan.md),
+[gototrack-ios-safari-extension-plan.md](../../docs/gototrack-ios-safari-extension-plan.md).
+
 Until then iOS customers still earn cashback through **GoLink** (paste a
 merchant URL, mint a tracking link), which has no platform gate.
 

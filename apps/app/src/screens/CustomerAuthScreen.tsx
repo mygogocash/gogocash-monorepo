@@ -49,6 +49,7 @@ import {
   Animated,
   findNodeHandle,
   Image,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -715,6 +716,29 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   // Linking a second method later is Profile-side — do not block signup.
   // Email password sign-in keeps the existing-user path (age only for signup).
   const isCreateAccountSurface = mode === "login" || mode === "register";
+  const blockCreateAccountIfPlayAgeRequires = useCallback(async (): Promise<boolean> => {
+    if (!isCreateAccountSurface) {
+      return false;
+    }
+    const { checkPlayAgeAdmission, presentPlayAgeAdmission } = await import(
+      "@mobile/auth/playAgeSignals"
+    );
+    const presentation = presentPlayAgeAdmission(await checkPlayAgeAdmission());
+    if (!presentation.blocked || !presentation.copy) {
+      return false;
+    }
+    const spoken = tc(presentation.copy);
+    toastCtx?.show(spoken, {
+      durationMs: AUTH_SOCIAL_TOAST_DURATION_MS,
+      variant: "error",
+    });
+    AccessibilityInfo.announceForAccessibility(spoken);
+    haptics.error();
+    if (presentation.playStoreUrl) {
+      await Linking.openURL(presentation.playStoreUrl).catch(() => undefined);
+    }
+    return true;
+  }, [isCreateAccountSurface, tc, toastCtx]);
   const requiresAgeAttestation =
     mode === "register" ||
     emailMode === "signup" ||
@@ -983,6 +1007,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       void (async () => {
         const step: PhoneAuthOperationStep = "send";
         try {
+          if (await blockCreateAccountIfPlayAgeRequires()) {
+            return;
+          }
           // Login and register both send OTP for unknown phones — /login is the
           // create-account path (register CTA disabled for launch). Existing
           // linked numbers still resolve to login via POST /auth/register.
@@ -1411,6 +1438,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     const intentGeneration = beginMobileAuthIntent();
     void (async () => {
       try {
+        if (emailMode === "signup" && (await blockCreateAccountIfPlayAgeRequires())) {
+          return;
+        }
         // Dynamic import mirrors the phone/social flows: the firebase package
         // stays out of fixtures-mode bundles and the render-test transform path.
         const { registerWithEmail, signInWithEmail } = await import(
@@ -1596,6 +1626,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       const intentGeneration = beginMobileAuthIntent();
       void (async () => {
         try {
+          if (await blockCreateAccountIfPlayAgeRequires()) {
+            return;
+          }
           const {
             exchangeLineAuth,
             isLineLoginConfigured,
@@ -1705,6 +1738,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       const intentGeneration = beginMobileAuthIntent();
       void (async () => {
         try {
+          if (await blockCreateAccountIfPlayAgeRequires()) {
+            return;
+          }
           if (!isTelegramLoginConfigured()) {
             // No public Telegram bot id (or known GoGoCash bot mapping) is available.
             toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
@@ -1761,6 +1797,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       const intentGeneration = beginMobileAuthIntent();
       void (async () => {
         try {
+          if (await blockCreateAccountIfPlayAgeRequires()) {
+            return;
+          }
           const session = await signInWithMiniPaySiwe({
             ...(isCreateAccountSurface && ageAttested
               ? { ageAttested: true, termsEvidence: registrationTermsEvidence }
@@ -1797,14 +1836,18 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 
     authOperationInFlightRef.current = true;
     setSocialBusyProviderId(provider.id);
-    // Persist before Firebase redirect can wipe React state (#1009 review).
-    if (isCreateAccountSurface && ageAttested) {
-      setPendingAgeAttestation(true);
-      setPendingPrivacyAcceptance(privacyAccepted);
-    }
     const intentGeneration = beginMobileAuthIntent();
     void (async () => {
       try {
+        if (await blockCreateAccountIfPlayAgeRequires()) {
+          return;
+        }
+        // Persist after Play Age Signals so a refused minor cannot leave a
+        // leftover 20+ flag. Still before Firebase redirect (#1009).
+        if (isCreateAccountSurface && ageAttested) {
+          setPendingAgeAttestation(true);
+          setPendingPrivacyAcceptance(privacyAccepted);
+        }
         let idToken: string;
 
         if (isNativeApple) {

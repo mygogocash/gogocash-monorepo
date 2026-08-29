@@ -684,6 +684,8 @@
   "mobileCreditScoreStreakTitle": "สตรีคเรตติ้ง",
   "mobileCreditScoreStreakSubtitle": "รักษาระดับ Silver ขึ้นไปให้ครบ 3 เดือนติด",
   "authAgeAttestationLabel": "ข้าพเจ้ายืนยันว่ามีอายุไม่ต่ำกว่า 20 ปีบริบูรณ์ และมีความสามารถตามกฎหมายไทยในการเข้าทำสัญญาที่มีผลผูกพัน",
+  "playAgeSignalsMinorRefused": "GoGoCash สำหรับผู้มีอายุ 18 ปีขึ้นไปเท่านั้น ไม่สามารถสร้างบัญชีได้",
+  "playAgeSignalsVerificationRequired": "กรุณายืนยันอายุใน Google Play Store แล้วลองอีกครั้ง",
   "mobileQuestProvisionalPoints": "คะแนนเควสต์ชั่วคราว",
   "mobileQuestProvisionalPointsHelp": "รวมรายการซื้อที่ติดตามได้แม้ยังรอดำเนินการ คะแนนอาจเปลี่ยนแปลงเมื่อรายการถูกปฏิเสธ ย้อนกลับ หรือแก้ไข ส่วนแคชแบ็กที่ถอนได้ยังต้องรอการอนุมัติ",
   "mobileQuestRecordedPoints": "คะแนนเควสต์ที่บันทึกแล้ว",

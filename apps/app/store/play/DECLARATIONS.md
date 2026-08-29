@@ -74,6 +74,25 @@ If Play still says the **store listing** looks child-directed (cartoon /
 youthful marketing), remove those assets from the listing. Do not add children
 to the target age groups to “match” the art.
 
+### Play Age Signals (Brazil Digital ECA / Texas SB2420)
+
+Production `co.gogocash.app` currently targets **177 countries including
+Brazil and the United States**. Target audience is already **18 and over**
+with **Restrict Minor Access**. Do not add under-18 groups.
+
+Android **account create** (phone OTP, social, email signup) calls Play Age
+Signals via `expo-age-range` (`requestAgeSignalsAccessAsync` then
+`requestAgeRangeAsync`). Fail-closed on a **SHARED** band that is under 18:
+refuse account create. `VERIFICATION_REQUIRED` sends the member to
+`https://play.google.com/store/account`. `NOT_SHARED`, iOS, web, or a missing
+native module skip to the existing Thai **20+** checkbox — Age Signals is
+**not** used for ads, profiling, or analytics.
+
+Never persist `lowerBound` / `upperBound` / `ageRangeSource` / `installId` to
+PostHog, Sentry extras, or the API. Do **not** add the iOS entitlement
+`com.apple.developer.declared-age-range` (Sign in with Apple stays Option B
+off). This needs an **EAS native rebuild**; OTA cannot ship the module.
+
 ### Appeal paste
 
 ```text

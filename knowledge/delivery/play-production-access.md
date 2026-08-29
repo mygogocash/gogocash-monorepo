@@ -3,12 +3,31 @@ type: Runbook
 title: Play production access
 description: Live production-access gate, closed-test receipt, and safe Android submit sequence.
 tags: [audience:internal, delivery, android, google-play]
-timestamp: 2026-08-22T00:00:00+07:00
+timestamp: 2026-08-29T00:00:00+07:00
 ---
 
 # Play production access
 
-## Current provider state
+## Current provider state (2026-08-29)
+
+**Production listing is public.** Independent check (not Console):
+
+https://play.google.com/store/apps/details?id=co.gogocash.app
+
+- Install is available.
+- Page reports **Updated on Aug 22, 2026**.
+- Founder: production track is live.
+- Executable receipt: `PLAY_PRODUCTION_ACCESS` is `granted` with
+  `grantedOn: "2026-08-22"` in `scripts/check-play-production-access.mjs`.
+- Gate: `npm run store-release:play-production-gate -- --profile production`
+  exits 0.
+
+The 2026-08-14 Console clock and the 2026-08-22 “in review” lock below are
+historical. Do not treat them as current. IARC on the public page still shows
+Rated for 3+ — that is [GGC-301](https://linear.app/gogocash/issue/GGC-301),
+not a reason to re-gate production submits.
+
+## Historical provider state (2026-08-14)
 
 Verified in the GoGoCash Play Console on 2026-08-14 for:
 
@@ -35,7 +54,10 @@ The closed release is not a public production release. The provider counter,
 production-access approval, a successful production submission, and an actual
 public rollout are separate receipts.
 
-## 2026-08-22 track receipts (not a production grant)
+## 2026-08-22 track receipts (superseded 2026-08-29)
+
+The Production row was **in review** on this date. Public listing later
+proved publish — see Current provider state. Do not re-gate on this table.
 
 EAS AAB: **0.9.0 (81)**, build `df9f7fc0-026e-46ef-ba73-3c1a553439ed`,
 profile `production-closed`, git `6a9c6607`. Same artifact on multiple tracks.
@@ -53,57 +75,47 @@ Play Console App access reviewer: `playstore-review@gogocash.co` (Thai-market
 app account). Password only in Play Console. Paste kit:
 [apps/app/store/play/DECLARATIONS.md](../../apps/app/store/play/DECLARATIONS.md).
 
-The 2026-08-14 “production application disabled” UI readback is superseded as
-an observation: Console accepted a Production review submission on 2026-08-22.
-That does **not** flip `PLAY_PRODUCTION_ACCESS` to `granted`. Flip only after
-Play **publishes** production or emails a dated access grant. Until then:
+On 2026-08-22, Console accepting a Production review **did not** flip
+`PLAY_PRODUCTION_ACCESS` to `granted`. In-review was not a public listing.
+The flip happened after the listing published (see Current provider state).
 
-- keep Closed testing live (≥12 testers);
-- treat Production **in review** as pending, not a public listing URL;
-- do not run `eas submit --profile production` just because the Console
-  accepted a draft.
+## Why the production submit failed (historical, #1793)
 
-## Why the production submit fails
-
-Before production access is granted, Play rejects the Android Publisher API
+Before production access was granted, Play rejected the Android Publisher API
 request with:
 
 ```text
 Google Api Error: Invalid request - Precondition check failed.
 ```
 
-The same bundle and service account can submit to internal testing because the
-restriction is account/track policy, not binary validity or authentication.
-Retrying the production profile cannot bypass the policy gate.
+The same bundle and service account could submit to internal testing because the
+restriction was account/track policy, not binary validity or authentication.
+Retrying the production profile could not bypass the policy gate.
 
-## Allowed release lanes while gated
+## Allowed release lanes (granted 2026-08-22)
 
 Use an explicit build ID. Never use `--latest` for a store submission.
 
 Ask the gate before submitting anything to Play. It resolves the submit profile's
 track out of `apps/app/eas.json`, so any future profile aimed at the production
-track inherits the refusal instead of finding a second door into the same wall:
+track inherits the same receipt:
 
 ```bash
 npm run store-release:play-production-gate -- --profile production-closed  # exit 0
-npm run store-release:play-production-gate -- --profile production         # exit 1 while gated
+npm run store-release:play-production-gate -- --profile production         # exit 0 (granted 2026-08-22)
 ```
 
 ```bash
 cd apps/app
 
-# Allowed while production access is gated.
+eas submit --platform android --profile production --id <REVIEWED_BUILD_ID>
 eas submit --platform android --profile production-closed --id <REVIEWED_BUILD_ID>
 ```
 
-The `production` submit command is intentionally not written out here. It cannot
-succeed until Play grants access, and keeping it in copy-paste range is what
-turned this into two lost release cycles.
-
-`production-closed` targets the closed `alpha` track. A successful closed-track
-submission proves only store ingestion for that track. Build 72 is not eligible
-for this lane because it uses the normal `production` OTA channel; build a
-fresh `production-closed` AAB before the next Alpha promotion.
+`production-closed` still targets the closed `alpha` track. A successful
+closed-track submission proves only store ingestion for that track. Build 72
+is not eligible for this lane because it uses the normal `production` OTA
+channel; build a fresh `production-closed` AAB before the next Alpha promotion.
 
 ## Recovery sequence
 

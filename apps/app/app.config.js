@@ -346,6 +346,9 @@ const mobileExpoConfig = ({ config }) => ({
       },
     ],
     package: appIdentity.androidPackage,
+    // Play IME inset contract: keep adjustResize so the keyboard does not cover
+    // inputs once edge-to-edge is on (Android 15+ / RN 0.86).
+    softwareKeyboardLayoutMode: "resize",
     ...(googleServicesAndroid
       ? { googleServicesFile: googleServicesAndroid }
       : {}),
@@ -519,6 +522,11 @@ const mobileExpoConfig = ({ config }) => ({
     // disabled. Force-remove them from every merged Android manifest; Login
     // needs neither ads nor audience APIs, and initialization is user-driven.
     "./plugins/withFacebookStorePrivacy",
+    // Play Console 81 (0.9.0): edge-to-edge on pre-15 Android, androidx
+    // EdgeToEdge.enable, and no portrait/resize locks on large screens.
+    // Native prebuild only — cannot OTA. iPhone stays portrait via
+    // `orientation` above; this plugin unlocks Android in finalized.
+    "./plugins/withPlayAndroidWindow",
     // LAST: strip or keep applesignin after any vendor/autolinked plugin.
     [
       "./plugins/withOptionalAppleSignInEntitlement",

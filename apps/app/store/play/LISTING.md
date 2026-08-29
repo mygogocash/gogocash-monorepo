@@ -16,12 +16,18 @@ Assets in this folder are console-ready (specs verified):
 
 ## en-US
 
-**App name / title (≤30):** GoGoCash
+**App name / title (≤30):** GoGoCash: Cashback Shopping
+
+27 characters. Play title is 30 max (same as iOS). This is the store
+**name**, not the short description — listing cards and updates show
+the title. The launcher icon label stays **GoGoCash** (`app.config.js`
+`name` / `android:label`). Do not put this string in the binary display
+name.
 
 **Short description / title line (≤80):**
 Cashback on Shop & Travel
 
-**Full display (name + short description):** GoGoCash: Cashback on Shop & Travel
+**Full display (name + short description):** GoGoCash: Cashback Shopping · Cashback on Shop & Travel
 
 **Full description (≤4000):**
 
@@ -46,7 +52,10 @@ Download GoGoCash and stop leaving money on the table.
 
 ## th-TH
 
-**ชื่อแอป (≤30):** GoGoCash
+**ชื่อแอป (≤30):** GoGoCash: แคชแบ็กช้อปปิ้ง
+
+25 characters. Same rule as en-US: store title only. Launcher stays
+GoGoCash.
 
 **คำอธิบายสั้น / บรรทัดใต้ชื่อ (≤80):**
 แคชแบ็กทุกการช้อปและท่องเที่ยว
@@ -74,3 +83,10 @@ GoGoCash คืนเงินให้คุณจากการช้อป�
 - Tags: cashback, rewards, shopping, travel
 - Contact email: support@gogocash.co (confirm), website: https://gogocash.co
 - Privacy policy: https://gogocash.co/privacy-notice (verify it resolves!)
+
+### Title change (listing card two-line name)
+
+Play Console → Grow → Store presence → Main store listing → **App name**.
+en-US: `GoGoCash: Cashback Shopping`. th-TH: `GoGoCash: แคชแบ็กช้อปปิ้ง`.
+This is listing metadata — no new AAB required. Do not change
+`app.config.js` `name`. Do not `eas submit --latest`.
