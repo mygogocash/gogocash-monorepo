@@ -502,6 +502,7 @@
   "mobileShopDealsEmptySubtitle": "Please favorite us to stay updated on great deals",
   "mobileShopEmptyTitle": "No merchant details yet",
   "mobileShopEmptyBody": "This merchant does not have active cashback details yet.",
+  "mobileShopFrozenTracking": "This shop is not offering cashback tracking right now.",
   "mobileShopLiveDisclaimer": "Cashback rates, tracking windows, exclusions, and availability can change. Final approval remains subject to the merchant and partner network.",
   "mobileShopLiveTrackedNote": "Cashback is tracked through GoGoCash after you open the merchant link and complete an eligible order.",
   "mobileAuthAlreadyHaveAccount": "Already have an account",

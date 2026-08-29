@@ -58,6 +58,13 @@ import {
   type MintFallbackDetail,
   type MintFallbackReason,
 } from "@mobile/api/affiliateDeeplink";
+import {
+  FROZEN_SHOP_COPY,
+  FROZEN_SHOP_HOME_HREF,
+  frozenTrackingShouldReturnHome,
+  inactiveShopShouldReturnHome,
+  merchantHttpStatus,
+} from "@mobile/features/frozenShopUx";
 import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
 import {
@@ -484,6 +491,10 @@ export function CustomerShopDetailScreen({
     detail?: MintFallbackDetail,
   ) => {
     setFailureKind(mintFailureKind(reason, detail?.status));
+    if (frozenTrackingShouldReturnHome(reason, detail?.status)) {
+      toast.show(tc(FROZEN_SHOP_COPY));
+      router.replace(FROZEN_SHOP_HOME_HREF as never);
+    }
     trackAffiliateLinkFailed(null, {
       brandId: shop.id,
       failureStage: "mint",
@@ -931,6 +942,25 @@ export function CustomerShopDetailScreen({
     isAuthed,
     merchantResource.status,
     shop.id,
+  ]);
+
+  useEffect(() => {
+    if (
+      !inactiveShopShouldReturnHome({
+        merchantStatus: merchantResource.status,
+        merchantHttpStatus: merchantHttpStatus(merchantResource.error),
+      })
+    ) {
+      return;
+    }
+    toast.show(tc(FROZEN_SHOP_COPY));
+    router.replace(FROZEN_SHOP_HOME_HREF as never);
+  }, [
+    merchantResource.error,
+    merchantResource.status,
+    router,
+    tc,
+    toast,
   ]);
 
   if (merchantResource.status !== "ready") {

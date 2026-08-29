@@ -42,6 +42,7 @@ describe("Thai locale sweep — catalog coverage", () => {
       "Please favorite us to stay updated on great deals",
       "No merchant details yet",
       "This merchant does not have active cashback details yet.",
+      "This shop is not offering cashback tracking right now.",
       // Live-mode mapper templates (brand prefix dropped so tc can match)
       "Cashback rates, tracking windows, exclusions, and availability can change. Final approval remains subject to the merchant and partner network.",
       "Cashback is tracked through GoGoCash after you open the merchant link and complete an eligible order.",

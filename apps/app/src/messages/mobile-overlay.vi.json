@@ -473,6 +473,7 @@
   "mobileShopDealsEmptySubtitle": "Hãy yêu thích cửa hàng này để không bỏ lỡ những ưu đãi hấp dẫn",
   "mobileShopEmptyTitle": "Chưa có thông tin cửa hàng",
   "mobileShopEmptyBody": "Cửa hàng này chưa có thông tin hoàn tiền đang hoạt động.",
+  "mobileShopFrozenTracking": "Cửa hàng này hiện không theo dõi hoàn tiền.",
   "mobileShopLiveDisclaimer": "Tỷ lệ hoàn tiền, thời gian ghi nhận, các trường hợp loại trừ và tình trạng khả dụng có thể thay đổi. Việc phê duyệt cuối cùng tùy thuộc vào cửa hàng và mạng lưới đối tác.",
   "mobileShopLiveTrackedNote": "Hoàn tiền được ghi nhận qua GoGoCash sau khi bạn mở liên kết cửa hàng và hoàn tất đơn hàng đủ điều kiện.",
   "mobileAuthAlreadyHaveAccount": "Đã có tài khoản",
