@@ -18,6 +18,7 @@ const {
   createRunOncePlugin,
   withAndroidManifest,
   withAndroidStyles,
+  withAppBuildGradle,
   withFinalizedMod,
   withGradleProperties,
   withMainActivity,
@@ -30,7 +31,11 @@ const EDGE_TO_EDGE_GRADLE_KEYS = [
 ];
 const OPT_OUT_ATTR = "android:windowOptOutEdgeToEdgeEnforcement";
 const MAIN_ACTIVITY_TAG = "gogocash-play-edge-to-edge";
+const APP_GRADLE_TAG = "gogocash-play-edge-to-edge-dep";
 const EDGE_TO_EDGE_ENABLE = "androidx.activity.EdgeToEdge.enable(this)";
+// :app does not transitively see androidx.activity.EdgeToEdge (EAS
+// 6b769e74 failed compileReleaseKotlin: Unresolved reference 'EdgeToEdge').
+const ACTIVITY_ARTIFACT = "androidx.activity:activity:1.9.3";
 
 function eachActivity(androidManifest, visit) {
   const applications = androidManifest?.manifest?.application ?? [];
@@ -81,6 +86,26 @@ function applyPlayGradleProperties(props) {
   return next;
 }
 
+function applyPlayAppBuildGradle(contents) {
+  if (contents.includes("androidx.activity:activity")) {
+    return contents;
+  }
+  const merged = mergeContents({
+    src: contents,
+    tag: APP_GRADLE_TAG,
+    anchor: /dependencies\s*\{/,
+    offset: 1,
+    comment: "//",
+    newSrc: `    implementation("${ACTIVITY_ARTIFACT}")`,
+  });
+  if (!merged.didMerge) {
+    throw new Error(
+      "app/build.gradle is missing dependencies { }; cannot add EdgeToEdge",
+    );
+  }
+  return merged.contents;
+}
+
 function applyPlayMainActivity(contents, language) {
   if (contents.includes("androidx.activity.EdgeToEdge.enable")) {
     return contents;
@@ -126,6 +151,18 @@ function withPlayAndroidWindow(config) {
 
   config = withGradleProperties(config, (modConfig) => {
     modConfig.modResults = applyPlayGradleProperties(modConfig.modResults);
+    return modConfig;
+  });
+
+  config = withAppBuildGradle(config, (modConfig) => {
+    if (modConfig.modResults.language !== "groovy") {
+      throw new Error(
+        `app/build.gradle language is ${modConfig.modResults.language}; EdgeToEdge dep expects Groovy`,
+      );
+    }
+    modConfig.modResults.contents = applyPlayAppBuildGradle(
+      modConfig.modResults.contents,
+    );
     return modConfig;
   });
 
@@ -175,5 +212,7 @@ module.exports = createRunOncePlugin(
 module.exports.applyPlayAndroidManifest = applyPlayAndroidManifest;
 module.exports.applyPlayGradleProperties = applyPlayGradleProperties;
 module.exports.applyPlayMainActivity = applyPlayMainActivity;
+module.exports.applyPlayAppBuildGradle = applyPlayAppBuildGradle;
 module.exports.applyPlayStyles = applyPlayStyles;
 module.exports.EDGE_TO_EDGE_GRADLE_KEYS = EDGE_TO_EDGE_GRADLE_KEYS;
+module.exports.ACTIVITY_ARTIFACT = ACTIVITY_ARTIFACT;

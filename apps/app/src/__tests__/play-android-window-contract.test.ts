@@ -16,8 +16,10 @@ const plugin = require("../../plugins/withPlayAndroidWindow.js") as {
     props: GradleProperty[],
   ) => GradleProperty[];
   applyPlayMainActivity: (contents: string, language: "java" | "kt") => string;
+  applyPlayAppBuildGradle: (contents: string) => string;
   applyPlayStyles: (styles: StylesXml) => StylesXml;
   EDGE_TO_EDGE_GRADLE_KEYS: readonly string[];
+  ACTIVITY_ARTIFACT: string;
 };
 
 type ManifestAttrs = Record<string, string>;
@@ -112,6 +114,8 @@ describe("Play Android window contract (release 81 / large-screen + edge-to-edge
     expect(appConfig).not.toMatch(/edgeToEdgeEnabled\s*:/);
     expect(pluginSource).toMatch(/upsertGradleProperty\(\s*next,\s*key,\s*"true"/);
     expect(pluginSource).toContain("androidx.activity.EdgeToEdge.enable");
+    expect(pluginSource).toContain("withAppBuildGradle");
+    expect(pluginSource).toContain(plugin.ACTIVITY_ARTIFACT);
     expect(pluginSource).toMatch(
       /withFinalizedMod\(\s*config,\s*\[\s*"android"/,
     );
@@ -201,6 +205,23 @@ describe("Play Android window contract (release 81 / large-screen + edge-to-edge
     );
     const twice = plugin.applyPlayMainActivity(once, "kt");
     expect(twice.match(/EdgeToEdge\.enable/g)).toHaveLength(1);
+  });
+
+  it("app/build.gradle > given Expo Groovy dependencies > then androidx.activity is on :app classpath", () => {
+    const gradle = `android {
+    namespace 'co.gogocash.app'
+}
+dependencies {
+    implementation("com.facebook.react:react-android")
+}
+`;
+    const once = plugin.applyPlayAppBuildGradle(gradle);
+    expect(once).toContain(`implementation("${plugin.ACTIVITY_ARTIFACT}")`);
+    expect(once.indexOf("androidx.activity:activity")).toBeGreaterThan(
+      once.indexOf("dependencies {"),
+    );
+    const twice = plugin.applyPlayAppBuildGradle(once);
+    expect(twice.match(/androidx\.activity:activity/g)).toHaveLength(1);
   });
 
   it("styles > given an Android 15 opt-out > then enforcement is restored", () => {
