@@ -3,6 +3,10 @@
 import Link from "next/link";
 import type { FormEvent, RefObject } from "react";
 import type { DataWithdrawsList, Offer, RegularUser } from "@/types/api";
+import {
+  myCashbackSearchLabel,
+  type GlobalSearchMyCashbackHit,
+} from "@/lib/globalDashboardSearch";
 
 export type GlobalSearchFormProps = {
   inputRef: RefObject<HTMLInputElement | null>;
@@ -14,6 +18,7 @@ export type GlobalSearchFormProps = {
   searchLoading: boolean;
   previewResults: {
     users: RegularUser[];
+    mycashbackUsers: GlobalSearchMyCashbackHit[];
     offers: Offer[];
     withdraws: DataWithdrawsList[];
   };
@@ -33,6 +38,7 @@ export function GlobalSearchForm({
 }: GlobalSearchFormProps) {
   const hasResults =
     previewResults.users.length > 0 ||
+    previewResults.mycashbackUsers.length > 0 ||
     previewResults.offers.length > 0 ||
     previewResults.withdraws.length > 0;
 
@@ -115,6 +121,31 @@ export function GlobalSearchForm({
                           >
                             <span className="truncate font-medium">
                               {u.username ?? u.email}
+                            </span>
+                            <span className="truncate text-gray-500 dark:text-gray-400">
+                              {u.email}
+                            </span>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {previewResults.mycashbackUsers.length > 0 && (
+                  <div className="px-2 pb-2">
+                    <div className="mb-1 px-2 text-xs font-semibold tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                      MyCashback
+                    </div>
+                    <ul className="space-y-0.5">
+                      {previewResults.mycashbackUsers.map((u) => (
+                        <li key={u._id}>
+                          <Link
+                            href={`/users/mycashback?search=${encodeURIComponent(searchQuery.trim())}`}
+                            onClick={() => onPreviewOpenChange(false)}
+                            className="flex min-w-0 flex-col gap-0.5 rounded-lg px-3 py-2 text-sm text-gray-800 hover:bg-gray-100 sm:flex-row sm:items-center sm:gap-2 dark:text-white/90 dark:hover:bg-gray-800"
+                          >
+                            <span className="truncate font-medium">
+                              {myCashbackSearchLabel(u)}
                             </span>
                             <span className="truncate text-gray-500 dark:text-gray-400">
                               {u.email}

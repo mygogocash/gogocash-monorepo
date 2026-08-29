@@ -28,6 +28,7 @@ vi.mock("@/hooks/usePermissions", () => ({
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 import MyCashbackUsersTable from "./MyCashbackUsersTable";

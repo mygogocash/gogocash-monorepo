@@ -1,0 +1,48 @@
+// @vitest-environment happy-dom
+import { render, screen } from "@testing-library/react";
+import { createRef } from "react";
+import { describe, expect, it, vi } from "vitest";
+
+import { GlobalSearchForm } from "./GlobalSearchForm";
+
+describe("GlobalSearchForm", () => {
+  it("given a MyCashback wallet hit > then shows that email instead of an empty state", () => {
+    render(
+      <GlobalSearchForm
+        variant="desktop"
+        inputRef={createRef<HTMLInputElement>()}
+        searchQuery="prajuabmon@gmail.com"
+        onSearchQueryChange={vi.fn()}
+        previewOpen={true}
+        onPreviewOpenChange={vi.fn()}
+        searchLoading={false}
+        previewResults={{
+          users: [],
+          mycashbackUsers: [
+            {
+              _id: "652a3ed1d92d82000b8b5035",
+              email: "prajuabmon@gmail.com",
+              firstName: "C",
+              lastName: "P",
+            },
+          ],
+          offers: [],
+          withdraws: [],
+        }}
+        onSubmit={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.queryByText('No results for "prajuabmon@gmail.com"'),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("MyCashback")).toBeInTheDocument();
+    expect(screen.getByText("prajuabmon@gmail.com")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /prajuabmon@gmail.com/i }),
+    ).toHaveAttribute(
+      "href",
+      "/users/mycashback?search=prajuabmon%40gmail.com",
+    );
+  });
+});
