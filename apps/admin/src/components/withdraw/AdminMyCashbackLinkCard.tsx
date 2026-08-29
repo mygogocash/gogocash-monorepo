@@ -107,7 +107,7 @@ export default function AdminMyCashbackLinkCard({
         Send a code to the email or phone stored on the MyCashback account — not
         the GoGoCash profile fields above. Admin-only.
       </p>
-      <form className="flex flex-col gap-3" onSubmit={(e) => void send(e)}>
+      <form className="flex flex-col gap-3" onSubmit={(e) => void verify(e)}>
         <fieldset className="flex gap-4">
           <legend className="sr-only">Contact channel</legend>
           {(["email", "phone"] as const).map((value) => (
@@ -120,7 +120,10 @@ export default function AdminMyCashbackLinkCard({
                 name="mycashback-claim-channel"
                 value={value}
                 checked={channel === value}
-                onChange={() => setChannel(value)}
+                onChange={() => {
+                  setChannel(value);
+                  setCode("");
+                }}
               />
               {value === "email" ? "Email" : "Phone"}
             </label>
@@ -142,8 +145,9 @@ export default function AdminMyCashbackLinkCard({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
-            type="submit"
+            type="button"
             disabled={busy !== "idle"}
+            onClick={(e) => void send(e)}
             className="border-brand-600 text-brand-600 hover:bg-brand-50 dark:border-brand-500 dark:text-brand-400 dark:hover:bg-brand-950/40 rounded-lg border bg-white px-3 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-900"
           >
             {busy === "sending" ? "Sending…" : "Send OTP"}
@@ -151,16 +155,17 @@ export default function AdminMyCashbackLinkCard({
           <Input
             id="wd-mcb-claim-code"
             type="text"
+            inputMode="numeric"
             autoComplete="one-time-code"
+            maxLength={6}
             placeholder="OTP"
             value={code}
             onChange={(e) => setCode(e.target.value)}
             className="h-9 w-28 font-mono text-sm"
           />
           <button
-            type="button"
+            type="submit"
             disabled={busy !== "idle"}
-            onClick={(e) => void verify(e)}
             className="rounded-lg border border-gray-300 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-800 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-white/[0.02] dark:text-gray-200 dark:hover:bg-gray-700"
           >
             {busy === "verifying" ? "Verifying…" : "Link"}

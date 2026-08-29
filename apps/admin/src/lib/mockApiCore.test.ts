@@ -68,10 +68,23 @@ describe("admin self-profile", () => {
   it("withdraw detail > even mock users are unlinked so the Link card is reviewable", async () => {
     const res = await call("POST", ["withdraw", "list-check-admin", "u2"]);
     expect(res.status).toBe(200);
-    expect(
-      (res.body as { user?: { hasLinkedMyCashback?: boolean } }).user
-        ?.hasLinkedMyCashback,
-    ).toBe(false);
+    const user = (
+      res.body as {
+        user?: {
+          hasLinkedMyCashback?: boolean;
+          firstName?: string;
+          lastName?: string;
+          emailMcb?: string;
+          fullName?: string;
+        };
+      }
+    ).user;
+    expect(user?.hasLinkedMyCashback).toBe(false);
+    expect(user?.firstName).not.toBe("Alice");
+    expect(user?.lastName).not.toBe("Smith");
+    expect(user?.emailMcb).toBeFalsy();
+    expect(user?.fullName).toBe("Bob Johnson");
+    expect(user?.firstName).toBe("Bob");
   });
 
   it("POST /admin/mycashback-claim/request > given a known email > then it 200s without returning the code", async () => {
@@ -112,6 +125,71 @@ describe("admin self-profile", () => {
       (detail.body as { user?: { hasLinkedMyCashback?: boolean } }).user
         ?.hasLinkedMyCashback,
     ).toBe(true);
+  });
+
+  it("POST /admin/mycashback-claim/verify > given another user's MyCashback email > then it reports a conflict and stays unlinked", async () => {
+    await call("POST", ["admin", "mycashback-claim", "request"], {
+      body: {
+        userId: "u2",
+        channel: "email",
+        target: "mcb_1@example.com",
+      },
+    });
+    const verified = await call(
+      "POST",
+      ["admin", "mycashback-claim", "verify"],
+      {
+        body: {
+          userId: "u2",
+          channel: "email",
+          target: "mcb_1@example.com",
+          code: "123456",
+        },
+      },
+    );
+    expect(verified.status).toBe(200);
+    expect(verified.body).toEqual(
+      expect.objectContaining({
+        linked: [],
+        alreadyLinked: [],
+        conflicted: ["mcb1"],
+      }),
+    );
+    const detail = await call("POST", ["withdraw", "list-check-admin", "u2"]);
+    expect(
+      (detail.body as { user?: { hasLinkedMyCashback?: boolean } }).user
+        ?.hasLinkedMyCashback,
+    ).toBe(false);
+  });
+
+  it("POST /admin/mycashback-claim/verify > given this user's already-linked account > then it reports alreadyLinked", async () => {
+    await call("POST", ["admin", "mycashback-claim", "request"], {
+      body: {
+        userId: "u1",
+        channel: "email",
+        target: "mcb_1@example.com",
+      },
+    });
+    const verified = await call(
+      "POST",
+      ["admin", "mycashback-claim", "verify"],
+      {
+        body: {
+          userId: "u1",
+          channel: "email",
+          target: "mcb_1@example.com",
+          code: "123456",
+        },
+      },
+    );
+    expect(verified.status).toBe(200);
+    expect(verified.body).toEqual(
+      expect.objectContaining({
+        linked: [],
+        conflicted: [],
+        alreadyLinked: ["mcb1"],
+      }),
+    );
   });
 
   it("POST /admin/change-password > given a wrong current password > then it returns 400 not 401", async () => {
