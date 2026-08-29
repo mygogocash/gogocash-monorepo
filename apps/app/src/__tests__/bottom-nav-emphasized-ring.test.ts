@@ -104,8 +104,16 @@ describe("bottom nav wallet frame", () => {
       /color: colors\.onPrimary\b/,
     );
     expect(nav).toMatch(
-      /const color =\s*emphasized && active\s*\?\s*colors\.onPrimary\b/,
+      /const color =\s*emphasized && active\s*\?\s*colors\.onPrimary\s*:\s*active\s*\?\s*colors\.primaryDark\s*:\s*colors\.muted/,
     );
+  });
+
+  it("idle > given Wallet is not selected > then the title is muted, not on-primary", () => {
+    const inactive = nav.match(
+      /testID=\{`bottom-nav-label-\$\{routeId\}-inactive`\}[\s\S]*?testID=\{`bottom-nav-label-\$\{routeId\}-active`\}/,
+    )?.[0];
+    expect(inactive).toBeTruthy();
+    expect(inactive).not.toMatch(/bottomNavLabelEmphasized/);
   });
 
   it("icon > given the frame sits in the row > then it matches its neighbours", () => {
