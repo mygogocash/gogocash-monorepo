@@ -167,6 +167,12 @@ const RESERVATION_POLL_MS = 25;
 const RESERVATION_WAIT_MS = PROVIDER_TIMEOUT_MS + 5_000;
 const PROVIDER_RESULT_PERSIST_ATTEMPTS = 3;
 const PROVIDER_REJECTION_RETRY_COOLDOWN_MS = 30_000;
+/**
+ * #2153 — recorded as `provider_status_code` when the provider answered 200 and
+ * our own tracking-host allowlist refused the payload. Honest about what the
+ * upstream did, and distinguishable from a real provider 4xx.
+ */
+const PROVIDER_ANSWERED_STATUS = 200;
 type DestinationIdentity = {
   source: typeof AFFILIATE_SOURCE;
   user_id: Types.ObjectId;
@@ -274,10 +280,22 @@ function canonicalRequestedDestination(value: unknown): string {
   return canonical;
 }
 
+/**
+ * #2153 — raised when the provider answered but WE refused the tracking URL it
+ * returned. A distinct type, not a bare `BadGatewayException`, because the mint
+ * reservation must be able to tell this apart from a provider outage: here the
+ * provider demonstrably acted and we discarded the result, so the attempt is
+ * not ambiguous and must not take the permanent `provider_started` fence.
+ *
+ * Extends `BadGatewayException` with the same string payload it used to throw,
+ * so every existing caller and assertion sees an unchanged 502 shape.
+ */
+class ProviderTrackingUrlRejected extends BadGatewayException {}
+
 function canonicalTrackedDestination(value: unknown): string {
   const canonical = canonicalCredentialFreeHttpUrl(value, false);
   if (canonical === null) {
-    throw new BadGatewayException(
+    throw new ProviderTrackingUrlRejected(
       'Affiliate provider returned an invalid tracking URL',
     );
   }
@@ -287,7 +305,7 @@ function canonicalTrackedDestination(value: unknown): string {
 function trustedInvolveTrackingDestination(value: unknown): string {
   const canonical = canonicalTrackedDestination(value);
   if (!isTrustedInvolveTrackingLink(canonical)) {
-    throw new BadGatewayException(
+    throw new ProviderTrackingUrlRejected(
       'Affiliate provider returned an untrusted tracking URL',
     );
   }
@@ -1701,11 +1719,73 @@ export class InvolveService implements OnModuleInit {
     return result.matchedCount === 1;
   }
 
+  /**
+   * Durably move a `provider_started` reservation onto the cooldown-reclaimable
+   * rejection path, or fail closed.
+   *
+   * Extracted from the definitive-4xx branch so #2153's untrusted-host branch
+   * reuses the SAME fail-closed guarantees rather than a second, weaker copy: a
+   * rejection that is not durably fenced must never surface as a plain error,
+   * because the reservation would then be left `provider_started` — the exact
+   * permanent-lockout state this change exists to stop creating.
+   */
+  private async fenceProviderRejection(
+    identity: DestinationIdentity,
+    ownerToken: string,
+    attemptToken: string,
+    statusCode: number,
+    failureCode?: AffiliateMintReservationFailureCode,
+  ): Promise<void> {
+    let fenced: boolean;
+    try {
+      fenced = await this.markProviderRejected(
+        identity,
+        ownerToken,
+        attemptToken,
+        statusCode,
+        failureCode,
+      );
+    } catch {
+      this.logAffiliateMintReservationDiagnostic({
+        level: 'error',
+        identity,
+        stage: 'provider_rejection_persist',
+        status: 'provider_started',
+        errorClass: 'reservation_write_error',
+        statusCode,
+      });
+      throw new ServiceUnavailableException(
+        'Affiliate provider rejection could not be durably fenced',
+      );
+    }
+    if (!fenced) {
+      this.logAffiliateMintReservationDiagnostic({
+        level: 'error',
+        identity,
+        stage: 'provider_rejection_persist',
+        status: 'provider_started',
+        errorClass: 'reservation_cas_miss',
+        statusCode,
+      });
+      throw new ServiceUnavailableException(
+        'Affiliate provider rejection could not be durably fenced',
+      );
+    }
+  }
+
   private async markProviderRejected(
     identity: DestinationIdentity,
     ownerToken: string,
     attemptToken: string,
     statusCode: number,
+    /**
+     * #2153 — override for a rejection whose failure code cannot be derived
+     * from an upstream status. Defaults to the status-derived code, so every
+     * existing caller is unchanged.
+     */
+    failureCode: AffiliateMintReservationFailureCode = providerRejectionFailureCode(
+      statusCode,
+    ),
   ): Promise<boolean> {
     const now = new Date();
     const result = await this.mintReservationCollection().updateOne(
@@ -1720,7 +1800,7 @@ export class InvolveService implements OnModuleInit {
           status: 'provider_rejected',
           provider_rejected_at: now,
           provider_status_code: statusCode,
-          failure_code: providerRejectionFailureCode(statusCode),
+          failure_code: failureCode,
           lease_expires_at: new Date(
             now.getTime() + PROVIDER_REJECTION_RETRY_COOLDOWN_MS,
           ),
@@ -2077,42 +2157,30 @@ export class InvolveService implements OnModuleInit {
         storedOffer,
       );
     } catch (error) {
+      // #2153 — the provider answered and we refused its tracking host. Not
+      // ambiguous: no second `/deeplink/generate` can be in doubt, because the
+      // first one demonstrably returned. Fence it on the cooldown-reclaimable
+      // rejection path so the member recovers once the allowlist is corrected,
+      // instead of the permanent `provider_started` fence that left SHEIN at
+      // 0/31 for 30 days (#2149). The cooldown still bounds retry spend.
+      if (error instanceof ProviderTrackingUrlRejected) {
+        await this.fenceProviderRejection(
+          identity,
+          ownerToken,
+          attemptToken,
+          PROVIDER_ANSWERED_STATUS,
+          'provider_untrusted_tracking_url',
+        );
+        throw error;
+      }
       if (isDefinitiveProviderRejection(error)) {
         const status = providerHttpStatus(error) ?? 400;
-        let fenced: boolean;
-        try {
-          fenced = await this.markProviderRejected(
-            identity,
-            ownerToken,
-            attemptToken,
-            status,
-          );
-        } catch {
-          this.logAffiliateMintReservationDiagnostic({
-            level: 'error',
-            identity,
-            stage: 'provider_rejection_persist',
-            status: 'provider_started',
-            errorClass: 'reservation_write_error',
-            statusCode: status,
-          });
-          throw new ServiceUnavailableException(
-            'Affiliate provider rejection could not be durably fenced',
-          );
-        }
-        if (!fenced) {
-          this.logAffiliateMintReservationDiagnostic({
-            level: 'error',
-            identity,
-            stage: 'provider_rejection_persist',
-            status: 'provider_started',
-            errorClass: 'reservation_cas_miss',
-            statusCode: status,
-          });
-          throw new ServiceUnavailableException(
-            'Affiliate provider rejection could not be durably fenced',
-          );
-        }
+        await this.fenceProviderRejection(
+          identity,
+          ownerToken,
+          attemptToken,
+          status,
+        );
         throw providerRejectionException(status, error);
       }
       const statusCode = providerHttpStatus(error);

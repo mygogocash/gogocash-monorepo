@@ -1379,6 +1379,64 @@ describe('InvolveService', () => {
       });
     });
 
+    // #2153 — Involve answered 200 with a real link; OUR allowlist refused the
+    // host. That is not provider ambiguity: we know the provider acted and we
+    // know we discarded it. Fencing it as `provider_started` locked the member
+    // out of the brand permanently (#2149, SHEIN on `miniurl.app`, 0/31 over
+    // 30 days). It belongs on the cooldown-reclaimable rejection path instead.
+    it('recovers from a provider link our own host allowlist rejected instead of fencing it forever', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.findOne.mockResolvedValue(null);
+      cache.get.mockResolvedValue('tok');
+      const untrusted =
+        'https://not-yet-trusted.example/aff_m?offer_id=5043&aff_id=23854';
+      mockedAxios.post.mockResolvedValueOnce({
+        data: { data: { tracking_link: untrusted } },
+      });
+      const dto = {
+        offer_id: 5043,
+        merchant_id: 103889,
+        deeplink: 'https://merchant.example/untrusted-tracking-host',
+      } as never;
+
+      await expect(
+        service.createAffiliate(dto, user._id.toString()),
+      ).rejects.toMatchObject({ status: 502 });
+
+      const fenced = Array.from(reservationStore.values())[0];
+      expect(fenced).toMatchObject({
+        status: 'provider_rejected',
+        failure_code: 'provider_untrusted_tracking_url',
+        provider_status_code: 200,
+      });
+      expect(fenced.provider_rejected_at).toBeInstanceOf(Date);
+
+      // Cooldown holds: a retry inside it must not spend another paid mint.
+      await expect(
+        service.createAffiliate(dto, user._id.toString()),
+      ).rejects.toBeDefined();
+      expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+
+      // Once the cooldown lapses and the host is trusted, the member recovers
+      // without an operator clearing the fence by hand.
+      fenced.lease_expires_at = new Date(Date.now() - 1);
+      process.env.INVOLVE_TRACKING_HOSTS = `${process.env.INVOLVE_TRACKING_HOSTS},not-yet-trusted.example`;
+      mockedAxios.post.mockResolvedValueOnce({
+        data: { data: { tracking_link: untrusted } },
+      });
+      deeplinkModel.create.mockResolvedValue({ _id: 'recovered-untrusted' });
+
+      await expect(
+        service.createAffiliate(dto, user._id.toString()),
+      ).resolves.toEqual({ _id: 'recovered-untrusted' });
+      expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+      expect(fenced).toMatchObject({
+        status: 'committed',
+        tracked_deeplink: untrusted,
+      });
+    });
+
     it('keeps a provider 5xx uncertain and never remints it', async () => {
       const user = { _id: new Types.ObjectId() };
       userModel.findOne.mockResolvedValue(user);

@@ -41,7 +41,15 @@ export type AffiliateMintReservationFailureCode =
   | 'provider_program_unavailable'
   | 'provider_offer_not_found'
   | 'provider_rate_limited'
-  | 'provider_rejected';
+  | 'provider_rejected'
+  /**
+   * #2153 — the provider answered, we refused its tracking host. Distinct from
+   * `provider_rejected` (the provider itself refused) because the defect is
+   * ours: an allowlist that does not yet carry a host Involve legitimately
+   * uses. Recorded so a brand failing this way is greppable rather than
+   * indistinguishable from a provider outage.
+   */
+  | 'provider_untrusted_tracking_url';
 
 export type AffiliateMintReservationDocument =
   HydratedDocument<AffiliateMintReservation>;
@@ -121,6 +129,7 @@ export class AffiliateMintReservation {
       'provider_offer_not_found',
       'provider_rate_limited',
       'provider_rejected',
+      'provider_untrusted_tracking_url',
     ],
   })
   failure_code?: AffiliateMintReservationFailureCode;
