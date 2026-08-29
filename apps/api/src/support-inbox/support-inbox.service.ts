@@ -431,7 +431,7 @@ export class SupportInboxService {
           linked_how: null,
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
     try {
       await this.messages.create({

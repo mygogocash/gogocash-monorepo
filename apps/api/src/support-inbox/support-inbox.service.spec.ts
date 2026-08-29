@@ -238,7 +238,7 @@ function makeService(seed?: {
         $set?: Record<string, unknown>;
         $setOnInsert?: Record<string, unknown>;
       },
-      options: { upsert?: boolean; new?: boolean },
+      options: { upsert?: boolean; returnDocument?: 'after' | 'before' },
     ) => {
       let row = applyFind(threads, filter)[0];
       if (!row && options.upsert) {
