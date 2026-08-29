@@ -12,19 +12,28 @@ import {
   type AdminMyCashbackClaimChannel,
 } from "@/lib/api/adminMyCashbackClaimApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import {
+  MOCK_CLAIM_OTP,
+  mockMyCashbackContactForUserId,
+} from "@/lib/mockMyCashbackContact";
 
 type Props = {
   userId: string;
   linked: boolean;
   onLinked?: () => void;
+  showMockOtpHint?: boolean;
 };
 
 export default function AdminMyCashbackLinkCard({
   userId,
   linked,
   onLinked,
+  showMockOtpHint = false,
 }: Props) {
   const { can } = usePermissions();
+  const mockContact = showMockOtpHint
+    ? mockMyCashbackContactForUserId(userId)
+    : null;
   const [channel, setChannel] = useState<AdminMyCashbackClaimChannel>("email");
   const [target, setTarget] = useState("");
   const [code, setCode] = useState("");
@@ -47,7 +56,11 @@ export default function AdminMyCashbackLinkCard({
         channel,
         target: target.trim(),
       });
-      toast.success(result.message);
+      toast.success(
+        showMockOtpHint
+          ? `${result.message} Enter OTP: ${MOCK_CLAIM_OTP} (mock)`
+          : result.message,
+      );
     } catch (error) {
       toast.error(
         getApiErrorMessage(
@@ -107,6 +120,12 @@ export default function AdminMyCashbackLinkCard({
         Send a code to the email or phone stored on the MyCashback account — not
         the GoGoCash profile fields above. Admin-only.
       </p>
+      {mockContact ? (
+        <p className="mb-4 text-xs text-amber-800 dark:text-amber-300">
+          Mock: {mockContact.email} or {mockContact.phone}. OTP {MOCK_CLAIM_OTP}
+          .
+        </p>
+      ) : null}
       <form className="flex flex-col gap-3" onSubmit={(e) => void verify(e)}>
         <fieldset className="flex gap-4">
           <legend className="sr-only">Contact channel</legend>

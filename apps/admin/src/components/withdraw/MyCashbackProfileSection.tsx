@@ -6,6 +6,7 @@ import CopyButton from "@/components/ui/CopyButton";
 import NoData from "@/components/common/NoData";
 import type { MyCashbackResponse } from "@/types/user";
 import { formatDate, formatDateTime, type DateInput } from "@/lib/dateFormat";
+import { formatPhoneDisplay } from "@/utils/helper";
 
 function fmtDateTime(v: unknown): string {
   if (v == null || v === "") return "—";
@@ -119,6 +120,30 @@ export default function MyCashbackProfileSection({
           </FieldRow>
           <FieldRow label="First / last name">
             {[user.firstName, user.lastName].filter(Boolean).join(" ") || "—"}
+          </FieldRow>
+          <FieldRow label="Email">
+            {user.email?.trim() ? (
+              <>
+                <span className="font-mono text-xs break-all">
+                  {user.email}
+                </span>
+                <CopyButton value={user.email} />
+              </>
+            ) : (
+              "—"
+            )}
+          </FieldRow>
+          <FieldRow label="Phone">
+            {user.phoneNumber?.trim() ? (
+              <>
+                <span className="font-mono text-xs break-all">
+                  {formatPhoneDisplay(user.phoneNumber)}
+                </span>
+                <CopyButton value={user.phoneNumber} />
+              </>
+            ) : (
+              "—"
+            )}
           </FieldRow>
           <FieldRow label="Email verified">
             {YesNo(user.emailVerified)}

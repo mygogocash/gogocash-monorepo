@@ -162,6 +162,41 @@ describe("admin self-profile", () => {
     ).toBe(false);
   });
 
+  it("GET /admin/get-mycashback-user/u2 > when unlinked > then it returns no profile", async () => {
+    const res = await call("GET", ["admin", "get-mycashback-user", "u2"]);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([]);
+  });
+
+  it("GET /admin/get-mycashback-user/u1 > when linked > then it returns that MyCashback row", async () => {
+    const res = await call("GET", ["admin", "get-mycashback-user", "u1"]);
+    expect(res.status).toBe(200);
+    expect((res.body as Array<{ _id?: string }>)[0]?._id).toBe("mcb1");
+  });
+
+  it("POST /admin/mycashback-claim/request > given the national form of a MyCashback phone > then it 200s", async () => {
+    const res = await call("POST", ["admin", "mycashback-claim", "request"], {
+      body: {
+        userId: "u2",
+        channel: "phone",
+        target: "0910000001",
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(res.body)).not.toContain("123456");
+  });
+
+  it("POST /admin/mycashback-claim/request > given the GoGoCash profile phone > then it 404s", async () => {
+    const res = await call("POST", ["admin", "mycashback-claim", "request"], {
+      body: {
+        userId: "u2",
+        channel: "phone",
+        target: "+66810000001",
+      },
+    });
+    expect(res.status).toBe(404);
+  });
+
   it("POST /admin/mycashback-claim/verify > given this user's already-linked account > then it reports alreadyLinked", async () => {
     await call("POST", ["admin", "mycashback-claim", "request"], {
       body: {

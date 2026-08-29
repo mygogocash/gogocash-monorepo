@@ -151,6 +151,19 @@ describe("AdminMyCashbackLinkCard", () => {
     expect(requestAdminMyCashbackClaim).not.toHaveBeenCalled();
   });
 
+  it("shows the mock contact and OTP when the mock hint is on", () => {
+    render(
+      <AdminMyCashbackLinkCard
+        userId="u2"
+        linked={false}
+        showMockOtpHint
+        onLinked={() => undefined}
+      />,
+    );
+    expect(screen.getByText(/mcb_2@example.com/)).toBeInTheDocument();
+    expect(screen.getByText(/123456/)).toBeInTheDocument();
+  });
+
   it("clears the OTP when the operator switches contact channel", () => {
     render(
       <AdminMyCashbackLinkCard

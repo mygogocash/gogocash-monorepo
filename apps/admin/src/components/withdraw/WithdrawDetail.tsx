@@ -1109,6 +1109,7 @@ const WithdrawDetail = () => {
                     <AdminMyCashbackLinkCard
                       userId={withdrawUserId}
                       linked={isMyCashbackLinked}
+                      showMockOtpHint={showMockOtpHint}
                       onLinked={() => {
                         void queryClient.invalidateQueries({
                           queryKey: ["getWithdrawDetail", id],

@@ -2,6 +2,7 @@ import {
   affiliateNetworkIdForOfferId,
   affiliateNetworkName,
 } from "@/data/affiliateNetworks";
+import { mockMyCashbackPhoneE164 } from "@/lib/mockMyCashbackContact";
 
 const now = new Date().toISOString();
 const yesterday = new Date(Date.now() - 86400000).toISOString();
@@ -966,7 +967,7 @@ export const mockMyCashback = Array.from({ length: 550 }, (_, i) => {
   const first = mcbFirstNames[i % mcbFirstNames.length];
   const last = mcbLastNames[i % mcbLastNames.length];
   const email = `mcb_${i + 1}@example.com`;
-  const phone = `+668${String(10000000 + i).slice(-8)}`;
+  const phone = mockMyCashbackPhoneE164(i);
   const dt = i % 3 === 0 ? lastWeek : i % 3 === 1 ? yesterday : now;
   const amount = 500 + (i % 100) * 50;
   return {

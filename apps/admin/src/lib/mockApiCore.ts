@@ -46,6 +46,7 @@ import {
   type TopBrandConfigEntry,
 } from "@/types/api";
 import { DEFAULT_MOCK_ACCESS_TOKEN } from "@/lib/authTokens";
+import { mockPhoneMatchKey } from "@/lib/mockMyCashbackContact";
 import type { AdminGeoScope } from "@/lib/rbac/geoScope";
 import { sortUsers, type UserSort } from "@/lib/userSort";
 
@@ -1035,6 +1036,9 @@ export function __resetWithdrawDetailUserEditsForTest() {
   }
   mycashbackClaimOtpSessions.clear();
   mockMyCashbackOwners = seedMockMyCashbackOwners();
+  mockMyCashback.forEach((row, index) => {
+    row.hasLinkedGoGoCashUser = index % 2 === 0;
+  });
 }
 
 /** Odd `uN` rows stay linked (u1 Linked badge). Even rows are unlinked so the Link card is clickable locally. */
@@ -1053,11 +1057,10 @@ function findMockMyCashback(
       (row) => String(row.email ?? "").toLowerCase() === target,
     );
   }
-  const digits = target.replace(/\D/g, "");
+  const want = mockPhoneMatchKey(target);
+  if (!want) return undefined;
   return mockMyCashback.find(
-    (row) =>
-      String(row.phoneNumber ?? "") === target ||
-      String(row.phoneNumber ?? "").replace(/\D/g, "") === digits,
+    (row) => mockPhoneMatchKey(String(row.phoneNumber ?? "")) === want,
   );
 }
 /** Mock-only: user ids for which admin requested data deletion (list/detail return empty + anonymized user). */
@@ -2154,7 +2157,12 @@ function handleMockGET(
     if (m) {
       const n = parseInt(m[1], 10);
       const idx = (n - 1) % mockMyCashback.length;
-      return ok([mockMyCashback[idx]]);
+      const row = mockMyCashback[idx];
+      if (!row) return ok([]);
+      if (mockMyCashbackOwners.get(String(row._id)) !== `u${n}`) {
+        return ok([]);
+      }
+      return ok([row]);
     }
     return ok([]);
   }
@@ -2454,6 +2462,7 @@ async function handleMockPOST(
       });
     }
     mockMyCashbackOwners.set(mcbId, userId);
+    match.hasLinkedGoGoCashUser = true;
     withdrawDetailUserEdits[userId] = {
       ...withdrawDetailUserEdits[userId],
       hasLinkedMyCashback: true,
