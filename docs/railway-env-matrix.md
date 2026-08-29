@@ -244,6 +244,9 @@ production `SIWE_EXPECTED_DOMAIN=app.gogocash.co,beta.gogocash.co,gogocash.co,ww
 preview `SIWE_EXPECTED_DOMAIN=preview.gogocash.co,app-staging.gogocash.co`;
 plus `CHAIN_ID_WITHDRAW_CELO`, `RPC_URL_CELO`, and
 `CONTRACT_WITHDRAW_ADDRESS_CELO` before enabling),
+`INVOLVE_TRACKING_HOSTS` (ops escape hatch, comma-separated redirect hosts; the code already
+trusts Involve's catalogue hosts `invol.co,invl.me,invl.app,involve.asia`, so set this only if
+Involve adds a redirect domain before the next deploy — an empty value never blocks a mint),
 `OPTIMISE_API_KEY`/`OPTIMISE_AGENCY_ID`, `STRIPE_SECRET_KEY` +
 `STRIPE_COMMERCE_WEBHOOK_SECRET` + `STRIPE_PRICE_*`, `TG_OPS_WITHDRAWALS_CHAT_ID`/`TG_ALERTS_CHAT_ID`,
 withdrawal on-chain (`PRIVATE_KEY_WITHDRAW`, `CHAIN_ID_WITHDRAW_*`, `RPC_URL_*`, `CONTRACT_WITHDRAW_ADDRESS_*`),
