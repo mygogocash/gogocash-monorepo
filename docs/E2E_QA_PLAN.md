@@ -347,9 +347,12 @@ npm --prefix apps/app run test
 npm --prefix apps/app run test:render
 ```
 
-### 7.7 CI (optional)
+### 7.7 CI (Mongo not run)
 
-Workflow job `e2e-local` in `.github/workflows/ci.yml` — Mongo 7 service + replica set init, `e2e:seed`, API `test:e2e`, smoke cross-system on PR (manual `workflow_dispatch` until stable).
+The active Depot CI (`.depot/workflows/ci.yml`) is lean and starts no MongoDB, so
+it runs neither the `test:e2e` harness nor the `.mongo.spec.ts` specs. The old
+GitHub Actions `e2e-local` job now lives in `_retired/` (see
+`docs/GITHUB-ACTIONS-RETIREMENT.md`). Run the Mongo specs by hand — see §7.10.
 
 ### 7.8 Out of scope in default `npm run e2e`
 
@@ -388,6 +391,23 @@ banner **image** persistence (multipart `PATCH /admin/update-category/:id`,
 unit-covered) and the fact that the deployed admin *bundle* sends the flat
 payload (covered by admin unit tests `policyPayload.test.ts` /
 `PolicyTable.source.test.ts`).
+
+### 7.10 Opt-in local-Mongo Jest specs (`QA_LOCAL_MONGO_URI`)
+
+`*.mongo.spec.ts` under `apps/api` skip unless `QA_LOCAL_MONGO_URI` is a loopback
+`mongodb://` URI (`apps/api/src/test-support/local-mongo-uri.ts`).
+
+**CI skip is deliberate.** Lean Depot CI starts no Mongo; `scripts/ci-workflows.test.mjs`
+fails if a Mongo service returns. Owner: API Involve money-path. Run before merging
+`apps/api/src/involve/` or any other `.mongo.spec.ts` target. Pre-push does not run
+them either (#2158).
+
+```bash
+QA_LOCAL_MONGO_URI=mongodb://127.0.0.1:27017 \
+  npm test -w gogocash-api -- --testPathPatterns='involve-mint-reservation.mongo.spec|deeplink-identity-index.mongo.spec' --maxWorkers=1
+```
+
+Add `QA_LOCAL_MONGO_TTL_FAST=1` for the TTL-expiry spec (`mongod --setParameter ttlMonitorSleepSecs=1`).
 
 ---
 

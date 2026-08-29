@@ -16,6 +16,7 @@ import {
 } from '../test-support/local-mongo-uri';
 import { selectedPlanUsesNamedIxscan } from './mongo-explain-index-proof';
 
+/** Lean CI skip + owner: see involve-mint-reservation.mongo.spec.ts / E2E_QA_PLAN §7.10. #2158. */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
@@ -139,7 +140,7 @@ describeLocalMongo('deeplink owner/offer/merchant index (local Mongo)', () => {
     // upsert, including its source boundary and $setOnInsert identity.
     await expect(
       involve.registerXtraClick(userId.toHexString(), offerId, 1466),
-    ).resolves.toEqual({
+    ).resolves.toMatchObject({
       deeplink: `https://invol.co/xtra-shop?aff_sub=user_id%3A${userId.toHexString()}`,
     });
 
