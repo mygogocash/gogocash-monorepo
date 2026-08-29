@@ -10,6 +10,7 @@ import { useApi } from "@/hooks/useApi";
 import { listMyCashbackUsers } from "@/lib/api/myCashbackUsersApi";
 import { publishAdminHeaderBottom } from "@/lib/adminResponsive";
 import {
+  createSearchGenerationGate,
   resolveGlobalSearchHref,
   searchGlobalAdminCatalog,
   type GlobalDashboardSearchResults,
@@ -119,10 +120,11 @@ const AppHeader: React.FC = () => {
     };
   }, []);
 
-  const searchCancelledRef = useRef(false);
+  const searchGenerationRef = useRef(createSearchGenerationGate());
 
   // Debounced search and fetch preview results (use apiRef to avoid effect re-running on every render)
   useEffect(() => {
+    const seq = searchGenerationRef.current.begin();
     if (!searchQuery.trim()) {
       startTransition(() => {
         setPreviewResults({
@@ -136,7 +138,6 @@ const AppHeader: React.FC = () => {
       return;
     }
 
-    searchCancelledRef.current = false;
     const t = setTimeout(() => {
       const api = apiRef.current;
       setSearchLoading(true);
@@ -144,18 +145,29 @@ const AppHeader: React.FC = () => {
 
       void searchGlobalAdminCatalog(searchQuery, api, { limit: PREVIEW_LIMIT })
         .then((results) => {
-          if (!searchCancelledRef.current) {
+          if (searchGenerationRef.current.isCurrent(seq)) {
             setPreviewResults(results);
           }
         })
+        .catch(() => {
+          if (searchGenerationRef.current.isCurrent(seq)) {
+            setPreviewResults({
+              users: [],
+              mycashbackUsers: [],
+              offers: [],
+              withdraws: [],
+            });
+          }
+        })
         .finally(() => {
-          if (!searchCancelledRef.current) setSearchLoading(false);
+          if (searchGenerationRef.current.isCurrent(seq)) {
+            setSearchLoading(false);
+          }
         });
     }, SEARCH_DEBOUNCE_MS);
 
     return () => {
       clearTimeout(t);
-      searchCancelledRef.current = true;
     };
   }, [searchQuery]);
 

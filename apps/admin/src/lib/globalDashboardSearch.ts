@@ -16,6 +16,25 @@ export type GlobalDashboardSearchResults = {
 
 const DEFAULT_PREVIEW_LIMIT = 5;
 
+export type SearchGenerationGate = {
+  begin: () => number;
+  isCurrent: (seq: number) => boolean;
+};
+
+/** Ignore in-flight ⌘K catalog results after a newer query has started. */
+export function createSearchGenerationGate(): SearchGenerationGate {
+  let current = 0;
+  return {
+    begin() {
+      current += 1;
+      return current;
+    },
+    isCurrent(seq: number) {
+      return seq === current;
+    },
+  };
+}
+
 type ListFn<T> = (query: {
   search: string;
   limit: number;

@@ -59,4 +59,34 @@ describe("MyCashbackUsersTable URL search", () => {
       }),
     );
   });
+
+  it("given the MyCashback page is already mounted > then a later ?search= still fetches that email", async () => {
+    mocks.searchParams = new URLSearchParams();
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const ui = (
+      <QueryClientProvider client={queryClient}>
+        <MyCashbackUsersTable />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(ui);
+
+    await waitFor(() => expect(mocks.listMyCashbackUsers).toHaveBeenCalled());
+    expect(mocks.listMyCashbackUsers).toHaveBeenCalledWith(
+      expect.objectContaining({ search: "" }),
+    );
+
+    mocks.searchParams = new URLSearchParams("search=prajuabmon%40gmail.com");
+    rerender(ui);
+
+    await waitFor(() =>
+      expect(mocks.listMyCashbackUsers).toHaveBeenCalledWith(
+        expect.objectContaining({
+          search: "prajuabmon@gmail.com",
+          page: 1,
+        }),
+      ),
+    );
+  });
 });

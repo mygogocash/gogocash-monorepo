@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  createSearchGenerationGate,
   resolveGlobalSearchHref,
   searchGlobalAdminCatalog,
 } from "./globalDashboardSearch";
@@ -64,6 +65,18 @@ describe("admin header wiring", () => {
     );
     expect(header).toContain("searchGlobalAdminCatalog");
     expect(header).toContain("listMyCashbackUsers");
+    expect(header).toContain("createSearchGenerationGate");
+    expect(header).not.toContain("searchCancelledRef");
+  });
+});
+
+describe("createSearchGenerationGate", () => {
+  it("given a newer search starts > then the older generation is ignored", () => {
+    const gate = createSearchGenerationGate();
+    const first = gate.begin();
+    const second = gate.begin();
+    expect(gate.isCurrent(first)).toBe(false);
+    expect(gate.isCurrent(second)).toBe(true);
   });
 });
 

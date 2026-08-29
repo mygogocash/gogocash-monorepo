@@ -55,6 +55,16 @@ export default function MyCashbackUsersTable() {
       status: "",
       banned: "",
     });
+  const [prevSearchFromUrl, setPrevSearchFromUrl] = useState(searchFromUrl);
+  if (searchFromUrl !== prevSearchFromUrl) {
+    setPrevSearchFromUrl(searchFromUrl);
+    setSearchInput(searchFromUrl);
+    setListQuery((prev) => ({
+      ...prev,
+      search: searchFromUrl,
+      page: 1,
+    }));
+  }
 
   useEffect(() => {
     const trimmed = searchInput.trim();
