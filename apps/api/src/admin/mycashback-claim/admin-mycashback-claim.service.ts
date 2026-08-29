@@ -55,11 +55,15 @@ const HQ_ONLY_MESSAGE = 'MyCashback linking is limited to HQ operators.';
 
 const USER_NOT_LINKABLE_MESSAGE = 'This user cannot be linked.';
 
-const BANNED_ACCOUNT_MESSAGE =
-  'This MyCashback account is banned and cannot be linked.';
-
 const LIVE_OTP_MESSAGE =
   'A verification is already in progress for this contact.';
+
+const REQUEST_ACCEPTED_MESSAGE =
+  'If a MyCashback account matches that contact, a verification code was sent to its email. SMS is not available.';
+
+function isDuplicateKey(error: unknown): boolean {
+  return (error as { code?: number })?.code === 11000;
+}
 
 export type AdminMyCashbackClaimResult = {
   linked: string[];
@@ -94,9 +98,7 @@ export class AdminMyCashbackClaimService {
     const target = this.normalizeTarget(channel, rawTarget);
     const candidates = await this.resolveCandidates(channel, target, rawTarget);
     if (candidates.length === 0) {
-      throw new NotFoundException(
-        'No MyCashback account matches that contact.',
-      );
+      return { success: true, message: REQUEST_ACCEPTED_MESSAGE };
     }
     if (candidates.length > MAX_ACCOUNTS_PER_CLAIM) {
       throw new ConflictException(
@@ -109,6 +111,15 @@ export class AdminMyCashbackClaimService {
     if (!deliveryEmail) {
       throw new BadRequestException(PHONE_NO_EMAIL_MESSAGE);
     }
+
+    await this.otpModel
+      .deleteMany({
+        channel,
+        target,
+        verified: { $ne: true },
+        expiresAt: { $lte: new Date() },
+      })
+      .exec();
 
     const live = await this.otpModel
       .findOne({
@@ -128,21 +139,28 @@ export class AdminMyCashbackClaimService {
 
     const otp = randomInt(100000, 1_000_000).toString();
     const otpHash = await hashOtp(otp);
-    await this.otpModel
-      .findOneAndUpdate(
-        { userId, channel, target },
-        {
-          $set: {
-            otpHash,
-            deliveryEmail,
-            expiresAt: new Date(Date.now() + OTP_TTL_MS),
-            attempts: 0,
-            verified: false,
+    try {
+      await this.otpModel
+        .findOneAndUpdate(
+          { userId, channel, target },
+          {
+            $set: {
+              otpHash,
+              deliveryEmail,
+              expiresAt: new Date(Date.now() + OTP_TTL_MS),
+              attempts: 0,
+              verified: false,
+            },
           },
-        },
-        { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
-      )
-      .exec();
+          { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
+        )
+        .exec();
+    } catch (error) {
+      if (isDuplicateKey(error)) {
+        throw new ConflictException(LIVE_OTP_MESSAGE);
+      }
+      throw error;
+    }
 
     try {
       await this.emailService.sendMyCashbackLinkOtp({
@@ -345,6 +363,7 @@ export class AdminMyCashbackClaimService {
       const values = [...new Set([provenContact, rawTarget.trim()])];
       docs = (await this.myCashbackModel
         .find({ email: { $in: values } })
+        .collation({ locale: 'en', strength: 2 })
         .select({ phoneNumber: 1, email: 1, banned: 1 })
         .limit(MAX_ACCOUNTS_PER_CLAIM + 1)
         .lean()
@@ -373,11 +392,7 @@ export class AdminMyCashbackClaimService {
       );
     }
     const allowed = mapped.filter((row) => claimable.includes(row.id));
-    const linkable = allowed.filter((row) => row.banned !== true);
-    if (allowed.length > 0 && linkable.length === 0) {
-      throw new ConflictException(BANNED_ACCOUNT_MESSAGE);
-    }
-    return linkable;
+    return allowed.filter((row) => row.banned !== true);
   }
 
   private async linkAccounts(

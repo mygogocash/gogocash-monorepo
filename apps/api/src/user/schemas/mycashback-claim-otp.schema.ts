@@ -69,9 +69,23 @@ export type MyCashbackClaimOtpDocument = HydratedDocument<MyCashbackClaimOtp>;
 export const MyCashbackClaimOtpSchema =
   SchemaFactory.createForClass(MyCashbackClaimOtp);
 
-// One live OTP per (user, channel, target): re-requesting replaces the code
+// One row per (user, channel, target): re-requesting replaces the code
 // rather than leaving several valid ones outstanding.
 MyCashbackClaimOtpSchema.index(
   { userId: 1, channel: 1, target: 1 },
   { name: 'uniq_mycashback_claim_target', unique: true },
+);
+
+// One *live* OTP per contact, across admins and GoGoCash users. Expired rows
+// are deleted before mint so this slot can be reused.
+MyCashbackClaimOtpSchema.index(
+  { channel: 1, target: 1 },
+  {
+    name: 'uniq_live_mycashback_claim_contact',
+    unique: true,
+    partialFilterExpression: {
+      verified: false,
+      otpHash: { $ne: 'consumed' },
+    },
+  },
 );

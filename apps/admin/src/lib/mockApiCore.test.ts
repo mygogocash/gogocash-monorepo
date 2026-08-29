@@ -43,7 +43,7 @@ describe("admin self-profile", () => {
     expect(body.password).toBeUndefined();
   });
 
-  it("POST /admin/mycashback-claim/request > given an unknown email > then it 404s without a code", async () => {
+  it("POST /admin/mycashback-claim/request > given an unknown email > then it 200s without a code", async () => {
     const res = await call("POST", ["admin", "mycashback-claim", "request"], {
       role: "super_admin",
       body: {
@@ -52,7 +52,7 @@ describe("admin self-profile", () => {
         target: "nobody@example.com",
       },
     });
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(200);
     expect(JSON.stringify(res.body)).not.toContain("123456");
   });
 
@@ -186,7 +186,7 @@ describe("admin self-profile", () => {
     expect(JSON.stringify(res.body)).not.toContain("123456");
   });
 
-  it("POST /admin/mycashback-claim/request > given the GoGoCash profile phone > then it 404s", async () => {
+  it("POST /admin/mycashback-claim/request > given the GoGoCash profile phone > then it 200s without minting a code", async () => {
     const res = await call("POST", ["admin", "mycashback-claim", "request"], {
       body: {
         userId: "u2",
@@ -194,7 +194,21 @@ describe("admin self-profile", () => {
         target: "+66810000001",
       },
     });
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(res.body)).not.toContain("123456");
+    const verified = await call(
+      "POST",
+      ["admin", "mycashback-claim", "verify"],
+      {
+        body: {
+          userId: "u2",
+          channel: "phone",
+          target: "+66810000001",
+          code: "123456",
+        },
+      },
+    );
+    expect(verified.status).toBe(400);
   });
 
   it("POST /admin/mycashback-claim/verify > given this user's already-linked account > then it reports alreadyLinked", async () => {

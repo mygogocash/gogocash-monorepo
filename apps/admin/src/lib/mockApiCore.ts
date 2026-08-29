@@ -1136,8 +1136,6 @@ function buildWithdrawDetailUser(userId: string) {
     creditScore: u.creditScore,
     createdAt: u.createdAt,
     updatedAt: u.updatedAt,
-    emailVerified: true,
-    phoneVerified: Boolean(u.mobile),
     ...linked,
     ...edits,
   };
@@ -2388,8 +2386,10 @@ async function handleMockPOST(
     const target = channel === "email" ? raw.toLowerCase() : raw;
     const match = findMockMyCashback(channel, target);
     if (!match) {
-      return jsonErr(404, {
-        message: "No MyCashback account matches that contact.",
+      return ok({
+        success: true,
+        message:
+          "If a MyCashback account matches that contact, a verification code was sent to its email. SMS is not available.",
       });
     }
     if (channel === "phone" && !String(match.email ?? "").trim()) {
