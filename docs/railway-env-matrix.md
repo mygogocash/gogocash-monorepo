@@ -41,10 +41,14 @@ railway variables --set 'JWT_ADMIN_SECRET=<SET_ME: openssl rand -hex 32 — admi
 
 # non-secret config (safe defaults — already applied by the migration)
 railway variables --set 'MAIL_FROM=GoGoCash <noreply@gogocash.co>' --service gogocash-api
-# Recipient for internal ops alerts (new withdrawal requests, offers awaiting
-# review). Defaults to info@gogocash.co in code, so setting it is only needed to
-# override. Must be a SINGLE address — fan-out belongs in the mailbox, not the app.
+# Recipient for internal ops alerts (stuck mint fences, pending-review offers,
+# scheduler watchdog). Code falls back to info@gogocash.co if unset, but production
+# still must set it explicitly so the mailbox cannot vanish from the service list.
+# Must be a SINGLE address — fan-out belongs in the mailbox, not the app.
+# Set on BOTH services: gogocash-api (watchdog; CRON_ENABLED=false) and
+# gogocash-worker (stuck-mint sweep owner; CRON_ENABLED=true). #2160.
 railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-api
+railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-worker
 railway variables --set 'WEB_APP_URL=https://app-staging.gogocash.co' --service gogocash-api
 railway variables --set 'API_BASE_URL=https://api-staging.gogocash.co' --service gogocash-api
 railway variables --set 'ADMIN_APP_URL=https://admin-staging.gogocash.co' --service gogocash-api

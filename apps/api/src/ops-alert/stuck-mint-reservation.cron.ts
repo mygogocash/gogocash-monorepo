@@ -25,11 +25,9 @@ export class StuckMintReservationCron {
     if (!isLegacyCronEnabled()) return;
     try {
       const result = await this.alerts.sweepAndAlert();
-      if (result.alerted > 0) {
-        this.logger.log(
-          `Stuck-reservation sweep: ${result.alerted} announced (${result.status}).`,
-        );
-      }
+      this.logger.log(
+        `Stuck-reservation sweep: alerted=${result.alerted} status=${result.status}`,
+      );
     } catch (error) {
       this.logger.error(
         'Stuck-reservation cron tick failed.',
