@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
@@ -27,6 +27,7 @@ import { GoGoPassEnrollmentPermit } from 'src/customer-billing/schemas/gogopass-
 import { SpendWallet } from 'src/spend/schemas/spend-wallet.schema';
 import { SpendCategory } from 'src/spend/schemas/spend-category.schema';
 import { SpendTx } from 'src/spend/schemas/spend-tx.schema';
+import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 
 /** Explicit allowlist — never dump the full User document (lock seq, etc.). */
 const PROFILE_EXPORT_FIELDS = [
@@ -114,6 +115,8 @@ export type PdpaDataBundle = {
   spendWallets: Record<string, unknown>[];
   spendCategories: Record<string, unknown>[];
   spendTxs: Record<string, unknown>[];
+  supportThreads: Record<string, unknown>[];
+  supportMessages: Record<string, unknown>[];
 };
 
 @Injectable()
@@ -153,6 +156,7 @@ export class PdpaGatherService {
     private readonly spendCategoryModel: Model<SpendCategory>,
     @InjectModel(SpendTx.name)
     private readonly spendTxModel: Model<SpendTx>,
+    @Optional() private readonly supportInbox?: SupportInboxService,
   ) {}
 
   async gatherForUser(userId: string): Promise<PdpaDataBundle> {
@@ -194,6 +198,7 @@ export class PdpaGatherService {
       spendWallets,
       spendCategories,
       spendTxs,
+      supportBundle,
     ] = await Promise.all([
       this.findMyCashbacks(user as unknown as MyCashbackLinkableUser),
       this.withdrawMethodModel.find({ user_id: oid }).lean(),
@@ -218,6 +223,8 @@ export class PdpaGatherService {
       this.spendWalletModel.find({ user_id: oid }).lean(),
       this.spendCategoryModel.find({ user_id: oid }).lean(),
       this.spendTxModel.find({ user_id: oid }).lean(),
+      this.supportInbox?.gatherForUser(userId) ??
+        Promise.resolve({ supportThreads: [], supportMessages: [] }),
     ]);
 
     return {
@@ -263,6 +270,8 @@ export class PdpaGatherService {
       termsDecisions: termsDecisions.map((row) =>
         this.pickTermsDecision(row as unknown as Record<string, unknown>),
       ),
+      supportThreads: supportBundle.supportThreads,
+      supportMessages: supportBundle.supportMessages,
     };
   }
 

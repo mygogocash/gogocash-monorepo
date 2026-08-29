@@ -48,6 +48,35 @@ import {
 import { DEFAULT_MOCK_ACCESS_TOKEN } from "@/lib/authTokens";
 import type { AdminGeoScope } from "@/lib/rbac/geoScope";
 import { sortUsers, type UserSort } from "@/lib/userSort";
+
+function mockSupportThreads() {
+  return [
+    {
+      id: "507f1f77bcf86cd7994390aa",
+      channel: "line_oa" as const,
+      channelUserId: "Umockline",
+      gogocashUserId: null,
+      linked: false,
+      linkedHow: null,
+      status: "open",
+      lastInboundAt: "2026-08-28T00:00:00.000Z",
+      messagingWindowEndsAt: null,
+    },
+  ];
+}
+
+function mockSupportMessages(threadId: string) {
+  return [
+    {
+      id: "507f1f77bcf86cd7994390bb",
+      direction: "inbound" as const,
+      body: "Shop Now ไม่ขึ้นเงิน",
+      createdAt: "2026-08-28T00:00:00.000Z",
+      sentByAdminId: null,
+      threadId,
+    },
+  ];
+}
 import { filterUsers } from "@/lib/userFilter";
 import {
   filterMyCashbackByBanned,
@@ -2133,6 +2162,27 @@ function handleMockGET(
     return ok(mockAppChromeView());
   }
 
+  if (path[0] === "admin" && path[1] === "customer-inbox") {
+    if (path.length === 2) {
+      return ok(mockSupportThreads());
+    }
+    if (path.length === 3) {
+      const thread = mockSupportThreads().find((row) => row.id === path[2]);
+      if (!thread)
+        return jsonErr(404, { message: "Support thread not found." });
+      return ok({
+        thread,
+        messages: mockSupportMessages(path[2]),
+        snapshot: {
+          linked: false,
+          country: null,
+          lastConversion: null,
+          openMissingOrders: 0,
+        },
+      });
+    }
+  }
+
   if (path[0] === "admin" && path[1] === "product-access") {
     if (path.length === 2) {
       return ok(mockProductAccessView());
@@ -2206,6 +2256,41 @@ async function handleMockPOST(
   searchParams: URLSearchParams,
 ): Promise<MockApiResult> {
   const specificPageTarget = specificPageTargetFromPath(path, joined);
+
+  if (
+    path[0] === "admin" &&
+    path[1] === "customer-inbox" &&
+    path[3] === "link" &&
+    path.length === 4
+  ) {
+    return ok({
+      thread: { ...mockSupportThreads()[0], linked: true, linkedHow: "admin" },
+      messages: mockSupportMessages(path[2]),
+      snapshot: {
+        linked: true,
+        country: "TH",
+        lastConversion: null,
+        openMissingOrders: 0,
+      },
+    });
+  }
+
+  if (
+    path[0] === "admin" &&
+    path[1] === "customer-inbox" &&
+    path[3] === "send" &&
+    path.length === 4
+  ) {
+    const text =
+      typeof body === "object" &&
+      body !== null &&
+      "body" in body &&
+      typeof (body as { body?: unknown }).body === "string"
+        ? (body as { body: string }).body.trim()
+        : "";
+    if (!text) return jsonErr(400, { message: "Reply body is required." });
+    return ok({ ok: true, providerMessageId: "out:mock" });
+  }
 
   // Notification inbox read-state. Shared across admins, exactly as the real API
   // behaves, so a module-level Set is the correct model rather than per-session.

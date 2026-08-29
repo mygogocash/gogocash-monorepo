@@ -126,6 +126,14 @@ railway variables --set 'R2_SECRET_ACCESS_KEY=<SET_ME: Cloudflare R2 S3 API toke
 # railway variables --set 'SALT_EDGE_SECRET=<SET_ME>' --service gogocash-api
 # Slip text OCR after QR miss. Literal 0 disables Tesseract. Worker parses.
 # railway variables --set 'SPEND_OCR_ENABLED=1' --service gogocash-worker
+
+# Customer inbox (LINE OA + Messenger). Preview first. Messaging API channel
+# is NOT LINE Login. Empty = HMAC 401 / Send 503. Never commit values.
+# railway variables --set 'LINE_MESSAGING_CHANNEL_SECRET=<SET_ME>' --service gogocash-api
+# railway variables --set 'LINE_MESSAGING_CHANNEL_TOKEN=<SET_ME>' --service gogocash-api
+# railway variables --set 'FACEBOOK_MESSENGER_VERIFY_TOKEN=<SET_ME>' --service gogocash-api
+# railway variables --set 'FACEBOOK_MESSENGER_APP_SECRET=<SET_ME>' --service gogocash-api
+# railway variables --set 'FACEBOOK_PAGE_ACCESS_TOKEN=<SET_ME>' --service gogocash-api
 ```
 
 ### Production URL producers

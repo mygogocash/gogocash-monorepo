@@ -27,6 +27,7 @@ export const RESOURCES = [
   // revoke the shared secrets used at ingest-time.
   "partner",
   "legal",
+  "inbox",
 ] as const;
 export type Resource = (typeof RESOURCES)[number];
 export type Action = "view" | "manage";
@@ -80,6 +81,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "conversion:manage",
     "legal:view",
     "legal:manage",
+    "inbox:manage",
   ],
   viewer: [...allView],
 };
@@ -110,6 +112,7 @@ const ROUTE_VIEW_PERMISSION: { prefix: string; permission: Permission }[] = [
   // match). Keep the two old prefixes in v1 so the redirect pages stay gated.
   { prefix: "/markets", permission: "adminUsers:manage" },
   { prefix: "/product-access", permission: "adminUsers:manage" },
+  { prefix: "/customer-inbox", permission: "inbox:view" },
   { prefix: "/users", permission: "users:view" },
   { prefix: "/membership", permission: "users:view" },
   { prefix: "/subscription", permission: "users:view" },

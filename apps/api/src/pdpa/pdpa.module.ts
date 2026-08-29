@@ -76,11 +76,13 @@ import {
   SpendCategorySchema,
 } from 'src/spend/schemas/spend-category.schema';
 import { SpendTx, SpendTxSchema } from 'src/spend/schemas/spend-tx.schema';
+import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
 
 @Module({
   imports: [
     EmailModule,
     MediaModule,
+    SupportInboxModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: DataExportRequest.name, schema: DataExportRequestSchema },

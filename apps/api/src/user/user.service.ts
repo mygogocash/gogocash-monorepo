@@ -17,6 +17,7 @@ import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-delet
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 import { ProductAccessService } from 'src/product-access/product-access.service';
 import { SpendImportService } from 'src/spend/spend-import.service';
+import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { InjectModel } from '@nestjs/mongoose';
@@ -179,6 +180,7 @@ export class UserService {
     private readonly goGoPassAccountLifecycle: GoGoPassAccountLifecycleService,
     @Optional() private readonly spendImport?: SpendImportService,
     @Optional() private readonly productAccess?: ProductAccessService,
+    @Optional() private readonly supportInbox?: SupportInboxService,
     @Optional() private readonly analytics?: AnalyticsService,
     @Optional()
     private readonly posthogPersonDeletion?: PosthogPersonDeletionService,
@@ -674,6 +676,16 @@ export class UserService {
       } catch (error) {
         this.deletionLogger.error(
           `Product-access grant purge failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      try {
+        await this.supportInbox?.deleteForUser(userIdHex);
+      } catch (error) {
+        this.deletionLogger.error(
+          `Support inbox purge failed for user ${userIdHex} — retrying next run`,
           error instanceof Error ? error.stack : String(error),
         );
         continue;

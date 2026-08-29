@@ -38,6 +38,7 @@ import { HomeLayoutModule } from './home-layout/home-layout.module';
 import { MarketAvailabilityModule } from './market-availability/market-availability.module';
 import { ProductAccessModule } from './product-access/product-access.module';
 import { SpendModule } from './spend/spend.module';
+import { SupportInboxModule } from './support-inbox/support-inbox.module';
 import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
 
 @Module({
@@ -54,6 +55,7 @@ import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
     PdpaModule,
     ProductAccessModule,
     SpendModule,
+    SupportInboxModule,
     CompareModule,
     GolinkModule,
     QuestTaskEngineModule,

@@ -83,6 +83,12 @@ export const ADMIN_NATIVE_WRITE_CAPABILITIES = {
    * not add this to ADMIN_NATIVE_WRITE_APPROVALS.
    */
   PRODUCT_ACCESS_WRITE: 'product.access',
+  /**
+   * POST /admin/customer-inbox/:threadId/send — replies on LINE OA / Messenger.
+   * Declared so native sessions stay refused until a separate review; do
+   * not add this to ADMIN_NATIVE_WRITE_APPROVALS.
+   */
+  SUPPORT_INBOX_SEND: 'support.inbox_send',
 } as const;
 
 export type AdminNativeWriteCapabilityName =

@@ -281,13 +281,18 @@ describe('API route inventory', () => {
     // +0 controllers / +1 path / +1 authenticated 2026-08-28:
     // POST /withdraw/coupons/lookup. Member lookup of a team withdraw-fee
     // coupon; remaining uses, no quantity increment.
+    // +2 controllers / +6 paths / +7 total / +3 public / +4 role_gated
+    // 2026-08-29: customer inbox. HMAC webhooks
+    // POST /webhooks/line-messaging, GET+POST /webhooks/facebook-messenger
+    // (public; signature/hub verify in service). Admin list/detail viewer,
+    // POST send + POST link support+.
     expect(inventory.counts).toEqual({
-      total: 460,
-      controllers: 71,
-      paths: 399,
-      public: 73,
+      total: 467,
+      controllers: 73,
+      paths: 405,
+      public: 76,
       authenticated: 106,
-      role_gated: 274,
+      role_gated: 278,
       partner_scoped: 1,
       internal: 6,
     });
@@ -551,6 +556,49 @@ describe('API route inventory', () => {
       classification: 'public',
       guards: [],
       roles: [],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/webhooks/line-messaging'),
+    ).toMatchObject({
+      classification: 'public',
+      guards: [],
+      roles: [],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/webhooks/facebook-messenger'),
+    ).toMatchObject({
+      classification: 'public',
+      guards: [],
+      roles: [],
+    });
+    expect(
+      findRoute(inventory, 'GET', '/webhooks/facebook-messenger'),
+    ).toMatchObject({
+      classification: 'public',
+      guards: [],
+      roles: [],
+    });
+    expect(findRoute(inventory, 'GET', '/admin/customer-inbox')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['viewer'],
+    });
+    expect(
+      findRoute(inventory, 'GET', '/admin/customer-inbox/{threadId}'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['viewer'],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/admin/customer-inbox/{threadId}/send'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['support'],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/admin/customer-inbox/{threadId}/link'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['support'],
     });
   });
 

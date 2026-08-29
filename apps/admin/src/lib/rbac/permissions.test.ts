@@ -26,6 +26,7 @@ describe("can", () => {
     expect(can("editor", "brands:manage")).toBe(true);
     expect(can("editor", "withdraw:manage")).toBe(false);
     expect(can("editor", "adminUsers:manage")).toBe(false);
+    expect(can("editor", "inbox:manage")).toBe(true);
   });
 
   it("viewer can only view", () => {
@@ -126,6 +127,7 @@ describe("permissionForRoute", () => {
     expect(permissionForRoute("/markets")).toBe("adminUsers:manage");
     expect(permissionForRoute("/markets/VN")).toBe("adminUsers:manage");
     expect(permissionForRoute("/product-access")).toBe("adminUsers:manage");
+    expect(permissionForRoute("/customer-inbox")).toBe("inbox:view");
     // `/markets` must not swallow the old Availability URL.
     expect(permissionForRoute("/market-availability")).toBe(
       "adminUsers:manage",

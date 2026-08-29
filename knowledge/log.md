@@ -8,6 +8,10 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-08-29** — Customer inbox: LINE `id_line` auto-link + admin attach;
+  read-only snapshot (country, last conversion, open missing orders).
+- **2026-08-28** — Added [customer-inbox](./product/customer-inbox.md): LINE OA
+  + Messenger DMs in admin `/customer-inbox`. Human Send. No LLM yet.
 - **2026-08-28** — GoGoSpend P1: autolog is approved cashback income (never GMV
   expense); LINE pie share unlocks after 20 successful imports; product-access
   last-good is per session so grants cannot leak across logins.

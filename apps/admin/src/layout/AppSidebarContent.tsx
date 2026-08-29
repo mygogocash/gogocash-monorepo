@@ -117,6 +117,12 @@ export const navItems: NavItem[] = [
         pro: false,
         permission: "users:view",
       },
+      {
+        name: "Customer inbox",
+        path: "/customer-inbox",
+        pro: false,
+        permission: "inbox:view",
+      },
     ],
   },
   {

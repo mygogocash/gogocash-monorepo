@@ -203,6 +203,29 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     implies: [viewOf("users")],
   }),
 
+  "inbox:view": entry({
+    id: "inbox:view",
+    label: "View customer inbox",
+    description:
+      "Read LINE Official Account and Facebook Messenger support threads.",
+    risk: "medium",
+    category: "customers",
+    resource: "inbox",
+    routes: ["/customer-inbox"],
+  }),
+  "inbox:manage": entry({
+    id: "inbox:manage",
+    label: "Reply in customer inbox",
+    description:
+      "Send replies on LINE OA and Messenger after reviewing the draft.",
+    includes: ["Send a reply the customer will see in chat"],
+    risk: "high",
+    category: "customers",
+    resource: "inbox",
+    routes: ["/customer-inbox"],
+    implies: [viewOf("inbox")],
+  }),
+
   "adminUsers:view": entry({
     id: "adminUsers:view",
     label: "View admin users",
@@ -680,7 +703,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     label: "Support",
     description:
       "Read everything and manage customer accounts; no withdrawal approve or role admin.",
-    permissions: [...allView, manageOf("users")],
+    permissions: [...allView, manageOf("users"), manageOf("inbox")],
   },
   {
     id: "finance_ops",

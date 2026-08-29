@@ -73,6 +73,39 @@ import { isStaticHostingClient } from "@/lib/isStaticHostingClient";
 import { AxiosRequestConfig } from "axios";
 import { isValidRewardIdempotencyKey } from "@/lib/rewardGrantCommand";
 
+export type CustomerInboxThread = {
+  id: string;
+  channel: "line_oa" | "messenger";
+  channelUserId: string;
+  gogocashUserId: string | null;
+  linked: boolean;
+  linkedHow: string | null;
+  status: string;
+  lastInboundAt: string;
+  messagingWindowEndsAt: string | null;
+};
+
+export type CustomerInboxSnapshot = {
+  linked: boolean;
+  country: string | null;
+  lastConversion: { status: string; at: string | null } | null;
+  openMissingOrders: number;
+};
+
+export type CustomerInboxMessage = {
+  id: string;
+  direction: "inbound" | "outbound";
+  body: string;
+  createdAt: string;
+  sentByAdminId: string | null;
+};
+
+export type CustomerInboxThreadDetail = {
+  thread: CustomerInboxThread;
+  messages: CustomerInboxMessage[];
+  snapshot: CustomerInboxSnapshot;
+};
+
 /** One market's recorded row, with the provenance the panel displays. */
 export type MarketAvailabilityRecord = {
   market: string;
@@ -1386,6 +1419,58 @@ class ApiClient {
       method: "PATCH",
       headers,
       body: JSON.stringify(input),
+    });
+  }
+
+  async listCustomerInbox(token?: string): Promise<CustomerInboxThread[]> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request<CustomerInboxThread[]>("/admin/customer-inbox", {
+      method: "GET",
+      headers,
+    });
+  }
+
+  async getCustomerInboxThread(
+    threadId: string,
+    token?: string,
+  ): Promise<CustomerInboxThreadDetail> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request<CustomerInboxThreadDetail>(
+      `/admin/customer-inbox/${threadId}`,
+      { method: "GET", headers },
+    );
+  }
+
+  async linkCustomerInboxThread(
+    threadId: string,
+    userId: string,
+    token?: string,
+  ): Promise<CustomerInboxThreadDetail> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request<CustomerInboxThreadDetail>(
+      `/admin/customer-inbox/${threadId}/link`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ userId }),
+      },
+    );
+  }
+
+  async sendCustomerInboxReply(
+    threadId: string,
+    body: string,
+    token?: string,
+  ): Promise<{ ok: true; providerMessageId: string }> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request(`/admin/customer-inbox/${threadId}/send`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ body }),
     });
   }
 

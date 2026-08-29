@@ -35,6 +35,12 @@ const ALLOWED_NON_CLASS_BODIES: ReadonlyArray<{
     reason:
       'Salt Edge success/notify JSON; verified by re-GET connection, shape owned by Salt Edge',
   },
+  {
+    file: 'support-inbox/support-webhook.controller.ts',
+    snippet: '@Body() payload: unknown',
+    reason:
+      'LINE/Messenger provider JSON; HMAC verified on rawBody before persist',
+  },
 ];
 
 const BODY_LINE =
