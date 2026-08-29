@@ -71,7 +71,13 @@ export class GototrackActivationEvent {
   @Prop({ required: true })
   source: string;
 
-  @Prop({ required: true })
+  /**
+   * Empty string is the in-flight reservation marker: activate inserts the
+   * unique (user, detection_event) claim before Involve mint, then patches
+   * the tracking URL. Mongoose `required: true` treats '' as missing and
+   * 500s POST /gototrack/activate before mint (production 2026-08-29).
+   */
+  @Prop({ type: String, default: '' })
   deeplink: string;
 
   @Prop({ required: false })
