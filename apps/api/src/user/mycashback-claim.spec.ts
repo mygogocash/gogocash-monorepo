@@ -186,4 +186,13 @@ describe('uniqueClaimDeliveryEmail', () => {
     ).toBeNull();
     expect(uniqueClaimDeliveryEmail([])).toBeNull();
   });
+
+  it('returns null when one phone hit has email and a sibling has none', () => {
+    expect(
+      uniqueClaimDeliveryEmail([
+        { id: 'a', email: 'owner@gogocash.co', phoneNumber: '0812345678' },
+        { id: 'b', phoneNumber: '0812345678' },
+      ]),
+    ).toBeNull();
+  });
 });

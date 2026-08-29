@@ -158,6 +158,62 @@ describe('AdminMyCashbackClaimService', () => {
     expect(emailService.sendOtp).not.toHaveBeenCalled();
   });
 
+  it('requestClaim > given a phone cluster with a blank-email sibling > then it refuses', async () => {
+    stubFind([
+      {
+        _id: new Types.ObjectId(ACCOUNT_ID),
+        phoneNumber: '0812345678',
+        email: 'owner@gogocash.co',
+      },
+      {
+        _id: new Types.ObjectId(OTHER_USER),
+        phoneNumber: '0812345678',
+      },
+    ]);
+
+    await expect(
+      service.requestClaim(
+        actor,
+        {
+          userId: USER_ID,
+          channel: 'phone',
+          target: '0812345678',
+        },
+        HQ_ACCESS,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(emailService.sendOtp).not.toHaveBeenCalled();
+    expect(otpModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('requestClaim > given a mixed-case stored email > then it still sends', async () => {
+    stubFind([
+      {
+        _id: new Types.ObjectId(ACCOUNT_ID),
+        email: 'Owner@gogocash.co',
+      },
+    ]);
+    otpModel.findOneAndUpdate.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({}),
+    });
+    emailService.sendOtp.mockResolvedValue(undefined);
+    adminActivity.append.mockResolvedValue(undefined);
+
+    await service.requestClaim(
+      actor,
+      {
+        userId: USER_ID,
+        channel: 'email',
+        target: 'Owner@gogocash.co',
+      },
+      HQ_ACCESS,
+    );
+
+    expect(myCashbackModel.find).toHaveBeenCalledWith({
+      email: { $in: ['owner@gogocash.co', 'Owner@gogocash.co'] },
+    });
+  });
+
   it('verifyClaim > given a wrong code > then it refuses without writing a link', async () => {
     stubFind([
       {
@@ -219,6 +275,7 @@ describe('AdminMyCashbackClaimService', () => {
     });
     userModel.findOne.mockReturnValue({
       select: jest.fn().mockReturnValue({
+        session: jest.fn().mockReturnThis(),
         lean: jest.fn().mockReturnValue({
           exec: jest.fn().mockResolvedValue(null),
         }),
@@ -280,6 +337,7 @@ describe('AdminMyCashbackClaimService', () => {
     });
     userModel.findOne.mockReturnValue({
       select: jest.fn().mockReturnValue({
+        session: jest.fn().mockReturnThis(),
         lean: jest.fn().mockReturnValue({
           exec: jest.fn().mockResolvedValue({
             _id: new Types.ObjectId(OTHER_USER),

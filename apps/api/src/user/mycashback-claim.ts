@@ -164,12 +164,12 @@ export const MAX_ACCOUNTS_PER_CLAIM = 20;
 export function uniqueClaimDeliveryEmail(
   candidates: readonly ClaimCandidate[],
 ): string | null {
-  const emails = new Set<string>();
-  for (const candidate of candidates) {
-    const email = normalizeClaimEmail(candidate.email);
-    if (email) emails.add(email);
-  }
-  if (emails.size !== 1) return null;
-  const [email] = emails;
-  return email ?? null;
+  if (candidates.length === 0) return null;
+  const emails = candidates.map((candidate) =>
+    normalizeClaimEmail(candidate.email),
+  );
+  if (emails.some((email) => !email)) return null;
+  const unique = new Set(emails);
+  if (unique.size !== 1) return null;
+  return emails[0] ?? null;
 }

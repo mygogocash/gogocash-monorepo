@@ -77,8 +77,9 @@ export class AdminMyCashbackClaimService {
   ): Promise<{ success: true; message: string }> {
     const userId = await this.requireInScopeUser(dto.userId, access);
     const channel = dto.channel === 'phone' ? 'phone' : 'email';
-    const target = this.normalizeTarget(channel, dto.target);
-    const candidates = await this.resolveCandidates(channel, target);
+    const rawTarget = dto.target.trim();
+    const target = this.normalizeTarget(channel, rawTarget);
+    const candidates = await this.resolveCandidates(channel, target, rawTarget);
     if (candidates.length === 0) {
       throw new NotFoundException(
         'No MyCashback account matches that contact.',
@@ -175,11 +176,26 @@ export class AdminMyCashbackClaimService {
       throw new BadRequestException('Invalid code');
     }
 
-    const candidates = await this.resolveCandidates(channel, target);
+    const candidates = await this.resolveCandidates(
+      channel,
+      target,
+      dto.target.trim(),
+    );
     const deliveryEmail =
       channel === 'email' ? target : uniqueClaimDeliveryEmail(candidates);
     if (!deliveryEmail || deliveryEmail !== doc.deliveryEmail) {
       throw new BadRequestException('No active code. Request a new one.');
+    }
+    const toLink =
+      channel === 'email'
+        ? candidates
+        : candidates.filter(
+            (row) => normalizeClaimEmail(row.email) === deliveryEmail,
+          );
+    if (toLink.length > MAX_ACCOUNTS_PER_CLAIM) {
+      throw new ConflictException(
+        'This contact is linked to too many MyCashback accounts to claim automatically.',
+      );
     }
 
     const session = await this.connection.startSession();
@@ -190,7 +206,7 @@ export class AdminMyCashbackClaimService {
     };
     try {
       await session.withTransaction(async () => {
-        result = await this.linkAccounts(userId, candidates, actor, session);
+        result = await this.linkAccounts(userId, toLink, actor, session);
         doc.verified = true;
         doc.otpHash = CONSUMED_OTP_HASH;
         doc.verifiedAt = new Date();
@@ -261,6 +277,7 @@ export class AdminMyCashbackClaimService {
   private async resolveCandidates(
     channel: AdminMyCashbackClaimChannel,
     provenContact: string,
+    rawTarget: string,
   ): Promise<ClaimCandidate[]> {
     let docs: Array<ClaimCandidate & { _id: unknown }> = [];
     if (channel === 'phone') {
@@ -273,7 +290,7 @@ export class AdminMyCashbackClaimService {
         .lean()
         .exec()) as unknown as Array<ClaimCandidate & { _id: unknown }>;
     } else {
-      const values = [...new Set([provenContact, String(provenContact)])];
+      const values = [...new Set([provenContact, rawTarget.trim()])];
       docs = (await this.myCashbackModel
         .find({ email: { $in: values } })
         .select({ phoneNumber: 1, email: 1 })
@@ -297,6 +314,11 @@ export class AdminMyCashbackClaimService {
         `Admin MyCashback claim query returned ${rejected.length} row(s) that failed the exact ${channel} re-check.`,
       );
     }
+    if (claimable.length > MAX_ACCOUNTS_PER_CLAIM) {
+      throw new ConflictException(
+        'This contact is linked to too many MyCashback accounts to claim automatically.',
+      );
+    }
     return mapped.filter((row) => claimable.includes(row.id));
   }
 
@@ -316,6 +338,7 @@ export class AdminMyCashbackClaimService {
       const holder = await this.userModel
         .findOne({ mycashback_linked_ids: objectId })
         .select({ _id: 1 })
+        .session(session)
         .lean()
         .exec();
       if (holder) {
@@ -326,29 +349,21 @@ export class AdminMyCashbackClaimService {
         }
         continue;
       }
-      try {
-        await this.userModel
-          .updateOne(
-            { _id: userId },
-            {
-              $addToSet: { mycashback_linked_ids: objectId },
-              $set: {
-                mycashback_linked_at: now,
-                mycashback_linked_by: `admin:${actor.id}`,
-              },
-              $unset: { mycashback_link_released_at: 1 },
+      await this.userModel
+        .updateOne(
+          { _id: userId },
+          {
+            $addToSet: { mycashback_linked_ids: objectId },
+            $set: {
+              mycashback_linked_at: now,
+              mycashback_linked_by: `admin:${actor.id}`,
             },
-            { session },
-          )
-          .exec();
-        linked.push(candidate.id);
-      } catch (error) {
-        if ((error as { code?: number })?.code === 11000) {
-          conflicted.push(candidate.id);
-          continue;
-        }
-        throw error;
-      }
+            $unset: { mycashback_link_released_at: 1 },
+          },
+          { session },
+        )
+        .exec();
+      linked.push(candidate.id);
     }
 
     return { linked, conflicted, alreadyLinked };
