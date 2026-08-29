@@ -627,6 +627,32 @@ describe('InvolveService', () => {
       expect(deeplinkModel.create).not.toHaveBeenCalled();
     });
 
+    it('createAffiliate > given a catalogue row that is no longer live > then refuses without a provider call (#2156)', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.findOne.mockResolvedValue(null);
+      const liveMiss = query(null);
+      const deadHit = query({ _id: new Types.ObjectId(), offer_id: 4896 });
+      offerModel.findOne.mockImplementation((filter: Record<string, unknown>) =>
+        filter && Object.prototype.hasOwnProperty.call(filter, 'partner_availability')
+          ? liveMiss
+          : deadHit,
+      );
+
+      await expect(
+        service.createAffiliate(
+          {
+            offer_id: 4896,
+            merchant_id: 103742,
+            deeplink: 'https://merchant.example/gone',
+          } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({ status: 422 });
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+      expect(deeplinkModel.create).not.toHaveBeenCalled();
+    });
+
     it('createAffiliate > given a different destination hash > then mints and persists a separate exact target', async () => {
       const user = { _id: new Types.ObjectId() };
       userModel.findOne.mockResolvedValue(user);

@@ -1290,6 +1290,7 @@ describe('OfferService', () => {
         disabled: { $ne: true },
         status: { $nin: ['pending_review', 'rejected'] },
         partner_availability: { $ne: 'unavailable' },
+        source: { $ne: 'manual' },
       });
       expect(query.select).toHaveBeenCalledWith(
         expect.stringContaining('tracking_link'),

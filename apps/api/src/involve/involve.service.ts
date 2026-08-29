@@ -2186,11 +2186,13 @@ export class InvolveService implements OnModuleInit {
     ownerToken: string,
     attemptToken: string,
   ): Promise<DeeplinkCacheRow> {
+    const involveSource = { source: { $in: ['involve', null] } };
     const storedOffer = await this.offerModel
       .findOne(
         {
           offer_id: identity.offer_id,
-          source: { $in: ['involve', null] },
+          ...involveSource,
+          ...ACTIVE_OFFER_FILTER,
         },
         'offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id consecutive_mint_failures mint_circuit_last_failure_at',
       )
@@ -2206,6 +2208,24 @@ export class InvolveService implements OnModuleInit {
         consecutive_mint_failures?: number;
         mint_circuit_last_failure_at?: Date | null;
       } | null>();
+    if (!storedOffer) {
+      // #2156 — a delisted/disabled row must not mint under the caller's
+      // leftover offer_id. A total miss (tests, brand-new ids) still falls
+      // through to identity ids.
+      const dead = await this.offerModel
+        .findOne(
+          { offer_id: identity.offer_id, ...involveSource },
+          '_id',
+        )
+        .lean();
+      if (dead) {
+        throw new UnprocessableEntityException({
+          message:
+            'This cashback program is not available right now. Please try another shop.',
+          code: 'PROVIDER_PROGRAM_UNAVAILABLE',
+        });
+      }
+    }
     assertBrandMintCircuitAllowsAttempt(storedOffer);
     const liveIds = storedOffer ? liveInvolveGenerateIds(storedOffer) : null;
     const providerInput = {

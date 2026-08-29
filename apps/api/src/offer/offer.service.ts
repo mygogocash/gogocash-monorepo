@@ -1187,7 +1187,15 @@ export class OfferService implements OnApplicationBootstrap {
       return null;
     }
     const offer = await this.offerModel
-      .findOne({ _id: id, ...ACTIVE_OFFER_FILTER } as any)
+      .findOne({
+        _id: id,
+        ...ACTIVE_OFFER_FILTER,
+        // #2156 — paste-URL / `source: 'manual'` rows cannot mint. Shop
+        // detail must 404 them the same way the list already omits dead
+        // Involve inventory, or a cached/deeplinked id keeps sending
+        // members into a 100% failing activate.
+        source: { $ne: 'manual' },
+      } as any)
       .select(PUBLIC_OFFER_DETAIL_SELECT)
       .lean();
     const [presentedOffer] = await this.projectLinkedBrandPresentation([offer]);
