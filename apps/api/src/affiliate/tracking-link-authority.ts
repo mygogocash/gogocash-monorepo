@@ -43,6 +43,27 @@ export function configuredTrackingAuthorities(value: unknown): string[] {
     .filter((item) => trustedAuthorityHost(item) !== null);
 }
 
+/**
+ * Catalogue-evidenced Involve redirect hosts (#2155 / #2149).
+ *
+ * Counts from the live 191-offer catalogue on 2026-08-29: invl.me 158,
+ * invl.us 15, invl.app 12, invle.co 2, miniurl.app 2, invol.co 1, invl.io 1.
+ * Mint and hop classification MUST read this same list so a host trusted in
+ * one file cannot be rejected in the other.
+ *
+ * `INVOLVE_TRACKING_HOSTS` remains an ops escape hatch for a host that
+ * appears before the next release. Do not add inferred hosts here.
+ */
+export const INVOLVE_TRUSTED_TRACKING_HOSTS = [
+  'invol.co',
+  'invl.me',
+  'invl.us',
+  'invl.app',
+  'invle.co',
+  'invl.io',
+  'miniurl.app',
+] as const;
+
 /** Involve-owned redirect authorities used by API mints and cached Xtra rows. */
 export function isTrustedInvolveTrackingLink(
   deeplink: string,
@@ -50,10 +71,7 @@ export function isTrustedInvolveTrackingLink(
 ): boolean {
   return belongsToTrustedTrackingAuthority(deeplink, [
     offerTrackingLink,
-    // Involve's public help centre documents invol.co tracking links. invl.me
-    // is the shortened form already used by GoGoCash's approved inventory.
-    'invol.co',
-    'invl.me',
+    ...INVOLVE_TRUSTED_TRACKING_HOSTS,
     ...configuredTrackingAuthorities(process.env.INVOLVE_TRACKING_HOSTS),
   ]);
 }

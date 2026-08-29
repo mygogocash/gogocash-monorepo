@@ -93,6 +93,10 @@ railway variables --set 'REVENUECAT_RESTORE_BEHAVIOR=keep_original' --service go
 railway variables --set 'FIREBASE_PROJECT_ID=<SET_ME: e.g. gogocash-staging-637d5>' --service gogocash-api
 railway variables --set 'INVOLVE_SECRET=<SET_ME>' --service gogocash-api
 railway variables --set 'INVOLVE_POSTBACK_SECRET=<SET_ME: openssl rand -hex 32 — FAILS CLOSED if empty>' --service gogocash-api
+# Optional extra Involve redirect hosts. Catalogue hosts (incl. miniurl.app /
+# invl.us / invl.app) live in code as of #2155. Unset is the correct production
+# state; this is only an escape hatch for a host Involve adds before a release.
+# railway variables --set 'INVOLVE_TRACKING_HOSTS=' --service gogocash-api
 railway variables --set 'OPTIMISE_POSTBACK_SECRET=<SET_ME: openssl rand -hex 32 — FAILS CLOSED on /optimise/postback; pull cron unaffected>' --service gogocash-api
 railway variables --set 'ACCESSTRADE_POSTBACK_SECRET=<SET_ME: openssl rand -hex 32 — FAILS CLOSED on /accesstrade/postback>' --service gogocash-api
 # Partner Program (#1060): AES-256-GCM KEK for optional partner HMAC signing-secret envelopes.

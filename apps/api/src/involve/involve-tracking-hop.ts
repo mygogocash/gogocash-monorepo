@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { INVOLVE_TRUSTED_TRACKING_HOSTS } from 'src/affiliate/tracking-link-authority';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 
 /**
@@ -20,12 +21,7 @@ export type InvolveTrackingHopInput = {
   body?: string | null;
 };
 
-const INVOLVE_TRACKING_HOSTS = new Set([
-  'invl.me',
-  'invl.app',
-  'invol.co',
-  'involve.asia',
-]);
+const INVOLVE_TRACKING_HOSTS = new Set<string>(INVOLVE_TRUSTED_TRACKING_HOSTS);
 
 const PAUSED_INTERSTITIAL = /is not available\s*-\s*special offer for you/i;
 
