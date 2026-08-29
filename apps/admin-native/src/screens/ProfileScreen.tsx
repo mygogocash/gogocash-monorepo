@@ -34,10 +34,9 @@ export type ProfileScreenProps = {
 /**
  * Shows the ACTUAL signed-in admin, not placeholders.
  *
- * The web /profile renders hardcoded strings — it never reads the session, so
- * every operator sees the same fictional name and email. Porting that verbatim
- * would carry the bug across, so this binds to useAdminSession instead, which
- * already holds the identity returned by native/login.
+ * Binds to useAdminSession (the identity returned by native/login) plus
+ * GET /admin/profile for markets. The web /profile now does the same — it
+ * stopped rendering TailAdmin placeholders.
  *
  * Only identity is shown. The hook deliberately does not expose the access or
  * refresh token, so there is nothing here that could leak one into a screenshot

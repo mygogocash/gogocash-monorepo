@@ -1379,6 +1379,20 @@ function handleMockGET(
     return ok(paginate(filtered, page, limit));
   }
 
+  if (joined === "admin/profile") {
+    const user = mockAdminUsers[0];
+    return ok({
+      _id: user._id,
+      username: user.username,
+      email: user.email,
+      role: user.role,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+      scope: user.scope,
+      countrySet: user.countrySet,
+    });
+  }
+
   if (path[0] === "admin" && path.length === 2) {
     const user = mockAdminUsers.find((u) => u._id === path[1]);
     if (user) return ok(user);
@@ -2075,17 +2089,16 @@ function handleMockGET(
   }
 
   if (joined === "auth/profile") {
+    const user = mockAdminUsers[0];
     return ok({
-      _id: "a1",
-      username: "admin",
-      email: "admin@gogocash.co",
-      password: "hashed",
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      __v: 0,
-      scope: { kind: "hq" },
-      countrySet: "all",
-      token: DEFAULT_MOCK_ACCESS_TOKEN,
+      _id: user._id,
+      username: user.username,
+      email: user.email,
+      role: user.role,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+      scope: user.scope,
+      countrySet: user.countrySet,
     });
   }
 
@@ -2256,6 +2269,30 @@ async function handleMockPOST(
   searchParams: URLSearchParams,
 ): Promise<MockApiResult> {
   const specificPageTarget = specificPageTargetFromPath(path, joined);
+
+  if (joined === "admin/change-password") {
+    const b = (body || {}) as {
+      currentPassword?: unknown;
+      password?: unknown;
+    };
+    const currentPassword = String(b.currentPassword ?? "");
+    const password = String(b.password ?? "");
+    if (!currentPassword || password.length < 8) {
+      return jsonErr(400, {
+        message:
+          "Current password and a new password of at least 8 characters are required",
+      });
+    }
+    if (currentPassword === password) {
+      return jsonErr(400, {
+        message: "New password must be different from the current password",
+      });
+    }
+    if (currentPassword !== "1234" && currentPassword !== "hashed") {
+      return jsonErr(401, { message: "Current password is incorrect" });
+    }
+    return ok({ message: "Password updated. Please sign in again." });
+  }
 
   if (
     path[0] === "admin" &&
@@ -5007,6 +5044,31 @@ async function handleMockPATCH(
     return ok({ success: true, data: { offerId: id, deeplink } });
   }
 
+  if (joined === "admin/profile") {
+    const username = String(b.username ?? "").trim();
+    if (username.length < 2 || username.length > 80) {
+      return jsonErr(400, {
+        message: "Display name must be between 2 and 80 characters",
+      });
+    }
+    mockAdminUsers[0] = {
+      ...mockAdminUsers[0],
+      username,
+      updatedAt: new Date().toISOString(),
+    };
+    const user = mockAdminUsers[0];
+    return ok({
+      _id: user._id,
+      username: user.username,
+      email: user.email,
+      role: user.role,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+      scope: user.scope,
+      countrySet: user.countrySet,
+    });
+  }
+
   if (path[0] === "admin" && path.length === 2) {
     const idx = mockAdminUsers.findIndex((u) => u._id === path[1]);
     if (idx === -1) return jsonErr(404, { message: "Admin user not found" });
@@ -5271,6 +5333,10 @@ function requiredWritePermission(
 ): Permission | null {
   if (m === "GET") return null;
   if (WRITE_READ_ALLOWLIST.has(joined)) return null;
+  // Self-service identity: any signed-in admin, matching GET /admin/profile.
+  if (joined === "admin/profile" || joined === "admin/change-password") {
+    return null;
+  }
 
   const p0 = path[0];
   const p1 = path[1];

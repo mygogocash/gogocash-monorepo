@@ -16,6 +16,7 @@ import type { AdminGeoScope, AdminRegionRecord } from "@/lib/rbac/geoScope";
 import {
   LoginRequest,
   LoginResponse,
+  AdminProfileResponse,
   RegisterRequest,
   RegisterResponse,
   ApiError,
@@ -1079,10 +1080,10 @@ class ApiClient {
     });
   }
 
-  async getProfile(token?: string): Promise<LoginResponse> {
+  async getProfile(token?: string): Promise<AdminProfileResponse> {
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
-    return this.request<LoginResponse>("/auth/profile", {
+    return this.request<AdminProfileResponse>("/admin/profile", {
       method: "GET",
       headers,
     });
@@ -1134,15 +1135,14 @@ class ApiClient {
     });
   }
 
-  // User management endpoints
   async updateProfile(
-    userData: Partial<{ name: string; email: string; avatar: string }>,
+    userData: { username: string },
     token?: string,
-  ): Promise<LoginResponse> {
+  ): Promise<AdminProfileResponse> {
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
-    return this.request<LoginResponse>("/user/profile", {
-      method: "PUT",
+    return this.request<AdminProfileResponse>("/admin/profile", {
+      method: "PATCH",
       headers,
       body: JSON.stringify(userData),
     });
@@ -1150,15 +1150,14 @@ class ApiClient {
 
   async changePassword(
     passwordData: {
-      current_password: string;
+      currentPassword: string;
       password: string;
-      password_confirmation: string;
     },
     token?: string,
   ): Promise<{ message: string }> {
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
-    return this.request<{ message: string }>("/user/change-password", {
+    return this.request<{ message: string }>("/admin/change-password", {
       method: "POST",
       headers,
       body: JSON.stringify(passwordData),

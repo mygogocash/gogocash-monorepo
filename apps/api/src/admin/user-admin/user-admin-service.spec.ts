@@ -59,6 +59,136 @@ describe('UserAdminService activity provenance', () => {
   });
 });
 
+describe('UserAdminService own-profile updates', () => {
+  const actor = { id: '507f1f77bcf86cd799439011', label: 'owner@gogocash.co' };
+
+  it('updateOwnProfile > given a display name > then it writes username only and records the previous name', async () => {
+    const previous = {
+      _id: actor.id,
+      email: 'owner@gogocash.co',
+      username: 'owner',
+      role: 'superadmin',
+    };
+    const updated = {
+      ...previous,
+      username: 'Kunanon',
+      toObject: () => ({
+        _id: actor.id,
+        email: 'owner@gogocash.co',
+        username: 'Kunanon',
+        role: 'superadmin',
+      }),
+    };
+    const append = jest.fn().mockResolvedValue(undefined);
+    const findById = jest.fn().mockReturnValue({
+      exec: jest.fn().mockResolvedValue(previous),
+    });
+    const findByIdAndUpdate = jest.fn().mockReturnValue({
+      exec: jest.fn().mockResolvedValue(updated),
+    });
+    const service = new UserAdminService(
+      { findById, findByIdAndUpdate } as never,
+      {} as never,
+      { append } as never,
+    );
+
+    const result = await service.updateOwnProfile(
+      actor.id,
+      '  Kunanon  ',
+      actor,
+    );
+
+    expect(findByIdAndUpdate).toHaveBeenCalledWith(
+      actor.id,
+      { $set: { username: 'Kunanon' } },
+      { returnDocument: 'after' },
+    );
+    expect(result).toEqual(
+      expect.objectContaining({
+        username: 'Kunanon',
+        email: 'owner@gogocash.co',
+      }),
+    );
+    expect(result).not.toHaveProperty('password');
+    expect(append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'admin_user.profile_updated',
+        metadata: expect.objectContaining({
+          previous_username: 'owner',
+          username: 'Kunanon',
+        }),
+      }),
+    );
+  });
+
+  it('changeOwnPassword > given the wrong current password > then it refuses without writing', async () => {
+    const password = await bcrypt.hash('old-secret', 4);
+    const exec = jest.fn().mockResolvedValue({
+      _id: actor.id,
+      email: 'owner@gogocash.co',
+      password,
+    });
+    const updateOne = jest.fn();
+    const service = new UserAdminService(
+      {
+        findById: jest.fn().mockReturnValue({
+          select: jest.fn().mockReturnValue({ exec }),
+        }),
+        updateOne,
+      } as never,
+      {} as never,
+      { append: jest.fn() } as never,
+    );
+
+    await expect(
+      service.changeOwnPassword(actor.id, 'nope', 'new-secret-1', actor),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(updateOne).not.toHaveBeenCalled();
+  });
+
+  it('changeOwnPassword > given the current password > then it hashes, bumps session_version, and does not log the secret', async () => {
+    const password = await bcrypt.hash('old-secret', 4);
+    const append = jest.fn().mockResolvedValue(undefined);
+    const exec = jest.fn().mockResolvedValue({
+      _id: actor.id,
+      email: 'owner@gogocash.co',
+      password,
+    });
+    const updateOne = jest.fn().mockReturnValue({
+      exec: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+    });
+    const service = new UserAdminService(
+      {
+        findById: jest.fn().mockReturnValue({
+          select: jest.fn().mockReturnValue({ exec }),
+        }),
+        updateOne,
+      } as never,
+      {} as never,
+      { append } as never,
+    );
+
+    const result = await service.changeOwnPassword(
+      actor.id,
+      'old-secret',
+      'new-secret-1',
+      actor,
+    );
+
+    const patch = updateOne.mock.calls[0][1] as {
+      $set: { password: string };
+      $inc: { session_version: number };
+    };
+    expect(patch.$inc.session_version).toBe(1);
+    expect(await bcrypt.compare('new-secret-1', patch.$set.password)).toBe(
+      true,
+    );
+    expect(JSON.stringify(append.mock.calls)).not.toContain('old-secret');
+    expect(JSON.stringify(append.mock.calls)).not.toContain('new-secret-1');
+    expect(result.message).toMatch(/sign in again/i);
+  });
+});
+
 describe('UserAdminService remember-me session length', () => {
   const PASSWORD = 'secret-pass';
   const buildLoginService = async () => {

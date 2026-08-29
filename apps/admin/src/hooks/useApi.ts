@@ -155,20 +155,13 @@ export function useApi() {
     return apiCall(() => apiClient.getProfile());
   };
 
-  const updateProfile = async (
-    userData: Partial<{
-      name: string;
-      email: string;
-      avatar: string;
-    }>,
-  ) => {
+  const updateProfile = async (userData: { username: string }) => {
     return apiCall(() => apiClient.updateProfile(userData));
   };
 
   const changePassword = async (passwordData: {
-    current_password: string;
+    currentPassword: string;
     password: string;
-    password_confirmation: string;
   }) => {
     return apiCall(() => apiClient.changePassword(passwordData));
   };

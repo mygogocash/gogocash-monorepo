@@ -285,11 +285,12 @@ export default async function SupportPage(props: DefaultAppPageProps) {
             </h2>
             <p className="text-sm text-gray-600 dark:text-gray-400">
               Click your name in the header to open the menu.{" "}
-              <strong>Edit profile</strong> and{" "}
-              <strong>Account settings</strong> take you to your profile page
-              where you can update your details. Use <strong>Support</strong>{" "}
-              (this page) anytime you need a reminder of how the admin panel
-              works. <strong>Sign out</strong> when you are done.
+              <strong>Edit profile</strong> shows the account you signed in
+              with. <strong>Account settings</strong> is where you change your
+              display name and password — those saves go to the API, they are
+              not template placeholders. Use <strong>Support</strong> (this
+              page) anytime you need a reminder of how the admin panel works.{" "}
+              <strong>Sign out</strong> when you are done.
             </p>
           </section>
 

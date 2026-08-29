@@ -45,6 +45,18 @@ describe("admin/role-management API enforcement", () => {
     expect(res.status).toBe(403);
   });
 
+  it("lets a viewer change their own display name and password", async () => {
+    const name = await req("PATCH", ["admin", "profile"], "viewer", {
+      username: "Operator",
+    });
+    expect(name.status).toBe(200);
+    const password = await req("POST", ["admin", "change-password"], "viewer", {
+      currentPassword: "1234",
+      password: "new-secret-1",
+    });
+    expect(password.status).toBe(200);
+  });
+
   it("lets super_admin read roles", async () => {
     const res = await req("GET", ["admin", "roles"], "super_admin");
     expect(res.status).toBe(200);

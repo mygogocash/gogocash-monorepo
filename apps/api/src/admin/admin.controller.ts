@@ -61,8 +61,10 @@ import {
   AcceptInviteDto,
   AdminForgotPasswordDto,
   AdminResetPasswordDto,
+  ChangeAdminPasswordDto,
   ClosedBetaInviteDto,
   InviteAdminUserDto,
+  PatchAdminProfileDto,
 } from './dto/admin-auth.dto';
 import { ApiBearerAuth, ApiBody, ApiSecurity } from '@nestjs/swagger';
 import { parseOfferDisplayTagsField } from 'src/offer/offer-display-tags.util';
@@ -387,6 +389,51 @@ export class AdminController {
     const profile = await this.userAdminService.findById(user?.sub);
     const presented = await this.adminScope.presentUser(profile);
     return this.withPermissions(presented);
+  }
+
+  /**
+   * Self-service display name. Must be declared before `PATCH :id` so Nest
+   * does not treat `profile` as an admin-user id (that route is superadmin-only).
+   */
+  @UseGuards(RateLimitGuard, AuthAdminGuard, RolesGuard)
+  @RateLimit({ windowMs: 60_000, max: 10 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: PatchAdminProfileDto })
+  @Roles('viewer')
+  @Patch('profile')
+  async updateOwnProfile(
+    @Req() req: Request,
+    @Body(adminAuthValidation) body: PatchAdminProfileDto,
+  ) {
+    const actor = requireAdminActor(req);
+    const updated = await this.userAdminService.updateOwnProfile(
+      actor.id,
+      body.username,
+      actor,
+    );
+    const presented = await this.adminScope.presentUser(updated);
+    return this.withPermissions(presented);
+  }
+
+  @UseGuards(RateLimitGuard, AuthAdminGuard, RolesGuard)
+  @RateLimit({ windowMs: 60_000, max: 5 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: ChangeAdminPasswordDto })
+  @Roles('viewer')
+  @Post('change-password')
+  changeOwnPassword(
+    @Req() req: Request,
+    @Body(adminAuthValidation) body: ChangeAdminPasswordDto,
+  ) {
+    const actor = requireAdminActor(req);
+    return this.userAdminService.changeOwnPassword(
+      actor.id,
+      body.currentPassword,
+      body.password,
+      actor,
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)

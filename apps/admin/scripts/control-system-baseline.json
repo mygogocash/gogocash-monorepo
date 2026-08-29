@@ -136,6 +136,16 @@
       "token": "dark:border-gray-700"
     },
     {
+      "file": "src/components/account/AdminIdentityCard.tsx",
+      "rule": "off-system-surface",
+      "token": "dark:bg-gray-800"
+    },
+    {
+      "file": "src/components/account/AdminIdentityCard.tsx",
+      "rule": "off-system-surface",
+      "token": "dark:border-gray-700"
+    },
+    {
       "file": "src/components/activity/PlatformActivityTable.tsx",
       "rule": "off-system-surface",
       "token": "dark:border-gray-700"
@@ -997,101 +1007,6 @@
     },
     {
       "file": "src/components/partners/PartnersTable.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:border-gray-700"
-    },
-    {
-      "file": "src/components/user-profile/UserAddressCard.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/user-profile/UserAddressCard.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:border-gray-700"
-    },
-    {
-      "file": "src/components/user-profile/UserAddressCard.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:border-gray-700"
-    },
-    {
-      "file": "src/components/user-profile/UserInfoCard.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/user-profile/UserInfoCard.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:border-gray-700"
-    },
-    {
-      "file": "src/components/user-profile/UserInfoCard.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:border-gray-700"
-    },
-    {
-      "file": "src/components/user-profile/UserMetaCard.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-700"
-    },
-    {
-      "file": "src/components/user-profile/UserMetaCard.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/user-profile/UserMetaCard.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/user-profile/UserMetaCard.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/user-profile/UserMetaCard.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/user-profile/UserMetaCard.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/user-profile/UserMetaCard.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:border-gray-700"
-    },
-    {
-      "file": "src/components/user-profile/UserMetaCard.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:border-gray-700"
-    },
-    {
-      "file": "src/components/user-profile/UserMetaCard.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:border-gray-700"
-    },
-    {
-      "file": "src/components/user-profile/UserMetaCard.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:border-gray-700"
-    },
-    {
-      "file": "src/components/user-profile/UserMetaCard.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:border-gray-700"
-    },
-    {
-      "file": "src/components/user-profile/UserMetaCard.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:border-gray-700"
-    },
-    {
-      "file": "src/components/user-profile/UserMetaCard.tsx",
       "rule": "off-system-surface",
       "token": "dark:border-gray-700"
     },

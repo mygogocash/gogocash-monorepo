@@ -24,6 +24,19 @@ export interface LoginResponse {
   countrySet?: AdminCountrySet;
 }
 
+/** GET /admin/profile — never includes password or a bearer token. */
+export interface AdminProfileResponse {
+  _id: string;
+  username: string;
+  email: string;
+  role?: string;
+  permissions?: Permission[];
+  scope?: AdminGeoScope;
+  countrySet?: AdminCountrySet;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface ApiError {
   message: string;
   status: number;

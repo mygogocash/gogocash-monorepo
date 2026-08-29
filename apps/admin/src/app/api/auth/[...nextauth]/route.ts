@@ -96,9 +96,13 @@ const authOptions: NextAuthOptions = {
     async jwt({
       token,
       user,
+      trigger,
+      session,
     }: {
       token: JWT;
       user?: NextAuthUser | undefined;
+      trigger?: string;
+      session?: { name?: unknown };
     }) {
       if (user) {
         token.accessToken = user.accessToken;
@@ -111,6 +115,10 @@ const authOptions: NextAuthOptions = {
         if (user.permissions) token.permissions = user.permissions;
         if (user.scope) token.scope = user.scope;
         if (user.countrySet !== undefined) token.countrySet = user.countrySet;
+      }
+      if (trigger === "update" && typeof session?.name === "string") {
+        const nextName = session.name.trim();
+        if (nextName) token.name = nextName;
       }
       // Backfill a role only when missing (preserves custom role ids). Against
       // a real backend, fail to least-privilege rather than the email-derived

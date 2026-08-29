@@ -27,6 +27,21 @@ const call = (
     role: opts.role ?? "super_admin",
   });
 
+describe("admin self-profile", () => {
+  it("GET /admin/profile > then it returns the signed-in mock admin without a password hash", async () => {
+    const res = await call("GET", ["admin", "profile"], { role: "viewer" });
+    expect(res.status).toBe(200);
+    const body = res.body as {
+      username?: string;
+      email?: string;
+      password?: string;
+    };
+    expect(body.email).toBe("admin@gogocash.co");
+    expect(body.username).toBeTruthy();
+    expect(body.password).toBeUndefined();
+  });
+});
+
 describe("pagination clamping", () => {
   it("clamps page<1 and non-numeric limit to sane values", async () => {
     const res = await call("GET", ["admin"], {

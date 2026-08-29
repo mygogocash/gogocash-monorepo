@@ -1,4 +1,9 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { JwtService } from '@nestjs/jwt';
 import {
@@ -192,6 +197,96 @@ export class UserAdminService {
 
   async findById(id: string): Promise<UserAdmin | null> {
     return this.userAdmin.findById(id).select('-password').exec();
+  }
+
+  async updateOwnProfile(
+    id: string,
+    username: string,
+    actor: AdminActor,
+  ): Promise<Omit<UserAdmin, 'password'>> {
+    const trimmed = username.trim();
+    if (trimmed.length < 2 || trimmed.length > 80) {
+      throw new BadRequestException(
+        'Display name must be between 2 and 80 characters',
+      );
+    }
+    const previous = await this.userAdmin.findById(id).exec();
+    if (!previous) {
+      throw new NotFoundException('Admin profile not found');
+    }
+    const updated = await this.userAdmin
+      .findByIdAndUpdate(
+        id,
+        { $set: { username: trimmed } },
+        { returnDocument: 'after' },
+      )
+      .exec();
+    if (!updated) {
+      throw new NotFoundException('Admin profile not found');
+    }
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action: 'admin_user.profile_updated',
+      entity_type: 'admin_user',
+      entity_id: String(updated._id),
+      summary: `Updated display name for admin user ${updated.email || trimmed}`,
+      metadata: {
+        email: updated.email,
+        previous_username: previous.username,
+        username: updated.username,
+      },
+    });
+    return this.withoutPassword(updated);
+  }
+
+  async changeOwnPassword(
+    id: string,
+    currentPassword: string,
+    newPassword: string,
+    actor: AdminActor,
+  ): Promise<{ message: string }> {
+    if (currentPassword === newPassword) {
+      throw new BadRequestException(
+        'New password must be different from the current password',
+      );
+    }
+    const user = await this.userAdmin.findById(id).select('+password').exec();
+    if (!user) {
+      throw new NotFoundException('Admin profile not found');
+    }
+    const isPasswordValid = await bcrypt.compare(
+      currentPassword,
+      user.password,
+    );
+    if (!isPasswordValid) {
+      throw new UnauthorizedException('Current password is incorrect');
+    }
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    const result = await this.userAdmin
+      .updateOne(
+        { _id: id },
+        {
+          $set: { password: hashedPassword },
+          $inc: { session_version: 1 },
+        },
+      )
+      .exec();
+    if (result.matchedCount !== 1) {
+      throw new NotFoundException('Admin profile not found');
+    }
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action: 'admin_user.password_changed',
+      entity_type: 'admin_user',
+      entity_id: id,
+      summary: `Changed password for admin user ${user.email || actor.label}`,
+      metadata: { email: user.email },
+    });
+    return { message: 'Password updated. Please sign in again.' };
   }
 
   private withoutPassword(

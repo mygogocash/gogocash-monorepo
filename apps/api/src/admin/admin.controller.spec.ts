@@ -89,6 +89,8 @@ describe('AdminController', () => {
       login: stub(),
       register: stub(),
       findById: stub(),
+      updateOwnProfile: stub(),
+      changeOwnPassword: stub(),
     };
 
     adminInviteService = {
@@ -304,6 +306,33 @@ describe('AdminController', () => {
       await controller.getProfile(req);
 
       expect(userAdminService.findById).toHaveBeenCalledWith(undefined);
+    });
+
+    it('updateOwnProfile > given an authenticated request > then it writes the token subject, not a client id', async () => {
+      const req = adminRequest({ sub: 'admin-123' });
+      await controller.updateOwnProfile(req, { username: 'Kunanon' });
+
+      expect(userAdminService.updateOwnProfile).toHaveBeenCalledWith(
+        'admin-123',
+        'Kunanon',
+        expect.objectContaining({ id: 'admin-123' }),
+      );
+      expect(adminScope.presentUser).toHaveBeenCalled();
+    });
+
+    it('changeOwnPassword > given an authenticated request > then it uses the token subject', async () => {
+      const req = adminRequest({ sub: 'admin-123' });
+      await controller.changeOwnPassword(req, {
+        currentPassword: 'old-secret',
+        password: 'new-secret-1',
+      });
+
+      expect(userAdminService.changeOwnPassword).toHaveBeenCalledWith(
+        'admin-123',
+        'old-secret',
+        'new-secret-1',
+        expect.objectContaining({ id: 'admin-123' }),
+      );
     });
   });
 

@@ -11,6 +11,7 @@ import {
   IsOptional,
   IsString,
   IsUrl,
+  MaxLength,
   MinLength,
   ValidateNested,
 } from 'class-validator';
@@ -159,6 +160,34 @@ export class ClosedBetaInviteDto {
   @IsOptional()
   @IsBoolean()
   dryRun?: boolean;
+}
+
+/** Self-service display name. Email, role, and markets stay team-admin only. */
+export const ADMIN_USERNAME_MIN_LENGTH = 2;
+export const ADMIN_USERNAME_MAX_LENGTH = 80;
+
+export class PatchAdminProfileDto {
+  @ApiProperty({
+    minLength: ADMIN_USERNAME_MIN_LENGTH,
+    maxLength: ADMIN_USERNAME_MAX_LENGTH,
+  })
+  @IsString()
+  @IsNotEmpty()
+  @MinLength(ADMIN_USERNAME_MIN_LENGTH)
+  @MaxLength(ADMIN_USERNAME_MAX_LENGTH)
+  username: string;
+}
+
+export class ChangeAdminPasswordDto {
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  currentPassword: string;
+
+  @ApiProperty({ minLength: ADMIN_PASSWORD_MIN_LENGTH })
+  @IsString()
+  @MinLength(ADMIN_PASSWORD_MIN_LENGTH)
+  password: string;
 }
 
 export class AdminResetPasswordDto {
