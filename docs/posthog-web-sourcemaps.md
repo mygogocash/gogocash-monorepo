@@ -86,7 +86,11 @@ The production post-deploy workflow runs this probe only after the read-only
 acceptance smoke succeeds and stores `release-evidence/public-sourcemaps.md`.
 The weekly DevSecOps schedule repeats the same read-only probe and retains its
 receipt for 30 days. A 2xx, SPA fallback, discovery failure, or probe error
-fails the workflow.
+fails the workflow. Admin hosts sit behind Cloudflare Access: both workflows
+pass `CLOUDFLARE_ACCESS_CLIENT_*` as `CF_ACCESS_CLIENT_*` so the probe can
+discover Next chunks. Without those credentials an Access login 302 skips
+admin map discovery (receipt `skip`) instead of failing the gate; that skip
+is not a map-404 proof for admin. A half-configured token fails closed.
 
 ## Railway ← GHCR cutover
 

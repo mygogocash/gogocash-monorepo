@@ -305,6 +305,10 @@ test("the hard live probe runs after production acceptance and on the scheduled 
   );
   assert.match(
     preDeploy,
+    /Hard-gate public source maps \(production\)[\s\S]*?CF_ACCESS_CLIENT_ID:[\s\S]*?probe-public-sourcemaps\.mjs/,
+  );
+  assert.match(
+    preDeploy,
     /steps\.env\.outputs\.lane == 'production'.*steps\.acceptance\.outcome == 'success'/,
   );
   assert.match(devsecops, /schedule:\s*\n\s*# Weekly/m);

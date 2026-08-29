@@ -8,6 +8,12 @@
  *
  * Exit 0 only when every sampled customer/admin asset map and bare
  * /index.js.map return HTTP 404 with non-SPA bodies.
+ *
+ * Admin custom domains sit behind Cloudflare Access. Set both
+ * CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET so admin fetches present
+ * CF-Access-Client-* headers. Values are never printed. An Access login 302
+ * without those credentials skips admin map discovery (not a map-404 proof);
+ * a half-configured token fails closed.
  */
 
 import { writeFileSync } from "node:fs";
@@ -37,7 +43,7 @@ const receiptPath = (() => {
   return idx >= 0 ? process.argv[idx + 1] : null;
 })();
 
-/** @typedef {{ host: string, path: string, status: number, contentType: string | null, spaShell: boolean, requestId: string | null, bytes: number, truncated: boolean, error: string | null, ok: boolean, note?: string }} ProbeRow */
+/** @typedef {{ host: string, path: string, status: number, contentType: string | null, spaShell: boolean, requestId: string | null, bytes: number, truncated: boolean, error: string | null, ok: boolean, skipped?: boolean, note?: string }} ProbeRow */
 
 export function isSpaShell(body, contentType) {
   // Nginx's stock 404 page is also text/html — do not treat content-type alone
@@ -68,6 +74,48 @@ export function extractNextChunkPaths(html) {
 
 export function mapPathForJs(jsPath) {
   return `${jsPath}.map`;
+}
+
+/**
+ * @param {NodeJS.ProcessEnv | Record<string, string | undefined>} [env]
+ * @returns {Record<string, string>}
+ */
+export function accessHeadersFromEnv(env = {}) {
+  const id = String(env.CF_ACCESS_CLIENT_ID ?? "").trim();
+  const secret = String(env.CF_ACCESS_CLIENT_SECRET ?? "").trim();
+  if (!id && !secret) return {};
+  if (!id || !secret) {
+    throw new Error(
+      "CF Access service token is partially configured: set BOTH CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET",
+    );
+  }
+  return {
+    "CF-Access-Client-Id": id,
+    "CF-Access-Client-Secret": secret,
+  };
+}
+
+/**
+ * @param {number} status
+ * @param {string | null} location
+ * @param {string} baseUrl
+ */
+export function isCloudflareAccessLoginRedirect(status, location, baseUrl) {
+  if (!REDIRECT_STATUSES.has(status) || !location) return false;
+  let next;
+  try {
+    next = new URL(location, baseUrl);
+  } catch {
+    return false;
+  }
+  const host = next.hostname.toLowerCase();
+  if (
+    host === "cloudflareaccess.com" ||
+    host.endsWith(".cloudflareaccess.com")
+  ) {
+    return true;
+  }
+  return next.pathname.toLowerCase().includes("/cdn-cgi/access/login");
 }
 
 function headerGet(headers, name) {
@@ -120,7 +168,7 @@ async function readBoundedBody(res, maxBytes) {
 
 /**
  * @param {string} url
- * @param {{ fetchImpl?: typeof fetch, requestTimeoutMs?: number, maxResponseBodyBytes?: number }} [opts]
+ * @param {{ fetchImpl?: typeof fetch, requestTimeoutMs?: number, maxResponseBodyBytes?: number, headers?: Record<string, string> }} [opts]
  * @returns {Promise<{ status: number, contentType: string | null, body: string, requestId: string | null, bytes: number, truncated: boolean, error: string | null }>}
  */
 async function fetchProbe(url, opts = {}) {
@@ -128,6 +176,11 @@ async function fetchProbe(url, opts = {}) {
   const requestTimeoutMs = opts.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
   const maxResponseBodyBytes =
     opts.maxResponseBodyBytes ?? MAX_RESPONSE_BODY_BYTES;
+  const extraHeaders = opts.headers || {};
+  const hasAccessHeaders = Boolean(
+    extraHeaders["CF-Access-Client-Id"] &&
+    extraHeaders["CF-Access-Client-Secret"],
+  );
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), requestTimeoutMs);
   const initialUrl = new URL(url);
@@ -143,6 +196,7 @@ async function fetchProbe(url, opts = {}) {
         headers: {
           Accept: "*/*",
           "User-Agent": "gogocash-probe-public-sourcemaps/1.0",
+          ...extraHeaders,
         },
       });
       const responseMetadata = {
@@ -162,14 +216,29 @@ async function fetchProbe(url, opts = {}) {
         } catch {
           nextUrl = null;
         }
+        const accessLogin = isCloudflareAccessLoginRedirect(
+          res.status,
+          location,
+          currentUrl.href,
+        );
         const allowed =
           nextUrl &&
           nextUrl.origin === initialUrl.origin &&
           !nextUrl.username &&
           !nextUrl.password &&
-          redirectCount < MAX_SAME_ORIGIN_REDIRECTS;
+          redirectCount < MAX_SAME_ORIGIN_REDIRECTS &&
+          !accessLogin;
 
         await res.body?.cancel?.();
+        if (accessLogin && !hasAccessHeaders) {
+          return {
+            ...responseMetadata,
+            body: "",
+            bytes: 0,
+            truncated: false,
+            error: "access-login",
+          };
+        }
         if (!allowed) {
           return {
             ...responseMetadata,
@@ -244,6 +313,9 @@ export async function runProbe(opts = {}) {
   const customerHosts = opts.customerHosts || CUSTOMER_HOSTS;
   const adminHost = opts.adminHost || ADMIN_HOST;
   const requestTimeoutMs = opts.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
+  const accessHeaders = accessHeadersFromEnv(
+    Object.prototype.hasOwnProperty.call(opts, "env") ? opts.env : process.env,
+  );
   /** @type {ProbeRow[]} */
   const rows = [];
 
@@ -301,35 +373,54 @@ export async function runProbe(opts = {}) {
   const adminHome = await fetchProbe(`${adminHost}/`, {
     fetchImpl,
     requestTimeoutMs,
+    headers: accessHeaders,
   });
-  const adminChunks = extractNextChunkPaths(adminHome.body).slice(0, 3);
-  if (adminChunks.length === 0) {
+  if (adminHome.error === "access-login") {
     rows.push({
       host: adminHost,
       path: "/",
       status: adminHome.status,
       contentType: adminHome.contentType,
-      spaShell: isSpaShell(adminHome.body, adminHome.contentType),
+      spaShell: false,
       requestId: adminHome.requestId,
       bytes: adminHome.bytes,
       truncated: adminHome.truncated,
       error: adminHome.error,
-      ok: false,
-      note: "no /_next/static/chunks/*.js discovered on admin homepage",
+      ok: true,
+      skipped: true,
+      note: "Cloudflare Access login 302; skipped admin map discovery because CF-Access-Client credentials were not set",
     });
-  }
-  for (const chunk of adminChunks) {
-    const mapPath = mapPathForJs(chunk);
-    const result = await fetchProbe(`${adminHost}${mapPath}`, {
-      fetchImpl,
-      requestTimeoutMs,
-    });
-    const evaluated = evaluateMapResponse(result);
-    rows.push({
-      host: adminHost,
-      path: mapPath,
-      ...evaluated,
-    });
+  } else {
+    const adminChunks = extractNextChunkPaths(adminHome.body).slice(0, 3);
+    if (adminChunks.length === 0) {
+      rows.push({
+        host: adminHost,
+        path: "/",
+        status: adminHome.status,
+        contentType: adminHome.contentType,
+        spaShell: isSpaShell(adminHome.body, adminHome.contentType),
+        requestId: adminHome.requestId,
+        bytes: adminHome.bytes,
+        truncated: adminHome.truncated,
+        error: adminHome.error,
+        ok: false,
+        note: "no /_next/static/chunks/*.js discovered on admin homepage",
+      });
+    }
+    for (const chunk of adminChunks) {
+      const mapPath = mapPathForJs(chunk);
+      const result = await fetchProbe(`${adminHost}${mapPath}`, {
+        fetchImpl,
+        requestTimeoutMs,
+        headers: accessHeaders,
+      });
+      const evaluated = evaluateMapResponse(result);
+      rows.push({
+        host: adminHost,
+        path: mapPath,
+        ...evaluated,
+      });
+    }
   }
 
   const hardFailures = rows.filter((row) => !row.ok);
@@ -374,7 +465,7 @@ export function formatReceiptMarkdown(result) {
   ];
 
   for (const row of result.rows) {
-    const gate = row.ok ? "pass" : "fail";
+    const gate = row.skipped ? "skip" : row.ok ? "pass" : "fail";
     lines.push(
       `| ${markdownTableCell(row.host)} | \`${markdownTableCell(row.path)}\` | ${markdownTableCell(row.status)} | ${markdownTableCell(row.contentType)} | ${row.spaShell ? "yes" : "no"} | ${markdownTableCell(row.error)} | ${row.truncated ? "yes" : "no"} | ${markdownTableCell(row.requestId)} | ${markdownTableCell(row.bytes)} | ${gate} |`,
     );
@@ -389,9 +480,15 @@ export function formatReceiptMarkdown(result) {
     }
   }
   if (result.hardFailures.length === 0) {
-    lines.push(
-      "- Sampled customer and admin asset maps plus bare customer `/index.js.map` paths returned HTTP 404 with non-SPA bodies.",
-    );
+    if (result.rows.some((row) => row.skipped)) {
+      lines.push(
+        "- Sampled customer asset maps plus bare `/index.js.map` returned HTTP 404 with non-SPA bodies. Admin map discovery was skipped behind Cloudflare Access without a service token — that is not a map-404 proof for admin.",
+      );
+    } else {
+      lines.push(
+        "- Sampled customer and admin asset maps plus bare customer `/index.js.map` paths returned HTTP 404 with non-SPA bodies.",
+      );
+    }
   } else {
     lines.push(
       `- Hard failures: ${result.hardFailures.length} (every sampled or bare map path must 404 without an SPA shell).`,

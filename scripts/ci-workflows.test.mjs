@@ -704,6 +704,21 @@ test('pre-deploy-verify passes the CF Access service token to the acceptance smo
   );
 });
 
+test('pre-deploy-verify and scheduled DevSecOps pass the CF Access token to the public sourcemap probe', () => {
+  const v = read(VERIFY);
+  const d = read(DEVSECOPS);
+  assert.match(
+    v,
+    /Hard-gate public source maps \(production\)[\s\S]*?CF_ACCESS_CLIENT_ID:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCESS_CLIENT_ID\s*\}\}[\s\S]*?CF_ACCESS_CLIENT_SECRET:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCESS_CLIENT_SECRET\s*\}\}[\s\S]*?probe-public-sourcemaps\.mjs/,
+    'production sourcemap hard-gate must present the Access service token, not only the acceptance smoke',
+  );
+  assert.match(
+    d,
+    /Scheduled public source-map exposure probe[\s\S]*?CF_ACCESS_CLIENT_ID:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCESS_CLIENT_ID\s*\}\}[\s\S]*?CF_ACCESS_CLIENT_SECRET:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCESS_CLIENT_SECRET\s*\}\}[\s\S]*?probe-public-sourcemaps\.mjs/,
+    'weekly sourcemap probe must present the Access service token',
+  );
+});
+
 test('pre-deploy service filtering compares a promoted lane to its own pre-push commit', () => {
   const v = read(VERIFY);
   assert.match(

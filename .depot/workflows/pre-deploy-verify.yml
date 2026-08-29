@@ -445,6 +445,12 @@ jobs:
 
       - name: Hard-gate public source maps (production)
         if: ${{ steps.env.outputs.lane == 'production' && steps.acceptance.outcome == 'success' }}
+        env:
+          # Same gogocash-ci-acceptance token as the admin-host smoke. Without
+          # it the probe sees the Access login 302 and cannot discover Next
+          # chunks. Values are never printed by the script.
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CLOUDFLARE_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CLOUDFLARE_ACCESS_CLIENT_SECRET }}
         run: |
           set -euo pipefail
           mkdir -p release-evidence

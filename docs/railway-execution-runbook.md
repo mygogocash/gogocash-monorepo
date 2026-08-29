@@ -269,8 +269,9 @@ by itself guarantee a fresh build). Use an action Railway **always** rebuilds.
   ```bash
   # Cloudflare Access (admin custom domains are enforced at the edge): export
   # the `gogocash-ci-acceptance` service token so the admin probes pass through
-  # instead of receiving the Access login 302. Values live in the founder
-  # secret store / GH secret CLOUDFLARE_ACCESS_CLIENT_* — never in the repo.
+  # instead of receiving the Access login 302. The public sourcemap probe uses
+  # the same pair. Values live in the founder secret store / GH secret
+  # CLOUDFLARE_ACCESS_CLIENT_* — never in the repo.
   export CF_ACCESS_CLIENT_ID=<service-token client id>
   export CF_ACCESS_CLIENT_SECRET=<service-token secret>
 

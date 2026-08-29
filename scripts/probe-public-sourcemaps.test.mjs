@@ -4,10 +4,12 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import {
+  accessHeadersFromEnv,
   evaluateMapResponse,
   extractExpoJsPaths,
   extractNextChunkPaths,
   formatReceiptMarkdown,
+  isCloudflareAccessLoginRedirect,
   isSpaShell,
   mapPathForJs,
   runProbe,
@@ -156,6 +158,7 @@ test("probe-public-sourcemaps > given mocked hosts > then every map path must ha
     fetchImpl,
     customerHosts: ["https://gogocash.co"],
     adminHost: "https://admin.gogocash.co",
+    env: {},
   });
 
   assert.equal(result.hardFailures.length, 1);
@@ -205,6 +208,7 @@ test("probe-public-sourcemaps > given an admin homepage without real chunks > th
     fetchImpl,
     customerHosts: [],
     adminHost: "https://admin.gogocash.co",
+    env: {},
   });
 
   assert.equal(result.hardFailures.length, 1);
@@ -259,6 +263,7 @@ test("probe-public-sourcemaps > given an admin same-origin redirect > then disco
     fetchImpl,
     customerHosts: [],
     adminHost: "https://admin.gogocash.co",
+    env: {},
   });
 
   assert.equal(result.hardFailures.length, 0);
@@ -292,6 +297,7 @@ test("probe-public-sourcemaps > given a cross-origin redirect > then the target 
     fetchImpl,
     customerHosts: [],
     adminHost: "https://admin.gogocash.co",
+    env: {},
   });
 
   assert.deepEqual(requestedUrls, ["https://admin.gogocash.co/"]);
@@ -319,6 +325,7 @@ test("probe-public-sourcemaps > given stalled origins > then each request times 
     customerHosts: ["https://gogocash.co"],
     adminHost: "https://admin.gogocash.co",
     requestTimeoutMs: 5,
+    env: {},
   });
 
   assert.equal(result.hardFailures.length, 2);
@@ -357,6 +364,7 @@ test("probe-public-sourcemaps > given an oversized response body > then reading 
     fetchImpl,
     customerHosts: [],
     adminHost: "https://admin.gogocash.co",
+    env: {},
   });
 
   assert.equal(result.hardFailures.length, 1);
@@ -397,4 +405,252 @@ test("probe script is wired beside the nginx map-404 contract", () => {
     read("apps/app/nginx.conf.template"),
     /location\s+~\*\s+\\\.map\$/,
   );
+});
+
+test("accessHeadersFromEnv > given both CF Access vars > then returns client headers", () => {
+  assert.deepEqual(accessHeadersFromEnv({}), {});
+  assert.deepEqual(
+    accessHeadersFromEnv({
+      CF_ACCESS_CLIENT_ID: "ci-acceptance-id",
+      CF_ACCESS_CLIENT_SECRET: "ci-acceptance-secret",
+    }),
+    {
+      "CF-Access-Client-Id": "ci-acceptance-id",
+      "CF-Access-Client-Secret": "ci-acceptance-secret",
+    },
+  );
+});
+
+test("accessHeadersFromEnv > given only one CF Access var > then throws", () => {
+  assert.throws(
+    () => accessHeadersFromEnv({ CF_ACCESS_CLIENT_ID: "ci-acceptance-id" }),
+    /partially configured/i,
+  );
+  assert.throws(
+    () =>
+      accessHeadersFromEnv({ CF_ACCESS_CLIENT_SECRET: "ci-acceptance-secret" }),
+    /partially configured/i,
+  );
+});
+
+test("isCloudflareAccessLoginRedirect > given Access login vs SSRF bait > then only Access matches", () => {
+  assert.equal(
+    isCloudflareAccessLoginRedirect(
+      302,
+      "https://gogocash.cloudflareaccess.com/cdn-cgi/access/login/admin.gogocash.co",
+      "https://admin.gogocash.co/",
+    ),
+    true,
+  );
+  assert.equal(
+    isCloudflareAccessLoginRedirect(
+      302,
+      "/cdn-cgi/access/login",
+      "https://admin.gogocash.co/",
+    ),
+    true,
+  );
+  assert.equal(
+    isCloudflareAccessLoginRedirect(
+      307,
+      "http://169.254.169.254/latest/meta-data/",
+      "https://admin.gogocash.co/",
+    ),
+    false,
+  );
+  assert.equal(
+    isCloudflareAccessLoginRedirect(
+      200,
+      "/cdn-cgi/access/login",
+      "https://admin.gogocash.co/",
+    ),
+    false,
+  );
+});
+
+function htmlResponse(url, responses) {
+  const hit = responses.get(url);
+  if (!hit) throw new Error(`unexpected fetch ${url}`);
+  return {
+    status: hit.status,
+    headers: {
+      get: (name) => hit.headers[name.toLowerCase()] || null,
+    },
+    arrayBuffer: async () => Buffer.from(hit.body || ""),
+  };
+}
+
+test("probe-public-sourcemaps > given CF Access credentials > then only admin fetches present the service token", async () => {
+  const requested = [];
+  const responses = new Map([
+    [
+      "https://gogocash.co/",
+      {
+        status: 200,
+        headers: { "content-type": "text/html" },
+        body: `<script src="/_expo/static/js/web/index-abc.js"></script>`,
+      },
+    ],
+    [
+      "https://gogocash.co/_expo/static/js/web/index-abc.js.map",
+      {
+        status: 404,
+        headers: { "content-type": "text/plain" },
+        body: "Not Found",
+      },
+    ],
+    [
+      "https://gogocash.co/index.js.map",
+      {
+        status: 404,
+        headers: { "content-type": "text/plain" },
+        body: "Not Found",
+      },
+    ],
+    [
+      "https://admin.gogocash.co/",
+      {
+        status: 200,
+        headers: { "content-type": "text/html" },
+        body: `<script src="/_next/static/chunks/main-app.js"></script>`,
+      },
+    ],
+    [
+      "https://admin.gogocash.co/_next/static/chunks/main-app.js.map",
+      {
+        status: 404,
+        headers: { "content-type": "text/plain" },
+        body: "Not Found",
+      },
+    ],
+  ]);
+  const fetchImpl = async (url, init) => {
+    requested.push({ url, headers: init.headers });
+    return htmlResponse(url, responses);
+  };
+
+  const result = await runProbe({
+    fetchImpl,
+    customerHosts: ["https://gogocash.co"],
+    adminHost: "https://admin.gogocash.co",
+    env: {
+      CF_ACCESS_CLIENT_ID: "ci-acceptance-id",
+      CF_ACCESS_CLIENT_SECRET: "ci-acceptance-secret",
+    },
+  });
+
+  assert.equal(result.hardFailures.length, 0);
+  const customer = requested.filter((row) =>
+    row.url.startsWith("https://gogocash.co"),
+  );
+  const admin = requested.filter((row) =>
+    row.url.startsWith("https://admin.gogocash.co"),
+  );
+  assert.equal(customer.length > 0, true);
+  assert.equal(admin.length > 0, true);
+  assert.equal(
+    customer.every(
+      (row) =>
+        !row.headers["CF-Access-Client-Id"] &&
+        !row.headers["CF-Access-Client-Secret"],
+    ),
+    true,
+  );
+  assert.equal(
+    admin.every(
+      (row) =>
+        row.headers["CF-Access-Client-Id"] === "ci-acceptance-id" &&
+        row.headers["CF-Access-Client-Secret"] === "ci-acceptance-secret",
+    ),
+    true,
+  );
+});
+
+test("probe-public-sourcemaps > given Access login 302 without credentials > then admin discovery is skipped", async () => {
+  const requestedUrls = [];
+  const fetchImpl = async (url) => {
+    requestedUrls.push(url);
+    return {
+      status: 302,
+      headers: {
+        get: (name) =>
+          name.toLowerCase() === "location"
+            ? "https://gogocash.cloudflareaccess.com/cdn-cgi/access/login/admin.gogocash.co"
+            : null,
+      },
+      arrayBuffer: async () => Buffer.alloc(0),
+    };
+  };
+
+  const result = await runProbe({
+    fetchImpl,
+    customerHosts: [],
+    adminHost: "https://admin.gogocash.co",
+    env: {},
+  });
+
+  assert.deepEqual(requestedUrls, ["https://admin.gogocash.co/"]);
+  assert.equal(result.hardFailures.length, 0);
+  assert.equal(result.rows.length, 1);
+  assert.equal(result.rows[0].skipped, true);
+  assert.equal(result.rows[0].ok, true);
+  assert.equal(result.rows[0].error, "access-login");
+  assert.match(result.rows[0].note, /Cloudflare Access/i);
+});
+
+test("probe-public-sourcemaps > given Access login 302 with credentials > then admin discovery fails closed", async () => {
+  const requested = [];
+  const fetchImpl = async (url, init) => {
+    requested.push(init.headers);
+    return {
+      status: 302,
+      headers: {
+        get: (name) =>
+          name.toLowerCase() === "location"
+            ? "https://gogocash.cloudflareaccess.com/cdn-cgi/access/login/admin.gogocash.co"
+            : null,
+      },
+      arrayBuffer: async () => Buffer.alloc(0),
+    };
+  };
+
+  const result = await runProbe({
+    fetchImpl,
+    customerHosts: [],
+    adminHost: "https://admin.gogocash.co",
+    env: {
+      CF_ACCESS_CLIENT_ID: "ci-acceptance-id",
+      CF_ACCESS_CLIENT_SECRET: "ci-acceptance-secret",
+    },
+  });
+
+  assert.equal(result.hardFailures.length, 1);
+  assert.equal(result.hardFailures[0].skipped, undefined);
+  assert.equal(result.hardFailures[0].ok, false);
+  assert.equal(result.hardFailures[0].error, "redirect-rejected");
+  assert.equal(requested[0]["CF-Access-Client-Id"], "ci-acceptance-id");
+});
+
+test("probe-public-sourcemaps > given a skipped Access row > then the receipt labels it skip not pass", () => {
+  const receipt = formatReceiptMarkdown({
+    rows: [
+      {
+        host: "https://admin.gogocash.co",
+        path: "/",
+        status: 302,
+        contentType: null,
+        spaShell: false,
+        requestId: "cf-ray-1",
+        bytes: 0,
+        truncated: false,
+        error: "access-login",
+        ok: true,
+        skipped: true,
+        note: "Cloudflare Access login 302",
+      },
+    ],
+    hardFailures: [],
+  });
+  assert.match(receipt, /\| skip \|/);
+  assert.doesNotMatch(receipt, /\| pass \|/);
 });
