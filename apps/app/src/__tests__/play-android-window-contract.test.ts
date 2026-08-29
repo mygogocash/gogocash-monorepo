@@ -221,7 +221,17 @@ dependencies {
       once.indexOf("dependencies {"),
     );
     const twice = plugin.applyPlayAppBuildGradle(once);
-    expect(twice.match(/androidx\.activity:activity/g)).toHaveLength(1);
+    expect(twice.match(/androidx\.activity:activity:1\.9\.3/g)).toHaveLength(1);
+  });
+
+  it("app/build.gradle > given activity-ktx already listed > then still pins activity 1.9.3", () => {
+    const gradle = `dependencies {
+    implementation("androidx.activity:activity-ktx:1.11.0")
+}
+`;
+    const next = plugin.applyPlayAppBuildGradle(gradle);
+    expect(next).toContain(`implementation("${plugin.ACTIVITY_ARTIFACT}")`);
+    expect(next).toContain("androidx.activity:activity-ktx:1.11.0");
   });
 
   it("styles > given an Android 15 opt-out > then enforcement is restored", () => {

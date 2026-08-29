@@ -87,7 +87,10 @@ function applyPlayGradleProperties(props) {
 }
 
 function applyPlayAppBuildGradle(contents) {
-  if (contents.includes("androidx.activity:activity")) {
+  if (
+    contents.includes(`implementation("${ACTIVITY_ARTIFACT}")`) ||
+    contents.includes(`@generated begin ${APP_GRADLE_TAG}`)
+  ) {
     return contents;
   }
   const merged = mergeContents({
@@ -183,20 +186,25 @@ function withPlayAndroidWindow(config) {
   config = withFinalizedMod(config, [
     "android",
     async (modConfig) => {
-      const manifestPath = path.join(
-        modConfig.modRequest.platformProjectRoot,
-        "app/src/main/AndroidManifest.xml",
-      );
-      if (!fs.existsSync(manifestPath)) {
-        return modConfig;
+      const root = modConfig.modRequest.platformProjectRoot;
+      const manifestPath = path.join(root, "app/src/main/AndroidManifest.xml");
+      if (fs.existsSync(manifestPath)) {
+        const manifest =
+          await AndroidConfig.Manifest.readAndroidManifestAsync(manifestPath);
+        applyPlayAndroidManifest(manifest);
+        await AndroidConfig.Manifest.writeAndroidManifestAsync(
+          manifestPath,
+          manifest,
+        );
       }
-      const manifest =
-        await AndroidConfig.Manifest.readAndroidManifestAsync(manifestPath);
-      applyPlayAndroidManifest(manifest);
-      await AndroidConfig.Manifest.writeAndroidManifestAsync(
-        manifestPath,
-        manifest,
-      );
+      const gradlePath = path.join(root, "app/build.gradle");
+      if (fs.existsSync(gradlePath)) {
+        const current = fs.readFileSync(gradlePath, "utf8");
+        const next = applyPlayAppBuildGradle(current);
+        if (next !== current) {
+          fs.writeFileSync(gradlePath, next);
+        }
+      }
       return modConfig;
     },
   ]);
