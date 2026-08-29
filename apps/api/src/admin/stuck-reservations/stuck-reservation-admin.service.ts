@@ -518,11 +518,10 @@ export class StuckReservationAdminService {
               // this, a member who gets stuck again on the SAME document is
               // permanently invisible to the alert after the first clear.
               // `reclaimProviderRejectedReservation` (involve.service.ts) does
-              // not need the same unset: automatic remint off a stuck
-              // `provider_started` row is disabled, so the only way a
-              // previously-alerted row ever reaches `provider_rejected` is
-              // through this clear — by the time a retry runs the reclaim,
-              // `ops_alerted_at` is already gone.
+              // not need the same unset: a retry that thaws `provider_started`
+              // (#2161) or reclaims `provider_rejected` already drops
+              // `ops_alerted_at` on the reservation write. This clear is the
+              // operator path that also reaches `provider_rejected`.
               $unset: { ops_alerted_at: '' },
             },
             { session },

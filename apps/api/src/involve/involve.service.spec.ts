@@ -27,6 +27,7 @@ import {
 } from './schemas/affiliate-mint-reservation.schema';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import { InvolveShop } from 'src/involve-xtra/schemas/involve-shop.schema';
+import { STUCK_RESERVATION_GRACE_MS } from 'src/ops-alert/stuck-mint-reservation-alert.service';
 
 // axios is the involve.asia HTTP seam — never let a test hit the network.
 jest.mock('axios');
@@ -2046,6 +2047,122 @@ describe('InvolveService', () => {
       ).rejects.toMatchObject({ status: 503 });
       expect(mockedAxios.post).not.toHaveBeenCalled();
       expect(deeplinkModel.create).not.toHaveBeenCalled();
+    });
+
+    it('thaws a stuck provider-started fence once the cache proves no link was minted (#2161)', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.findOne.mockResolvedValue(null);
+      deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
+      cache.get.mockResolvedValue('tok');
+      mockedAxios.post.mockResolvedValue({
+        data: { data: { tracking_link: 'https://track.example/thawed' } },
+      });
+      deeplinkModel.create.mockResolvedValue({ _id: 'dl-thawed' });
+      const dto = {
+        offer_id: 341,
+        merchant_id: 7341,
+        deeplink: 'https://merchant.example/uncertain',
+      } as never;
+      const identity = (service as any).destinationIdentity(
+        dto,
+        user._id.toString(),
+      );
+      const startedAt = Date.now() - STUCK_RESERVATION_GRACE_MS - 180_000;
+      const uncertain = (service as any).newReservation(
+        identity,
+        'lost-owner',
+        'lost-attempt',
+        new Date(startedAt),
+      );
+      uncertain.status = 'provider_started';
+      uncertain.provider_started_at = new Date(startedAt);
+      delete uncertain.expires_at;
+      reservationStore.set(uncertain._id, uncertain);
+
+      const result = await service.createAffiliate(dto, user._id.toString());
+
+      expect(result).toEqual({ _id: 'dl-thawed' });
+      expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+      expect(deeplinkModel.create).toHaveBeenCalledTimes(1);
+      expect(reservationStore.get(uncertain._id).status).toBe('committed');
+    });
+
+    it('a thawed fence does not mint a second tracking link for the same identity (#2161)', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
+      cache.get.mockResolvedValue('tok');
+      const cached = {
+        _id: 'dl-existing',
+        deeplink: 'https://track.example/already-minted',
+        destination_url: 'https://merchant.example/uncertain',
+        source: 'involve',
+      };
+      deeplinkModel.findOne.mockResolvedValue(cached);
+      deeplinkModel.findOneAndUpdate.mockResolvedValue(cached);
+      const dto = {
+        offer_id: 341,
+        merchant_id: 7341,
+        deeplink: 'https://merchant.example/uncertain',
+      } as never;
+      const identity = (service as any).destinationIdentity(
+        dto,
+        user._id.toString(),
+      );
+      const startedAt = Date.now() - STUCK_RESERVATION_GRACE_MS - 180_000;
+      const uncertain = (service as any).newReservation(
+        identity,
+        'lost-owner',
+        'lost-attempt',
+        new Date(startedAt),
+      );
+      uncertain.status = 'provider_started';
+      uncertain.provider_started_at = new Date(startedAt);
+      delete uncertain.expires_at;
+      reservationStore.set(uncertain._id, uncertain);
+
+      const result = await service.createAffiliate(dto, user._id.toString());
+
+      expect(result).toEqual(cached);
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+      expect(deeplinkModel.create).not.toHaveBeenCalled();
+    });
+
+    it('keeps a stuck fence when the reservation already holds a tracked deeplink (#2161)', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.findOne.mockResolvedValue(null);
+      deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
+      const dto = {
+        offer_id: 341,
+        merchant_id: 7341,
+        deeplink: 'https://merchant.example/uncertain',
+      } as never;
+      const identity = (service as any).destinationIdentity(
+        dto,
+        user._id.toString(),
+      );
+      const startedAt = Date.now() - STUCK_RESERVATION_GRACE_MS - 180_000;
+      const uncertain = (service as any).newReservation(
+        identity,
+        'lost-owner',
+        'lost-attempt',
+        new Date(startedAt),
+      );
+      uncertain.status = 'provider_started';
+      uncertain.provider_started_at = new Date(startedAt);
+      uncertain.tracked_deeplink = 'https://track.example/uncommitted';
+      delete uncertain.expires_at;
+      reservationStore.set(uncertain._id, uncertain);
+
+      await expect(
+        service.createAffiliate(dto, user._id.toString()),
+      ).rejects.toMatchObject({ status: 503 });
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+      expect(reservationStore.get(uncertain._id).status).toBe(
+        'provider_started',
+      );
     });
 
     it('a stale owner/attempt token cannot durably record or commit its provider result', async () => {

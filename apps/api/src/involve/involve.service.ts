@@ -55,6 +55,7 @@ import {
   INVOLVE_SHOP_SOURCE,
   InvolveShop,
 } from 'src/involve-xtra/schemas/involve-shop.schema';
+import { STUCK_RESERVATION_GRACE_MS } from 'src/ops-alert/stuck-mint-reservation-alert.service';
 import { isTrustedInvolveTrackingLink } from 'src/affiliate/tracking-link-authority';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
@@ -1850,6 +1851,55 @@ export class InvolveService implements OnModuleInit {
     return reclaimed;
   }
 
+  /**
+   * #2161 — thaw a timeout/5xx fence only after the stuck-reservation grace
+   * and only when the unique destination cache proves we never stored a link.
+   * Ambiguous or present cache evidence keeps the fence (remint would be a
+   * second `/deeplink/generate` for the same member × offer × destination).
+   */
+  private async reclaimExpiredUncertainProviderStartedReservation(
+    identity: DestinationIdentity,
+    ownerToken: string,
+    attemptToken: string,
+  ): Promise<AffiliateMintReservation | null> {
+    if (!(await this.hasDestinationIdentityIndex())) return null;
+    const cached = await this.deeplinkModel.findOne(
+      this.destinationHashFilter(identity),
+    );
+    if (cached) return null;
+
+    const now = new Date();
+    const stuckCutoff = new Date(now.getTime() - STUCK_RESERVATION_GRACE_MS);
+    const reclaimed = await this.mintReservationCollection().findOneAndUpdate(
+      {
+        _id: reservationId(identity),
+        status: 'provider_started',
+        lease_expires_at: { $lte: stuckCutoff },
+        tracked_deeplink: { $exists: false },
+        provider_status_code: { $exists: false },
+      },
+      {
+        $set: {
+          status: 'reserved',
+          owner_token: ownerToken,
+          attempt_token: attemptToken,
+          lease_expires_at: new Date(now.getTime() + MINT_LEASE_MS),
+          expires_at: new Date(
+            now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
+          ),
+          updated_at: now,
+        },
+        $unset: {
+          provider_started_at: '',
+          ops_alerted_at: '',
+        },
+      },
+      { returnDocument: 'after' },
+    );
+    if (reclaimed) this.assertReservationMatches(reclaimed, identity);
+    return reclaimed;
+  }
+
   private async persistProviderResult(
     identity: DestinationIdentity,
     ownerToken: string,
@@ -2326,6 +2376,16 @@ export class InvolveService implements OnModuleInit {
       }
 
       if (reservation.status === 'provider_started' && leaseExpired) {
+        const reclaimed =
+          await this.reclaimExpiredUncertainProviderStartedReservation(
+            identity,
+            ownerToken,
+            attemptToken,
+          );
+        if (reclaimed) {
+          reservation = reclaimed;
+          continue;
+        }
         throw new ServiceUnavailableException(
           'Affiliate provider attempt is uncertain; automatic remint is disabled',
         );
