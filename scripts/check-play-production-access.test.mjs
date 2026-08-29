@@ -250,6 +250,21 @@ describe('committed provider receipt', () => {
     // must carry its own provenance or it degrades into folklore.
     assert.match(PLAY_PRODUCTION_ACCESS.source, /1793|1805|Play Console/i);
   });
+
+  it('given production is publicly listed > then the committed receipt is granted with the listing URL', () => {
+    const receipt = PLAY_PRODUCTION_ACCESS;
+
+    assert.equal(receipt.status, 'granted');
+    assert.equal(receipt.grantedOn, '2026-08-22');
+    assert.equal(
+      receipt.listingUrl,
+      'https://play.google.com/store/apps/details?id=co.gogocash.app',
+    );
+    assert.match(
+      receipt.source,
+      /play\.google\.com\/store\/apps\/details\?id=co\.gogocash\.app/,
+    );
+  });
 });
 
 describe('release instructions', () => {

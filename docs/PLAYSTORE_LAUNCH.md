@@ -14,8 +14,8 @@ what remains, who owns it, and in what order. Update it as items close.
 | 4   | Android App Links (intentFilters + assetlinks.json)         | Repo                                                  | Required                    | ✅ Play App Signing SHA (#1966) |
 | 5   | Production profile: backend data + no-Sentry policy         | Repo                                                  | Required                    | ✅ guarded                      |
 | 6   | Depot CI + local store configuration contracts              | Repo                                                  | Required                    | ✅ gates / ◐ internal artifact / ☐ isolated AAB |
-| 7   | Play app, submit service account, first AAB + test tracks    | Founder + Repo                                        | Required                    | ✅ app/creds/internal/Alpha / ☐ production access |
-| 8   | Store listing: copy, screenshots, feature graphic, icon     | ✅ drafted in `apps/app/store/play/` — founder review | Required                    | ✅ dimensions / ◐ founder paste |
+| 7   | Play app, submit service account, first AAB + test tracks    | Founder + Repo                                        | Required                    | ✅ app/creds/internal/Alpha / ✅ production listing live |
+| 8   | Store listing: copy, screenshots, feature graphic, icon     | ✅ drafted in `apps/app/store/play/` — founder review | Required                    | ✅ dimensions / ✅ founder paste 2026-08-29 |
 | 9   | Data safety form + Financial features declaration           | Founder — paste kit in `store/play/`                  | Required                    | ✅ kit / ☐ console submit       |
 | 10  | Reviewer login credentials (App access)                     | Founder — steps in `DECLARATIONS.md`                  | Required                    | ✅ kit / ☐ credentials          |
 | 11  | Legal URLs live check (privacy/terms)                       | Repo                                                  | Required                    | ✅ 2026-07-29 probe             |
@@ -132,14 +132,16 @@ After changing the file:
 - `store-launch-config-contract.test.ts` rejects shaped placeholders, malformed
   fingerprints, nonnumeric ASC IDs, and staging-channel production routing.
 
-## 7. Play Console mechanics (verified live 2026-08-14)
+## 7. Play Console mechanics
 
-The production app now exists as **GoGoCash** (`co.gogocash.app`, Play app ID
+The production app exists as **GoGoCash** (`co.gogocash.app`, Play app ID
 4972038426485039964) under personal developer account 7809578781158392361.
-Android developer verification is complete, but the account does not yet have
-production-track access.
+**Production listing is public** (verified 2026-08-29):
+https://play.google.com/store/apps/details?id=co.gogocash.app
+(Updated Aug 22, 2026). `PLAY_PRODUCTION_ACCESS` is `granted`
+(`grantedOn: 2026-08-22`).
 
-Live provider readback for issue #1793:
+### Historical provider readback for issue #1793 (2026-08-14)
 
 - Google requires a closed test with at least 12 testers continuously opted in
   for 14 days before the production-access application is enabled.
@@ -158,30 +160,18 @@ Live provider readback for issue #1793:
   fresh isolated artifact before the next Alpha promotion.
 - Managed publishing is off.
 
-Until Play grants production access, do not retry
-`eas submit --platform android --profile production`: Play will reject the API
-request with `Precondition check failed` even though the service account and AAB
-are valid. The submit identity is now the production SA
+The submit identity is the production SA
 `eas-play-submit@gogocash-7518f.iam.gserviceaccount.com` (GGC-255, 2026-08-18);
-that answers the staging-named-account question from #1793 / #1857 and does not
-open the production track. Use `production-closed` for the `alpha` track and keep
-the closed test active without dropping below 12 opted-in testers.
+that answers the staging-named-account question from #1793 / #1857. Binding
+the SA did **not** open the production track at the time — the public listing
+did, later.
 
 `npm run store-release:play-production-gate -- --profile production` enforces
-that in code. It fails closed while access is gated and opens only when a dated
-Play grant is recorded — never on the tester clock alone, because 14 elapsed days
-enable the production-access *application*, not the submission.
+the grant in code. It still fails closed without a dated `grantedOn` — never
+on the tester clock alone.
 
-Remaining critical path:
-
-1. Keep the closed test active with at least 12 opted-in testers until Play's
-   dashboard reports 14 continuous days.
-2. Complete store listing, Data safety, and content rating work in parallel.
-3. Submit the production-access application when Play enables it and wait for
-   provider approval.
-4. Only after access is granted, run the final `production` submit profile with
-   an explicit reviewed build ID. The profile creates a draft; public rollout is
-   a separate operator action.
+Next production AAB: explicit EAS build ID, never `--latest`. Public rollout
+of a *new* version remains a separate operator action.
 
 See
 [`knowledge/delivery/play-production-access.md`](../knowledge/delivery/play-production-access.md)

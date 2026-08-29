@@ -46,18 +46,19 @@ const ACCESS_GATED_TRACKS = Object.freeze(['production']);
  * provenance for exactly that reason.
  *
  * Flip `status` to `granted` and add `grantedOn` only after Play actually grants
- * production access. Elapsed days never justify the flip.
+ * production access. Elapsed days never justify the flip. Public listing with
+ * Install is that grant — not the tester clock.
  */
 export const PLAY_PRODUCTION_ACCESS = Object.freeze({
-  status: 'gated',
-  readbackOn: '2026-08-14',
-  continuousDaysAtReadback: 3,
-  requiredContinuousDays: 14,
-  optedInTesters: 12,
-  requiredTesters: 12,
+  status: 'granted',
+  grantedOn: '2026-08-22',
+  readbackOn: '2026-08-29',
+  listingUrl: 'https://play.google.com/store/apps/details?id=co.gogocash.app',
   source:
-    'Play Console readback for issue #1793, recorded in #1805 — ' +
-    'knowledge/delivery/play-production-access.md',
+    'Public Play listing verified 2026-08-29 (#1857 / GGC-252): ' +
+    'https://play.google.com/store/apps/details?id=co.gogocash.app ' +
+    'shows Install and Updated Aug 22, 2026. Founder: production track live. ' +
+    'Historical clock: Play Console readback 2026-08-14 for issue #1793, recorded in #1805.',
 });
 
 function parseIsoDate(value, label) {
