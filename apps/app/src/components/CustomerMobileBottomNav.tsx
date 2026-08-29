@@ -756,7 +756,6 @@ function BottomNavSelectionVisual({
             numberOfLines={2}
             style={[
               styles.bottomNavLabel,
-              emphasized ? styles.bottomNavLabelEmphasized : null,
               comingSoon ? styles.bottomNavComingSoonLabel : null,
             ]}
           >
@@ -808,7 +807,7 @@ function BottomNavIcon({
   const { colors } = useTheme();
   const styles = useThemedStyles(createBottomNavStyles);
   const Icon = bottomNavIcons[name] ?? HomeIcon;
-  const color = emphasized
+  const color = emphasized && active
     ? colors.onPrimary
     : active
       ? colors.primaryDark
@@ -949,7 +948,11 @@ function createBottomNavStyles(colors: ThemeColors) {
     // The approved design marks the active tab with colour alone — no filled
     // pill behind it. A wash would fight the frosted panel it sits on.
     /**
-     * The Wallet frame. No `marginTop` — it does not overhang any more.
+     * The Wallet frame slot. No `marginTop` — it does not overhang any more.
+     *
+     * Idle Wallet is not mint-filled: Profile and Wallet share the same hero, so a
+     * permanent fill made Profile look like a selected Wallet. Mint lives on
+     * `bottomNavItemEmphasizedActive` (opacity = selection).
      *
      * `flex: WALLET_TAB_FLEX` makes it wider than tall, which is what lets the full
      * radius read as a stadium instead of collapsing back into a circle. It also
@@ -960,7 +963,6 @@ function createBottomNavStyles(colors: ThemeColors) {
      * label box has surrendered its height.
      */
     bottomNavItemEmphasized: {
-      backgroundColor: colors.primary,
       borderRadius: radii.chip,
       flex: WALLET_TAB_FLEX,
       marginHorizontal: BOTTOM_NAV_WALLET_FRAME_MARGIN_X,
@@ -968,11 +970,12 @@ function createBottomNavStyles(colors: ThemeColors) {
       paddingHorizontal: BOTTOM_NAV_WALLET_FRAME_PAD_X,
     },
     /**
-     * The Wallet selection cue lives on a persistent child layer. Its expensive
-     * paint is static; only the layer opacity animates, keeping every transition on
-     * the compositor while preserving the approved inner rim and soft light.
+     * Wallet mint fill + inner rim. Persistent child layer: expensive paint is
+     * static; only opacity animates with selection so the transition stays on the
+     * compositor.
      */
     bottomNavItemEmphasizedActive: {
+      backgroundColor: colors.primary,
       bottom: 0,
       borderRadius: radii.chip,
       boxShadow:

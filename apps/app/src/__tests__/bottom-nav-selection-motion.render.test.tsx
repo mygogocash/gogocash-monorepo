@@ -111,4 +111,26 @@ describe("CustomerMobileBottomNav selection motion", () => {
 
     expect(timingSpy).not.toHaveBeenCalled();
   });
+
+  it("wallet mint > given Home is selected > then the overlay is hidden", () => {
+    reducedMotionState.enabled = true;
+    pathnameState.pathname = "/";
+
+    render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
+
+    expect(screen.getByTestId("bottom-nav-wallet-active-rim").style.opacity).toBe(
+      "0",
+    );
+  });
+
+  it("wallet mint > given Wallet is selected > then the overlay is shown", () => {
+    reducedMotionState.enabled = true;
+    pathnameState.pathname = "/wallet";
+
+    render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
+
+    expect(screen.getByTestId("bottom-nav-wallet-active-rim").style.opacity).toBe(
+      "1",
+    );
+  });
 });

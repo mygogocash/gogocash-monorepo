@@ -34,9 +34,11 @@ function styleBlock(key: string): string {
 describe("bottom nav wallet frame", () => {
   const frame = styleBlock("bottomNavItemEmphasized");
 
-  it("frame > given the style block > then it exists and is filled mint", () => {
+  it("frame > given the style block > then it exists as a pill slot, not a permanent mint fill", () => {
     expect(frame).not.toBe("");
-    expect(frame).toMatch(/backgroundColor: colors\.primary/);
+    // Idle Wallet used to stay mint-filled, so Profile (same hero card) read as
+    // a broken Wallet. Fill lives on the active overlay only.
+    expect(frame).not.toMatch(/backgroundColor: colors\.primary/);
   });
 
   it("frame > given the owner asked for fully rounded > then the radius is a pill", () => {
@@ -70,6 +72,7 @@ describe("bottom nav wallet frame", () => {
     const active = styleBlock("bottomNavItemEmphasizedActive");
 
     expect(active).not.toBe("");
+    expect(active).toMatch(/backgroundColor: colors\.primary/);
     expect(active).toMatch(/inset 0 0 0 2px rgba\(255, 255, 255/);
     // The rim stays mounted so its opacity can transition on the compositor.
     expect(nav).toMatch(/testID="bottom-nav-wallet-active-rim"/);
@@ -96,11 +99,13 @@ describe("bottom nav wallet frame", () => {
    * but now one edit retunes the nav and the buttons together instead of this frame drifting
    * away from them again.
    */
-  it("label > given the owner's explicit choice > then icon and title share the on-primary token", () => {
+  it("label > given the owner's explicit choice > then icon and title share the on-primary token when selected", () => {
     expect(styleBlock("bottomNavLabelEmphasized")).toMatch(
       /color: colors\.onPrimary\b/,
     );
-    expect(nav).toMatch(/const color = emphasized\s*\?\s*colors\.onPrimary\b/);
+    expect(nav).toMatch(
+      /const color =\s*emphasized && active\s*\?\s*colors\.onPrimary\b/,
+    );
   });
 
   it("icon > given the frame sits in the row > then it matches its neighbours", () => {
