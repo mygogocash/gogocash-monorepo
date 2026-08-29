@@ -1,0 +1,110 @@
+// @vitest-environment happy-dom
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const requestAdminMyCashbackClaim = vi.hoisted(() => vi.fn());
+const verifyAdminMyCashbackClaim = vi.hoisted(() => vi.fn());
+const permissionState = vi.hoisted(() => ({
+  can: (permission: string): boolean => permission === "withdraw:approve",
+}));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: (permission: string) => permissionState.can(permission),
+  }),
+}));
+
+vi.mock("@/lib/api/adminMyCashbackClaimApi", () => ({
+  requestAdminMyCashbackClaim,
+  verifyAdminMyCashbackClaim,
+}));
+
+vi.mock("react-hot-toast", () => ({
+  default: { error: vi.fn(), success: vi.fn() },
+}));
+
+import toast from "react-hot-toast";
+import AdminMyCashbackLinkCard from "./AdminMyCashbackLinkCard";
+
+describe("AdminMyCashbackLinkCard", () => {
+  beforeEach(() => {
+    requestAdminMyCashbackClaim.mockReset();
+    verifyAdminMyCashbackClaim.mockReset();
+    permissionState.can = (permission: string) =>
+      permission === "withdraw:approve";
+  });
+
+  it("hides the form when the member is already linked", () => {
+    render(
+      <AdminMyCashbackLinkCard
+        userId="u-1"
+        linked
+        onLinked={() => undefined}
+      />,
+    );
+    expect(screen.queryByText(/Link MyCashback account/i)).toBeNull();
+  });
+
+  it("hides the form when the operator cannot approve withdrawals", () => {
+    permissionState.can = (_permission: string): boolean => false;
+    render(
+      <AdminMyCashbackLinkCard
+        userId="u-1"
+        linked={false}
+        onLinked={() => undefined}
+      />,
+    );
+    expect(screen.queryByText(/Link MyCashback account/i)).toBeNull();
+  });
+
+  it("sends OTP then links without calling member claim routes", async () => {
+    requestAdminMyCashbackClaim.mockResolvedValue({
+      success: true,
+      message: "Verification code sent to o***@gogocash.co.",
+    });
+    verifyAdminMyCashbackClaim.mockResolvedValue({
+      success: true,
+      linked: ["507f1f77bcf86cd799439012"],
+      conflicted: [],
+      alreadyLinked: [],
+    });
+    const onLinked = vi.fn();
+    render(
+      <AdminMyCashbackLinkCard
+        userId="u-1"
+        linked={false}
+        onLinked={onLinked}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText(/MyCashback email/i), {
+      target: { value: "owner@gogocash.co" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Send OTP/i }));
+    await waitFor(() =>
+      expect(requestAdminMyCashbackClaim).toHaveBeenCalledWith({
+        userId: "u-1",
+        channel: "email",
+        target: "owner@gogocash.co",
+      }),
+    );
+
+    fireEvent.change(screen.getByPlaceholderText("OTP"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^Link$/i }));
+    await waitFor(() =>
+      expect(verifyAdminMyCashbackClaim).toHaveBeenCalledWith({
+        userId: "u-1",
+        channel: "email",
+        target: "owner@gogocash.co",
+        code: "123456",
+      }),
+    );
+    expect(onLinked).toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalled();
+    expect(JSON.stringify(requestAdminMyCashbackClaim.mock.calls)).not.toMatch(
+      /\/user\/mycashback\/claim/,
+    );
+  });
+});

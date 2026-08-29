@@ -990,6 +990,7 @@ const policyAggregateCommands = new Map<
 const MOCK_USER_CONTACT_OTP = "123456";
 /** Session keys `userId|channel|target` → expiry ms */
 const userContactOtpSessions = new Map<string, number>();
+const mycashbackClaimOtpSessions = new Map<string, number>();
 
 function userContactOtpKey(
   userId: string,
@@ -2292,6 +2293,99 @@ async function handleMockPOST(
       return jsonErr(400, { message: "Current password is incorrect" });
     }
     return ok({ message: "Password updated. Please sign in again." });
+  }
+
+  if (joined === "admin/mycashback-claim/request") {
+    const b = (body || {}) as {
+      userId?: unknown;
+      channel?: unknown;
+      target?: unknown;
+    };
+    const userId = String(b.userId ?? "").trim();
+    const channel = b.channel === "phone" ? "phone" : "email";
+    const raw = String(b.target ?? "").trim();
+    if (!userId || !raw) {
+      return jsonErr(400, { message: "userId and target are required" });
+    }
+    const target = channel === "email" ? raw.toLowerCase() : raw;
+    const match =
+      channel === "email"
+        ? mockMyCashback.find(
+            (row) => String(row.email ?? "").toLowerCase() === target,
+          )
+        : mockMyCashback.find(
+            (row) =>
+              String(row.phoneNumber ?? "") === target ||
+              String(row.phoneNumber ?? "").replace(/\D/g, "") ===
+                target.replace(/\D/g, ""),
+          );
+    if (!match) {
+      return jsonErr(404, {
+        message: "No MyCashback account matches that contact.",
+      });
+    }
+    if (channel === "phone" && !String(match.email ?? "").trim()) {
+      return jsonErr(400, {
+        message:
+          "Cannot send a phone code: this MyCashback account has no single email. Use the email channel, or the adjudication CLI for contested accounts.",
+      });
+    }
+    mycashbackClaimOtpSessions.set(
+      `${userId}|${channel}|${target}`,
+      Date.now() + 10 * 60 * 1000,
+    );
+    const hint =
+      channel === "email"
+        ? `${target.slice(0, 1)}***@${target.split("@")[1] ?? ""}`
+        : `${String(match.email).slice(0, 1)}***@${String(match.email).split("@")[1] ?? ""}`;
+    return ok({
+      success: true,
+      message:
+        channel === "phone"
+          ? `Verification code sent to the email on that MyCashback account (${hint}). SMS is not available.`
+          : `Verification code sent to ${hint}.`,
+    });
+  }
+
+  if (joined === "admin/mycashback-claim/verify") {
+    const b = (body || {}) as {
+      userId?: unknown;
+      channel?: unknown;
+      target?: unknown;
+      code?: unknown;
+    };
+    const userId = String(b.userId ?? "").trim();
+    const channel = b.channel === "phone" ? "phone" : "email";
+    const raw = String(b.target ?? "").trim();
+    const code = String(b.code ?? "").trim();
+    const target = channel === "email" ? raw.toLowerCase() : raw;
+    const expires = mycashbackClaimOtpSessions.get(
+      `${userId}|${channel}|${target}`,
+    );
+    if (!expires || expires < Date.now()) {
+      return jsonErr(400, { message: "No active code. Request a new one." });
+    }
+    if (code !== MOCK_USER_CONTACT_OTP) {
+      return jsonErr(400, { message: "Invalid code" });
+    }
+    const match =
+      channel === "email"
+        ? mockMyCashback.find(
+            (row) => String(row.email ?? "").toLowerCase() === target,
+          )
+        : mockMyCashback.find(
+            (row) =>
+              String(row.phoneNumber ?? "") === target ||
+              String(row.phoneNumber ?? "").replace(/\D/g, "") ===
+                target.replace(/\D/g, ""),
+          );
+    mycashbackClaimOtpSessions.delete(`${userId}|${channel}|${target}`);
+    return ok({
+      success: true,
+      linked: match?._id ? [String(match._id)] : [],
+      conflicted: [],
+      alreadyLinked: [],
+    });
   }
 
   if (
@@ -5367,6 +5461,7 @@ function requiredWritePermission(
   // manage admins would be refused here and nowhere else.
   if (p0 === "admin" && p1 === "update-request-withdraw")
     return "withdraw:approve";
+  if (p0 === "admin" && p1 === "mycashback-claim") return "withdraw:approve";
 
   if (p0 === "withdraw") return "withdraw:manage";
 

@@ -155,3 +155,21 @@ export function decideClaimableAccounts(
  * on one OTP.
  */
 export const MAX_ACCOUNTS_PER_CLAIM = 20;
+
+/**
+ * Phone claims cannot send SMS. The admin path emails the code only when every
+ * candidate row shares one normalised address — otherwise the operator must use
+ * the email channel or the adjudication CLI.
+ */
+export function uniqueClaimDeliveryEmail(
+  candidates: readonly ClaimCandidate[],
+): string | null {
+  const emails = new Set<string>();
+  for (const candidate of candidates) {
+    const email = normalizeClaimEmail(candidate.email);
+    if (email) emails.add(email);
+  }
+  if (emails.size !== 1) return null;
+  const [email] = emails;
+  return email ?? null;
+}

@@ -4,6 +4,7 @@ import {
   normalizeClaimEmail,
   normalizeThaiPhone,
   storedPhoneVariants,
+  uniqueClaimDeliveryEmail,
 } from './mycashback-claim';
 
 describe('normalizeThaiPhone', () => {
@@ -160,5 +161,29 @@ describe('MAX_ACCOUNTS_PER_CLAIM', () => {
     // Production's worst shared number carries 13 accounts.
     expect(MAX_ACCOUNTS_PER_CLAIM).toBeGreaterThan(13);
     expect(MAX_ACCOUNTS_PER_CLAIM).toBeLessThan(100);
+  });
+});
+
+describe('uniqueClaimDeliveryEmail', () => {
+  it('returns the shared address when every row agrees', () => {
+    expect(
+      uniqueClaimDeliveryEmail([
+        { id: 'a', email: 'Owner@gogocash.co' },
+        { id: 'b', email: 'owner@gogocash.co' },
+      ]),
+    ).toBe('owner@gogocash.co');
+  });
+
+  it('returns null when emails disagree or are missing', () => {
+    expect(
+      uniqueClaimDeliveryEmail([
+        { id: 'a', email: 'a@gogocash.co' },
+        { id: 'b', email: 'b@gogocash.co' },
+      ]),
+    ).toBeNull();
+    expect(
+      uniqueClaimDeliveryEmail([{ id: 'a', phoneNumber: '0812345678' }]),
+    ).toBeNull();
+    expect(uniqueClaimDeliveryEmail([])).toBeNull();
   });
 });

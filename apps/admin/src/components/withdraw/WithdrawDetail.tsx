@@ -52,6 +52,7 @@ import {
   updateWithdrawUserProfile,
 } from "@/lib/api/withdrawUserContactApi";
 import WithdrawUserContactEditor from "@/components/withdraw/WithdrawUserContactEditor";
+import AdminMyCashbackLinkCard from "@/components/withdraw/AdminMyCashbackLinkCard";
 import {
   buildWithdrawUserContactSavePlan,
   createContactRow,
@@ -1105,6 +1106,18 @@ const WithdrawDetail = () => {
                         ) : null}
                       </div>
                     </div>
+                    <AdminMyCashbackLinkCard
+                      userId={withdrawUserId}
+                      linked={isMyCashbackLinked}
+                      onLinked={() => {
+                        void queryClient.invalidateQueries({
+                          queryKey: ["getWithdrawDetail", id],
+                        });
+                        void queryClient.invalidateQueries({
+                          queryKey: ["mycashbackUserProfile"],
+                        });
+                      }}
+                    />
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

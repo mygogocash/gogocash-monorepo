@@ -94,6 +94,7 @@ vi.mock("./UserActiveBenefits", () => ({ default: () => null }));
 vi.mock("./MyCashbackProfileSection", () => ({ default: () => null }));
 vi.mock("./ModalWithdraw", () => ({ default: () => null }));
 vi.mock("./WithdrawUserContactEditor", () => ({ default: () => null }));
+vi.mock("./AdminMyCashbackLinkCard", () => ({ default: () => null }));
 vi.mock("@/components/wallet/UserWalletPanel", () => ({ default: () => null }));
 vi.mock("@/components/wallet/CashbackApprovalNotice", () => ({
   default: () => null,

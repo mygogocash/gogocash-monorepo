@@ -107,6 +107,11 @@ import {
   UserMyCashbackSchema,
 } from 'src/user/schemas/user-my-cashback.schema';
 import {
+  MyCashbackClaimOtp,
+  MyCashbackClaimOtpSchema,
+} from 'src/user/schemas/mycashback-claim-otp.schema';
+import { AdminMyCashbackClaimService } from './mycashback-claim/admin-mycashback-claim.service';
+import {
   ALL_BRAND_BANNER_COLLECTION,
   ALL_BRAND_BANNER_MODEL,
   Banner,
@@ -253,6 +258,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
       { name: Category.name, schema: CategorySchema },
       { name: Conversion.name, schema: ConversionSchema },
       { name: UserMyCashback.name, schema: UserMyCashbackSchema },
+      { name: MyCashbackClaimOtp.name, schema: MyCashbackClaimOtpSchema },
       { name: Banner.name, schema: BannerSchema },
       {
         name: ALL_BRAND_BANNER_MODEL,
@@ -333,6 +339,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
   providers: [
     AdminService,
     UserAdminService,
+    AdminMyCashbackClaimService,
     AdminSessionService,
     AdminInviteService,
     ClosedBetaInviteService,

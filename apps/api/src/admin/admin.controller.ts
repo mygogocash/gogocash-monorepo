@@ -66,6 +66,11 @@ import {
   InviteAdminUserDto,
   PatchAdminProfileDto,
 } from './dto/admin-auth.dto';
+import {
+  AdminMyCashbackClaimRequestDto,
+  AdminMyCashbackClaimVerifyDto,
+} from './dto/admin-mycashback-claim.dto';
+import { AdminMyCashbackClaimService } from './mycashback-claim/admin-mycashback-claim.service';
 import { ApiBearerAuth, ApiBody, ApiSecurity } from '@nestjs/swagger';
 import { parseOfferDisplayTagsField } from 'src/offer/offer-display-tags.util';
 import {
@@ -249,6 +254,7 @@ export class AdminController {
     private readonly closedBetaInviteService: ClosedBetaInviteService,
     private readonly adminSessions: AdminSessionService,
     private readonly adminScope: AdminScopeService,
+    private readonly adminMyCashbackClaim: AdminMyCashbackClaimService,
     @Optional() private readonly adminRoles?: AdminRoleService,
   ) {}
 
@@ -433,6 +439,48 @@ export class AdminController {
       body.currentPassword,
       body.password,
       actor,
+    );
+  }
+
+  /**
+   * Admin-only MyCashback link via OTP. Must stay a literal path so Nest does
+   * not treat `mycashback-claim` as an admin-user id.
+   */
+  @UseGuards(RateLimitGuard, AuthAdminGuard, RolesGuard)
+  @RateLimit({ windowMs: 60_000, max: 5 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: AdminMyCashbackClaimRequestDto })
+  @Roles('approver')
+  @RequirePermission('withdraw:approve')
+  @Post('mycashback-claim/request')
+  async requestMyCashbackClaim(
+    @Req() req: Request,
+    @Body(adminAuthValidation) body: AdminMyCashbackClaimRequestDto,
+  ) {
+    return this.adminMyCashbackClaim.requestClaim(
+      requireAdminActor(req),
+      body,
+      await this.adminScope.resolveFromRequest(req),
+    );
+  }
+
+  @UseGuards(RateLimitGuard, AuthAdminGuard, RolesGuard)
+  @RateLimit({ windowMs: 60_000, max: 10 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: AdminMyCashbackClaimVerifyDto })
+  @Roles('approver')
+  @RequirePermission('withdraw:approve')
+  @Post('mycashback-claim/verify')
+  async verifyMyCashbackClaim(
+    @Req() req: Request,
+    @Body(adminAuthValidation) body: AdminMyCashbackClaimVerifyDto,
+  ) {
+    return this.adminMyCashbackClaim.verifyClaim(
+      requireAdminActor(req),
+      body,
+      await this.adminScope.resolveFromRequest(req),
     );
   }
 

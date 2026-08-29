@@ -64,6 +64,8 @@ export function generateStaticParams() {
   add("offer");
   add("admin", "add-conversion");
   add("admin", "invite");
+  add("admin", "mycashback-claim", "request");
+  add("admin", "mycashback-claim", "verify");
   add("admin", "update-fee-rate");
   add("admin", "update-conversion", "600001");
   add("admin", "legal-documents");

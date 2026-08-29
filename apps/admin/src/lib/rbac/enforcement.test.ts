@@ -57,6 +57,35 @@ describe("admin/role-management API enforcement", () => {
     expect(password.status).toBe(200);
   });
 
+  it("blocks the built-in viewer from MyCashback claim OTP", async () => {
+    const res = await req(
+      "POST",
+      ["admin", "mycashback-claim", "request"],
+      "viewer",
+      {
+        userId: "u1",
+        channel: "email",
+        target: "mcb_1@example.com",
+      },
+    );
+    expect(res.status).toBe(403);
+  });
+
+  it("lets super_admin request a MyCashback claim OTP", async () => {
+    const res = await req(
+      "POST",
+      ["admin", "mycashback-claim", "request"],
+      "super_admin",
+      {
+        userId: "u1",
+        channel: "email",
+        target: "mcb_1@example.com",
+      },
+    );
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(res.body)).not.toContain("123456");
+  });
+
   it("lets super_admin read roles", async () => {
     const res = await req("GET", ["admin", "roles"], "super_admin");
     expect(res.status).toBe(200);

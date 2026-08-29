@@ -41,6 +41,19 @@ describe("admin self-profile", () => {
     expect(body.password).toBeUndefined();
   });
 
+  it("POST /admin/mycashback-claim/request > given an unknown email > then it 404s without a code", async () => {
+    const res = await call("POST", ["admin", "mycashback-claim", "request"], {
+      role: "super_admin",
+      body: {
+        userId: "u1",
+        channel: "email",
+        target: "nobody@example.com",
+      },
+    });
+    expect(res.status).toBe(404);
+    expect(JSON.stringify(res.body)).not.toContain("123456");
+  });
+
   it("POST /admin/change-password > given a wrong current password > then it returns 400 not 401", async () => {
     const res = await call("POST", ["admin", "change-password"], {
       role: "viewer",

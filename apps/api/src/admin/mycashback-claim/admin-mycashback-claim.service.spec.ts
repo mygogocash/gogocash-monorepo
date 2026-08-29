@@ -1,0 +1,329 @@
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
+import { Types } from 'mongoose';
+import * as crypto from 'crypto';
+import { hashOtp } from 'src/common/otp-hash';
+import { AdminMyCashbackClaimService } from './admin-mycashback-claim.service';
+import { HQ_ACCESS } from '../scope/admin-geo-scope';
+
+jest.mock('crypto', () => {
+  const actual = jest.requireActual<typeof crypto>('crypto');
+  return {
+    ...actual,
+    randomInt: jest.fn(() => 123456),
+  };
+});
+
+const USER_ID = '507f1f77bcf86cd799439011';
+const ACCOUNT_ID = '507f1f77bcf86cd799439012';
+const OTHER_USER = '507f1f77bcf86cd799439013';
+const actor = { id: 'admin-1', label: 'ops@gogocash.co' };
+
+describe('AdminMyCashbackClaimService', () => {
+  const otpModel = {
+    findOne: jest.fn(),
+    findOneAndUpdate: jest.fn(),
+    deleteOne: jest.fn(),
+    updateOne: jest.fn(),
+  };
+  const userModel = {
+    findById: jest.fn(),
+    findOne: jest.fn(),
+    updateOne: jest.fn(),
+  };
+  const myCashbackModel = {
+    find: jest.fn(),
+  };
+  const emailService = {
+    sendOtp: jest.fn(),
+  };
+  const adminActivity = {
+    append: jest.fn(),
+    appendRequired: jest.fn(),
+  };
+  const withTransaction = jest.fn(async (work: () => Promise<void>) => work());
+  const endSession = jest.fn().mockResolvedValue(undefined);
+  const mongoSession = { withTransaction, endSession };
+  const connection = {
+    startSession: jest.fn().mockResolvedValue(mongoSession),
+  };
+
+  const service = new AdminMyCashbackClaimService(
+    otpModel as never,
+    userModel as never,
+    myCashbackModel as never,
+    emailService as never,
+    adminActivity as never,
+    connection as never,
+  );
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    connection.startSession.mockResolvedValue(mongoSession);
+    withTransaction.mockImplementation(async (work: () => Promise<void>) =>
+      work(),
+    );
+    userModel.findById.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({
+        _id: new Types.ObjectId(USER_ID),
+        market: 'TH',
+      }),
+    });
+  });
+
+  const stubFind = (docs: Array<Record<string, unknown>>) => {
+    myCashbackModel.find.mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        limit: jest.fn().mockReturnValue({
+          lean: jest.fn().mockReturnValue({
+            exec: jest.fn().mockResolvedValue(docs),
+          }),
+        }),
+      }),
+    });
+  };
+
+  it('requestClaim > given an unknown email > then it 404s without sending a code', async () => {
+    stubFind([]);
+
+    await expect(
+      service.requestClaim(
+        actor,
+        {
+          userId: USER_ID,
+          channel: 'email',
+          target: 'missing@gogocash.co',
+        },
+        HQ_ACCESS,
+      ),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(emailService.sendOtp).not.toHaveBeenCalled();
+    expect(otpModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('requestClaim > given a matching email > then it emails the code and does not return it', async () => {
+    stubFind([
+      {
+        _id: new Types.ObjectId(ACCOUNT_ID),
+        email: 'owner@gogocash.co',
+      },
+    ]);
+    otpModel.findOneAndUpdate.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({}),
+    });
+    emailService.sendOtp.mockResolvedValue(undefined);
+    adminActivity.append.mockResolvedValue(undefined);
+
+    const result = await service.requestClaim(
+      actor,
+      {
+        userId: USER_ID,
+        channel: 'email',
+        target: 'Owner@gogocash.co',
+      },
+      HQ_ACCESS,
+    );
+
+    expect(emailService.sendOtp).toHaveBeenCalledWith(
+      'owner@gogocash.co',
+      '123456',
+    );
+    expect(JSON.stringify(result)).not.toContain('123456');
+    expect(result.success).toBe(true);
+    expect(result.message).toMatch(/sent/i);
+  });
+
+  it('requestClaim > given a phone with no MyCashback email > then it refuses without sending SMS', async () => {
+    stubFind([
+      {
+        _id: new Types.ObjectId(ACCOUNT_ID),
+        phoneNumber: '0812345678',
+      },
+    ]);
+
+    await expect(
+      service.requestClaim(
+        actor,
+        {
+          userId: USER_ID,
+          channel: 'phone',
+          target: '0812345678',
+        },
+        HQ_ACCESS,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(emailService.sendOtp).not.toHaveBeenCalled();
+  });
+
+  it('verifyClaim > given a wrong code > then it refuses without writing a link', async () => {
+    stubFind([
+      {
+        _id: new Types.ObjectId(ACCOUNT_ID),
+        email: 'owner@gogocash.co',
+      },
+    ]);
+    otpModel.findOne.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({
+        userId: new Types.ObjectId(USER_ID),
+        channel: 'email',
+        target: 'owner@gogocash.co',
+        deliveryEmail: 'owner@gogocash.co',
+        otpHash: await hashOtp('123456'),
+        expiresAt: new Date(Date.now() + 60_000),
+        attempts: 0,
+        verified: false,
+        save: jest.fn(),
+      }),
+    });
+
+    await expect(
+      service.verifyClaim(
+        actor,
+        {
+          userId: USER_ID,
+          channel: 'email',
+          target: 'owner@gogocash.co',
+          code: '000000',
+        },
+        HQ_ACCESS,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(userModel.updateOne).not.toHaveBeenCalled();
+    expect(connection.startSession).not.toHaveBeenCalled();
+  });
+
+  it('verifyClaim > given the code > then it links in a transaction and does not log the secret', async () => {
+    stubFind([
+      {
+        _id: new Types.ObjectId(ACCOUNT_ID),
+        email: 'owner@gogocash.co',
+      },
+    ]);
+    const otpHash = await hashOtp('123456');
+    const save = jest.fn().mockResolvedValue(undefined);
+    otpModel.findOne.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({
+        userId: new Types.ObjectId(USER_ID),
+        channel: 'email',
+        target: 'owner@gogocash.co',
+        deliveryEmail: 'owner@gogocash.co',
+        otpHash,
+        expiresAt: new Date(Date.now() + 60_000),
+        attempts: 0,
+        verified: false,
+        save,
+      }),
+    });
+    userModel.findOne.mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        lean: jest.fn().mockReturnValue({
+          exec: jest.fn().mockResolvedValue(null),
+        }),
+      }),
+    });
+    userModel.updateOne.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+    });
+    adminActivity.appendRequired.mockResolvedValue(undefined);
+
+    const result = await service.verifyClaim(
+      actor,
+      {
+        userId: USER_ID,
+        channel: 'email',
+        target: 'owner@gogocash.co',
+        code: '123456',
+      },
+      HQ_ACCESS,
+    );
+
+    expect(result.linked).toEqual([ACCOUNT_ID]);
+    expect(connection.startSession).toHaveBeenCalledTimes(1);
+    expect(withTransaction).toHaveBeenCalledTimes(1);
+    expect(endSession).toHaveBeenCalledTimes(1);
+    expect(adminActivity.append).not.toHaveBeenCalled();
+    expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'admin_user.mycashback_linked',
+        actor_id: actor.id,
+      }),
+      mongoSession,
+    );
+    expect(
+      JSON.stringify(adminActivity.appendRequired.mock.calls),
+    ).not.toContain('123456');
+  });
+
+  it('verifyClaim > given an account owned by another user > then it does not transfer', async () => {
+    stubFind([
+      {
+        _id: new Types.ObjectId(ACCOUNT_ID),
+        email: 'owner@gogocash.co',
+      },
+    ]);
+    const otpHash = await hashOtp('123456');
+    otpModel.findOne.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({
+        userId: new Types.ObjectId(USER_ID),
+        channel: 'email',
+        target: 'owner@gogocash.co',
+        deliveryEmail: 'owner@gogocash.co',
+        otpHash,
+        expiresAt: new Date(Date.now() + 60_000),
+        attempts: 0,
+        verified: false,
+        save: jest.fn(),
+      }),
+    });
+    userModel.findOne.mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        lean: jest.fn().mockReturnValue({
+          exec: jest.fn().mockResolvedValue({
+            _id: new Types.ObjectId(OTHER_USER),
+          }),
+        }),
+      }),
+    });
+    adminActivity.appendRequired.mockResolvedValue(undefined);
+
+    const result = await service.verifyClaim(
+      actor,
+      {
+        userId: USER_ID,
+        channel: 'email',
+        target: 'owner@gogocash.co',
+        code: '123456',
+      },
+      HQ_ACCESS,
+    );
+
+    expect(result.conflicted).toEqual([ACCOUNT_ID]);
+    expect(result.linked).toEqual([]);
+    expect(userModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('requestClaim > given too many matching accounts > then it conflicts without sending', async () => {
+    stubFind(
+      Array.from({ length: 21 }, (_, i) => ({
+        _id: new Types.ObjectId(i.toString(16).padStart(24, '0')),
+        email: 'owner@gogocash.co',
+      })),
+    );
+
+    await expect(
+      service.requestClaim(
+        actor,
+        {
+          userId: USER_ID,
+          channel: 'email',
+          target: 'owner@gogocash.co',
+        },
+        HQ_ACCESS,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(emailService.sendOtp).not.toHaveBeenCalled();
+  });
+});

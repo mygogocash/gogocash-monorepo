@@ -289,13 +289,16 @@ describe('API route inventory', () => {
     // +0 controllers / +1 path / +2 total / +2 role_gated 2026-08-29:
     // PATCH /admin/profile (same path as GET) + POST /admin/change-password.
     // Self-service; viewer+; token subject only.
+    // +0 controllers / +2 paths / +2 total / +2 role_gated 2026-08-29:
+    // POST /admin/mycashback-claim/request + POST /admin/mycashback-claim/verify.
+    // Approver + withdraw:approve; OTP possession proof. Member claim stays closed.
     expect(inventory.counts).toEqual({
-      total: 469,
+      total: 471,
       controllers: 73,
-      paths: 406,
+      paths: 408,
       public: 76,
       authenticated: 106,
-      role_gated: 280,
+      role_gated: 282,
       partner_scoped: 1,
       internal: 6,
     });
@@ -407,6 +410,18 @@ describe('API route inventory', () => {
         'MyCashbackLinkingClosedGuard',
       ],
       roles: [],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/admin/mycashback-claim/request'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['approver'],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/admin/mycashback-claim/verify'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['approver'],
     });
     expect(
       findRoute(inventory, 'PATCH', '/withdraw/{id}/approve'),

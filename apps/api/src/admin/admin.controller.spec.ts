@@ -7,6 +7,7 @@ import { AdminInviteService } from './admin-invite.service';
 import { ClosedBetaInviteService } from './closed-beta-invite.service';
 import { AdminSessionService } from './session/admin-session.service';
 import { AdminScopeService } from './scope/admin-scope.service';
+import { AdminMyCashbackClaimService } from './mycashback-claim/admin-mycashback-claim.service';
 import { HQ_ACCESS } from './scope/admin-geo-scope';
 import { ADMIN_READ_OPERATION_KEY } from './jwt-auth-admin.guard';
 import { ListMyCashbackUsersDto } from './dto/update-admin.dto';
@@ -35,6 +36,7 @@ describe('AdminController', () => {
   let closedBetaInviteService: Record<string, jest.Mock>;
   let adminSessions: Record<string, jest.Mock>;
   let adminScope: Record<string, jest.Mock>;
+  let adminMyCashbackClaim: Record<string, jest.Mock>;
 
   const RETURN = Symbol('service-return');
   const adminRequest = (user?: Record<string, unknown>) =>
@@ -119,6 +121,11 @@ describe('AdminController', () => {
       }),
     };
 
+    adminMyCashbackClaim = {
+      requestClaim: stub(),
+      verifyClaim: stub(),
+    };
+
     controller = new AdminController(
       adminService as unknown as AdminService,
       userAdminService as unknown as UserAdminService,
@@ -126,6 +133,7 @@ describe('AdminController', () => {
       closedBetaInviteService as unknown as ClosedBetaInviteService,
       adminSessions as unknown as AdminSessionService,
       adminScope as unknown as AdminScopeService,
+      adminMyCashbackClaim as unknown as AdminMyCashbackClaimService,
     );
   });
 
@@ -334,6 +342,39 @@ describe('AdminController', () => {
         'old-secret',
         'new-secret-1',
         expect.objectContaining({ id: 'admin-123' }),
+      );
+    });
+
+    it('requestMyCashbackClaim > given an authenticated request > then it uses the token actor and geo access', async () => {
+      const req = adminRequest({ sub: 'admin-123' });
+      const body = {
+        userId: '507f1f77bcf86cd799439011',
+        channel: 'email' as const,
+        target: 'owner@gogocash.co',
+      };
+      await controller.requestMyCashbackClaim(req, body);
+
+      expect(adminMyCashbackClaim.requestClaim).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'admin-123' }),
+        body,
+        expect.objectContaining({ countrySet: 'all' }),
+      );
+    });
+
+    it('verifyMyCashbackClaim > given an authenticated request > then it uses the token actor', async () => {
+      const req = adminRequest({ sub: 'admin-123' });
+      const body = {
+        userId: '507f1f77bcf86cd799439011',
+        channel: 'email' as const,
+        target: 'owner@gogocash.co',
+        code: '123456',
+      };
+      await controller.verifyMyCashbackClaim(req, body);
+
+      expect(adminMyCashbackClaim.verifyClaim).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'admin-123' }),
+        body,
+        expect.objectContaining({ countrySet: 'all' }),
       );
     });
   });

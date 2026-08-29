@@ -23,15 +23,21 @@ export class MyCashbackClaimOtp {
   @Prop({ required: true, index: true, type: Types.ObjectId })
   userId: Types.ObjectId;
 
-  /** Only 'email' is stored: phone claims prove possession via a Firebase token
-   *  and never mint an OTP here, so there is nothing to persist before verify. */
-  @Prop({ required: true, enum: ['email'] })
+  /**
+   * Lookup channel the operator proved. Member self-claim only ever wrote
+   * `email`. Admin phone lookups still email the code; they store `phone` so
+   * verify re-resolves the number, not the delivery address.
+   */
+  @Prop({ required: true, enum: ['email', 'phone'] })
   channel: string;
 
-  /** The normalised contact the OTP was sent TO — always the value stored on the
-   *  MyCashback row, never one taken from the caller's own profile. */
+  /** The normalised contact the operator typed (MyCashback email or phone). */
   @Prop({ required: true })
   target: string;
+
+  /** Address the code was emailed to. Set by the admin path. */
+  @Prop({ required: false })
+  deliveryEmail?: string;
 
   /** sha256 of the code, or CONSUMED once spent so it cannot be replayed. */
   @Prop({ required: true })

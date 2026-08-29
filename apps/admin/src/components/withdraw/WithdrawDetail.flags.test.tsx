@@ -120,6 +120,7 @@ vi.mock("./WithdrawUserContactEditor", () => ({
     </button>
   ),
 }));
+vi.mock("./AdminMyCashbackLinkCard", () => ({ default: () => null }));
 vi.mock("@/components/wallet/UserWalletPanel", () => ({ default: () => null }));
 vi.mock("@/components/wallet/CashbackApprovalNotice", () => ({
   default: () => null,
