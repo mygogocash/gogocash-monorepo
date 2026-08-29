@@ -25,6 +25,13 @@
 # Optional authenticated customer data probe:
 #   CUSTOMER_JWT=<a valid customer Bearer token> ./scripts/railway-acceptance.sh
 #
+# Optional Cloudflare Access service token — REQUIRED for the admin-host checks
+# once the Access applications on the admin custom domains are enforced
+# (otherwise the admin probes receive the Access login 302, not the app):
+#   CF_ACCESS_CLIENT_ID=... CF_ACCESS_CLIENT_SECRET=... \
+#     ./scripts/railway-acceptance.sh
+# Values are fed to curl via a stdin config, never argv, and never printed.
+#
 # This script is read-only against platform DATA. It performs HTTP GETs, with
 # one exception: when ADMIN_EMAIL/ADMIN_PASSWORD are set, A2 POSTs to
 # /admin/login (a credential check that mutates nothing but a session record).
@@ -64,14 +71,16 @@ LEGACY_APP_URL="${LEGACY_APP_URL:-}"
 LEGACY_ADMIN_URL="${LEGACY_ADMIN_URL:-}"
 LEGACY_API_URL="${LEGACY_API_URL:-}"
 # Cloudflare Access service token (optional). The Access applications on the
-# admin custom domains enforce at the edge, so the admin-host checks must
-# present the CF-Access-Client headers when those apps are enforced. Values are
-# never printed; unset locally and in CI keeps the probe exactly as before.
+# admin custom domains enforce at the edge, so admin-host probes must present
+# the CF-Access-Client credentials or they receive the Access login 302. The
+# credentials are handed to curl through a stdin config (--config -), never
+# argv, and never printed; unset keeps every probe byte-identical to before.
 CF_ACCESS_CLIENT_ID="${CF_ACCESS_CLIENT_ID:-}"
 CF_ACCESS_CLIENT_SECRET="${CF_ACCESS_CLIENT_SECRET:-}"
-ACCESS_CURL_ARGS=()
+ACCESS_CURL_CONFIG=""
 if [ -n "$CF_ACCESS_CLIENT_ID" ] && [ -n "$CF_ACCESS_CLIENT_SECRET" ]; then
-  ACCESS_CURL_ARGS=(-H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET")
+  ACCESS_CURL_CONFIG="$(printf 'header = "CF-Access-Client-Id: %s"\nheader = "CF-Access-Client-Secret: %s"\n' \
+    "$CF_ACCESS_CLIENT_ID" "$CF_ACCESS_CLIENT_SECRET")"
 fi
 # Bounds for how much of each front-end we fetch when hunting for an inlined API
 # host (the literal usually lives in a JS chunk, not the root HTML). Kept small
@@ -128,16 +137,29 @@ warn() {
   return 0
 }
 
+# Half-configured CF Access credentials would silently drop the headers and
+# leave the admin probes failing behind the Access login with no diagnosis.
+if { [ -n "$CF_ACCESS_CLIENT_ID" ] || [ -n "$CF_ACCESS_CLIENT_SECRET" ]; } \
+   && { [ -z "$CF_ACCESS_CLIENT_ID" ] || [ -z "$CF_ACCESS_CLIENT_SECRET" ]; }; then
+  warn "CF Access service token is partially configured" \
+       "set BOTH CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET; admin-host probes will fail behind Access"
+fi
+
+# http_status <url> [curl-config] — the optional config (CF Access credentials)
+# is fed via `--config -` on stdin so secret values never appear in argv; an
+# empty config is a no-op directive stream and keeps the probe identical to a
+# plain curl. NOTE: curl drains the config stream before it exits, so this
+# pipeline has no early-exit producer and cannot SIGPIPE.
 http_status() {
-  curl -s -o /dev/null -w '%{http_code}' \
+  local _cfg="${2:-}"
+  printf '%s' "$_cfg" | curl -s -o /dev/null -w '%{http_code}' --config - \
     --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
-    ${ACCESS_CURL_ARGS[@]+"${ACCESS_CURL_ARGS[@]}"} \
     "$1" 2>/dev/null || echo "000"
 }
 
 http_body() {
-  curl -s --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
-    ${ACCESS_CURL_ARGS[@]+"${ACCESS_CURL_ARGS[@]}"} \
+  local _cfg="${2:-}"
+  printf '%s' "$_cfg" | curl -s --config - --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
     "$1" 2>/dev/null || true
 }
 
@@ -166,8 +188,8 @@ url_host() {
 # HTML alone (the old heuristic) would miss them. Best-effort: any fetch error
 # simply contributes nothing and never aborts the script.
 frontend_assets() {
-  local base="$1" html js_url
-  html="$(http_body "$base/")"
+  local base="$1" cfg="${2:-}" html js_url
+  html="$(http_body "$base/" "$cfg")"
   printf '%s\n' "$html"
   # NOTE: no `head` in these pipelines. `head` exits as soon as its limit is hit
   # and SIGPIPEs the upstream producer; that is what made this guard miss the
@@ -191,7 +213,9 @@ frontend_assets() {
         esac
         # `--max-filesize` refuses an oversized asset outright rather than
         # truncating mid-stream, so there is no early pipe close and no SIGPIPE.
-        curl -s --connect-timeout "$CONNECT_TIMEOUT" --max-time "$ASSET_MAX_TIME" \
+        # The config pipe carries the optional CF Access credentials on stdin;
+        # curl drains it before exiting, so the loop's own stdin is untouched.
+        printf '%s' "$cfg" | curl -s --config - --connect-timeout "$CONNECT_TIMEOUT" --max-time "$ASSET_MAX_TIME" \
           --max-filesize "$FRONTEND_MAX_ASSET_BYTES" \
           "$js_url" 2>/dev/null || true
         printf '\n'
@@ -207,10 +231,13 @@ frontend_assets() {
 # answer into a `write error: Broken pipe`. Bash pattern matching and
 # `[[ =~ ]]` have no producer to kill.
 frontend_manifest_api_url() {
-  local base="$1" body
+  local base="$1" cfg="${2:-}" body
   # Cache-bust: Cloudflare fronts every one of these hosts, and a cached manifest
   # from the previous image would report the previous build's API host.
-  body="$(curl -s -H 'Accept: application/json' -H 'Cache-Control: no-cache' \
+  # The optional config carries the CF Access credentials via stdin (never
+  # argv); curl reads and drains it before executing, so this stays
+  # pipe-hazard-free for the same reasons as above.
+  body="$(printf '%s' "$cfg" | curl -s -H 'Accept: application/json' -H 'Cache-Control: no-cache' --config - \
     --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
     "${base%/}/${ENV_MANIFEST_PATH}?cb=$$-$(date -u '+%s')" 2>/dev/null || true)"
 
@@ -245,14 +272,16 @@ frontend_manifest_api_url() {
 #     FAIL : served front-end references ANY of <foreign-hosts> (space/comma sep).
 #     WARN : nothing substantial could be fetched (ambiguous case).
 check_frontend_hosts() {
-  local label="$1" url="$2" expected="$3" foreign_list="$4"
+  local label="$1" url="$2" expected="$3" foreign_list="$4" curl_cfg="${5:-}"
   local status hay f hit="" manifest_api_url manifest_host
 
   # ── Preferred path: ask the artifact. ───────────────────────────────────────
   # Tried BEFORE the root-reachability probe on purpose. Historically the admin
   # root answered 307 to `/signin`, so the old order made this guard permanently
   # inert — it warned "not reachable" and returned without inspecting anything.
-  # The manifest is an unauthenticated path, so it works on the canonical host.
+  # The manifest is unauthenticated on hosts without edge auth; on
+  # Access-enforced hosts (the admin custom domains) the probe presents the
+  # service token via curl_cfg instead.
   # Substring search over the bundle cannot answer "which API was this built
   # against?" — verified against the live bundles on 2026-07-25, the production
   # bundle carries one inert `api-staging` literal (envDefaults) and the staging
@@ -261,7 +290,7 @@ check_frontend_hosts() {
   # production-built bundle served from app-staging still reads as PASS there.
   # The manifest states the build's own input, so the comparison is exact and
   # symmetric in both directions.
-  if [ -n "$expected" ] && manifest_api_url="$(frontend_manifest_api_url "$url")"; then
+  if [ -n "$expected" ] && manifest_api_url="$(frontend_manifest_api_url "$url" "$curl_cfg")"; then
     manifest_host="$(url_host "$manifest_api_url")"
     if [ "$manifest_host" = "$expected" ]; then
       pass "$label front-end env manifest names the expected API host" \
@@ -280,13 +309,13 @@ check_frontend_hosts() {
   fi
 
   # ── Fallback: the pre-manifest heuristic, for deploys built before this landed.
-  status="$(http_status "$url/")"
+  status="$(http_status "$url/" "$curl_cfg")"
   if [ "$status" != "200" ]; then
     warn "$label front-end serves no env manifest and is not directly readable" \
          "url=$url status=$status — deploy predates the manifest (#646); a rebuild makes this exact"
     return 0
   fi
-  hay="$(frontend_assets "$url")"
+  hay="$(frontend_assets "$url" "$curl_cfg")"
 
   # EXPECTED WINS. The app bundle always contains the envDefaults fallback
   # constant — `{accountDataSource:"fixtures",apiUrl:"https://api-staging..."}` —
@@ -379,7 +408,7 @@ else
        "status=$status body[0:120]=$body"
 fi
 
-status="$(http_status "$ADMIN_URL/signin")"
+status="$(http_status "$ADMIN_URL/signin" "$ACCESS_CURL_CONFIG")"
 if [ "$status" = "200" ]; then
   pass "Admin /signin returns 200" "status=$status"
 else
@@ -491,7 +520,7 @@ check_frontend_hosts "app-web" "$APP_WEB_URL" "$EXPECTED_API_HOST" "$FOREIGN_API
 # The admin front-end inlines the same API host (NEXT_PUBLIC_API_URL) at build
 # time, so it is subject to the identical cross-env reuse failure — guard it too.
 ADMIN_WEB_URL="${ADMIN_WEB_URL:-$ADMIN_URL}"
-check_frontend_hosts "admin" "$ADMIN_WEB_URL" "$EXPECTED_API_HOST" "$FOREIGN_API_HOSTS"
+check_frontend_hosts "admin" "$ADMIN_WEB_URL" "$EXPECTED_API_HOST" "$FOREIGN_API_HOSTS" "$ACCESS_CURL_CONFIG"
 
 if [ -n "$LEGACY_APP_URL" ] || [ -n "$LEGACY_ADMIN_URL" ] || [ -n "$LEGACY_API_URL" ]; then
   if [ -n "$LEGACY_APP_URL" ]; then

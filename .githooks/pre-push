@@ -118,6 +118,7 @@ touched '^scripts/promote' && DELIVERY_SCRIPTS=1
 touched '^scripts/release-readiness' && DELIVERY_SCRIPTS=1
 touched '^scripts/deployment/release-envelope' && DELIVERY_SCRIPTS=1
 touched '^scripts/railway-apply-secrets' && DELIVERY_SCRIPTS=1
+touched '^scripts/railway-acceptance' && DELIVERY_SCRIPTS=1
 touched '^scripts/railway-lane-check' && DELIVERY_SCRIPTS=1
 touched '^scripts/railway-deployment-identity' && DELIVERY_SCRIPTS=1
 touched '^scripts/railway-repin-preview-app' && DELIVERY_SCRIPTS=1

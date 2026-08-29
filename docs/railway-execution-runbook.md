@@ -267,6 +267,13 @@ by itself guarantee a fresh build). Use an action Railway **always** rebuilds.
   expected host comes from `API_URL`; `FOREIGN_API_HOSTS` names the other env's
   API host and is used only by that fallback:
   ```bash
+  # Cloudflare Access (admin custom domains are enforced at the edge): export
+  # the `gogocash-ci-acceptance` service token so the admin probes pass through
+  # instead of receiving the Access login 302. Values live in the founder
+  # secret store / GH secret CLOUDFLARE_ACCESS_CLIENT_* — never in the repo.
+  export CF_ACCESS_CLIENT_ID=<service-token client id>
+  export CF_ACCESS_CLIENT_SECRET=<service-token secret>
+
   # production: canonical hosts only; beta aliases are never release targets
   API_URL=https://api.gogocash.co ADMIN_URL=https://admin.gogocash.co \
   APP_WEB_URL=https://app.gogocash.co FOREIGN_API_HOSTS=api-staging.gogocash.co \

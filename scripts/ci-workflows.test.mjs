@@ -690,6 +690,20 @@ test('pre-deploy-verify runs on preview + production and reuses the acceptance s
   assert.match(v, /railway-acceptance\.sh/, 'must reuse scripts/railway-acceptance.sh');
 });
 
+test('pre-deploy-verify passes the CF Access service token to the acceptance smoke', () => {
+  const v = read(VERIFY);
+  assert.match(
+    v,
+    /CF_ACCESS_CLIENT_ID:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCESS_CLIENT_ID\s*\}\}/,
+    'admin hosts are Access-enforced; the smoke needs the service-token client id',
+  );
+  assert.match(
+    v,
+    /CF_ACCESS_CLIENT_SECRET:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCESS_CLIENT_SECRET\s*\}\}/,
+    'admin hosts are Access-enforced; the smoke needs the service-token secret',
+  );
+});
+
 test('pre-deploy service filtering compares a promoted lane to its own pre-push commit', () => {
   const v = read(VERIFY);
   assert.match(

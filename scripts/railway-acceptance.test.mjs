@@ -89,3 +89,54 @@ test("railway-acceptance > CUSTOMER_JWT is not passed as a curl command argument
     "CUSTOMER_JWT must not appear in curl argv",
   );
 });
+
+test("railway-acceptance > CF Access token is gated on BOTH vars and never passed via curl argv", () => {
+  assert.match(
+    script,
+    /if \[ -n "\$CF_ACCESS_CLIENT_ID" \] && \[ -n "\$CF_ACCESS_CLIENT_SECRET" \]; then/,
+    "headers must only attach when BOTH CF Access vars are set",
+  );
+  assert.match(
+    script,
+    /CF-Access-Client-Secret: %s/,
+    "the secret should be materialized only inside the stdin curl config",
+  );
+  assert.match(
+    script,
+    /"\$CF_ACCESS_CLIENT_ID" "\$CF_ACCESS_CLIENT_SECRET"/,
+    "the config printf must consume the CF Access vars (and nothing else must)",
+  );
+  assert.doesNotMatch(
+    script,
+    /-H "CF-Access-Client-(Id|Secret)[:\$]/,
+    "CF Access credentials must not appear in curl argv (ps-visible)",
+  );
+  assert.match(
+    script,
+    /CF Access service token is partially configured/,
+    "half-configured credentials must WARN instead of failing silently",
+  );
+});
+
+test("railway-acceptance > admin probes present the Access config, generic probes stay credential-free", () => {
+  assert.match(
+    script,
+    /http_status "\$ADMIN_URL\/signin" "\$ACCESS_CURL_CONFIG"/,
+    "the admin /signin check must present the Access config",
+  );
+  assert.match(
+    script,
+    /check_frontend_hosts "admin" "\$ADMIN_WEB_URL" "\$EXPECTED_API_HOST" "\$FOREIGN_API_HOSTS" "\$ACCESS_CURL_CONFIG"/,
+    "the admin front-end host check must present the Access config",
+  );
+  assert.doesNotMatch(
+    script,
+    /check_frontend_hosts "app-web"[^\n]*ACCESS_CURL_CONFIG/,
+    "app-web is not Access-enforced and must stay credential-free",
+  );
+  assert.match(
+    script,
+    /http_status\(\)[\s\S]{0,400}--config -/,
+    "http_status must feed any credentials via --config - on stdin",
+  );
+});

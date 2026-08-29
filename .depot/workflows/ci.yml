@@ -123,6 +123,7 @@ jobs:
               - 'scripts/release-readiness*'
               - 'scripts/deployment/release-envelope*'
               - 'scripts/railway-apply-secrets*'
+              - 'scripts/railway-acceptance*'
               - 'scripts/posthog-web-sourcemaps.test.mjs'
               - 'scripts/probe-cloudflare-image-sources.mjs'
               - 'scripts/probe-cloudflare-image-sources.test.mjs'
