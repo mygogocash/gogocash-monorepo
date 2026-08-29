@@ -18,12 +18,29 @@ const CHROME_UA =
   "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36";
 
 describe("shouldShowLineAppLoginNotice", () => {
-  it("login > then the LINE store-app notice is shown", () => {
-    expect(shouldShowLineAppLoginNotice("login")).toBe(true);
+  it("login in LINE in-app browser > then the duplicate-account notice is shown", () => {
+    expect(shouldShowLineAppLoginNotice("login", "web", LINE_UA)).toBe(true);
   });
 
-  it("register > then the LINE store-app notice is shown so they do not mint a second account", () => {
-    expect(shouldShowLineAppLoginNotice("register")).toBe(true);
+  it("register in LINE in-app browser > then the notice is shown so they do not mint a second account", () => {
+    expect(shouldShowLineAppLoginNotice("register", "web", LINE_UA)).toBe(true);
+  });
+
+  it("login in desktop Chrome > then the notice is hidden (#2133)", () => {
+    expect(shouldShowLineAppLoginNotice("login", "web", CHROME_UA)).toBe(false);
+  });
+
+  it("register in desktop Chrome > then the notice is hidden", () => {
+    expect(shouldShowLineAppLoginNotice("register", "web", CHROME_UA)).toBe(
+      false,
+    );
+  });
+
+  it("native app > then hidden even with a LINE UA", () => {
+    expect(shouldShowLineAppLoginNotice("login", "ios", LINE_UA)).toBe(false);
+    expect(shouldShowLineAppLoginNotice("login", "android", LINE_UA)).toBe(
+      false,
+    );
   });
 });
 

@@ -27,15 +27,6 @@ export const lineMiniAppSetupBody =
   "Your LINE account has no phone number yet. Link a phone number here, then sign in on the app with that number. You keep this same account and cashback.";
 export const lineMiniAppSetupAction = "Link Phone Number";
 
-export function shouldShowLineAppLoginNotice(
-  authMode: "login" | "register",
-): boolean {
-  // Login is the live create-account surface; register still exists as a
-  // route. A LINE member who cannot sign in and taps Sign up must see the
-  // same warning or they mint a second account with the new phone.
-  return authMode === "login" || authMode === "register";
-}
-
 export function detectLineMiniAppRuntime(
   platformOs: string = Platform.OS,
   userAgent: string | null | undefined = typeof navigator === "undefined"
@@ -43,6 +34,23 @@ export function detectLineMiniAppRuntime(
     : navigator.userAgent,
 ): boolean {
   return platformOs === "web" && isLineInAppBrowser(userAgent);
+}
+
+export function shouldShowLineAppLoginNotice(
+  authMode: "login" | "register",
+  platformOs: string = Platform.OS,
+  userAgent: string | null | undefined = typeof navigator === "undefined"
+    ? ""
+    : navigator.userAgent,
+): boolean {
+  // #2133 option C: the duplicate-account warning is for LINE shoppers in
+  // LINE's in-app browser / mini-app. Desktop Safari/Chrome stay quiet.
+  // Login is the live create-account surface; register still exists as a
+  // route, so the same LINE IAB gate applies there.
+  if (authMode !== "login" && authMode !== "register") {
+    return false;
+  }
+  return detectLineMiniAppRuntime(platformOs, userAgent);
 }
 
 export function shouldPromptLineMiniAppNativeSignInSetup(input: {

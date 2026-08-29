@@ -25,41 +25,71 @@ import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
 // useReducedMotion gate on the screen-local Animated timelines). Skeleton/RefreshControl
 // are intentionally NOT adopted here — this is a form screen, not a data list.
 const authSource = readFileSync(
-  resolve(dirname(fileURLToPath(import.meta.url)), "../screens/CustomerAuthScreen.tsx"),
-  "utf8"
+  resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../screens/CustomerAuthScreen.tsx",
+  ),
+  "utf8",
 );
+
+const LINE_UA =
+  "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36 Line/15.2.0";
+const CHROME_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36";
+
+function stubUserAgent(value: string) {
+  Object.defineProperty(window.navigator, "userAgent", {
+    configurable: true,
+    value,
+  });
+}
 
 afterEach(() => {
   vi.useRealTimers();
+  stubUserAgent(CHROME_UA);
 });
 
 describe("CustomerAuthScreen (render)", () => {
   it("mounts the login form without throwing", () => {
-    expect(() => render(createElement(CustomerAuthScreen, { mode: "login" }))).not.toThrow();
+    expect(() =>
+      render(createElement(CustomerAuthScreen, { mode: "login" })),
+    ).not.toThrow();
     // Title appears as the brand heading + the primary action label.
     expect(screen.getAllByText("Sign in").length).toBeGreaterThan(0);
   });
 
-  it("login > then tells LINE mini-app members to link a phone or email first", () => {
+  it("login in LINE in-app browser > then tells members to link a phone first", () => {
+    stubUserAgent(LINE_UA);
     render(createElement(CustomerAuthScreen, { mode: "login" }));
     expect(screen.getByTestId("line-app-login-notice")).toBeTruthy();
     expect(screen.getByText("Shopping with us on LINE?")).toBeTruthy();
   });
 
-  it("register > then still tells LINE members to link a phone first", () => {
+  it("register in LINE in-app browser > then still tells members to link a phone first", () => {
+    stubUserAgent(LINE_UA);
     render(createElement(CustomerAuthScreen, { mode: "register" }));
     expect(screen.getByTestId("line-app-login-notice")).toBeTruthy();
   });
 
+  it("login in desktop Chrome > then hides the LINE duplicate-account notice (#2133)", () => {
+    stubUserAgent(CHROME_UA);
+    render(createElement(CustomerAuthScreen, { mode: "login" }));
+    expect(screen.queryByTestId("line-app-login-notice")).toBeNull();
+  });
+
   it("mounts the register form without throwing", () => {
-    expect(() => render(createElement(CustomerAuthScreen, { mode: "register" }))).not.toThrow();
+    expect(() =>
+      render(createElement(CustomerAuthScreen, { mode: "register" })),
+    ).not.toThrow();
     expect(screen.getAllByText("Sign up").length).toBeGreaterThan(0);
   });
 
   it("renders the phone field so the keyboard-avoidance wrapper has a focusable target", () => {
     render(createElement(CustomerAuthScreen, { mode: "login" }));
     // webAuthPage.phonePlaceholder is the phone TextInput's accessibilityLabel + placeholder.
-    expect(screen.getAllByPlaceholderText("Phone Number").length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByPlaceholderText("Phone Number").length,
+    ).toBeGreaterThan(0);
   });
 
   it("counts down the OTP resend timer after phone sign-in", () => {
@@ -93,7 +123,9 @@ describe("CustomerAuthScreen (render)", () => {
 
 describe("CustomerAuthScreen — Wave B foundations adopted (source signals)", () => {
   it("wraps the form in KeyboardAwareScreen so the keyboard never covers the focused field", () => {
-    expect(authSource).toContain('from "@mobile/components/KeyboardAwareScreen"');
+    expect(authSource).toContain(
+      'from "@mobile/components/KeyboardAwareScreen"',
+    );
     expect(authSource).toContain("<KeyboardAwareScreen");
   });
 
