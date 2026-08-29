@@ -2186,12 +2186,11 @@ export class InvolveService implements OnModuleInit {
     ownerToken: string,
     attemptToken: string,
   ): Promise<DeeplinkCacheRow> {
-    const involveSource = { source: { $in: ['involve', null] } };
     const storedOffer = await this.offerModel
       .findOne(
         {
           offer_id: identity.offer_id,
-          ...involveSource,
+          source: { $in: ['involve', null] },
           ...ACTIVE_OFFER_FILTER,
         },
         'offer_id merchant_id offer_name preview_url tracking_link provider_offer_id provider_merchant_id consecutive_mint_failures mint_circuit_last_failure_at',
@@ -2214,7 +2213,10 @@ export class InvolveService implements OnModuleInit {
       // through to identity ids.
       const dead = await this.offerModel
         .findOne(
-          { offer_id: identity.offer_id, ...involveSource },
+          {
+            offer_id: identity.offer_id,
+            source: { $in: ['involve', null] },
+          },
           '_id',
         )
         .lean();

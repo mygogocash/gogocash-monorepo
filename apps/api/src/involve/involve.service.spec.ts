@@ -633,10 +633,12 @@ describe('InvolveService', () => {
       deeplinkModel.findOne.mockResolvedValue(null);
       const liveMiss = query(null);
       const deadHit = query({ _id: new Types.ObjectId(), offer_id: 4896 });
-      offerModel.findOne.mockImplementation((filter: Record<string, unknown>) =>
-        filter && Object.prototype.hasOwnProperty.call(filter, 'partner_availability')
-          ? liveMiss
-          : deadHit,
+      offerModel.findOne.mockImplementation(
+        (filter: Record<string, unknown>) =>
+          filter &&
+          Object.prototype.hasOwnProperty.call(filter, 'partner_availability')
+            ? liveMiss
+            : deadHit,
       );
 
       await expect(
