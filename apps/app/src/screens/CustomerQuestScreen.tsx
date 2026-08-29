@@ -11,7 +11,7 @@ import {
   Trophy as TrophyIcon,
 } from "@mobile/theme/icons";
 import type { IconComponent } from "@mobile/theme/icons";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Image,
   type ImageSourcePropType,
@@ -59,7 +59,11 @@ import {
   formatQuestDaysLeft,
   questHistoryPeriodOptions,
 } from "@mobile/quest/questHistoryPeriods";
-import { resolveQuestMediaSources } from "@mobile/quest/questMedia";
+import {
+  questMediaHeight,
+  questMediaUri,
+  resolveQuestMediaSources,
+} from "@mobile/quest/questMedia";
 import {
   useMyQuestPointSumMonths,
   useMyQuestRank,
@@ -749,9 +753,21 @@ function QuestMyRankCard({
           Svg is how every other gradient in this app is drawn. */}
       <Svg height="100%" style={StyleSheet.absoluteFill} width="100%">
         <Defs>
-          <LinearGradient id={QUEST_RANK_CARD_GRADIENT_ID} x1="0" x2="0" y1="0" y2="1">
-            <Stop offset="0" stopColor={pickThemed(colors, "#E4FBF4", colors.primarySoft)} />
-            <Stop offset="1" stopColor={pickThemed(colors, "#FFFFFF", colors.card)} />
+          <LinearGradient
+            id={QUEST_RANK_CARD_GRADIENT_ID}
+            x1="0"
+            x2="0"
+            y1="0"
+            y2="1"
+          >
+            <Stop
+              offset="0"
+              stopColor={pickThemed(colors, "#E4FBF4", colors.primarySoft)}
+            />
+            <Stop
+              offset="1"
+              stopColor={pickThemed(colors, "#FFFFFF", colors.card)}
+            />
           </LinearGradient>
         </Defs>
         <Rect
@@ -816,7 +832,11 @@ function QuestMyRankCard({
             style={styles.myRankPointsBlock}
           >
             {waitingForRank ? (
-              <Skeleton height={26} testID="quest-my-points-loading" width={80} />
+              <Skeleton
+                height={26}
+                testID="quest-my-points-loading"
+                width={80}
+              />
             ) : (
               <View style={styles.myRankPointsRow}>
                 <QuestCoinIcon size={18} />
@@ -839,8 +859,17 @@ function QuestMyRankCard({
           <>
             <Svg height={QUEST_RANK_BAR_HEIGHT} width="100%">
               <Defs>
-                <LinearGradient id={QUEST_RANK_BAR_GRADIENT_ID} x1="0" x2="1" y1="0" y2="0">
-                  <Stop offset="0" stopColor={pickThemed(colors, "#7BE3C0", colors.accent)} />
+                <LinearGradient
+                  id={QUEST_RANK_BAR_GRADIENT_ID}
+                  x1="0"
+                  x2="1"
+                  y1="0"
+                  y2="0"
+                >
+                  <Stop
+                    offset="0"
+                    stopColor={pickThemed(colors, "#7BE3C0", colors.accent)}
+                  />
                   <Stop offset="1" stopColor={colors.primary} />
                 </LinearGradient>
               </Defs>
@@ -887,13 +916,17 @@ function QuestMyRankCard({
         <View style={styles.myRankDivider} />
         <View style={styles.myRankLegendRow}>
           <View style={styles.myRankLegend}>
-            <View style={[styles.myRankLegendDot, styles.myRankLegendDotSpending]} />
+            <View
+              style={[styles.myRankLegendDot, styles.myRankLegendDotSpending]}
+            />
             <Text numberOfLines={1} style={styles.myRankLegendText}>
               {`${tc(data.spendingLabel)} ${signedOut ? "—" : data.spendingValue}`}
             </Text>
           </View>
           <View style={styles.myRankLegend}>
-            <View style={[styles.myRankLegendDot, styles.myRankLegendDotTasks]} />
+            <View
+              style={[styles.myRankLegendDot, styles.myRankLegendDotTasks]}
+            />
             <Text numberOfLines={1} style={styles.myRankLegendText}>
               {`${tc(data.specialTasksLabel)} ${signedOut ? "—" : data.specialTasksValue}`}
             </Text>
@@ -903,7 +936,6 @@ function QuestMyRankCard({
     </View>
   );
 }
-
 
 function QuestScoringNotice({
   scoring,
@@ -1080,7 +1112,56 @@ function QuestLeaderboardPanel({
   const rows = leaderboard.rows;
   const rankList =
     rows.length > 0 ? <QuestRankRows rows={rows} variant="compact" /> : null;
-  const promoHeight = mediaColumnWidth / questMediaAspectRatio("promo");
+  /**
+   * The sub banner sizes to its own artwork, not to the 484×320 slot spec.
+   * Bundled fixtures resolve synchronously; a remote upload needs a round trip,
+   * so until it answers (and if it never does) the registry ratio holds the
+   * card at its designed shape rather than collapsing to nothing.
+   */
+  const [promoRatio, setPromoRatio] = useState<number | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setPromoRatio(null);
+    // Native only: bundled assets carry their dimensions and answer instantly.
+    // react-native-web has no `resolveAssetSource` at all, so this is a probe,
+    // not a call we can assume lands.
+    const resolveAssetSource = (
+      Image as unknown as {
+        resolveAssetSource?: (source: ImageSourcePropType) => {
+          uri?: string;
+          width?: number;
+          height?: number;
+        } | null;
+      }
+    ).resolveAssetSource;
+    const resolved =
+      typeof resolveAssetSource === "function"
+        ? resolveAssetSource(promoSource)
+        : null;
+    if (resolved?.width && resolved?.height) {
+      setPromoRatio(resolved.width / resolved.height);
+      return;
+    }
+    const uri = resolved?.uri ?? questMediaUri(promoSource);
+    if (!uri) return;
+    Image.getSize(
+      uri,
+      (width, height) => {
+        if (!cancelled && height > 0) setPromoRatio(width / height);
+      },
+      // A failed measure is not an error state: the card keeps the slot ratio
+      // and the image still renders.
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [promoSource]);
+  const promoHeight = questMediaHeight(
+    mediaColumnWidth,
+    promoRatio,
+    questMediaAspectRatio("promo"),
+  );
   const retryLiveScore = () => {
     void Promise.all([leaderboard.retry(), myRank.retry()]);
   };
@@ -1094,7 +1175,10 @@ function QuestLeaderboardPanel({
         >
           <Image
             alt={tc("GoGoQuest leaderboard tips illustration")}
-            resizeMode="cover"
+            // Once the height follows the artwork these are equivalent; before
+            // the measurement lands, `contain` shows the whole picture where
+            // `cover` would trim it to a shape it does not have.
+            resizeMode="contain"
             source={promoSource}
             style={[styles.promoImage, { height: promoHeight }]}
           />
@@ -1173,7 +1257,12 @@ function RankBadge({ rank }: { rank: number }) {
   const podium = rank <= QUEST_TROPHY_REWARD_TOP_N;
   return (
     <View style={[styles.rankBadge, podium ? styles.rankBadgePodium : null]}>
-      <Text style={[styles.rankBadgeText, podium ? styles.rankBadgeTextPodium : null]}>
+      <Text
+        style={[
+          styles.rankBadgeText,
+          podium ? styles.rankBadgeTextPodium : null,
+        ]}
+      >
         {rank}
       </Text>
     </View>
@@ -1322,7 +1411,6 @@ function QuestRankRows({
     </>
   );
 }
-
 
 // "How shoppers rank" leaderboard: section + period picker + ranking table + my-rank.
 //

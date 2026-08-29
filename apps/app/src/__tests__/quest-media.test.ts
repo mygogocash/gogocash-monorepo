@@ -2,13 +2,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
-import {
-  QUEST_MEDIA_SLOTS,
-  questMediaAspectRatio,
-} from "@gogocash/contracts";
+import { QUEST_MEDIA_SLOTS, questMediaAspectRatio } from "@gogocash/contracts";
 
 import {
   pickLocalizedMedia,
+  questMediaHeight,
+  questMediaUri,
   resolveQuestMediaSources,
 } from "@mobile/quest/questMedia";
 import type { QuestWindow } from "@mobile/quest/questRankMapper";
@@ -132,9 +131,9 @@ describe("quest promo sharpness", () => {
       "utf8",
     );
     expect(source).not.toContain("SIDE_BANNER_IMAGE_WIDTH");
-    expect(source.match(/HERO_BANNER_IMAGE_WIDTH/g)?.length).toBeGreaterThanOrEqual(
-      3,
-    );
+    expect(
+      source.match(/HERO_BANNER_IMAGE_WIDTH/g)?.length,
+    ).toBeGreaterThanOrEqual(3);
   });
 });
 
@@ -153,5 +152,84 @@ describe("questMediaAspectRatio", () => {
       expect(slots.length).toBeGreaterThan(1);
       expect(new Set(slots.map((s) => `${s.width}x${s.height}`)).size).toBe(1);
     }
+  });
+});
+
+/**
+ * The sub banner (`promo`) used to be forced into the registry's 484×320 box
+ * with `resizeMode="cover"`, so an off-spec upload lost its edges silently —
+ * a cover-ratio banner dropped roughly half its width and nothing said so.
+ * Height now follows the image, the way the admin preview already does
+ * (`MediaSlotInput`: "Previews take their height from the image, not from the
+ * slot spec"). The registry ratio stays as the pre-measurement fallback so the
+ * card never lays out at zero and never jumps.
+ */
+describe("questMediaHeight", () => {
+  const fallbackRatio = questMediaAspectRatio("promo");
+
+  it("questMediaHeight > given a measured image > then the height follows the image, not the slot spec", () => {
+    // 851×315 cover-shaped artwork in a 484-wide column.
+    expect(questMediaHeight(484, 851 / 315, fallbackRatio)).toBeCloseTo(
+      484 / (851 / 315),
+      10,
+    );
+  });
+
+  it("questMediaHeight > given no measurement yet > then it falls back to the slot ratio", () => {
+    expect(questMediaHeight(484, null, fallbackRatio)).toBeCloseTo(
+      484 / fallbackRatio,
+      10,
+    );
+  });
+
+  it("questMediaHeight > given an unusable measurement > then it falls back instead of returning NaN or Infinity", () => {
+    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const height = questMediaHeight(484, bad, fallbackRatio);
+      expect(Number.isFinite(height)).toBe(true);
+      expect(height).toBeCloseTo(484 / fallbackRatio, 10);
+    }
+  });
+
+  it("questMediaHeight > given a zero-width container > then it returns zero rather than NaN", () => {
+    expect(questMediaHeight(0, 851 / 315, fallbackRatio)).toBe(0);
+  });
+});
+
+/**
+ * `Image.resolveAssetSource` exists on native and NOT on react-native-web, so
+ * the measurement path cannot rely on it. Verified on the web preview: calling
+ * it unguarded threw `Image.default.resolveAssetSource is not a function` and
+ * took the whole leaderboard panel down. Typecheck and the unit suite both
+ * passed while that was true — the shape is right, the runtime is not — so the
+ * URI is pulled from the source itself and fed to `Image.getSize`, which does
+ * exist on both.
+ */
+describe("questMediaUri", () => {
+  it("questMediaUri > given a remote source object > then it returns the uri", () => {
+    expect(questMediaUri({ uri: "https://example.test/a.png" })).toBe(
+      "https://example.test/a.png",
+    );
+  });
+
+  it("questMediaUri > given a plain string source (web bundler) > then it returns it", () => {
+    expect(questMediaUri("/assets/quest-banner2.png" as never)).toBe(
+      "/assets/quest-banner2.png",
+    );
+  });
+
+  it("questMediaUri > given an array source > then it takes the first entry", () => {
+    expect(
+      questMediaUri([{ uri: "https://example.test/first.png" }] as never),
+    ).toBe("https://example.test/first.png");
+  });
+
+  it("questMediaUri > given a native asset number > then it returns undefined so the caller measures another way", () => {
+    expect(questMediaUri(7 as never)).toBeUndefined();
+  });
+
+  it("questMediaUri > given nothing usable > then it returns undefined rather than throwing", () => {
+    expect(questMediaUri(undefined as never)).toBeUndefined();
+    expect(questMediaUri(null as never)).toBeUndefined();
+    expect(questMediaUri({} as never)).toBeUndefined();
   });
 });

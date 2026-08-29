@@ -32,7 +32,11 @@ export function resolveQuestMediaSources(
   fallbacks: QuestMediaFallbacks,
   apiBaseUrl?: string,
 ): QuestMediaSources {
-  const bannerRef = pickLocalizedMedia(locale, window?.bannerTh, window?.bannerEn);
+  const bannerRef = pickLocalizedMedia(
+    locale,
+    window?.bannerTh,
+    window?.bannerEn,
+  );
   const subBannerRef = pickLocalizedMedia(
     locale,
     window?.subBannerTh,
@@ -75,6 +79,58 @@ export function pickLocalizedMedia(
   const primary = locale === "th" ? th : en;
   const secondary = locale === "th" ? en : th;
   return firstNonEmpty(primary, secondary);
+}
+
+/**
+ * Height for a quest media card of a known width.
+ *
+ * `measuredRatio` is the artwork's own width/height, read once it has loaded.
+ * The card follows the picture rather than the slot spec — the same call the
+ * admin preview makes ("Previews take their height from the image, not from
+ * the slot spec", `MediaSlotInput`). Forcing artwork into the registry box and
+ * cropping to fit hid off-spec uploads: a cover-shaped banner lost roughly half
+ * its width and nothing said so.
+ *
+ * The registry ratio stays as the fallback for every case where a measurement
+ * is not usable yet — before load, on a failed load, and on any value that
+ * would produce NaN or Infinity — so the card holds its designed shape instead
+ * of collapsing to zero and jumping when the image arrives.
+ */
+export function questMediaHeight(
+  width: number,
+  measuredRatio: number | null | undefined,
+  fallbackRatio: number,
+): number {
+  if (!Number.isFinite(width) || width <= 0) return 0;
+  const usable =
+    typeof measuredRatio === "number" &&
+    Number.isFinite(measuredRatio) &&
+    measuredRatio > 0;
+  return width / (usable ? measuredRatio : fallbackRatio);
+}
+
+/**
+ * The URI behind an image source, when there is one.
+ *
+ * `Image.resolveAssetSource` would answer this on native but does not exist on
+ * react-native-web, so it cannot be the only route — calling it there throws
+ * and takes the panel down. `Image.getSize` exists on both, and it wants a URI,
+ * which every non-native source already carries: remote uploads arrive as
+ * `{ uri }`, and the web bundler hands bundled fixtures over as plain strings.
+ *
+ * A native bundled asset is an opaque number with no URI; `undefined` tells the
+ * caller to measure it another way rather than guessing.
+ */
+export function questMediaUri(
+  source: ImageSourcePropType | null | undefined,
+): string | undefined {
+  if (typeof source === "string") return source || undefined;
+  if (Array.isArray(source)) return questMediaUri(source[0]);
+  if (source && typeof source === "object" && "uri" in source) {
+    const { uri } = source as { uri?: unknown };
+    return typeof uri === "string" && uri ? uri : undefined;
+  }
+  return undefined;
 }
 
 function firstNonEmpty(
