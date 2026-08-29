@@ -385,8 +385,8 @@ export class AdminController {
   @Roles('viewer')
   @Get('profile')
   async getProfile(@Req() req: Request) {
-    const user = req['user'] as { sub?: string };
-    const profile = await this.userAdminService.findById(user?.sub);
+    const actor = requireAdminActor(req);
+    const profile = await this.userAdminService.findById(actor.id);
     const presented = await this.adminScope.presentUser(profile);
     return this.withPermissions(presented);
   }

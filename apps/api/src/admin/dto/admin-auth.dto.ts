@@ -13,11 +13,31 @@ import {
   IsUrl,
   MaxLength,
   MinLength,
+  ValidateBy,
   ValidateNested,
 } from 'class-validator';
 
 /** Minimum admin password length. */
 export const ADMIN_PASSWORD_MIN_LENGTH = 8;
+/** bcrypt only uses the first 72 UTF-8 bytes of a password. */
+export const ADMIN_PASSWORD_MAX_LENGTH = 72;
+
+export function isWithinBcryptPasswordBytes(value: unknown): boolean {
+  return (
+    typeof value === 'string' &&
+    Buffer.byteLength(value, 'utf8') <= ADMIN_PASSWORD_MAX_LENGTH
+  );
+}
+
+export const MaxBcryptPasswordBytes = () =>
+  ValidateBy({
+    name: 'maxBcryptPasswordBytes',
+    validator: {
+      validate: isWithinBcryptPasswordBytes,
+      defaultMessage: () =>
+        `password must be at most ${ADMIN_PASSWORD_MAX_LENGTH} bytes`,
+    },
+  });
 
 /**
  * Role ids accepted on invite. Allowlisted (not free-form) so a caller cannot
@@ -179,14 +199,21 @@ export class PatchAdminProfileDto {
 }
 
 export class ChangeAdminPasswordDto {
-  @ApiProperty()
+  @ApiProperty({ maxLength: ADMIN_PASSWORD_MAX_LENGTH })
   @IsString()
   @IsNotEmpty()
+  @MaxLength(ADMIN_PASSWORD_MAX_LENGTH)
+  @MaxBcryptPasswordBytes()
   currentPassword: string;
 
-  @ApiProperty({ minLength: ADMIN_PASSWORD_MIN_LENGTH })
+  @ApiProperty({
+    minLength: ADMIN_PASSWORD_MIN_LENGTH,
+    maxLength: ADMIN_PASSWORD_MAX_LENGTH,
+  })
   @IsString()
   @MinLength(ADMIN_PASSWORD_MIN_LENGTH)
+  @MaxLength(ADMIN_PASSWORD_MAX_LENGTH)
+  @MaxBcryptPasswordBytes()
   password: string;
 }
 

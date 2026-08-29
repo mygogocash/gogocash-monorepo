@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
@@ -301,11 +301,13 @@ describe('AdminController', () => {
       expect(adminScope.presentUser).toHaveBeenCalled();
     });
 
-    it('getProfile > given a request with no user > then it looks up with undefined (no crash)', async () => {
+    it('getProfile > given a request with no user > then it refuses instead of looking up undefined', async () => {
       const req = {} as unknown as Request;
-      await controller.getProfile(req);
 
-      expect(userAdminService.findById).toHaveBeenCalledWith(undefined);
+      await expect(controller.getProfile(req)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(userAdminService.findById).not.toHaveBeenCalled();
     });
 
     it('updateOwnProfile > given an authenticated request > then it writes the token subject, not a client id', async () => {

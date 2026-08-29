@@ -40,6 +40,17 @@ describe("admin self-profile", () => {
     expect(body.username).toBeTruthy();
     expect(body.password).toBeUndefined();
   });
+
+  it("POST /admin/change-password > given a wrong current password > then it returns 400 not 401", async () => {
+    const res = await call("POST", ["admin", "change-password"], {
+      role: "viewer",
+      body: { currentPassword: "nope", password: "new-secret-1" },
+    });
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual(
+      expect.objectContaining({ message: "Current password is incorrect" }),
+    );
+  });
 });
 
 describe("pagination clamping", () => {

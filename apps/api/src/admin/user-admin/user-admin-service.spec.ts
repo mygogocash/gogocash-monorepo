@@ -1,4 +1,4 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { Model } from 'mongoose';
@@ -8,6 +8,7 @@ import {
   ADMIN_ACCESS_TOKEN_TYPE,
   ADMIN_WEB_SESSION_CHANNEL,
 } from '../session/admin-session.service';
+import { isWithinBcryptPasswordBytes } from '../dto/admin-auth.dto';
 
 const actor = { id: 'admin-1', label: 'owner@gogocash.co' };
 
@@ -127,8 +128,11 @@ describe('UserAdminService own-profile updates', () => {
       _id: actor.id,
       email: 'owner@gogocash.co',
       password,
+      session_version: 3,
     });
     const updateOne = jest.fn();
+    const startSession = jest.fn();
+    const appendRequired = jest.fn();
     const service = new UserAdminService(
       {
         findById: jest.fn().mockReturnValue({
@@ -137,26 +141,37 @@ describe('UserAdminService own-profile updates', () => {
         updateOne,
       } as never,
       {} as never,
-      { append: jest.fn() } as never,
+      { append: jest.fn(), appendRequired } as never,
+      { startSession } as never,
     );
 
     await expect(
       service.changeOwnPassword(actor.id, 'nope', 'new-secret-1', actor),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(updateOne).not.toHaveBeenCalled();
+    expect(startSession).not.toHaveBeenCalled();
+    expect(appendRequired).not.toHaveBeenCalled();
   });
 
-  it('changeOwnPassword > given the current password > then it hashes, bumps session_version, and does not log the secret', async () => {
+  it('changeOwnPassword > given the current password > then it hashes, bumps session_version in a transaction, and does not log the secret', async () => {
     const password = await bcrypt.hash('old-secret', 4);
-    const append = jest.fn().mockResolvedValue(undefined);
+    const append = jest.fn();
+    const appendRequired = jest.fn().mockResolvedValue(undefined);
     const exec = jest.fn().mockResolvedValue({
       _id: actor.id,
       email: 'owner@gogocash.co',
       password,
+      session_version: 3,
     });
     const updateOne = jest.fn().mockReturnValue({
       exec: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     });
+    const withTransaction = jest.fn(async (work: () => Promise<void>) =>
+      work(),
+    );
+    const endSession = jest.fn().mockResolvedValue(undefined);
+    const mongoSession = { withTransaction, endSession };
+    const startSession = jest.fn().mockResolvedValue(mongoSession);
     const service = new UserAdminService(
       {
         findById: jest.fn().mockReturnValue({
@@ -165,7 +180,8 @@ describe('UserAdminService own-profile updates', () => {
         updateOne,
       } as never,
       {} as never,
-      { append } as never,
+      { append, appendRequired } as never,
+      { startSession } as never,
     );
 
     const result = await service.changeOwnPassword(
@@ -175,17 +191,110 @@ describe('UserAdminService own-profile updates', () => {
       actor,
     );
 
+    expect(startSession).toHaveBeenCalledTimes(1);
+    expect(withTransaction).toHaveBeenCalledTimes(1);
+    expect(endSession).toHaveBeenCalledTimes(1);
+    expect(updateOne).toHaveBeenCalledWith(
+      { _id: actor.id, session_version: 3 },
+      expect.objectContaining({
+        $inc: { session_version: 1 },
+      }),
+      { session: mongoSession },
+    );
     const patch = updateOne.mock.calls[0][1] as {
       $set: { password: string };
       $inc: { session_version: number };
     };
-    expect(patch.$inc.session_version).toBe(1);
     expect(await bcrypt.compare('new-secret-1', patch.$set.password)).toBe(
       true,
     );
-    expect(JSON.stringify(append.mock.calls)).not.toContain('old-secret');
-    expect(JSON.stringify(append.mock.calls)).not.toContain('new-secret-1');
+    expect(append).not.toHaveBeenCalled();
+    expect(appendRequired).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'admin_user.password_changed',
+        metadata: { email: 'owner@gogocash.co' },
+      }),
+      mongoSession,
+    );
+    expect(JSON.stringify(appendRequired.mock.calls)).not.toContain(
+      'old-secret',
+    );
+    expect(JSON.stringify(appendRequired.mock.calls)).not.toContain(
+      'new-secret-1',
+    );
     expect(result.message).toMatch(/sign in again/i);
+  });
+
+  it('changeOwnPassword > given a legacy admin without session_version > then it matches generation zero or missing', async () => {
+    const password = await bcrypt.hash('old-secret', 4);
+    const appendRequired = jest.fn().mockResolvedValue(undefined);
+    const exec = jest.fn().mockResolvedValue({
+      _id: actor.id,
+      email: 'owner@gogocash.co',
+      password,
+    });
+    const updateOne = jest.fn().mockReturnValue({
+      exec: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+    });
+    const withTransaction = jest.fn(async (work: () => Promise<void>) =>
+      work(),
+    );
+    const mongoSession = {
+      withTransaction,
+      endSession: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = new UserAdminService(
+      {
+        findById: jest.fn().mockReturnValue({
+          select: jest.fn().mockReturnValue({ exec }),
+        }),
+        updateOne,
+      } as never,
+      {} as never,
+      { append: jest.fn(), appendRequired } as never,
+      { startSession: jest.fn().mockResolvedValue(mongoSession) } as never,
+    );
+
+    await service.changeOwnPassword(
+      actor.id,
+      'old-secret',
+      'new-secret-1',
+      actor,
+    );
+
+    expect(updateOne).toHaveBeenCalledWith(
+      {
+        _id: actor.id,
+        $or: [{ session_version: 0 }, { session_version: { $exists: false } }],
+      },
+      expect.any(Object),
+      { session: mongoSession },
+    );
+  });
+
+  it('changeOwnPassword > given a new password over 72 utf8 bytes > then it refuses without hashing', async () => {
+    const thai = 'ก'.repeat(72);
+    expect(Buffer.byteLength(thai, 'utf8')).toBeGreaterThan(72);
+    expect(isWithinBcryptPasswordBytes(thai)).toBe(false);
+    expect(isWithinBcryptPasswordBytes('a'.repeat(72))).toBe(true);
+
+    const updateOne = jest.fn();
+    const startSession = jest.fn();
+    const service = new UserAdminService(
+      {
+        findById: jest.fn(),
+        updateOne,
+      } as never,
+      {} as never,
+      { appendRequired: jest.fn() } as never,
+      { startSession } as never,
+    );
+
+    await expect(
+      service.changeOwnPassword(actor.id, 'old-secret', thai, actor),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(startSession).not.toHaveBeenCalled();
   });
 });
 

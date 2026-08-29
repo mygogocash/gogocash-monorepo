@@ -4,14 +4,14 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { JwtService } from '@nestjs/jwt';
 import {
   CreateAdminDto,
   LoginAdminDto,
   RegisterAdminDto,
 } from '../dto/create-admin.dto';
-import { Model } from 'mongoose';
+import { Connection, Model } from 'mongoose';
 import { UserAdmin } from './schemas/user-admin.schema';
 import { UpdateAdminDto } from '../dto/update-admin.dto';
 import * as bcrypt from 'bcrypt';
@@ -29,6 +29,7 @@ import {
 } from '../scope/admin-geo-scope';
 import { AdminRoleService } from '../roles/admin-role.service';
 import { permissionsForAdminRole } from '../roles/built-in-admin-roles';
+import { isWithinBcryptPasswordBytes } from '../dto/admin-auth.dto';
 
 @Injectable()
 export class UserAdminService {
@@ -36,6 +37,7 @@ export class UserAdminService {
     @InjectModel('UserAdmin') private readonly userAdmin: Model<UserAdmin>,
     private readonly jwtService: JwtService,
     private readonly adminActivity: AdminActivityService,
+    @InjectConnection() private readonly connection?: Connection,
     private readonly adminScope?: AdminScopeService,
     private readonly adminRoles?: AdminRoleService,
   ) {}
@@ -252,6 +254,12 @@ export class UserAdminService {
         'New password must be different from the current password',
       );
     }
+    if (
+      !isWithinBcryptPasswordBytes(currentPassword) ||
+      !isWithinBcryptPasswordBytes(newPassword)
+    ) {
+      throw new BadRequestException('Password must be at most 72 bytes');
+    }
     const user = await this.userAdmin.findById(id).select('+password').exec();
     if (!user) {
       throw new NotFoundException('Admin profile not found');
@@ -261,31 +269,63 @@ export class UserAdminService {
       user.password,
     );
     if (!isPasswordValid) {
-      throw new UnauthorizedException('Current password is incorrect');
+      throw new BadRequestException('Current password is incorrect');
+    }
+    const mongo = this.connection;
+    if (!mongo) {
+      throw new Error(
+        'Mongo connection is required to change an admin password',
+      );
     }
     const hashedPassword = await bcrypt.hash(newPassword, 10);
-    const result = await this.userAdmin
-      .updateOne(
-        { _id: id },
-        {
-          $set: { password: hashedPassword },
-          $inc: { session_version: 1 },
-        },
-      )
-      .exec();
-    if (result.matchedCount !== 1) {
-      throw new NotFoundException('Admin profile not found');
+    const sessionVersion =
+      typeof user.session_version === 'number' &&
+      Number.isSafeInteger(user.session_version) &&
+      user.session_version >= 0
+        ? user.session_version
+        : 0;
+    const versionFilter =
+      sessionVersion === 0
+        ? {
+            $or: [
+              { session_version: 0 },
+              { session_version: { $exists: false } },
+            ],
+          }
+        : { session_version: sessionVersion };
+    const session = await mongo.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const result = await this.userAdmin
+          .updateOne(
+            { _id: id, ...versionFilter },
+            {
+              $set: { password: hashedPassword },
+              $inc: { session_version: 1 },
+            },
+            { session },
+          )
+          .exec();
+        if (result.matchedCount !== 1) {
+          throw new NotFoundException('Admin profile not found');
+        }
+        await this.adminActivity.appendRequired(
+          {
+            actor_type: 'admin',
+            actor_id: actor.id,
+            actor_label: actor.label,
+            action: 'admin_user.password_changed',
+            entity_type: 'admin_user',
+            entity_id: id,
+            summary: `Changed password for admin user ${user.email || actor.label}`,
+            metadata: { email: user.email },
+          },
+          session,
+        );
+      });
+    } finally {
+      await session.endSession();
     }
-    await this.adminActivity.append({
-      actor_type: 'admin',
-      actor_id: actor.id,
-      actor_label: actor.label,
-      action: 'admin_user.password_changed',
-      entity_type: 'admin_user',
-      entity_id: id,
-      summary: `Changed password for admin user ${user.email || actor.label}`,
-      metadata: { email: user.email },
-    });
     return { message: 'Password updated. Please sign in again.' };
   }
 

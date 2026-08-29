@@ -2289,7 +2289,7 @@ async function handleMockPOST(
       });
     }
     if (currentPassword !== "1234" && currentPassword !== "hashed") {
-      return jsonErr(401, { message: "Current password is incorrect" });
+      return jsonErr(400, { message: "Current password is incorrect" });
     }
     return ok({ message: "Password updated. Please sign in again." });
   }
