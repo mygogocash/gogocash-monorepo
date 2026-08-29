@@ -1011,8 +1011,23 @@ type WithdrawDetailUserPatch = Partial<{
   birthdate: string;
   wallet: string;
   gogopassActive: boolean;
+  hasLinkedMyCashback: boolean;
 }>;
 const withdrawDetailUserEdits: Record<string, WithdrawDetailUserPatch> = {};
+
+export function __resetWithdrawDetailUserEditsForTest() {
+  for (const key of Object.keys(withdrawDetailUserEdits)) {
+    delete withdrawDetailUserEdits[key];
+  }
+  mycashbackClaimOtpSessions.clear();
+}
+
+/** Odd `uN` rows stay linked (u1 Linked badge). Even rows are unlinked so the Link card is clickable locally. */
+function mockUserHasLinkedMyCashback(userId: string): boolean {
+  const match = /^u(\d+)$/i.exec(userId.trim());
+  if (!match) return false;
+  return Number(match[1]) % 2 === 1;
+}
 /** Mock-only: user ids for which admin requested data deletion (list/detail return empty + anonymized user). */
 const withdrawUserDataDeleted = new Set<string>();
 
@@ -1045,9 +1060,10 @@ function resolveWithdrawRouteSegmentToUserId(routeSegment: string): string {
 function buildWithdrawDetailUser(userId: string) {
   const base = mockWithdrawDetail.user;
   const edits = withdrawDetailUserEdits[userId];
+  const linked = { hasLinkedMyCashback: mockUserHasLinkedMyCashback(userId) };
   const u = mockUsers.find((x) => x._id === userId);
   if (!u) {
-    return { ...base, _id: userId, ...edits };
+    return { ...base, _id: userId, ...linked, ...edits };
   }
   const genderLabel =
     u.gender === "female" ? "Female" : u.gender === "male" ? "Male" : "";
@@ -1066,6 +1082,7 @@ function buildWithdrawDetailUser(userId: string) {
     country: u.country,
     subscriptionPlan: u.subscriptionPlan,
     creditScore: u.creditScore,
+    ...linked,
   };
   return { ...next, ...edits };
 }
@@ -2380,9 +2397,16 @@ async function handleMockPOST(
                 target.replace(/\D/g, ""),
           );
     mycashbackClaimOtpSessions.delete(`${userId}|${channel}|${target}`);
+    const linkedIds = match?._id ? [String(match._id)] : [];
+    if (linkedIds.length > 0) {
+      withdrawDetailUserEdits[userId] = {
+        ...withdrawDetailUserEdits[userId],
+        hasLinkedMyCashback: true,
+      };
+    }
     return ok({
       success: true,
-      linked: match?._id ? [String(match._id)] : [],
+      linked: linkedIds,
       conflicted: [],
       alreadyLinked: [],
     });

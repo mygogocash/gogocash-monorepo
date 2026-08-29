@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   __resetCouponArchivesForTest,
+  __resetWithdrawDetailUserEditsForTest,
   __resetWithdrawFeeCouponsForTest,
   handleMockApiRequest,
   type MockApiResult,
@@ -11,6 +12,7 @@ beforeEach(() => {
   __resetRolesForTest();
   __resetCouponArchivesForTest();
   __resetWithdrawFeeCouponsForTest();
+  __resetWithdrawDetailUserEditsForTest();
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -52,6 +54,64 @@ describe("admin self-profile", () => {
     });
     expect(res.status).toBe(404);
     expect(JSON.stringify(res.body)).not.toContain("123456");
+  });
+
+  it("withdraw detail > odd mock users stay linked so the Linked badge is reviewable", async () => {
+    const res = await call("POST", ["withdraw", "list-check-admin", "u1"]);
+    expect(res.status).toBe(200);
+    expect(
+      (res.body as { user?: { hasLinkedMyCashback?: boolean } }).user
+        ?.hasLinkedMyCashback,
+    ).toBe(true);
+  });
+
+  it("withdraw detail > even mock users are unlinked so the Link card is reviewable", async () => {
+    const res = await call("POST", ["withdraw", "list-check-admin", "u2"]);
+    expect(res.status).toBe(200);
+    expect(
+      (res.body as { user?: { hasLinkedMyCashback?: boolean } }).user
+        ?.hasLinkedMyCashback,
+    ).toBe(false);
+  });
+
+  it("POST /admin/mycashback-claim/request > given a known email > then it 200s without returning the code", async () => {
+    const res = await call("POST", ["admin", "mycashback-claim", "request"], {
+      body: {
+        userId: "u2",
+        channel: "email",
+        target: "mcb_2@example.com",
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(res.body)).not.toContain("123456");
+  });
+
+  it("POST /admin/mycashback-claim/verify > given the mock code > then that user reads as linked", async () => {
+    await call("POST", ["admin", "mycashback-claim", "request"], {
+      body: {
+        userId: "u2",
+        channel: "email",
+        target: "mcb_2@example.com",
+      },
+    });
+    const verified = await call(
+      "POST",
+      ["admin", "mycashback-claim", "verify"],
+      {
+        body: {
+          userId: "u2",
+          channel: "email",
+          target: "mcb_2@example.com",
+          code: "123456",
+        },
+      },
+    );
+    expect(verified.status).toBe(200);
+    const detail = await call("POST", ["withdraw", "list-check-admin", "u2"]);
+    expect(
+      (detail.body as { user?: { hasLinkedMyCashback?: boolean } }).user
+        ?.hasLinkedMyCashback,
+    ).toBe(true);
   });
 
   it("POST /admin/change-password > given a wrong current password > then it returns 400 not 401", async () => {
