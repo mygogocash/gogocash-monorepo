@@ -139,7 +139,7 @@ describeLocalMongo('deeplink owner/offer/merchant index (local Mongo)', () => {
     // upsert, including its source boundary and $setOnInsert identity.
     await expect(
       involve.registerXtraClick(userId.toHexString(), offerId, 1466),
-    ).resolves.toEqual({
+    ).resolves.toMatchObject({
       deeplink: `https://invol.co/xtra-shop?aff_sub=user_id%3A${userId.toHexString()}`,
     });
 

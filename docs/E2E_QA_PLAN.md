@@ -347,9 +347,13 @@ npm --prefix apps/app run test
 npm --prefix apps/app run test:render
 ```
 
-### 7.7 CI (optional)
+### 7.7 CI (Mongo not run)
 
-Workflow job `e2e-local` in `.github/workflows/ci.yml` — Mongo 7 service + replica set init, `e2e:seed`, API `test:e2e`, smoke cross-system on PR (manual `workflow_dispatch` until stable).
+The active Depot CI (`.depot/workflows/ci.yml`) is lean and starts no MongoDB, so
+it runs neither the `test:e2e` harness nor the `.mongo.spec.ts` specs. The old
+GitHub Actions `e2e-local` job (Mongo service + replica set) now lives in
+`_retired/` (see `docs/GITHUB-ACTIONS-RETIREMENT.md`). Run the Mongo specs by
+hand — see §7.10.
 
 ### 7.8 Out of scope in default `npm run e2e`
 
@@ -388,6 +392,43 @@ banner **image** persistence (multipart `PATCH /admin/update-category/:id`,
 unit-covered) and the fact that the deployed admin *bundle* sends the flat
 payload (covered by admin unit tests `policyPayload.test.ts` /
 `PolicyTable.source.test.ts`).
+
+### 7.10 Opt-in local-Mongo Jest specs (`QA_LOCAL_MONGO_URI`)
+
+Some `gogocash-api` Jest specs need a real MongoDB. Their file names end in
+`.mongo.spec.ts`. Each spec reads `QA_LOCAL_MONGO_URI`. The spec runs only when
+this variable holds a loopback `mongodb://` URI. The spec skips itself when the
+variable is absent or invalid (see `apps/api/src/test-support/local-mongo-uri.ts`).
+
+**The active Depot CI does not run these specs, and this is deliberate.**
+`.depot/workflows/ci.yml` is lean and starts no MongoDB. A GitHub Actions Mongo
+job ran before, but the team retired it for cost on 2026-07-25 (see
+`docs/GITHUB-ACTIONS-RETIREMENT.md`). `scripts/ci-workflows.test.mjs` fails if a
+Mongo service returns to the lean gate. So no CI job sets `QA_LOCAL_MONGO_URI`,
+and these specs stay skipped in CI.
+
+**Consequence:** a developer sees a failure only when they run these specs by
+hand. A broken spec can stay green in CI. Issue #2158 recorded this exact gap:
+four Involve money-path specs rotted across two service changes, and CI never
+reported it.
+
+**Owner:** the API money-path (Involve) area owns these specs. Run them before
+you merge a change to `apps/api/src/involve/` or to any other `.mongo.spec.ts`
+target. The `.githooks/pre-push` gate does not run them either, so this manual
+step is the only guard.
+
+Run the two Involve money-path specs locally:
+
+```bash
+npm run e2e:up   # start the Mongo container (docker-compose.e2e.yml)
+QA_LOCAL_MONGO_URI=mongodb://127.0.0.1:27017 \
+  npm run test -w gogocash-api -- src/involve
+```
+
+Add `QA_LOCAL_MONGO_TTL_FAST=1` to also run the TTL-expiry spec. This spec waits
+for Mongo to delete an expired row, so it needs a `mongod` whose TTL monitor
+sleeps for a short interval (start `mongod` with
+`--setParameter ttlMonitorSleepSecs=1`).
 
 ---
 

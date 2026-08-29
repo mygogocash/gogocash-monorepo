@@ -59,9 +59,17 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
     const userModel = {
       findOne: jest.fn().mockResolvedValue({ _id: userId }),
     };
+    // `runOwnedMintAttempt` reads the offer catalogue before it contacts the
+    // provider. No offer is seeded here, so the read misses and minting falls
+    // back to the identity ids, which is the path these tests exercise.
+    const offerModel = {
+      findOne: jest.fn(() => ({
+        lean: jest.fn().mockResolvedValue(null),
+      })),
+    };
     return new InvolveService(
       cache as never,
-      {} as never,
+      offerModel as never,
       deeplinkModel,
       userModel as never,
       {} as never,
