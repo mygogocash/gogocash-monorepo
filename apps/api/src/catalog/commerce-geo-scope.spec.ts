@@ -82,7 +82,7 @@ describe('CommerceService geo scope', () => {
     await service.listAdminOrders({ status: 'paid' }, TH_ACCESS);
 
     expect(userModel.find).toHaveBeenCalledWith({
-      market: { $in: ['TH'] },
+      market: { $in: ['TH', null] },
     });
     expect(orderModel.find).toHaveBeenCalledWith({
       status: 'paid',

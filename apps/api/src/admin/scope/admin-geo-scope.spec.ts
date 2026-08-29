@@ -225,10 +225,60 @@ describe('admin geo scope helpers', () => {
     });
 
     it('clamps launch-market documents to the assignment', () => {
-      expect(marketScopeFilter(['TH'])).toEqual({ market: { $in: ['TH'] } });
       expect(mergeMarketScope({ currency: 'THB' }, ['VN'])).toEqual({
         currency: 'THB',
         market: { $in: ['VN'] },
+      });
+    });
+
+    /**
+     * Rows written before #1890 carry no `market` key at all, and Mongo's `$in`
+     * does not match a missing field. By the storage contract
+     * (`toMarket(undefined) === DEFAULT_MARKET`) those rows ARE home-market
+     * rows, so a home-market-scoped admin must see them — the same fold
+     * `marketListFilterMatch` already performs for the market dropdown.
+     * Without it the entire pre-#1890 history of users, withdrawals and
+     * conversions is invisible to every non-HQ admin.
+     */
+    it('folds legacy rows with no market into the home-market scope', () => {
+      expect(marketScopeFilter(['TH'])).toEqual({
+        market: { $in: ['TH', null] },
+      });
+    });
+
+    it('does not fold legacy rows into a scope without the home market', () => {
+      expect(marketScopeFilter(['VN'])).toEqual({ market: { $in: ['VN'] } });
+      expect(marketScopeFilter(['VN', 'PH'])).toEqual({
+        market: { $in: ['VN', 'PH'] },
+      });
+    });
+
+    /**
+     * The market dropdown writes `market` via `marketListFilterMatch`; the
+     * admin's assignment must NARROW that choice, not replace it. Spreading the
+     * scope over the filter silently dropped the operator's selection — and
+     * dropped its null fold with it, which is how a TH selection stopped
+     * returning legacy rows even after the fold above was applied.
+     */
+    it('intersects an existing market clause instead of overwriting it', () => {
+      expect(
+        mergeMarketScope({ currency: 'THB', market: { $in: ['TH', null] } }, [
+          'TH',
+          'VN',
+        ]),
+      ).toEqual({
+        currency: 'THB',
+        $and: [
+          { market: { $in: ['TH', null] } },
+          { market: { $in: ['TH', 'VN', null] } },
+        ],
+      });
+    });
+
+    it('leaves a filter without a market clause spread as before', () => {
+      expect(mergeMarketScope({ currency: 'THB' }, ['TH'])).toEqual({
+        currency: 'THB',
+        market: { $in: ['TH', null] },
       });
     });
 

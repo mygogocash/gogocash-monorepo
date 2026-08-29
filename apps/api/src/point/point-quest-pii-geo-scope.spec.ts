@@ -60,7 +60,7 @@ describe('PointService quest PII geo scope', () => {
     expect(find).toHaveBeenCalledWith(
       expect.objectContaining({
         offer_name: 'reward_conversion_quest',
-        market: { $in: ['TH'] },
+        market: { $in: ['TH', null] },
       }),
     );
   });
@@ -95,7 +95,7 @@ describe('PointService quest PII geo scope', () => {
     expect(aggregate).toHaveBeenCalledWith(
       expect.arrayContaining([
         expect.objectContaining({
-          $match: expect.objectContaining({ market: { $in: ['TH'] } }),
+          $match: expect.objectContaining({ market: { $in: ['TH', null] } }),
         }),
       ]),
     );
@@ -142,7 +142,7 @@ describe('PointService quest PII geo scope', () => {
     expect(rows.some((row) => String(row.user_id) === VN_USER)).toBe(false);
     expect(find).toHaveBeenCalledWith(
       expect.objectContaining({
-        market: { $in: ['TH'] },
+        market: { $in: ['TH', null] },
       }),
     );
   });

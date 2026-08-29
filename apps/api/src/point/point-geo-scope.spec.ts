@@ -162,7 +162,7 @@ describe('PointService geo scope', () => {
     expect(result.data.some((row) => row.user_id === VN_USER)).toBe(false);
     expect(find).toHaveBeenCalledWith(
       expect.objectContaining({
-        market: { $in: ['TH'] },
+        market: { $in: ['TH', null] },
       }),
     );
   });

@@ -1300,7 +1300,7 @@ describe('DashboardService response contract', () => {
       countrySet: ['TH'],
     });
     expect(userModel.countDocuments).toHaveBeenCalledWith({
-      market: { $in: ['TH'] },
+      market: { $in: ['TH', null] },
     });
 
     await service.getSummary({
@@ -1312,14 +1312,14 @@ describe('DashboardService response contract', () => {
         $match: {
           quest_synthetic_reward: { $ne: true },
           offer_name: { $ne: 'reward_conversion_quest' },
-          market: { $in: ['TH'] },
+          market: { $in: ['TH', null] },
         },
       },
       expect.any(Object),
     ]);
     expect(withdrawModel.aggregate).toHaveBeenCalledWith(
       expect.arrayContaining([
-        { $match: { currency: 'THB', market: { $in: ['TH'] } } },
+        { $match: { currency: 'THB', market: { $in: ['TH', null] } } },
       ]),
     );
   });

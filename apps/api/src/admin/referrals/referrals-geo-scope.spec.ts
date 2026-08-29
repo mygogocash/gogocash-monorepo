@@ -84,7 +84,7 @@ describe('ReferralsService leftover geo scope', () => {
       2,
       expect.objectContaining({
         _id: { $in: [VN_USER] },
-        market: { $in: ['TH'] },
+        market: { $in: ['TH', null] },
       }),
     );
   });
@@ -127,7 +127,7 @@ describe('ReferralsService leftover geo scope', () => {
     ]);
     expect(find).toHaveBeenCalledWith(
       expect.objectContaining({
-        market: { $in: ['TH'] },
+        market: { $in: ['TH', null] },
         referred_by: TH_USER,
       }),
     );

@@ -6,7 +6,7 @@ import {
 } from '@gogocash/contracts';
 
 import { countriesToIso2Tokens, toIso2Server } from 'src/utils/country';
-import { parseMarketListFilter } from 'src/utils/market';
+import { DEFAULT_MARKET, parseMarketListFilter } from 'src/utils/market';
 
 export const ADMIN_GEO_SCOPE_KINDS = ['hq', 'region', 'country'] as const;
 export type AdminGeoScopeKind = (typeof ADMIN_GEO_SCOPE_KINDS)[number];
@@ -403,12 +403,33 @@ export function countrySetInClause(
   };
 }
 
-/** Launch-market field on users / conversions / withdraws. */
+/**
+ * Launch-market field on users / conversions / withdraws.
+ *
+ * DEFAULT_MARKET also matches null and MISSING, exactly as
+ * `marketListFilterMatch` does for the market dropdown. Rows written before
+ * #1890 carry no `market` key, and Mongo's `$in` does not match an absent
+ * field — but by the storage contract (`toMarket(undefined) === DEFAULT_MARKET`)
+ * those rows ARE home-market rows, so a home-market-scoped admin must see them.
+ *
+ * Without the fold, every pre-#1890 user, withdrawal and conversion is invisible
+ * to every non-HQ admin, across all ~20 call sites of `mergeMarketScope` —
+ * customer search, dashboard counts, payouts, missing-order claims. Nothing
+ * errors; the rows are simply absent, which is the silent under-count an
+ * operator would act on. Fold on read, never write: stamping DEFAULT_MARKET
+ * onto legacy rows would turn "unknown, read as home market" into an asserted
+ * fact on the money path (see `withdraw.schema.ts`).
+ */
 export function marketScopeFilter(
   countrySet: AdminCountrySet,
-): { market: { $in: string[] } } | null {
+): { market: { $in: (string | null)[] } } | null {
   if (isHqCountrySet(countrySet) || countrySet.length === 0) return null;
-  return { market: { $in: [...countrySet] } };
+  const codes = [...countrySet];
+  return {
+    market: {
+      $in: codes.includes(DEFAULT_MARKET) ? [...codes, null] : codes,
+    },
+  };
 }
 
 /**
@@ -453,12 +474,36 @@ export function adminRosterScopeFilter(
   return { kind: 'filter', filter: { $or: clauses } };
 }
 
+/**
+ * Applies the admin's market assignment to a Mongo filter.
+ *
+ * When the caller has already pinned `market` — the admin market dropdown does,
+ * via `marketListFilterMatch` — the assignment must NARROW that selection, not
+ * replace it. Spreading the scope over the filter silently discarded the
+ * operator's choice along with its null fold, so both clauses are combined
+ * under `$and` instead. Filters with no `market` key keep the cheaper spread.
+ */
 export function mergeMarketScope<T extends Record<string, unknown>>(
   filter: T,
   countrySet: AdminCountrySet,
 ): T {
-  const market = marketScopeFilter(countrySet);
-  return market ? ({ ...filter, ...market } as T) : filter;
+  const scope = marketScopeFilter(countrySet);
+  if (!scope) return filter;
+  if (!('market' in filter)) return { ...filter, ...scope } as T;
+
+  const {
+    market: requested,
+    $and: existing,
+    ...rest
+  } = filter as Record<string, unknown>;
+  return {
+    ...rest,
+    $and: [
+      ...(Array.isArray(existing) ? existing : []),
+      { market: requested },
+      scope,
+    ],
+  } as unknown as T;
 }
 
 export function formatAdminScopeLabel(

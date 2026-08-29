@@ -596,10 +596,26 @@ describe('UserService', () => {
         expect(find).not.toHaveBeenCalled();
       });
 
+      /**
+       * `null` is load-bearing, not noise. Accounts created before #1883 carry
+       * no `market` key, and `$in` does not match an absent field — so without
+       * it a TH-scoped admin cannot see, count or search any customer who
+       * registered before 2026-08-16, and the search returns nothing rather
+       * than erroring. Same fold `marketListFilterMatch` performs for the
+       * market dropdown; see `marketScopeFilter`.
+       */
       it('findAll > given a TH token and no market > then it scopes to TH', async () => {
         await service.findAll(1, 10, undefined, undefined, TH_ACCESS);
 
-        expect(find).toHaveBeenCalledWith({ market: { $in: ['TH'] } });
+        expect(find).toHaveBeenCalledWith({ market: { $in: ['TH', null] } });
+      });
+
+      it('findAll > given a TH token > then legacy accounts with no market still match', async () => {
+        await service.findAll(1, 10, 'prajuab', undefined, TH_ACCESS);
+
+        const calls = find.mock.calls;
+        const [filter] = calls[calls.length - 1] as [Record<string, unknown>];
+        expect((filter.market as { $in: unknown[] }).$in).toContain(null);
       });
 
       it('findAll > given HQ and market=VN > then the HQ filter is unchanged', async () => {

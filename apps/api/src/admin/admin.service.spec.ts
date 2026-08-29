@@ -909,11 +909,11 @@ describe('AdminService', () => {
         );
 
         expect(withdrawModel.find).toHaveBeenCalledWith({
-          market: { $in: ['TH'] },
+          market: { $in: ['TH', null] },
           parent_withdraw_id: null,
         });
         expect(withdrawModel.countDocuments).toHaveBeenCalledWith({
-          market: { $in: ['TH'] },
+          market: { $in: ['TH', null] },
           parent_withdraw_id: null,
         });
       });
@@ -2386,7 +2386,7 @@ describe('AdminService', () => {
           TH_ACCESS,
         );
 
-        expect(firstMatchStage()).toEqual({ market: { $in: ['TH'] } });
+        expect(firstMatchStage()).toEqual({ market: { $in: ['TH', null] } });
       });
     });
 
