@@ -30,7 +30,10 @@ export function brandMintCircuitState(
       : typeof last === 'string'
         ? Date.parse(last)
         : Number.NaN;
-  if (Number.isFinite(lastMs) && now.getTime() - lastMs >= BRAND_MINT_CIRCUIT_COOLDOWN_MS) {
+  if (
+    Number.isFinite(lastMs) &&
+    now.getTime() - lastMs >= BRAND_MINT_CIRCUIT_COOLDOWN_MS
+  ) {
     return 'half_open';
   }
   return 'open';

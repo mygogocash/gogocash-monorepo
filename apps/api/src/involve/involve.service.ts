@@ -2122,7 +2122,10 @@ export class InvolveService implements OnModuleInit {
     if (!offerObjectId) return;
     const now = new Date();
     await this.offerModel
-      .updateOne({ _id: offerObjectId }, { $set: brandMintSuccessCircuitSet(now) })
+      .updateOne(
+        { _id: offerObjectId },
+        { $set: brandMintSuccessCircuitSet(now) },
+      )
       .catch(() => undefined);
   }
 
