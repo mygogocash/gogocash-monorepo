@@ -134,6 +134,7 @@ const AppHeader: React.FC = () => {
           withdraws: [],
         });
         setPreviewOpen(false);
+        setSearchLoading(false);
       });
       return;
     }
