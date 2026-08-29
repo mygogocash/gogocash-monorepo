@@ -203,6 +203,14 @@ describe("classifyClientError", () => {
     expect(classifyClientError(new Error("boom"))).toBe("unknown");
     expect(classifyClientError(undefined)).toBe("unknown");
   });
+
+  it("given a locked-device keychain rejection > then it is its own class, not unknown", () => {
+    expect(
+      classifyClientError(
+        new Error("KeyChainException: User interaction is not allowed"),
+      ),
+    ).toBe("keychain_unavailable");
+  });
 });
 
 describe("isExpectedClientException", () => {
@@ -217,10 +225,23 @@ describe("isExpectedClientException", () => {
     expect(isExpectedClientException(new ApiError("x", 504))).toBe(true);
   });
 
+  it("treats a locked-device keychain rejection as expected", () => {
+    expect(
+      isExpectedClientException(
+        new Error("KeyChainException: User interaction is not allowed"),
+      ),
+    ).toBe(true);
+  });
+
   it("keeps server and client defects on the exception path", () => {
     expect(isExpectedClientException(new ApiError("x", 503))).toBe(false);
     expect(isExpectedClientException(new ApiError("x", 403))).toBe(false);
     expect(isExpectedClientException(new ApiError("x", 429))).toBe(false);
     expect(isExpectedClientException(new Error("boom"))).toBe(false);
+    // A keychain fault that is NOT the locked-device case is a real defect and
+    // stays independently tracked.
+    expect(
+      isExpectedClientException(new Error("KeyChainException: item corrupt")),
+    ).toBe(false);
   });
 });

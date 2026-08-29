@@ -19,8 +19,32 @@ export type ClientErrorClass =
   | "rate_limited"
   | "timeout"
   | "session"
+  | "keychain_unavailable"
   | "client"
   | "unknown";
+
+/**
+ * iOS rejects a keychain read with `errSecInteractionNotAllowed`, which
+ * `expo-secure-store` surfaces as `KeyChainException: User interaction is not
+ * allowed`, when the device is locked or a `requireAuthentication` prompt
+ * cannot appear. Any session read on a locked device hits this, so the poll in
+ * `LegalReacceptanceGate` reproduces it on every tick.
+ *
+ * The rejection is not an `ApiError`, so it matched no class and fell to
+ * `unknown`. Match the exact native message — not the broader
+ * `KeyChainException` name — so a real keychain defect stays independently
+ * tracked.
+ */
+function isKeychainUnavailableError(error: unknown): boolean {
+  if (error === null || typeof error !== "object") {
+    return false;
+  }
+  const message = (error as { message?: unknown }).message;
+  return (
+    typeof message === "string" &&
+    message.toLowerCase().includes("user interaction is not allowed")
+  );
+}
 
 /**
  * Server classes keep their status (`server:503`) because a 500 and a 503 are
@@ -28,6 +52,9 @@ export type ClientErrorClass =
  * by the class, and splitting them would multiply issues without adding meaning.
  */
 export function classifyClientError(error: unknown): string {
+  if (isKeychainUnavailableError(error)) {
+    return "keychain_unavailable";
+  }
   if (!(error instanceof ApiError)) {
     return "unknown";
   }
@@ -49,10 +76,12 @@ export function classifyClientError(error: unknown): string {
  * Handled transport / session outcomes that must stay OUT of PostHog Error
  * Tracking on automatic poll and list-loader paths (#1783 extended).
  *
- * Offline (status 0), expired session (401 / NO_SESSION / SESSION_CHANGED) and
- * client timeouts are already measured via `api_request_failed` and UX copy.
+ * Offline (status 0), expired session (401 / NO_SESSION / SESSION_CHANGED),
+ * client timeouts and a keychain read blocked on a locked device are already
+ * handled: the gate degrades and the API still enforces current Terms.
  * Reporting them as `$exception` auto-files unresolved issues titled
- * "Network request failed" / "Missing token" with no stack to fix.
+ * "Network request failed" / "Missing token" / "User interaction is not
+ * allowed" with no stack to fix.
  *
  * Keep 403/429/5xx/parse on the exception path — those name server or client
  * defects that stay independently fingerprintable.
@@ -63,6 +92,7 @@ export function isExpectedClientException(error: unknown): boolean {
     failureClass === "network" ||
     failureClass === "unauthorized" ||
     failureClass === "session" ||
-    failureClass === "timeout"
+    failureClass === "timeout" ||
+    failureClass === "keychain_unavailable"
   );
 }
