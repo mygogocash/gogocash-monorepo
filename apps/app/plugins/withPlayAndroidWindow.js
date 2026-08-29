@@ -32,9 +32,13 @@ const EDGE_TO_EDGE_GRADLE_KEYS = [
 const OPT_OUT_ATTR = "android:windowOptOutEdgeToEdgeEnforcement";
 const MAIN_ACTIVITY_TAG = "gogocash-play-edge-to-edge";
 const APP_GRADLE_TAG = "gogocash-play-edge-to-edge-dep";
-const EDGE_TO_EDGE_ENABLE = "androidx.activity.EdgeToEdge.enable(this)";
-// :app does not transitively see androidx.activity.EdgeToEdge (EAS
-// 6b769e74 failed compileReleaseKotlin: Unresolved reference 'EdgeToEdge').
+// androidx.activity.EdgeToEdge is missing from :app on EAS even with an
+// explicit activity:1.9.3 implementation (builds 6b769e74, 5612990d,
+// 75f2daca, 0c0e7d44). WindowCompat is already on the app classpath.
+const EDGE_TO_EDGE_ENABLE_KT =
+  "androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)";
+const EDGE_TO_EDGE_ENABLE_JAVA =
+  "androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(), false)";
 const ACTIVITY_ARTIFACT = "androidx.activity:activity:1.9.3";
 
 function eachActivity(androidManifest, visit) {
@@ -110,13 +114,20 @@ function applyPlayAppBuildGradle(contents) {
 }
 
 function applyPlayMainActivity(contents, language) {
-  if (contents.includes("androidx.activity.EdgeToEdge.enable")) {
+  if (contents.includes("WindowCompat.setDecorFitsSystemWindows")) {
     return contents;
   }
   const statement =
-    language === "java" ? `${EDGE_TO_EDGE_ENABLE};` : EDGE_TO_EDGE_ENABLE;
+    language === "java" ? `${EDGE_TO_EDGE_ENABLE_JAVA};` : EDGE_TO_EDGE_ENABLE_KT;
+  let next = contents.replace(
+    /androidx\.activity\.EdgeToEdge\.enable\s*\(\s*this\s*\)\s*;?/,
+    statement,
+  );
+  if (next.includes("WindowCompat.setDecorFitsSystemWindows")) {
+    return next;
+  }
   const merged = mergeContents({
-    src: contents,
+    src: next,
     tag: MAIN_ACTIVITY_TAG,
     anchor: /super\.onCreate\s*\(/,
     offset: 1,

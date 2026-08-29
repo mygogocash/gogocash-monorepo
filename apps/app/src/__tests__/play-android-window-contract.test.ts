@@ -113,7 +113,9 @@ describe("Play Android window contract (release 81 / large-screen + edge-to-edge
     // actual pre-15 enable. Setting the Expo key only emits a warning.
     expect(appConfig).not.toMatch(/edgeToEdgeEnabled\s*:/);
     expect(pluginSource).toMatch(/upsertGradleProperty\(\s*next,\s*key,\s*"true"/);
-    expect(pluginSource).toContain("androidx.activity.EdgeToEdge.enable");
+    expect(pluginSource).toContain(
+      "WindowCompat.setDecorFitsSystemWindows",
+    );
     expect(pluginSource).toContain("withAppBuildGradle");
     expect(pluginSource).toContain(plugin.ACTIVITY_ARTIFACT);
     expect(pluginSource).toMatch(
@@ -197,14 +199,31 @@ describe("Play Android window contract (release 81 / large-screen + edge-to-edge
     }
   });
 
-  it("MainActivity > given Expo Kotlin onCreate > then androidx EdgeToEdge.enable is injected once", () => {
+  it("MainActivity > given Expo Kotlin onCreate > then WindowCompat edge-to-edge is injected once", () => {
     const once = plugin.applyPlayMainActivity(EXPO_KOTLIN_MAIN_ACTIVITY, "kt");
-    expect(once).toContain("androidx.activity.EdgeToEdge.enable(this)");
-    expect(once.indexOf("EdgeToEdge.enable")).toBeGreaterThan(
+    expect(once).toContain(
+      "androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)",
+    );
+    expect(once.indexOf("WindowCompat.setDecorFitsSystemWindows")).toBeGreaterThan(
       once.indexOf("super.onCreate"),
     );
     const twice = plugin.applyPlayMainActivity(once, "kt");
-    expect(twice.match(/EdgeToEdge\.enable/g)).toHaveLength(1);
+    expect(twice.match(/WindowCompat\.setDecorFitsSystemWindows/g)).toHaveLength(
+      1,
+    );
+  });
+
+  it("MainActivity > given a prior EdgeToEdge.enable injection > then it is rewritten to WindowCompat", () => {
+    const stale = `class MainActivity : ReactActivity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(null)
+    androidx.activity.EdgeToEdge.enable(this)
+  }
+}
+`;
+    const next = plugin.applyPlayMainActivity(stale, "kt");
+    expect(next).toContain("WindowCompat.setDecorFitsSystemWindows");
+    expect(next).not.toContain("EdgeToEdge.enable");
   });
 
   it("app/build.gradle > given Expo Groovy dependencies > then androidx.activity is on :app classpath", () => {
