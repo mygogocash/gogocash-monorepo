@@ -118,10 +118,33 @@ test("railway-acceptance > CF Access token is gated on BOTH vars and never passe
   );
 });
 
+test("railway-acceptance > admin /signin treats an Access login 302 as up when no service token is configured (#2148)", () => {
+  assert.match(
+    script,
+    /http_status_redirect "\$ADMIN_URL\/signin" "\$ACCESS_CURL_CONFIG"/,
+    "the admin /signin check must capture status AND Location via the Access config",
+  );
+  assert.match(
+    script,
+    /cloudflareaccess\.com/,
+    "a 302 must be recognized as Cloudflare Access, not a generic redirect",
+  );
+  assert.match(
+    script,
+    /Admin \/signin is gated by Cloudflare Access/,
+    "missing CLOUDFLARE_ACCESS_CLIENT_* must PASS (host is up, Access is enforcing) instead of FAIL 302",
+  );
+  assert.match(
+    script,
+    /Admin \/signin still 302 with CF Access service token/,
+    "a configured token that still 302s must FAIL — the token did not punch through",
+  );
+});
+
 test("railway-acceptance > admin probes present the Access config, generic probes stay credential-free", () => {
   assert.match(
     script,
-    /http_status "\$ADMIN_URL\/signin" "\$ACCESS_CURL_CONFIG"/,
+    /http_status_redirect "\$ADMIN_URL\/signin" "\$ACCESS_CURL_CONFIG"/,
     "the admin /signin check must present the Access config",
   );
   assert.match(

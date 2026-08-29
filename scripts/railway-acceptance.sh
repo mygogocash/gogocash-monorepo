@@ -25,9 +25,10 @@
 # Optional authenticated customer data probe:
 #   CUSTOMER_JWT=<a valid customer Bearer token> ./scripts/railway-acceptance.sh
 #
-# Optional Cloudflare Access service token — REQUIRED for the admin-host checks
-# once the Access applications on the admin custom domains are enforced
-# (otherwise the admin probes receive the Access login 302, not the app):
+# Optional Cloudflare Access service token. Admin custom domains enforce Access
+# at the edge. With the token, /signin must return 200 (proves the Next app).
+# Without it, a 302 to cloudflareaccess.com is PASS — the host is up and gated
+# (#2148). A configured token that still 302s is FAIL.
 #   CF_ACCESS_CLIENT_ID=... CF_ACCESS_CLIENT_SECRET=... \
 #     ./scripts/railway-acceptance.sh
 # Values are fed to curl via a stdin config, never argv, and never printed.
@@ -153,6 +154,15 @@ fi
 http_status() {
   local _cfg="${2:-}"
   printf '%s' "$_cfg" | curl -s -o /dev/null -w '%{http_code}' --config - \
+    --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
+    "$1" 2>/dev/null || echo "000"
+}
+
+# Same as http_status, plus the Location target (tab-separated). Needed to tell
+# an Access login 302 from any other redirect. Credentials stay on stdin.
+http_status_redirect() {
+  local _cfg="${2:-}"
+  printf '%s' "$_cfg" | curl -s -o /dev/null -w '%{http_code}\t%{redirect_url}' --config - \
     --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
     "$1" 2>/dev/null || echo "000"
 }
@@ -408,9 +418,22 @@ else
        "status=$status body[0:120]=$body"
 fi
 
-status="$(http_status "$ADMIN_URL/signin" "$ACCESS_CURL_CONFIG")"
+signin_probe="$(http_status_redirect "$ADMIN_URL/signin" "$ACCESS_CURL_CONFIG")"
+IFS=$'\t' read -r status redirect <<< "$signin_probe"
 if [ "$status" = "200" ]; then
   pass "Admin /signin returns 200" "status=$status"
+elif [ "$status" = "302" ] && [[ "${redirect:-}" == *cloudflareaccess.com* ]]; then
+  # Access is enforcing. Without a service token the Next app is unreachable,
+  # so this check can only prove the hostname is up and gated (#2148). A2
+  # still proves /admin/login on the API. A configured token that still 302s
+  # is a broken token, not "Access is working".
+  if [ -n "$ACCESS_CURL_CONFIG" ]; then
+    fail "Admin /signin still 302 with CF Access service token" \
+         "status=$status — token did not punch through Access"
+  else
+    pass "Admin /signin is gated by Cloudflare Access" \
+         "status=302 host=$(url_host "$ADMIN_URL") — set CLOUDFLARE_ACCESS_CLIENT_* so this check proves the Next app, not just the edge"
+  fi
 else
   fail "Admin /signin did not return 200" "status=$status"
 fi
