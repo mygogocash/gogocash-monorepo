@@ -63,6 +63,16 @@ FOREIGN_API_HOSTS="${FOREIGN_API_HOSTS:-}"
 LEGACY_APP_URL="${LEGACY_APP_URL:-}"
 LEGACY_ADMIN_URL="${LEGACY_ADMIN_URL:-}"
 LEGACY_API_URL="${LEGACY_API_URL:-}"
+# Cloudflare Access service token (optional). The Access applications on the
+# admin custom domains enforce at the edge, so the admin-host checks must
+# present the CF-Access-Client headers when those apps are enforced. Values are
+# never printed; unset locally and in CI keeps the probe exactly as before.
+CF_ACCESS_CLIENT_ID="${CF_ACCESS_CLIENT_ID:-}"
+CF_ACCESS_CLIENT_SECRET="${CF_ACCESS_CLIENT_SECRET:-}"
+ACCESS_CURL_ARGS=()
+if [ -n "$CF_ACCESS_CLIENT_ID" ] && [ -n "$CF_ACCESS_CLIENT_SECRET" ]; then
+  ACCESS_CURL_ARGS=(-H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET")
+fi
 # Bounds for how much of each front-end we fetch when hunting for an inlined API
 # host (the literal usually lives in a JS chunk, not the root HTML). Kept small
 # so the guard stays fast and can never hang a smoke run.
@@ -121,11 +131,13 @@ warn() {
 http_status() {
   curl -s -o /dev/null -w '%{http_code}' \
     --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
+    ${ACCESS_CURL_ARGS[@]+"${ACCESS_CURL_ARGS[@]}"} \
     "$1" 2>/dev/null || echo "000"
 }
 
 http_body() {
   curl -s --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
+    ${ACCESS_CURL_ARGS[@]+"${ACCESS_CURL_ARGS[@]}"} \
     "$1" 2>/dev/null || true
 }
 

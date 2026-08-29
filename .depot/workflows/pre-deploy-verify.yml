@@ -434,6 +434,13 @@ jobs:
           # smoke stays GET-only against the canonical hosts.
           ADMIN_EMAIL: ${{ steps.env.outputs.lane == 'preview' && secrets.ACCEPTANCE_ADMIN_EMAIL || '' }}
           ADMIN_PASSWORD: ${{ steps.env.outputs.lane == 'preview' && secrets.ACCEPTANCE_ADMIN_PASSWORD || '' }}
+          # Cloudflare Access service token (gogocash-ci-acceptance): the Access
+          # applications on admin.gogocash.co / admin-preview.gogocash.co /
+          # admin-staging.gogocash.co enforce at the edge, so the admin-host
+          # /signin checks must present the CF-Access-Client headers instead of
+          # bypassing the gate. Values never printed by the script.
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CLOUDFLARE_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CLOUDFLARE_ACCESS_CLIENT_SECRET }}
         run: bash scripts/railway-acceptance.sh
 
       - name: Hard-gate public source maps (production)
