@@ -170,10 +170,37 @@ describe("GoGoSpend surfaces (wiring)", () => {
     expect(screen).toContain("isSpendEnabled");
     expect(screen).toContain("useMarketSpendEnabled");
     expect(screen).toContain('<Redirect href="/profile" />');
-    expect(screen).toContain("MeowJot");
-    expect(screen).toContain("Spendee");
-    expect(screen).toContain("Money Lover");
-    expect(screen).toContain("pickSpendImportFile");
+    // The front page records money; every other way of getting it in moved to
+    // `/spend/import` on 2026-08-30, so the migration copy is asserted there.
+    expect(screen).toContain("Money out");
+    expect(screen).toContain("Money in");
+    expect(screen).toContain("/spend/import");
+    expect(screen).toContain("/spend/all");
+
+    const importScreen = readMobileFile(
+      "src/screens/CustomerSpendImportScreen.tsx",
+    );
+    expect(importScreen).toContain("isSpendEnabled");
+    expect(importScreen).toContain("useMarketSpendEnabled");
+    expect(importScreen).toContain('<Redirect href="/profile" />');
+    expect(importScreen).toContain("MeowJot");
+    expect(importScreen).toContain("Spendee");
+    expect(importScreen).toContain("Money Lover");
+    expect(importScreen).toContain("pickSpendImportFile");
+
+    const allScreen = readMobileFile("src/screens/CustomerSpendAllScreen.tsx");
+    expect(allScreen).toContain("isSpendEnabled");
+    expect(allScreen).toContain("useMarketSpendEnabled");
+    expect(allScreen).toContain("groupSpendTxsByDay");
+    expect(allScreen).toContain("spendSourceLabel");
+
+    expect(readMobileFile("app/spend/import.tsx")).toContain(
+      "CustomerSpendImportScreen",
+    );
+    expect(readMobileFile("app/spend/all.tsx")).toContain(
+      "CustomerSpendAllScreen",
+    );
+
     expect(screen).toContain("isSpendPieShareUnlocked");
     expect(screen).toContain("successful_import_count");
     expect(screen).toContain("Share unlocks after 20 successful imports");

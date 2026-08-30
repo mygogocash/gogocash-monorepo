@@ -43,6 +43,8 @@ export type MobileRouteId =
   | "creditScore"
   | "missingOrders"
   | "spend"
+  | "spendImport"
+  | "spendAll"
   | "compare"
   | "ageVerification"
   | "faqs"
@@ -430,6 +432,27 @@ export const mobileParityRoutes: MobileRoute[] = [
     featureGroup: "profile",
     requiresAuth: true,
   },
+  /*
+   * Split off the GoGoSpend front page on 2026-08-30. Recording money owns
+   * `/spend`; the file, slip and bank instructions that used to fill it moved
+   * here, and `/spend/all` is the day-by-day list behind "View all".
+   */
+  {
+    id: "spendImport",
+    webPath: "/spend/import",
+    nativePath: "/spend/import",
+    title: "More ways to add",
+    featureGroup: "profile",
+    requiresAuth: true,
+  },
+  {
+    id: "spendAll",
+    webPath: "/spend/all",
+    nativePath: "/spend/all",
+    title: "View all",
+    featureGroup: "profile",
+    requiresAuth: true,
+  },
   {
     id: "ageVerification",
     webPath: "/age-verification",
@@ -521,15 +544,21 @@ export const mobileParityRoutes: MobileRoute[] = [
 ];
 
 export function getProtectedRouteIds(): string[] {
-  return mobileParityRoutes.filter((route) => route.requiresAuth).map((route) => route.id);
+  return mobileParityRoutes
+    .filter((route) => route.requiresAuth)
+    .map((route) => route.id);
 }
 
-export function findRouteByNativePath(nativePath: string): MobileRoute | undefined {
+export function findRouteByNativePath(
+  nativePath: string,
+): MobileRoute | undefined {
   return mobileParityRoutes.find((route) => route.nativePath === nativePath);
 }
 
 export function findRouteById(routeId: MobileRouteId): MobileRoute {
-  const route = mobileParityRoutes.find((candidate) => candidate.id === routeId);
+  const route = mobileParityRoutes.find(
+    (candidate) => candidate.id === routeId,
+  );
 
   if (!route) {
     throw new Error(`Unknown GoGoCash mobile route: ${routeId}`);

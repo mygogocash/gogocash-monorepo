@@ -3,7 +3,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { mobileParityRoutes, type MobileRouteId } from "@mobile/navigation/routes";
+import {
+  mobileParityRoutes,
+  type MobileRouteId,
+} from "@mobile/navigation/routes";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -40,6 +43,8 @@ const expoRouteFiles: Record<MobileRouteId, string> = {
   methodCreate: "app/method/create.tsx",
   missingOrders: "app/missing-orders.tsx",
   spend: "app/spend.tsx",
+  spendImport: "app/spend/import.tsx",
+  spendAll: "app/spend/all.tsx",
   pricing: "app/pricing.tsx",
   privacyCenter: "app/privacy-center.tsx",
   privacyNotice: "app/privacy-notice.tsx",
@@ -68,11 +73,14 @@ const expoRouteFiles: Record<MobileRouteId, string> = {
 describe("GoGoCash Expo route files", () => {
   it("expo route files > given route catalog parity > then every route has a live file", () => {
     expect(Object.keys(expoRouteFiles).sort()).toEqual(
-      mobileParityRoutes.map((route) => route.id).sort()
+      mobileParityRoutes.map((route) => route.id).sort(),
     );
 
     for (const route of mobileParityRoutes) {
-      expect(fs.existsSync(path.join(mobileRoot, expoRouteFiles[route.id])), route.id).toBe(true);
+      expect(
+        fs.existsSync(path.join(mobileRoot, expoRouteFiles[route.id])),
+        route.id,
+      ).toBe(true);
     }
   });
 });

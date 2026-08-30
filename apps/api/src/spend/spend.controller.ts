@@ -1,9 +1,11 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -76,6 +78,27 @@ class AddSpendTxDto {
   source?: 'manual' | 'autolog';
 }
 
+class UpdateSpendTxDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  amount_minor?: number;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  occurred_on?: string;
+
+  @IsOptional()
+  @IsString()
+  category?: string;
+
+  @IsOptional()
+  @IsString()
+  note?: string;
+}
+
 @ApiTags('spend')
 @Controller('spend')
 @TermsAccess('current_required')
@@ -119,6 +142,37 @@ export class SpendController {
   async addTx(@Req() req: Request, @Body() body: AddSpendTxDto) {
     const userId = await this.requireAllowlisted(req);
     return this.spend.addTx(userId, body);
+  }
+
+  /*
+   * Correcting and removing a row, added 2026-08-30 at the owner's request:
+   * until now a member could only add, so a typo could only be lived with.
+   *
+   * Same rate window as adding — a member fixing a row is doing the same kind of
+   * work at the same kind of pace.
+   */
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 30 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Patch('txs/:id')
+  async updateTx(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Body() body: UpdateSpendTxDto,
+  ) {
+    const userId = await this.requireAllowlisted(req);
+    return this.spend.updateTx(userId, id, body);
+  }
+
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 30 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Delete('txs/:id')
+  async deleteTx(@Req() req: Request, @Param('id') id: string) {
+    const userId = await this.requireAllowlisted(req);
+    return this.spend.deleteTx(userId, id);
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)

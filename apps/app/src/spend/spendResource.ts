@@ -96,6 +96,33 @@ export async function addSpendTx(body: {
   return client.post<{ id: string; duplicate?: boolean }>("/spend/txs", body);
 }
 
+/**
+ * Correct a row. Only the fields passed are touched; the API refuses an amount
+ * or date on a row GoGoCash or the bank filled in (`SPEND_AMOUNT_LOCKED`).
+ */
+export async function updateSpendTx(
+  txId: string,
+  patch: {
+    amount_minor?: number;
+    occurred_on?: string;
+    category?: string;
+    note?: string;
+  },
+): Promise<{ id: string }> {
+  const client = await requireSpendClient();
+  return client.patch<{ id: string }>(
+    `/spend/txs/${encodeURIComponent(txId)}`,
+    patch,
+  );
+}
+
+export async function deleteSpendTx(txId: string): Promise<{ id: string }> {
+  const client = await requireSpendClient();
+  return client.delete<{ id: string }>(
+    `/spend/txs/${encodeURIComponent(txId)}`,
+  );
+}
+
 export type SpendBankLinkStatus = {
   available: boolean;
   link_status?: "none" | "pending" | "active";

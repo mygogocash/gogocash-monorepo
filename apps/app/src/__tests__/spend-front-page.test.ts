@@ -1,0 +1,304 @@
+import { describe, expect, it } from "vitest";
+
+import { translateCopy } from "@mobile/i18n/messages";
+
+import {
+  groupSpendTxsByDay,
+  isSpendAmountEditable,
+  spendRowSubtitleParts,
+  monthOverMonthPercent,
+  spendSourceLabel,
+  STARTER_EXPENSE_CATEGORIES,
+  STARTER_INCOME_CATEGORIES,
+} from "@mobile/spend/spendFrontPage";
+import type { SpendTxRow } from "@mobile/spend/spendResource";
+
+function tx(partial: Partial<SpendTxRow> & { id: string }): SpendTxRow {
+  return {
+    occurred_on: "2026-08-30",
+    type: "expense",
+    amount_minor: 10000,
+    category: "Food",
+    source: "manual",
+    ...partial,
+  };
+}
+
+/**
+ * The front page prints "▼ 14% vs July" beside this month's spend. The number is
+ * computed in the app from two `/spend/summary` calls — there is no API for it —
+ * so the arithmetic and its undefined cases live here rather than in a screen.
+ */
+describe("monthOverMonthPercent", () => {
+  it("given this month is lower > then returns a negative whole percent", () => {
+    expect(monthOverMonthPercent(1824000, 2110000)).toBe(-14);
+  });
+
+  it("given this month is higher > then returns a positive whole percent", () => {
+    expect(monthOverMonthPercent(2110000, 1824000)).toBe(16);
+  });
+
+  it("given last month had nothing > then there is no comparison to make", () => {
+    expect(monthOverMonthPercent(1824000, 0)).toBeNull();
+  });
+
+  it("given nothing spent this month > then returns -100", () => {
+    expect(monthOverMonthPercent(0, 100000)).toBe(-100);
+  });
+});
+
+/**
+ * "View all" is the diary: the owner's day-by-day view lives inside that list
+ * rather than on the front page (decision 2026-08-30).
+ */
+describe("groupSpendTxsByDay", () => {
+  it("given rows across days > then groups them newest day first", () => {
+    const groups = groupSpendTxsByDay([
+      tx({ id: "a", occurred_on: "2026-08-28" }),
+      tx({ id: "b", occurred_on: "2026-08-30" }),
+      tx({ id: "c", occurred_on: "2026-08-29" }),
+    ]);
+    expect(groups.map((group) => group.date)).toEqual([
+      "2026-08-30",
+      "2026-08-29",
+      "2026-08-28",
+    ]);
+  });
+
+  it("given a day with money out and in > then totals them separately", () => {
+    const [group] = groupSpendTxsByDay([
+      tx({ id: "a", amount_minor: 6500, type: "expense" }),
+      tx({ id: "b", amount_minor: 2400, type: "income" }),
+      tx({ id: "c", amount_minor: 11000, type: "expense" }),
+    ]);
+    expect(group.out_minor).toBe(17500);
+    expect(group.in_minor).toBe(2400);
+  });
+
+  it("given a transfer between wallets > then it counts as neither out nor in", () => {
+    const [group] = groupSpendTxsByDay([
+      tx({ id: "a", amount_minor: 6500, type: "expense" }),
+      tx({ id: "b", amount_minor: 50000, type: "transfer" }),
+    ]);
+    expect(group.out_minor).toBe(6500);
+    expect(group.in_minor).toBe(0);
+    expect(group.rows).toHaveLength(2);
+  });
+
+  it("given no rows > then returns no groups", () => {
+    expect(groupSpendTxsByDay([])).toEqual([]);
+  });
+});
+
+/**
+ * The owner asked for one list holding their own records AND GoGoCash cashback,
+ * with every row labelled so the two books are never confused.
+ */
+describe("spendSourceLabel", () => {
+  it("given a cashback row > then it says the money came from GoGoCash", () => {
+    expect(spendSourceLabel("autolog")).toBe("from GoGoCash");
+  });
+
+  it("given either slip reader > then both say the same thing", () => {
+    expect(spendSourceLabel("slip_qr")).toBe("from a slip photo");
+    expect(spendSourceLabel("slip_ocr")).toBe("from a slip photo");
+  });
+
+  it("given an imported row > then it names the app it came from", () => {
+    expect(spendSourceLabel("spendee")).toBe("from Spendee");
+    expect(spendSourceLabel("meowjot")).toBe("from MeowJot");
+    expect(spendSourceLabel("moneylover")).toBe("from Money Lover");
+  });
+
+  it("given a bank row > then it says the bank filled it in", () => {
+    expect(spendSourceLabel("saltedge")).toBe("from your bank");
+  });
+
+  it("given a row typed by hand > then there is nothing to explain", () => {
+    expect(spendSourceLabel("manual")).toBe("");
+  });
+
+  it("given an unknown source > then it stays silent rather than guessing", () => {
+    expect(spendSourceLabel("something-new")).toBe("");
+  });
+});
+
+/**
+ * Mirrors the API rule, so the screen never offers an edit the server will
+ * refuse. The amount of a row GoGoCash or the bank filled in is not the
+ * member's to rewrite; the row can still be deleted.
+ */
+describe("isSpendAmountEditable", () => {
+  it("given a row the member typed > then the amount is theirs", () => {
+    expect(isSpendAmountEditable("manual")).toBe(true);
+  });
+
+  it("given an imported or scanned row > then the amount is still theirs", () => {
+    for (const source of [
+      "spendee",
+      "meowjot",
+      "moneylover",
+      "slip_qr",
+      "slip_ocr",
+    ]) {
+      expect(isSpendAmountEditable(source), source).toBe(true);
+    }
+  });
+
+  it("given cashback we logged > then the amount is locked", () => {
+    expect(isSpendAmountEditable("autolog")).toBe(false);
+  });
+
+  it("given a line the bank sent > then the amount is locked", () => {
+    expect(isSpendAmountEditable("saltedge")).toBe(false);
+  });
+
+  it("given an unknown source > then it locks rather than guessing", () => {
+    expect(isSpendAmountEditable("something-new")).toBe(false);
+  });
+});
+
+describe("spendRowSubtitleParts", () => {
+  it("given the title is already the category > then it does not repeat it", () => {
+    expect(
+      spendRowSubtitleParts({ title: "Food", category: "Food", origin: "" }),
+    ).toEqual([]);
+  });
+
+  it("given a merchant title > then the category earns its place", () => {
+    expect(
+      spendRowSubtitleParts({
+        title: "7-Eleven",
+        category: "Food",
+        origin: "from a slip photo",
+      }),
+    ).toEqual(["Food", "from a slip photo"]);
+  });
+
+  it("given a note > then it comes last", () => {
+    expect(
+      spendRowSubtitleParts({
+        title: "Food",
+        category: "Food",
+        origin: "from GoGoCash",
+        note: "lunch with Kan",
+      }),
+    ).toEqual(["from GoGoCash", "lunch with Kan"]);
+  });
+
+  it("given a blank note > then nothing empty is joined in", () => {
+    expect(
+      spendRowSubtitleParts({
+        title: "Food",
+        category: "Food",
+        origin: "",
+        note: "   ",
+      }),
+    ).toEqual([]);
+  });
+});
+
+/**
+ * Starter categories are ours as ideas; people add their own by typing a new
+ * name, which the API upserts on save.
+ */
+describe("starter categories", () => {
+  it("given the expense set > then no name collides with a nav label", () => {
+    // "Home" resolves to the Home tab in Thai; a category must not borrow it.
+    expect(STARTER_EXPENSE_CATEGORIES).not.toContain("Home");
+    expect(STARTER_EXPENSE_CATEGORIES).not.toContain("Shop");
+  });
+
+  it("given the expense set > then it leads with the everyday ones", () => {
+    expect(STARTER_EXPENSE_CATEGORIES.slice(0, 3)).toEqual([
+      "Food",
+      "Travel",
+      "Household",
+    ]);
+  });
+
+  it("given the income set > then Salary comes first", () => {
+    expect(STARTER_INCOME_CATEGORIES[0]).toBe("Salary");
+  });
+
+  it("given both sets > then no category name is repeated inside a set", () => {
+    for (const set of [STARTER_EXPENSE_CATEGORIES, STARTER_INCOME_CATEGORIES]) {
+      expect(new Set(set).size).toBe(set.length);
+    }
+  });
+});
+
+/**
+ * `tc()` is keyed by the English text itself, so a reworded string silently
+ * falls back to English for Thai and Vietnamese members with nothing failing.
+ * Every string the rebuilt GoGoSpend pages render is pinned here — see the
+ * `gogocash-i18n` skill.
+ */
+describe("GoGoSpend front-page copy", () => {
+  const RENDERED_COPY = [
+    // the add bar
+    "Money out",
+    "Money in",
+    "＋ New",
+    "Name your own category",
+    "Note (optional)",
+    // the two tiles
+    "Slip photo",
+    "read it for me",
+    "More ways",
+    "files and bank",
+    // this month
+    "This month so far",
+    "No last month to compare",
+    "vs last month",
+    "came in",
+    "GoGoCash cashback",
+    // saving
+    "Type an amount first.",
+    "Give the category a name.",
+    "Saved.",
+    "Money in saved.",
+    "Could not save that. Try again.",
+    // the bank offer
+    "Stop typing every coffee",
+    "Link your bank and we fill the day in for you.",
+    "Kasikorn and Krungsri.",
+    "Link my bank",
+    // view all
+    "Nothing recorded yet. Add something on the GoGoSpend page.",
+    "from GoGoCash",
+    "from a slip photo",
+    "from Spendee",
+    "from MeowJot",
+    "from Money Lover",
+    "from your bank",
+    // more ways to add
+    "More ways to add",
+    "Import finished. Your numbers are up to date.",
+    "Import queued. Stay on this page while we read it.",
+    "Your cashback purchases",
+    "Pull in what you already bought through GoGoCash. We skip anything already here.",
+    // editing and deleting
+    "Save changes",
+    "Delete this",
+    "Tap again to delete for good",
+    "Changed.",
+    "Could not change that. Try again.",
+    "Deleted.",
+    "Could not delete that. Try again.",
+    "We filled this amount in — you can delete it, not change it.",
+    // starter categories
+    ...STARTER_EXPENSE_CATEGORIES,
+    ...STARTER_INCOME_CATEGORIES,
+  ];
+
+  it.each(["th", "vi"] as const)(
+    "given locale %s > then every rendered string resolves out of English",
+    (locale) => {
+      const untranslated = RENDERED_COPY.filter(
+        (english) => translateCopy(english, locale) === english,
+      );
+      expect(untranslated).toEqual([]);
+    },
+  );
+});

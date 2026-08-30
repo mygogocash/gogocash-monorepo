@@ -1,4 +1,10 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
@@ -10,6 +16,31 @@ import { spendRowFingerprint } from './mappers/parse-spend-file';
 import { SpendCategory } from './schemas/spend-category.schema';
 import { SpendTx } from './schemas/spend-tx.schema';
 import { SpendWallet } from './schemas/spend-wallet.schema';
+
+export type UpdateSpendTxInput = {
+  amount_minor?: number;
+  occurred_on?: string;
+  category?: string;
+  note?: string;
+};
+
+/**
+ * Sources whose AMOUNT the member owns, so they may correct it.
+ *
+ * `autolog` (a mirror of a GoGoCash cashback conversion) and `saltedge` (a line
+ * the bank sent us) are deliberately absent: the number came from another book,
+ * and editing it here would leave the two disagreeing with no way to tell which
+ * is right. Those rows stay deletable — removing a row admits it is gone, where
+ * a silently rewritten amount hides the conflict.
+ */
+const MEMBER_OWNED_AMOUNT_SOURCES: ReadonlySet<string> = new Set([
+  'manual',
+  'spendee',
+  'meowjot',
+  'moneylover',
+  'slip_qr',
+  'slip_ocr',
+]);
 
 export type AddSpendTxInput = {
   amount_minor: number;
@@ -38,6 +69,103 @@ export class SpendService {
     @InjectModel(Offer.name)
     private readonly offerModel?: Model<Offer>,
   ) {}
+
+  /**
+   * Correct a row in place. Category and note are always the member's to change;
+   * the amount and date only when the number was theirs to begin with — see
+   * {@link MEMBER_OWNED_AMOUNT_SOURCES}.
+   *
+   * A row belonging to somebody else is reported as missing rather than
+   * forbidden: "not yours" would confirm the id exists.
+   */
+  async updateTx(
+    userId: string,
+    txId: string,
+    patch: UpdateSpendTxInput,
+  ): Promise<{ id: string }> {
+    const userOid = new Types.ObjectId(userId);
+    if (!Types.ObjectId.isValid(txId)) {
+      throw new NotFoundException({ code: 'SPEND_TX_NOT_FOUND' });
+    }
+    const txOid = new Types.ObjectId(txId);
+    const existing = (await this.txModel
+      .findOne({ _id: txOid, user_id: userOid })
+      .lean()) as { source?: string; type?: string } | null;
+    if (!existing) {
+      throw new NotFoundException({ code: 'SPEND_TX_NOT_FOUND' });
+    }
+
+    const changesTheNumber =
+      patch.amount_minor !== undefined || patch.occurred_on !== undefined;
+    if (
+      changesTheNumber &&
+      !MEMBER_OWNED_AMOUNT_SOURCES.has(String(existing.source))
+    ) {
+      throw new BadRequestException({ code: 'SPEND_AMOUNT_LOCKED' });
+    }
+
+    const set: Record<string, unknown> = {};
+    if (patch.amount_minor !== undefined) {
+      if (!Number.isInteger(patch.amount_minor) || patch.amount_minor < 1) {
+        throw new BadRequestException({ code: 'SPEND_BAD_AMOUNT' });
+      }
+      set.amount_minor = patch.amount_minor;
+    }
+    if (patch.occurred_on !== undefined) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(patch.occurred_on)) {
+        throw new BadRequestException({ code: 'SPEND_BAD_DATE' });
+      }
+      set.occurred_on = patch.occurred_on;
+    }
+    if (patch.note !== undefined) set.note = patch.note;
+    if (patch.category !== undefined) {
+      const categoryName = patch.category.trim() || 'Other';
+      const categoryType = existing.type === 'income' ? 'income' : 'expense';
+      // Same upsert as adding: a name the member types becomes theirs.
+      const category = await this.categoryModel.findOneAndUpdate(
+        { user_id: userOid, name: categoryName, type: categoryType },
+        {
+          $setOnInsert: {
+            user_id: userOid,
+            name: categoryName,
+            type: categoryType,
+            source: 'manual',
+          },
+        },
+        { upsert: true, returnDocument: 'after' },
+      );
+      if (!category) {
+        throw new Error('spend category upsert failed');
+      }
+      set.category = categoryName;
+      set.category_id = category._id;
+    }
+
+    if (Object.keys(set).length > 0) {
+      await this.txModel.updateOne(
+        { _id: txOid, user_id: userOid },
+        { $set: set },
+      );
+    }
+    return { id: txId };
+  }
+
+  /** Remove a row the member owns. Any source may go — see the note above. */
+  async deleteTx(userId: string, txId: string): Promise<{ id: string }> {
+    const userOid = new Types.ObjectId(userId);
+    if (!Types.ObjectId.isValid(txId)) {
+      throw new NotFoundException({ code: 'SPEND_TX_NOT_FOUND' });
+    }
+    const txOid = new Types.ObjectId(txId);
+    const result = await this.txModel.deleteOne({
+      _id: txOid,
+      user_id: userOid,
+    });
+    if ((result?.deletedCount ?? 0) === 0) {
+      throw new NotFoundException({ code: 'SPEND_TX_NOT_FOUND' });
+    }
+    return { id: txId };
+  }
 
   async summary(userId: string, month: string) {
     const userOid = new Types.ObjectId(userId);

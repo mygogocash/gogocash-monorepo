@@ -63,6 +63,8 @@ const expectedRouteIds = [
   "creditScore",
   "missingOrders",
   "spend",
+  "spendImport",
+  "spendAll",
   "ageVerification",
   "faqs",
   "language",
@@ -105,7 +107,7 @@ describe("GoGoCash mobile launch contract", () => {
     expect(mobileParityRoutes.map((route) => route.id)).toEqual(
       expectedRouteIds,
     );
-    expect(mobileParityRoutes).toHaveLength(54);
+    expect(mobileParityRoutes).toHaveLength(56);
     expect(
       mobileParityRoutes.every((route) => route.nativePath.length > 0),
     ).toBe(true);
@@ -139,6 +141,8 @@ describe("GoGoCash mobile launch contract", () => {
       "creditScore",
       "missingOrders",
       "spend",
+      "spendImport",
+      "spendAll",
       "ageVerification",
       "faqs",
       "language",
@@ -299,7 +303,9 @@ describe("GoGoCash mobile launch contract", () => {
     build: Record<string, { env?: Record<string, string> }>;
   }): string[] =>
     Object.entries(eas.build)
-      .filter(([, profile]) => profile.env?.EXPO_PUBLIC_POSTHOG_KEY !== undefined)
+      .filter(
+        ([, profile]) => profile.env?.EXPO_PUBLIC_POSTHOG_KEY !== undefined,
+      )
       .map(([name]) => `build.${name}.env.EXPO_PUBLIC_POSTHOG_KEY`);
 
   it("EAS launch contract > given eas.json > then no profile inlines the PostHog key at all", () => {
@@ -316,19 +322,22 @@ describe("GoGoCash mobile launch contract", () => {
     ["a real project key", "phc_UM5i50kvCKW8wTXrInMjQrFWzTplgEpTbAm44WxDuBW"],
     ["an unexpanded sigil", "$EXPO_PUBLIC_POSTHOG_KEY"],
     ["an empty string", ""],
-  ])("EAS launch contract > given %s inlined > then the guard rejects it", (_label, value) => {
-    const eas = JSON.parse(
-      fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
-    ) as { build: Record<string, { env?: Record<string, string> }> };
-    eas.build.production.env = {
-      ...eas.build.production.env,
-      EXPO_PUBLIC_POSTHOG_KEY: value,
-    };
+  ])(
+    "EAS launch contract > given %s inlined > then the guard rejects it",
+    (_label, value) => {
+      const eas = JSON.parse(
+        fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
+      ) as { build: Record<string, { env?: Record<string, string> }> };
+      eas.build.production.env = {
+        ...eas.build.production.env,
+        EXPO_PUBLIC_POSTHOG_KEY: value,
+      };
 
-    expect(posthogKeyViolations(eas)).toEqual([
-      "build.production.env.EXPO_PUBLIC_POSTHOG_KEY",
-    ]);
-  });
+      expect(posthogKeyViolations(eas)).toEqual([
+        "build.production.env.EXPO_PUBLIC_POSTHOG_KEY",
+      ]);
+    },
+  );
 
   it("EAS launch contract > given store profiles > then EAS environments are bound for PostHog/Firebase secrets — #1124 L1-02", () => {
     const eas = JSON.parse(
@@ -400,8 +409,9 @@ describe("GoGoCash mobile launch contract", () => {
       entry,
       "expo-secure-store must be listed with options, not bare",
     ).toBeDefined();
-    const faceIDPermission = (entry as [string, { faceIDPermission?: string }])
-      ?.[1]?.faceIDPermission;
+    const faceIDPermission = (
+      entry as [string, { faceIDPermission?: string }]
+    )?.[1]?.faceIDPermission;
     expect(faceIDPermission).toBeTruthy();
     expect(faceIDPermission).not.toBe(
       "Allow $(PRODUCT_NAME) to access your Face ID biometric data.",

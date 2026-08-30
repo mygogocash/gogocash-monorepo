@@ -100,7 +100,7 @@ function readRateLimitMeta(responseBody: unknown): {
 }
 
 /** Verbs the mobile client speaks. PUT is the API's self-service profile-update verb. */
-type MobileApiMethod = "GET" | "PATCH" | "POST" | "PUT";
+type MobileApiMethod = "DELETE" | "GET" | "PATCH" | "POST" | "PUT";
 
 // #1861 slice 2 — the structural slice of XMLHttpRequest the upload path uses.
 // Typed structurally (not against lib.dom's XMLHttpRequest) so the client stays
@@ -592,9 +592,16 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
         retryCount: isRefreshRetry ? 1 : 0,
         statusCode: 0,
       });
-      throw new ApiError("Network request failed", 0, "NETWORK_ERROR", undefined, undefined, {
-        cause: error,
-      });
+      throw new ApiError(
+        "Network request failed",
+        0,
+        "NETWORK_ERROR",
+        undefined,
+        undefined,
+        {
+          cause: error,
+        },
+      );
     }
   }
 
@@ -719,9 +726,16 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
         retryCount: isRefreshRetry ? 1 : 0,
         statusCode: 0,
       });
-      throw new ApiError("Network request failed", 0, "NETWORK_ERROR", undefined, undefined, {
-        cause: error,
-      });
+      throw new ApiError(
+        "Network request failed",
+        0,
+        "NETWORK_ERROR",
+        undefined,
+        undefined,
+        {
+          cause: error,
+        },
+      );
     }
   }
 
@@ -828,9 +842,16 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
         retryCount: isRefreshRetry ? 1 : 0,
         statusCode: 0,
       });
-      throw new ApiError("Network request failed", 0, "NETWORK_ERROR", undefined, undefined, {
-        cause: error,
-      });
+      throw new ApiError(
+        "Network request failed",
+        0,
+        "NETWORK_ERROR",
+        undefined,
+        undefined,
+        {
+          cause: error,
+        },
+      );
     }
 
     const responseBody = parseBodyText(raw.bodyText);
@@ -906,13 +927,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       path: string,
       requestOptions?: MobileApiRequestOptions,
     ) {
-      return request<TResponse>(
-        "GET",
-        path,
-        undefined,
-        {},
-        requestOptions,
-      );
+      return request<TResponse>("GET", path, undefined, {}, requestOptions);
     },
     post<TResponse = unknown>(
       path: string,
@@ -937,6 +952,24 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       requestOptions?: MobileApiRequestOptions,
     ) {
       return request<TResponse>("PUT", path, body, headers, requestOptions);
+    },
+    /*
+     * Added 2026-08-30 for removing a GoGoSpend row. Carries no body: the only
+     * caller identifies what to remove by path, and a DELETE body is ignored by
+     * enough of the stack that accepting one would invite a silent no-op.
+     */
+    delete<TResponse = unknown>(
+      path: string,
+      headers?: Record<string, string>,
+      requestOptions?: MobileApiRequestOptions,
+    ) {
+      return request<TResponse>(
+        "DELETE",
+        path,
+        undefined,
+        headers,
+        requestOptions,
+      );
     },
     async postFormData<TResponse = unknown>(
       path: string,

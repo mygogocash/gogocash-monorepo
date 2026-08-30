@@ -236,6 +236,43 @@ function makeService(): {
         };
       },
     ),
+    findOne: jest.fn(
+      (filter: { _id: Types.ObjectId; user_id: Types.ObjectId }) => ({
+        lean: async () =>
+          txs.find(
+            (row) =>
+              String(row._id) === String(filter._id) &&
+              String(row.user_id) === String(filter.user_id),
+          ) ?? null,
+      }),
+    ),
+    updateOne: jest.fn(
+      async (
+        filter: { _id: Types.ObjectId; user_id: Types.ObjectId },
+        update: { $set: Record<string, unknown> },
+      ) => {
+        const row = txs.find(
+          (item) =>
+            String(item._id) === String(filter._id) &&
+            String(item.user_id) === String(filter.user_id),
+        );
+        if (!row) return { matchedCount: 0 };
+        Object.assign(row, update.$set);
+        return { matchedCount: 1 };
+      },
+    ),
+    deleteOne: jest.fn(
+      async (filter: { _id: Types.ObjectId; user_id: Types.ObjectId }) => {
+        const index = txs.findIndex(
+          (item) =>
+            String(item._id) === String(filter._id) &&
+            String(item.user_id) === String(filter.user_id),
+        );
+        if (index < 0) return { deletedCount: 0 };
+        txs.splice(index, 1);
+        return { deletedCount: 1 };
+      },
+    ),
   };
 
   const service = new SpendService(
@@ -245,3 +282,142 @@ function makeService(): {
   );
   return { service, created: { txs, wallets, categories } };
 }
+
+const OTHER_USER_ID = '507f1f77bcf86cd799439012';
+
+/**
+ * Owner call 2026-08-30: a member must be able to fix a typo without deleting
+ * and retyping the row.
+ *
+ * The amount is a different matter from the filing. Category and note are the
+ * member's own words about their own row, so they are always theirs to change.
+ * The AMOUNT of a row GoGoCash filled in — a cashback mirror, or a line the bank
+ * sent us — is not: editing it would leave GoGoSpend telling a different story
+ * from the wallet the number came from. Those rows can still be deleted, which
+ * removes the disagreement instead of hiding it.
+ */
+describe('SpendService editing', () => {
+  it('given a row the member typed > then the amount, date, category and note all change', async () => {
+    const { service } = makeService();
+    const added = await service.addTx(USER_ID, {
+      amount_minor: 6500,
+      type: 'expense',
+      occurred_on: '2026-08-30',
+      category: 'Food',
+      note: 'noodles',
+    });
+
+    await service.updateTx(USER_ID, added.id, {
+      amount_minor: 7000,
+      occurred_on: '2026-08-29',
+      category: 'Travel',
+      note: 'taxi',
+    });
+
+    const [row] = await service.listTxs(USER_ID, '2026-08');
+    expect(row).toMatchObject({
+      amount_minor: 7000,
+      occurred_on: '2026-08-29',
+      category: 'Travel',
+      note: 'taxi',
+    });
+  });
+
+  it('given a cashback row > then the filing changes but the amount is refused', async () => {
+    const { service, created } = makeService();
+    const added = await service.addTx(USER_ID, {
+      amount_minor: 2400,
+      type: 'income',
+      occurred_on: '2026-08-30',
+      category: 'Cashback',
+      merchant: 'Shopee',
+      source: 'autolog',
+    });
+
+    await service.updateTx(USER_ID, added.id, {
+      category: 'Bonus',
+      note: 'from the app',
+    });
+    expect(created.txs[0]).toMatchObject({
+      category: 'Bonus',
+      note: 'from the app',
+      amount_minor: 2400,
+    });
+
+    await expect(
+      service.updateTx(USER_ID, added.id, { amount_minor: 9999 }),
+    ).rejects.toMatchObject({ response: { code: 'SPEND_AMOUNT_LOCKED' } });
+    expect(created.txs[0]).toMatchObject({ amount_minor: 2400 });
+  });
+
+  it("given another member's row > then it is not found, edited or leaked", async () => {
+    const { service } = makeService();
+    const added = await service.addTx(USER_ID, {
+      amount_minor: 6500,
+      type: 'expense',
+      occurred_on: '2026-08-30',
+      category: 'Food',
+    });
+
+    await expect(
+      service.updateTx(OTHER_USER_ID, added.id, { amount_minor: 1 }),
+    ).rejects.toMatchObject({ response: { code: 'SPEND_TX_NOT_FOUND' } });
+  });
+
+  it('given a nonsense id > then it is rejected before any lookup', async () => {
+    const { service } = makeService();
+    await expect(
+      service.updateTx(USER_ID, 'not-an-id', { note: 'x' }),
+    ).rejects.toMatchObject({ response: { code: 'SPEND_TX_NOT_FOUND' } });
+  });
+});
+
+describe('SpendService deleting', () => {
+  it('given a row the member owns > then it leaves the list and the month total', async () => {
+    const { service } = makeService();
+    const added = await service.addTx(USER_ID, {
+      amount_minor: 6500,
+      type: 'expense',
+      occurred_on: '2026-08-30',
+      category: 'Food',
+    });
+
+    await service.deleteTx(USER_ID, added.id);
+
+    expect(await service.listTxs(USER_ID, '2026-08')).toEqual([]);
+    expect(await service.summary(USER_ID, '2026-08')).toMatchObject({
+      expense_minor: 0,
+      tx_count: 0,
+    });
+  });
+
+  it('given a cashback row > then it can still be removed', async () => {
+    const { service } = makeService();
+    const added = await service.addTx(USER_ID, {
+      amount_minor: 2400,
+      type: 'income',
+      occurred_on: '2026-08-30',
+      category: 'Cashback',
+      merchant: 'Shopee',
+      source: 'autolog',
+    });
+
+    await service.deleteTx(USER_ID, added.id);
+    expect(await service.listTxs(USER_ID, '2026-08')).toEqual([]);
+  });
+
+  it("given another member's row > then nothing is deleted", async () => {
+    const { service, created } = makeService();
+    const added = await service.addTx(USER_ID, {
+      amount_minor: 6500,
+      type: 'expense',
+      occurred_on: '2026-08-30',
+      category: 'Food',
+    });
+
+    await expect(
+      service.deleteTx(OTHER_USER_ID, added.id),
+    ).rejects.toMatchObject({ response: { code: 'SPEND_TX_NOT_FOUND' } });
+    expect(created.txs).toHaveLength(1);
+  });
+});

@@ -53,48 +53,61 @@ const OWNED_BY_THE_FRAME = [
  * `every page on the frame is accounted for`, so it cannot quietly reintroduce its own
  * spacing.
  */
-const FRAME_PAGES: ReadonlyArray<{ file: string; contentStyle: string | null }> =
-  [
-    { file: "src/screens/CustomerProfileDetailScreen.tsx", contentStyle: null },
-    { file: "src/screens/CustomerProfileLinkEmailScreen.tsx", contentStyle: null },
-    // Keeps a contentStyle for its desktop reading width only — no spacing in it.
-    {
-      file: "src/screens/CustomerCreditScoreScreen.tsx",
-      contentStyle: "contentDesktop",
-    },
-    { file: "src/screens/CustomerWithdrawMethodScreen.tsx", contentStyle: null },
-    { file: "src/screens/CustomerMissingOrdersScreen.tsx", contentStyle: null },
-    { file: "src/screens/CustomerWalletScreen.tsx", contentStyle: null },
-    { file: "src/screens/CustomerMoneyActionScreen.tsx", contentStyle: null },
-    // Keeps a contentStyle for its desktop reading width only — no spacing in it.
-    { file: "src/screens/CustomerAccountSettingsScreen.tsx", contentStyle: "content" },
-    // Joined 2026-08-14, the last page still hand-rolling the frame. It had drifted
-    // furthest: gap 40 and paddingBottom 118 against the locked 24/16.
-    { file: "src/screens/CustomerFavoriteBrandsScreen.tsx", contentStyle: null },
-    // Joined 2026-08-14. This one drew no frame at all — no sheet, no title, and no way
-    // back — so there was nothing to un-drift, only to adopt. The file also holds the
-    // Quest TAB, which is not a sub-page and keeps its own shell.
-    { file: "src/screens/CustomerQuestScreen.tsx", contentStyle: null },
-    // Joined 2026-08-14. Its card carried `padding: spacing.lg` inside a sheet that
-    // already gutters 16, so its content sat further from the edge than its siblings'.
-    { file: "src/screens/CustomerAgeVerificationScreen.tsx", contentStyle: null },
-    // Joined 2026-08-14. #1423 had already copied the frame's back row onto it by hand;
-    // adopting the frame retires the copy.
-    { file: "src/screens/CustomerLegalTermsScreen.tsx", contentStyle: null },
-    // Joined 2026-08-14. Its own rhythm was gap 28 / paddingBottom 112.
-    { file: "src/screens/CustomerPrivacyCenterScreen.tsx", contentStyle: null },
-    // Joined 2026-08-14. It carried TWO rhythms — gap 26 / paddingBottom 118 on mobile and
-    // gap 32 on desktop — plus its own ScrollView nested inside the frame's, and a 1040pt
-    // minHeight standing in for the frame's fill chain.
-    { file: "src/screens/CustomerReferralScreen.tsx", contentStyle: null },
-    // New 2026-08-17 — born on the frame, so it has no rhythm of its own to retire. Its
-    // three FAQ groups are direct children, and take the locked 24 between them.
-    { file: "src/screens/CustomerFaqsScreen.tsx", contentStyle: null },
-    { file: "src/screens/CustomerSpendScreen.tsx", contentStyle: null },
-    { file: "src/screens/CustomerCompareScreen.tsx", contentStyle: null },
-    { file: "src/screens/CustomerCompareKitScreen.tsx", contentStyle: null },
-    { file: "src/screens/CustomerWalletCouponsScreen.tsx", contentStyle: null },
-  ];
+const FRAME_PAGES: ReadonlyArray<{
+  file: string;
+  contentStyle: string | null;
+}> = [
+  { file: "src/screens/CustomerProfileDetailScreen.tsx", contentStyle: null },
+  {
+    file: "src/screens/CustomerProfileLinkEmailScreen.tsx",
+    contentStyle: null,
+  },
+  // Keeps a contentStyle for its desktop reading width only — no spacing in it.
+  {
+    file: "src/screens/CustomerCreditScoreScreen.tsx",
+    contentStyle: "contentDesktop",
+  },
+  { file: "src/screens/CustomerWithdrawMethodScreen.tsx", contentStyle: null },
+  { file: "src/screens/CustomerMissingOrdersScreen.tsx", contentStyle: null },
+  { file: "src/screens/CustomerWalletScreen.tsx", contentStyle: null },
+  { file: "src/screens/CustomerMoneyActionScreen.tsx", contentStyle: null },
+  // Keeps a contentStyle for its desktop reading width only — no spacing in it.
+  {
+    file: "src/screens/CustomerAccountSettingsScreen.tsx",
+    contentStyle: "content",
+  },
+  // Joined 2026-08-14, the last page still hand-rolling the frame. It had drifted
+  // furthest: gap 40 and paddingBottom 118 against the locked 24/16.
+  { file: "src/screens/CustomerFavoriteBrandsScreen.tsx", contentStyle: null },
+  // Joined 2026-08-14. This one drew no frame at all — no sheet, no title, and no way
+  // back — so there was nothing to un-drift, only to adopt. The file also holds the
+  // Quest TAB, which is not a sub-page and keeps its own shell.
+  { file: "src/screens/CustomerQuestScreen.tsx", contentStyle: null },
+  // Joined 2026-08-14. Its card carried `padding: spacing.lg` inside a sheet that
+  // already gutters 16, so its content sat further from the edge than its siblings'.
+  { file: "src/screens/CustomerAgeVerificationScreen.tsx", contentStyle: null },
+  // Joined 2026-08-14. #1423 had already copied the frame's back row onto it by hand;
+  // adopting the frame retires the copy.
+  { file: "src/screens/CustomerLegalTermsScreen.tsx", contentStyle: null },
+  // Joined 2026-08-14. Its own rhythm was gap 28 / paddingBottom 112.
+  { file: "src/screens/CustomerPrivacyCenterScreen.tsx", contentStyle: null },
+  // Joined 2026-08-14. It carried TWO rhythms — gap 26 / paddingBottom 118 on mobile and
+  // gap 32 on desktop — plus its own ScrollView nested inside the frame's, and a 1040pt
+  // minHeight standing in for the frame's fill chain.
+  { file: "src/screens/CustomerReferralScreen.tsx", contentStyle: null },
+  // New 2026-08-17 — born on the frame, so it has no rhythm of its own to retire. Its
+  // three FAQ groups are direct children, and take the locked 24 between them.
+  { file: "src/screens/CustomerFaqsScreen.tsx", contentStyle: null },
+  { file: "src/screens/CustomerSpendScreen.tsx", contentStyle: null },
+  // Joined 2026-08-30 with the GoGoSpend front-page rebuild: the import
+  // instructions that used to fill the front page moved to their own page,
+  // and "View all" is the day-by-day list the front page links to.
+  { file: "src/screens/CustomerSpendImportScreen.tsx", contentStyle: null },
+  { file: "src/screens/CustomerSpendAllScreen.tsx", contentStyle: null },
+  { file: "src/screens/CustomerCompareScreen.tsx", contentStyle: null },
+  { file: "src/screens/CustomerCompareKitScreen.tsx", contentStyle: null },
+  { file: "src/screens/CustomerWalletCouponsScreen.tsx", contentStyle: null },
+];
 
 /** Pull one `StyleSheet.create` entry's body, comments stripped. */
 function styleBody(source: string, name: string): string {
@@ -208,7 +221,12 @@ describe("Sub-page content rhythm — one spacing for every page on the locked l
    * below this one is exactly that case, and is deliberately untouched.
    */
   const PLAIN_TOP_LEVEL_BLOCKS: ReadonlyArray<{ file: string; style: string }> =
-    [{ file: "src/screens/CustomerMissingOrdersScreen.tsx", style: "formPanel" }];
+    [
+      {
+        file: "src/screens/CustomerMissingOrdersScreen.tsx",
+        style: "formPanel",
+      },
+    ];
 
   it.each(PLAIN_TOP_LEVEL_BLOCKS)(
     "$file > $style > given no fill and no border > then it does not pad the page a second time",
@@ -232,7 +250,9 @@ describe("Sub-page content rhythm — one spacing for every page on the locked l
 
   it("every page on the frame is accounted for", () => {
     const listed = new Set(FRAME_PAGES.map((page) => page.file));
-    const unaccounted = filesUsingTheFrame().filter((file) => !listed.has(file));
+    const unaccounted = filesUsingTheFrame().filter(
+      (file) => !listed.has(file),
+    );
 
     expect(unaccounted).toEqual([]);
   });

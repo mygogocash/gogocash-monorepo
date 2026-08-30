@@ -137,6 +137,10 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
     why: "GoGoSpend amount/note boxes; unlaunched surface, not yet signed off against Personal Information.",
   },
   {
+    file: "src/screens/CustomerSpendAllScreen.tsx",
+    why: "The edit-a-row boxes added 2026-08-30 follow the GoGoSpend front page, which is itself unsigned-off — both move together when that surface is.",
+  },
+  {
     file: "src/screens/CustomerCompareScreen.tsx",
     why: "P0 paste boxes; founder has not signed off the Personal Information shape on this surface.",
   },
