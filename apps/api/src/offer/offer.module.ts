@@ -37,6 +37,7 @@ import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-ma
 import { AffiliateModule } from 'src/affiliate/affiliate.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { CacheModule } from '@nestjs/cache-manager';
+import { CountriesModule } from 'src/countries/countries.module';
 import {
   Conversion,
   ConversionSchema,
@@ -87,6 +88,7 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
     AffiliateModule,
     // TasksService (the offer-sync cron) injects OfferPendingReviewAlertService.
     OpsAlertModule,
+    CountriesModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Brand.name, schema: BrandSchema },

@@ -37,6 +37,14 @@ describe('parsePublicCountryQuery', () => {
       expect(parsePublicCountryQuery(value)).toEqual({ kind: 'empty' });
     },
   );
+
+  it('accepts Create-country codes when registered is injected', () => {
+    expect(parsePublicCountryQuery('BR', ['TH', 'BR'])).toEqual({
+      kind: 'market',
+      code: 'BR',
+    });
+    expect(parsePublicCountryQuery('BR')).toEqual({ kind: 'empty' });
+  });
 });
 
 describe('parseAdminCmsMarketQuery / requireAdminCmsMarket', () => {

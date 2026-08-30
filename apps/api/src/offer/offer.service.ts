@@ -36,6 +36,9 @@ import {
 import { FavoriteOffer } from './schemas/favorite-offer.schema';
 import { ALL_BRAND_BANNER_MODEL, Banner } from './schemas/banner.schema';
 import { parsePublicCountryQuery } from 'src/utils/strict-cms-market';
+import { CountriesService } from 'src/countries/countries.service';
+import { SEEDED_COUNTRY_CODES } from '@gogocash/contracts';
+import type { MissingOrderBrandOption } from '@gogocash/contracts';
 import { SPECIFIC_PAGE_BANNER_MODEL } from './schemas/specific-page-banner.schema';
 import { requireSpecificPageBannerTarget } from './specific-page-banner.contract';
 import {
@@ -783,6 +786,25 @@ export class OfferService implements OnApplicationBootstrap {
   @Optional()
   @Inject(AdminActivityService)
   private readonly adminActivity?: AdminActivityService;
+
+  /**
+   * Live country registry for public CMS `?country=` accept. Optional so
+   * positional unit construction keeps working; missing → seed fallback.
+   */
+  @Optional()
+  @Inject(CountriesService)
+  private readonly countries?: CountriesService;
+
+  private async registeredCmsCodes(): Promise<readonly string[]> {
+    if (!this.countries) {
+      return SEEDED_COUNTRY_CODES;
+    }
+    try {
+      return await this.countries.listIso2Codes();
+    } catch {
+      return SEEDED_COUNTRY_CODES;
+    }
+  }
 
   /**
    * Resolves `can_mint` by asking Mongo which of these ids satisfy the shared
@@ -1994,7 +2016,8 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   async getBannerHome(country?: string) {
-    const parsed = parsePublicCountryQuery(country);
+    const registered = await this.registeredCmsCodes();
+    const parsed = parsePublicCountryQuery(country, registered);
     if (parsed.kind === 'empty') {
       return null;
     }
@@ -2014,7 +2037,8 @@ export class OfferService implements OnApplicationBootstrap {
 
   async getSpecificPageBanner(targetValue: string, country?: string) {
     const target = requireSpecificPageBannerTarget(targetValue);
-    const parsed = parsePublicCountryQuery(country);
+    const registered = await this.registeredCmsCodes();
+    const parsed = parsePublicCountryQuery(country, registered);
     if (parsed.kind === 'empty') {
       return null;
     }

@@ -59,6 +59,12 @@ export class CountriesService implements OnApplicationBootstrap {
     return code;
   }
 
+  /** Live registry ISO-2 codes for CMS accept gates (banner / popup). */
+  async listIso2Codes(): Promise<readonly string[]> {
+    const { countries } = await this.list();
+    return countries.map((country) => country.iso2);
+  }
+
   onApplicationBootstrap(): void {
     void this.seedCompiledCountries();
   }

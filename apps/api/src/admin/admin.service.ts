@@ -404,6 +404,10 @@ export class AdminService {
     @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
+  private async registeredCmsCodes(): Promise<readonly string[]> {
+    return this.countries.listIso2Codes();
+  }
+
   private async surfaceMediaCleanup<T>(
     saved: T,
     requestKey: string,
@@ -3051,7 +3055,10 @@ export class AdminService {
     filter: Record<string, unknown>;
     identity: Record<string, unknown>;
   }> {
-    const parsed = requireAdminCmsMarket(market);
+    const parsed = requireAdminCmsMarket(
+      market,
+      await this.registeredCmsCodes(),
+    );
     if (parsed.kind === 'market') {
       return {
         filter: { market: parsed.code },
@@ -3071,13 +3078,13 @@ export class AdminService {
     return { filter: { market: { $exists: false } }, identity: {} };
   }
 
-  updateBannerHome(
+  async updateBannerHome(
     updateData: UpdateBannerHomeDto,
     access: AdminGeoAccess = HQ_ACCESS,
     market?: string,
   ) {
     assertCanMutateGlobal(access);
-    requireAdminCmsMarket(market);
+    requireAdminCmsMarket(market, await this.registeredCmsCodes());
     return this.resolveHomeBannerWriteOptions(market).then(
       ({ filter, identity }) =>
         this.updateBanner(
@@ -3130,7 +3137,10 @@ export class AdminService {
     filter: Record<string, unknown>;
     identity: Record<string, unknown>;
   }> {
-    const parsed = requireAdminCmsMarket(market);
+    const parsed = requireAdminCmsMarket(
+      market,
+      await this.registeredCmsCodes(),
+    );
     if (parsed.kind === 'market') {
       return {
         filter: { target, market: parsed.code },
@@ -3156,9 +3166,11 @@ export class AdminService {
   }
 
   async getBannerHome(market?: string) {
-    requireAdminCmsMarket(market);
+    const registered = await this.registeredCmsCodes();
+    requireAdminCmsMarket(market, registered);
     const parsed = parsePublicCountryQuery(
       market === undefined || market.trim() === '' ? undefined : market,
+      registered,
     );
     if (parsed.kind === 'empty') {
       return null;
@@ -3179,9 +3191,11 @@ export class AdminService {
 
   async getSpecificPageBanner(targetValue: string, market?: string) {
     const target = requireSpecificPageBannerTarget(targetValue);
-    requireAdminCmsMarket(market);
+    const registered = await this.registeredCmsCodes();
+    requireAdminCmsMarket(market, registered);
     const parsed = parsePublicCountryQuery(
       market === undefined || market.trim() === '' ? undefined : market,
+      registered,
     );
     if (parsed.kind === 'empty') {
       return null;

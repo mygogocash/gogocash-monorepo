@@ -148,8 +148,9 @@ export const SEEDED_COUNTRY_CODES: readonly string[] = SEEDED_COUNTRIES.map(
 
 /**
  * Public home banners / popups send `?country=` for these codes.
- * Singapore is omitted on purpose so SG keeps today's Thai artwork until
- * HQ uploads SG art and flips this list.
+ * Kept as the historical launch allowlist; prefer
+ * `shouldAppendPublicCmsCountryQuery` which is omit-driven so Create-country
+ * markets append without a contracts bump.
  */
 export const PUBLIC_CMS_COUNTRY_QUERY_CODES: readonly string[] = [
   ...COMPILED_COUNTRY_CODES,
@@ -158,11 +159,28 @@ export const PUBLIC_CMS_COUNTRY_QUERY_CODES: readonly string[] = [
   "MM",
 ];
 
+/**
+ * Browse regions that keep Thai public CMS until HQ uploads local art.
+ * SG is intentional; TW/CN/JP are picker chrome that must not blank to empty.
+ */
+export const PUBLIC_CMS_COUNTRY_QUERY_OMIT_CODES: readonly string[] = [
+  "SG",
+  "TW",
+  "CN",
+  "JP",
+];
+
+/**
+ * Append `?country=` for any ISO-2 except the omit set. SEA and non-ISO region
+ * codes never reach here (`resolveApiCountryParam` returns undefined). Empty
+ * CMS markets stay empty on the server — never leak Thai art.
+ */
 export function shouldAppendPublicCmsCountryQuery(
   country: string | null | undefined,
 ): boolean {
-  const code = country?.trim().toUpperCase();
-  return Boolean(code && PUBLIC_CMS_COUNTRY_QUERY_CODES.includes(code));
+  const code = parseIso2(country);
+  if (!code) return false;
+  return !PUBLIC_CMS_COUNTRY_QUERY_OMIT_CODES.includes(code);
 }
 
 export function countryByIso2(
