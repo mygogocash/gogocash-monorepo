@@ -106,9 +106,15 @@ describe("spend intro copy", () => {
     },
   );
 
-  it("given the page > then it offers a way past it", () => {
-    expect(SPEND_INTRO_COPY).toContain("Skip");
+  it("given the page > then it offers exactly one way on", () => {
+    /*
+     * "Skip" and "Let's start!" both marked the page seen and opened
+     * GoGoSpend — two labels promising different things and doing the same
+     * one. Owner call 2026-08-30: drop Skip rather than invent a difference.
+     * The back arrow in the title bar is still the way out.
+     */
     expect(SPEND_INTRO_COPY).toContain("Let's start!");
+    expect(SPEND_INTRO_COPY).not.toContain("Skip");
   });
 });
 

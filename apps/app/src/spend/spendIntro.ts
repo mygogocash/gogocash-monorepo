@@ -15,7 +15,6 @@ export const SPEND_INTRO_YEARLY_BAHT = 60 * 365;
  * falls back to English for a Thai or Vietnamese member.
  */
 export const SPEND_INTRO_COPY = [
-  "Skip",
   "One ฿60 coffee, every day",
   "a year",
   "Your money has been sneaking off",

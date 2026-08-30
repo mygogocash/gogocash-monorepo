@@ -86,12 +86,6 @@ import { trackSpendTxAdded } from "@mobile/spend/spendTelemetry";
 const INTRO_GROUP_GAP = 32;
 const INTRO_PAIR_GAP = 8;
 /**
- * Skip's tap area stays at CONTROL_HEIGHT, so it can never sit tighter than
- * 44 of clearance under the button. This gap is what was actually making it
- * read as marooned — it was the frame's 24 on top of that.
- */
-const INTRO_ACTION_GAP = 8;
-/**
  * 8px down from `typography.headline` (owner call 2026-08-30). Below the
  * figure's 58 by a wide margin, which is the point — the eye is meant to land
  * on the number first and only then read the sentence.
@@ -1004,23 +998,19 @@ function SpendIntro({
           ))}
         </View>
 
-        {/* The loud way on and the quiet way past, as one pair. */}
-        <View style={styles.introActions}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onLeave}
-            style={styles.introStart}
-          >
-            <Text style={styles.introStartLabel}>{tc("Let's start!")}</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onLeave}
-            style={styles.introSkip}
-          >
-            <Text style={styles.introSkipLabel}>{tc("Skip")}</Text>
-          </Pressable>
-        </View>
+        {/*
+         * One control, on purpose (owner call 2026-08-30). This sat next to a
+         * "Skip" that ran the exact same handler — two labels promising
+         * different things and doing the same one. The title bar's back arrow
+         * is the way out, and the page never asks twice either way.
+         */}
+        <Pressable
+          accessibilityRole="button"
+          onPress={onLeave}
+          style={styles.introStart}
+        >
+          <Text style={styles.introStartLabel}>{tc("Let's start!")}</Text>
+        </Pressable>
       </View>
     </ProfileSubPageFrame>
   );
@@ -1178,9 +1168,6 @@ function createSpendStyles(colors: ThemeColors) {
     introHeadGroup: {
       gap: INTRO_PAIR_GAP,
     },
-    introActions: {
-      gap: INTRO_ACTION_GAP,
-    },
     /*
      * The same values in light and dark, on purpose — see SPEND_INTRO_FRAME.
      * `overflow: hidden` is load-bearing: the cup is wider than its corner and
@@ -1318,19 +1305,6 @@ function createSpendStyles(colors: ThemeColors) {
       fontSize: typography.action,
       fontWeight: typography.actionWeight,
       lineHeight: typography.actionLineHeight,
-    },
-    /* The quiet way past, under the loud one. */
-    introSkip: {
-      alignItems: "center",
-      justifyContent: "center",
-      minHeight: CONTROL_HEIGHT,
-    },
-    introSkipLabel: {
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: typography.caption,
-      lineHeight: typography.captionLineHeight,
-      textDecorationLine: "underline",
     },
     /*
      * The Quest tab strip, copied (owner call 2026-08-30: "make 1st item the
