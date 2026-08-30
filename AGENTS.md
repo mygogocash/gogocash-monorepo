@@ -146,7 +146,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Scale baseline** — Pillar 3 — decoupled domains, real telemetry, stateless where we actually can be. `knowledge/practice/scale-baseline.md`
 - **Security baseline** — Pillar 1 — zero-trust input, zero secret leaks, auditable money operations. `knowledge/practice/security-baseline.md`
 - **Session startup** — The opening move — greet, confirm Superpower Mode, state branch and status, ask the question. `knowledge/practice/session-startup.md`
-- **Working with the founder** — How feedback arrives, how wide a diff should be, which env to prefer, and maximize Depot + PostHog grant. `knowledge/practice/working-with-the-founder.md`
+- **Working with the founder** — How feedback arrives, how wide a diff should be, which browser and env to prefer, and maximize Depot + PostHog grant. `knowledge/practice/working-with-the-founder.md`
 
 ## product
 

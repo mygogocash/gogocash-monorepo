@@ -63,6 +63,8 @@ apps/app/public/sitemap.xml
 # misc
 .worktrees/
 .superpowers/
+# Local Mimosa review ledger — per-session hook runs, not product source.
+.mimosa/
 .DS_Store
 *.log
 coverage/
