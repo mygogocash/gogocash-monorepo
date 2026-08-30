@@ -1,4 +1,4 @@
-import { Redirect } from "expo-router";
+import { Redirect, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
@@ -39,6 +39,24 @@ export function CustomerSpendAllScreen() {
   const tc = useCopy();
   const spendLive = useMarketSpendEnabled();
   const { isAuthed } = useAuthGuardSession();
+  const router = useRouter();
+  /*
+   * Back returns to GoGoSpend, not Profile.
+   *
+   * The frame's default back row links to /profile, which suits the four
+   * Profile pages that own that layout. This page is only ever reached from
+   * GoGoSpend, so the default would drop the member somewhere they were never
+   * standing. `canGoBack` first so the chevron undoes their actual last step;
+   * the replace is for a cold open with no history to pop.
+   */
+  const goBackToSpend = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace("/spend");
+  }, [router]);
+
   const [rows, setRows] = useState<SpendTxRow[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -146,7 +164,18 @@ export function CustomerSpendAllScreen() {
   const days = groupSpendTxsByDay(rows);
 
   return (
-    <ProfileSubPageFrame onRefresh={refresh} title={tc("View all")}>
+    /*
+     * The header names GoGoSpend, not this page (owner call 2026-08-31), the
+     * same as "More ways to add". The row is a chevron plus a title, so naming
+     * the parent makes the two read as one control — "back to GoGoSpend" —
+     * which is where back now goes. The route keeps "View all" as its own
+     * title for the desktop sidebar and the web page name.
+     */
+    <ProfileSubPageFrame
+      onBackPress={goBackToSpend}
+      onRefresh={refresh}
+      title={tc("GoGoSpend")}
+    >
       {loaded && days.length === 0 ? (
         <Text style={styles.empty}>
           {tc("Nothing recorded yet. Add something on the GoGoSpend page.")}

@@ -1040,5 +1040,12 @@
   "spendIntroP2Line": "Những khoản bạn quên mới đúng là thứ cộng dồn lên.",
   "spendIntroP3Title": "Không còn bất ngờ ngày lĩnh lương",
   "spendIntroP3Line": "Biết sớm, khi vẫn còn kịp xoay xở.",
-  "spendIntroStart": "Bắt đầu thôi!"
+  "spendIntroStart": "Bắt đầu thôi!",
+  "spendCategoryLooksLike": "Trông như",
+  "spendCategoryPlaceholderName": "Danh mục của bạn",
+  "spendCategoryEmojiLabel": "Biểu tượng của danh mục",
+  "spendCategoryEmojiHint": "Chạm và chọn biểu tượng từ bàn phím. Để trống thì dùng thẻ thường.",
+  "spendCategoryColour": "Màu",
+  "spendCategoryAdd": "Thêm danh mục này",
+  "spendCategoryAddFailed": "Không thêm được danh mục. Thử lại."
 }

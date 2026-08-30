@@ -30,14 +30,16 @@ import Svg, {
 } from "react-native-svg";
 
 import { ApiError } from "@mobile/api/client";
-import { TrendingUp } from "@mobile/theme/icons";
+import { Download } from "@mobile/theme/icons";
+import { SpendNewCategorySheet } from "@mobile/components/SpendNewCategorySheet";
 import {
   addSpendTx,
-  fetchSpendBankLinkStatus,
+  createSpendCategory,
+  fetchSpendCategories,
   fetchSpendSummary,
   fetchSpendTxs,
   readSpendSlip,
-  startSpendBankLink,
+  type SpendCategoryRow,
   type SpendSummary,
   type SpendTxRow,
   type SpendTxType,
@@ -45,9 +47,8 @@ import {
 import {
   monthOverMonthPercent,
   slipAmountToInput,
-  spendCategoryLook,
+  spendCategoryLookFor,
   spendPanelGradient,
-  SPEND_BANKS,
   STARTER_EXPENSE_CATEGORIES,
   STARTER_INCOME_CATEGORIES,
 } from "@mobile/spend/spendFrontPage";
@@ -130,13 +131,6 @@ const SAVE_BUTTON_HEIGHT = 38;
 /** How much bigger the typed amount runs than the headline scale. Owner's number. */
 const AMOUNT_TYPE_LIFT = 8;
 
-/**
- * Extra margin above the bank row and above the minute line. The card's own
- * `spacing.xs` gap still applies underneath, so each of those two seams comes
- * out 2 wider than it was (owner call 2026-08-30).
- */
-const BANK_ROW_SEAM = spacing.xs + 2;
-
 /** Optical correction under the entry group — see the `entryGroup` comment. */
 const ENTRY_GROUP_OPTICAL_BOTTOM = 13;
 
@@ -172,16 +166,9 @@ export function CustomerSpendScreen() {
   const [category, setCategory] = useState<string>(
     STARTER_EXPENSE_CATEGORIES[0],
   );
-  const [newCategory, setNewCategory] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  /*
-   * The bank card answers inside itself (owner call 2026-08-30). It cannot
-   * reuse `message`: that line is shared with saving and sharing, so "Saved."
-   * would appear under the bank subtitle.
-   */
-  const [bankMessage, setBankMessage] = useState<string | null>(null);
   /*
    * What the last slip photo did, shown as one line under the amount. `ok`
    * also drives the ring on the money out / in switch: the reader fills in
@@ -199,7 +186,13 @@ export function CustomerSpendScreen() {
   const [summary, setSummary] = useState<SpendSummary | null>(null);
   const [lastMonth, setLastMonth] = useState<SpendSummary | null>(null);
   const [txs, setTxs] = useState<SpendTxRow[]>([]);
-  const [bankAvailable, setBankAvailable] = useState(false);
+  /*
+   * The member's own categories. Empty until the fetch lands, which is exactly
+   * what `spendCategoryLookFor` wants — every chip keeps its old look rather
+   * than flashing the neutral tag on the way in.
+   */
+  const [ownCategories, setOwnCategories] = useState<SpendCategoryRow[]>([]);
+  const [namingCategory, setNamingCategory] = useState(false);
   /*
    * `null` while the phone is still being asked. Rendering nothing for that
    * moment is what stops the panel flashing up before the intro replaces it on
@@ -220,16 +213,18 @@ export function CustomerSpendScreen() {
 
   const refresh = useCallback(async () => {
     try {
-      const [thisMonth, previous, rows, bank] = await Promise.all([
+      const [thisMonth, previous, rows, mine] = await Promise.all([
         fetchSpendSummary(),
         fetchSpendSummary(bangkokMonth(-1)).catch(() => null),
         fetchSpendTxs().catch(() => [] as SpendTxRow[]),
-        fetchSpendBankLinkStatus().catch(() => ({ available: false })),
+        // Fails quiet: a chip row of starters is a far better outcome than a
+        // page that will not draw because one list did not arrive.
+        fetchSpendCategories().catch(() => [] as SpendCategoryRow[]),
       ]);
       setSummary(thisMonth);
       setLastMonth(previous);
       setTxs(rows);
-      setBankAvailable(bank.available);
+      setOwnCategories(mine);
     } catch {
       // Allowlist 404 or a session gap: leave the add panel usable.
     }
@@ -239,16 +234,67 @@ export function CustomerSpendScreen() {
     void refresh();
   }, [refresh]);
 
-  const categories =
+  /*
+   * Starters first, then the member's own, deduped by name.
+   *
+   * Their categories were being stored and never handed back, so one they made
+   * disappeared the moment they left the page and had to be retyped. Starters
+   * lead because they are the ones most days need; a name that matches a
+   * starter is not repeated, it just wears whatever look they gave it.
+   */
+  const starters =
     txType === "expense"
       ? STARTER_EXPENSE_CATEGORIES
       : STARTER_INCOME_CATEGORIES;
+  const categories = useMemo(() => {
+    const seen = new Set(starters.map((name) => name.trim().toLowerCase()));
+    const mine = ownCategories
+      .filter((row) => row.type === txType)
+      .map((row) => row.name)
+      .filter((name) => {
+        const key = name.trim().toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    return [...starters, ...mine];
+  }, [ownCategories, starters, txType]);
+
+  const onNameCategory = useCallback(
+    async (input: { name: string; emoji?: string; hue?: string }) => {
+      setBusy(true);
+      try {
+        const made = await createSpendCategory({
+          ...input,
+          // Narrowed the same way the server does: categories are only ever
+          // expense or income, while a transaction type can also be transfer.
+          type: txType === "income" ? "income" : "expense",
+        });
+        // Straight into the list and straight into the field: the member named
+        // it because they are about to use it.
+        setOwnCategories((rows) => [
+          made,
+          ...rows.filter(
+            (row) =>
+              row.type !== made.type ||
+              row.name.trim().toLowerCase() !== made.name.trim().toLowerCase(),
+          ),
+        ]);
+        setCategory(made.name);
+        setNamingCategory(false);
+      } catch {
+        setMessage(tc("Could not add that category. Try again."));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [tc, txType],
+  );
 
   const onSwitchType = useCallback((next: SpendTxType) => {
     // Either segment answers the ring's question, including the one already on.
     setSlipHint((hint) => (hint?.ok ? null : hint));
     setTxType(next);
-    setNewCategory(null);
     setCategory(
       next === "expense"
         ? STARTER_EXPENSE_CATEGORIES[0]
@@ -305,7 +351,7 @@ export function CustomerSpendScreen() {
       setMessage(tc("Type an amount first."));
       return;
     }
-    const named = (newCategory ?? category).trim();
+    const named = category.trim();
     if (!named) {
       setMessage(tc("Give the category a name."));
       return;
@@ -323,7 +369,6 @@ export function CustomerSpendScreen() {
       trackSpendTxAdded("manual");
       setAmount("");
       setNote("");
-      setNewCategory(null);
       setSlipHint(null);
       setSlipDate(null);
       setMessage(txType === "expense" ? tc("Saved.") : tc("Money in saved."));
@@ -333,41 +378,7 @@ export function CustomerSpendScreen() {
     } finally {
       setBusy(false);
     }
-  }, [
-    amount,
-    category,
-    newCategory,
-    note,
-    refresh,
-    slipDate,
-    tc,
-    today,
-    txType,
-  ]);
-
-  const onBankLink = useCallback(async () => {
-    if (!bankAvailable) {
-      setBankMessage(tc(spendImportUserMessage("BANK_LINK_UNAVAILABLE")));
-      return;
-    }
-    setBusy(true);
-    setBankMessage(null);
-    try {
-      const session = await startSpendBankLink();
-      await Linking.openURL(session.connect_url);
-    } catch (error) {
-      const code = error instanceof ApiError ? error.code : undefined;
-      setBankMessage(
-        tc(
-          code === "BANK_LINK_UNAVAILABLE"
-            ? spendImportUserMessage("BANK_LINK_UNAVAILABLE")
-            : "Bank Open API is not configured. Upload a CSV instead — we never ask for a bank login.",
-        ),
-      );
-    } finally {
-      setBusy(false);
-    }
-  }, [bankAvailable, tc]);
+  }, [amount, category, note, refresh, slipDate, tc, today, txType]);
 
   const onSharePie = useCallback(async () => {
     if (!summary) return;
@@ -588,15 +599,14 @@ export function CustomerSpendScreen() {
 
           <View style={styles.chipRow}>
             {categories.map((name) => {
-              const look = spendCategoryLook(name);
-              const picked = newCategory === null && category === name;
+              const look = spendCategoryLookFor(name, ownCategories);
+              const picked = category === name;
               return (
                 <Pressable
                   key={name}
                   accessibilityRole="button"
                   accessibilityState={{ selected: picked }}
                   onPress={() => {
-                    setNewCategory(null);
                     setCategory(name);
                   }}
                   style={[
@@ -626,23 +636,12 @@ export function CustomerSpendScreen() {
             })}
             <Pressable
               accessibilityRole="button"
-              onPress={() => setNewCategory(newCategory === null ? "" : null)}
+              onPress={() => setNamingCategory(true)}
               style={[styles.chip, styles.chipNew]}
             >
               <Text style={styles.chipLabel}>{tc("＋ New")}</Text>
             </Pressable>
           </View>
-
-          {newCategory !== null ? (
-            <TextInput
-              value={newCategory}
-              onChangeText={setNewCategory}
-              placeholder={tc("Name your own category")}
-              placeholderTextColor={styles.placeholder.color}
-              style={styles.input}
-              autoFocus
-            />
-          ) : null}
 
           <TextInput
             value={note}
@@ -697,7 +696,12 @@ export function CustomerSpendScreen() {
           </View>
         </View>
         <View style={styles.historyArt}>
-          <TrendingUp
+          {/*
+           * An arrow coming IN, not a rising line: the card's whole offer is
+           * "Bring it in", and a growth chart promises numbers rather than
+           * describing the thing the card actually does.
+           */}
+          <Download
             color={styles.historyArt.borderColor as string}
             size={40}
             strokeWidth={typography.iconStrokeWidth}
@@ -778,52 +782,21 @@ export function CustomerSpendScreen() {
         )}
       </View>
 
-      {/* ── bank offer ──────────────────────────────────────────────── */}
-      <View style={styles.offerCard}>
-        <Text style={styles.cardTitle}>{tc("Stop typing every coffee")}</Text>
-        <Text style={styles.step}>
-          {tc("Link your bank and we fill the day in for you.")}
-        </Text>
-        {/* Same size and colour as the line above it, so the answer reads as
-            part of the card's own copy rather than an alert bolted on. */}
-        {bankMessage ? <Text style={styles.step}>{bankMessage}</Text> : null}
-        {/*
-         * Design "A · quiet row" with C's names (owner call 2026-08-30): the
-         * logos ARE the button, so the green primary that used to sit here is
-         * gone. A member finds their own bank by its mark faster than they
-         * read a sentence about linking one.
-         */}
-        <View style={styles.bankRow}>
-          {SPEND_BANKS.map((bank) => (
-            <Pressable
-              key={bank.code}
-              accessibilityRole="button"
-              accessibilityLabel={tc(bank.name)}
-              onPress={() => void onBankLink()}
-              disabled={busy}
-              style={styles.bankColumn}
-            >
-              {/*
-               * A white tile at a fixed height, whatever fills it. The real
-               * logo art drops in here later without moving anything — that is
-               * the whole reason the slot is a plain white rectangle and not a
-               * styled badge.
-               */}
-              <View style={styles.bankSlot}>
-                <Text style={[styles.bankCode, { color: bank.hue }]}>
-                  {bank.code}
-                </Text>
-              </View>
-              <Text numberOfLines={1} style={styles.bankName}>
-                {tc(bank.name)}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-        <Text style={styles.bankMinute}>✦ {tc("Takes about a minute")}</Text>
-      </View>
-
       {message ? <Text style={styles.message}>{message}</Text> : null}
+
+      {/*
+       * A sheet, not rows in the panel (owner call 2026-08-31, design A). The
+       * panel is already the busiest thing on this page and naming a category
+       * is a once-ever act — and the emoji keyboard covers the bottom of the
+       * screen, so inline it would hide the colours being chosen from.
+       */}
+      {namingCategory ? (
+        <SpendNewCategorySheet
+          busy={busy}
+          onClose={() => setNamingCategory(false)}
+          onCreate={(input) => void onNameCategory(input)}
+        />
+      ) : null}
     </ProfileSubPageFrame>
   );
 }
@@ -1079,70 +1052,6 @@ function createSpendStyles(colors: ThemeColors) {
       borderRadius: radii.lg,
       borderWidth: 1,
       gap: spacing.sm,
-      padding: spacing.md,
-    },
-    /*
-     * Five columns that share the width, so the tiles stay wide enough to hit
-     * and the whole row never scrolls.
-     */
-    bankRow: {
-      flexDirection: "row",
-      gap: spacing.sm,
-      marginTop: BANK_ROW_SEAM,
-    },
-    bankColumn: {
-      alignItems: "center",
-      flex: 1,
-      gap: 6,
-    },
-    /*
-     * White whatever the theme, because that is the ground every bank's real
-     * logo is drawn for. The hairline keeps it from vanishing into the light
-     * theme's pale mint card.
-     */
-    bankSlot: {
-      alignItems: "center",
-      alignSelf: "stretch",
-      // Square (owner call 2026-08-30) — the shape bank logos are drawn for.
-      // The height follows the column width, which is never below the 44 floor:
-      // five columns of the narrowest phone still leave 49 each.
-      aspectRatio: 1,
-      backgroundColor: "#FFFFFF",
-      borderColor: colors.border,
-      borderRadius: 12,
-      borderWidth: 1,
-      justifyContent: "center",
-    },
-    bankCode: {
-      fontFamily: typography.family,
-      fontSize: 11,
-      fontWeight: typography.actionWeight,
-      letterSpacing: 0.4,
-    },
-    /*
-     * `colors.ink` reads as white on the dark theme, which is what the owner
-     * asked for, and flips to near-black on the light theme, where white on
-     * pale mint would be invisible. 400 is the thinnest weight the app ships.
-     */
-    bankName: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: 11,
-      fontWeight: typography.bodyWeight,
-    },
-    bankMinute: {
-      color: colors.primary,
-      fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontWeight: typography.labelWeight,
-      marginTop: BANK_ROW_SEAM,
-    },
-    offerCard: {
-      backgroundColor: colors.primarySoft,
-      borderColor: colors.borderStrong,
-      borderRadius: radii.lg,
-      borderWidth: 1,
-      gap: spacing.xs,
       padding: spacing.md,
     },
     cardTitle: {

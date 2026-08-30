@@ -86,6 +86,13 @@ const REFERENCE_SHAPE = Object.fromEntries(
  */
 const ADOPTED: ReadonlyArray<{ file: string; styles: readonly string[] }> = [
   {
+    // Born adopted (2026-08-31): the sheet is new, so there was never an older
+    // shape to migrate from. Its emoji box shares the same edge and corner at
+    // one mark wide, which the shape pin does not measure.
+    file: "src/components/SpendNewCategorySheet.tsx",
+    styles: ["input"],
+  },
+  {
     file: "src/screens/CustomerMissingOrdersScreen.tsx",
     styles: ["inputBox"],
   },

@@ -268,3 +268,37 @@ export function spendPanelGradient(
         glowOpacity: 0.18,
       };
 }
+
+/** One of the member's own categories, as the server hands it back. */
+export type SpendOwnCategory = {
+  name: string;
+  type: string;
+  emoji?: string;
+  hue?: string;
+};
+
+/**
+ * How a chip should look, preferring what the member chose for it.
+ *
+ * Order matters: their own styling wins over the built-in map, because someone
+ * who restyled "Food" meant it — the built-in look is a default, not a rule.
+ * A category they named but never styled falls through to the neutral tag, the
+ * same as before, and so does anything the list has not reached yet.
+ *
+ * `own` empty (the list is still in flight) leaves every chip exactly as it
+ * was, so nothing flashes the tag on the way in.
+ */
+export function spendCategoryLookFor(
+  name: string,
+  own: readonly SpendOwnCategory[],
+): SpendCategoryLook {
+  const key = name.trim().toLowerCase();
+  const mine = own.find((row) => row.name.trim().toLowerCase() === key);
+  if (mine && (mine.emoji || mine.hue)) {
+    return {
+      emoji: mine.emoji ?? NEUTRAL_LOOK.emoji,
+      hue: mine.hue ?? null,
+    };
+  }
+  return spendCategoryLook(name);
+}

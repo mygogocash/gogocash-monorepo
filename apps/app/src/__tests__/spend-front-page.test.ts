@@ -6,6 +6,7 @@ import {
   groupSpendTxsByDay,
   isSpendAmountEditable,
   spendCategoryLook,
+  spendCategoryLookFor,
   slipAmountToInput,
   spendPanelGradient,
   SPEND_BANKS,
@@ -463,5 +464,60 @@ describe("spendPanelGradient", () => {
     expect(spendPanelGradient("dark").from).not.toBe(
       spendPanelGradient("light").from,
     );
+  });
+});
+
+/**
+ * A member's own categories now come back from the server with the emoji and
+ * colour they chose, so the chip has to prefer those over the built-in map —
+ * and over the neutral tag that every custom category used to fall back to.
+ */
+describe("spendCategoryLookFor", () => {
+  const own = [
+    { name: "Music", type: "expense", emoji: "🎵", hue: "#9B7EDB" },
+    { name: "Food", type: "expense", emoji: "🍕", hue: "#A8CC4A" },
+    { name: "Plants", type: "expense" },
+  ] as const;
+
+  it("given a category the member styled > then it wears their choice", () => {
+    expect(spendCategoryLookFor("Music", own)).toEqual({
+      emoji: "🎵",
+      hue: "#9B7EDB",
+    });
+  });
+
+  it("given their name for a built-in one > then theirs wins", () => {
+    // Someone who restyles Food meant it. The built-in look is a default, not
+    // a rule.
+    expect(spendCategoryLookFor("Food", own)).toEqual({
+      emoji: "🍕",
+      hue: "#A8CC4A",
+    });
+  });
+
+  it("given a match in a different case > then it still finds theirs", () => {
+    expect(spendCategoryLookFor("  music  ", own)).toEqual({
+      emoji: "🎵",
+      hue: "#9B7EDB",
+    });
+  });
+
+  it("given one they named but never styled > then it falls back to the tag", () => {
+    expect(spendCategoryLookFor("Plants", own)).toEqual({
+      emoji: "🏷️",
+      hue: null,
+    });
+  });
+
+  it("given a built-in they never touched > then the built-in look stands", () => {
+    expect(spendCategoryLookFor("Travel", own)).toEqual(
+      spendCategoryLook("Travel"),
+    );
+  });
+
+  it("given nothing loaded yet > then it behaves exactly as before", () => {
+    // The list arrives over the network. Until it does, every chip must look
+    // the way it always did rather than flashing the neutral tag.
+    expect(spendCategoryLookFor("Food", [])).toEqual(spendCategoryLook("Food"));
   });
 });

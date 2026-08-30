@@ -1117,5 +1117,12 @@
   "spendIntroP2Line": "The ones you forget about are exactly the ones adding up.",
   "spendIntroP3Title": "No more payday surprises",
   "spendIntroP3Line": "Find out while there is still time to do something.",
-  "spendIntroStart": "Let's start!"
+  "spendIntroStart": "Let's start!",
+  "spendCategoryLooksLike": "Looks like",
+  "spendCategoryPlaceholderName": "Your category",
+  "spendCategoryEmojiLabel": "Category emoji",
+  "spendCategoryEmojiHint": "Tap and pick from your keyboard's emoji. Leave it empty for the plain tag.",
+  "spendCategoryColour": "Colour",
+  "spendCategoryAdd": "Add this category",
+  "spendCategoryAddFailed": "Could not add that category. Try again."
 }

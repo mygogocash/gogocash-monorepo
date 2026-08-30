@@ -85,6 +85,8 @@ export type {
   HomeLayoutModuleState,
 } from "./home-layout.ts";
 export {
+  SPEND_CATEGORY_EMOJI_MAX_UNITS,
+  SPEND_CATEGORY_HUES,
   SPEND_CSV_MIME,
   SPEND_SLIP_MIME,
   SPEND_XLSX_MIME,
@@ -97,6 +99,7 @@ export {
   SPEND_TX_TYPES,
 } from "./spend.ts";
 export type {
+  SpendCategoryHue,
   SpendCsvMime,
   SpendJobErrorCode,
   SpendJobStatus,

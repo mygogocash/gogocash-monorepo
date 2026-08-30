@@ -42,6 +42,13 @@ const MEMBER_OWNED_AMOUNT_SOURCES: ReadonlySet<string> = new Set([
   'slip_ocr',
 ]);
 
+export type SpendCategoryView = {
+  name: string;
+  type: 'expense' | 'income';
+  emoji?: string;
+  hue?: string;
+};
+
 export type AddSpendTxInput = {
   amount_minor: number;
   type: 'expense' | 'income' | 'transfer';
@@ -165,6 +172,71 @@ export class SpendService {
       throw new NotFoundException({ code: 'SPEND_TX_NOT_FOUND' });
     }
     return { id: txId };
+  }
+
+  /**
+   * The member's own categories, so the app can draw them back as chips.
+   *
+   * They were always being stored — every saved transaction upserts one — and
+   * never read, so a category a member made vanished from the screen the moment
+   * they left the page. Newest first: the one just made is the one they are
+   * most likely looking for.
+   */
+  async listCategories(userId: string): Promise<SpendCategoryView[]> {
+    const rows = await this.categoryModel
+      .find({ user_id: new Types.ObjectId(userId) })
+      .sort({ createdAt: -1 })
+      .lean();
+    return rows.map((row) => ({
+      name: row.name,
+      type: row.type,
+      emoji: row.emoji,
+      hue: row.hue,
+    }));
+  }
+
+  /**
+   * Make one up front, before any money has been recorded against it.
+   *
+   * An upsert rather than an insert: the same name may already exist from a
+   * transaction saved earlier, and the member naming it now is choosing how it
+   * should LOOK — so the mark and colour win, and nothing about the existing
+   * category's transactions is touched.
+   */
+  async createCategory(
+    userId: string,
+    input: {
+      name: string;
+      type: 'expense' | 'income';
+      emoji?: string;
+      hue?: string;
+    },
+  ): Promise<SpendCategoryView> {
+    const set: Record<string, unknown> = {
+      name: input.name,
+      type: input.type,
+      source: 'manual',
+    };
+    // Only written when chosen, so naming a category without a colour never
+    // wipes a colour it already had.
+    if (input.emoji !== undefined) set.emoji = input.emoji;
+    if (input.hue !== undefined) set.hue = input.hue;
+
+    const row = await this.categoryModel
+      .findOneAndUpdate(
+        {
+          user_id: new Types.ObjectId(userId),
+          name: input.name,
+          type: input.type,
+        },
+        { $set: set, $setOnInsert: { user_id: new Types.ObjectId(userId) } },
+        { new: true, upsert: true },
+      )
+      .lean();
+    if (!row) {
+      throw new Error('spend category upsert failed');
+    }
+    return { name: row.name, type: row.type, emoji: row.emoji, hue: row.hue };
   }
 
   async summary(userId: string, month: string) {

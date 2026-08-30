@@ -1117,5 +1117,12 @@
   "spendIntroP2Line": "รายการที่คุณลืม คือรายการที่รวมกันแล้วเยอะที่สุด",
   "spendIntroP3Title": "ไม่ต้องตกใจตอนสิ้นเดือน",
   "spendIntroP3Line": "รู้ตั้งแต่ยังแก้ไขทัน",
-  "spendIntroStart": "เริ่มเลย!"
+  "spendIntroStart": "เริ่มเลย!",
+  "spendCategoryLooksLike": "หน้าตาแบบนี้",
+  "spendCategoryPlaceholderName": "หมวดของคุณ",
+  "spendCategoryEmojiLabel": "อีโมจิของหมวด",
+  "spendCategoryEmojiHint": "แตะแล้วเลือกอีโมจิจากแป้นพิมพ์ เว้นว่างไว้จะใช้ป้ายธรรมดา",
+  "spendCategoryColour": "สี",
+  "spendCategoryAdd": "เพิ่มหมวดนี้",
+  "spendCategoryAddFailed": "เพิ่มหมวดไม่สำเร็จ ลองใหม่อีกครั้ง"
 }

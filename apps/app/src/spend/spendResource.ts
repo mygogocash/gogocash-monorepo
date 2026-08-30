@@ -64,6 +64,29 @@ export async function fetchSpendTxs(month?: string): Promise<SpendTxRow[]> {
   return client.get<SpendTxRow[]>(`/spend/txs${query}`);
 }
 
+/** The member's own categories, with whatever mark and colour they chose. */
+export type SpendCategoryRow = {
+  name: string;
+  type: string;
+  emoji?: string;
+  hue?: string;
+};
+
+export async function fetchSpendCategories(): Promise<SpendCategoryRow[]> {
+  const client = await requireSpendClient();
+  return client.get<SpendCategoryRow[]>("/spend/categories");
+}
+
+export async function createSpendCategory(input: {
+  name: string;
+  type: "expense" | "income";
+  emoji?: string;
+  hue?: string;
+}): Promise<SpendCategoryRow> {
+  const client = await requireSpendClient();
+  return client.post<SpendCategoryRow>("/spend/categories", input);
+}
+
 export async function enqueueSpendImport(
   file: Blob,
   filename: string,

@@ -1,7 +1,7 @@
-import { Redirect } from "expo-router";
+import { Redirect, useRouter } from "expo-router";
 import { SPEND_MAX_UPLOAD_BYTES } from "@gogocash/contracts";
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { ChevronDown as ChevronDownIcon } from "@mobile/theme/icons";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -18,8 +18,11 @@ import { ApiError } from "@mobile/api/client";
 import {
   autologCashbackPurchases,
   enqueueSpendImport,
+  fetchSpendBankLinkStatus,
   fetchSpendImportJob,
+  startSpendBankLink,
 } from "@mobile/spend/spendResource";
+import { SPEND_BANKS } from "@mobile/spend/spendFrontPage";
 import {
   SPEND_IMPORT_STILL_RUNNING,
   spendImportUserMessage,
@@ -42,6 +45,9 @@ const CONTROL_HEIGHT = 44;
 /** The bank row's tile, to the point: the shelf and it are the same size. */
 const SHELF_SLOT = 67;
 
+/** The breathing room above the bank row and below it. */
+const BANK_ROW_SEAM = spacing.xs + 2;
+
 /**
  * Every way of bringing money in that is NOT typing it yourself: old files from
  * another app, and your own cashback purchases.
@@ -60,9 +66,73 @@ export function CustomerSpendImportScreen() {
   const tc = useCopy();
   const spendLive = useMarketSpendEnabled();
   const { isAuthed } = useAuthGuardSession();
+  const router = useRouter();
+  /*
+   * Back returns to GoGoSpend, not Profile.
+   *
+   * The frame's default back row links to /profile, which suits the four
+   * Profile pages that own that layout. This page is only ever reached from
+   * GoGoSpend, so the default would drop the member somewhere they were never
+   * standing. `canGoBack` first so the chevron undoes their actual last step;
+   * the replace is for a cold open with no history to pop.
+   */
+  const goBackToSpend = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace("/spend");
+  }, [router]);
+
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
+  /*
+   * The bank card answers inside itself (owner call 2026-08-30). It cannot
+   * reuse `message`: that line is shared with the import and the cashback
+   * pull, so "Import finished." would appear under the bank subtitle.
+   */
+  const [bankMessage, setBankMessage] = useState<string | null>(null);
+  const [bankAvailable, setBankAvailable] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchSpendBankLinkStatus()
+      .then((status) => {
+        if (!cancelled) setBankAvailable(status.available);
+      })
+      // Fail closed: the row still draws, and tapping explains rather than
+      // opening a link that was never going to work.
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const onBankLink = useCallback(async () => {
+    if (!bankAvailable) {
+      setBankMessage(tc(spendImportUserMessage("BANK_LINK_UNAVAILABLE")));
+      return;
+    }
+    setBusy(true);
+    setBankMessage(null);
+    try {
+      const session = await startSpendBankLink();
+      await Linking.openURL(session.connect_url);
+    } catch (error) {
+      const code = error instanceof ApiError ? error.code : undefined;
+      setBankMessage(
+        tc(
+          code === "BANK_LINK_UNAVAILABLE"
+            ? spendImportUserMessage("BANK_LINK_UNAVAILABLE")
+            : "Bank Open API is not configured. Upload a CSV instead — we never ask for a bank login.",
+        ),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }, [bankAvailable, tc]);
+
   useEffect(() => {
     if (!jobId) return;
     let cancelled = false;
@@ -166,7 +236,66 @@ export function CustomerSpendImportScreen() {
   }
 
   return (
-    <ProfileSubPageFrame title={tc("More ways to add")}>
+    /*
+     * The header names GoGoSpend, not this page (owner call 2026-08-31). The
+     * row is a chevron plus a title, so naming the parent makes the two read as
+     * one control — "back to GoGoSpend" — which is exactly where back now goes.
+     * The route keeps "More ways to add" as its own title for the desktop
+     * sidebar and the web page name.
+     */
+    <ProfileSubPageFrame onBackPress={goBackToSpend} title={tc("GoGoSpend")}>
+      {/*
+       * ── link a bank ──────────────────────────────────────────────
+       *
+       * First because it is the least work of the three: a minute, and the
+       * days fill themselves in from then on. Moved here from the front page
+       * on 2026-08-31 (owner call) — it is setup, and setup belongs with the
+       * other two setup jobs rather than on the page used every day.
+       */}
+      <View style={styles.offerCard}>
+        <Text style={styles.cardTitle}>{tc("Stop typing every coffee")}</Text>
+        <Text style={styles.step}>
+          {tc("Link your bank and we fill the day in for you.")}
+        </Text>
+        {/* Same size and colour as the line above it, so the answer reads as
+            part of the card's own copy rather than an alert bolted on. */}
+        {bankMessage ? <Text style={styles.step}>{bankMessage}</Text> : null}
+        {/*
+         * Design "A · quiet row" with C's names (owner call 2026-08-30): the
+         * logos ARE the button, so there is no green primary here. A member
+         * finds their own bank by its mark faster than they read a sentence
+         * about linking one.
+         */}
+        <View style={styles.bankRow}>
+          {SPEND_BANKS.map((bank) => (
+            <Pressable
+              key={bank.code}
+              accessibilityRole="button"
+              accessibilityLabel={tc(bank.name)}
+              onPress={() => void onBankLink()}
+              disabled={busy}
+              style={styles.bankColumn}
+            >
+              {/*
+               * A white tile at a fixed height, whatever fills it. The real
+               * logo art drops in here later without moving anything — that is
+               * the whole reason the slot is a plain white rectangle and not a
+               * styled badge.
+               */}
+              <View style={styles.bankSlot}>
+                <Text style={[styles.bankCode, { color: bank.hue }]}>
+                  {bank.code}
+                </Text>
+              </View>
+              <Text numberOfLines={1} style={styles.bankName}>
+                {tc(bank.name)}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        <Text style={styles.bankMinute}>✦ {tc("Takes about a minute")}</Text>
+      </View>
+
       {/*
        * ── move your history ────────────────────────────────────────
        *
@@ -550,6 +679,75 @@ function createStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: typography.caption,
       lineHeight: typography.captionLineHeight,
+    },
+    /*
+     * The bank offer, moved here from the front page on 2026-08-31. Kept on
+     * `primarySoft` rather than the plain card so it still reads as an offer
+     * next to the two instruction cards below it.
+     */
+    offerCard: {
+      backgroundColor: colors.primarySoft,
+      borderColor: colors.borderStrong,
+      borderRadius: radii.lg,
+      borderWidth: 1,
+      gap: spacing.xs,
+      padding: spacing.md,
+    },
+    /*
+     * Five columns that share the width, so the tiles stay wide enough to hit
+     * and the whole row never scrolls.
+     */
+    bankRow: {
+      flexDirection: "row",
+      gap: spacing.sm,
+      marginTop: BANK_ROW_SEAM,
+    },
+    bankColumn: {
+      alignItems: "center",
+      flex: 1,
+      gap: 6,
+    },
+    /*
+     * White whatever the theme, because that is the ground every bank's real
+     * logo is drawn for. The hairline keeps it from vanishing into the light
+     * theme's pale mint card.
+     */
+    bankSlot: {
+      alignItems: "center",
+      alignSelf: "stretch",
+      // Square (owner call 2026-08-30) — the shape bank logos are drawn for.
+      // The height follows the column width, which is never below the 44 floor:
+      // five columns of the narrowest phone still leave 49 each.
+      aspectRatio: 1,
+      backgroundColor: "#FFFFFF",
+      borderColor: colors.border,
+      borderRadius: 12,
+      borderWidth: 1,
+      justifyContent: "center",
+    },
+    bankCode: {
+      fontFamily: typography.family,
+      fontSize: 11,
+      fontWeight: typography.actionWeight,
+      letterSpacing: 0.4,
+    },
+    /*
+     * `colors.ink` reads as white on the dark theme, which is what the owner
+     * asked for, and flips to near-black on the light theme, where white on
+     * pale mint would be invisible. 400 is the thinnest weight the app ships.
+     */
+    bankName: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 11,
+      fontWeight: typography.bodyWeight,
+    },
+    bankMinute: {
+      color: colors.primary,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: typography.labelWeight,
+      marginTop: BANK_ROW_SEAM,
     },
     card: {
       backgroundColor: colors.card,
