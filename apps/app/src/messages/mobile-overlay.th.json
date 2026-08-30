@@ -1073,5 +1073,11 @@
   "spendEditDeleted": "ลบแล้ว",
   "spendEditDeleteFailed": "ลบไม่สำเร็จ ลองใหม่อีกครั้ง",
   "spendEditAmountLocked": "จำนวนเงินนี้เรากรอกให้ ลบได้แต่แก้ไขไม่ได้",
-  "spendTapToType": "แตะเพื่อพิมพ์"
+  "spendTapToType": "แตะเพื่อพิมพ์",
+  "spendBankKasikorn": "กสิกรไทย",
+  "spendBankScb": "ไทยพาณิชย์",
+  "spendBankKrungsri": "กรุงศรี",
+  "spendBankBangkok": "กรุงเทพ",
+  "spendBankKrungthai": "กรุงไทย",
+  "spendBankMinute": "ใช้เวลาประมาณหนึ่งนาที"
 }

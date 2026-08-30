@@ -32,6 +32,7 @@ import {
 import {
   monthOverMonthPercent,
   spendCategoryLook,
+  SPEND_BANKS,
   STARTER_EXPENSE_CATEGORIES,
   STARTER_INCOME_CATEGORIES,
 } from "@mobile/spend/spendFrontPage";
@@ -53,6 +54,13 @@ const SAVE_BUTTON_HEIGHT = 38;
 
 /** How much bigger the typed amount runs than the headline scale. Owner's number. */
 const AMOUNT_TYPE_LIFT = 8;
+
+/**
+ * Extra margin above the bank row and above the minute line. The card's own
+ * `spacing.xs` gap still applies underneath, so each of those two seams comes
+ * out 2 wider than it was (owner call 2026-08-30).
+ */
+const BANK_ROW_SEAM = spacing.xs + 2;
 
 /** Optical correction under the entry group — see the `entryGroup` comment. */
 const ENTRY_GROUP_OPTICAL_BOTTOM = 13;
@@ -87,6 +95,12 @@ export function CustomerSpendScreen() {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  /*
+   * The bank card answers inside itself (owner call 2026-08-30). It cannot
+   * reuse `message`: that line is shared with saving and sharing, so "Saved."
+   * would appear under the bank subtitle.
+   */
+  const [bankMessage, setBankMessage] = useState<string | null>(null);
 
   const [summary, setSummary] = useState<SpendSummary | null>(null);
   const [lastMonth, setLastMonth] = useState<SpendSummary | null>(null);
@@ -167,17 +181,17 @@ export function CustomerSpendScreen() {
 
   const onBankLink = useCallback(async () => {
     if (!bankAvailable) {
-      setMessage(tc(spendImportUserMessage("BANK_LINK_UNAVAILABLE")));
+      setBankMessage(tc(spendImportUserMessage("BANK_LINK_UNAVAILABLE")));
       return;
     }
     setBusy(true);
-    setMessage(null);
+    setBankMessage(null);
     try {
       const session = await startSpendBankLink();
       await Linking.openURL(session.connect_url);
     } catch (error) {
       const code = error instanceof ApiError ? error.code : undefined;
-      setMessage(
+      setBankMessage(
         tc(
           code === "BANK_LINK_UNAVAILABLE"
             ? spendImportUserMessage("BANK_LINK_UNAVAILABLE")
@@ -479,15 +493,43 @@ export function CustomerSpendScreen() {
         <Text style={styles.step}>
           {tc("Link your bank and we fill the day in for you.")}
         </Text>
-        <Text style={styles.step}>{tc("Kasikorn and Krungsri.")}</Text>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => void onBankLink()}
-          disabled={busy}
-          style={styles.primaryButton}
-        >
-          <Text style={styles.primaryLabel}>{tc("Link my bank")}</Text>
-        </Pressable>
+        {/* Same size and colour as the line above it, so the answer reads as
+            part of the card's own copy rather than an alert bolted on. */}
+        {bankMessage ? <Text style={styles.step}>{bankMessage}</Text> : null}
+        {/*
+         * Design "A · quiet row" with C's names (owner call 2026-08-30): the
+         * logos ARE the button, so the green primary that used to sit here is
+         * gone. A member finds their own bank by its mark faster than they
+         * read a sentence about linking one.
+         */}
+        <View style={styles.bankRow}>
+          {SPEND_BANKS.map((bank) => (
+            <Pressable
+              key={bank.code}
+              accessibilityRole="button"
+              accessibilityLabel={tc(bank.name)}
+              onPress={() => void onBankLink()}
+              disabled={busy}
+              style={styles.bankColumn}
+            >
+              {/*
+               * A white tile at a fixed height, whatever fills it. The real
+               * logo art drops in here later without moving anything — that is
+               * the whole reason the slot is a plain white rectangle and not a
+               * styled badge.
+               */}
+              <View style={styles.bankSlot}>
+                <Text style={[styles.bankCode, { color: bank.hue }]}>
+                  {bank.code}
+                </Text>
+              </View>
+              <Text numberOfLines={1} style={styles.bankName}>
+                {tc(bank.name)}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        <Text style={styles.bankMinute}>✦ {tc("Takes about a minute")}</Text>
       </View>
 
       {message ? <Text style={styles.message}>{message}</Text> : null}
@@ -548,6 +590,62 @@ function createSpendStyles(colors: ThemeColors) {
       borderWidth: 1,
       gap: spacing.sm,
       padding: spacing.md,
+    },
+    /*
+     * Five columns that share the width, so the tiles stay wide enough to hit
+     * and the whole row never scrolls.
+     */
+    bankRow: {
+      flexDirection: "row",
+      gap: spacing.sm,
+      marginTop: BANK_ROW_SEAM,
+    },
+    bankColumn: {
+      alignItems: "center",
+      flex: 1,
+      gap: 6,
+    },
+    /*
+     * White whatever the theme, because that is the ground every bank's real
+     * logo is drawn for. The hairline keeps it from vanishing into the light
+     * theme's pale mint card.
+     */
+    bankSlot: {
+      alignItems: "center",
+      alignSelf: "stretch",
+      // Square (owner call 2026-08-30) — the shape bank logos are drawn for.
+      // The height follows the column width, which is never below the 44 floor:
+      // five columns of the narrowest phone still leave 49 each.
+      aspectRatio: 1,
+      backgroundColor: "#FFFFFF",
+      borderColor: colors.border,
+      borderRadius: 12,
+      borderWidth: 1,
+      justifyContent: "center",
+    },
+    bankCode: {
+      fontFamily: typography.family,
+      fontSize: 11,
+      fontWeight: typography.actionWeight,
+      letterSpacing: 0.4,
+    },
+    /*
+     * `colors.ink` reads as white on the dark theme, which is what the owner
+     * asked for, and flips to near-black on the light theme, where white on
+     * pale mint would be invisible. 400 is the thinnest weight the app ships.
+     */
+    bankName: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 11,
+      fontWeight: typography.bodyWeight,
+    },
+    bankMinute: {
+      color: colors.primary,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: typography.labelWeight,
+      marginTop: BANK_ROW_SEAM,
     },
     offerCard: {
       backgroundColor: colors.primarySoft,

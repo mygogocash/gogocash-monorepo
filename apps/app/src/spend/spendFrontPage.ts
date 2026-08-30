@@ -181,3 +181,35 @@ const NEUTRAL_LOOK: SpendCategoryLook = { emoji: "🏷️", hue: null };
 export function spendCategoryLook(name: string): SpendCategoryLook {
   return CATEGORY_LOOKS[name.trim().toLowerCase()] ?? NEUTRAL_LOOK;
 }
+
+export type SpendBank = {
+  /**
+   * Three-letter stand-in drawn until the real logo art arrives. Deliberately
+   * not a lookalike: a member should never mistake it for the bank's own mark.
+   */
+  code: string;
+  /** English display name — `tc()` resolves Thai from it. */
+  name: string;
+  /**
+   * The bank's own colour, for the placeholder letters only — never a surface.
+   *
+   * Three of the five are the brand hue DARKENED: Kasikorn's green, Krungsri's
+   * yellow and Krungthai's sky all fall under 4.5:1 on a white tile at 11px,
+   * so they are taken down until the letters read. A test enforces it. The
+   * real logo art is exempt — it replaces these marks entirely.
+   */
+  hue: string;
+};
+
+/**
+ * Thailand's big five, in the order the row draws them (owner call
+ * 2026-08-30). All five are tappable even though only Kasikorn and Krungsri
+ * can be linked today — the row is the pattern for every bank we add later.
+ */
+export const SPEND_BANKS: readonly SpendBank[] = [
+  { code: "KBK", name: "Kasikorn", hue: "#12852A" },
+  { code: "SCB", name: "SCB", hue: "#4E2A84" },
+  { code: "BAY", name: "Krungsri", hue: "#9A6E00" },
+  { code: "BBL", name: "Bangkok", hue: "#1E4598" },
+  { code: "KTB", name: "Krungthai", hue: "#0079B0" },
+];

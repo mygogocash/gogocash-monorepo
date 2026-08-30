@@ -1073,5 +1073,11 @@
   "spendEditDeleted": "Deleted.",
   "spendEditDeleteFailed": "Could not delete that. Try again.",
   "spendEditAmountLocked": "We filled this amount in — you can delete it, not change it.",
-  "spendTapToType": "tap to type"
+  "spendTapToType": "tap to type",
+  "spendBankKasikorn": "Kasikorn",
+  "spendBankScb": "SCB",
+  "spendBankKrungsri": "Krungsri",
+  "spendBankBangkok": "Bangkok",
+  "spendBankKrungthai": "Krungthai",
+  "spendBankMinute": "Takes about a minute"
 }

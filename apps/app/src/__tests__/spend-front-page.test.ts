@@ -6,6 +6,7 @@ import {
   groupSpendTxsByDay,
   isSpendAmountEditable,
   spendCategoryLook,
+  SPEND_BANKS,
   spendRowSubtitleParts,
   monthOverMonthPercent,
   spendSourceLabel,
@@ -300,11 +301,10 @@ describe("GoGoSpend front-page copy", () => {
     "Saved.",
     "Money in saved.",
     "Could not save that. Try again.",
-    // the bank offer
+    // the bank offer — the green button is gone, the bank row replaced it
     "Stop typing every coffee",
     "Link your bank and we fill the day in for you.",
-    "Kasikorn and Krungsri.",
-    "Link my bank",
+    "Takes about a minute",
     // view all
     "Nothing recorded yet. Add something on the GoGoSpend page.",
     "from GoGoCash",
@@ -342,4 +342,58 @@ describe("GoGoSpend front-page copy", () => {
       expect(untranslated).toEqual([]);
     },
   );
+
+  /*
+   * Bank names sit outside RENDERED_COPY on purpose. A Thai member reads Thai
+   * bank names, so Thai is required — but Vietnamese keeps these as Latin
+   * proper nouns, so falling through to English there is the correct render,
+   * not a missing translation.
+   */
+  it("given a bank name > then Thai is translated", () => {
+    const untranslated = SPEND_BANKS.map((bank) => bank.name).filter(
+      (english) => translateCopy(english, "th") === english,
+    );
+    expect(untranslated).toEqual([]);
+  });
+
+  it("given a bank name > then Vietnamese stays the Latin proper noun", () => {
+    for (const bank of SPEND_BANKS) {
+      expect(translateCopy(bank.name, "vi")).toBe(bank.name);
+    }
+  });
+});
+
+describe("SPEND_BANKS", () => {
+  it("given the row > then it is Thailand's big five", () => {
+    expect(SPEND_BANKS.map((bank) => bank.name)).toEqual([
+      "Kasikorn",
+      "SCB",
+      "Krungsri",
+      "Bangkok",
+      "Krungthai",
+    ]);
+  });
+
+  it("given a placeholder mark > then it reads on the white tile", () => {
+    // Relative luminance against white; anything above ~0.45 fails 4.5:1 for
+    // small text, which is how Krungsri's yellow and Krungthai's sky got
+    // darkened rather than used at brand strength.
+    const tooPale = SPEND_BANKS.filter((bank) => {
+      const [r, g, b] = [1, 3, 5].map((at) => {
+        const channel = parseInt(bank.hue.slice(at, at + 2), 16) / 255;
+        return channel <= 0.03928
+          ? channel / 12.92
+          : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      return 1.05 / (luminance + 0.05) < 4.5;
+    });
+    expect(tooPale).toEqual([]);
+  });
+
+  it("given the placeholder marks > then each is a distinct three letters", () => {
+    const codes = SPEND_BANKS.map((bank) => bank.code);
+    expect(new Set(codes).size).toBe(codes.length);
+    expect(codes.every((code) => /^[A-Z]{3}$/.test(code))).toBe(true);
+  });
 });
