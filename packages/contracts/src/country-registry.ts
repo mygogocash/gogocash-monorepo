@@ -47,9 +47,10 @@ export type CountryRecord = {
 };
 
 /**
- * Compiled seed for the four launch markets. Boot inserts these when the
- * collection is empty. Create country does not replace this list — it
- * appends a row.
+ * Compiled seed for the four launch markets. Boot `$setOnInsert` upserts every
+ * ISO-3166 row (see `buildIso3166CountrySeed`); these four plus identity tenants
+ * keep their authored locale packs and rails when that seed runs.
+ * Create country does not replace this list — it appends a row.
  */
 export const COMPILED_COUNTRIES: readonly CountryRecord[] = [
   {

@@ -76,18 +76,69 @@ describe('MarketAvailabilityService.applyPatch', () => {
     return moduleRef.get(MarketAvailabilityService);
   }
 
-  it('applyPatch > given VN unpause and no USD region rule > then 409 and does not write', async () => {
+  it('applyPatch > given VN unpause and no authored region rule > then writes via usd-lane-default', async () => {
     feeFindOne.mockReturnValue(leanExec({}));
     const service = await buildService();
 
+    await service.applyPatch({ market: 'VN', withdrawalsEnabled: true }, ACTOR);
+
+    expect(updateOne).toHaveBeenCalledTimes(1);
+    expect(append).toHaveBeenCalledTimes(1);
+    const view = await service.getView();
+    expect(view.readiness.find((row) => row.market === 'VN')).toMatchObject({
+      feeRule: 'lane-default',
+      feeRuleCurrency: 'USD',
+    });
+  });
+
+  it('applyPatch > given unpause for a non-USD-lane non-home market with no rule > then 409', async () => {
+    feeFindOne.mockReturnValue(leanExec({}));
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        MarketAvailabilityService,
+        {
+          provide: getModelToken(MarketAvailabilityEntry.name),
+          useValue: {
+            find: jest.fn().mockReturnValue(leanExec([])),
+            updateOne,
+          },
+        },
+        {
+          provide: getModelToken(FeeRate.name),
+          useValue: { findOne: feeFindOne },
+        },
+        {
+          provide: getModelToken(LegalDocument.name),
+          useValue: { find: jest.fn().mockReturnValue(leanExec([])) },
+        },
+        {
+          provide: AdminActivityService,
+          useValue: { append },
+        },
+        {
+          provide: CountriesService,
+          useValue: {
+            list: jest.fn().mockResolvedValue({
+              countries: [
+                { iso2: 'TH', fee_lane: 'THB' },
+                // Exotic fee_lane so neither region nor usd-lane-default applies.
+                { iso2: 'XX', fee_lane: 'EUR' },
+              ],
+            }),
+            assertRegistered: jest.fn(async (iso2: string) => iso2),
+          },
+        },
+      ],
+    }).compile();
+    const service = moduleRef.get(MarketAvailabilityService);
+
     await expect(
-      service.applyPatch({ market: 'VN', withdrawalsEnabled: true }, ACTOR),
+      service.applyPatch({ market: 'XX', withdrawalsEnabled: true }, ACTOR),
     ).rejects.toBeInstanceOf(ConflictException);
     await expect(
-      service.applyPatch({ market: 'VN', withdrawalsEnabled: true }, ACTOR),
+      service.applyPatch({ market: 'XX', withdrawalsEnabled: true }, ACTOR),
     ).rejects.toThrow(MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE);
     expect(updateOne).not.toHaveBeenCalled();
-    expect(append).not.toHaveBeenCalled();
   });
 
   it('applyPatch > given VN unpause and a USD region rule > then writes', async () => {

@@ -20,6 +20,7 @@ describe('CountriesService', () => {
     find: jest.Mock;
     findOne: jest.Mock;
     updateOne: jest.Mock;
+    bulkWrite: jest.Mock;
     create: jest.Mock;
   };
   let activity: { append: jest.Mock };
@@ -43,6 +44,7 @@ describe('CountriesService', () => {
           .mockReturnValue({ exec: jest.fn().mockResolvedValue(null) }),
       }),
       updateOne: jest.fn().mockResolvedValue({}),
+      bulkWrite: jest.fn().mockResolvedValue({}),
       create: jest.fn().mockResolvedValue({}),
     };
     stored([]);
@@ -182,32 +184,50 @@ describe('CountriesService', () => {
     );
   });
 
-  it('seedCompiledCountries > given empty rows > then setOnInsert compiled and identity tenants', async () => {
+  it('seedCompiledCountries > given empty rows > then bulkWrites setOnInsert for every ISO-3166 code', async () => {
     await service.seedCompiledCountries();
-    expect(entryModel.updateOne).toHaveBeenCalledTimes(SEEDED_COUNTRIES.length);
-    expect(entryModel.updateOne).toHaveBeenCalledWith(
-      { iso2: 'TH' },
+    expect(entryModel.bulkWrite).toHaveBeenCalledTimes(1);
+    const ops = entryModel.bulkWrite.mock.calls[0][0] as Array<{
+      updateOne: {
+        filter: { iso2: string };
+        update: { $setOnInsert: Record<string, unknown> };
+        upsert: boolean;
+      };
+    }>;
+    expect(ops.length).toBeGreaterThanOrEqual(SEEDED_COUNTRIES.length);
+    expect(ops.length).toBe(249);
+    const th = ops.find((op) => op.updateOne.filter.iso2 === 'TH');
+    expect(th?.updateOne).toEqual(
       expect.objectContaining({
-        $setOnInsert: expect.objectContaining({
-          iso2: 'TH',
-          updated_by: COUNTRY_SEED_ACTOR,
-        }),
+        filter: { iso2: 'TH' },
+        update: {
+          $setOnInsert: expect.objectContaining({
+            iso2: 'TH',
+            updated_by: COUNTRY_SEED_ACTOR,
+          }),
+        },
+        upsert: true,
       }),
-      { upsert: true },
     );
-    expect(entryModel.updateOne).toHaveBeenCalledWith(
-      { iso2: 'MM' },
+    const mm = ops.find((op) => op.updateOne.filter.iso2 === 'MM');
+    expect(mm?.updateOne.update.$setOnInsert).toEqual(
       expect.objectContaining({
-        $setOnInsert: expect.objectContaining({
-          iso2: 'MM',
-          name: 'Myanmar',
-          timezone: 'Asia/Yangon',
-          locale_ids: ['en'],
-          payout_rails: ['crypto'],
-          fee_lane: 'USD',
-        }),
+        iso2: 'MM',
+        name: 'Myanmar',
+        timezone: 'Asia/Yangon',
+        locale_ids: ['en'],
+        payout_rails: ['crypto'],
+        fee_lane: 'USD',
       }),
-      { upsert: true },
+    );
+    const br = ops.find((op) => op.updateOne.filter.iso2 === 'BR');
+    expect(br?.updateOne.update.$setOnInsert).toEqual(
+      expect.objectContaining({
+        iso2: 'BR',
+        locale_ids: ['en'],
+        payout_rails: ['crypto'],
+        fee_lane: 'USD',
+      }),
     );
   });
 });

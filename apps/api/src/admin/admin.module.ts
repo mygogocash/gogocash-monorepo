@@ -60,6 +60,7 @@ import { AdminActivityModule } from './activity/admin-activity.module';
 import { AdminScopeModule } from './scope/admin-scope.module';
 import { AdminRoleModule } from './roles/admin-role.module';
 import { AdminNotificationModule } from './notifications/admin-notification.module';
+import { CountriesModule } from 'src/countries/countries.module';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { StuckReservationAdminController } from './stuck-reservations/stuck-reservation-admin.controller';
 import { AdminSessionController } from './session/admin-session.controller';
@@ -244,6 +245,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     // module exporting MarketAvailabilityService has to be resolvable wherever
     // WithdrawService is re-provided.
     MarketAvailabilityModule,
+    CountriesModule,
     MongooseModule.forFeature([
       { name: UserAdmin.name, schema: UserAdminSchema },
       { name: AdminRefreshChain.name, schema: AdminRefreshChainSchema },

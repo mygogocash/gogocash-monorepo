@@ -131,6 +131,11 @@ export {
   isIso2,
   parseIso2,
 } from "./country-registry.ts";
+export {
+  buildIso3166CountrySeed,
+  ISO3166_ALPHA2_CODES,
+  iso3166PrimaryTimezoneMap,
+} from "./iso3166-country-seed.ts";
 export type {
   CountryFeeLane,
   CountryLocaleId,

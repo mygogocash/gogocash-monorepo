@@ -44,6 +44,13 @@ export class MarketAvailabilityEntry {
   @Prop({ type: Boolean, required: false })
   withdrawals_enabled?: boolean;
 
+  /**
+   * Why this market is held (sanctions, counsel, ops). Informational for the
+   * admin panel; resolution stays boolean-only (#2185 Phase 2b).
+   */
+  @Prop({ type: String, required: false })
+  hold_reason?: string;
+
   @Prop({ type: Date, required: true })
   updated_at: Date;
 

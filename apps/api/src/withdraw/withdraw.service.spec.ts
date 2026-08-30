@@ -144,6 +144,17 @@ async function buildService(): Promise<Mocks> {
   );
   const withdrawModel = makeModelMock();
   const feeRateModel = makeModelMock();
+  // MiniPay intake now resolves the same withdraw fee preview as bank transfer
+  // (#2185 Phase 1a). Default a USD-lane scalar so happy-path tests outside the
+  // fee-focused describe do not crash on findOne().exec().
+  feeRateModel.findOne.mockReturnValue({
+    exec: jest.fn().mockResolvedValue({
+      fee_withdraw_usd: 1,
+      minimum_withdraw_usd: 5,
+      fee_withdraw_thb: 20,
+      minimum_withdraw_thb: 100,
+    }),
+  });
   const offerModel = makeModelMock();
   const conversionModel = makeModelMock();
   const rewardListModel = makeModelMock();
@@ -1477,8 +1488,26 @@ describe('WithdrawService', () => {
       amount: 50,
     };
 
+    const usdLaneFeeRate = {
+      fee_withdraw_usd: 1,
+      minimum_withdraw_usd: 5,
+      withdraw_regions: [
+        {
+          countryCode: 'VN',
+          currency: 'USD',
+          feeWithdraw: 1,
+          minimumWithdraw: 5,
+        },
+      ],
+    };
+
     beforeEach(() => {
       mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue(usdLaneFeeRate),
+      });
+      // GoGoPass benefit lookup is market-agnostic here; keep default null membership.
+      mocks.membershipModel.findOne.mockReturnValue(queryResult(null));
     });
 
     it('createManualWithdrawRequest > given MiniPay is disabled > then it fails closed before any user or insert work', async () => {
@@ -1688,11 +1717,80 @@ describe('WithdrawService', () => {
       expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
     });
 
+    it('createManualWithdrawRequest > given amount below USD-lane minimum > then refuses before insert', async () => {
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+        email: 'member@gogocash.co',
+        market: 'VN',
+      });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 100 } as never);
+
+      await expect(
+        mocks.service.createManualWithdrawRequest(
+          { ...dto, amount: 3 },
+          VALID_USER_ID,
+          'manual-idem-below-min',
+        ),
+      ).rejects.toMatchObject({
+        blockCause: 'below_minimum',
+      });
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('createManualWithdrawRequest > given 10 USD on the USD lane > then nets 9 after the $1 fee', async () => {
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+        email: 'member@gogocash.co',
+        username: 'alice',
+        market: 'VN',
+      });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 100 } as never);
+      const created = {
+        _id: 'w1',
+        amount_net: 9,
+        amount_total: 10,
+        withdraw_fee_final: 1,
+      };
+      mocks.withdrawModel.create.mockResolvedValue([created]);
+
+      const result = await mocks.service.createManualWithdrawRequest(
+        { ...dto, amount: 10 },
+        VALID_USER_ID,
+        'manual-idem-fee-net',
+      );
+
+      expect(result).toEqual({
+        success: true,
+        data: created,
+        reused: false,
+      });
+      const persisted = mocks.withdrawModel.create.mock.calls[0][0][0];
+      expect(persisted).toMatchObject({
+        amount_total: 10,
+        amount_net: 9,
+        withdraw_fee_base: 1,
+        withdraw_fee_discount: 0,
+        withdraw_fee_final: 1,
+        percent_fee: 0,
+      });
+    });
+
     it.each(['USDT', 'USDC', 'cUSD'] as const)(
       'createManualWithdrawRequest > given %s within balance > then persists a CELO manual-mode pending record',
       async (currency) => {
-        // Happy path: chain is locked to CELO and mode to manual server-side; the
-        // persisted amount_total/amount_net must equal the requested amount.
+        // Happy path: chain is locked to CELO and mode to manual server-side.
+        // amount_total reserves the requested gross; amount_net is what ops
+        // acknowledge on-chain after the USD-lane withdraw fee.
         // cUSD is MiniPay-native and treated as $1-pegged like USDT/USDC.
         mocks.userModel.findOne.mockResolvedValue({
           _id: new Types.ObjectId(VALID_USER_ID),
@@ -1705,7 +1803,7 @@ describe('WithdrawService', () => {
         jest
           .spyOn(mocks.service, 'checkWithdraw')
           .mockResolvedValue({ netAmount: 100 } as never);
-        const created = { _id: 'w1', amount_net: 50 };
+        const created = { _id: 'w1', amount_net: 49 };
         mocks.withdrawModel.create.mockResolvedValue([created]);
 
         const result = await mocks.service.createManualWithdrawRequest(
@@ -1727,7 +1825,8 @@ describe('WithdrawService', () => {
           chain: 'CELO',
           withdraw_mode: 'manual',
           amount_total: 50,
-          amount_net: 50,
+          amount_net: 49,
+          withdraw_fee_final: 1,
           // Persisted UPPERCASE. The wire DTO takes MiniPay's "cUSD" branding,
           // but every downstream comparison — including the per-currency
           // reporting reducers — tests the raw stored value against 'CUSD'.

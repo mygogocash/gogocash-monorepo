@@ -39,6 +39,7 @@ export type MarketAvailabilityRecord = {
   market: string;
   launched?: boolean;
   withdrawals_enabled?: boolean;
+  hold_reason?: string;
   updated_at?: Date;
   updated_by?: string;
 };
@@ -48,7 +49,8 @@ export type MarketAvailabilityRecord = {
  *
  * Launch stays advisory (opening a market without a fee still warns). Unpause
  * is enforced: `applyPatch` 409s when `withdrawalsEnabled === true` and
- * `feeRule === 'missing'`.
+ * `feeRule === 'missing'`. Both `ready` (authored region row) and
+ * `lane-default` (shared USDT constants via `usd-lane-default`) clear the gate.
  */
 export type MarketReadiness = {
   market: string;
@@ -56,8 +58,10 @@ export type MarketReadiness = {
    * `not-required` for the home market: `resolveWithdrawFeeRule` deliberately
    * never reads a region rule for it, so its fee comes from the global/scalar
    * lane and a region row would be dead config.
+   * `ready` = authored `withdraw_regions` row.
+   * `lane-default` = USD-lane shared stablecoin constants (#2185 Phase 1b/1c).
    */
-  feeRule: 'ready' | 'missing' | 'not-required';
+  feeRule: 'ready' | 'lane-default' | 'missing' | 'not-required';
   /** Currency of the matched region rule, so the panel can show the lane. */
   feeRuleCurrency?: string;
   /**
@@ -140,6 +144,10 @@ export class MarketAvailabilityService {
           typeof row.withdrawals_enabled === 'boolean'
             ? row.withdrawals_enabled
             : undefined,
+        hold_reason:
+          typeof (row as { hold_reason?: unknown }).hold_reason === 'string'
+            ? String((row as { hold_reason: string }).hold_reason)
+            : undefined,
         updated_at: row.updated_at instanceof Date ? row.updated_at : undefined,
         updated_by:
           typeof row.updated_by === 'string' ? row.updated_by : undefined,
@@ -160,10 +168,11 @@ export class MarketAvailabilityService {
   ): Promise<MarketAvailabilityView> {
     const wantsLaunchChange = typeof dto.launched === 'boolean';
     const wantsBrakeChange = typeof dto.withdrawalsEnabled === 'boolean';
+    const wantsHoldReason = typeof dto.holdReason === 'string';
 
-    if (!wantsLaunchChange && !wantsBrakeChange) {
+    if (!wantsLaunchChange && !wantsBrakeChange && !wantsHoldReason) {
       throw new BadRequestException(
-        'Name at least one of launched or withdrawalsEnabled. An empty edit would record an audit row for a change that did not happen.',
+        'Name at least one of launched, withdrawalsEnabled, or holdReason. An empty edit would record an audit row for a change that did not happen.',
       );
     }
 
@@ -257,6 +266,10 @@ export class MarketAvailabilityService {
     if (typeof dto.withdrawalsEnabled === 'boolean') {
       update.withdrawals_enabled = dto.withdrawalsEnabled;
     }
+    if (typeof dto.holdReason === 'string') {
+      const trimmed = dto.holdReason.trim();
+      update.hold_reason = trimmed.length > 0 ? trimmed : '';
+    }
 
     await this.entryModel.updateOne(
       { market: dto.market },
@@ -273,8 +286,8 @@ export class MarketAvailabilityService {
    * and the Fee admin form defaults a new region row to THB — so a hand-rolled
    * check on `countryCode` alone would report a THB rule as Ready for a USD
    * market while the resolver silently ignored it and fell through to the global
-   * lane. `source === 'region'` is the resolver's own statement that the rule
-   * actually applied, which is the only thing worth reporting.
+   * lane. `source === 'region'` is an authored rule; `source === 'usd-lane-default'`
+   * is the shared stablecoin constants (#2185 Phase 1b) and also clears Resume.
    */
   private async readReadiness(): Promise<MarketReadiness[]> {
     const [feeRate, marketDocs] = await Promise.all([
@@ -302,13 +315,29 @@ export class MarketAvailabilityService {
         feeRateLike,
         country.fee_lane || NON_HOME_FEE_LANE_CURRENCY,
         market,
+        countries,
       );
-      const applied = resolved.source === 'region';
+
+      if (resolved.source === 'region') {
+        return {
+          market,
+          feeRule: 'ready' as const,
+          feeRuleCurrency: resolved.currency,
+          legalVariants,
+        };
+      }
+      if (resolved.source === 'usd-lane-default') {
+        return {
+          market,
+          feeRule: 'lane-default' as const,
+          feeRuleCurrency: resolved.currency,
+          legalVariants,
+        };
+      }
 
       return {
         market,
-        feeRule: applied ? ('ready' as const) : ('missing' as const),
-        feeRuleCurrency: applied ? resolved.currency : undefined,
+        feeRule: 'missing' as const,
         legalVariants,
       };
     });

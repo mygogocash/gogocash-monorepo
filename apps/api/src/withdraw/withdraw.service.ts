@@ -4110,6 +4110,66 @@ export class WithdrawService {
             );
           }
 
+          // Same fee preview as bank-transfer / preview-fee (#2185 Phase 1a).
+          // Without this the app quotes $1 / min $5 while intake persisted
+          // amount_net === amount and percent_fee: 0 — ops then acknowledged
+          // the gross on-chain and the fee was never charged.
+          const fee = await this.feeRateModel.findOne().exec();
+          if (!fee) {
+            throw new HttpException(
+              {
+                message:
+                  'Withdrawals are temporarily unavailable. Please try again later or contact support.',
+              },
+              400,
+            );
+          }
+          const requesterMarket = (user as { market?: string }).market;
+          let preview = resolveWithdrawFeePreview({
+            feeRate: fee,
+            amount,
+            availableBalance: availableUsd,
+            currency,
+            method: 'minipay_manual',
+            market: requesterMarket,
+          });
+          if (preview.ok === false) {
+            if (
+              preview.reason === 'below_minimum' ||
+              preview.reason === 'insufficient_balance' ||
+              preview.reason === 'negative_receive'
+            ) {
+              throw new WithdrawBlockedError(
+                preview.reason,
+                amount,
+                this.previewFailureMessage(preview.reason),
+              );
+            }
+            throw new HttpException(
+              { message: this.previewFailureMessage(preview.reason) },
+              400,
+            );
+          }
+
+          const gogopassBenefit = await this.resolveGoGoPassWithdrawalBenefit({
+            userId: new Types.ObjectId(user._id),
+            baseFee: preview.base_fee,
+            currency,
+            now: new Date(),
+            session,
+          });
+          if (gogopassBenefit) {
+            preview = {
+              ...preview,
+              discount: gogopassBenefit.discount,
+              final_fee: gogopassBenefit.finalFee,
+              you_will_receive: normalizeWithdrawAmount(
+                amount - gogopassBenefit.finalFee,
+                currency,
+              ),
+            };
+          }
+
           const [created] = await this.withdrawModel.create(
             [
               {
@@ -4124,8 +4184,11 @@ export class WithdrawService {
                 tx_hash: '',
                 tx_hash_record: '',
                 percent_fee: 0,
+                // Gross reserved from balance; net is what ops acknowledge
+                // on-chain after the withdraw fee (markWithdrawPaid binds
+                // acknowledged_amount to amount_net).
                 amount_total: amount,
-                amount_net: amount,
+                amount_net: preview.you_will_receive,
                 method: 'minipay_manual',
                 currency,
                 chain: payoutChain.chain,
@@ -4135,6 +4198,17 @@ export class WithdrawService {
                 withdraw_mode: 'manual',
                 idempotency_key: idempotencyKey,
                 idempotency_effect_hash: idempotencyEffectHash,
+                withdraw_fee_base: preview.base_fee,
+                withdraw_fee_discount: preview.discount,
+                withdraw_fee_final: preview.final_fee,
+                ...(gogopassBenefit
+                  ? {
+                      gogopass_fee_waiver: gogopassBenefit.discount,
+                      gogopass_benefit_period_start: gogopassBenefit.periodStart,
+                      gogopass_benefit_period_end: gogopassBenefit.periodEnd,
+                      gogopass_benefit_slot: gogopassBenefit.slot,
+                    }
+                  : {}),
               },
             ],
             { session },

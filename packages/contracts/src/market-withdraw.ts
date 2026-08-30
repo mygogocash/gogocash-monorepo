@@ -132,7 +132,7 @@ export type ResolvedWithdrawFee = {
   minWithdraw: number;
   currency: "THB" | "USD";
   /** Which lane produced the numbers — surfaced for tests and admin debugging. */
-  source: "region" | "global" | "scalar";
+  source: "region" | "usd-lane-default" | "global" | "scalar";
 };
 
 function asNonNegativeNumber(value: unknown, fallback = 0): number {
@@ -144,13 +144,17 @@ function asNonNegativeNumber(value: unknown, fallback = 0): number {
 /**
  * Resolve the base fee and minimum for a withdrawal.
  *
- * Precedence, founder-decided 2026-08-16 (#1905):
+ * Precedence, founder-decided 2026-08-16 (#1905) and extended 2026-08-30
+ * (#2185 Phase 1b):
  *
  *   1. A `withdraw_regions` rule for a NON-DEFAULT market, matched on
  *      (countryCode, fee-lane currency), with both numbers present.
- *   2. The `global_withdraw_fee` / `global_minimum_withdraw` override, when its
+ *   2. Shared USDT/USDC constants when the market is on the USD fee lane and
+ *      no authored region row exists (`usd-lane-default`). Avoids seeding ~190
+ *      region rows that FeeForm would whole-array-replace.
+ *   3. The `global_withdraw_fee` / `global_minimum_withdraw` override, when its
  *      currency matches the fee lane.
- *   3. The per-currency scalars.
+ *   4. The per-currency scalars.
  *
  * Thailand deliberately never reads a region rule. `withdraw_regions` has been
  * admin-editable since the schema shipped but was never read, so production may
@@ -162,6 +166,7 @@ export function resolveWithdrawFeeRule(
   feeRate: WithdrawFeeRateLike,
   currency: string,
   market?: string,
+  countries: readonly CountryRecord[] = SEEDED_COUNTRIES,
 ): ResolvedWithdrawFee {
   const usesThbLane = currency.toUpperCase() === "THB";
   const feeCurrency: "THB" | "USD" = usesThbLane ? "THB" : "USD";
@@ -183,6 +188,16 @@ export function resolveWithdrawFeeRule(
         minWithdraw: asNonNegativeNumber(rule.minimumWithdraw),
         currency: feeCurrency,
         source: "region",
+      };
+    }
+
+    const country = countryByIso2(marketCode, countries);
+    if (country?.fee_lane === "USD" && feeCurrency === "USD") {
+      return {
+        baseFee: STABLECOIN_WITHDRAW_FEE_USD,
+        minWithdraw: STABLECOIN_MINIMUM_WITHDRAW_USD,
+        currency: "USD",
+        source: "usd-lane-default",
       };
     }
   }

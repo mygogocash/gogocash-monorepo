@@ -40,6 +40,7 @@ import { PolicyMediaWriteService } from 'src/policy/policy-media-write.service';
 import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
 import { AdminActivityService } from './activity/admin-activity.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import { CountriesService } from 'src/countries/countries.service';
 
 /** A chainable Mongoose query stub whose terminal `.exec()` resolves to `value`. */
 function makeQuery<T>(value: T) {
@@ -421,6 +422,15 @@ describe('AdminService', () => {
           useValue: policyMediaRegistry,
         },
         { provide: AdminActivityService, useValue: adminActivity },
+        {
+          provide: CountriesService,
+          useValue: {
+            assertRegistered: jest.fn(async (iso2: string) =>
+              iso2.trim().toUpperCase(),
+            ),
+            list: jest.fn().mockResolvedValue({ countries: [] }),
+          },
+        },
         { provide: AnalyticsService, useValue: analytics },
         { provide: getConnectionToken(), useValue: connection },
       ],

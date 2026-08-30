@@ -24,7 +24,14 @@ export const FEE_RULE_CELL: Record<
   MarketReadiness["feeRule"],
   { className: string; label: string }
 > = {
-  ready: { className: "text-green-600 dark:text-green-400", label: "Ready" },
+  ready: {
+    className: "text-green-600 dark:text-green-400",
+    label: "Authored",
+  },
+  "lane-default": {
+    className: "text-green-600 dark:text-green-400",
+    label: "USD lane default",
+  },
   "not-required": {
     className: "text-gray-500 dark:text-gray-400",
     label: "Global lane",
@@ -51,9 +58,11 @@ function readinessFor(
 
 function provenance(record: MarketAvailabilityRecord | undefined): string {
   if (!record) return "default — no row recorded";
-  return `set by ${record.updated_by ?? "unknown"} · ${formatDateTime(
+  const base = `set by ${record.updated_by ?? "unknown"} · ${formatDateTime(
     record.updated_at,
   )}`;
+  const reason = record.hold_reason?.trim();
+  return reason ? `${base} · hold: ${reason}` : base;
 }
 
 export default function MarketAvailabilityPanel({

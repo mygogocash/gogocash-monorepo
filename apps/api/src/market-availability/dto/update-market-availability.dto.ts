@@ -1,5 +1,11 @@
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsOptional, IsString, Matches } from 'class-validator';
+import {
+  IsBoolean,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+} from 'class-validator';
 
 import { type WithdrawMarket } from '@gogocash/contracts';
 
@@ -8,9 +14,10 @@ import { type WithdrawMarket } from '@gogocash/contracts';
  * the row-per-market storage exists so two operators editing different markets
  * cannot clobber each other, and a batch body would hand that back.
  *
- * Both flags are optional so an operator can pull the brake without restating
- * the launch state, but the service refuses a body that names neither — an
- * empty edit would write an audit row claiming a change that did not happen.
+ * Launch/brake flags are optional so an operator can pull the brake without
+ * restating the launch state. `holdReason` may be written alone (or cleared
+ * with an empty string) without flipping brakes. The service still refuses a
+ * body that names none of the mutable fields.
  */
 export class UpdateMarketAvailabilityDto {
   @Transform(({ value }) =>
@@ -29,4 +36,10 @@ export class UpdateMarketAvailabilityDto {
   @IsOptional()
   @IsBoolean()
   withdrawalsEnabled?: boolean;
+
+  /** Why the market is held. Empty string clears a previously recorded reason. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  holdReason?: string;
 }

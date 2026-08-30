@@ -9,9 +9,8 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
 import {
-  COMPILED_COUNTRIES,
+  buildIso3166CountrySeed,
   COUNTRY_ALREADY_EXISTS_MESSAGE,
-  IDENTITY_COUNTRIES,
   SEEDED_COUNTRIES,
   isCountryFeeLane,
   isCountryLocaleId,
@@ -65,27 +64,31 @@ export class CountriesService implements OnApplicationBootstrap {
   }
 
   /**
-   * Insert compiled launch markets and identity tenants when those iso2 rows
-   * are still absent. `$setOnInsert` so an operator rename is not undone on
-   * boot. Does not launch accounts or unpause payouts.
+   * Insert every ISO-3166 identity row that is still absent. One `bulkWrite` of
+   * `$setOnInsert` upserts so boot is a single round trip and an operator rename
+   * is not undone. Does not launch accounts or unpause payouts.
    */
   async seedCompiledCountries(): Promise<void> {
     try {
       const updatedAt = new Date();
-      for (const country of [...COMPILED_COUNTRIES, ...IDENTITY_COUNTRIES]) {
-        await this.entryModel.updateOne(
-          { iso2: country.iso2 },
-          {
-            $setOnInsert: {
-              ...country,
-              updated_at: updatedAt,
-              updated_by: COUNTRY_SEED_ACTOR,
+      const seed = buildIso3166CountrySeed();
+      await this.entryModel.bulkWrite(
+        seed.map((country) => ({
+          updateOne: {
+            filter: { iso2: country.iso2 },
+            update: {
+              $setOnInsert: {
+                ...country,
+                updated_at: updatedAt,
+                updated_by: COUNTRY_SEED_ACTOR,
+              },
             },
+            upsert: true,
           },
-          { upsert: true },
-        );
-      }
-      this.logger.log('countries_seed_ready');
+        })),
+        { ordered: false },
+      );
+      this.logger.log(`countries_seed_ready count=${seed.length}`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.warn(`countries_seed_skipped: ${message}`);

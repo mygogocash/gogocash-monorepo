@@ -112,6 +112,7 @@ export type MarketAvailabilityRecord = {
   market: string;
   launched?: boolean;
   withdrawals_enabled?: boolean;
+  hold_reason?: string;
   updated_at?: string;
   updated_by?: string;
 };
@@ -132,7 +133,7 @@ export type MarketAvailabilityRecord = {
 export type MarketReadiness = {
   market: string;
   /** `not-required` for the home market, whose fee comes from the global lane. */
-  feeRule: "ready" | "missing" | "not-required";
+  feeRule: "ready" | "lane-default" | "missing" | "not-required";
   feeRuleCurrency?: string;
   /** Zero means "using the shared base documents", not "missing". */
   legalVariants: number;
