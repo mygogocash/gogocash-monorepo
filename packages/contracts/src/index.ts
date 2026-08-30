@@ -241,6 +241,53 @@ export type {
   UserRatingTierName,
 } from "./user-rating.ts";
 export {
+  DEFAULT_USER_LOCALE,
+  isUserLocale,
+  normalizeUserLocale,
+  USER_LOCALES,
+} from "./user-locale.ts";
+export type {
+  UpdateUserLocaleRequest,
+  UpdateUserLocaleResponse,
+  UserLocale,
+} from "./user-locale.ts";
+export {
+  PUSH_DEVICE_PLATFORMS,
+  PUSH_TRANSPORTS,
+} from "./push-notifications.ts";
+export type {
+  NotificationChannelState,
+  NotificationPreferencesResponse,
+  PushDevicePlatform,
+  PushNotificationPayload,
+  PushTransport,
+  RegisterPushDeviceRequest,
+  RegisterPushDeviceResponse,
+  UnregisterPushDeviceRequest,
+  UnregisterPushDeviceResponse,
+  UpdateNotificationPreferencesRequest,
+  WebPushSubscription,
+} from "./push-notifications.ts";
+export {
+  MAX_NOTIFICATION_CAMPAIGN_AUDIENCE_VALUES,
+  MAX_NOTIFICATION_CAMPAIGN_BODY_LENGTH,
+  MAX_NOTIFICATION_CAMPAIGN_NAME_LENGTH,
+  MAX_NOTIFICATION_CAMPAIGN_TITLE_LENGTH,
+  NOTIFICATION_CAMPAIGN_BATCH_SIZE,
+  NOTIFICATION_CAMPAIGN_STATUSES,
+} from "./notification-campaign.ts";
+export type {
+  NotificationCampaign,
+  NotificationCampaignAudience,
+  NotificationCampaignAudiencePreview,
+  NotificationCampaignCopy,
+  NotificationCampaignCopyByLocale,
+  NotificationCampaignInput,
+  NotificationCampaignListResponse,
+  NotificationCampaignResponse,
+  NotificationCampaignStatus,
+} from "./notification-campaign.ts";
+export {
   isManualWithdrawCurrency,
   MANUAL_WITHDRAW_CURRENCIES,
   normalizeManualWithdrawCurrency,

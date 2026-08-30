@@ -1,16 +1,19 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
 import { EmailService } from 'src/email/email.service';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { User } from 'src/user/schemas/user.schema';
+import { normalizeUserLocale } from '@gogocash/contracts';
 import {
   NOTIFICATION_EVENT_CATALOG,
   type NotificationEventKey,
   type NotificationEventVars,
-  renderNotificationEvent,
 } from './notification-event.catalog';
+import { renderNotificationCopy } from './notification-copy.catalog';
+import { PushDispatcherService } from './push-dispatcher.service';
+import { isPushEnabled, isPushRolloutAllowed } from './push-enabled';
 import { NotificationDelivery } from './schemas/notification-delivery.schema';
 import { NotificationPreference } from './schemas/notification-preference.schema';
 
@@ -73,9 +76,31 @@ export class NotificationService {
     private readonly deliveryModel: Model<NotificationDelivery>,
     private readonly emailService: EmailService,
     private readonly branded: BrandedEmailRenderer,
+    /**
+     * Optional so the email path stands alone.
+     *
+     * The module always provides it; declaring it optional means a harness (or a
+     * future module that only needs email) constructs a service whose push
+     * channel is a no-op rather than a broken dependency. Email correctness must
+     * not depend on push being wired.
+     */
+    @Optional()
+    private readonly pushDispatcher?: PushDispatcherService,
   ) {}
 
   async dispatch(
+    input: NotificationDispatchInput,
+  ): Promise<NotificationDispatchResult> {
+    const email = await this.runEmailChannel(input);
+    // Push runs AFTER email and cannot change its result. The two channels have
+    // separate ledger claims, separate opt-ins, and separate failure handling,
+    // so a push outage can never downgrade an email that was already sent — and
+    // the returned status keeps meaning exactly what it always meant: the email.
+    await this.runPushChannel(input);
+    return email;
+  }
+
+  private async runEmailChannel(
     input: NotificationDispatchInput,
   ): Promise<NotificationDispatchResult> {
     try {
@@ -89,6 +114,114 @@ export class NotificationService {
         }`,
       );
       return { status: 'failed' };
+    }
+  }
+
+  private async runPushChannel(
+    input: NotificationDispatchInput,
+  ): Promise<void> {
+    try {
+      await this.dispatchPush(input);
+    } catch (err) {
+      this.logger.error(
+        `Push channel failed for event ${input.event}: ${
+          err instanceof Error ? err.name : 'unknown error'
+        }`,
+      );
+    }
+  }
+
+  /**
+   * The push channel.
+   *
+   * Every gate below must pass, in this order. Catalog entries may opt in, but
+   * omitted rollout allowlists still keep every transactional push dark.
+   *
+   * Fails closed at every gate: an unknown event, a missing occurrence id, a
+   * missing preference row, an opted-out member, the kill switch, a missing
+   * secret, or zero devices all resolve to "send nothing". There is no branch
+   * that sends anyway.
+   */
+  private async dispatchPush(input: NotificationDispatchInput): Promise<void> {
+    if (!this.pushDispatcher) return;
+
+    const definition = NOTIFICATION_EVENT_CATALOG[input.event];
+    if (!definition?.channels.includes('push')) return;
+    if (!isPushEnabled()) return;
+
+    const occurrenceId = input.occurrenceId?.trim() ?? '';
+    // No occurrence identity means no idempotency fence and no retry dedupe, so
+    // a replay could push twice. Refuse, exactly as the email path does.
+    if (!occurrenceId) return;
+
+    const userId = String(input.userId ?? '').trim();
+    if (!EXACT_OBJECT_ID_HEX.test(userId)) return;
+    const userObjectId = new Types.ObjectId(userId);
+
+    if (!definition.alwaysSend) {
+      const preference = (await this.preferenceModel
+        .findOne({ user_id: userObjectId })
+        .lean()) as { push_enabled?: boolean } | null;
+      // Absence of a preference row is absence of consent.
+      if (preference?.push_enabled !== true) return;
+    }
+
+    const rolloutUser = (await this.userModel
+      .findById(userObjectId)
+      .select({ market: 1 })
+      .lean()) as { market?: string } | null;
+    if (
+      !rolloutUser ||
+      !isPushRolloutAllowed({ userId, market: rolloutUser.market })
+    ) {
+      return;
+    }
+
+    const idempotencyKey = `${input.event}:push:${occurrenceId}`;
+    try {
+      await this.deliveryModel.create({
+        user_id: userObjectId,
+        event_key: input.event,
+        channel: 'push',
+        idempotency_key: idempotencyKey,
+        status: 'claimed',
+      });
+    } catch (err) {
+      // Claimed by a concurrent pass, or already sent. Either way this
+      // occurrence has been handled; the retry outbox owns any replay.
+      if (isDuplicateKeyError(err)) return;
+      throw err;
+    }
+
+    const summary = await this.pushDispatcher.dispatchToUser({
+      userId,
+      // The channel-scoped claim key doubles as the retry dedupe key, so a retry
+      // row is keyed to the same occurrence the claim fenced.
+      dedupeKey: idempotencyKey,
+      // Rendered per DEVICE locale by the dispatcher. `renderNotificationCopy`
+      // is the single source of copy for both channels; nothing here writes or
+      // translates a string.
+      payload: (locale) =>
+        renderNotificationCopy(input.event, input.vars ?? {}, locale).push,
+    });
+
+    // The claim is never released, matching email: a duplicate money push is
+    // worse than a missing one. Transient per-device failures are already queued
+    // in `push_outbox`, which carries its own attempt counter.
+    await this.deliveryModel.updateOne(
+      { idempotency_key: idempotencyKey },
+      {
+        $set:
+          summary.sent > 0
+            ? { status: 'sent', sent_at: new Date() }
+            : { status: 'failed' },
+      },
+    );
+
+    if (summary.sent === 0 && summary.attempted > 0) {
+      this.logger.warn(
+        `Push delivered to no device for event ${input.event} (attempted=${summary.attempted}, retried=${summary.retried}, pruned=${summary.pruned}).`,
+      );
     }
   }
 
@@ -120,6 +253,7 @@ export class NotificationService {
     const user = (await this.userModel.findById(userObjectId).lean()) as {
       email?: string;
       email_verified?: boolean;
+      locale?: string;
     } | null;
     if (!user) {
       return { status: 'skipped_unknown_user' };
@@ -155,7 +289,15 @@ export class NotificationService {
       throw err;
     }
 
-    const rendered = renderNotificationEvent(input.event, input.vars ?? {});
+    // Legacy user documents predate `User.locale` and carry no value, so the
+    // stored field is never trusted raw: `normalizeUserLocale` maps absent or
+    // unrecognised values to English rather than rendering a blank language.
+    const locale = normalizeUserLocale(user.locale);
+    const rendered = renderNotificationCopy(
+      input.event,
+      input.vars ?? {},
+      locale,
+    );
     try {
       // Rendered after the ledger claim and inside this try: a render failure
       // resolves to `failed` (claim retained) like any transport failure, so
@@ -164,6 +306,10 @@ export class NotificationService {
         subject: rendered.subject,
         lines: rendered.lines,
         category: definition.category,
+        // The locale the copy actually rendered in, not the one requested: an
+        // untranslated key falls back to English, and the template chrome must
+        // follow the body rather than contradict it.
+        locale: rendered.locale,
       });
       const { providerMessageId } = await this.emailService.sendEmail({
         to: recipient,

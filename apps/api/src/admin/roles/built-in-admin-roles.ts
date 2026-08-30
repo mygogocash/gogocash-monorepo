@@ -33,6 +33,7 @@ const ADMIN_ROLE_RESOURCES = [
   'partner',
   'legal',
   'inbox',
+  'notification',
 ] as const;
 
 const allViewPermissions = ADMIN_ROLE_RESOURCES.filter(
@@ -98,6 +99,7 @@ export const BUILT_IN_ADMIN_ROLES: readonly AdminRoleDef[] = [
       'legal:view',
       'legal:manage',
       'inbox:manage',
+      'notification:manage',
     ],
   },
   {

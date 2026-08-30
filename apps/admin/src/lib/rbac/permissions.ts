@@ -28,6 +28,11 @@ export const RESOURCES = [
   "partner",
   "legal",
   "inbox",
+  // Push notification campaigns. `notification:manage` is the write half of the
+  // one surface that can notify every member at once, so it is granted like
+  // `banner:manage` (content roles and up), and the send itself is a separate
+  // explicitly-confirmed request rather than part of a save.
+  "notification",
 ] as const;
 export type Resource = (typeof RESOURCES)[number];
 export type Action = "view" | "manage";
@@ -82,6 +87,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "legal:view",
     "legal:manage",
     "inbox:manage",
+    "notification:manage",
   ],
   viewer: [...allView],
 };
@@ -147,6 +153,7 @@ const ROUTE_VIEW_PERMISSION: { prefix: string; permission: Permission }[] = [
   { prefix: "/catalog", permission: "catalog:view" },
   { prefix: "/coupon", permission: "coupon:view" },
   { prefix: "/quest", permission: "quest:view" },
+  { prefix: "/notifications", permission: "notification:view" },
   { prefix: "/reward", permission: "quest:view" },
   { prefix: "/points", permission: "quest:view" },
   { prefix: "/dashboard", permission: "dashboard:view" },

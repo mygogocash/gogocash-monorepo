@@ -14,6 +14,7 @@ import {
 import {
   NotificationEmail,
   type NotificationCategoryTag,
+  type NotificationEmailLocale,
 } from './templates/notification-email';
 import { OpsAlertEmail } from './templates/ops-alert-email';
 import {
@@ -74,11 +75,18 @@ export class BrandedEmailRenderer {
     );
   }
 
-  /** Transactional user notification (money / rewards / security). */
+  /**
+   * Transactional user notification (money / rewards / security).
+   *
+   * `locale` is the language the copy catalog actually rendered the body in, so
+   * the template chrome matches it. Omitted = English, for callers that predate
+   * the locale catalog.
+   */
   renderNotification(opts: {
     subject: string;
     lines: readonly string[];
     category: NotificationCategoryTag;
+    locale?: NotificationEmailLocale;
   }): Promise<string> {
     return renderEmailHtml(
       createElement(NotificationEmail, { logoUrl: this.logoUrl, ...opts }),

@@ -1,0 +1,130 @@
+import {
+  DEFAULT_USER_LOCALE,
+  normalizeUserLocale,
+  type NotificationCampaignAudience,
+  type NotificationCampaignCopy,
+  type NotificationCampaignCopyByLocale,
+  type PushNotificationPayload,
+  type UserLocale,
+} from '@gogocash/contracts';
+
+/**
+ * THE ONE audience query path.
+ *
+ * Both the dry-run preview and the batched fan-out call this function and
+ * nothing else. That is not tidiness — Phase 6 gates campaign enablement on a
+ * dry run whose count matches an independent query, and two implementations of
+ * "who is in this audience" would make that gate meaningless the moment they
+ * drift. If targeting has to change, it changes here, once.
+ *
+ * WHAT IS TARGETED
+ *
+ * Only the three PERSISTED fields on `User`: `market`, `country`,
+ * `membership_tier`. Behavioural targeting is deliberately absent; anything the
+ * preview cannot reproduce exactly must not decide who gets a push.
+ *
+ * `market` is not an audience dimension the operator can widen. It is the strict
+ * CMS scope of the campaign (`strict-cms-market`) applied as a HARD filter, so a
+ * campaign composed on the TH tab cannot reach a VN member — the same rule that
+ * keeps banner artwork from crossing a border, applied to something louder.
+ *
+ * WHO IS EXCLUDED UNCONDITIONALLY
+ *
+ * Disabled and anonymized accounts. A disabled account cannot use the app, and
+ * an anonymized one has been through the deletion purge; pushing to either is
+ * both useless and, for the second, a privacy problem. `{ field: null }` matches
+ * a missing field in MongoDB, so legacy documents that never had
+ * `anonymized_at` are included as expected.
+ */
+export function buildCampaignAudienceFilter(
+  market: string,
+  audience: NotificationCampaignAudience | undefined,
+): Record<string, unknown> {
+  const countries = normalizeAudienceValues(audience?.countries);
+  const tiers = normalizeAudienceValues(audience?.membership_tiers, {
+    uppercase: false,
+  });
+
+  return {
+    market,
+    disabled: { $ne: true },
+    anonymized_at: null,
+    ...(countries.length > 0 ? { country: { $in: countries } } : {}),
+    ...(tiers.length > 0 ? { membership_tier: { $in: tiers } } : {}),
+  };
+}
+
+/**
+ * Trim, drop empties, de-duplicate. Uppercased for ISO-2 and market codes, left
+ * as authored for membership tiers (`gogopass` is stored lowercase).
+ */
+export function normalizeAudienceValues(
+  values: readonly string[] | undefined,
+  options: { uppercase?: boolean } = {},
+): string[] {
+  const uppercase = options.uppercase !== false;
+  const seen = new Set<string>();
+  for (const raw of values ?? []) {
+    const value = String(raw ?? '').trim();
+    if (!value) continue;
+    seen.add(uppercase ? value.toUpperCase() : value);
+  }
+  return [...seen];
+}
+
+/**
+ * Resolve one locale's copy, falling back WHOLE-MESSAGE to English.
+ *
+ * Same philosophy as `renderNotificationCopy` in the transactional catalog: a
+ * member reads a complete message in one language or a complete message in
+ * English, never a Thai title over an English body, and never an empty string.
+ * Returns null only when the campaign has no usable English copy at all, which
+ * the DTO rejects at save time — callers treat null as "do not send".
+ */
+export function resolveCampaignCopy(
+  copy: NotificationCampaignCopyByLocale | undefined,
+  locale: UserLocale,
+): NotificationCampaignCopy | null {
+  const requested = usableCopy(copy?.[locale]);
+  if (requested) return requested;
+  return usableCopy(copy?.[DEFAULT_USER_LOCALE]);
+}
+
+function usableCopy(
+  entry: NotificationCampaignCopy | undefined,
+): NotificationCampaignCopy | null {
+  const title = String(entry?.title ?? '').trim();
+  const body = String(entry?.body ?? '').trim();
+  if (!title || !body) return null;
+  return { title, body };
+}
+
+/**
+ * The `payload` function `PushDispatcherService.dispatchToUser` expects.
+ *
+ * A function of locale rather than a value because one member can hold a Thai
+ * phone and an English browser, and the copy must follow the device.
+ *
+ * `data.campaign_id` is opaque and non-secret; it exists so a client tap can be
+ * attributed without the payload carrying anything about the member.
+ */
+export function campaignPushPayload(args: {
+  campaignId: string;
+  copy: NotificationCampaignCopyByLocale | undefined;
+  path?: string;
+}): ((locale: UserLocale) => PushNotificationPayload) | null {
+  const english = resolveCampaignCopy(args.copy, DEFAULT_USER_LOCALE);
+  if (!english) return null;
+
+  const path = String(args.path ?? '').trim();
+  return (locale: UserLocale) => {
+    const resolved =
+      resolveCampaignCopy(args.copy, normalizeUserLocale(locale)) ?? english;
+    return {
+      title: resolved.title,
+      body: resolved.body,
+      ...(path ? { path } : {}),
+      data: { campaign_id: args.campaignId },
+    };
+  };
+}

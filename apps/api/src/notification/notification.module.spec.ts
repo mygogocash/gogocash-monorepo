@@ -19,8 +19,11 @@ import { NotificationController } from './notification.controller';
 import { NotificationModule } from './notification.module';
 import { NotificationPreferenceService } from './notification-preference.service';
 import { NotificationService } from './notification.service';
+import { ExpoPushReceipt } from './schemas/expo-push-receipt.schema';
 import { NotificationDelivery } from './schemas/notification-delivery.schema';
 import { NotificationPreference } from './schemas/notification-preference.schema';
+import { PushDevice } from './schemas/push-device.schema';
+import { PushOutbox } from './schemas/push-outbox.schema';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 
 const importsOf = (mod: unknown): unknown[] =>
@@ -132,6 +135,15 @@ describe('NotificationModule wiring', () => {
       .overrideProvider(getModelToken(NotificationPreference.name))
       .useValue(model)
       .overrideProvider(getModelToken(NotificationDelivery.name))
+      .useValue(model)
+      // The push collections. Unstubbed, Nest tries to build a real Mongoose
+      // model and fails on DatabaseConnection — the same way it would in a
+      // deploy, which is what this assertion is for.
+      .overrideProvider(getModelToken(PushDevice.name))
+      .useValue(model)
+      .overrideProvider(getModelToken(PushOutbox.name))
+      .useValue(model)
+      .overrideProvider(getModelToken(ExpoPushReceipt.name))
       .useValue(model)
       .overrideProvider(EmailService)
       .useValue({ sendEmail: jest.fn() })

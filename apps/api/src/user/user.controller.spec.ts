@@ -19,6 +19,7 @@ describe('UserController', () => {
     findOne: jest.fn(),
     uploadProfileAvatar: jest.fn(),
     streamProfileAvatar: jest.fn(),
+    updateLocale: jest.fn().mockResolvedValue({ locale: 'th' }),
   };
   // #810 claim routes live on this controller; the service kill switch is
   // covered by mycashback-claim.service.spec.ts, so this only satisfies DI.
@@ -114,6 +115,43 @@ describe('UserController', () => {
         .calls[0][0] as Types.ObjectId;
       expect(calledId.toString()).toBe(selfId.toString());
       expect(calledId.toString()).not.toBe('0123456789abcdef01234567');
+    });
+  });
+
+  describe('PATCH /user/locale', () => {
+    it('updateLocale > given a body locale > then it writes the TOKEN subject, not a body id', async () => {
+      const selfId = new Types.ObjectId().toString();
+      const req = {
+        user: { sub: selfId },
+        // A hostile client may add anything; only the token subject is read.
+        body: { _id: '0123456789abcdef01234567' },
+      } as unknown as Request;
+
+      await expect(
+        controller.updateLocale(req, { locale: 'th' } as never),
+      ).resolves.toEqual({ locale: 'th' });
+
+      expect(userService.updateLocale).toHaveBeenCalledWith(selfId, 'th');
+    });
+
+    it('updateLocale > given no token subject > then it passes no identity for the service to reject', async () => {
+      const req = { user: undefined } as unknown as Request;
+
+      await controller.updateLocale(req, { locale: 'en' } as never);
+
+      // Empty string rather than a fallback identity: the service rejects it as
+      // an invalid id, so a request without a verified subject can never write
+      // to someone's document.
+      expect(userService.updateLocale).toHaveBeenCalledWith('', 'en');
+    });
+
+    it('updateLocale > is registered BEFORE the :id wildcard so the route is reachable', () => {
+      // Nest resolves in declaration order. If `locale` moved below `@Patch(':id')`,
+      // every locale sync would silently be handled by the profile updater.
+      const methods = Object.getOwnPropertyNames(UserController.prototype);
+      expect(methods.indexOf('updateLocale')).toBeLessThan(
+        methods.indexOf('update'),
+      );
     });
   });
 

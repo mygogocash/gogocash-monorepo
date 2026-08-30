@@ -1,0 +1,315 @@
+import { Types } from 'mongoose';
+
+import { NOTIFICATION_EVENT_CATALOG } from './notification-event.catalog';
+import { NotificationService } from './notification.service';
+import type {
+  PushDispatchSummary,
+  PushDispatcherService,
+} from './push-dispatcher.service';
+
+/**
+ * The push branch of `NotificationService.dispatch`.
+ *
+ * Kept out of `notification.service.spec.ts` on purpose: that suite renders real
+ * email templates, and these cases need to patch the event catalog to reach a
+ * channel that is dormant by design.
+ */
+
+const EVENT = 'withdrawal.paid' as const;
+const USER_ID = new Types.ObjectId().toHexString();
+
+const SUMMARY: PushDispatchSummary = {
+  status: 'sent',
+  attempted: 1,
+  sent: 1,
+  retried: 0,
+  pruned: 0,
+  failed: 0,
+};
+
+function buildHarness(
+  args: {
+    preference?: { push_enabled?: boolean } | null;
+    user?: { market?: string } | null;
+    summary?: PushDispatchSummary;
+    claimFails?: boolean;
+    omitDispatcher?: boolean;
+  } = {},
+) {
+  const userModel = {
+    findById: jest.fn().mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        lean: jest
+          .fn()
+          .mockResolvedValue(
+            args.user === undefined ? { market: 'TH' } : args.user,
+          ),
+      }),
+    }),
+  };
+  const deliveryModel = {
+    create: jest.fn(async () => {
+      if (args.claimFails) {
+        throw Object.assign(new Error('dup'), { code: 11000 });
+      }
+      return {};
+    }),
+    updateOne: jest.fn().mockResolvedValue({}),
+  };
+  const preferenceModel = {
+    findOne: jest.fn().mockReturnValue({
+      lean: jest
+        .fn()
+        .mockResolvedValue(
+          args.preference === undefined
+            ? { push_enabled: true }
+            : args.preference,
+        ),
+    }),
+  };
+
+  const dispatchToUser = jest.fn().mockResolvedValue(args.summary ?? SUMMARY);
+  const dispatcher = {
+    dispatchToUser,
+    deliverToTargets: jest.fn(),
+  } as unknown as PushDispatcherService;
+
+  // Only the collaborators the push branch touches are real fakes; the email
+  // branch is stubbed out wholesale so a template render cannot colour these
+  // assertions.
+  const service = new NotificationService(
+    userModel as never,
+    preferenceModel as never,
+    deliveryModel as never,
+    {} as never,
+    {} as never,
+    args.omitDispatcher ? undefined : dispatcher,
+  );
+  (
+    service as unknown as { dispatchEmail: () => Promise<unknown> }
+  ).dispatchEmail = jest.fn().mockResolvedValue({ status: 'sent' });
+
+  return {
+    service,
+    userModel,
+    deliveryModel,
+    preferenceModel,
+    dispatchToUser,
+  };
+}
+
+const input = {
+  event: EVENT,
+  userId: USER_ID,
+  occurrenceId: 'wd_1',
+  vars: { amount: '100' },
+};
+
+describe('NotificationService push channel', () => {
+  const original = NOTIFICATION_EVENT_CATALOG[EVENT];
+
+  function withPushChannel(extra: Record<string, unknown> = {}): void {
+    (NOTIFICATION_EVENT_CATALOG as unknown as Record<string, unknown>)[EVENT] =
+      {
+        ...original,
+        channels: [...original.channels, 'push'],
+        ...extra,
+      };
+  }
+
+  beforeEach(() => {
+    process.env.PUSH_ENABLED = '1';
+    process.env.PUSH_INTERNAL_USER_IDS = USER_ID;
+  });
+
+  afterEach(() => {
+    (NOTIFICATION_EVENT_CATALOG as unknown as Record<string, unknown>)[EVENT] =
+      original;
+    delete process.env.PUSH_ENABLED;
+    delete process.env.PUSH_INTERNAL_USER_IDS;
+    delete process.env.PUSH_ENABLED_MARKETS;
+    delete process.env.NOTIFICATION_CAMPAIGNS_ENABLED;
+  });
+
+  it('stays dark end to end when rollout allowlists are omitted, even if push and campaigns are enabled', async () => {
+    withPushChannel();
+    delete process.env.PUSH_INTERNAL_USER_IDS;
+    delete process.env.PUSH_ENABLED_MARKETS;
+    process.env.NOTIFICATION_CAMPAIGNS_ENABLED = '1';
+    const h = buildHarness();
+
+    const result = await h.service.dispatch(input);
+
+    expect(h.deliveryModel.create).not.toHaveBeenCalled();
+    expect(h.dispatchToUser).not.toHaveBeenCalled();
+    expect(result.status).toBe('sent');
+  });
+
+  it('given an explicit internal-account allowlist > then it claims and dispatches', async () => {
+    withPushChannel();
+    const h = buildHarness();
+
+    await h.service.dispatch(input);
+
+    // A push-scoped claim key, distinct from the email claim for the same
+    // occurrence, so the two channels cannot fence each other out.
+    expect(h.deliveryModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        channel: 'push',
+        idempotency_key: 'withdrawal.paid:push:wd_1',
+        status: 'claimed',
+      }),
+    );
+    expect(h.dispatchToUser).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: USER_ID,
+        dedupeKey: 'withdrawal.paid:push:wd_1',
+      }),
+    );
+  });
+
+  it('given an explicit market allowlist > then a member in that market dispatches', async () => {
+    withPushChannel();
+    delete process.env.PUSH_INTERNAL_USER_IDS;
+    process.env.PUSH_ENABLED_MARKETS = 'TH';
+    const h = buildHarness({ user: { market: 'TH' } });
+
+    await h.service.dispatch(input);
+
+    expect(h.deliveryModel.create).toHaveBeenCalledTimes(1);
+    expect(h.dispatchToUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('given a malformed market allowlist > then it refuses before claiming', async () => {
+    withPushChannel();
+    delete process.env.PUSH_INTERNAL_USER_IDS;
+    process.env.PUSH_ENABLED_MARKETS = 'TH,unknown';
+    const h = buildHarness({ user: { market: 'TH' } });
+
+    await h.service.dispatch(input);
+
+    expect(h.deliveryModel.create).not.toHaveBeenCalled();
+    expect(h.dispatchToUser).not.toHaveBeenCalled();
+  });
+
+  it('given the user row is missing > then it refuses before claiming', async () => {
+    withPushChannel();
+    const h = buildHarness({ user: null });
+
+    await h.service.dispatch(input);
+
+    expect(h.deliveryModel.create).not.toHaveBeenCalled();
+    expect(h.dispatchToUser).not.toHaveBeenCalled();
+  });
+
+  it('renders push copy through the shared catalog, per device locale', async () => {
+    withPushChannel();
+    const h = buildHarness();
+
+    await h.service.dispatch(input);
+
+    const render = h.dispatchToUser.mock.calls[0][0].payload;
+    const th = render('th');
+    const en = render('en');
+
+    expect(th).toEqual({ title: expect.any(String), body: expect.any(String) });
+    // Proof the locale reaches the renderer rather than being ignored.
+    expect(th.title).not.toBe(en.title);
+    // Push copy is the short form; the email sign-off must not leak into it.
+    expect(`${th.title}${th.body}`).not.toMatch(/GoGoCash Team/i);
+  });
+
+  it('given the kill switch is off > then it never claims the occurrence', async () => {
+    withPushChannel();
+    delete process.env.PUSH_ENABLED;
+    const h = buildHarness();
+
+    await h.service.dispatch(input);
+
+    // Claiming while disabled would burn the idempotency key and permanently
+    // suppress the push that a later PUSH_ENABLED=1 should have sent.
+    expect(h.deliveryModel.create).not.toHaveBeenCalled();
+    expect(h.dispatchToUser).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no preference row', null],
+    ['an explicit opt-out', { push_enabled: false }],
+    ['a row with the field absent', {}],
+  ])('given %s > then it sends nothing', async (_label, preference) => {
+    withPushChannel();
+    const h = buildHarness({ preference });
+
+    await h.service.dispatch(input);
+
+    // Absence of consent is not consent. push_enabled defaults false.
+    expect(h.dispatchToUser).not.toHaveBeenCalled();
+  });
+
+  it('given no occurrence id > then it refuses, because a replay could push twice', async () => {
+    withPushChannel();
+    const h = buildHarness();
+
+    await h.service.dispatch({ ...input, occurrenceId: '  ' });
+
+    expect(h.dispatchToUser).not.toHaveBeenCalled();
+  });
+
+  it('given the occurrence is already claimed > then it does not push again', async () => {
+    withPushChannel();
+    const h = buildHarness({ claimFails: true });
+
+    await h.service.dispatch(input);
+
+    expect(h.dispatchToUser).not.toHaveBeenCalled();
+  });
+
+  it('records the ledger row as sent only when a device accepted', async () => {
+    withPushChannel();
+    const h = buildHarness({
+      summary: { ...SUMMARY, status: 'failed', sent: 0, retried: 1 },
+    });
+
+    await h.service.dispatch(input);
+
+    const update = h.deliveryModel.updateOne.mock.calls[0][1] as {
+      $set: { status: string };
+    };
+    expect(update.$set.status).not.toBe('sent');
+  });
+
+  it('never releases the push claim on failure', async () => {
+    withPushChannel();
+    const h = buildHarness({
+      summary: { ...SUMMARY, status: 'failed', sent: 0, failed: 1 },
+    });
+
+    await h.service.dispatch(input);
+
+    // Same rule as email: a duplicate money notification is worse than a
+    // missing one, so nothing deletes the claim. Replay is the outbox's job.
+    expect(h.deliveryModel.updateOne).toHaveBeenCalledTimes(1);
+  });
+
+  it('given push throws > then the email result is untouched', async () => {
+    withPushChannel();
+    const h = buildHarness();
+    h.dispatchToUser.mockRejectedValue(new Error('push exploded'));
+
+    // The whole point of the wiring: push is additive and cannot downgrade an
+    // email that already went out.
+    await expect(h.service.dispatch(input)).resolves.toEqual({
+      status: 'sent',
+    });
+  });
+
+  it('given no dispatcher is provided > then dispatch still succeeds', async () => {
+    withPushChannel();
+    const h = buildHarness({ omitDispatcher: true });
+
+    // The dependency is @Optional() so existing email-only wiring keeps working.
+    await expect(h.service.dispatch(input)).resolves.toEqual({
+      status: 'sent',
+    });
+  });
+});

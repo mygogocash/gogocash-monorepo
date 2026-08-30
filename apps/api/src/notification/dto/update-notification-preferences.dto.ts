@@ -13,4 +13,13 @@ export class UpdateNotificationPreferencesDto {
   @IsOptional()
   @IsBoolean()
   line?: boolean;
+
+  /**
+   * Push opt-in. Accepted and stored ahead of the transport so the choice is
+   * already on record when the device registry lands; the response reports the
+   * channel as unavailable until then.
+   */
+  @IsOptional()
+  @IsBoolean()
+  push?: boolean;
 }

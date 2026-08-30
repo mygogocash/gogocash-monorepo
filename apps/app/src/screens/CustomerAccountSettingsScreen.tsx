@@ -1,4 +1,5 @@
 import {
+  Bell as BellIcon,
   Download as DownloadIcon,
   Mail as MailIcon,
   Trash as TrashIcon,
@@ -20,7 +21,10 @@ import {
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
-import { isGoGoPassEnabled } from "@mobile/config/featureFlags";
+import {
+  isGoGoPassEnabled,
+  isPushNotificationsEnabled,
+} from "@mobile/config/featureFlags";
 import { AppearanceSection } from "@mobile/components/AppearanceSection";
 import { NavigationBarSection } from "@mobile/components/NavigationBarSection";
 import { BiometricUnlockSection } from "@mobile/components/BiometricUnlockSection";
@@ -58,6 +62,16 @@ import {
   notificationPreferencesFallback,
   type NotificationPreferences,
 } from "@mobile/notifications/api";
+import {
+  completePushOptIn,
+  disablePushOptIn,
+  type PushOptInStatus,
+} from "@mobile/push/pushOptIn";
+import { readServerPushPreferenceEnabled } from "@mobile/push/pushDeviceRegistry";
+import {
+  requestCurrentPlatformPushRegistration,
+  unregisterCurrentPlatformPushDevice,
+} from "@mobile/push/pushRegistration";
 import {
   mobileShellLayout,
   webAccountSettingsPage,
@@ -556,15 +570,20 @@ function ManageSubscriptionRow() {
 // would promise emails that never arrive. LINE stays "Coming soon" — no sender.
 function NotificationSection() {
   const styles = useThemedStyles(createAccountSettingsScreenStyles);
+  const { colors } = useTheme();
   const tc = useCopy();
   const toast = useToast();
+  const { locale } = useLocale();
   const [preferences, setPreferences] = useState<NotificationPreferences>(
     notificationPreferencesFallback,
   );
   const [loaded, setLoaded] = useState(false);
   const [pendingChannel, setPendingChannel] = useState<
-    NotificationRowModel["id"] | null
+    NotificationRowModel["id"] | "push" | null
   >(null);
+  const [pushFeedback, setPushFeedback] = useState<PushOptInStatus | null>(
+    null,
+  );
   const env = getMobileEnv();
   const sessionSnapshot = useMobileSessionSnapshot();
   const snapshotIdentity = resolveMobileSessionIdentity(sessionSnapshot);
@@ -668,6 +687,94 @@ function NotificationSection() {
     }
   };
 
+  const updatePushPreference = async (enabled: boolean): Promise<boolean> => {
+    const requestIdentity = formOwnerRef.current;
+    if (env.accountDataSource === "backend" && !requestIdentity) {
+      throw new Error("The signed-in account changed.");
+    }
+    const client = await getSharedMobileApiClient(env.apiUrl);
+    if (!client) {
+      throw new Error("No session client");
+    }
+    const confirmed = await createNotificationsApi(
+      client,
+      requestIdentity ?? undefined,
+    ).updatePreferences({ push: enabled });
+    setPreferences(confirmed);
+    return confirmed.push.enabled;
+  };
+
+  const submitPushEnable = async () => {
+    if (pendingChannel || !loaded) return;
+    setPendingChannel("push");
+    setPushFeedback(null);
+    const status = await completePushOptIn({
+      register: () => requestCurrentPlatformPushRegistration(locale),
+      updatePreference: () => updatePushPreference(true),
+      readPreference: readServerPushPreferenceEnabled,
+      unregister: unregisterCurrentPlatformPushDevice,
+      ensurePreferenceDisabled: () => updatePushPreference(false),
+    });
+    setPushFeedback(status);
+    setPendingChannel(null);
+  };
+
+  const submitPushDisable = async () => {
+    if (pendingChannel || !loaded) return;
+    setPendingChannel("push");
+    const status = await disablePushOptIn(() => updatePushPreference(false));
+    setPushFeedback(status);
+    setPendingChannel(null);
+  };
+
+  const pushClientEnabled = isPushNotificationsEnabled();
+  const pushStatus: PushOptInStatus | "loading" | "disabled-build" =
+    !loaded || pendingChannel === "push"
+      ? "loading"
+      : !pushClientEnabled
+        ? "disabled-build"
+        : preferences.push.enabled
+          ? preferences.push.available
+            ? "enabled"
+            : "retry"
+          : (pushFeedback ?? "disabled");
+
+  const pushStatusText = (() => {
+    switch (pushStatus) {
+      case "loading":
+        return "Checking notification settings…";
+      case "enabled":
+        return "Notifications are on.";
+      case "disabled":
+        return "Notifications are off.";
+      case "denied":
+        return "Notifications are blocked in your device or browser settings.";
+      case "unsupported":
+        return "This device or browser does not support push notifications.";
+      case "retry":
+        return "Could not turn on notifications. Check your connection and try again.";
+      case "disabled-build":
+        return "Notifications are not available in this app version.";
+      default: {
+        const exhaustive: never = pushStatus;
+        return exhaustive;
+      }
+    }
+  })();
+
+  const pushActionLabel =
+    pushStatus === "loading"
+      ? "Turning on notifications…"
+      : pushStatus === "enabled"
+        ? "Turn off notifications"
+        : pushStatus === "denied" ||
+            pushStatus === "unsupported" ||
+            pushStatus === "retry"
+          ? "Retry notifications"
+          : "Turn on notifications";
+  const pushActionDisabled =
+    pushStatus === "loading" || pushStatus === "disabled-build";
+
   return (
     <View style={styles.sectionCard}>
       <Text style={styles.sectionTitle}>
@@ -688,6 +795,48 @@ function NotificationSection() {
             row={row}
           />
         ))}
+        <View style={styles.pushNotificationRow}>
+          <View style={styles.pushNotificationHeader}>
+            <BellIcon
+              color={colors.muted}
+              size={24}
+              strokeWidth={typography.iconStrokeWidth}
+            />
+            <View style={styles.pushNotificationCopy}>
+              <Text style={styles.notificationLabel}>
+                {tc("Push notifications")}
+              </Text>
+              <Text
+                accessibilityLiveRegion="polite"
+                style={styles.notificationNote}
+              >
+                {tc(pushStatusText)}
+              </Text>
+            </View>
+          </View>
+          <Pressable
+            accessibilityLabel={tc(pushActionLabel)}
+            accessibilityRole="button"
+            accessibilityState={{
+              busy: pushStatus === "loading",
+              disabled: pushActionDisabled,
+            }}
+            disabled={pushActionDisabled}
+            onPress={() => {
+              void (pushStatus === "enabled"
+                ? submitPushDisable()
+                : submitPushEnable());
+            }}
+            style={[
+              styles.pushNotificationButton,
+              pushActionDisabled ? styles.passwordButtonDisabled : null,
+            ]}
+          >
+            <Text style={styles.pushNotificationButtonText}>
+              {tc(pushActionLabel)}
+            </Text>
+          </Pressable>
+        </View>
       </View>
       {loaded &&
       !preferences.email.available &&
@@ -1379,6 +1528,38 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 12,
       lineHeight: 18,
+    },
+    pushNotificationRow: {
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      gap: spacing.sm,
+      padding: spacing.md,
+    },
+    pushNotificationHeader: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+    pushNotificationCopy: {
+      flex: 1,
+      gap: 2,
+    },
+    pushNotificationButton: {
+      alignItems: "center",
+      alignSelf: "flex-start",
+      backgroundColor: colors.primary,
+      borderRadius: radii.chip,
+      justifyContent: "center",
+      minHeight: 44,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 8,
+    },
+    pushNotificationButtonText: {
+      color: colors.onPrimary,
+      fontFamily: typography.family,
+      fontSize: 14,
+      fontWeight: "600",
     },
     comingSoonPill: {
       backgroundColor: colors.border,

@@ -13,7 +13,8 @@ import { defineConfig } from "vitest/config";
 // icons/<Name>) that ship unresolvable ESM, so every phosphor path maps to one
 // stub. Order matters — first match wins; the more specific package aliases come
 // before the broad "@mobile" source alias.
-const stub = (file: string) => path.resolve(__dirname, "./src/test-support", file);
+const stub = (file: string) =>
+  path.resolve(__dirname, "./src/test-support", file);
 
 export default defineConfig({
   root: __dirname,
@@ -48,15 +49,27 @@ export default defineConfig({
       // static assets (png/jpg/svg/...) cannot be parsed as modules by rolldown;
       // map every asset extension to an opaque stub. MUST be first so it wins
       // before the broad source aliases.
-      { find: /^.*\.(png|jpe?g|gif|webp|avif|svg)(\?.*)?$/, replacement: stub("assetStub.ts") },
+      {
+        find: /^.*\.(png|jpe?g|gif|webp|avif|svg)(\?.*)?$/,
+        replacement: stub("assetStub.ts"),
+      },
       // phosphor-react-native (root or any deep path) -> single icon stub
-      { find: /^phosphor-react-native(\/.*)?$/, replacement: stub("phosphorReactNativeStub.tsx") },
+      {
+        find: /^phosphor-react-native(\/.*)?$/,
+        replacement: stub("phosphorReactNativeStub.tsx"),
+      },
       // react-native-svg ships ESM the rolldown/oxc transform rejects -> passthrough stub.
-      { find: /^react-native-svg(\/.*)?$/, replacement: stub("reactNativeSvgStub.tsx") },
+      {
+        find: /^react-native-svg(\/.*)?$/,
+        replacement: stub("reactNativeSvgStub.tsx"),
+      },
       // posthog-react-native ships a value-position `typeof` type alias the
       // rolldown/oxc transform rejects ("Unexpected token 'typeof'"); stub it.
       // usePostHog()->undefined exercises the production "no key" branch.
-      { find: "posthog-react-native", replacement: stub("posthogReactNativeStub.tsx") },
+      {
+        find: "posthog-react-native",
+        replacement: stub("posthogReactNativeStub.tsx"),
+      },
       // posthog-js is the web analytics SDK (D3); stub for render mounts that
       // pull createPostHogClient.web via AppProviders / default re-export.
       { find: "posthog-js", replacement: stub("posthogJsStub.ts") },
@@ -76,8 +89,14 @@ export default defineConfig({
       // is a native module — same ExpoGlobal trap. Metrics only flow from device
       // builds, so the harness needs the API surface, not the behavior.
       { find: "expo-observe", replacement: stub("expoObserveStub.ts") },
-      { find: "expo-document-picker", replacement: stub("expoDocumentPickerStub.ts") },
-      { find: "@xmartlabs/react-native-line", replacement: stub("reactNativeLineStub.ts") },
+      {
+        find: "expo-document-picker",
+        replacement: stub("expoDocumentPickerStub.ts"),
+      },
+      {
+        find: "@xmartlabs/react-native-line",
+        replacement: stub("reactNativeLineStub.ts"),
+      },
       // Dual-SDK platform files (firebase phone recaptcha precedent): force web
       // roots in the happy-dom harness so posthog-react-native stays out of the
       // default AppProviders graph. Native-client tests import `.native` explicitly.
@@ -102,6 +121,13 @@ export default defineConfig({
           "./src/analytics/SessionReplayGate.web.tsx",
         ),
       },
+      {
+        find: "@mobile/push/pushRegistration",
+        replacement: path.resolve(
+          __dirname,
+          "./src/push/pushRegistration.web.ts",
+        ),
+      },
       // @sentry/react-native statically imports the real Flow-typed react-native.
       // As an externalized dep it is resolved by Node, NOT Vite, so the
       // react-native -> react-native-web alias below never applies to it; the real
@@ -109,7 +135,10 @@ export default defineConfig({
       // `import 'promise/setimmediate/es6-extensions'` the externalized resolver
       // rejects. Stub the package so @mobile/observability/client (init/setUser
       // no-op here) stays real while the un-aliased RN path is severed.
-      { find: "@sentry/react-native", replacement: stub("sentryReactNativeStub.ts") },
+      {
+        find: "@sentry/react-native",
+        replacement: stub("sentryReactNativeStub.ts"),
+      },
       // expo-router's native router resolves to a non-component object under
       // happy-dom and breaks rendering; swap it for a passthrough test stub.
       { find: "expo-router", replacement: stub("expoRouterStub.tsx") },
@@ -145,7 +174,10 @@ export default defineConfig({
       // expects ExpoGlobal.EventEmitter. Render tests run on web — force the web hook.
       {
         find: "@mobile/auth/useFirebasePhoneRecaptcha",
-        replacement: path.resolve(__dirname, "./src/auth/useFirebasePhoneRecaptcha.web.ts"),
+        replacement: path.resolve(
+          __dirname,
+          "./src/auth/useFirebasePhoneRecaptcha.web.ts",
+        ),
       },
       // react-native is Flow-typed; render against react-native-web instead.
       // Use the bare package name so node/vite resolution finds react-native-web

@@ -292,13 +292,18 @@ describe('API route inventory', () => {
     // +0 controllers / +2 paths / +2 total / +2 role_gated 2026-08-29:
     // POST /admin/mycashback-claim/request + POST /admin/mycashback-claim/verify.
     // Approver + withdraw:approve; OTP possession proof. Member claim stays closed.
+    // +1 controller / +8 paths / +11 total / +4 authenticated / +7 role_gated
+    // 2026-08-30: push notifications phases 1–5. Member locale + device
+    // registration/unregister routes are Firebase-authenticated. Admin campaign
+    // list/detail/preview/create/update/send/cancel are role-gated; preview and
+    // fan-out share one audience query, and sends stay behind exact opt-in flags.
     expect(inventory.counts).toEqual({
-      total: 471,
-      controllers: 73,
-      paths: 408,
+      total: 482,
+      controllers: 74,
+      paths: 416,
       public: 76,
-      authenticated: 106,
-      role_gated: 282,
+      authenticated: 110,
+      role_gated: 289,
       partner_scoped: 1,
       internal: 6,
     });

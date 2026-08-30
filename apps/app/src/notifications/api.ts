@@ -1,21 +1,14 @@
-/** One channel's state, mirroring the Nest NotificationPreferenceState shape. */
-export type NotificationChannelState = {
-  /** The member's stored choice. */
-  enabled: boolean;
-  /** False when nothing could be delivered even if enabled (e.g. unverified email). */
-  available: boolean;
-  /** True while the channel has no transport at all. */
-  comingSoon: boolean;
-};
+import type {
+  NotificationChannelState,
+  NotificationPreferencesResponse,
+  UpdateNotificationPreferencesRequest,
+} from "@gogocash/contracts";
 
-export type NotificationPreferences = {
-  email: NotificationChannelState;
-  line: NotificationChannelState;
-};
+import type { MobileApiRequestOptions } from "@mobile/api/client";
+import type { MobileSessionIdentity } from "@mobile/auth/session";
 
-export type NotificationPreferencePatch = {
-  email?: boolean;
-};
+export type NotificationPreferences = NotificationPreferencesResponse;
+export type NotificationPreferencePatch = UpdateNotificationPreferencesRequest;
 
 export type NotificationBaseClient = {
   get<TResponse = unknown>(
@@ -40,11 +33,12 @@ const PREFERENCES_PATH = "/notifications/preferences";
 export const notificationPreferencesFallback: NotificationPreferences = {
   email: { enabled: false, available: false, comingSoon: false },
   line: { enabled: false, available: false, comingSoon: true },
+  push: { enabled: false, available: false, comingSoon: false },
 };
 
 function coerceChannel(
   raw: unknown,
-  fallback: NotificationChannelState
+  fallback: NotificationChannelState,
 ): NotificationChannelState {
   if (!raw || typeof raw !== "object") {
     return fallback;
@@ -61,7 +55,9 @@ function coerceChannel(
  * Normalise an untrusted response into the exact shape the UI switches on, so a
  * partial/legacy payload can never render a toggle as ON by accident.
  */
-export function coerceNotificationPreferences(raw: unknown): NotificationPreferences {
+export function coerceNotificationPreferences(
+  raw: unknown,
+): NotificationPreferences {
   if (!raw || typeof raw !== "object") {
     return notificationPreferencesFallback;
   }
@@ -69,6 +65,7 @@ export function coerceNotificationPreferences(raw: unknown): NotificationPrefere
   return {
     email: coerceChannel(value.email, notificationPreferencesFallback.email),
     line: coerceChannel(value.line, notificationPreferencesFallback.line),
+    push: coerceChannel(value.push, notificationPreferencesFallback.push),
   };
 }
 
@@ -88,15 +85,18 @@ export function createNotificationsApi(
       );
     },
     async updatePreferences(
-      patch: NotificationPreferencePatch
+      patch: NotificationPreferencePatch,
     ): Promise<NotificationPreferences> {
       return coerceNotificationPreferences(
         requestOptions
-          ? await client.patch(PREFERENCES_PATH, patch, undefined, requestOptions)
+          ? await client.patch(
+              PREFERENCES_PATH,
+              patch,
+              undefined,
+              requestOptions,
+            )
           : await client.patch(PREFERENCES_PATH, patch),
       );
     },
   };
 }
-import type { MobileApiRequestOptions } from "@mobile/api/client";
-import type { MobileSessionIdentity } from "@mobile/auth/session";

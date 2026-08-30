@@ -626,6 +626,112 @@ describe('UserService', () => {
     });
   });
 
+  describe('updateLocale', () => {
+    const userId = new Types.ObjectId().toString();
+
+    async function buildLocaleService(
+      updated: Record<string, unknown> | null,
+    ): Promise<{ service: UserService; findOneAndUpdate: jest.Mock }> {
+      const findOneAndUpdate = jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue(updated),
+      });
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          UserService,
+          {
+            provide: getModelToken(User.name),
+            useValue: { findOneAndUpdate, findById, findByIdAndUpdate },
+          },
+          { provide: getModelToken(UserMyCashback.name), useValue: {} },
+          {
+            provide: getModelToken(QuestTaskActivity.name),
+            useValue: { deleteMany: jest.fn() },
+          },
+          { provide: StoredMediaService, useValue: storedMediaService },
+          {
+            provide: GoGoPassAccountLifecycleService,
+            useValue: { prepareAnonymization: jest.fn() },
+          },
+        ],
+      }).compile();
+      return {
+        service: moduleRef.get<UserService>(UserService),
+        findOneAndUpdate,
+      };
+    }
+
+    it('given a supported locale > then it sets ONLY the locale field', async () => {
+      const h = await buildLocaleService({ _id: userId, locale: 'th' });
+
+      await expect(h.service.updateLocale(userId, 'th')).resolves.toEqual({
+        locale: 'th',
+      });
+
+      // A single-field $set: this endpoint must never become a profile write.
+      expect(h.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: new Types.ObjectId(userId) },
+        { $set: { locale: 'th' } },
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('given a region-tagged tag > then it stores the primary subtag', async () => {
+      const h = await buildLocaleService({ _id: userId, locale: 'vi' });
+
+      await expect(h.service.updateLocale(userId, 'vi-VN')).resolves.toEqual({
+        locale: 'vi',
+      });
+      expect(h.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: new Types.ObjectId(userId) },
+        { $set: { locale: 'vi' } },
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('given an unshipped locale > then it degrades to en rather than storing it', async () => {
+      // `fil`/`lo`/`id`/`ms` are identity-only packs in the country registry with
+      // no translation catalog, so storing one would render a language nothing
+      // can display.
+      const h = await buildLocaleService({ _id: userId, locale: 'en' });
+
+      await expect(h.service.updateLocale(userId, 'fil')).resolves.toEqual({
+        locale: 'en',
+      });
+      expect(h.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: new Types.ObjectId(userId) },
+        { $set: { locale: 'en' } },
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('given a document written before User.locale existed > then it reads back as en', async () => {
+      // The backward-compatibility guarantee: no backfill is required, because a
+      // missing field normalizes to the default rather than throwing.
+      const h = await buildLocaleService({ _id: userId });
+
+      await expect(h.service.updateLocale(userId, 'en')).resolves.toEqual({
+        locale: 'en',
+      });
+    });
+
+    it('given a malformed id > then it rejects without touching Mongo', async () => {
+      const h = await buildLocaleService({ _id: userId, locale: 'en' });
+
+      await expect(h.service.updateLocale('nope', 'th')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(h.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given an unknown user > then it rejects instead of reporting a write', async () => {
+      const h = await buildLocaleService(null);
+
+      await expect(h.service.updateLocale(userId, 'th')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+    });
+  });
+
   describe('getBalanceMyCashback', () => {
     const userId = new Types.ObjectId().toString();
 

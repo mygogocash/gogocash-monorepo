@@ -126,6 +126,16 @@ describe('kill-switch inventory', () => {
     expect(stale).toEqual([]);
   });
 
+  it('registers PUSH_ENABLED and records that it fails closed', () => {
+    // Push is the first switch in this repo that fails CLOSED: the repo idiom
+    // is `value !== '0'`, which sends when the variable is absent or misspelled.
+    // An operator reading the table must see which way this one defaults, or
+    // they will assume the idiom they know from every other row.
+    expect(flags).toContain('PUSH_ENABLED');
+    expect(runbook).toMatch(/PUSH_ENABLED[^|]*\|[^|]*fail-closed/i);
+    expect(runbook).toMatch(/PUSH_ENABLED[\s\S]{0,400}?literal `1`/);
+  });
+
   it('keeps the mock-auth flag documented as never-on-in-production', () => {
     // TELEGRAM_MOCK_AUTH_ENABLED mints a JWT_SECRET-signed token from an
     // unvalidated, attacker-controlled sessionId, accepted platform-wide by

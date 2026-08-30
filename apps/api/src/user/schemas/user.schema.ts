@@ -1,3 +1,8 @@
+import {
+  DEFAULT_USER_LOCALE,
+  USER_LOCALES,
+  type UserLocale,
+} from '@gogocash/contracts';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 
@@ -99,6 +104,35 @@ export class User {
    */
   @Prop({ default: 'TH' })
   market: string;
+
+  /**
+   * The language we write TO this member: notification copy, and any
+   * server-rendered email. One of `USER_LOCALES` (`en`/`th`/`vi`) — the locales
+   * with a shipped translation catalog.
+   *
+   * NOT `market` above and NOT `country`. Market is the currency lane and is a
+   * support action to change; country is the ISO-2 identity. Locale is a display
+   * preference the member flips freely from the language picker, so it carries
+   * no financial meaning and any sign-in path may safely rewrite it.
+   *
+   * ADDITIVE AND OPTIONAL. Every document predating this field has no `locale`
+   * at all, and that must keep behaving as English: readers go through
+   * `normalizeUserLocale`, which maps `undefined` to `DEFAULT_USER_LOCALE`. The
+   * `default` below therefore applies to new writes only — no backfill pass is
+   * required, and none should be run to "fix" legacy rows.
+   *
+   * Deliberately unindexed: this is a projection field, never a lookup key
+   * (campaign audiences target `market`/`country`/`membership_tier`), and this
+   * schema is legacy auto-indexed, so a declaration here would attempt a build
+   * at bootstrap.
+   */
+  @Prop({
+    type: String,
+    required: false,
+    enum: USER_LOCALES,
+    default: DEFAULT_USER_LOCALE,
+  })
+  locale?: UserLocale;
 
   @Prop()
   privilege: string; // e.g. standard, premium

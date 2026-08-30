@@ -1,0 +1,204 @@
+import {
+  MAX_NOTIFICATION_CAMPAIGN_AUDIENCE_VALUES,
+  MAX_NOTIFICATION_CAMPAIGN_BODY_LENGTH,
+  MAX_NOTIFICATION_CAMPAIGN_NAME_LENGTH,
+  MAX_NOTIFICATION_CAMPAIGN_TITLE_LENGTH,
+} from '@gogocash/contracts';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsDefined,
+  IsISO8601,
+  IsInt,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  Min,
+  MinLength,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
+
+/**
+ * In-app deep-link path. Relative and single-slash-rooted on purpose: an
+ * absolute URL in a notification is an open redirect out of the app, and `//`
+ * is a protocol-relative URL that browsers treat as absolute.
+ */
+const IN_APP_PATH = /^\/(?!\/)[A-Za-z0-9\-._~/?=&]*$/;
+
+/** Title and body for ONE locale. Both required, both non-blank. */
+export class NotificationCampaignCopyDto {
+  @ApiProperty({ example: 'Songkran cashback is live' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(MAX_NOTIFICATION_CAMPAIGN_TITLE_LENGTH)
+  title!: string;
+
+  @ApiProperty({ example: 'Shop 120+ brands and earn up to 12% back.' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(MAX_NOTIFICATION_CAMPAIGN_BODY_LENGTH)
+  body!: string;
+}
+
+/**
+ * Per-locale copy.
+ *
+ * `en` is REQUIRED and `th`/`vi` are optional, matching the transactional copy
+ * catalog: English is the floor every fallback lands on, so a campaign without
+ * it could render an empty notification. An operator writing English only is a
+ * perfectly valid campaign; a required record over all three would force fake
+ * translations onto a member's lock screen.
+ */
+export class NotificationCampaignCopyByLocaleDto {
+  @ApiProperty({ type: NotificationCampaignCopyDto })
+  @ValidateNested()
+  @Type(() => NotificationCampaignCopyDto)
+  en!: NotificationCampaignCopyDto;
+
+  @ApiPropertyOptional({ type: NotificationCampaignCopyDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => NotificationCampaignCopyDto)
+  th?: NotificationCampaignCopyDto;
+
+  @ApiPropertyOptional({ type: NotificationCampaignCopyDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => NotificationCampaignCopyDto)
+  vi?: NotificationCampaignCopyDto;
+}
+
+/**
+ * Audience. Every dimension is optional; an empty dimension means "no
+ * constraint", so an entirely empty audience is every member of the scoped
+ * market — which is why the composer must show a resolved count and require an
+ * explicit confirmation.
+ *
+ * `markets` is validated by the service against the `?market=` CMS scope rather
+ * than here: it cannot widen the send, only restate the scope.
+ */
+export class NotificationCampaignAudienceDto {
+  @ApiPropertyOptional({ type: [String], example: ['TH'] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_NOTIFICATION_CAMPAIGN_AUDIENCE_VALUES)
+  @IsString({ each: true })
+  @MaxLength(8, { each: true })
+  markets?: string[];
+
+  @ApiPropertyOptional({ type: [String], example: ['TH'] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_NOTIFICATION_CAMPAIGN_AUDIENCE_VALUES)
+  @IsString({ each: true })
+  @MaxLength(8, { each: true })
+  countries?: string[];
+
+  @ApiPropertyOptional({ type: [String], example: ['gogopass'] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_NOTIFICATION_CAMPAIGN_AUDIENCE_VALUES)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  membership_tiers?: string[];
+}
+
+/**
+ * Body of `POST /admin/notification-campaigns` and
+ * `PUT /admin/notification-campaigns/:id`.
+ *
+ * Status is deliberately ABSENT. Saving may only ever produce `draft` or
+ * `scheduled`; sending is a separate, explicitly-authorised action, so a save
+ * body must not be able to say "and send this".
+ */
+export class SaveNotificationCampaignDto {
+  @ApiProperty({ example: 'Songkran 2026 launch' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(MAX_NOTIFICATION_CAMPAIGN_NAME_LENGTH)
+  name!: string;
+
+  @ApiProperty({ type: NotificationCampaignCopyByLocaleDto })
+  @ValidateNested()
+  @Type(() => NotificationCampaignCopyByLocaleDto)
+  copy!: NotificationCampaignCopyByLocaleDto;
+
+  @ApiProperty({ type: NotificationCampaignAudienceDto })
+  @ValidateNested()
+  @Type(() => NotificationCampaignAudienceDto)
+  audience!: NotificationCampaignAudienceDto;
+
+  @ApiPropertyOptional({
+    description: 'Relative in-app path, e.g. /wallet. Never an absolute URL.',
+    example: '/wallet',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(512)
+  @Matches(IN_APP_PATH, {
+    message:
+      'path must be a relative in-app path starting with a single "/", not an absolute URL',
+  })
+  path?: string;
+
+  @ApiPropertyOptional({
+    description: 'ISO-8601 UTC. Null or omitted leaves the campaign a draft.',
+    example: '2026-04-13T02:00:00.000Z',
+    nullable: true,
+  })
+  @IsOptional()
+  @ValidateIf((_object, value) => value !== null)
+  @IsISO8601()
+  scheduled_at?: string | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Required with scheduled_at: the audience preview count explicitly approved by the operator.',
+    example: 1420,
+  })
+  @ValidateIf((object: SaveNotificationCampaignDto) =>
+    Boolean(object.scheduled_at),
+  )
+  @IsDefined()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  expected_recipient_count?: number;
+}
+
+/**
+ * Body of `POST /admin/notification-campaigns/preview`.
+ *
+ * A dry run needs only the audience — no copy, no name — so an operator can
+ * check a recipient count before writing a word of it.
+ */
+export class PreviewNotificationCampaignAudienceDto {
+  @ApiProperty({ type: NotificationCampaignAudienceDto })
+  @ValidateNested()
+  @Type(() => NotificationCampaignAudienceDto)
+  audience!: NotificationCampaignAudienceDto;
+}
+
+/**
+ * Body of `POST /admin/notification-campaigns/:id/send`.
+ *
+ * `expected_recipient_count` is the number the operator was shown in the
+ * confirmation dialog. The service refuses the send when the audience no longer
+ * resolves to it, so a composer tab left open for an hour cannot blast an
+ * audience nobody reviewed.
+ */
+export class SendNotificationCampaignDto {
+  @ApiProperty({
+    description:
+      'The recipient count shown in the confirmation. The send is refused if the audience no longer resolves to it.',
+    example: 1420,
+  })
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  expected_recipient_count!: number;
+}

@@ -24,6 +24,7 @@ import {
 } from './dto/mycashback-claim.dto';
 import { UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { UpdateUserLocaleDto } from './dto/update-user-locale.dto';
 import { Types } from 'mongoose';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
@@ -186,6 +187,25 @@ export class UserController {
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
     return this.userService.findAll(page, limit, search, market, access);
+  }
+
+  // DECLARED BEFORE `@Patch(':id')` ON PURPOSE. Nest matches routes in
+  // declaration order, so a `locale` path registered after the wildcard would be
+  // swallowed by it and every locale sync would hit the profile updater instead.
+  //
+  // `essential` terms access, not `current_required`: the client syncs the
+  // member's language at sign-in, and a member who has not yet accepted the
+  // current terms still needs to read the terms screen in their own language.
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Patch('locale')
+  updateLocale(@Req() req: Request, @Body() dto: UpdateUserLocaleDto) {
+    // Self-scoped: the subject comes from the verified token, never the body, so
+    // no caller can rewrite another member's locale.
+    const user = req['user'] as { sub?: string };
+    return this.userService.updateLocale(user?.sub ?? '', dto.locale);
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)

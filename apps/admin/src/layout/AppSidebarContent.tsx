@@ -412,6 +412,18 @@ export const navItems: NavItem[] = [
     ],
   },
   {
+    icon: <ListIcon />,
+    name: "Push Campaigns",
+    subItems: [
+      {
+        name: "Campaigns",
+        path: "/notifications",
+        pro: false,
+        permission: "notification:view",
+      },
+    ],
+  },
+  {
     icon: <TrophyIcon />,
     name: "Quest Management",
     subItems: [

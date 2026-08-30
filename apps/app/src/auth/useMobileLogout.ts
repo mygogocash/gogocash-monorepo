@@ -16,6 +16,7 @@ import {
   captureHandledException,
   resetObservabilityIdentity,
 } from "@mobile/observability/client";
+import { unregisterCurrentPlatformPushDevice } from "@mobile/push/pushRegistration";
 
 /**
  * Shared logout for the mobile profile hub and the desktop profile sidebar.
@@ -40,6 +41,21 @@ export function useMobileLogout(): {
   const logout = async (options: MobileLogoutOptions = {}) => {
     setPending(true);
     try {
+      // BEFORE the session teardown, deliberately. The unregister call
+      // authenticates with the session that is about to be cleared, so running
+      // it afterwards silently no-ops and leaves this device registered to the
+      // outgoing member. On a shared handset that means the NEXT person to sign
+      // in receives the previous account's balance and withdrawal
+      // notifications.
+      //
+      // Awaited but never allowed to fail the sign-out: a member who wants out
+      // gets out. `unregisterCurrentPlatformPushDevice` discovers the current
+      // native token or web subscription even after a process restart and
+      // resolves false when nothing was registered, which is the common case
+      // while push is still behind its fail-closed flag. The server-side
+      // token-ownership transfer is the backstop if this call is ever lost.
+      await unregisterCurrentPlatformPushDevice();
+
       // clearMobileAppSession is the DRY chokepoint for every logout path — it
       // clears the secure/web session stores, signs out the Firebase client
       // (F5) AND disables the native GoGoTrack background monitor (F5b). No

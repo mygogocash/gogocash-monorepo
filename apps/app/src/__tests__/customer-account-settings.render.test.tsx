@@ -38,12 +38,20 @@ vi.mock("@mobile/api/sharedClient", () => ({
   resetSharedMobileApiClientForTests: () => {},
 }));
 
+const requestPushRegistration = vi.hoisted(() => vi.fn());
+const unregisterPushDevice = vi.hoisted(() => vi.fn());
+vi.mock("@mobile/push/pushRegistration", () => ({
+  requestCurrentPlatformPushRegistration: requestPushRegistration,
+  unregisterCurrentPlatformPushDevice: unregisterPushDevice,
+}));
+
 // Server-truth notification preferences: default the shared GET to "email
 // available but OFF" (a member who has never opted in), which is what the
 // backend actually reports for an absent preference row.
 const emailOffState = {
   email: { enabled: false, available: true, comingSoon: false },
   line: { enabled: false, available: false, comingSoon: true },
+  push: { enabled: false, available: true, comingSoon: false },
 };
 
 const mockLogout = vi.fn().mockResolvedValue(undefined);
@@ -178,6 +186,11 @@ describe("CustomerAccountSettingsScreen (render)", () => {
     clientGet.mockResolvedValue(emailOffState);
     clientPatch.mockReset();
     clientPatch.mockResolvedValue(emailOffState);
+    requestPushRegistration.mockReset();
+    requestPushRegistration.mockResolvedValue("registered");
+    unregisterPushDevice.mockReset();
+    unregisterPushDevice.mockResolvedValue(true);
+    process.env.EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS = "1";
   });
 
   afterEach(() => {
@@ -371,6 +384,192 @@ describe("CustomerAccountSettingsScreen (render)", () => {
       expect(clientGet).toHaveBeenCalled();
     });
     expect(lineSwitch().disabled).toBe(true);
+  });
+
+  it("push opt-in > never prompts on launch and waits for the explicit action", async () => {
+    renderScreen();
+
+    expect(
+      await screen.findByRole("button", { name: "Turn on notifications" }),
+    ).toBeTruthy();
+    expect(requestPushRegistration).not.toHaveBeenCalled();
+    expect(screen.getByText("Notifications are off.")).toBeTruthy();
+  });
+
+  it("push opt-in > a first device can opt in when reachability is not established yet", async () => {
+    clientGet.mockResolvedValue({
+      ...emailOffState,
+      push: { enabled: false, available: false, comingSoon: false },
+    });
+    renderScreen();
+
+    expect(
+      await screen.findByRole("button", { name: "Turn on notifications" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("Notifications are not available in this app version."),
+    ).toBeNull();
+    expect(requestPushRegistration).not.toHaveBeenCalled();
+  });
+
+  it("push opt-in > exposes an accessible loading state while registration is pending", async () => {
+    let resolveRegistration: ((value: string) => void) | undefined;
+    requestPushRegistration.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRegistration = resolve;
+        }),
+    );
+    renderScreen();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Turn on notifications" }),
+    );
+
+    const pending = await screen.findByRole("button", {
+      name: "Turning on notifications…",
+    });
+    expect(pending.hasAttribute("disabled")).toBe(true);
+    resolveRegistration?.("denied");
+  });
+
+  it("push opt-in > permission denial remains opted out and offers retry", async () => {
+    requestPushRegistration.mockResolvedValue("denied");
+    renderScreen();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Turn on notifications" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "Notifications are blocked in your device or browser settings.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Retry notifications" }),
+    ).toBeTruthy();
+    expect(clientPatch).not.toHaveBeenCalledWith(
+      "/notifications/preferences",
+      { push: true },
+      undefined,
+      expect.anything(),
+    );
+  });
+
+  it("push opt-in > registration failure remains opted out with a useful retry state", async () => {
+    requestPushRegistration.mockResolvedValue("failed");
+    renderScreen();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Turn on notifications" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "Could not turn on notifications. Check your connection and try again.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Retry notifications" }),
+    ).toBeTruthy();
+  });
+
+  it("push opt-in > unsupported browsers get an explicit unsupported state", async () => {
+    requestPushRegistration.mockResolvedValue("unsupported");
+    renderScreen();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Turn on notifications" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "This device or browser does not support push notifications.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("push opt-in > registers first, then persists push_enabled and reports enabled", async () => {
+    clientPatch.mockResolvedValue({
+      ...emailOffState,
+      push: { enabled: true, available: true, comingSoon: false },
+    });
+    renderScreen();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Turn on notifications" }),
+    );
+
+    await waitFor(() => {
+      expect(requestPushRegistration).toHaveBeenCalledWith("en");
+      expect(clientPatch).toHaveBeenCalledWith(
+        "/notifications/preferences",
+        { push: true },
+        undefined,
+        expect.anything(),
+      );
+    });
+    expect(requestPushRegistration.mock.invocationCallOrder[0]).toBeLessThan(
+      clientPatch.mock.invocationCallOrder[0],
+    );
+    expect(await screen.findByText("Notifications are on.")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Turn off notifications" }),
+    ).toBeTruthy();
+  });
+
+  it("push opt-in > preference failure remains opted out after registration", async () => {
+    clientPatch.mockRejectedValue(new Error("backend down"));
+    renderScreen();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Turn on notifications" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "Could not turn on notifications. Check your connection and try again.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Retry notifications" }),
+    ).toBeTruthy();
+  });
+
+  it("push opt-in > the client rollout flag exposes a disabled state without prompting", async () => {
+    process.env.EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS = "0";
+    renderScreen();
+
+    expect(
+      await screen.findByText(
+        "Notifications are not available in this app version.",
+      ),
+    ).toBeTruthy();
+    expect(requestPushRegistration).not.toHaveBeenCalled();
+  });
+
+  it("push opt-out > persists the opt-out and reports disabled", async () => {
+    clientGet.mockResolvedValue({
+      ...emailOffState,
+      push: { enabled: true, available: true, comingSoon: false },
+    });
+    clientPatch.mockResolvedValue(emailOffState);
+    renderScreen();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Turn off notifications" }),
+    );
+
+    await waitFor(() =>
+      expect(clientPatch).toHaveBeenCalledWith(
+        "/notifications/preferences",
+        { push: false },
+        undefined,
+        expect.anything(),
+      ),
+    );
+    expect(await screen.findByText("Notifications are off.")).toBeTruthy();
   });
 
   it("pdpa export > given a successful POST /pdpa/data-export > then toasts with masked session email", async () => {
@@ -947,9 +1146,7 @@ describe("CustomerAccountSettingsScreen change-password (render)", () => {
     });
     fireEvent.click(sendReset);
     await waitFor(() => {
-      expect(sendEmailPasswordReset).toHaveBeenCalledWith(
-        "seeker@example.com",
-      );
+      expect(sendEmailPasswordReset).toHaveBeenCalledWith("seeker@example.com");
     });
   });
 

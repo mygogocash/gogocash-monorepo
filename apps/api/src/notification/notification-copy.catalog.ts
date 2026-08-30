@@ -1,0 +1,489 @@
+/**
+ * Server-side notification copy, per locale.
+ *
+ * This is the single source of truth for what a notification SAYS, in every
+ * language we ship. The event catalog next door owns what a notification IS
+ * (category, channels, opt-out rule); it delegates rendering here so email and
+ * push cannot drift apart into two English-only string tables.
+ *
+ * Three rules this file exists to enforce:
+ *  1. ENGLISH IS THE FLOOR. `en` is a total `Record` over every event key, so a
+ *     missing key is a compile error, not a blank email. `th`/`vi` are
+ *     `Partial` on purpose — a translation gap must degrade to English rather
+ *     than block a money-path send.
+ *  2. NEVER EMPTY, NEVER THROWS. `renderNotificationCopy` is called from inside
+ *     `NotificationService.dispatch`, which must not throw and must not send an
+ *     empty subject. Every path here resolves to real text.
+ *  3. MONEY IS NOT TRANSLATED. Amounts and currency codes arrive pre-formatted
+ *     from the caller that owns the rounding. Translations reposition them in
+ *     the sentence; they never reformat, re-round, or re-symbol them.
+ *
+ * Terminology mirrors the customer app catalogs (packages/i18n/messages/*.json)
+ * so the app and its notifications do not contradict each other. It is a mirror,
+ * not an import: app code must never be pulled into the API.
+ */
+
+import {
+  DEFAULT_USER_LOCALE,
+  normalizeUserLocale,
+  type UserLocale,
+} from '@gogocash/contracts';
+
+import type {
+  NotificationEventKey,
+  NotificationEventVars,
+} from './notification-event.catalog';
+
+export interface NotificationCopyEntry {
+  readonly subject: (vars: NotificationEventVars) => string;
+  readonly lines: (vars: NotificationEventVars) => readonly string[];
+}
+
+/** A complete locale: every event key has copy. Only `en` is required to be one. */
+export type NotificationLocaleCopy = Record<
+  NotificationEventKey,
+  NotificationCopyEntry
+>;
+
+export interface RenderedPushCopy {
+  readonly title: string;
+  readonly body: string;
+}
+
+export interface RenderedNotificationCopy {
+  /**
+   * The locale the copy was actually rendered in. Differs from the requested
+   * locale when a key is untranslated and fell back to English — callers log
+   * this rather than assuming the request was honoured.
+   */
+  readonly locale: UserLocale;
+  readonly subject: string;
+  /** Body lines, empties already filtered. The email HTML is built from these. */
+  readonly lines: readonly string[];
+  /** Plain-text body: `lines` plus the localized sign-off, newline joined. */
+  readonly text: string;
+  /** Same copy shaped for a push payload. Phase 3 consumes this; no sign-off. */
+  readonly push: RenderedPushCopy;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Shared value helpers                                                        */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * "25.00 USDT" — the amount and currency exactly as the caller formatted them.
+ *
+ * Only the no-amount fallback is localized. Translating the number itself (Thai
+ * digits, comma/period swaps, re-rounding) is forbidden: the money path owns
+ * that string and the email must match the ledger character for character.
+ */
+function money(vars: NotificationEventVars, absent: string): string {
+  const amount = vars.amount?.trim();
+  const currency = vars.currency?.trim();
+  if (!amount) return absent;
+  return currency ? `${amount} ${currency}` : amount;
+}
+
+function referenceLine(
+  vars: NotificationEventVars,
+  label: string,
+): readonly string[] {
+  const reference = vars.reference?.trim();
+  return reference ? [`${label}: ${reference}`] : [];
+}
+
+/* -------------------------------------------------------------------------- */
+/* English — the floor                                                         */
+/* -------------------------------------------------------------------------- */
+
+const enMoney = (vars: NotificationEventVars) => money(vars, 'your balance');
+const enReference = (vars: NotificationEventVars) =>
+  referenceLine(vars, 'Reference');
+
+const en: NotificationLocaleCopy = {
+  'cashback.tracked': {
+    subject: (vars) => `We tracked ${enMoney(vars)} cashback`,
+    lines: (vars) => [
+      `Your purchase at ${vars.merchant?.trim() || 'a partner store'} was tracked.`,
+      `Pending cashback: ${enMoney(vars)}.`,
+      'It becomes withdrawable once the store confirms the order.',
+      ...enReference(vars),
+    ],
+  },
+  'cashback.confirmed': {
+    subject: (vars) => `${enMoney(vars)} cashback is confirmed`,
+    lines: (vars) => [
+      `Good news — ${enMoney(vars)} cashback from ${vars.merchant?.trim() || 'a partner store'} is confirmed.`,
+      'It is now part of your withdrawable balance.',
+      ...enReference(vars),
+    ],
+  },
+  'withdrawal.requested': {
+    subject: (vars) => `We received your ${enMoney(vars)} withdrawal request`,
+    lines: (vars) => [
+      `Your withdrawal request for ${enMoney(vars)} is in the queue.`,
+      `Payout method: ${vars.method?.trim() || 'the method on your account'}.`,
+      'We will email you again when it is approved and when it is paid.',
+      ...enReference(vars),
+    ],
+  },
+  'withdrawal.approved': {
+    subject: (vars) => `Your ${enMoney(vars)} withdrawal is approved`,
+    lines: (vars) => [
+      `Your withdrawal of ${enMoney(vars)} has been approved.`,
+      'The payout is on its way — we will confirm once it has settled.',
+      ...enReference(vars),
+    ],
+  },
+  'withdrawal.paid': {
+    subject: (vars) => `${enMoney(vars)} has been paid out`,
+    lines: (vars) => [
+      `We have sent ${enMoney(vars)} to your payout destination.`,
+      `Method: ${vars.method?.trim() || 'the method on your account'}.`,
+      ...enReference(vars),
+    ],
+  },
+  'withdrawal.rejected': {
+    subject: (vars) =>
+      `Your ${enMoney(vars)} withdrawal could not be completed`,
+    lines: (vars) => [
+      `Your withdrawal of ${enMoney(vars)} was not completed.`,
+      `Reason: ${vars.reason?.trim() || 'the payout could not be verified'}.`,
+      'Your balance has not been reduced. You can request the withdrawal again.',
+      ...enReference(vars),
+    ],
+  },
+  'quest.points_earned': {
+    subject: (vars) => `You earned ${vars.points?.trim() || 'new'} points`,
+    lines: (vars) => [
+      `${vars.questName?.trim() || 'A quest'} is complete.`,
+      `Points added: ${vars.points?.trim() || 'see your balance'}.`,
+      ...enReference(vars),
+    ],
+  },
+  'referral.bonus_credited': {
+    subject: (vars) =>
+      `Your referral earned you ${vars.points?.trim() || 'a bonus'} points`,
+    lines: (vars) => [
+      'A friend you referred just earned cashback, so we credited your referral bonus.',
+      `Bonus points: ${vars.points?.trim() || 'see your balance'}.`,
+      ...enReference(vars),
+    ],
+  },
+  'security.email_changed': {
+    subject: () => 'Your GoGoCash account email was changed',
+    lines: (vars) => [
+      'This address is now the verified email on your GoGoCash account.',
+      vars.occurredAt?.trim() ? `When: ${vars.occurredAt.trim()}` : '',
+      'If you did not make this change, contact support immediately — someone else may have access to your account.',
+    ],
+  },
+  'security.new_sign_in': {
+    subject: () => 'New sign-in to your GoGoCash account',
+    lines: (vars) => [
+      'Your account was signed in to.',
+      vars.detail?.trim() ? `Details: ${vars.detail.trim()}` : '',
+      vars.occurredAt?.trim() ? `When: ${vars.occurredAt.trim()}` : '',
+      'If this was not you, change your sign-in method and contact support.',
+    ],
+  },
+};
+
+/* -------------------------------------------------------------------------- */
+/* Thai                                                                        */
+/* -------------------------------------------------------------------------- */
+
+const thMoney = (vars: NotificationEventVars) => money(vars, 'ยอดเงินของคุณ');
+const thReference = (vars: NotificationEventVars) =>
+  referenceLine(vars, 'เลขอ้างอิง');
+
+const th: Partial<NotificationLocaleCopy> = {
+  'cashback.tracked': {
+    subject: (vars) => `บันทึกเงินคืน ${thMoney(vars)} แล้ว`,
+    lines: (vars) => [
+      `การซื้อของคุณที่ ${vars.merchant?.trim() || 'ร้านค้าพันธมิตร'} ถูกบันทึกแล้ว`,
+      `เงินคืนที่รอดำเนินการ: ${thMoney(vars)}`,
+      'เงินคืนจะถอนได้เมื่อร้านค้ายืนยันคำสั่งซื้อแล้ว',
+      ...thReference(vars),
+    ],
+  },
+  'cashback.confirmed': {
+    subject: (vars) => `ยืนยันเงินคืน ${thMoney(vars)} แล้ว`,
+    lines: (vars) => [
+      `ข่าวดี — เงินคืน ${thMoney(vars)} จาก ${vars.merchant?.trim() || 'ร้านค้าพันธมิตร'} ได้รับการยืนยันแล้ว`,
+      'ยอดนี้เข้าเป็นส่วนหนึ่งของยอดที่ถอนได้ของคุณแล้ว',
+      ...thReference(vars),
+    ],
+  },
+  'withdrawal.requested': {
+    subject: (vars) => `ได้รับคำขอถอนเงิน ${thMoney(vars)} ของคุณแล้ว`,
+    lines: (vars) => [
+      `คำขอถอนเงิน ${thMoney(vars)} ของคุณอยู่ในคิวรอดำเนินการ`,
+      `วิธีการถอนเงิน: ${vars.method?.trim() || 'วิธีที่ตั้งไว้ในบัญชีของคุณ'}`,
+      'เราจะแจ้งคุณอีกครั้งเมื่อคำขอได้รับการอนุมัติ และเมื่อโอนเงินเรียบร้อยแล้ว',
+      ...thReference(vars),
+    ],
+  },
+  'withdrawal.approved': {
+    subject: (vars) => `อนุมัติการถอนเงิน ${thMoney(vars)} ของคุณแล้ว`,
+    lines: (vars) => [
+      `การถอนเงิน ${thMoney(vars)} ของคุณได้รับการอนุมัติแล้ว`,
+      'กำลังดำเนินการโอนเงิน เราจะยืนยันอีกครั้งเมื่อเงินเข้าเรียบร้อย',
+      ...thReference(vars),
+    ],
+  },
+  'withdrawal.paid': {
+    subject: (vars) => `โอนเงิน ${thMoney(vars)} เรียบร้อยแล้ว`,
+    lines: (vars) => [
+      `เราได้โอนเงิน ${thMoney(vars)} ไปยังปลายทางรับเงินของคุณแล้ว`,
+      `วิธีการ: ${vars.method?.trim() || 'วิธีที่ตั้งไว้ในบัญชีของคุณ'}`,
+      ...thReference(vars),
+    ],
+  },
+  'withdrawal.rejected': {
+    subject: (vars) => `ไม่สามารถดำเนินการถอนเงิน ${thMoney(vars)} ของคุณได้`,
+    lines: (vars) => [
+      `การถอนเงิน ${thMoney(vars)} ของคุณไม่สำเร็จ`,
+      `เหตุผล: ${vars.reason?.trim() || 'ไม่สามารถตรวจสอบการโอนเงินได้'}`,
+      'ยอดเงินของคุณไม่ถูกหัก คุณสามารถส่งคำขอถอนเงินใหม่ได้',
+      ...thReference(vars),
+    ],
+  },
+  'quest.points_earned': {
+    subject: (vars) => `คุณได้รับ ${vars.points?.trim() || 'คะแนนใหม่'} คะแนน`,
+    lines: (vars) => [
+      `${vars.questName?.trim() || 'ภารกิจ'} สำเร็จแล้ว`,
+      `คะแนนที่เพิ่ม: ${vars.points?.trim() || 'ดูได้ที่ยอดคะแนนของคุณ'}`,
+      ...thReference(vars),
+    ],
+  },
+  'referral.bonus_credited': {
+    subject: (vars) =>
+      `การแนะนำเพื่อนทำให้คุณได้รับ ${vars.points?.trim() || 'คะแนนโบนัส'} คะแนน`,
+    lines: (vars) => [
+      'เพื่อนที่คุณแนะนำเพิ่งได้รับเงินคืน เราจึงเพิ่มโบนัสแนะนำเพื่อนให้คุณแล้ว',
+      `คะแนนโบนัส: ${vars.points?.trim() || 'ดูได้ที่ยอดคะแนนของคุณ'}`,
+      ...thReference(vars),
+    ],
+  },
+  'security.email_changed': {
+    subject: () => 'อีเมลของบัญชี GoGoCash ของคุณถูกเปลี่ยนแปลง',
+    lines: (vars) => [
+      'อีเมลนี้เป็นอีเมลที่ยืนยันแล้วของบัญชี GoGoCash ของคุณ',
+      vars.occurredAt?.trim() ? `เมื่อ: ${vars.occurredAt.trim()}` : '',
+      'หากคุณไม่ได้ทำการเปลี่ยนแปลงนี้ กรุณาติดต่อฝ่ายช่วยเหลือทันที อาจมีผู้อื่นเข้าถึงบัญชีของคุณ',
+    ],
+  },
+  'security.new_sign_in': {
+    subject: () => 'มีการเข้าสู่ระบบบัญชี GoGoCash ของคุณ',
+    lines: (vars) => [
+      'มีการเข้าสู่ระบบบัญชีของคุณ',
+      vars.detail?.trim() ? `รายละเอียด: ${vars.detail.trim()}` : '',
+      vars.occurredAt?.trim() ? `เมื่อ: ${vars.occurredAt.trim()}` : '',
+      'หากไม่ใช่คุณ กรุณาเปลี่ยนวิธีเข้าสู่ระบบและติดต่อฝ่ายช่วยเหลือ',
+    ],
+  },
+};
+
+/* -------------------------------------------------------------------------- */
+/* Vietnamese                                                                  */
+/* -------------------------------------------------------------------------- */
+
+const viMoney = (vars: NotificationEventVars) => money(vars, 'số dư của bạn');
+const viReference = (vars: NotificationEventVars) =>
+  referenceLine(vars, 'Mã tham chiếu');
+
+const vi: Partial<NotificationLocaleCopy> = {
+  'cashback.tracked': {
+    subject: (vars) => `Đã ghi nhận ${viMoney(vars)} hoàn tiền`,
+    lines: (vars) => [
+      `Đơn hàng của bạn tại ${vars.merchant?.trim() || 'cửa hàng đối tác'} đã được ghi nhận.`,
+      `Hoàn tiền đang chờ xử lý: ${viMoney(vars)}.`,
+      'Khoản này sẽ rút được sau khi cửa hàng xác nhận đơn hàng.',
+      ...viReference(vars),
+    ],
+  },
+  'cashback.confirmed': {
+    subject: (vars) => `Đã xác nhận ${viMoney(vars)} hoàn tiền`,
+    lines: (vars) => [
+      `Tin vui — khoản hoàn tiền ${viMoney(vars)} từ ${vars.merchant?.trim() || 'cửa hàng đối tác'} đã được xác nhận.`,
+      'Khoản này đã được cộng vào số dư có thể rút của bạn.',
+      ...viReference(vars),
+    ],
+  },
+  'withdrawal.requested': {
+    subject: (vars) => `Chúng tôi đã nhận yêu cầu rút ${viMoney(vars)} của bạn`,
+    lines: (vars) => [
+      `Yêu cầu rút ${viMoney(vars)} của bạn đang trong hàng chờ xử lý.`,
+      `Phương thức rút tiền: ${vars.method?.trim() || 'phương thức đã lưu trong tài khoản của bạn'}.`,
+      'Chúng tôi sẽ thông báo lại khi yêu cầu được duyệt và khi tiền được chi trả.',
+      ...viReference(vars),
+    ],
+  },
+  'withdrawal.approved': {
+    subject: (vars) => `Yêu cầu rút ${viMoney(vars)} của bạn đã được duyệt`,
+    lines: (vars) => [
+      `Yêu cầu rút ${viMoney(vars)} của bạn đã được duyệt.`,
+      'Khoản tiền đang được chuyển đi — chúng tôi sẽ xác nhận khi giao dịch hoàn tất.',
+      ...viReference(vars),
+    ],
+  },
+  'withdrawal.paid': {
+    subject: (vars) => `Đã chi trả ${viMoney(vars)}`,
+    lines: (vars) => [
+      `Chúng tôi đã chuyển ${viMoney(vars)} đến tài khoản nhận tiền của bạn.`,
+      `Phương thức: ${vars.method?.trim() || 'phương thức đã lưu trong tài khoản của bạn'}.`,
+      ...viReference(vars),
+    ],
+  },
+  'withdrawal.rejected': {
+    subject: (vars) =>
+      `Không thể hoàn tất yêu cầu rút ${viMoney(vars)} của bạn`,
+    lines: (vars) => [
+      `Yêu cầu rút ${viMoney(vars)} của bạn chưa được hoàn tất.`,
+      `Lý do: ${vars.reason?.trim() || 'không xác minh được khoản chi trả'}.`,
+      'Số dư của bạn không bị trừ. Bạn có thể gửi lại yêu cầu rút tiền.',
+      ...viReference(vars),
+    ],
+  },
+  'quest.points_earned': {
+    subject: (vars) => `Bạn đã nhận ${vars.points?.trim() || 'điểm mới'} điểm`,
+    lines: (vars) => [
+      `${vars.questName?.trim() || 'Một nhiệm vụ'} đã hoàn thành.`,
+      `Điểm được cộng: ${vars.points?.trim() || 'xem số dư điểm của bạn'}.`,
+      ...viReference(vars),
+    ],
+  },
+  'referral.bonus_credited': {
+    subject: (vars) =>
+      `Giới thiệu bạn bè mang về cho bạn ${vars.points?.trim() || 'điểm thưởng'} điểm`,
+    lines: (vars) => [
+      'Một người bạn giới thiệu vừa nhận hoàn tiền, nên chúng tôi đã cộng điểm thưởng giới thiệu cho bạn.',
+      `Điểm thưởng: ${vars.points?.trim() || 'xem số dư điểm của bạn'}.`,
+      ...viReference(vars),
+    ],
+  },
+  'security.email_changed': {
+    subject: () => 'Email tài khoản GoGoCash của bạn đã được thay đổi',
+    lines: (vars) => [
+      'Địa chỉ này hiện là email đã xác minh của tài khoản GoGoCash của bạn.',
+      vars.occurredAt?.trim() ? `Thời điểm: ${vars.occurredAt.trim()}` : '',
+      'Nếu bạn không thực hiện thay đổi này, hãy liên hệ bộ phận hỗ trợ ngay — có thể người khác đang truy cập tài khoản của bạn.',
+    ],
+  },
+  'security.new_sign_in': {
+    subject: () => 'Có phiên đăng nhập mới vào tài khoản GoGoCash của bạn',
+    lines: (vars) => [
+      'Tài khoản của bạn vừa được đăng nhập.',
+      vars.detail?.trim() ? `Chi tiết: ${vars.detail.trim()}` : '',
+      vars.occurredAt?.trim() ? `Thời điểm: ${vars.occurredAt.trim()}` : '',
+      'Nếu đây không phải bạn, hãy đổi phương thức đăng nhập và liên hệ bộ phận hỗ trợ.',
+    ],
+  },
+};
+
+/* -------------------------------------------------------------------------- */
+/* Sign-off (email only)                                                       */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Trailing opt-out block appended to the plain-text body. Not part of `lines`
+ * (the branded template renders its own fine print) and never part of a push
+ * payload, where there is no room and no opt-out link.
+ */
+const SIGN_OFF: Record<UserLocale, readonly string[]> = {
+  en: [
+    '',
+    'You are receiving this because email notifications are switched on for your GoGoCash account.',
+    'You can turn them off any time in Account Settings.',
+  ],
+  th: [
+    '',
+    'คุณได้รับอีเมลนี้เพราะเปิดการแจ้งเตือนทางอีเมลไว้สำหรับบัญชี GoGoCash ของคุณ',
+    'คุณสามารถปิดการแจ้งเตือนได้ทุกเมื่อที่การตั้งค่าบัญชี',
+  ],
+  vi: [
+    '',
+    'Bạn nhận được email này vì thông báo qua email đang được bật cho tài khoản GoGoCash của bạn.',
+    'Bạn có thể tắt bất cứ lúc nào trong Cài đặt tài khoản.',
+  ],
+};
+
+export const NOTIFICATION_COPY_CATALOG: Readonly<
+  Record<UserLocale, Partial<NotificationLocaleCopy>>
+> = { en, th, vi };
+
+/* -------------------------------------------------------------------------- */
+/* Rendering                                                                   */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Which locale actually has copy for this key.
+ *
+ * Falls back whole-message rather than per-string: a half-Thai, half-English
+ * email reads like a bug, so an untranslated key renders entirely in English.
+ */
+function resolveEntry(
+  key: NotificationEventKey,
+  requested: UserLocale,
+): { locale: UserLocale; entry: NotificationCopyEntry } {
+  const entry = NOTIFICATION_COPY_CATALOG[requested]?.[key];
+  if (entry) return { locale: requested, entry };
+  return { locale: DEFAULT_USER_LOCALE, entry: en[key] };
+}
+
+function nonEmptyLines(
+  entry: NotificationCopyEntry,
+  vars: NotificationEventVars,
+): readonly string[] {
+  return entry.lines(vars).filter((line) => line.trim().length > 0);
+}
+
+/**
+ * Render one notification into every shape a transport needs.
+ *
+ * `locale` accepts anything (`undefined`, `'th-TH'`, a stale device tag) and is
+ * normalised; unknown input degrades to English instead of failing the send.
+ * A locale that is known but has no copy for `key` also degrades to English,
+ * and the returned `locale` reports which language the caller actually got.
+ *
+ * Never throws and never returns an empty subject or an empty body: if a
+ * translation somehow renders blank, the English entry is used, and if that
+ * were also blank the subject is reused as the body.
+ */
+export function renderNotificationCopy(
+  key: NotificationEventKey,
+  vars: NotificationEventVars = {},
+  locale?: string | null,
+): RenderedNotificationCopy {
+  const requested = normalizeUserLocale(locale);
+  let resolved = resolveEntry(key, requested);
+
+  let subject = resolved.entry.subject(vars).trim();
+  let lines = nonEmptyLines(resolved.entry, vars);
+
+  // Defence in depth: a translation that renders to nothing is treated the same
+  // as a missing one. An empty money notification is worse than an English one.
+  if (
+    (!subject || lines.length === 0) &&
+    resolved.locale !== DEFAULT_USER_LOCALE
+  ) {
+    resolved = { locale: DEFAULT_USER_LOCALE, entry: en[key] };
+    subject = resolved.entry.subject(vars).trim();
+    lines = nonEmptyLines(resolved.entry, vars);
+  }
+  if (!subject) {
+    subject = lines[0] ?? key;
+  }
+  if (lines.length === 0) {
+    lines = [subject];
+  }
+
+  return {
+    locale: resolved.locale,
+    subject,
+    lines,
+    text: [...lines, ...SIGN_OFF[resolved.locale]].join('\n'),
+    push: { title: subject, body: lines.join(' ') },
+  };
+}

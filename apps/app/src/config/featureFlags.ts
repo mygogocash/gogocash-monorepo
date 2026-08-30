@@ -268,6 +268,30 @@ export function isWebMcpEnabled(): boolean {
   return resolveWebMcpEnabled(process.env.EXPO_PUBLIC_ENABLE_WEBMCP);
 }
 
+// ── Push notifications (device registration) ────────────────────────────────
+// Fail-closed like WebMCP above, and INVERTING this file's default-ON contract,
+// because the failure mode runs the other way round. The default-ON rule exists
+// so an omitted Docker ARG cannot hide a surface that already shipped. Here an
+// omitted var would make the app ask every customer for the OS notification
+// permission — a one-shot prompt that, once denied, cannot be re-asked from
+// inside the app on either platform. A permission we can only burn once has to
+// fail closed: ONLY the literal "1" enables it, and unset means disabled.
+//
+// This flag gates ASKING and REGISTERING, not sending. The server keeps its own
+// kill switch and `NotificationPreference.push_enabled` is the member's opt-in,
+// so all three must be on before anything is delivered.
+export function resolvePushNotificationsEnabled(
+  value: string | undefined,
+): boolean {
+  return value === "1";
+}
+
+export function isPushNotificationsEnabled(): boolean {
+  return resolvePushNotificationsEnabled(
+    process.env.EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS,
+  );
+}
+
 // Which profile menu hrefs are hidden by which flag. Shared by ALL
 // profileHubMenuItems consumers (profile hub, desktop rail, account popover) so
 // no menu surface can be missed when a flag flips.

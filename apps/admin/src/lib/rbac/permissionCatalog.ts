@@ -546,6 +546,34 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     routes: ["/coupon"],
     implies: [viewOf("coupon")],
   }),
+  "notification:view": entry({
+    id: "notification:view",
+    label: "View notification campaigns",
+    description:
+      "See push notification campaigns, their audience, and their send history.",
+    risk: "low",
+    category: "engagement",
+    resource: "notification",
+    routes: ["/notifications"],
+  }),
+  "notification:manage": entry({
+    id: "notification:manage",
+    label: "Manage and send notification campaigns",
+    description:
+      "Compose campaigns and send them as a push notification to a resolved audience.",
+    includes: [
+      "Create/edit a campaign",
+      "Send to every matching member",
+      "Cancel a send in progress",
+    ],
+    // The only surface that can notify the whole member base at once, and a
+    // wrong send cannot be recalled — the same tier as sending a customer reply.
+    risk: "high",
+    category: "engagement",
+    resource: "notification",
+    routes: ["/notifications"],
+    implies: [viewOf("notification")],
+  }),
   "quest:view": entry({
     id: "quest:view",
     label: "View quests",

@@ -31,6 +31,20 @@ server {
         try_files $uri =404;
     }
 
+    # Web push service worker. MUST NOT be cached: browsers re-check /sw.js on
+    # navigation, so a cached copy pins the origin to an old worker and keeps
+    # handling pushes with pre-deploy logic. Scope is the whole origin because
+    # the file is served from the root — a worker under a subdirectory would
+    # silently receive no pushes for the rest of the app.
+    location = /sw.js {
+        default_type application/javascript;
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options "nosniff" always;
+        # Never fall through to the SPA shell: an index.html served as the worker
+        # fails to parse, and the failure is invisible from inside the app.
+        try_files $uri =404;
+    }
+
     location = /favicon.ico {
         default_type image/x-icon;
         expires 7d;

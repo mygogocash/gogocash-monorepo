@@ -8,6 +8,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { normalizeUserLocale, type UserLocale } from '@gogocash/contracts';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { getAdminAuth } from 'src/auth/firebase-admin.provider';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
@@ -770,6 +771,42 @@ export class UserService {
       purged += 1;
     }
     return purged;
+  }
+
+  /**
+   * Persist the language we write to this member in (`PATCH /user/locale`).
+   *
+   * Its own method rather than an entry in `SELF_EDITABLE_PROFILE_FIELDS`,
+   * because the client calls it on every language change and at sign-in: a
+   * narrow single-field update cannot be widened into a profile write by a
+   * hostile body, and it keeps a high-frequency preference write off the
+   * allowlist path that guards financial fields.
+   *
+   * Normalizes on the way in AND on the way out. In: a client may send a
+   * region-tagged tag. Out: a document predating `User.locale` has no value at
+   * all, and that must read as `en` — which is why this never throws for a
+   * legacy row.
+   */
+  async updateLocale(
+    id: string,
+    locale: string,
+  ): Promise<{ locale: UserLocale }> {
+    const trimmed = String(id ?? '').trim();
+    if (!EXACT_OBJECT_ID_HEX.test(trimmed)) {
+      throw new BadRequestException('Invalid user id');
+    }
+    const normalized = normalizeUserLocale(locale);
+    const updated = await this.userModel
+      .findOneAndUpdate(
+        { _id: new Types.ObjectId(trimmed) },
+        { $set: { locale: normalized } },
+        { returnDocument: 'after' },
+      )
+      .lean();
+    if (!updated) {
+      throw new UnauthorizedException('User not found');
+    }
+    return { locale: normalizeUserLocale(updated.locale) };
   }
 
   updateCountry(updateCountryDto: UpdateCountryDto, id: string) {

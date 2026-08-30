@@ -8,10 +8,22 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { NotificationController } from './notification.controller';
 import { NotificationPreferenceService } from './notification-preference.service';
 import { NotificationService } from './notification.service';
+import { ExpoPushAdapter } from './expo-push.adapter';
+import { ExpoReceiptReconcilerService } from './expo-receipt-reconciler.service';
+import { PushDeviceService } from './push-device.service';
+import { PushDispatcherService } from './push-dispatcher.service';
+import { PushOutboxConsumerService } from './push-outbox-consumer.service';
+import { WebPushAdapter } from './web-push.adapter';
+import { PushOutbox, PushOutboxSchema } from './schemas/push-outbox.schema';
+import {
+  ExpoPushReceipt,
+  ExpoPushReceiptSchema,
+} from './schemas/expo-push-receipt.schema';
 import {
   NotificationDelivery,
   NotificationDeliverySchema,
 } from './schemas/notification-delivery.schema';
+import { PushDevice, PushDeviceSchema } from './schemas/push-device.schema';
 import {
   NotificationPreference,
   NotificationPreferenceSchema,
@@ -29,15 +41,30 @@ import {
         schema: NotificationPreferenceSchema,
       },
       { name: NotificationDelivery.name, schema: NotificationDeliverySchema },
+      { name: PushDevice.name, schema: PushDeviceSchema },
+      { name: PushOutbox.name, schema: PushOutboxSchema },
+      { name: ExpoPushReceipt.name, schema: ExpoPushReceiptSchema },
     ]),
   ],
   controllers: [NotificationController],
   providers: [
     NotificationService,
     NotificationPreferenceService,
+    PushDeviceService,
+    ExpoPushAdapter,
+    ExpoReceiptReconcilerService,
+    WebPushAdapter,
+    PushDispatcherService,
+    // Drains `push_outbox` on an @Interval. Gated by CRON_ENABLED (which stack
+    // owns it) AND by PUSH_ENABLED (whether push happens at all).
+    PushOutboxConsumerService,
     FirebaseAuthGuard,
   ],
   // Exported so money paths (withdraw, cashback reconciliation) can dispatch.
-  exports: [NotificationService],
+  // `PushDeviceService` joins it so the dispatcher can read a member's devices
+  // without a second model registration; `PushDispatcherService` is exported for
+  // the campaign fan-out, which sends to one member at a time from its own
+  // leased outbox job.
+  exports: [NotificationService, PushDeviceService, PushDispatcherService],
 })
 export class NotificationModule {}

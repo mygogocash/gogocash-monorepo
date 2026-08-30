@@ -30,6 +30,7 @@ import { CompareModule } from './compare/compare.module';
 import { QuestTaskEngineModule } from './quest-task-engine/quest-task-engine.module';
 import { NotificationModule } from './notification/notification.module';
 import { AppOpenPopupModule } from './app-open-popup/app-open-popup.module';
+import { NotificationCampaignModule } from './notification-campaign/notification-campaign.module';
 import { PartnerModule } from './partner/partner.module';
 import { LegalDocumentModule } from './legal-documents/legal-document.module';
 import { AppChromeModule } from './app-chrome/app-chrome.module';
@@ -60,6 +61,7 @@ import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
     GolinkModule,
     QuestTaskEngineModule,
     NotificationModule,
+    NotificationCampaignModule,
     AppOpenPopupModule,
     ConfigModule.forRoot({
       load: [envConfig],

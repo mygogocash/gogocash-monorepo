@@ -49,6 +49,34 @@ describe('notification event catalog', () => {
     );
   });
 
+  it('catalog > lists push on exactly the intended live transactional events', () => {
+    const pushEvents = NOTIFICATION_EVENT_KEYS.filter((key) =>
+      NOTIFICATION_EVENT_CATALOG[key].channels.includes('push'),
+    );
+
+    expect(pushEvents.sort()).toEqual(
+      [
+        'cashback.confirmed',
+        'quest.points_earned',
+        'referral.bonus_credited',
+        'withdrawal.approved',
+        'withdrawal.paid',
+        'withdrawal.rejected',
+      ].sort(),
+    );
+  });
+
+  it('catalog > keeps unwired and always-send security events off push', () => {
+    for (const key of [
+      'cashback.tracked',
+      'withdrawal.requested',
+      'security.email_changed',
+      'security.new_sign_in',
+    ] as const) {
+      expect(NOTIFICATION_EVENT_CATALOG[key].channels).toEqual(['email']);
+    }
+  });
+
   it('render > given a withdrawal.paid payload > then subject and bodies interpolate it', () => {
     const rendered = renderNotificationEvent('withdrawal.paid', {
       amount: '25.00',

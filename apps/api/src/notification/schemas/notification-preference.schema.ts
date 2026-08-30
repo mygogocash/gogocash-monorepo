@@ -27,6 +27,21 @@ export class NotificationPreference {
    */
   @Prop({ type: Boolean, required: true, default: false })
   line_enabled: boolean;
+
+  /**
+   * Push opt-in. Defaults to `false`, like every other channel, and for the same
+   * reason: a member who has never seen the toggle has never asked to be
+   * notified, and a missing document already reads as opted out. Defaulting to
+   * `true` here would silently enrol the entire existing user base the moment a
+   * push transport landed.
+   *
+   * Storable before it is deliverable — the device registry and the transport
+   * arrive in later phases — so `NotificationPreferenceService` reports this
+   * channel as `available: false` until then, and no catalog entry lists `push`
+   * in its `channels`. Both fences must be lifted before anything sends.
+   */
+  @Prop({ type: Boolean, required: true, default: false })
+  push_enabled: boolean;
 }
 
 export const NotificationPreferenceSchema = SchemaFactory.createForClass(

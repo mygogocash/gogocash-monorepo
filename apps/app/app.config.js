@@ -253,6 +253,9 @@ const mobileExpoConfig = ({ config }) => ({
   // receive this JS — they have no Apple module to call, so the button would
   // render and then fault. runtimeVersion follows appVersion, which is what
   // keeps that from happening.
+  // 1.0.5: adds the expo-notifications native module. 1.0.4 binaries do not
+  // contain it; runtimeVersion follows appVersion so this JS never OTAs onto
+  // them. A native EAS rebuild is required before publishing this runtime.
   // 1.0.4: adds expo-document-picker so GoGoSpend can pick CSV/XLS/slip
   // files in the store binary. 1.0.3 binaries do not contain that module;
   // runtimeVersion follows appVersion so this JS never OTAs onto them.
@@ -265,7 +268,7 @@ const mobileExpoConfig = ({ config }) => ({
   // ASC already has 1.0.2 Prepare for Submission; 0.9.0 (26) was rejected
   // (Apple 90062 / 90186). runtimeVersion follows appVersion, so this also
   // isolates OTA from 0.9.0 binaries.
-  version: "1.0.4",
+  version: "1.0.5",
   // OTA: native builds with the same app version receive eas update bundles.
   // `production-gogopass` is the exact exception: native release only until
   // its dedicated channel has guarded branch + RevenueCat environment tooling.

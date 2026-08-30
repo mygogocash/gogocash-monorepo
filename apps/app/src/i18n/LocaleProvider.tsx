@@ -11,9 +11,11 @@ import { Platform } from "react-native";
 import { IntlProvider } from "react-intl";
 
 import { setAnalyticsLocale } from "@mobile/analytics/analyticsAmbient";
+import { subscribeMobileSessionChange } from "@mobile/auth/session";
 import { detectDeviceRegion } from "@mobile/i18n/detectDeviceRegion";
 import { DEFAULT_LOCALE, isSupportedLocale, type Locale, resolveLocale } from "@mobile/i18n/locales";
 import { readStoredLocale, readStoredLocaleSync, writeStoredLocale } from "@mobile/i18n/localeStorage";
+import { syncUserLocale } from "@mobile/i18n/localeSync";
 import { MESSAGES } from "@mobile/i18n/messages";
 import { readStoredRegion, readStoredRegionSync, writeStoredRegion } from "@mobile/i18n/regionStorage";
 import {
@@ -118,6 +120,22 @@ export function LocaleProvider({ children }: PropsWithChildren) {
     // Runs once on mount; state vars only read to short-circuit when already seeded.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Server-side copy (notification bodies, emails) renders from `User.locale`,
+  // which only exists if the client tells the API about it. Sync on every
+  // resolved locale AND on every session change: the session subscription is
+  // what covers sign-in, where the account may never have had a locale written
+  // at all. Best-effort — `syncUserLocale` swallows its own failures and skips
+  // while signed out, so this can never affect the render.
+  useEffect(() => {
+    if (locale === null) {
+      return;
+    }
+    void syncUserLocale(locale);
+    return subscribeMobileSessionChange(() => {
+      void syncUserLocale(locale);
+    });
+  }, [locale]);
 
   const value = useMemo<LocaleContextValue | null>(
     () =>

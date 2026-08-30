@@ -5601,6 +5601,11 @@ function requiredWritePermission(
     return "quest:manage";
   }
 
+  // Push notification campaigns: compose, send, cancel.
+  if (p0 === "admin" && p1 === "notification-campaigns") {
+    return "notification:manage";
+  }
+
   // Banners (incl. the app-open modal popup set and its artwork upload).
   if (
     joined === "admin/banner-home" ||

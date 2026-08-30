@@ -9,6 +9,7 @@ import {
 const serverState = {
   email: { enabled: true, available: true, comingSoon: false },
   line: { enabled: false, available: false, comingSoon: true },
+  push: { enabled: false, available: true, comingSoon: false },
 };
 
 describe("createNotificationsApi", () => {
@@ -35,10 +36,10 @@ describe("createNotificationsApi", () => {
 describe("coerceNotificationPreferences", () => {
   it("given a non-object payload > then it falls back to everything off", () => {
     expect(coerceNotificationPreferences(null)).toEqual(
-      notificationPreferencesFallback
+      notificationPreferencesFallback,
     );
     expect(coerceNotificationPreferences("nope")).toEqual(
-      notificationPreferencesFallback
+      notificationPreferencesFallback,
     );
   });
 
@@ -48,17 +49,28 @@ describe("coerceNotificationPreferences", () => {
     expect(coerceNotificationPreferences({ email: {} })).toEqual({
       email: { enabled: false, available: false, comingSoon: false },
       line: notificationPreferencesFallback.line,
+      push: notificationPreferencesFallback.push,
     });
   });
 
   it("given truthy-but-not-true values > then they do not count as enabled", () => {
     expect(
       coerceNotificationPreferences({ email: { enabled: "yes", available: 1 } })
-        .email
+        .email,
     ).toEqual({ enabled: false, available: false, comingSoon: false });
   });
 
   it("given the real server shape > then it passes through unchanged", () => {
     expect(coerceNotificationPreferences(serverState)).toEqual(serverState);
+  });
+
+  it("given a partial push payload > then it remains opted out", () => {
+    expect(
+      coerceNotificationPreferences({ push: { available: true } }).push,
+    ).toEqual({
+      enabled: false,
+      available: true,
+      comingSoon: false,
+    });
   });
 });
