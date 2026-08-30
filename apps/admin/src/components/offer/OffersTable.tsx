@@ -38,10 +38,10 @@ import MintabilityBadge from "./MintabilityBadge";
 import TrackingHopBadge from "./TrackingHopBadge";
 import { OFFER_THUMB_SIZES } from "./offerMedia";
 import { usePermissions } from "@/hooks/usePermissions";
+import { useLiveMarketFilterOptions } from "@/hooks/useLiveMarketFilterOptions";
 import { OFFERS_COUNTRY_FILTER_OPTIONS } from "@/lib/offerCountries";
-import { filterCountryOptions, filterMarketOptions } from "@/lib/rbac/geoScope";
+import { filterCountryOptions } from "@/lib/rbac/geoScope";
 import {
-  MARKET_FILTER_OPTIONS,
   hasInvalidMarketParam,
   parseMarketFilter,
   pathWithMarket,
@@ -106,10 +106,7 @@ export default function OffersTable({
     OFFERS_COUNTRY_FILTER_OPTIONS,
     countrySet,
   );
-  const marketFilterOptions = filterMarketOptions(
-    MARKET_FILTER_OPTIONS,
-    countrySet,
-  );
+  const { options: marketFilterOptions } = useLiveMarketFilterOptions();
   const router = useRouter();
   const [form, setForm] = useState<OfferRequestForm>(emptyOfferRequestForm());
   const queryClient = useQueryClient();

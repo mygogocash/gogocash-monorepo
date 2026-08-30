@@ -18,14 +18,14 @@ import { planCycle, CYCLE_LABEL, CYCLE_BADGE } from "@/lib/subscriptionCycle";
 import { tierFromScore, CREDIT_TIER_BADGE } from "@/lib/creditTier";
 import { isCreditScoreEnabled, isGoGoPassEnabled } from "@/config/featureFlags";
 import {
-  MARKET_FILTER_OPTIONS,
   hasInvalidMarketParam,
   marketCellLabel,
   parseMarketFilter,
   pathWithMarket,
 } from "@/lib/marketFilter";
 import { usePermissions } from "@/hooks/usePermissions";
-import { canFetchForCountrySet, filterMarketOptions } from "@/lib/rbac";
+import { useLiveMarketFilterOptions } from "@/hooks/useLiveMarketFilterOptions";
+import { canFetchForCountrySet } from "@/lib/rbac";
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
@@ -94,10 +94,7 @@ export default function UsersTable() {
   const actionsDropdownRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const { countrySet = "all" } = usePermissions();
-  const marketFilterOptions = filterMarketOptions(
-    MARKET_FILTER_OPTIONS,
-    countrySet,
-  );
+  const { options: marketFilterOptions } = useLiveMarketFilterOptions();
   const [users, setUsers] = useState<RegularUser[]>([]);
   const [pagination, setPagination] = useState({
     page: 1,

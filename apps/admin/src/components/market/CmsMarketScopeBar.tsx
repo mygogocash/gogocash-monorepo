@@ -1,12 +1,19 @@
 "use client";
 
-import Link from "next/link";
+import Autocomplete from "@mui/material/Autocomplete";
+import TextField from "@mui/material/TextField";
+import { useRouter } from "next/navigation";
+import { useMemo } from "react";
 
+import { useLiveMarketFilterOptions } from "@/hooks/useLiveMarketFilterOptions";
 import {
-  MARKET_FILTERS,
-  MARKET_LABEL,
+  mergeAutocompleteTextFieldSlotProps,
+  offerAutocompletePopperSlotProps,
+} from "@/lib/offerAutocompleteUi";
+import {
   pathWithMarket,
   type MarketFilter,
+  type MarketFilterOption,
 } from "@/lib/marketFilter";
 
 export default function CmsMarketScopeBar({
@@ -18,25 +25,40 @@ export default function CmsMarketScopeBar({
   search: string;
   market: MarketFilter;
 }) {
+  const router = useRouter();
+  const { options, loading } = useLiveMarketFilterOptions();
+
+  const scopeOptions = useMemo(
+    () => options.filter((option) => option.value !== ""),
+    [options],
+  );
+
+  const selected =
+    scopeOptions.find((option) => option.value === market) ?? undefined;
+
   return (
-    <div className="flex flex-wrap gap-2" role="navigation" aria-label="Market">
-      {MARKET_FILTERS.map((code) => {
-        const active = code === market;
-        return (
-          <Link
-            key={code}
-            href={pathWithMarket(pathname, search, code)}
-            className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
-              active
-                ? "bg-brand-500 text-white"
-                : "bg-gray-100 text-gray-700 dark:bg-white/10 dark:text-gray-300"
-            }`}
-            aria-current={active ? "page" : undefined}
-          >
-            {code} — {MARKET_LABEL[code]}
-          </Link>
-        );
-      })}
+    <div className="max-w-md" role="navigation" aria-label="Market">
+      <Autocomplete
+        options={scopeOptions}
+        value={selected}
+        loading={loading}
+        disableClearable
+        getOptionLabel={(option: MarketFilterOption) => option.label}
+        isOptionEqualToValue={(a, b) => a.value === b.value}
+        onChange={(_event, next) => {
+          if (!next) return;
+          router.push(pathWithMarket(pathname, search, next.value));
+        }}
+        slotProps={offerAutocompletePopperSlotProps}
+        renderInput={(params) => (
+          <TextField
+            {...params}
+            size="small"
+            placeholder="Search market…"
+            slotProps={mergeAutocompleteTextFieldSlotProps(params, "Market")}
+          />
+        )}
+      />
     </div>
   );
 }

@@ -26,14 +26,14 @@ import {
 } from "@/lib/withdrawStatusFilter";
 import { withdrawWalletLabel } from "@/lib/withdrawRowDisplay";
 import {
-  MARKET_FILTER_OPTIONS,
   hasInvalidMarketParam,
   marketCellLabel,
   parseMarketFilter,
   pathWithMarket,
 } from "@/lib/marketFilter";
 import { usePermissions } from "@/hooks/usePermissions";
-import { canFetchForCountrySet, filterMarketOptions } from "@/lib/rbac";
+import { useLiveMarketFilterOptions } from "@/hooks/useLiveMarketFilterOptions";
+import { canFetchForCountrySet } from "@/lib/rbac";
 import type { WithdrawRequestForm } from "./types";
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { AdminListCard } from "@/components/common/AdminListCard";
@@ -43,10 +43,7 @@ export default function WithdrawTable() {
   const cardList = useAdminCardList();
   const { loading, error, getWithdraws, clearError } = useApi();
   const { countrySet = "all" } = usePermissions();
-  const marketFilterOptions = filterMarketOptions(
-    MARKET_FILTER_OPTIONS,
-    countrySet,
-  );
+  const { options: marketFilterOptions } = useLiveMarketFilterOptions();
   const [openModal, setOpenModal] = useState<DataWithdrawsList | boolean>(
     false,
   );

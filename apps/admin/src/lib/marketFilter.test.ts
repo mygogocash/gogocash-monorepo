@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   MARKET_FILTERS,
   MARKET_FILTER_OPTIONS,
+  buildMarketFilterOptions,
   hasInvalidMarketParam,
   marketCellLabel,
   marketDisplayName,
@@ -82,6 +83,18 @@ describe("MARKET_FILTER_OPTIONS", () => {
       "MY",
       "MM",
     ]);
+  });
+});
+
+describe("buildMarketFilterOptions", () => {
+  it("keeps seeded order and appends Create-country codes", () => {
+    const options = buildMarketFilterOptions([
+      { iso2: "BR", name: "Brazil" },
+      { iso2: "TH", name: "Thailand" },
+      { iso2: "VN", name: "Vietnam" },
+    ]);
+    expect(options.map((o) => o.value)).toEqual(["", "TH", "VN", "BR"]);
+    expect(options.find((o) => o.value === "BR")?.label).toBe("BR — Brazil");
   });
 });
 

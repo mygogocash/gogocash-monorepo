@@ -21,14 +21,14 @@ import {
   isReleasableOriginalConversionStatus,
 } from "@/lib/conversionStatus";
 import {
-  MARKET_FILTER_OPTIONS,
   hasInvalidMarketParam,
   marketCellLabel,
   parseMarketFilter,
   pathWithMarket,
 } from "@/lib/marketFilter";
 import { usePermissions } from "@/hooks/usePermissions";
-import { canFetchForCountrySet, filterMarketOptions } from "@/lib/rbac";
+import { useLiveMarketFilterOptions } from "@/hooks/useLiveMarketFilterOptions";
+import { canFetchForCountrySet } from "@/lib/rbac";
 import { formatIngestFxRate, hasIngestFxPin } from "@/lib/conversionIngestFx";
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { AdminListCard } from "@/components/common/AdminListCard";
@@ -40,10 +40,7 @@ export default function ConversionTable() {
   const searchParams = useSearchParams();
   const { loading, error, getConversion, clearError } = useApi();
   const { countrySet = "all" } = usePermissions();
-  const marketFilterOptions = filterMarketOptions(
-    MARKET_FILTER_OPTIONS,
-    countrySet,
-  );
+  const { options: marketFilterOptions } = useLiveMarketFilterOptions();
 
   const [lists, setLists] = useState<ResponseConversion>();
   const [conversionId, setConversionId] = useState<string>("");

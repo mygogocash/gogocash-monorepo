@@ -12,8 +12,7 @@ import {
 import { apiClient } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { usePermissions } from "@/hooks/usePermissions";
-import { filterMarketOptions } from "@/lib/rbac";
-import { MARKET_FILTER_OPTIONS } from "@/lib/marketFilter";
+import { useLiveMarketFilterOptions } from "@/hooks/useLiveMarketFilterOptions";
 import type { Offer, TopBrandConfigEntry } from "@/types/api";
 import {
   brandSearchOptionLabel,
@@ -72,12 +71,9 @@ function ordersEqual(a: string[], b: string[]): boolean {
 
 export default function TopBrandManagementPanel() {
   const queryClient = useQueryClient();
-  const { can, countrySet = "all" } = usePermissions();
+  const { can } = usePermissions();
   const canManageBrands = can("brands:manage");
-  const marketFilterOptions = filterMarketOptions(
-    MARKET_FILTER_OPTIONS,
-    countrySet,
-  );
+  const { options: marketFilterOptions } = useLiveMarketFilterOptions();
   const [market, setMarket] = useState("");
   /** When non-null, unsaved edits for that device; otherwise use server order. */
   const [draftOrderDesktop, setDraftOrderDesktop] = useState<string[] | null>(

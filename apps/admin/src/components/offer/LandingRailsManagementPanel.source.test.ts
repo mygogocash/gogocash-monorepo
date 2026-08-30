@@ -25,7 +25,7 @@ describe("LandingRailsManagementPanel wiring", () => {
     );
     expect(panelSource).toContain("apiClient.saveLandingRails(");
     expect(panelSource).toContain("market || undefined");
-    expect(panelSource).toContain("filterMarketOptions");
+    expect(panelSource).toContain("useLiveMarketFilterOptions");
     expect(panelSource).toContain("landing-rails-market");
   });
 

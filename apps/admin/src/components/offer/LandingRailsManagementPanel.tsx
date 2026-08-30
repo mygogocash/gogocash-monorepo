@@ -12,8 +12,7 @@ import {
 import { apiClient } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { usePermissions } from "@/hooks/usePermissions";
-import { filterMarketOptions } from "@/lib/rbac";
-import { MARKET_FILTER_OPTIONS } from "@/lib/marketFilter";
+import { useLiveMarketFilterOptions } from "@/hooks/useLiveMarketFilterOptions";
 import type { LandingRailAdmin, Offer } from "@/types/api";
 import {
   brandSearchOptionLabel,
@@ -340,12 +339,9 @@ function RailEditor({
 
 export default function LandingRailsManagementPanel() {
   const queryClient = useQueryClient();
-  const { can, countrySet = "all" } = usePermissions();
+  const { can } = usePermissions();
   const canManageBrands = can("brands:manage");
-  const marketFilterOptions = filterMarketOptions(
-    MARKET_FILTER_OPTIONS,
-    countrySet,
-  );
+  const { options: marketFilterOptions } = useLiveMarketFilterOptions();
   const [market, setMarket] = useState("");
 
   const [draft, setDraft] = useState<RailDraft[] | null>(null);

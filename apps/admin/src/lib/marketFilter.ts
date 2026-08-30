@@ -71,13 +71,35 @@ export function orderedMarketCodes(codes: Iterable<string>): string[] {
 }
 
 /** Options for the shared market <select>. Empty value means "no filter". */
-export const MARKET_FILTER_OPTIONS = [
+export type MarketFilterOption = { value: string; label: string };
+
+export const MARKET_FILTER_OPTIONS: readonly MarketFilterOption[] = [
   { value: "", label: "All markets" },
   ...MARKET_FILTERS.map((value) => ({
     value,
     label: `${value} — ${MARKET_LABEL[value]}`,
   })),
-] as const;
+];
+
+/**
+ * Build market filter options from a live country registry (or any list).
+ * Seeded codes stay first via `orderedMarketCodes`.
+ */
+export function buildMarketFilterOptions(
+  countries: readonly { iso2: string; name: string }[],
+): MarketFilterOption[] {
+  const byIso2 = new Map(
+    countries.map((country) => [country.iso2, country.name] as const),
+  );
+  const codes = orderedMarketCodes(byIso2.keys());
+  return [
+    { value: "", label: "All markets" },
+    ...codes.map((value) => ({
+      value,
+      label: `${value} — ${byIso2.get(value) ?? marketDisplayName(value)}`,
+    })),
+  ];
+}
 
 export function parseMarketFilter(
   value: string | null | undefined,
