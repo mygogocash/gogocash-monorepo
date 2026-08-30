@@ -1,4 +1,5 @@
 import {
+  type CountryRecord,
   type WithdrawFeeRateLike,
   resolveWithdrawFeeRule,
 } from '@gogocash/contracts';
@@ -102,16 +103,24 @@ export function remainingWithdrawFeeCouponUses(
  * Precedence lives in `@gogocash/contracts` so this server and the customer
  * app's `resolveWithdrawFeeAndMin` mirror cannot disagree about what a member
  * will be charged. Summary (founder decision 2026-08-16, #1905):
- * non-default-market region rule > global override > per-currency scalar.
- * Thailand never reads a region rule, which keeps live Thai fees fixed even if
- * a TH row was authored into `withdraw_regions` while it was still unread.
+ * non-default-market region rule > usd-lane-default > global override >
+ * per-currency scalar. Thailand never reads a region rule, which keeps live
+ * Thai fees fixed even if a TH row was authored into `withdraw_regions` while
+ * it was still unread.
+ *
+ * `countries` MUST be the live Mongo registry for the `usd-lane-default` step
+ * to fire (#2185 Phase 1b). Omitting it falls back to the eight compiled
+ * SEEDED_COUNTRIES, which silently drops every registry-only market onto the
+ * scalar lane while admin readiness — which does pass the registry — reports
+ * `lane-default` and clears the Resume 409.
  */
 export function resolveBaseWithdrawFee(
   feeRate: WithdrawFeeRateLike,
   currency: string,
   market?: string,
+  countries?: readonly CountryRecord[],
 ): { baseFee: number; minWithdraw: number; currency: string } {
-  const resolved = resolveWithdrawFeeRule(feeRate, currency, market);
+  const resolved = resolveWithdrawFeeRule(feeRate, currency, market, countries);
   return {
     baseFee: resolved.baseFee,
     minWithdraw: resolved.minWithdraw,
@@ -254,6 +263,8 @@ export function resolveWithdrawFeePreview(input: {
   method: string;
   /** User's launch market — selects a FeeRate.withdraw_regions rule. */
   market?: string;
+  /** Live country registry; required for the `usd-lane-default` step. */
+  countries?: readonly CountryRecord[];
   coupon?: WithdrawFeeCouponLike | null;
   userRedemptionCount?: number;
   now?: Date;
@@ -264,6 +275,7 @@ export function resolveWithdrawFeePreview(input: {
     input.feeRate,
     input.currency,
     input.market,
+    input.countries,
   );
   const canonicalAmount = normalizeWithdrawAmount(amount, base.currency);
   const canonicalAvailableBalance = normalizeWithdrawAmount(

@@ -71,6 +71,7 @@ import {
   nextCouponApplyGeneration,
   shouldAcceptCouponPreview,
 } from "@mobile/withdraw/couponApplyGeneration";
+import { usePublicCountries } from "@mobile/i18n/usePublicCountries";
 import { resolveWithdrawFeeAndMin } from "@mobile/withdraw/resolveWithdrawFeeAndMin";
 import {
   hasWithdrawCurrencyPrecision,
@@ -602,6 +603,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const knownBalance = balance ?? 0;
   const knownBalanceUsd = balanceUsd ?? 0;
   const isMiniPayWithdraw = withdrawMethod === "minipay_manual";
+  const { countries: registryCountries } = usePublicCountries();
 
   const { fee: withdrawFee, min: minWithdraw } = useMemo(
     () =>
@@ -611,8 +613,17 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         // Without the market the mirror resolves the default (TH) lane and can
         // quote a fee the server will not charge for a non-TH member (#1905).
         sessionMarket,
+        // ...and without the registry a market outside the eight compiled seeds
+        // misses usd-lane-default, quoting the USD scalar minimum against a
+        // server that accepts the lane minimum (#2185 Phase 1b).
+        registryCountries,
       ),
-    [env.accountDataSource, walletResource.data, sessionMarket],
+    [
+      env.accountDataSource,
+      walletResource.data,
+      sessionMarket,
+      registryCountries,
+    ],
   );
 
   // Form states (methodCreate)

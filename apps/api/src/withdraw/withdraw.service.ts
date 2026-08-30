@@ -935,6 +935,7 @@ export class WithdrawService {
       currency,
       method,
       market: await this.resolveUserMarket(userId),
+      countries: await this.payoutRailCountries(),
       coupon,
       userRedemptionCount,
     });
@@ -4132,6 +4133,7 @@ export class WithdrawService {
             currency,
             method: 'minipay_manual',
             market: requesterMarket,
+            countries: await this.payoutRailCountries(),
           });
           if (preview.ok === false) {
             if (
@@ -4985,6 +4987,7 @@ export class WithdrawService {
           currency,
           method: 'bank_transfer',
           market: await this.resolveUserMarket(id),
+          countries: await this.payoutRailCountries(),
           coupon: couponDoc ? this.toCouponLike(couponDoc) : null,
           userRedemptionCount,
         });

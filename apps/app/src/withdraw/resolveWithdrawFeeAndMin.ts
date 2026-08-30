@@ -1,6 +1,7 @@
 import {
   isStablecoinOnlyMarket,
   resolveWithdrawFeeRule,
+  type CountryRecord,
 } from "@gogocash/contracts";
 
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
@@ -35,20 +36,35 @@ const FIXTURE_MIN_WITHDRAW = 50;
  * `market` is the member's launch market from the session snapshot. Omitting it
  * resolves the default market, which is correct for accounts predating the
  * field.
+ *
+ * `countries` MUST be the live registry for a market outside the eight compiled
+ * `SEEDED_COUNTRIES` (#2185 Phase 1b). Omitting it hides every registry-only
+ * market from the `usd-lane-default` step, so the screen quotes the USD scalar
+ * minimum while the API accepts the lane minimum — the member is blocked from a
+ * withdrawal the server would have taken, which is the #1905 divergence this
+ * mirror exists to prevent.
  */
 export function resolveWithdrawFeeAndMin(
   accountDataSource: AccountDataSource,
   walletData: unknown,
   market?: string,
+  countries?: readonly CountryRecord[],
 ): { fee: number; min: number } {
+  // An empty array is "registry not loaded yet", not "no countries". Passing it
+  // through would override the contract's SEEDED_COUNTRIES default and leave
+  // every market rail-less — flipping even Thailand onto the USD lane for the
+  // first frames after mount.
+  const registry = countries && countries.length > 0 ? countries : undefined;
+
   if (accountDataSource === "backend" && isCheckWithdrawResponse(walletData)) {
     const feeDoc = walletData.fee;
     const resolved = resolveWithdrawFeeRule(
       feeDoc ?? {},
       // The screen quotes the THB bank lane; a stablecoin-only market's ledger
       // is USD, so it resolves the USD lane through the same contract call.
-      isStablecoinOnlyMarket(market) ? "USD" : "THB",
+      isStablecoinOnlyMarket(market, registry) ? "USD" : "THB",
       market,
+      registry,
     );
 
     // A wallet that omits the fee document still reports a flat THB fee. Use it

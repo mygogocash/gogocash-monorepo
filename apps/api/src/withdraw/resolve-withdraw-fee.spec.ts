@@ -210,6 +210,38 @@ describe('resolveBaseWithdrawFee', () => {
     });
   });
 
+  // #2185 Phase 1b: the whole point of usd-lane-default is the ~190 markets
+  // that exist ONLY in the live Mongo registry. The compiled SEEDED_COUNTRIES
+  // fallback holds eight, so a caller that forgets to thread the live registry
+  // silently drops every new market onto the scalar lane while admin readiness
+  // (which does pass the registry) reports `lane-default` and clears Resume.
+  it('resolveBaseWithdrawFee > given a registry-only USD-lane market > then uses usd-lane-default', () => {
+    expect(
+      resolveBaseWithdrawFee(feeRate, 'USDT', 'BR', [
+        {
+          iso2: 'BR',
+          name: 'Brazil',
+          timezone: 'America/Sao_Paulo',
+          locale_ids: ['en'],
+          payout_rails: ['crypto'],
+          fee_lane: 'USD',
+        },
+      ]),
+    ).toEqual({
+      baseFee: 1,
+      minWithdraw: 5,
+      currency: 'USD',
+    });
+  });
+
+  it('resolveBaseWithdrawFee > given a market absent from the passed registry > then falls through to the scalar lane', () => {
+    expect(resolveBaseWithdrawFee(feeRate, 'USDT', 'BR', [])).toEqual({
+      baseFee: 1,
+      minWithdraw: 10,
+      currency: 'USD',
+    });
+  });
+
   it('resolveBaseWithdrawFee > given an authored region row > then it still wins over usd-lane-default', () => {
     const withRegions: WithdrawFeeRateLike = {
       fee_withdraw_usd: 9,

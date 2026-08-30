@@ -58,6 +58,46 @@ describe("resolveWithdrawFeeAndMin > the minimum floor", () => {
     fee,
   });
 
+  /**
+   * #2185 Phase 1b. `usd-lane-default` exists for the ~190 markets that live
+   * only in the Mongo registry, so the mirror has to be handed that registry.
+   * Without it BR misses the lane and quotes the USD scalar minimum of 10,
+   * while the API — which does pass the registry — accepts 5. The member is
+   * then refused a withdrawal the server would have taken.
+   */
+  const brazil = [
+    {
+      iso2: "BR",
+      name: "Brazil",
+      timezone: "America/Sao_Paulo",
+      locale_ids: ["en" as const],
+      payout_rails: ["crypto" as const],
+      fee_lane: "USD" as const,
+    },
+  ];
+
+  it("given a registry-only USD-lane market > then it matches the API lane default", () => {
+    expect(
+      resolveWithdrawFeeAndMin(
+        "backend",
+        wallet({ fee_withdraw_usd: 2, minimum_withdraw_usd: 10 }),
+        "BR",
+        brazil,
+      ),
+    ).toEqual({ fee: 1, min: 5 });
+  });
+
+  it("given the registry has not loaded yet > then Thailand stays on the THB lane", () => {
+    expect(
+      resolveWithdrawFeeAndMin(
+        "backend",
+        wallet({ fee_withdraw_thb: 20, minimum_withdraw_thb: 50 }),
+        "TH",
+        [],
+      ),
+    ).toEqual({ fee: 20, min: 50 });
+  });
+
   it("given fixtures > then the minimum matches the configured 50, not 300", () => {
     expect(resolveWithdrawFeeAndMin("fixtures", null)).toEqual({
       fee: 20,
