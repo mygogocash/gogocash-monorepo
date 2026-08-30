@@ -18,9 +18,16 @@ describe("resolveDeviceRegion", () => {
     expect(resolveDeviceRegion(" th ")).toBe("TH");
   });
 
-  it("given an unsupported market > then falls back to the TH default", () => {
-    expect(resolveDeviceRegion("US")).toBe(DEFAULT_REGION);
-    expect(resolveDeviceRegion("FR")).toBe(DEFAULT_REGION);
+  // Global 195 launch: every ISO-3166 alpha-2 market is supported now, so a US
+  // or FR phone keeps its own region instead of landing on Thai listings.
+  it("given any ISO-3166 alpha-2 market > then uses it", () => {
+    expect(resolveDeviceRegion("US")).toBe("US");
+    expect(resolveDeviceRegion("FR")).toBe("FR");
+  });
+
+  it("given a code that is not ISO-3166 alpha-2 > then falls back to the TH default", () => {
+    expect(resolveDeviceRegion("USA")).toBe(DEFAULT_REGION);
+    expect(resolveDeviceRegion("1A")).toBe(DEFAULT_REGION);
   });
 
   it("given no OS region > then falls back to the TH default", () => {
