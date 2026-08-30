@@ -6,6 +6,8 @@ Fill [`sanctions-denylist.json`](./sanctions-denylist.json) with:
 { "entries": [{ "iso2": "XX", "reason": "operator-visible hold reason" }] }
 ```
 
-[`seed-market-availability.mjs`](./seed-market-availability.mjs) seeds those
-markets at `launched: false` + `holdReason`. Empty until counsel/ops author the
-list — do not invent sanctions codes.
+[`seed-market-availability.ts`](./seed-market-availability.ts) seeds those
+markets at `launched: false` + `hold_reason`. The seed refuses to run while this
+list is empty, because an empty list would open account placement in every ISO-2
+code, sanctioned ones included. Empty until counsel/ops author the list — do not
+invent sanctions codes.
