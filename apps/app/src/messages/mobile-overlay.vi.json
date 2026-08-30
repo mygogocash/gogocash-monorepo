@@ -841,7 +841,7 @@
   "compareFail": "Không so sánh được cửa hàng lúc này. Hãy thử lại.",
   "compareNeedAmount": "Nhập số tiền chi để ước tính",
   "compareMinQuery": "Nhập ít nhất 2 chữ để so sánh cửa hàng.",
-  "compareTitle": "So sánh",
+  "compareTitle": "GoGoCompare",
   "compareChip": "So sánh giá giữa các ứng dụng",
   "compareIntro": "Dán link cửa hàng và giá niêm yết. Chúng tôi xếp hạng theo số tiền bạn trả sau hoàn tiền dự kiến.",
   "compareUrlPlaceholder": "Dán URL cửa hàng",

@@ -1,5 +1,5 @@
 export const compareCopy = {
-  title: "Compare prices",
+  title: "GoGoCompare",
   chip: "Compare prices across apps",
   intro:
     "Paste shop links and sticker prices. We rank by what you pay after expected cashback.",

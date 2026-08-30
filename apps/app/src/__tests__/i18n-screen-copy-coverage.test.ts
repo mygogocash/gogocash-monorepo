@@ -32,7 +32,6 @@ function expectAllTranslatedToThai(strings: readonly string[]): void {
 describe("i18n screen copy coverage — GoGoCompare", () => {
   it("translates Compare paste/rank prose to Thai", () => {
     expectAllTranslatedToThai([
-      "Compare prices",
       "Compare prices across apps",
       "Paste shop links and sticker prices. We rank by what you pay after expected cashback.",
       "Paste a shop URL",

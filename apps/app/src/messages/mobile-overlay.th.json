@@ -913,7 +913,7 @@
   "compareFail": "เทียบร้านไม่ได้ตอนนี้ ลองอีกครั้ง",
   "compareNeedAmount": "ใส่ยอดใช้จ่ายเพื่อประมาณการ",
   "compareMinQuery": "พิมพ์อย่างน้อย 2 ตัวอักษรเพื่อเทียบร้าน",
-  "compareTitle": "เทียบราคา",
+  "compareTitle": "GoGoCompare",
   "compareChip": "เทียบราคาข้ามแอป",
   "compareIntro": "วางลิงก์ร้านกับราคาสติ๊กเกอร์ เราจัดอันดับจากยอดที่จ่ายหลังคืนเงินโดยประมาณ",
   "compareUrlPlaceholder": "วางลิงก์ร้านค้า",

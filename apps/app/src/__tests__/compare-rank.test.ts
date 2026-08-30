@@ -212,10 +212,20 @@ describe("formatMinorBaht", () => {
 });
 
 describe("Compare overlay copy", () => {
-  it("translates P0 Compare strings to Thai and Vietnamese", () => {
-    for (const english of Object.values(compareCopy)) {
+  // `title` is the product name and must read "GoGoCompare" in every language so the
+  // page header matches its Profile menu row. Brand data is excluded from the
+  // must-differ rule, same as in i18n-screen-copy-coverage.
+  it("translates P0 Compare prose to Thai and Vietnamese", () => {
+    for (const [key, english] of Object.entries(compareCopy)) {
+      if (key === "title") continue;
       expect(translateCopy(english, "th")).not.toBe(english);
       expect(translateCopy(english, "vi")).not.toBe(english);
+    }
+  });
+
+  it("keeps the Compare title identical to its Profile menu label", () => {
+    for (const locale of ["th", "vi"] as const) {
+      expect(translateCopy(compareCopy.title, locale)).toBe("GoGoCompare");
     }
   });
 });

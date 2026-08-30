@@ -913,7 +913,7 @@
   "compareFail": "Could not compare shops right now. Try again.",
   "compareNeedAmount": "Add a spend amount to estimate",
   "compareMinQuery": "Type at least 2 letters to compare shops.",
-  "compareTitle": "Compare prices",
+  "compareTitle": "GoGoCompare",
   "compareChip": "Compare prices across apps",
   "compareIntro": "Paste shop links and sticker prices. We rank by what you pay after expected cashback.",
   "compareUrlPlaceholder": "Paste a shop URL",
