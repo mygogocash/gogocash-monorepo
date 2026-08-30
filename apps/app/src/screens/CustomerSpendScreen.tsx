@@ -52,11 +52,69 @@ import {
   STARTER_INCOME_CATEGORIES,
 } from "@mobile/spend/spendFrontPage";
 import { spendImportUserMessage } from "@mobile/spend/spendImportCopy";
+import {
+  formatIntroBaht,
+  introCountValue,
+  markSpendIntroSeen,
+  readSpendIntroSeen,
+  SPEND_INTRO_CAPTION_LIFT,
+  SPEND_INTRO_COUNT_MS,
+  SPEND_INTRO_CUP,
+  SPEND_INTRO_CUP_LOOK,
+  SPEND_INTRO_DROPS,
+  SPEND_INTRO_FRAME,
+  SPEND_INTRO_YEARLY_BAHT,
+} from "@mobile/spend/spendIntro";
+import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { pickSpendSlipPhoto } from "@mobile/spend/pickSpendImportFile";
 import { isSpendPieShareUnlocked } from "@mobile/spend/spendShare";
 import { trackSpendTxAdded } from "@mobile/spend/spendTelemetry";
 
 /** Gradient ids are module constants — see the Quest card for why. */
+/* ── the first look's rhythm ─────────────────────────────────────── */
+/**
+ * The intro's own spacing (owner call 2026-08-30, previewed as "A · Pairs").
+ *
+ * It owns these because its content sits in ONE wrapper inside the frame — see
+ * `introPage`. The frame's shared 24 is deliberately left alone: it is the
+ * locked rhythm for every profile sub-page and `subpage-content-rhythm` pins
+ * that this screen passes no `contentStyle`.
+ *
+ * The shape is grouping, not evenness: things that belong together sit at
+ * PAIR, and the groups themselves are pushed apart at GROUP.
+ */
+const INTRO_GROUP_GAP = 32;
+const INTRO_PAIR_GAP = 8;
+/**
+ * Skip's tap area stays at CONTROL_HEIGHT, so it can never sit tighter than
+ * 44 of clearance under the button. This gap is what was actually making it
+ * read as marooned — it was the frame's 24 on top of that.
+ */
+const INTRO_ACTION_GAP = 8;
+/**
+ * 8px down from `typography.headline` (owner call 2026-08-30). Below the
+ * figure's 58 by a wide margin, which is the point — the eye is meant to land
+ * on the number first and only then read the sentence.
+ */
+const INTRO_HEADLINE_SIZE = typography.headline - 8;
+const INTRO_HEADLINE_LINE = 26;
+
+/* ── the first look's figure frame ───────────────────────────────── */
+const INTRO_SUM_GRADIENT_ID = "spendIntroSum";
+/**
+ * Squarer than `radii.lg`, and taller than the content needs. Both were set on
+ * the preview the owner approved: the block has to read as an object before it
+ * reads as text, and at the card radius it read as another card.
+ */
+const INTRO_SUM_RADIUS = 20;
+const INTRO_SUM_HEIGHT = 214;
+/**
+ * Bigger than `typography.pageTitle`, which is the point — the figure has to
+ * beat the headline under it, or the eye lands on the headline first.
+ */
+const INTRO_FIGURE_SIZE = 58;
+const INTRO_FIGURE_LINE = 61;
+
 const PANEL_BASE_GRADIENT_ID = "spendPanelBase";
 
 /** Shared by the panel's own corner and the gradient painted inside it. */
@@ -148,6 +206,21 @@ export function CustomerSpendScreen() {
   const [lastMonth, setLastMonth] = useState<SpendSummary | null>(null);
   const [txs, setTxs] = useState<SpendTxRow[]>([]);
   const [bankAvailable, setBankAvailable] = useState(false);
+  /*
+   * `null` while the phone is still being asked. Rendering nothing for that
+   * moment is what stops the panel flashing up before the intro replaces it on
+   * a first visit.
+   */
+  const [introSeen, setIntroSeen] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    void readSpendIntroSeen().then(setIntroSeen);
+  }, []);
+
+  const onLeaveIntro = useCallback(() => {
+    setIntroSeen(true);
+    void markSpendIntroSeen();
+  }, []);
 
   const today = useMemo(() => bangkokToday(), []);
 
@@ -327,6 +400,15 @@ export function CustomerSpendScreen() {
   }
   if (!isAuthed) {
     return <Redirect href="/login" />;
+  }
+
+  if (introSeen === null) {
+    return (
+      <ProfileSubPageFrame title={tc("GoGoSpend")}>{null}</ProfileSubPageFrame>
+    );
+  }
+  if (!introSeen) {
+    return <SpendIntro onLeave={onLeaveIntro} styles={styles} tc={tc} />;
   }
 
   const spent = summary?.expense_minor ?? 0;
@@ -752,6 +834,198 @@ export function CustomerSpendScreen() {
   );
 }
 
+/**
+ * The figure counting up from zero, once, when the page opens.
+ *
+ * Driven off the clock rather than a frame counter so a slow device lands on
+ * the real number at the same moment a fast one does — it just gets there in
+ * fewer steps. `introCountValue` owns the arithmetic and is pinned separately.
+ */
+function useIntroCount(): number {
+  const reducedMotion = useReducedMotion();
+  const [value, setValue] = useState(() =>
+    reducedMotion ? SPEND_INTRO_YEARLY_BAHT : 0,
+  );
+
+  useEffect(() => {
+    if (reducedMotion) {
+      setValue(SPEND_INTRO_YEARLY_BAHT);
+      return;
+    }
+    let frame = 0;
+    const started = Date.now();
+    const tick = () => {
+      const elapsed = Date.now() - started;
+      setValue(
+        introCountValue(elapsed, SPEND_INTRO_COUNT_MS, SPEND_INTRO_YEARLY_BAHT),
+      );
+      if (elapsed < SPEND_INTRO_COUNT_MS) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [reducedMotion]);
+
+  return value;
+}
+
+/**
+ * The first look, shown once per phone (owner call 2026-08-30). It argues for
+ * the habit rather than describing the buttons: the sum at the top is the whole
+ * case, and the three lines under it are what recording gives back.
+ *
+ * Both ways out mark it seen — a member who skips is not asked twice.
+ */
+function SpendIntro({
+  onLeave,
+  styles,
+  tc,
+}: {
+  onLeave: () => void;
+  styles: ReturnType<typeof createSpendStyles>;
+  tc: (value: string) => string;
+}) {
+  const counted = useIntroCount();
+  const points = [
+    ["Where did it all go?", "We sort your month out so you do not have to."],
+    [
+      "The small stuff is not small",
+      "The ones you forget about are exactly the ones adding up.",
+    ],
+    [
+      "No more payday surprises",
+      "Find out while there is still time to do something.",
+    ],
+  ] as const;
+
+  return (
+    <ProfileSubPageFrame title={tc("GoGoSpend")}>
+      {/*
+       * ONE child, on purpose. The frame puts its shared 24 between every child
+       * it is given, and that rhythm is locked across all the profile sub-pages
+       * — so the only way this page can have a rhythm of its own is to hand the
+       * frame a single wrapper and set the spacing inside it. Adding a sibling
+       * here would quietly put the shared 24 back between these blocks.
+       */}
+      <View style={styles.introPage}>
+        <View style={styles.introSum}>
+          {/*
+           * RN has no CSS gradient, so the wash is an absolutely positioned Svg —
+           * the same way the add panel above draws its own. `rx` rounds it to the
+           * block's corner so no square edge shows through.
+           */}
+          <Svg height="100%" style={styles.introSumWash} width="100%">
+            <Defs>
+              <LinearGradient
+                id={INTRO_SUM_GRADIENT_ID}
+                x1="0"
+                y1="0"
+                x2="0.35"
+                y2="1"
+              >
+                <Stop offset="0" stopColor={SPEND_INTRO_FRAME.gradientFrom} />
+                <Stop offset="1" stopColor={SPEND_INTRO_FRAME.gradientTo} />
+              </LinearGradient>
+            </Defs>
+            <Rect
+              fill={`url(#${INTRO_SUM_GRADIENT_ID})`}
+              height="100%"
+              rx={INTRO_SUM_RADIUS}
+              width="100%"
+            />
+          </Svg>
+
+          {/*
+           * The knocked-over cup and what came out of it. Drawn before the text
+           * so the text paints over it, and clipped by the block's own
+           * `overflow: hidden` — the cup is deliberately bigger than its corner.
+           */}
+          <View style={styles.introSpill}>
+            <Text style={styles.introCup}>{SPEND_INTRO_CUP}</Text>
+            {SPEND_INTRO_DROPS.map((drop) => (
+              <View
+                key={`${drop.left}-${drop.top}`}
+                style={[
+                  styles.introDrop,
+                  {
+                    borderRadius: drop.size / 2,
+                    height: drop.size,
+                    left: drop.left,
+                    opacity: drop.opacity,
+                    top: drop.top,
+                    width: drop.size,
+                  },
+                ]}
+              />
+            ))}
+          </View>
+
+          <Text style={styles.introSumSmall}>
+            {tc("One ฿60 coffee, every day")}
+          </Text>
+          {/*
+           * Computed, not written into the copy: the figure is `60 × 365` in one
+           * place, so it cannot drift away from the line above it, and it reads
+           * the same in all three languages.
+           *
+           * The label is the settled figure, not the ticking one — a screen
+           * reader announcing every frame of a count-up is unusable.
+           */}
+          <Text
+            accessibilityLabel={formatIntroBaht(SPEND_INTRO_YEARLY_BAHT)}
+            style={styles.introSumBig}
+          >
+            {formatIntroBaht(counted)}
+          </Text>
+          <Text style={styles.introSumSmall}>{tc("a year")}</Text>
+        </View>
+
+        <View style={styles.introHeadGroup}>
+          <Text style={styles.introHeadline}>
+            {tc("Your money has been sneaking off")}
+          </Text>
+          <Text style={styles.introSub}>
+            {tc(
+              "Let's catch it. Seconds a day, and it stops getting away with it.",
+            )}
+          </Text>
+        </View>
+
+        <View style={styles.introPoints}>
+          {points.map(([title, line]) => (
+            <View key={title} style={styles.introPoint}>
+              <View style={styles.introMark}>
+                <Text style={styles.introMarkGlyph}>→</Text>
+              </View>
+              <View style={styles.introPointBody}>
+                <Text style={styles.introPointTitle}>{tc(title)}</Text>
+                <Text style={styles.introPointLine}>{tc(line)}</Text>
+              </View>
+            </View>
+          ))}
+        </View>
+
+        {/* The loud way on and the quiet way past, as one pair. */}
+        <View style={styles.introActions}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onLeave}
+            style={styles.introStart}
+          >
+            <Text style={styles.introStartLabel}>{tc("Let's start!")}</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onLeave}
+            style={styles.introSkip}
+          >
+            <Text style={styles.introSkipLabel}>{tc("Skip")}</Text>
+          </Pressable>
+        </View>
+      </View>
+    </ProfileSubPageFrame>
+  );
+}
+
 function bangkokToday(): string {
   return new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
@@ -894,6 +1168,169 @@ function createSpendStyles(colors: ThemeColors) {
       fontSize: typography.caption,
       fontWeight: typography.labelWeight,
       lineHeight: typography.captionLineHeight,
+    },
+    /* ── the first look ──────────────────────────────────────────── */
+    /** The intro's whole rhythm. See INTRO_GROUP_GAP for why it lives here. */
+    introPage: {
+      gap: INTRO_GROUP_GAP,
+    },
+    /** Headline and its line underneath, read as one thing. */
+    introHeadGroup: {
+      gap: INTRO_PAIR_GAP,
+    },
+    introActions: {
+      gap: INTRO_ACTION_GAP,
+    },
+    /*
+     * The same values in light and dark, on purpose — see SPEND_INTRO_FRAME.
+     * `overflow: hidden` is load-bearing: the cup is wider than its corner and
+     * is meant to be cut off by the block's edge.
+     */
+    introSum: {
+      alignItems: "center",
+      // Under the wash, not instead of it. Only shows if the Svg fails to
+      // draw, and then the block still reads.
+      backgroundColor: SPEND_INTRO_FRAME.gradientTo,
+      borderColor: SPEND_INTRO_FRAME.edge,
+      borderRadius: INTRO_SUM_RADIUS,
+      borderWidth: 1,
+      gap: 6,
+      justifyContent: "center",
+      minHeight: INTRO_SUM_HEIGHT,
+      overflow: "hidden",
+      paddingHorizontal: spacing.md,
+      paddingVertical: 26,
+    },
+    /** Behind everything, and must never eat a tap. */
+    introSumWash: {
+      bottom: 0,
+      left: 0,
+      pointerEvents: "none",
+      position: "absolute",
+      right: 0,
+      top: 0,
+    },
+    introSpill: {
+      bottom: 0,
+      left: 0,
+      pointerEvents: "none",
+      position: "absolute",
+      right: 0,
+      top: 0,
+    },
+    /*
+     * The system emoji, so no `fontFamily` — the platform's own emoji font is
+     * what should draw it, and naming Apple's would break Android. It cannot be
+     * recoloured, so opacity is the only lever (owner call 2026-08-30).
+     */
+    introCup: {
+      bottom: SPEND_INTRO_CUP_LOOK.bottom,
+      fontSize: SPEND_INTRO_CUP_LOOK.fontSize,
+      height: SPEND_INTRO_CUP_LOOK.size,
+      lineHeight: SPEND_INTRO_CUP_LOOK.size,
+      opacity: SPEND_INTRO_CUP_LOOK.opacity,
+      position: "absolute",
+      right: SPEND_INTRO_CUP_LOOK.right,
+      transform: [{ rotate: SPEND_INTRO_CUP_LOOK.rotation }],
+      width: SPEND_INTRO_CUP_LOOK.size,
+    },
+    introDrop: {
+      backgroundColor: SPEND_INTRO_FRAME.figure,
+      position: "absolute",
+    },
+    introSumSmall: {
+      color: SPEND_INTRO_FRAME.caption,
+      fontFamily: typography.family,
+      fontSize: typography.caption + SPEND_INTRO_CAPTION_LIFT,
+      lineHeight: typography.captionLineHeight + SPEND_INTRO_CAPTION_LIFT,
+      textAlign: "center",
+    },
+    introSumBig: {
+      color: SPEND_INTRO_FRAME.figure,
+      fontFamily: typography.family,
+      fontSize: INTRO_FIGURE_SIZE,
+      fontWeight: "700",
+      lineHeight: INTRO_FIGURE_LINE,
+    },
+    introHeadline: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: INTRO_HEADLINE_SIZE,
+      fontWeight: typography.pageTitleWeight,
+      lineHeight: INTRO_HEADLINE_LINE,
+    },
+    introSub: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.label,
+      lineHeight: typography.bodyLineHeight,
+    },
+    introPoints: {
+      gap: spacing.md,
+    },
+    introPoint: {
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+    introMark: {
+      alignItems: "center",
+      backgroundColor: colors.primarySoft,
+      borderRadius: radii.chip,
+      height: 26,
+      justifyContent: "center",
+      marginTop: 1,
+      width: 26,
+    },
+    introMarkGlyph: {
+      color: colors.primary,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: typography.actionWeight,
+    },
+    introPointBody: {
+      flex: 1,
+      gap: 2,
+      minWidth: 0,
+    },
+    introPointTitle: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.action,
+      fontWeight: typography.titleWeight,
+      lineHeight: typography.actionLineHeight,
+    },
+    introPointLine: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      lineHeight: typography.captionLineHeight,
+    },
+    introStart: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: radii.chip,
+      justifyContent: "center",
+      minHeight: 48,
+    },
+    introStartLabel: {
+      color: colors.onPrimary,
+      fontFamily: typography.family,
+      fontSize: typography.action,
+      fontWeight: typography.actionWeight,
+      lineHeight: typography.actionLineHeight,
+    },
+    /* The quiet way past, under the loud one. */
+    introSkip: {
+      alignItems: "center",
+      justifyContent: "center",
+      minHeight: CONTROL_HEIGHT,
+    },
+    introSkipLabel: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      lineHeight: typography.captionLineHeight,
+      textDecorationLine: "underline",
     },
     /*
      * The Quest tab strip, copied (owner call 2026-08-30: "make 1st item the

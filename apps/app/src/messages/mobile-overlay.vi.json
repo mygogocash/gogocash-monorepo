@@ -1029,5 +1029,17 @@
   "spendSpendeeNote": "Spendee miễn phí chỉ lùi được 365 ngày. Đó là giới hạn của Spendee, không phải của chúng tôi.",
   "spendMoneyLover1": "Cài đặt → Xuất dữ liệu",
   "spendMoneyLover2": "Xuất dạng CSV hoặc Excel",
-  "spendCashbackEarnTitle": "Thêm cả cashback bạn kiếm được"
+  "spendCashbackEarnTitle": "Thêm cả cashback bạn kiếm được",
+  "spendIntroSkip": "Bỏ qua",
+  "spendIntroCoffee": "Một ly cà phê 60 baht, mỗi ngày",
+  "spendIntroPerYear": "một năm",
+  "spendIntroHeadline": "Tiền của bạn đang lặng lẽ trốn đi",
+  "spendIntroSub": "Bắt nó lại thôi. Vài giây mỗi ngày là nó hết đường trốn.",
+  "spendIntroP1Title": "Tiền đi đâu hết rồi?",
+  "spendIntroP1Line": "Chúng tôi tổng kết cả tháng, bạn không phải cộng tay.",
+  "spendIntroP2Title": "Khoản nhỏ không hề nhỏ",
+  "spendIntroP2Line": "Những khoản bạn quên mới đúng là thứ cộng dồn lên.",
+  "spendIntroP3Title": "Không còn bất ngờ ngày lĩnh lương",
+  "spendIntroP3Line": "Biết sớm, khi vẫn còn kịp xoay xở.",
+  "spendIntroStart": "Bắt đầu thôi!"
 }

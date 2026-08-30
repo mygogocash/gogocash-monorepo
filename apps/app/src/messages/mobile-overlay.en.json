@@ -1106,5 +1106,17 @@
   "spendSpendeeNote": "Free Spendee only goes back 365 days. That is Spendee's limit, not ours.",
   "spendMoneyLover1": "Settings → Export",
   "spendMoneyLover2": "Export as CSV or Excel",
-  "spendCashbackEarnTitle": "Add my earn cashback too"
+  "spendCashbackEarnTitle": "Add my earn cashback too",
+  "spendIntroSkip": "Skip",
+  "spendIntroCoffee": "One ฿60 coffee, every day",
+  "spendIntroPerYear": "a year",
+  "spendIntroHeadline": "Your money has been sneaking off",
+  "spendIntroSub": "Let's catch it. Seconds a day, and it stops getting away with it.",
+  "spendIntroP1Title": "Where did it all go?",
+  "spendIntroP1Line": "We sort your month out so you do not have to.",
+  "spendIntroP2Title": "The small stuff is not small",
+  "spendIntroP2Line": "The ones you forget about are exactly the ones adding up.",
+  "spendIntroP3Title": "No more payday surprises",
+  "spendIntroP3Line": "Find out while there is still time to do something.",
+  "spendIntroStart": "Let's start!"
 }
