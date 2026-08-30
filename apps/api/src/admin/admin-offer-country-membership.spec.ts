@@ -4,14 +4,32 @@ import { HQ_ACCESS } from './scope/admin-geo-scope';
 describe('AdminService.patchOfferCountryMembership', () => {
   const findById = jest.fn();
   const findByIdAndUpdate = jest.fn();
+  const assertRegistered = jest.fn();
 
   function offerDoc(countries_iso: string[]) {
     return { _id: '507f1f77bcf86cd799439011', countries_iso, countries: '' };
   }
 
+  /**
+   * Hand-built rather than Nest-injected, so every collaborator the method
+   * touches has to be attached here explicitly.
+   */
+  function makeService() {
+    const service = Object.create(AdminService.prototype) as AdminService;
+    Object.assign(service as unknown as Record<string, unknown>, {
+      offerModel: { findById, findByIdAndUpdate },
+      countries: { assertRegistered },
+    });
+    return service;
+  }
+
   beforeEach(() => {
     findById.mockReset();
     findByIdAndUpdate.mockReset();
+    assertRegistered.mockReset();
+    assertRegistered.mockImplementation(async (iso2: string) =>
+      iso2.trim().toUpperCase(),
+    );
   });
 
   it('adds ID without rewriting other markets', async () => {
@@ -29,11 +47,7 @@ describe('AdminService.patchOfferCountryMembership', () => {
         }),
       }),
     });
-    const service = Object.create(AdminService.prototype) as AdminService;
-    (service as unknown as { offerModel: unknown }).offerModel = {
-      findById,
-      findByIdAndUpdate,
-    };
+    const service = makeService();
     await expect(
       service.patchOfferCountryMembership(
         '507f1f77bcf86cd799439011',
@@ -63,11 +77,7 @@ describe('AdminService.patchOfferCountryMembership', () => {
         }),
       }),
     });
-    const service = Object.create(AdminService.prototype) as AdminService;
-    (service as unknown as { offerModel: unknown }).offerModel = {
-      findById,
-      findByIdAndUpdate,
-    };
+    const service = makeService();
     await expect(
       service.patchOfferCountryMembership(
         '507f1f77bcf86cd799439011',

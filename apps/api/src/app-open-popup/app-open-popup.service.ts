@@ -21,7 +21,11 @@ import {
   type AppOpenPopupMediaUploadResponse,
   type AppOpenPopupSetResponse,
 } from './app-open-popup.contract';
-import { countryByIso2, countryTimezone } from '@gogocash/contracts';
+import {
+  countryByIso2,
+  countryTimezone,
+  SEEDED_COUNTRY_CODES,
+} from '@gogocash/contracts';
 import { CountriesService } from 'src/countries/countries.service';
 import type {
   AppOpenPopupItemDto,
@@ -139,10 +143,25 @@ export class AppOpenPopupService {
     return this.rowsFromDoc(legacy as { popups?: unknown } | null);
   }
 
+  /**
+   * Registry codes for the public feed. Falls back to the compiled seed when
+   * the country collection is unreachable, for the same reason
+   * `timezoneForPublicCountry` swallows a failed `list()`: the popup feed is an
+   * unauthenticated read that must not 500 on a registry blip. Admin paths call
+   * `listIso2Codes` directly and still fail loud.
+   */
+  private async publicRegisteredCodes(): Promise<readonly string[]> {
+    try {
+      return await this.countries.listIso2Codes();
+    } catch {
+      return SEEDED_COUNTRY_CODES;
+    }
+  }
+
   private async readSetForPublic(
     country?: string,
   ): Promise<AppOpenPopup[] | null> {
-    const registered = await this.countries.listIso2Codes();
+    const registered = await this.publicRegisteredCodes();
     const parsed = parsePublicCountryQuery(country, registered);
     if (parsed.kind === 'empty') {
       return [];
@@ -245,7 +264,7 @@ export class AppOpenPopupService {
   }
 
   private async timezoneForPublicCountry(country?: string): Promise<string> {
-    const registered = await this.countries.listIso2Codes();
+    const registered = await this.publicRegisteredCodes();
     const parsed = parsePublicCountryQuery(country, registered);
     if (parsed.kind === 'empty') return APP_OPEN_POPUP_TIMEZONE;
     const iso2 = parsed.kind === 'market' ? parsed.code : 'TH';

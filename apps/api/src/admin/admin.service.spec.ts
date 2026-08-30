@@ -9,6 +9,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Types } from 'mongoose';
+import { SEEDED_COUNTRY_CODES } from '@gogocash/contracts';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { AdminService } from './admin.service';
 import { UserAdmin } from './user-admin/schemas/user-admin.schema';
@@ -429,6 +430,10 @@ describe('AdminService', () => {
               iso2.trim().toUpperCase(),
             ),
             list: jest.fn().mockResolvedValue({ countries: [] }),
+            // The CMS accept gates read the live registry. These cases predate
+            // that call and assume the seeded tenants, which is what
+            // `requireAdminCmsMarket` defaulted to before the registry landed.
+            listIso2Codes: jest.fn().mockResolvedValue(SEEDED_COUNTRY_CODES),
           },
         },
         { provide: AnalyticsService, useValue: analytics },
@@ -4219,8 +4224,10 @@ describe('AdminService', () => {
   });
 
   describe('updateBannerHome', () => {
-    it('updateBannerHome > given market TW > then 400 and writes nothing', () => {
-      expect(() =>
+    // `updateBannerHome` awaits the live country registry, so it now reports a
+    // rejected promise rather than throwing synchronously.
+    it('updateBannerHome > given market TW > then 400 and writes nothing', async () => {
+      await expect(
         service.updateBannerHome(
           {
             link_1: '/slot-1',
@@ -4235,12 +4242,12 @@ describe('AdminService', () => {
           },
           'TW',
         ),
-      ).toThrow(/market must be TH or a registered country/);
+      ).rejects.toThrow(/market must be TH or a registered country/);
       expect(bannerModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
-    it('blocks a country team from changing worldwide home banners', () => {
-      expect(() =>
+    it('blocks a country team from changing worldwide home banners', async () => {
+      await expect(
         service.updateBannerHome(
           {
             link_1: '/slot-1',
@@ -4254,7 +4261,9 @@ describe('AdminService', () => {
             countrySet: ['TH'],
           },
         ),
-      ).toThrow('Country teams cannot change worldwide brand settings.');
+      ).rejects.toThrow(
+        'Country teams cannot change worldwide brand settings.',
+      );
     });
 
     it('updateBannerHome > given no existing banner doc > then it upserts with new slot controls and does not delete files', async () => {

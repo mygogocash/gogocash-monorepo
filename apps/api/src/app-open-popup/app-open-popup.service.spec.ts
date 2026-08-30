@@ -80,7 +80,18 @@ describe('AppOpenPopupService', () => {
           useValue: { findOne, findOneAndUpdate },
         },
         { provide: StoredMediaService, useValue: { upload } },
-        { provide: CountriesService, useValue: { list: listCountries } },
+        {
+          provide: CountriesService,
+          useValue: {
+            list: listCountries,
+            // Derived from `list` rather than an independent mock so the
+            // "countries.list throws" cases still surface the rejection.
+            listIso2Codes: async () =>
+              (await listCountries()).countries.map(
+                (country: { iso2: string }) => country.iso2,
+              ),
+          },
+        },
       ],
     }).compile();
     return moduleRef.get(AppOpenPopupService);
