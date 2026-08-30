@@ -35,7 +35,7 @@ describe('buildIso3166CountrySeed (#2185 Phase 2a)', () => {
   it('uses parseable IANA timezones for every map entry', () => {
     const map = iso3166PrimaryTimezoneMap();
     for (const [iso2, zone] of Object.entries(map)) {
-      expect(zone).toMatch(/^[A-Za-z_]+(?:\/[A-Za-z0-9_+\-]+)+$/);
+      expect(zone).toMatch(/^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+$/);
       // Intl accepts the zone or throws RangeError.
       expect(() =>
         new Intl.DateTimeFormat('en-US', { timeZone: zone }).format(0),
