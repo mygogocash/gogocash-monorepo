@@ -15,12 +15,22 @@ import { isSpendEnabled } from "@mobile/config/featureFlags";
 import { useMarketSpendEnabled } from "@mobile/navigation/appChrome";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
+import { useThemeColors } from "@mobile/theme/ThemeProvider";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
-import Svg, { Circle, Path } from "react-native-svg";
+import Svg, {
+  Circle,
+  Defs,
+  LinearGradient,
+  Path,
+  RadialGradient,
+  Rect,
+  Stop,
+} from "react-native-svg";
 
 import { ApiError } from "@mobile/api/client";
+import { TrendingUp } from "@mobile/theme/icons";
 import {
   addSpendTx,
   fetchSpendBankLinkStatus,
@@ -36,6 +46,7 @@ import {
   monthOverMonthPercent,
   slipAmountToInput,
   spendCategoryLook,
+  spendPanelGradient,
   SPEND_BANKS,
   STARTER_EXPENSE_CATEGORIES,
   STARTER_INCOME_CATEGORIES,
@@ -44,6 +55,13 @@ import { spendImportUserMessage } from "@mobile/spend/spendImportCopy";
 import { pickSpendSlipPhoto } from "@mobile/spend/pickSpendImportFile";
 import { isSpendPieShareUnlocked } from "@mobile/spend/spendShare";
 import { trackSpendTxAdded } from "@mobile/spend/spendTelemetry";
+
+/** Gradient ids are module constants — see the Quest card for why. */
+const PANEL_BASE_GRADIENT_ID = "spendPanelBase";
+
+/** Shared by the panel's own corner and the gradient painted inside it. */
+const PANEL_RADIUS = 26;
+const PANEL_GLOW_GRADIENT_ID = "spendPanelGlow";
 
 /** 44pt floor — every control a finger touches (UI_DESIGN_SYSTEM §1). */
 const CONTROL_HEIGHT = 44;
@@ -86,6 +104,12 @@ const ENTRY_GROUP_ROW_GAP = spacing.sm + 4;
  */
 export function CustomerSpendScreen() {
   const styles = useThemedStyles(createSpendStyles);
+  /*
+   * The wash is drawn by Svg props, not styles, so it reads the theme directly
+   * rather than coming out of the stylesheet.
+   */
+  const themeColors = useThemeColors();
+  const panelWash = spendPanelGradient(themeColors.isDark ? "dark" : "light");
   const tc = useCopy();
   const router = useRouter();
   const spendLive = useMarketSpendEnabled();
@@ -316,6 +340,60 @@ export function CustomerSpendScreen() {
     <ProfileSubPageFrame keyboardAware title={tc("GoGoSpend")}>
       {/* ── the add bar ─────────────────────────────────────────────── */}
       <View style={styles.addPanel}>
+        {/*
+         * Painted behind the content: RN has no CSS gradient, and an absolutely
+         * positioned Svg is how every other gradient in this app is drawn. `rx`
+         * rounds the wash to the panel's own corner so no square edge shows.
+         */}
+        <Svg
+          height="100%"
+          // `pointerEvents` belongs in the style: react-native-web 0.21
+          // deprecates the prop, and a test pins it.
+          style={styles.panelWash}
+          width="100%"
+        >
+          <Defs>
+            <LinearGradient
+              id={PANEL_BASE_GRADIENT_ID}
+              x1="0"
+              y1="0"
+              x2="0.55"
+              y2="1"
+            >
+              <Stop offset="0" stopColor={panelWash.from} />
+              <Stop offset="0.62" stopColor={panelWash.mid} />
+              <Stop offset="1" stopColor={panelWash.to} />
+            </LinearGradient>
+            <RadialGradient
+              id={PANEL_GLOW_GRADIENT_ID}
+              cx="1"
+              cy="0"
+              r="1.2"
+              fx="1"
+              fy="0"
+            >
+              <Stop
+                offset="0"
+                stopColor={panelWash.glow}
+                stopOpacity={panelWash.glowOpacity}
+              />
+              <Stop offset="0.58" stopColor={panelWash.glow} stopOpacity={0} />
+            </RadialGradient>
+          </Defs>
+          <Rect
+            fill={`url(#${PANEL_BASE_GRADIENT_ID})`}
+            height="100%"
+            rx={PANEL_RADIUS}
+            width="100%"
+          />
+          <Rect
+            fill={`url(#${PANEL_GLOW_GRADIENT_ID})`}
+            height="100%"
+            rx={PANEL_RADIUS}
+            width="100%"
+          />
+        </Svg>
+
         <View style={styles.segment}>
           <Pressable
             accessibilityRole="button"
@@ -509,25 +587,47 @@ export function CustomerSpendScreen() {
         </Pressable>
       </View>
 
-      {/* ── two tiles ───────────────────────────────────────────────── */}
-      <View style={styles.tileRow}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push("/spend/import")}
-          style={styles.tile}
-        >
-          <Text style={styles.tileTitle}>{tc("Slip photo")}</Text>
-          <Text style={styles.tileHint}>{tc("read it for me")}</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push("/spend/import")}
-          style={styles.tile}
-        >
-          <Text style={styles.tileTitle}>{tc("More ways")}</Text>
-          <Text style={styles.tileHint}>{tc("files and bank")}</Text>
-        </Pressable>
-      </View>
+      {/*
+       * ── bring in your history ──────────────────────────────────────
+       *
+       * Was two tiles. "Slip photo" is gone — the camera in the panel above
+       * does that job now, and a second door to it was only a second thing to
+       * read. What is left takes the whole row in the Favorite Brands banner's
+       * shape (owner call 2026-08-30, design C), copied rather than invented so
+       * the app gains no new card pattern.
+       *
+       * The CARD is the control, not the pill: one Pressable wrapping the whole
+       * thing gives a target far past the 44pt floor, and nesting a second
+       * pressable inside it would put two overlapping targets in one card.
+       */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={tc("Get your whole money picture")}
+        onPress={() => router.push("/spend/import")}
+        style={styles.historyCard}
+      >
+        <View style={styles.historyCopy}>
+          <Text style={styles.historyTitle}>
+            {tc("Get your whole money picture")}
+          </Text>
+          <Text style={styles.historyLine}>
+            {tc(
+              "Bring in past months from your apps and bank. Recording gets easier after that.",
+            )}
+          </Text>
+          {/* Not a Pressable: see the note above. */}
+          <View style={styles.historyPill}>
+            <Text style={styles.historyPillLabel}>{tc("Bring it in")}</Text>
+          </View>
+        </View>
+        <View style={styles.historyArt}>
+          <TrendingUp
+            color={styles.historyArt.borderColor as string}
+            size={40}
+            strokeWidth={typography.iconStrokeWidth}
+          />
+        </View>
+      </Pressable>
 
       {/* ── this month ──────────────────────────────────────────────── */}
       <View style={styles.card}>
@@ -685,10 +785,21 @@ function createSpendStyles(colors: ThemeColors) {
      * screen. Rounder than the cards below it — corner radius was deliberately
      * left out of the locked spec, so the panel may lead.
      */
+    /** The gradient sits behind everything and must never eat a tap. */
+    panelWash: {
+      bottom: 0,
+      left: 0,
+      pointerEvents: "none",
+      position: "absolute",
+      right: 0,
+      top: 0,
+    },
     addPanel: {
+      // Under the gradient, not instead of it — the wash covers this entirely.
+      // It only shows if the Svg fails to draw, and then the panel still reads.
       backgroundColor: colors.panelRaised,
-      borderColor: colors.borderStrong,
-      borderRadius: 26,
+      borderColor: pickThemed(colors, colors.borderStrong, "#34544A"),
+      borderRadius: PANEL_RADIUS,
       borderWidth: 1,
       elevation: 10,
       gap: spacing.sm,
@@ -1060,34 +1171,75 @@ function createSpendStyles(colors: ThemeColors) {
       fontWeight: typography.actionWeight,
       lineHeight: typography.actionLineHeight,
     },
-    tileRow: {
-      flexDirection: "row",
-      gap: spacing.sm,
-    },
-    tile: {
-      backgroundColor: colors.card,
-      borderColor: colors.border,
-      borderRadius: radii.md,
+    /* Every number below is FavoriteBrandsHero's — the banner this copies. */
+    historyCard: {
+      alignItems: "center",
+      backgroundColor: pickThemed(colors, "#F2FBF8", colors.fieldMuted),
+      borderColor: pickThemed(colors, "#D8F0E8", colors.border),
+      borderRadius: radii.lg,
       borderWidth: 1,
+      boxShadow: "0 4px 16px rgba(16, 53, 34, 0.10)",
+      flexDirection: "row",
+      gap: spacing.md,
+      overflow: "hidden",
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+    },
+    historyCopy: {
+      alignItems: "flex-start",
       flex: 1,
       gap: spacing.xs,
-      justifyContent: "center",
-      minHeight: 66,
-      padding: spacing.sm,
+      minWidth: 0,
     },
-    tileTitle: {
-      color: colors.ink,
+    historyTitle: {
+      color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: typography.label,
-      fontWeight: typography.labelWeight,
-      lineHeight: typography.labelLineHeight,
+      fontSize: 16,
+      fontWeight: "700",
+      lineHeight: 22,
     },
-    tileHint: {
+    historyLine: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontWeight: typography.captionWeight,
-      lineHeight: typography.captionLineHeight,
+      fontSize: 13,
+      lineHeight: 18,
+    },
+    /*
+     * 36 is the banner's own button height. Below the 44 floor, and allowed
+     * here for the same reason the shortcut card allows it: this is a label
+     * inside the target, not the target.
+     */
+    historyPill: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: radii.chip,
+      justifyContent: "center",
+      marginTop: spacing.xs,
+      minHeight: 36,
+      paddingHorizontal: spacing.lg,
+    },
+    historyPillLabel: {
+      color: colors.onPrimary,
+      fontFamily: typography.family,
+      fontSize: typography.label,
+      fontWeight: typography.actionWeight,
+      lineHeight: typography.labelLineHeight,
+    },
+    /*
+     * Stands in for the rendered artwork the sibling banners carry. The circle
+     * holds the picture's footprint, so real art can replace the icon without
+     * the copy column changing width. `borderColor` doubles as the icon's own
+     * colour — react-native-svg takes it as a prop, not a style.
+     */
+    historyArt: {
+      alignItems: "center",
+      backgroundColor: colors.primarySoft,
+      borderColor: colors.primary,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      height: 76,
+      justifyContent: "center",
+      width: 76,
     },
     summaryTop: {
       alignItems: "flex-end",

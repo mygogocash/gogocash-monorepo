@@ -228,3 +228,43 @@ export function slipAmountToInput(amountMinor: number): string | null {
   if (!Number.isFinite(amountMinor) || amountMinor <= 0) return null;
   return (Math.round(amountMinor) / 100).toFixed(2);
 }
+
+export type SpendPanelGradient = {
+  /** Top-left of the base wash. */
+  from: string;
+  /** Held at 62% so the fade lands below the amount, not across it. */
+  mid: string;
+  /** Bottom-right of the base wash. */
+  to: string;
+  /** The corner glow, top-right. Brand green in both themes. */
+  glow: string;
+  glowOpacity: number;
+};
+
+/**
+ * The add panel's gradient (owner call 2026-08-30, "design C").
+ *
+ * Two grounds, not one: the panel's own labels are `colors.ink`, which flips to
+ * near-black on the light theme, so a single dark gradient would paint dark
+ * text on a dark ground for half the members. Same geometry, same green corner
+ * glow, opposite ground — tests pin both.
+ */
+export function spendPanelGradient(
+  theme: "dark" | "light",
+): SpendPanelGradient {
+  return theme === "dark"
+    ? {
+        from: "#1D3B34",
+        mid: "#14211D",
+        to: "#101715",
+        glow: "#33D9AD",
+        glowOpacity: 0.34,
+      }
+    : {
+        from: "#DCF2E9",
+        mid: "#EDF7F3",
+        to: "#F6FBF9",
+        glow: "#0D7A5C",
+        glowOpacity: 0.18,
+      };
+}

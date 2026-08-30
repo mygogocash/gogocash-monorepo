@@ -193,23 +193,10 @@ describe("i18n screen copy coverage — AccountPageShell (shared chrome)", () =>
 
 describe("i18n screen copy coverage — GoGoSpend", () => {
   it("translates migrate-hub and hand-add prose to Thai and Vietnamese", () => {
+    // The per-app guideline lines moved to `spendImportApps.ts` when the three
+    // cards became one picker; `spend-import-shelf` pins them there instead.
     const copy = [
-      "Move your history from MeowJot, Spendee, or Money Lover in about 90 seconds.",
-      "Open MeowJot → Human menu → Saved items → Export data",
-      "Pick a range of at most 12 months, then create the CSV",
-      "Share or save the file, then upload it here",
-      "Have more than a year? Upload each file. We stitch them.",
-      "Open Spendee on your phone → More → Export",
-      "Choose CSV or XLS and the longest period you have",
-      "Wait for the email, open the file, then upload it here",
-      "Free Spendee only exports the last 365 days. That is their limit, not ours.",
       "Kasikorn and BAY rows come in that file. We never ask for a bank login.",
-      "Open Money Lover → Settings → Export",
-      "Export CSV or Excel, then pick the file here",
-      "Scan a PromptPay slip",
-      "Pick a slip photo. We read the QR first, then the printed amount if there is no QR.",
-      "Kasikorn and Krungsri Open API needs Salt Edge. Upload CSV instead — we never ask for a bank login.",
-      "Upload CSV, XLS, or a PromptPay slip",
       "This app build cannot pick files yet. Update GoGoCash, or open in the browser.",
       "Share this month on LINE",
       "Share unlocks after 20 successful imports",
@@ -243,17 +230,16 @@ describe("i18n screen copy coverage — GoGoSpend", () => {
       "No PromptPay QR on that photo. Try a clearer slip.",
       "That spreadsheet could not be read. Export XLSX or CSV.",
       "We could not read an amount from that slip photo. Try a clearer picture.",
-      "Bank Open API is not configured. Upload a CSV instead — we never ask for a bank login.",
-      "Link Kasikorn or Krungsri",
-      "Bank linked. New rows import after you finish in the bank app.",
-      "Finish linking in the bank page. We never store the password.",
     ] as const;
     expectAllTranslatedToThai(copy);
-    expect(translateCopy(copy[0], "th")).toBe(
-      "ย้ายประวัติจากเหมียวจด Spendee หรือ Money Lover ได้ในราว 90 วินาที",
-    );
-    expect(translateCopy(copy[0], "vi")).toBe(
-      "Chuyển lịch sử từ MeowJot, Spendee hoặc Money Lover trong khoảng 90 giây.",
+    /*
+     * The spot-check used to pin the page's old lead line, which the import
+     * picker replaced. It now pins the picker's own opening line — same purpose:
+     * one exact translation, so a silent fallback to English cannot pass.
+     */
+    expect(translateCopy("Move your history", "th")).toBe("ย้ายประวัติของคุณ");
+    expect(translateCopy("Move your history", "vi")).toBe(
+      "Chuyển lịch sử của bạn",
     );
   });
 });

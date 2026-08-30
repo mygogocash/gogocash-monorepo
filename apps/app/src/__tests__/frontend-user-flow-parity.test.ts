@@ -682,14 +682,20 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "MeowJot",
       "Spendee",
       "Money Lover",
-      "Scan a PromptPay slip",
+      "Move your history",
+      "Add my earn cashback too",
       "ProfileSubPageFrame",
     ],
     routeId: "spendImport",
     routeMarkers: ["CustomerSpendImportScreen"],
-    screenFiles: ["src/screens/CustomerSpendImportScreen.tsx"],
+    // The app names and their steps moved into `spendImportApps` when the three
+    // cards became one picker, so the screen's user-facing text spans both.
+    screenFiles: [
+      "src/screens/CustomerSpendImportScreen.tsx",
+      "src/spend/spendImportApps.ts",
+    ],
     userFlow:
-      "Customer migrates MeowJot, Spendee, or Money Lover history, scans a PromptPay slip, pulls in cashback purchases, or links a bank.",
+      "Customer picks MeowJot, Spendee, or Money Lover, follows that app's export steps, uploads the file, and can pull in their cashback purchases.",
   },
   {
     appFile: "app/spend/all.tsx",

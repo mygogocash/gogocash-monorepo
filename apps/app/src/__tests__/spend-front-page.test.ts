@@ -7,6 +7,7 @@ import {
   isSpendAmountEditable,
   spendCategoryLook,
   slipAmountToInput,
+  spendPanelGradient,
   SPEND_BANKS,
   spendRowSubtitleParts,
   monthOverMonthPercent,
@@ -285,11 +286,10 @@ describe("GoGoSpend front-page copy", () => {
     "Name your own category",
     "Note (optional)",
     "tap to type",
-    // the two tiles
-    "Slip photo",
-    "read it for me",
-    "More ways",
-    "files and bank",
+    // the history banner that replaced the two tiles
+    "Get your whole money picture",
+    "Bring in past months from your apps and bank. Recording gets easier after that.",
+    "Bring it in",
     // this month
     "This month so far",
     "No last month to compare",
@@ -318,7 +318,7 @@ describe("GoGoSpend front-page copy", () => {
     "More ways to add",
     "Import finished. Your numbers are up to date.",
     "Import queued. Stay on this page while we read it.",
-    "Your cashback purchases",
+    "Add my earn cashback too",
     "Pull in what you already bought through GoGoCash. We skip anything already here.",
     // editing and deleting
     "Save changes",
@@ -418,5 +418,50 @@ describe("slipAmountToInput", () => {
     expect(slipAmountToInput(0)).toBeNull();
     expect(slipAmountToInput(-1)).toBeNull();
     expect(slipAmountToInput(Number.NaN)).toBeNull();
+  });
+});
+
+describe("spendPanelGradient", () => {
+  /** Relative luminance, for the "is this ground light or dark" checks below. */
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((at) => {
+      const channel = parseInt(hex.slice(at, at + 2), 16) / 255;
+      return channel <= 0.03928
+        ? channel / 12.92
+        : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+
+  it("given the dark theme > then every base stop is a dark ground", () => {
+    const { from, mid, to } = spendPanelGradient("dark");
+    for (const stop of [from, mid, to]) {
+      expect(luminance(stop)).toBeLessThan(0.1);
+    }
+  });
+
+  it("given the light theme > then every base stop stays light", () => {
+    // The panel's labels are `colors.ink`, which is near-black on the light
+    // theme. A dark gradient there would paint dark text on a dark ground —
+    // the exact failure this pins.
+    const { from, mid, to } = spendPanelGradient("light");
+    for (const stop of [from, mid, to]) {
+      expect(luminance(stop)).toBeGreaterThan(0.6);
+    }
+  });
+
+  it("given either theme > then the glow is a visible brand green", () => {
+    for (const theme of ["light", "dark"] as const) {
+      const { glow, glowOpacity } = spendPanelGradient(theme);
+      expect(glow).toMatch(/^#[0-9A-F]{6}$/i);
+      expect(glowOpacity).toBeGreaterThan(0.1);
+      expect(glowOpacity).toBeLessThanOrEqual(0.4);
+    }
+  });
+
+  it("given the two themes > then they do not share a ground", () => {
+    expect(spendPanelGradient("dark").from).not.toBe(
+      spendPanelGradient("light").from,
+    );
   });
 });
