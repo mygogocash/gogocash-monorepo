@@ -40,7 +40,16 @@ const args = new Set(process.argv.slice(2));
 const asJson = args.has("--json");
 const receiptPath = (() => {
   const idx = process.argv.indexOf("--receipt");
-  return idx >= 0 ? process.argv[idx + 1] : null;
+  if (idx < 0) return null;
+  const value = process.argv[idx + 1];
+  // `--receipt` with nothing after it used to resolve undefined, skip the write
+  // and still exit 0 — a CI job depending on the artifact passed with no file
+  // and no error. `--receipt --json` wrote a file literally named `--json`.
+  if (!value || value.startsWith("--")) {
+    console.error("--receipt requires a file path");
+    process.exit(1);
+  }
+  return value;
 })();
 
 /** @typedef {{ host: string, path: string, status: number, contentType: string | null, spaShell: boolean, requestId: string | null, bytes: number, truncated: boolean, error: string | null, ok: boolean, skipped?: boolean, note?: string }} ProbeRow */

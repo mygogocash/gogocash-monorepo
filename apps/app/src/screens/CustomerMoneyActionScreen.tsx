@@ -504,13 +504,18 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     typeof sessionSnapshot?.market === "string"
       ? sessionSnapshot.market
       : undefined;
+  // Shared by the payout tabs and the fee mirror below. Both ask the contracts
+  // helpers which rails and which fee lane a market has, and both answer wrong
+  // for a registry-only market when the registry is missing (#2185 Phase 1b).
+  const { countries: registryCountries } = usePublicCountries();
   const payoutMethodTabs = useMemo(
     () =>
       resolvePayoutMethodTabs(env.accountDataSource, {
         minipayRuntime,
         market: sessionMarket,
+        countries: registryCountries,
       }),
-    [env.accountDataSource, minipayRuntime, sessionMarket],
+    [env.accountDataSource, minipayRuntime, sessionMarket, registryCountries],
   );
   // #1906: every pill must be driven by this list. Reading only the crypto
   // boolean made the stablecoin-only rule additive — it revealed the crypto tab
@@ -603,7 +608,6 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const knownBalance = balance ?? 0;
   const knownBalanceUsd = balanceUsd ?? 0;
   const isMiniPayWithdraw = withdrawMethod === "minipay_manual";
-  const { countries: registryCountries } = usePublicCountries();
 
   const { fee: withdrawFee, min: minWithdraw } = useMemo(
     () =>

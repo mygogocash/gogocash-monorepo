@@ -324,6 +324,41 @@ describe("backendIntegrationScope", () => {
     ]);
   });
 
+  /**
+   * #2185 Phase 1b. A Create-country market is unknown to the eight compiled
+   * SEEDED_COUNTRIES, so without the live registry it has no known rails and is
+   * misread as stablecoin-only. The server's intake guard does pass the
+   * registry, so the member would be shown only the crypto tab for a market
+   * whose bank withdrawal the API accepts.
+   */
+  it("resolvePayoutMethodTabs > registry-only market with a bank rail > offers the bank tab", () => {
+    const brazil = [
+      {
+        iso2: "BR",
+        name: "Brazil",
+        timezone: "America/Sao_Paulo",
+        locale_ids: ["en" as const],
+        payout_rails: ["bank" as const],
+        fee_lane: "USD" as const,
+      },
+    ];
+
+    expect(
+      resolvePayoutMethodTabs("backend", { market: "BR", countries: brazil }),
+    ).toEqual(["promptpay", "bank"]);
+
+    // Without the registry the same market collapses to crypto-only.
+    expect(resolvePayoutMethodTabs("backend", { market: "BR" })).toEqual([
+      "crypto",
+    ]);
+  });
+
+  it("resolvePayoutMethodTabs > registry not loaded yet > Thailand keeps its fiat tabs", () => {
+    expect(
+      resolvePayoutMethodTabs("backend", { market: "TH", countries: [] }),
+    ).toEqual(["promptpay", "bank"]);
+  });
+
   it("resolvePayoutMethodTabs > fixtures > keeps crypto tab", () => {
     expect(resolvePayoutMethodTabs("fixtures")).toEqual([
       "promptpay",

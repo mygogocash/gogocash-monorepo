@@ -2,6 +2,7 @@ import {
   isStablecoinOnlyMarket,
   violatesIosEquivalentLoginRule,
   type AuthProviderId,
+  type CountryRecord,
   type PlatformProviderAvailability,
 } from "@gogocash/contracts";
 
@@ -212,7 +213,17 @@ export type PayoutMethodTab = (typeof PAYOUT_METHOD_TABS)[number];
 
 export function resolvePayoutMethodTabs(
   source: AccountDataSource,
-  options?: { minipayRuntime?: boolean; market?: string },
+  options?: {
+    minipayRuntime?: boolean;
+    market?: string;
+    /**
+     * Live country registry. Without it a market outside the eight compiled
+     * seeds has no known rails, so it is misread as stablecoin-only and the
+     * member never sees the bank/PromptPay tab the server would accept
+     * (#2185 Phase 1b). An empty array means "not loaded", not "no rails".
+     */
+    countries?: readonly CountryRecord[];
+  },
 ): readonly PayoutMethodTab[] {
   // M1 (SEA expansion): non-TH markets are stablecoin-only at launch
   // (founder-locked 2026-08-16) — the crypto tab is their ONLY rail, on
@@ -227,7 +238,11 @@ export function resolvePayoutMethodTabs(
   // what let the client-side gap stand (#1906). The server check exists now and
   // is the real guarantee: installed old binaries still send bank withdrawals,
   // so this resolver is presentation, not enforcement.
-  if (isStablecoinOnlyMarket(options?.market)) {
+  const registry =
+    options?.countries && options.countries.length > 0
+      ? options.countries
+      : undefined;
+  if (isStablecoinOnlyMarket(options?.market, registry)) {
     return PAYOUT_METHOD_TABS.filter((tab) => tab === "crypto");
   }
   if (isWeb3ExcludedFromMobileBackend(source) && !options?.minipayRuntime) {

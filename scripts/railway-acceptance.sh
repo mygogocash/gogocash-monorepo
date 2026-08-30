@@ -432,7 +432,7 @@ elif [ "$status" = "302" ] && [[ "${redirect:-}" == *cloudflareaccess.com* ]]; t
          "status=$status — token did not punch through Access"
   else
     pass "Admin /signin is gated by Cloudflare Access" \
-         "status=302 host=$(url_host "$ADMIN_URL") — set CLOUDFLARE_ACCESS_CLIENT_* so this check proves the Next app, not just the edge"
+         "status=302 host=$(url_host "$ADMIN_URL") — set CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET so this check proves the Next app, not just the edge"
   fi
 else
   fail "Admin /signin did not return 200" "status=$status"

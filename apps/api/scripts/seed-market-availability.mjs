@@ -59,6 +59,15 @@ get launched:false + holdReason.
     process.exit(1);
   }
 
+  // `--dry-run` defaults true, so only an explicit one can contradict --apply.
+  // Every branch below reads `values.apply` alone; without this guard
+  // `--dry-run --apply --confirm` silently took the write path, letting the
+  // safer of two conflicting flags lose.
+  if (values.apply && process.argv.includes('--dry-run')) {
+    console.error('Refusing --apply together with an explicit --dry-run');
+    process.exit(1);
+  }
+
   const denylist = loadDenylist();
   const plan = {
     mode: values.apply ? 'apply' : 'dry-run',

@@ -61,7 +61,11 @@ function parseManifest(text) {
   /** @type {BrandManifestEntry | null} */
   let current = null;
   for (const rawLine of trimmed.split(/\r?\n/)) {
-    const line = rawLine.replace(/#.*$/, '');
+    // Only a `#` at line start or after whitespace opens a comment. Stripping
+    // every `#` silently truncated any affiliate tracking link carrying a
+    // fragment (`...?o=123#ref`), and the mangled value still passed the
+    // non-empty check — so the plan printed a broken link with no warning.
+    const line = rawLine.replace(/(^|\s)#.*$/, '$1');
     if (!line.trim() || line.trim() === 'brands:') continue;
     const item = line.match(/^\s*-\s+brand_name:\s*(.+)\s*$/);
     if (item) {
@@ -83,7 +87,7 @@ function parseManifest(text) {
     } else if (key === 'commission_store') {
       current.commission_store = Number(value);
     } else if (key === 'top_brand') {
-      current.top_brand = value === 'true';
+      current.top_brand = parseManifestBoolean(value);
     } else if (
       key === 'tracking_link' ||
       key === 'brand_name' ||
@@ -94,6 +98,23 @@ function parseManifest(text) {
   }
   if (current) brands.push(current);
   return { brands };
+}
+
+/**
+ * `top_brand` accepts the spellings a human actually writes.
+ *
+ * A bare `value === 'true'` turned `True` / `yes` / `1` into `false`, quietly
+ * dropping the brand from the Top Brands rail. Anything unrecognised becomes
+ * `undefined` so `validateBrand` can reject it instead of guessing.
+ *
+ * @param {string} value
+ * @returns {boolean | undefined}
+ */
+function parseManifestBoolean(value) {
+  const t = value.trim().toLowerCase();
+  if (t === 'true' || t === 'yes' || t === '1') return true;
+  if (t === 'false' || t === 'no' || t === '0') return false;
+  return undefined;
 }
 
 /** @param {string} value */
@@ -116,7 +137,29 @@ function validateBrand(brand) {
   /** @type {string[]} */
   const errors = [];
   if (!brand.brand_name?.trim()) errors.push('brand_name required');
-  if (!brand.tracking_link?.trim()) errors.push('tracking_link required');
+  if (!brand.tracking_link?.trim()) {
+    errors.push('tracking_link required');
+  } else if (!/^https?:\/\/\S+$/.test(brand.tracking_link.trim())) {
+    // A non-empty check alone let a truncated or unbalanced-quote value through
+    // as a "valid" brand. Attribution is lost silently when that link is used.
+    errors.push(`tracking_link must be an http(s) URL: ${brand.tracking_link}`);
+  }
+  if ('commission_store' in brand) {
+    const commission = brand.commission_store;
+    // `Number('4.5%')` is NaN, which JSON.stringify renders as null — a money
+    // field typo read as "not set" rather than "malformed" in plan review.
+    if (
+      typeof commission !== 'number' ||
+      !Number.isFinite(commission) ||
+      commission < 0 ||
+      commission > 100
+    ) {
+      errors.push('commission_store must be a number between 0 and 100');
+    }
+  }
+  if ('top_brand' in brand && typeof brand.top_brand !== 'boolean') {
+    errors.push('top_brand must be true/false (or yes/no, 1/0)');
+  }
   if (
     'provider_offer_id' in brand ||
     'provider_merchant_id' in /** @type {object} */ (brand)
