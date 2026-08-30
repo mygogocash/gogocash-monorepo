@@ -4420,17 +4420,22 @@ function mockMarketAvailabilityView() {
     mockCountryCodes(),
   );
 
-  const readiness = mockCountries.map((country) => {
+  const readiness: Array<{
+    market: string;
+    feeRule: "ready" | "lane-default" | "missing" | "not-required";
+    feeRuleCurrency?: string;
+    legalVariants: number;
+  }> = mockCountries.map((country) => {
     if (country.iso2 === "TH") {
       return {
         market: "TH",
-        feeRule: "not-required" as const,
+        feeRule: "not-required",
         legalVariants: 0,
       };
     }
     return {
       market: country.iso2,
-      feeRule: "ready" as const,
+      feeRule: "ready",
       feeRuleCurrency: "USD",
       legalVariants: country.iso2 === "VN" ? 1 : 0,
     };
