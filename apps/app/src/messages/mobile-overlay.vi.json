@@ -1002,5 +1002,8 @@
   "spendEditDeleteFailed": "Không xóa được. Thử lại.",
   "spendEditAmountLocked": "Số tiền này do chúng tôi điền — có thể xóa, không sửa được.",
   "spendTapToType": "chạm để nhập",
-  "spendBankMinute": "Mất khoảng một phút"
+  "spendBankMinute": "Mất khoảng một phút",
+  "spendSlipFrom": "Từ biên lai của bạn",
+  "spendSlipNotASlip": "Đây không phải ảnh biên lai. Hãy chụp ảnh biên lai.",
+  "spendSlipRead": "Đọc ảnh biên lai"
 }

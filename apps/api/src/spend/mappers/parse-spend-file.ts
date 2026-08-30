@@ -41,6 +41,17 @@ export type SpendParseFail = {
 
 export type SpendParseResult = SpendParseOk | SpendParseFail;
 
+/**
+ * The API runs with `strictNullChecks: false`, where TypeScript will not narrow
+ * this union from `!result.ok` alone — every caller would otherwise need a cast
+ * to reach `error_code`. An explicit predicate keeps the narrowing honest.
+ */
+export function isSpendParseFail(
+  result: SpendParseResult,
+): result is SpendParseFail {
+  return !result.ok;
+}
+
 const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 const COMPARE_HINT =

@@ -5,6 +5,7 @@ import {
   InternalServerErrorException,
   Logger,
   UnauthorizedException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { SanitisedExceptionFilter } from './sanitised-exception.filter';
 
@@ -84,6 +85,21 @@ describe('SanitisedExceptionFilter', () => {
       offer_categories_normalized: 5,
       unique_offers: 6,
     });
+  });
+
+  it.each([
+    'SLIP_NO_QR',
+    'SLIP_OCR_EMPTY',
+    'NOT_A_SLIP',
+    'TOO_LARGE',
+    'BAD_AMOUNT',
+  ])('given the slip-read code %s > then it reaches the client', (code) => {
+    // The add panel picks its own copy per code. Without the passthrough every
+    // failure collapses into one generic "import failed" line.
+    const { body } = invoke(
+      new UnprocessableEntityException({ statusCode: 422, code }),
+    );
+    expect(body.code).toBe(code);
   });
 
   it('given an allowlisted code with a non-numeric reference_counts > then omits the tampered details but keeps code', () => {

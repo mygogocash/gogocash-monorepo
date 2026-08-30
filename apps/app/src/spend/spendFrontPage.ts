@@ -213,3 +213,18 @@ export const SPEND_BANKS: readonly SpendBank[] = [
   { code: "BBL", name: "Bangkok", hue: "#1E4598" },
   { code: "KTB", name: "Krungthai", hue: "#0079B0" },
 ];
+
+/**
+ * Satang from a slip read, typed into the amount field as baht.
+ *
+ * Always two decimals: the field is free text and "240" would save the same
+ * number, but a slip read should show exactly what was printed on the paper so
+ * the member can check it against the photo in their hand.
+ *
+ * `null` for anything that is not a real positive amount — better an empty
+ * field than "NaN" typed into it.
+ */
+export function slipAmountToInput(amountMinor: number): string | null {
+  if (!Number.isFinite(amountMinor) || amountMinor <= 0) return null;
+  return (Math.round(amountMinor) / 100).toFixed(2);
+}

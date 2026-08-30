@@ -11,6 +11,7 @@ import {
   Req,
   ServiceUnavailableException,
   UnauthorizedException,
+  UnprocessableEntityException,
   UploadedFile,
   UseGuards,
   UseInterceptors,
@@ -41,9 +42,13 @@ import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 import { SPEND_MAX_UPLOAD_BYTES, SPEND_TX_TYPES } from '@gogocash/contracts';
 
 import { ProductAccessService } from 'src/product-access/product-access.service';
+import { isSpendParseFail, parseSpendUpload } from './mappers/parse-spend-file';
 import { SpendBankLinkService } from './spend-bank-link.service';
 import { SpendImportService } from './spend-import.service';
 import { SpendService } from './spend.service';
+
+/** The two mappers `parseSpendUpload` uses for a photograph. */
+const SLIP_MAPPERS: ReadonlySet<string> = new Set(['slip_qr', 'slip_ocr']);
 
 class AddSpendTxDto {
   @Type(() => Number)
@@ -202,6 +207,63 @@ export class SpendController {
       file.buffer,
       file.originalname || 'import.csv',
     );
+  }
+
+  /**
+   * Read a slip WITHOUT saving it.
+   *
+   * `POST imports` parses and persists in one go, which is wrong for the add
+   * panel: our reader cannot tell a slip the member sent from one they
+   * received, so the direction has to be confirmed by a human before anything
+   * is written. This hands the numbers back and writes nothing.
+   *
+   * `type` is deliberately not returned. The parser fills in `expense` for
+   * every slip, and shipping that guess to the client invites the client to
+   * trust it.
+   */
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({
+    // Looser than `imports` (3) because this is the daily path, tighter than
+    // the plain read endpoints because OCR is the expensive part.
+    windowMs: 10 * 60_000,
+    max: 20,
+    key: 'spend:slip-read',
+    authenticatedPrincipal: { maxPerClient: 20 },
+  })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: SPEND_MAX_UPLOAD_BYTES } }),
+  )
+  @Post('slips/read')
+  async readSlip(
+    @Req() req: Request,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    await this.requireAllowlisted(req);
+    if (!file?.buffer?.length) {
+      throw new NotFoundException();
+    }
+    const parsed = await parseSpendUpload(
+      file.buffer,
+      file.originalname || 'slip.jpg',
+    );
+    if (isSpendParseFail(parsed)) {
+      throw new UnprocessableEntityException({ code: parsed.error_code });
+    }
+    const [row] = parsed.rows;
+    if (!SLIP_MAPPERS.has(parsed.mapper) || !row) {
+      // A CSV or spreadsheet parses fine and is still not a slip. Saying so is
+      // more useful than handing back its first row as if it were one.
+      throw new UnprocessableEntityException({ code: 'NOT_A_SLIP' });
+    }
+    return {
+      amount_minor: row.amount_minor,
+      occurred_on: row.occurred_on,
+      merchant: row.merchant,
+      source: parsed.mapper,
+    };
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)

@@ -16,12 +16,27 @@ export type SpendPickedFile =
   | { ok: false; reason: "canceled" | "too_large" | "unavailable" };
 
 export async function pickSpendImportFile(): Promise<SpendPickedFile> {
+  return pick([...PICKER_TYPES], "import.csv");
+}
+
+/**
+ * The add panel's camera. Same picker, narrowed to images so a member reaching
+ * for a slip is not offered their spreadsheet exports.
+ */
+export async function pickSpendSlipPhoto(): Promise<SpendPickedFile> {
+  return pick([...SPEND_SLIP_MIME], "slip.jpg");
+}
+
+async function pick(
+  types: string[],
+  fallbackName: string,
+): Promise<SpendPickedFile> {
   try {
     const DocumentPicker = await import("expo-document-picker");
     const result = await DocumentPicker.getDocumentAsync({
       copyToCacheDirectory: true,
       multiple: false,
-      type: [...PICKER_TYPES],
+      type: types,
     });
     if (result.canceled || !result.assets?.[0]) {
       return { ok: false, reason: "canceled" };
@@ -36,7 +51,7 @@ export async function pickSpendImportFile(): Promise<SpendPickedFile> {
     if (blob.size > SPEND_MAX_UPLOAD_BYTES) {
       return { ok: false, reason: "too_large" };
     }
-    return { ok: true, blob, filename: asset.name || "import.csv" };
+    return { ok: true, blob, filename: asset.name || fallbackName };
   } catch {
     return { ok: false, reason: "unavailable" };
   }

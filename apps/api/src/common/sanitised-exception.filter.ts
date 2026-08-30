@@ -41,6 +41,24 @@ const RATE_LIMIT_ERROR_CODES = new Set<string>([
   'PROVIDER_RATE_LIMITED',
 ]);
 
+/**
+ * Why the slip-read codes are here: `POST /spend/slips/read` is the only spend
+ * path that reports a parse failure through an exception rather than a job
+ * document, and the add panel picks different copy per code — "no QR on that
+ * photo" versus "that is not a slip" versus "over 12 MB". Without the
+ * passthrough all five collapse into the generic import failure line.
+ *
+ * None of them carries anything but the code itself: they describe the file
+ * the member just chose, not our internals.
+ */
+const SLIP_READ_ERROR_CODES = new Set<string>([
+  'SLIP_NO_QR',
+  'SLIP_OCR_EMPTY',
+  'NOT_A_SLIP',
+  'TOO_LARGE',
+  'BAD_AMOUNT',
+]);
+
 /** App-authored error codes whose `code` may reach the client. */
 const ALLOWED_ERROR_CODES = new Set<string>([
   'GOGOPASS_PERMIT_CONFLICT',
@@ -48,6 +66,7 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   'POLICY_CATEGORY_REFERENCED',
   'WITHDRAW_METHOD_DUPLICATE',
   ...RATE_LIMIT_ERROR_CODES,
+  ...SLIP_READ_ERROR_CODES,
 ]);
 
 /** Only a flat object whose values are all finite numbers is surfaced. */

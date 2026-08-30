@@ -12,6 +12,8 @@ export function spendImportUserMessage(errorCode?: string | null): string {
     case "GOLDEN_SUM_MISMATCH":
     case "EMPTY":
       return "That file could not be read. Export again from MeowJot, Spendee, or Money Lover.";
+    case "NOT_A_SLIP":
+      return "That is not a slip photo. Take a picture of the slip.";
     case "SLIP_NO_QR":
       return "No PromptPay QR on that photo. Try a clearer slip.";
     case "SLIP_OCR_EMPTY":

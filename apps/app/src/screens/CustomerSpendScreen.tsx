@@ -18,12 +18,15 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
+import Svg, { Circle, Path } from "react-native-svg";
+
 import { ApiError } from "@mobile/api/client";
 import {
   addSpendTx,
   fetchSpendBankLinkStatus,
   fetchSpendSummary,
   fetchSpendTxs,
+  readSpendSlip,
   startSpendBankLink,
   type SpendSummary,
   type SpendTxRow,
@@ -31,12 +34,14 @@ import {
 } from "@mobile/spend/spendResource";
 import {
   monthOverMonthPercent,
+  slipAmountToInput,
   spendCategoryLook,
   SPEND_BANKS,
   STARTER_EXPENSE_CATEGORIES,
   STARTER_INCOME_CATEGORIES,
 } from "@mobile/spend/spendFrontPage";
 import { spendImportUserMessage } from "@mobile/spend/spendImportCopy";
+import { pickSpendSlipPhoto } from "@mobile/spend/pickSpendImportFile";
 import { isSpendPieShareUnlocked } from "@mobile/spend/spendShare";
 import { trackSpendTxAdded } from "@mobile/spend/spendTelemetry";
 
@@ -101,6 +106,19 @@ export function CustomerSpendScreen() {
    * would appear under the bank subtitle.
    */
   const [bankMessage, setBankMessage] = useState<string | null>(null);
+  /*
+   * What the last slip photo did, shown as one line under the amount. `ok`
+   * also drives the ring on the money out / in switch: the reader fills in
+   * "money out" for every slip because it CANNOT tell a slip the member sent
+   * from one they received, so the ring asks them to confirm rather than
+   * letting the guess through silently.
+   */
+  const [slipHint, setSlipHint] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  /** The date printed on the slip, which outranks today until the row is saved. */
+  const [slipDate, setSlipDate] = useState<string | null>(null);
 
   const [summary, setSummary] = useState<SpendSummary | null>(null);
   const [lastMonth, setLastMonth] = useState<SpendSummary | null>(null);
@@ -136,6 +154,8 @@ export function CustomerSpendScreen() {
       : STARTER_INCOME_CATEGORIES;
 
   const onSwitchType = useCallback((next: SpendTxType) => {
+    // Either segment answers the ring's question, including the one already on.
+    setSlipHint((hint) => (hint?.ok ? null : hint));
     setTxType(next);
     setNewCategory(null);
     setCategory(
@@ -144,6 +164,49 @@ export function CustomerSpendScreen() {
         : STARTER_INCOME_CATEGORIES[0],
     );
   }, []);
+
+  const onReadSlip = useCallback(async () => {
+    const picked = await pickSpendSlipPhoto();
+    if (!picked.ok) {
+      if (picked.reason === "too_large") {
+        setSlipHint({
+          ok: false,
+          text: tc(
+            "That file is over 12 MB. Split the export into 12-month chunks.",
+          ),
+        });
+      } else if (picked.reason === "unavailable") {
+        setSlipHint({
+          ok: false,
+          text: tc(
+            "This app build cannot pick files yet. Update GoGoCash, or open in the browser.",
+          ),
+        });
+      }
+      return;
+    }
+    setBusy(true);
+    setSlipHint(null);
+    try {
+      const read = await readSpendSlip(picked.blob, picked.filename);
+      const typed = slipAmountToInput(read.amount_minor);
+      if (typed === null) {
+        setSlipHint({
+          ok: false,
+          text: tc(spendImportUserMessage("BAD_AMOUNT")),
+        });
+        return;
+      }
+      setAmount(typed);
+      setSlipDate(read.occurred_on);
+      setSlipHint({ ok: true, text: tc("From your slip") });
+    } catch (error) {
+      const code = error instanceof ApiError ? error.code : undefined;
+      setSlipHint({ ok: false, text: tc(spendImportUserMessage(code)) });
+    } finally {
+      setBusy(false);
+    }
+  }, [tc]);
 
   const onSave = useCallback(async () => {
     const baht = Number(amount.replace(/,/g, ""));
@@ -162,7 +225,7 @@ export function CustomerSpendScreen() {
       await addSpendTx({
         amount_minor: Math.round(baht * 100),
         type: txType,
-        occurred_on: today,
+        occurred_on: slipDate ?? today,
         category: named,
         note,
       });
@@ -170,6 +233,8 @@ export function CustomerSpendScreen() {
       setAmount("");
       setNote("");
       setNewCategory(null);
+      setSlipHint(null);
+      setSlipDate(null);
       setMessage(txType === "expense" ? tc("Saved.") : tc("Money in saved."));
       void refresh();
     } catch {
@@ -177,7 +242,17 @@ export function CustomerSpendScreen() {
     } finally {
       setBusy(false);
     }
-  }, [amount, category, newCategory, note, refresh, tc, today, txType]);
+  }, [
+    amount,
+    category,
+    newCategory,
+    note,
+    refresh,
+    slipDate,
+    tc,
+    today,
+    txType,
+  ]);
 
   const onBankLink = useCallback(async () => {
     if (!bankAvailable) {
@@ -249,6 +324,10 @@ export function CustomerSpendScreen() {
             style={[
               styles.segmentOption,
               txType === "expense" && styles.segmentOptionOn,
+              // A slip read guessed the direction — ask before it is saved.
+              slipHint?.ok && txType === "expense"
+                ? styles.segmentOptionAsk
+                : null,
             ]}
           >
             <Text
@@ -275,6 +354,10 @@ export function CustomerSpendScreen() {
             style={[
               styles.segmentOption,
               txType === "income" && styles.segmentOptionOn,
+              // A slip read guessed the direction — ask before it is saved.
+              slipHint?.ok && txType === "income"
+                ? styles.segmentOptionAsk
+                : null,
             ]}
           >
             <Text
@@ -314,8 +397,40 @@ export function CustomerSpendScreen() {
               style={styles.amountInput}
               accessibilityLabel={tc("Amount in baht")}
             />
-            <Text style={styles.amountHint}>{tc("tap to type")}</Text>
+            {/*
+             * Where "tap to type" used to sit. The big grey nought already
+             * invites typing; this spot is worth a real action.
+             */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tc("Read slip photo")}
+              onPress={() => void onReadSlip()}
+              disabled={busy}
+              style={[
+                styles.cameraButton,
+                slipHint?.ok ? styles.cameraButtonOn : null,
+              ]}
+            >
+              <Svg
+                viewBox="0 0 24 24"
+                width={18}
+                height={18}
+                fill="none"
+                stroke={styles.cameraGlyph.color}
+                strokeWidth={1.75}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <Path d="M3 8.5A1.5 1.5 0 0 1 4.5 7h2.2l1.1-2h8.4l1.1 2h2.2A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" />
+                <Circle cx={12} cy={13} r={3.4} />
+              </Svg>
+            </Pressable>
           </View>
+          {slipHint ? (
+            <Text style={slipHint.ok ? styles.slipHint : styles.slipHintBad}>
+              {slipHint.ok ? `✦ ${slipHint.text}` : slipHint.text}
+            </Text>
+          ) : null}
 
           <View style={styles.chipRow}>
             {categories.map((name) => {
@@ -701,6 +816,13 @@ function createSpendStyles(colors: ThemeColors) {
       minHeight: CONTROL_HEIGHT,
       paddingHorizontal: spacing.sm,
     },
+    /*
+     * The ring, not a colour swap: the chosen segment keeps its normal look so
+     * nothing suggests the guess is wrong — only that it is unconfirmed.
+     */
+    segmentOptionAsk: {
+      borderColor: colors.warning,
+    },
     segmentOptionOn: {
       backgroundColor: colors.card,
       // One green cannot serve both themes at a 3:1 boundary — same per-theme
@@ -764,6 +886,45 @@ function createSpendStyles(colors: ThemeColors) {
       fontWeight: typography.pageTitleWeight,
       // Raised with the type: the 44 floor no longer clears a 36px line.
       minHeight: CONTROL_HEIGHT + AMOUNT_TYPE_LIFT,
+    },
+    /*
+     * Same 38 height as Save, so the amount line ends on a control that lines
+     * up with the panel's other edges instead of a stray icon.
+     */
+    cameraButton: {
+      alignItems: "center",
+      borderColor: colors.borderStrong,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      flexShrink: 0,
+      height: SAVE_BUTTON_HEIGHT,
+      justifyContent: "center",
+      width: 44,
+    },
+    cameraButtonOn: {
+      backgroundColor: colors.primarySoft,
+      borderColor: colors.primary,
+    },
+    /** Colour only — react-native-svg needs it as a prop, not a style. */
+    cameraGlyph: {
+      color: colors.primary,
+    },
+    slipHint: {
+      color: colors.primary,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: typography.labelWeight,
+    },
+    /*
+     * A failed read is not an alarm — the member is already sitting where they
+     * can type the amount themselves, so it reads as a note, not an error.
+     */
+    slipHintBad: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: typography.captionWeight,
+      lineHeight: typography.captionLineHeight,
     },
     amountHint: {
       color: colors.textSoft,

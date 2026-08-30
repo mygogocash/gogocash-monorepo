@@ -49,3 +49,19 @@ describe("spendImportUserMessage", () => {
     );
   });
 });
+
+describe("spendImportUserMessage > NOT_A_SLIP", () => {
+  it("given a file that is not a photograph > then it says so plainly", () => {
+    const copy = spendImportUserMessage("NOT_A_SLIP");
+    expect(copy).toBe("That is not a slip photo. Take a picture of the slip.");
+    expect(copy).not.toBe(spendImportUserMessage("UNKNOWN_MAPPER"));
+  });
+
+  it.each(["th", "vi"] as const)(
+    "given locale %s > then it is translated",
+    (locale) => {
+      const copy = spendImportUserMessage("NOT_A_SLIP");
+      expect(translateCopy(copy, locale)).not.toBe(copy);
+    },
+  );
+});

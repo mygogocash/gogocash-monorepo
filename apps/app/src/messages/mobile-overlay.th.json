@@ -1079,5 +1079,8 @@
   "spendBankKrungsri": "กรุงศรี",
   "spendBankBangkok": "กรุงเทพ",
   "spendBankKrungthai": "กรุงไทย",
-  "spendBankMinute": "ใช้เวลาประมาณหนึ่งนาที"
+  "spendBankMinute": "ใช้เวลาประมาณหนึ่งนาที",
+  "spendSlipFrom": "จากสลิปของคุณ",
+  "spendSlipNotASlip": "นี่ไม่ใช่รูปสลิป ถ่ายรูปสลิปอีกครั้ง",
+  "spendSlipRead": "อ่านรูปสลิป"
 }

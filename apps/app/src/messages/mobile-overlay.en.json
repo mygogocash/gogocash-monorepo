@@ -1079,5 +1079,8 @@
   "spendBankKrungsri": "Krungsri",
   "spendBankBangkok": "Bangkok",
   "spendBankKrungthai": "Krungthai",
-  "spendBankMinute": "Takes about a minute"
+  "spendBankMinute": "Takes about a minute",
+  "spendSlipFrom": "From your slip",
+  "spendSlipNotASlip": "That is not a slip photo. Take a picture of the slip.",
+  "spendSlipRead": "Read slip photo"
 }

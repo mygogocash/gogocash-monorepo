@@ -52,6 +52,12 @@ export type ThemeColors = {
   readonly accent: string;
   readonly accentSoft: string;
   readonly textSoft: string;
+  /**
+   * Foreground partner for `warningSoft`, which until now had none. Used where
+   * something needs checking rather than fixing — `danger` would say the value
+   * is wrong when it is only unconfirmed.
+   */
+  readonly warning: string;
   readonly warningSoft: string;
   readonly white: string;
   readonly danger: string;
@@ -93,6 +99,7 @@ export const lightColors: ThemeColors = {
   accent: "#005D46",
   accentSoft: "#007D5E",
   textSoft: "#989898",
+  warning: "#B26A00",
   warningSoft: "#FFF7E6",
   white: "#FFFFFF",
   danger: "#CD0D0D",
@@ -122,6 +129,7 @@ export const darkColors: ThemeColors = {
   accent: "#5EEAD4",
   accentSoft: "#2DD4AA",
   textSoft: "#6B7572",
+  warning: "#E0A95C",
   warningSoft: "#3D3520",
   white: "#FFFFFF",
   danger: "#F87171",

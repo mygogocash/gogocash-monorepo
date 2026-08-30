@@ -74,6 +74,28 @@ export async function enqueueSpendImport(
   return client.postFormData<SpendImportJob>("/spend/imports", form);
 }
 
+/** What `POST /spend/slips/read` hands back. No `type`: see the endpoint. */
+export type SpendSlipRead = {
+  amount_minor: number;
+  occurred_on: string;
+  merchant: string;
+  source: "slip_qr" | "slip_ocr";
+};
+
+/**
+ * Read a slip WITHOUT saving it, so the panel can be filled in and the member
+ * can confirm money out vs money in before anything is written.
+ */
+export async function readSpendSlip(
+  file: Blob,
+  filename: string,
+): Promise<SpendSlipRead> {
+  const client = await requireSpendClient();
+  const form = new FormData();
+  form.append("file", file, filename);
+  return client.postFormData<SpendSlipRead>("/spend/slips/read", form);
+}
+
 export async function fetchSpendImportJob(
   jobId: string,
 ): Promise<SpendImportJob> {

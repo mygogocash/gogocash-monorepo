@@ -6,6 +6,7 @@ import {
   groupSpendTxsByDay,
   isSpendAmountEditable,
   spendCategoryLook,
+  slipAmountToInput,
   SPEND_BANKS,
   spendRowSubtitleParts,
   monthOverMonthPercent,
@@ -395,5 +396,27 @@ describe("SPEND_BANKS", () => {
     const codes = SPEND_BANKS.map((bank) => bank.code);
     expect(new Set(codes).size).toBe(codes.length);
     expect(codes.every((code) => /^[A-Z]{3}$/.test(code))).toBe(true);
+  });
+});
+
+describe("slipAmountToInput", () => {
+  it("given satang > then it types into the amount field as baht", () => {
+    expect(slipAmountToInput(24000)).toBe("240.00");
+  });
+
+  it("given a whole baht amount > then the two decimals stay", () => {
+    // The field is a plain text input, so "240" and "240.00" both save the same
+    // number — but a slip read shows exactly what was on the paper.
+    expect(slipAmountToInput(100)).toBe("1.00");
+  });
+
+  it("given an amount with odd satang > then nothing is rounded away", () => {
+    expect(slipAmountToInput(24099)).toBe("240.99");
+  });
+
+  it("given a nonsense amount > then it refuses rather than typing NaN", () => {
+    expect(slipAmountToInput(0)).toBeNull();
+    expect(slipAmountToInput(-1)).toBeNull();
+    expect(slipAmountToInput(Number.NaN)).toBeNull();
   });
 });
