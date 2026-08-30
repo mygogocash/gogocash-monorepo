@@ -89,7 +89,7 @@ function maskToken(value: unknown): string {
   return `${'*'.repeat(Math.max(0, token.length - suffix.length))}${suffix}`;
 }
 
-export async function findPushDeviceTokenConflicts(
+async function findPushDeviceTokenConflicts(
   database: PushDeviceIndexDatabase,
 ): Promise<PushDeviceTokenConflict[]> {
   const rows = await database

@@ -28,7 +28,7 @@ const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 /** Mongo's duplicate-key error code. */
 const DUPLICATE_KEY = 11000;
 
-export function pushNotificationTag(identity: string): string {
+function pushNotificationTag(identity: string): string {
   const digest = createHash('sha256')
     .update(String(identity ?? '').trim())
     .digest('hex')
@@ -40,7 +40,7 @@ export function pushNotificationTag(identity: string): string {
  * First retry delay. The consumer owns the escalation from here; the constant
  * lives with the dispatcher because the dispatcher writes the first row.
  */
-export const PUSH_RETRY_BASE_BACKOFF_MS = 30_000;
+const PUSH_RETRY_BASE_BACKOFF_MS = 30_000;
 
 export type PushDispatchStatus =
   /** Every reachable device accepted the notification. */

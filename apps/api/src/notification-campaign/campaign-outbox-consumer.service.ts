@@ -54,7 +54,7 @@ const STATUS_RECHECK_CHUNK = 25;
  * grinding forever. Already-claimed recipients are never re-sent, so giving up
  * loses at most the unclaimed tail of one page.
  */
-export const CAMPAIGN_BATCH_MAX_ATTEMPTS = 3;
+const CAMPAIGN_BATCH_MAX_ATTEMPTS = 3;
 
 type CampaignSendState = {
   _id: Types.ObjectId;
