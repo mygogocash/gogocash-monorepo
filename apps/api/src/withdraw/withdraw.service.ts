@@ -4204,7 +4204,8 @@ export class WithdrawService {
                 ...(gogopassBenefit
                   ? {
                       gogopass_fee_waiver: gogopassBenefit.discount,
-                      gogopass_benefit_period_start: gogopassBenefit.periodStart,
+                      gogopass_benefit_period_start:
+                        gogopassBenefit.periodStart,
                       gogopass_benefit_period_end: gogopassBenefit.periodEnd,
                       gogopass_benefit_slot: gogopassBenefit.slot,
                     }
