@@ -82,7 +82,7 @@ const LOCKED: ReadonlyArray<readonly [string, string]> = [
  * competing with the real header underneath.
  */
 const EYEBROWS: ReadonlyArray<readonly [string, string]> = [
-  ["components/CustomerLocaleRegionControl.tsx", "desktopLocaleSectionTitle"],
+  ["components/LocaleRegionPrimitives.tsx", "sectionTitle"],
   ["screens/CustomerLegalTermsScreen.tsx", "groupHeading"],
   ["screens/search/createSearchScreenStyles.ts", "resultsSubheading"],
 ];

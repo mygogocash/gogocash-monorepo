@@ -109,6 +109,7 @@ describe("input placeholder token", () => {
     expect(fontSizeOf("src/screens/search/createSearchScreenStyles.ts", "searchInput")).toBe("16");
     expect(fontSizeOf("src/screens/home/customerHomeStyles.ts", "searchInput")).toBe("16");
     expect(fontSizeOf("src/components/DesktopHeaderSearch.tsx", "input")).toBe("16");
+    expect(fontSizeOf("src/components/RegionPickerList.tsx", "searchInput")).toBe("16");
   });
 
   it("text boxes > given the money amount or OTP field > then the large size is preserved", () => {

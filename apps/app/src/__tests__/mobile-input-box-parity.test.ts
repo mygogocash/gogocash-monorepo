@@ -165,6 +165,7 @@ const SEARCH_CONTROLS: readonly string[] = [
   "src/screens/discovery/CustomerShopDirectoryScreen.tsx",
   "src/screens/discovery/CustomerProductDiscoveryScreen.tsx",
   "src/components/DesktopHeaderSearch.tsx",
+  "src/components/RegionPickerList.tsx",
 ];
 
 /** Every non-test source file that mounts a text box. */

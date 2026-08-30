@@ -228,9 +228,13 @@ describe("Expo home design parity", () => {
     expect(fs.readFileSync(path.join(mobileRoot, "src/theme/localeGlobeColor.ts"), "utf8")).toContain(
       "pickThemed(colors, colors.accent, colors.white)",
     );
-    expect(localeControlFile).toContain("color: colors.ink");
-    expect(localeControlFile).toContain('pickThemed(colors, "#E8FAF5", colors.primarySoft)');
-    expect(localeControlFile).toContain("color: colors.primary");
+    const localePrimitivesFile = fs.readFileSync(
+      path.join(mobileRoot, "src/components/LocaleRegionPrimitives.tsx"),
+      "utf8",
+    );
+    expect(localePrimitivesFile).toContain("color: colors.ink");
+    expect(localePrimitivesFile).toContain('pickThemed(colors, "#E8FAF5", colors.primarySoft)');
+    expect(localePrimitivesFile).toContain("color: colors.primary");
     for (const sourceFile of [desktopHeaderFile]) {
       expect(sourceFile).toContain("CustomerLocaleRegionControl");
       expect(sourceFile).toContain("CustomerProfileNav");

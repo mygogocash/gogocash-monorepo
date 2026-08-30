@@ -48,7 +48,7 @@ export function RegionPickerList({
         clearButtonMode="while-editing"
         onChangeText={setQuery}
         placeholder={tc("Search")}
-        placeholderTextColor={colors.muted}
+        placeholderTextColor={colors.placeholder}
         style={styles.searchInput}
         value={query}
       />
@@ -81,7 +81,7 @@ function createRegionPickerListStyles(colors: ThemeColors) {
       borderWidth: 1,
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 14,
+      fontSize: 16,
       marginTop: spacing.xs,
       minHeight: 40,
       paddingHorizontal: spacing.md,
