@@ -3,10 +3,11 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { X as CloseIcon } from "@mobile/theme/icons";
 import { MotionPressable } from "@mobile/components/MotionPressable";
-import { webLocaleRegionPanel } from "@mobile/design/webDesignParity";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useRegion } from "@mobile/i18n/LocaleProvider";
 import { sessionMembershipMarket } from "@mobile/i18n/regionCatalogFilter";
+import { resolveRegionPickerOption } from "@mobile/i18n/regionPickerOptions";
+import { useRegionPickerOptions } from "@mobile/i18n/useRegionPickerOptions";
 import {
   readRegionBannerDismissed,
   writeRegionBannerDismissed,
@@ -27,6 +28,7 @@ export function DetectedRegionBanner({ onChangePress }: { onChangePress: () => v
   const styles = useThemedStyles(createDetectedRegionBannerStyles);
   const tc = useCopy();
   const { region, regionSource } = useRegion();
+  const { options: regionOptions } = useRegionPickerOptions();
   const membershipMarket = sessionMembershipMarket(useMobileSessionSnapshot());
   // null = dismissal state still loading — render nothing rather than flashing.
   const [dismissed, setDismissed] = useState<boolean | null>(null);
@@ -51,7 +53,7 @@ export function DetectedRegionBanner({ onChangePress }: { onChangePress: () => v
     return null;
   }
 
-  const option = webLocaleRegionPanel.regions.find((candidate) => candidate.code === region);
+  const option = resolveRegionPickerOption(regionOptions, region);
   const label = option ? `${tc(option.label)} ${option.flag}` : region;
 
   return (

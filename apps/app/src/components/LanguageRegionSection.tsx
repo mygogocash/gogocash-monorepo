@@ -4,13 +4,15 @@ import { StyleSheet, Text, View } from "react-native";
 import { ChevronRight } from "@mobile/theme/icons";
 import {
   LocaleOption,
-} from "@mobile/components/CustomerLocaleRegionControl";
+} from "@mobile/components/LocaleRegionPrimitives";
 import { CustomerLocaleRegionSheet } from "@mobile/components/CustomerLocaleRegionSheet";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { webLocaleRegionPanel } from "@mobile/design/webDesignParity";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { sessionMembershipMarket } from "@mobile/i18n/regionCatalogFilter";
+import { resolveRegionPickerOption } from "@mobile/i18n/regionPickerOptions";
+import { useRegionPickerOptions } from "@mobile/i18n/useRegionPickerOptions";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
@@ -29,12 +31,11 @@ export function LanguageRegionSection() {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { locale, region, setLocale } = useLocale();
+  const { options: regionOptions } = useRegionPickerOptions();
   const membershipMarket = sessionMembershipMarket(useMobileSessionSnapshot());
   const [sheetOpen, setSheetOpen] = useState(false);
   const displayRegion = membershipMarket ?? region;
-  const active = webLocaleRegionPanel.regions.find(
-    (option) => option.code === displayRegion,
-  );
+  const active = resolveRegionPickerOption(regionOptions, displayRegion);
 
   return (
     <View style={styles.section}>

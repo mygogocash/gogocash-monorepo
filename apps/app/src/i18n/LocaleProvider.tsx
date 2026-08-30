@@ -132,8 +132,9 @@ export function LocaleProvider({ children }: PropsWithChildren) {
               void writeStoredLocale(next);
             },
             setRegion: (next: RegionCode) => {
-              setRegionState({ code: next, source: "user" });
-              void writeStoredRegion(next);
+              const code = next.trim().toUpperCase();
+              setRegionState({ code, source: "user" });
+              void writeStoredRegion(code);
             },
           },
     [locale, region]

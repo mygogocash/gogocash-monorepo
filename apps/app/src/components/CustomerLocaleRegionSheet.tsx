@@ -1,31 +1,32 @@
-import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Modal, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
   LocaleOption,
   LocaleSectionTitle,
-} from "@mobile/components/CustomerLocaleRegionControl";
+} from "@mobile/components/LocaleRegionPrimitives";
+import { RegionPickerList } from "@mobile/components/RegionPickerList";
 import { webLocaleRegionPanel } from "@mobile/design/webDesignParity";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { sessionMembershipMarket } from "@mobile/i18n/regionCatalogFilter";
+import { useRegionPickerOptions } from "@mobile/i18n/useRegionPickerOptions";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing } from "@mobile/theme/tokens";
 
 /**
- * Bottom-sheet edition of the desktop header globe panel — same
- * `webLocaleRegionPanel` data and option rows, presented as a scrim + bottom
- * card for mobile/tablet chrome (the 288px absolute popover doesn't belong on
- * phone layouts). Picking a market closes the sheet (the primary action);
- * picking a language keeps it open so the market pick can follow.
+ * Bottom-sheet edition of the desktop header globe panel — same language rows
+ * and searchable live region list, presented as a scrim + bottom card for
+ * mobile/tablet chrome.
  */
 export function CustomerLocaleRegionSheet({ onClose }: { onClose: () => void }) {
   const styles = useThemedStyles(createLocaleRegionSheetStyles);
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   const { locale, region, setLocale, setRegion } = useLocale();
+  const { options: regionOptions } = useRegionPickerOptions();
   const lockShoppingCountry = Boolean(
     sessionMembershipMarket(useMobileSessionSnapshot()),
   );
@@ -75,24 +76,15 @@ export function CustomerLocaleRegionSheet({ onClose }: { onClose: () => void }) 
             <>
               <View style={styles.sheetDivider} />
               <LocaleSectionTitle>{webLocaleRegionPanel.sections.region}</LocaleSectionTitle>
-              <ScrollView
-                contentContainerStyle={styles.sheetRegionList}
-                showsVerticalScrollIndicator
-                style={styles.sheetRegionScroller}
-              >
-                {webLocaleRegionPanel.regions.map((regionOption) => (
-                  <LocaleOption
-                    flag={regionOption.flag}
-                    key={regionOption.code}
-                    label={regionOption.label}
-                    selected={region === regionOption.code}
-                    onPress={() => {
-                      setRegion(regionOption.code);
-                      onClose();
-                    }}
-                  />
-                ))}
-              </ScrollView>
+              <RegionPickerList
+                onSelect={(code) => {
+                  setRegion(code);
+                  onClose();
+                }}
+                options={regionOptions}
+                scrollerStyle={styles.sheetRegionScroller}
+                selectedCode={region}
+              />
             </>
           )}
         </View>
@@ -153,10 +145,7 @@ function createLocaleRegionSheetStyles(colors: ThemeColors) {
     },
     sheetRegionScroller: {
       marginTop: spacing.xs,
-    },
-    sheetRegionList: {
-      gap: 2,
-      paddingBottom: spacing.sm,
+      maxHeight: 280,
     },
   });
 }

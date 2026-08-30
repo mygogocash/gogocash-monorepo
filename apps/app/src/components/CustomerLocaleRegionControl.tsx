@@ -1,17 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
-  ScrollView,
   StyleSheet,
-  Text,
   View,
   type View as RNView,
 } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import {
+  LocaleOption,
+  LocaleSectionTitle,
+} from "@mobile/components/LocaleRegionPrimitives";
+import { RegionPickerList } from "@mobile/components/RegionPickerList";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { sessionMembershipMarket } from "@mobile/i18n/regionCatalogFilter";
+import { useRegionPickerOptions } from "@mobile/i18n/useRegionPickerOptions";
 import { webLocaleRegionPanel } from "@mobile/design/webDesignParity";
 import { Globe } from "@mobile/theme/icons";
 import { resolveLocaleGlobeColor } from "@mobile/theme/localeGlobeColor";
@@ -20,7 +24,7 @@ import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { getThemeSurfaces, type ThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
-import { radii, typography } from "@mobile/theme/tokens";
+import { radii } from "@mobile/theme/tokens";
 
 type CustomerLocaleRegionControlProps = {
   readonly onExpandedChange?: (expanded: boolean) => void;
@@ -42,6 +46,7 @@ export function CustomerLocaleRegionControl({
   const { locale, region, setLocale, setRegion } = useLocale();
   const membershipMarket = sessionMembershipMarket(useMobileSessionSnapshot());
   const lockShoppingCountry = Boolean(membershipMarket);
+  const { options: regionOptions } = useRegionPickerOptions();
   const localePanelProgress = useMemo(() => new Animated.Value(0), []);
   const rootRef = useRef<RNView>(null);
 
@@ -191,21 +196,12 @@ export function CustomerLocaleRegionControl({
             <>
               <View style={styles.desktopLocaleDivider} />
               <LocaleSectionTitle>{webLocaleRegionPanel.sections.region}</LocaleSectionTitle>
-              <ScrollView
-                contentContainerStyle={styles.desktopLocaleRegionList}
-                showsVerticalScrollIndicator
-                style={styles.desktopLocaleRegionScroller}
-              >
-                {webLocaleRegionPanel.regions.map((regionOption) => (
-                  <LocaleOption
-                    flag={regionOption.flag}
-                    key={regionOption.code}
-                    label={regionOption.label}
-                    selected={region === regionOption.code}
-                    onPress={() => setRegion(regionOption.code)}
-                  />
-                ))}
-              </ScrollView>
+              <RegionPickerList
+                onSelect={setRegion}
+                options={regionOptions}
+                scrollerStyle={styles.desktopLocaleRegionScroller}
+                selectedCode={region}
+              />
             </>
           )}
         </Animated.View>
@@ -214,45 +210,11 @@ export function CustomerLocaleRegionControl({
   );
 }
 
-// Exported for the mobile bottom-sheet edition (CustomerLocaleRegionSheet) so
-// both presentations share one option row and section-title implementation.
-export function LocaleSectionTitle({ children }: { children: string }) {
-  const styles = useLocaleRegionControlStyles();
-  return <Text style={styles.desktopLocaleSectionTitle}>{children}</Text>;
-}
-
-export function LocaleOption({
-  flag,
-  label,
-  onPress,
-  selected,
-}: {
-  flag: string;
-  label: string;
-  onPress: () => void;
-  selected: boolean;
-}) {
-  const styles = useLocaleRegionControlStyles();
-  return (
-    <MotionPressable
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      pressScale={motion.scale.subtlePress}
-      style={[styles.desktopLocaleOption, selected ? styles.desktopLocaleOptionSelected : null]}
-    >
-      <Text style={styles.desktopLocaleOptionFlag}>{flag}</Text>
-      <Text
-        style={[
-          styles.desktopLocaleOptionLabel,
-          selected ? styles.desktopLocaleOptionLabelSelected : null,
-        ]}
-      >
-        {label}
-      </Text>
-    </MotionPressable>
-  );
-}
+// Back-compat for Account Setting / sheet callers that imported from here.
+export {
+  LocaleOption,
+  LocaleSectionTitle,
+} from "@mobile/components/LocaleRegionPrimitives";
 
 function createLocaleRegionControlStyles(colors: ThemeColors, surfaces: ThemeSurfaces) {
   return StyleSheet.create({
@@ -292,44 +254,9 @@ function createLocaleRegionControlStyles(colors: ThemeColors, surfaces: ThemeSur
     width: 288,
     zIndex: 100,
   },
-  desktopLocaleSectionTitle: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 12,
-    fontWeight: "700",
-    letterSpacing: 0,
-    lineHeight: 16,
-    textTransform: "uppercase",
-  },
   desktopLocaleOptionStack: {
     gap: 2,
     marginTop: 8,
-  },
-  desktopLocaleOption: {
-    alignItems: "center",
-    borderRadius: 8,
-    flexDirection: "row",
-    gap: 10,
-    minHeight: 44,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  desktopLocaleOptionSelected: {
-    backgroundColor: pickThemed(colors, "#E8FAF5", colors.primarySoft),
-  },
-  desktopLocaleOptionFlag: {
-    fontSize: 18,
-    lineHeight: 20,
-  },
-  desktopLocaleOptionLabel: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: typography.bodyWeight,
-    lineHeight: 20,
-  },
-  desktopLocaleOptionLabelSelected: {
-    color: colors.primary,
   },
   desktopLocaleDivider: {
     backgroundColor: colors.fieldMuted,
@@ -342,10 +269,5 @@ function createLocaleRegionControlStyles(colors: ThemeColors, surfaces: ThemeSur
     marginTop: 8,
     overflow: "hidden",
   },
-  desktopLocaleRegionList: {
-    gap: 2,
-    paddingRight: 4,
-  },
 });
 }
-
