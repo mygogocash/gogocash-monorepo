@@ -27,6 +27,7 @@ vi.mock("@/hooks/usePermissions", () => ({
 vi.mock("next/navigation", () => ({
   usePathname: () => "/banner",
   useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
 
 import BannerTable from "./BannerTable";

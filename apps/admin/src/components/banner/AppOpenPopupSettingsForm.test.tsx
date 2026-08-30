@@ -33,6 +33,7 @@ vi.mock("react-hot-toast", () => ({
 vi.mock("next/navigation", () => ({
   usePathname: () => "/banner/modal-popups",
   useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
 
 vi.mock("@/hooks/usePermissions", () => ({
