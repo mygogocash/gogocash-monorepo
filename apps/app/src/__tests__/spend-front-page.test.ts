@@ -5,6 +5,7 @@ import { translateCopy } from "@mobile/i18n/messages";
 import {
   groupSpendTxsByDay,
   isSpendAmountEditable,
+  spendCategoryLook,
   spendRowSubtitleParts,
   monthOverMonthPercent,
   spendSourceLabel,
@@ -120,6 +121,45 @@ describe("spendSourceLabel", () => {
 
   it("given an unknown source > then it stays silent rather than guessing", () => {
     expect(spendSourceLabel("something-new")).toBe("");
+  });
+});
+
+/**
+ * Owner call 2026-08-30: the category chips looked like the money-out switch
+ * above them and the Save button below, because all three were the same pill.
+ * An emoji and a hue of its own is what makes a chip recognisable as a chip —
+ * and recognisable at a glance without reading the word.
+ *
+ * The hue is for the chip's border and fill only, never its label: a pastel
+ * that reads on the dark card would fail against the light one, and the label
+ * has to stay legible in both.
+ */
+describe("spendCategoryLook", () => {
+  it("given a starter category > then it has both an emoji and a hue", () => {
+    const look = spendCategoryLook("Food");
+    expect(look.emoji).toBe("🍜");
+    expect(look.hue).toMatch(/^#[0-9A-F]{6}$/i);
+  });
+
+  it("given every starter category > then none is left without a look", () => {
+    for (const name of [
+      ...STARTER_EXPENSE_CATEGORIES,
+      ...STARTER_INCOME_CATEGORIES,
+    ]) {
+      const look = spendCategoryLook(name);
+      expect(look.emoji, name).not.toBe("");
+      expect(look.hue, name).not.toBeNull();
+    }
+  });
+
+  it("given a category the member invented > then it gets a neutral look, not a wrong one", () => {
+    const look = spendCategoryLook("Motorbike repairs");
+    expect(look.emoji).toBe("🏷️");
+    expect(look.hue).toBeNull();
+  });
+
+  it("given a name in another case > then it still matches", () => {
+    expect(spendCategoryLook("food").emoji).toBe("🍜");
   });
 });
 
@@ -242,6 +282,7 @@ describe("GoGoSpend front-page copy", () => {
     "＋ New",
     "Name your own category",
     "Note (optional)",
+    "tap to type",
     // the two tiles
     "Slip photo",
     "read it for me",

@@ -1072,5 +1072,6 @@
   "spendEditChangeFailed": "แก้ไขไม่สำเร็จ ลองใหม่อีกครั้ง",
   "spendEditDeleted": "ลบแล้ว",
   "spendEditDeleteFailed": "ลบไม่สำเร็จ ลองใหม่อีกครั้ง",
-  "spendEditAmountLocked": "จำนวนเงินนี้เรากรอกให้ ลบได้แต่แก้ไขไม่ได้"
+  "spendEditAmountLocked": "จำนวนเงินนี้เรากรอกให้ ลบได้แต่แก้ไขไม่ได้",
+  "spendTapToType": "แตะเพื่อพิมพ์"
 }

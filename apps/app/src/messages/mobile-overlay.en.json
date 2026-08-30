@@ -1072,5 +1072,6 @@
   "spendEditChangeFailed": "Could not change that. Try again.",
   "spendEditDeleted": "Deleted.",
   "spendEditDeleteFailed": "Could not delete that. Try again.",
-  "spendEditAmountLocked": "We filled this amount in — you can delete it, not change it."
+  "spendEditAmountLocked": "We filled this amount in — you can delete it, not change it.",
+  "spendTapToType": "tap to type"
 }

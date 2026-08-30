@@ -148,3 +148,36 @@ const MEMBER_OWNED_AMOUNT_SOURCES = new Set([
 export function isSpendAmountEditable(source: string): boolean {
   return MEMBER_OWNED_AMOUNT_SOURCES.has(source);
 }
+
+export type SpendCategoryLook = {
+  /** Shown before the label so a chip is recognisable without reading it. */
+  emoji: string;
+  /**
+   * Border and fill only — never the label. These are pastels chosen against
+   * the dark card; using one as text colour would fail contrast on the light
+   * theme, so the label always takes the theme's own ink.
+   *
+   * `null` for a category the member invented: a neutral chip is honest, where
+   * a hue picked by hashing the name would imply a meaning we do not have.
+   */
+  hue: string | null;
+};
+
+const CATEGORY_LOOKS: Record<string, SpendCategoryLook> = {
+  food: { emoji: "🍜", hue: "#F0A868" },
+  travel: { emoji: "🚕", hue: "#6FB3F2" },
+  household: { emoji: "🏠", hue: "#B49BE8" },
+  bills: { emoji: "🧾", hue: "#F2857E" },
+  shopping: { emoji: "🛍️", hue: "#F291C4" },
+  fun: { emoji: "🎉", hue: "#F2CE5C" },
+  salary: { emoji: "💼", hue: "#33D9AD" },
+  bonus: { emoji: "🎁", hue: "#F2CE5C" },
+  "side job": { emoji: "🛠️", hue: "#6FB3F2" },
+  gift: { emoji: "🎀", hue: "#F291C4" },
+};
+
+const NEUTRAL_LOOK: SpendCategoryLook = { emoji: "🏷️", hue: null };
+
+export function spendCategoryLook(name: string): SpendCategoryLook {
+  return CATEGORY_LOOKS[name.trim().toLowerCase()] ?? NEUTRAL_LOOK;
+}

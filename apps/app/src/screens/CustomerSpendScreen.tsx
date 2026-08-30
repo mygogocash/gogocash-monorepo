@@ -15,7 +15,7 @@ import { isSpendEnabled } from "@mobile/config/featureFlags";
 import { useMarketSpendEnabled } from "@mobile/navigation/appChrome";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
-import type { ThemeColors } from "@mobile/theme/colorPalettes";
+import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { ApiError } from "@mobile/api/client";
@@ -31,6 +31,7 @@ import {
 } from "@mobile/spend/spendResource";
 import {
   monthOverMonthPercent,
+  spendCategoryLook,
   STARTER_EXPENSE_CATEGORIES,
   STARTER_INCOME_CATEGORIES,
 } from "@mobile/spend/spendFrontPage";
@@ -40,6 +41,28 @@ import { trackSpendTxAdded } from "@mobile/spend/spendTelemetry";
 
 /** 44pt floor — every control a finger touches (UI_DESIGN_SYSTEM §1). */
 const CONTROL_HEIGHT = 44;
+
+/** The Quest tab strip's track padding, so the two strips stay identical. */
+const SEGMENT_TRACK_PADDING = 4;
+
+/** Profile's Edit button height. Below the 44 floor — see the `chip` comment. */
+const EDIT_BUTTON_HEIGHT = 32;
+
+/** Owner's chosen Save height. Below the 44 floor — see the `saveButton` comment. */
+const SAVE_BUTTON_HEIGHT = 38;
+
+/** How much bigger the typed amount runs than the headline scale. Owner's number. */
+const AMOUNT_TYPE_LIFT = 8;
+
+/** Optical correction under the entry group — see the `entryGroup` comment. */
+const ENTRY_GROUP_OPTICAL_BOTTOM = 13;
+
+/**
+ * 4 more than the panel's own `spacing.sm` rhythm (owner call 2026-08-30) — the
+ * amount, categories and note need room to breathe now that the typed number
+ * runs at 36pt.
+ */
+const ENTRY_GROUP_ROW_GAP = spacing.sm + 4;
 
 /**
  * GoGoSpend front page — "A · the add bar", owner call 2026-08-30.
@@ -203,7 +226,7 @@ export function CustomerSpendScreen() {
   return (
     <ProfileSubPageFrame keyboardAware title={tc("GoGoSpend")}>
       {/* ── the add bar ─────────────────────────────────────────────── */}
-      <View style={styles.card}>
+      <View style={styles.addPanel}>
         <View style={styles.segment}>
           <Pressable
             accessibilityRole="button"
@@ -214,6 +237,14 @@ export function CustomerSpendScreen() {
               txType === "expense" && styles.segmentOptionOn,
             ]}
           >
+            <Text
+              style={[
+                styles.segmentArrow,
+                txType === "expense" && styles.segmentLabelOn,
+              ]}
+            >
+              ↑
+            </Text>
             <Text
               style={[
                 styles.segmentLabel,
@@ -234,6 +265,14 @@ export function CustomerSpendScreen() {
           >
             <Text
               style={[
+                styles.segmentArrow,
+                txType === "income" && styles.segmentLabelOn,
+              ]}
+            >
+              ↓
+            </Text>
+            <Text
+              style={[
                 styles.segmentLabel,
                 txType === "income" && styles.segmentLabelOn,
               ]}
@@ -243,83 +282,101 @@ export function CustomerSpendScreen() {
           </Pressable>
         </View>
 
-        <View style={styles.amountRow}>
-          <Text style={styles.amountCurrency}>฿</Text>
-          <TextInput
-            value={amount}
-            onChangeText={setAmount}
-            inputMode="decimal"
-            placeholder="0"
-            placeholderTextColor={styles.placeholder.color}
-            style={styles.amountInput}
-            accessibilityLabel={tc("Amount in baht")}
-          />
-        </View>
+        {/*
+         * Amount, categories and note are ONE entry group (owner call
+         * 2026-08-30). The wrapper exists to buy extra air above and below it,
+         * so the group reads as a unit separate from the type switch above and
+         * Save below — the panel's own gap alone made all five rows equal.
+         */}
+        <View style={styles.entryGroup}>
+          <View style={styles.amountRow}>
+            <Text style={styles.amountCurrency}>฿</Text>
+            <TextInput
+              value={amount}
+              onChangeText={setAmount}
+              inputMode="decimal"
+              placeholder="0"
+              placeholderTextColor={styles.placeholder.color}
+              style={styles.amountInput}
+              accessibilityLabel={tc("Amount in baht")}
+            />
+            <Text style={styles.amountHint}>{tc("tap to type")}</Text>
+          </View>
 
-        <View style={styles.chipRow}>
-          {categories.map((name) => (
+          <View style={styles.chipRow}>
+            {categories.map((name) => {
+              const look = spendCategoryLook(name);
+              const picked = newCategory === null && category === name;
+              return (
+                <Pressable
+                  key={name}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: picked }}
+                  onPress={() => {
+                    setNewCategory(null);
+                    setCategory(name);
+                  }}
+                  style={[
+                    styles.chip,
+                    look.hue ? { borderColor: look.hue } : null,
+                    // Owner call 2026-08-30: a chosen chip is filled with its own
+                    // colour at full strength — the earlier 15% tint read as
+                    // "sort of selected".
+                    picked && look.hue
+                      ? { backgroundColor: look.hue, borderColor: look.hue }
+                      : null,
+                    picked && !look.hue ? styles.chipOnNeutral : null,
+                  ]}
+                >
+                  <Text style={styles.chipEmoji}>{look.emoji}</Text>
+                  <Text
+                    style={[
+                      styles.chipLabel,
+                      picked && look.hue ? styles.chipLabelOn : null,
+                      picked && !look.hue ? styles.chipLabelOnNeutral : null,
+                    ]}
+                  >
+                    {tc(name)}
+                  </Text>
+                </Pressable>
+              );
+            })}
             <Pressable
-              key={name}
               accessibilityRole="button"
-              accessibilityState={{
-                selected: newCategory === null && category === name,
-              }}
-              onPress={() => {
-                setNewCategory(null);
-                setCategory(name);
-              }}
-              style={[
-                styles.chip,
-                newCategory === null && category === name && styles.chipOn,
-              ]}
+              onPress={() => setNewCategory(newCategory === null ? "" : null)}
+              style={[styles.chip, styles.chipNew]}
             >
-              <Text
-                style={[
-                  styles.chipLabel,
-                  newCategory === null &&
-                    category === name &&
-                    styles.chipLabelOn,
-                ]}
-              >
-                {tc(name)}
-              </Text>
+              <Text style={styles.chipLabel}>{tc("＋ New")}</Text>
             </Pressable>
-          ))}
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setNewCategory(newCategory === null ? "" : null)}
-            style={[styles.chip, styles.chipNew]}
-          >
-            <Text style={styles.chipLabel}>{tc("＋ New")}</Text>
-          </Pressable>
-        </View>
+          </View>
 
-        {newCategory !== null ? (
+          {newCategory !== null ? (
+            <TextInput
+              value={newCategory}
+              onChangeText={setNewCategory}
+              placeholder={tc("Name your own category")}
+              placeholderTextColor={styles.placeholder.color}
+              style={styles.input}
+              autoFocus
+            />
+          ) : null}
+
           <TextInput
-            value={newCategory}
-            onChangeText={setNewCategory}
-            placeholder={tc("Name your own category")}
+            value={note}
+            onChangeText={setNote}
+            placeholder={tc("Note (optional)")}
             placeholderTextColor={styles.placeholder.color}
             style={styles.input}
-            autoFocus
           />
-        ) : null}
-
-        <TextInput
-          value={note}
-          onChangeText={setNote}
-          placeholder={tc("Note (optional)")}
-          placeholderTextColor={styles.placeholder.color}
-          style={styles.input}
-        />
+        </View>
 
         <Pressable
           accessibilityRole="button"
           onPress={() => void onSave()}
           disabled={busy}
-          style={styles.primaryButton}
+          style={styles.saveButton}
         >
-          <Text style={styles.primaryLabel}>{tc("Save")}</Text>
+          <Text style={styles.saveLabel}>{tc("Save")}</Text>
         </Pressable>
       </View>
 
@@ -465,6 +522,25 @@ function pieWidth(amount: number, total: number): `${number}%` {
 
 function createSpendStyles(colors: ThemeColors) {
   return StyleSheet.create({
+    /*
+     * "C · lit panel" (owner call 2026-08-30). A raised, green-tinted surface
+     * with a shadow under it, so the thing a member types into sits ON the
+     * screen. Rounder than the cards below it — corner radius was deliberately
+     * left out of the locked spec, so the panel may lead.
+     */
+    addPanel: {
+      backgroundColor: colors.panelRaised,
+      borderColor: colors.borderStrong,
+      borderRadius: 26,
+      borderWidth: 1,
+      elevation: 10,
+      gap: spacing.sm,
+      padding: spacing.md,
+      shadowColor: "#000000",
+      shadowOffset: { width: 0, height: 12 },
+      shadowOpacity: 0.34,
+      shadowRadius: 24,
+    },
     card: {
       backgroundColor: colors.card,
       borderColor: colors.border,
@@ -495,33 +571,74 @@ function createSpendStyles(colors: ThemeColors) {
       fontWeight: typography.labelWeight,
       lineHeight: typography.captionLineHeight,
     },
+    /*
+     * The Quest tab strip, copied (owner call 2026-08-30: "make 1st item the
+     * same design as 2nd"). A track with the segments inside it, and selection
+     * shown by a lighter fill plus a coloured border rather than a solid green
+     * pill — which is what made it read as another Save button.
+     *
+     * Every segment carries the border so only its COLOUR changes on selection;
+     * adding a border on activation would shift the label by 1px.
+     */
     segment: {
       backgroundColor: colors.fieldMuted,
-      borderRadius: radii.chip,
+      borderColor: colors.border,
+      borderRadius: radii.sm + SEGMENT_TRACK_PADDING,
+      borderWidth: 1,
       flexDirection: "row",
-      gap: spacing.xs,
-      padding: 3,
+      gap: SEGMENT_TRACK_PADDING,
+      padding: SEGMENT_TRACK_PADDING,
     },
     segmentOption: {
       alignItems: "center",
-      borderRadius: radii.chip,
+      borderColor: "transparent",
+      borderRadius: radii.sm,
+      borderWidth: 1,
       flex: 1,
+      flexDirection: "row",
+      gap: spacing.xs,
       justifyContent: "center",
+      // The pressable IS the segment, so the 44 floor lives here — the track's
+      // own padding is not tappable.
       minHeight: CONTROL_HEIGHT,
+      paddingHorizontal: spacing.sm,
     },
     segmentOptionOn: {
-      backgroundColor: colors.primary,
+      backgroundColor: colors.card,
+      // One green cannot serve both themes at a 3:1 boundary — same per-theme
+      // pick the Quest strip makes.
+      borderColor: pickThemed(colors, colors.accentSoft, colors.primary),
+    },
+    /** Stands in for the Quest tab's icon, so the row gap spaces it the same. */
+    segmentArrow: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
     },
     segmentLabel: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: typography.label,
-      fontWeight: typography.labelWeight,
-      lineHeight: typography.labelLineHeight,
+      fontSize: typography.caption,
+      fontWeight: "400",
+      textAlign: "center",
     },
     segmentLabelOn: {
-      color: colors.onPrimary,
-      fontWeight: typography.actionWeight,
+      color: pickThemed(colors, colors.accent, colors.primaryDark),
+    },
+    /*
+     * Rows inside keep the panel's own rhythm; the margins are the whole point
+     * of the wrapper — they widen only the seams at the group's edges.
+     *
+     * The two margins are deliberately UNEQUAL so the two gaps LOOK equal
+     * (owner call 2026-08-30). At the top, the amount row centres a 20pt glyph
+     * in a 53pt box, so ~13pt of that row's own slack reads as part of the gap.
+     * At the bottom there is no slack — the note field's border is its edge —
+     * so that 13pt is added back as margin.
+     */
+    entryGroup: {
+      gap: ENTRY_GROUP_ROW_GAP,
+      marginBottom: spacing.xs + ENTRY_GROUP_OPTICAL_BOTTOM,
+      marginTop: spacing.xs,
     },
     amountRow: {
       alignItems: "center",
@@ -539,42 +656,80 @@ function createSpendStyles(colors: ThemeColors) {
     amountInput: {
       color: colors.ink,
       flex: 1,
+      // Without this the field keeps its intrinsic width and shoves the hint
+      // beside it off the panel's right edge.
+      minWidth: 0,
       fontFamily: typography.family,
-      fontSize: typography.headline,
+      // +8 on the headline scale (owner call 2026-08-30) — the typed number is
+      // the one thing on this panel that should be unmissable.
+      fontSize: typography.headline + AMOUNT_TYPE_LIFT,
       fontWeight: typography.pageTitleWeight,
-      minHeight: CONTROL_HEIGHT,
+      // Raised with the type: the 44 floor no longer clears a 36px line.
+      minHeight: CONTROL_HEIGHT + AMOUNT_TYPE_LIFT,
+    },
+    amountHint: {
+      color: colors.textSoft,
+      // The input beside it is flex:1, so without this the hint is squeezed to
+      // one word per line.
+      flexShrink: 0,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: typography.captionWeight,
     },
     chipRow: {
       flexDirection: "row",
       flexWrap: "wrap",
       gap: spacing.xs,
     },
+    /*
+     * Profile's Edit button, copied down to its 32pt height (owner call
+     * 2026-08-30: "same design as 3rd item, especially size").
+     *
+     * That height is BELOW the 44pt floor in UI_DESIGN_SYSTEM §1. The Edit
+     * button has always been under it, so this matches a shipped exception
+     * rather than inventing one — but it is an exception, and the owner has
+     * been told. One number here takes it back to 44.
+     */
     chip: {
       alignItems: "center",
       borderColor: colors.borderStrong,
       borderRadius: radii.chip,
       borderWidth: 1,
+      flexDirection: "row",
+      gap: 6,
+      height: EDIT_BUTTON_HEIGHT,
       justifyContent: "center",
-      minHeight: CONTROL_HEIGHT,
       paddingHorizontal: spacing.md,
     },
-    chipOn: {
+    /** A category the member invented has no hue, so selection falls back to brand. */
+    chipOnNeutral: {
       backgroundColor: colors.primary,
       borderColor: colors.primary,
     },
     chipNew: {
       borderStyle: "dashed",
     },
+    chipEmoji: {
+      fontSize: 14,
+    },
     chipLabel: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontWeight: typography.labelWeight,
-      lineHeight: typography.captionLineHeight,
+      fontSize: 12,
+      fontWeight: "500",
     },
+    /*
+     * A chosen chip is filled with its hue at full strength, so the label needs
+     * a dark ink: every hue in the set is a light pastel, and the theme's own
+     * ink is near-white on the dark theme.
+     */
     chipLabelOn: {
+      color: colors.onPrimaryDark,
+      fontWeight: "700",
+    },
+    chipLabelOnNeutral: {
       color: colors.onPrimary,
-      fontWeight: typography.actionWeight,
+      fontWeight: "700",
     },
     input: {
       borderColor: colors.border,
@@ -597,6 +752,30 @@ function createSpendStyles(colors: ThemeColors) {
       marginTop: spacing.xs,
       minHeight: CONTROL_HEIGHT,
       paddingHorizontal: spacing.md,
+    },
+    /*
+     * Full panel width (owner call 2026-08-30) at 38 tall — BELOW the 44 floor
+     * in UI_DESIGN_SYSTEM §1, the same exception the category chips carry. The
+     * full width keeps the target easy to hit despite the short height.
+     *
+     * No marginTop: the entry group's own marginBottom sets the gap, and both
+     * would stack.
+     */
+    saveButton: {
+      alignItems: "center",
+      alignSelf: "stretch",
+      backgroundColor: colors.primary,
+      borderRadius: radii.chip,
+      justifyContent: "center",
+      minHeight: SAVE_BUTTON_HEIGHT,
+      paddingHorizontal: spacing.lg,
+    },
+    saveLabel: {
+      color: colors.onPrimary,
+      fontFamily: typography.family,
+      fontSize: typography.label,
+      fontWeight: typography.actionWeight,
+      lineHeight: typography.labelLineHeight,
     },
     primaryLabel: {
       color: colors.onPrimary,

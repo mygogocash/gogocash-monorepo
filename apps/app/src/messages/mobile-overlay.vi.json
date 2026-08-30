@@ -1000,5 +1000,6 @@
   "spendEditChangeFailed": "Không đổi được. Thử lại.",
   "spendEditDeleted": "Đã xóa.",
   "spendEditDeleteFailed": "Không xóa được. Thử lại.",
-  "spendEditAmountLocked": "Số tiền này do chúng tôi điền — có thể xóa, không sửa được."
+  "spendEditAmountLocked": "Số tiền này do chúng tôi điền — có thể xóa, không sửa được.",
+  "spendTapToType": "chạm để nhập"
 }
