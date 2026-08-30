@@ -4539,7 +4539,11 @@ async function handleMockPATCH(
       const feeRule = mockMarketAvailabilityView().readiness.find(
         (row) => row.market === market,
       )?.feeRule;
-      if (feeRule !== "ready" && feeRule !== "lane-default" && feeRule !== "not-required") {
+      if (
+        feeRule !== "ready" &&
+        feeRule !== "lane-default" &&
+        feeRule !== "not-required"
+      ) {
         return jsonErr(409, {
           message: MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE,
         });
