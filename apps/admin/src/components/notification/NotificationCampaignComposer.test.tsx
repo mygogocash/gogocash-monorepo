@@ -377,8 +377,10 @@ describe("NotificationCampaignComposer", () => {
         }),
     );
     const view = render(<NotificationCampaignComposer />);
+    await waitFor(() => expect(resolveTh).toBeDefined());
     state.market = "VN";
     view.rerender(<NotificationCampaignComposer />);
+    await waitFor(() => expect(resolveVn).toBeDefined());
 
     resolveVn?.([{ ...DRAFT, id: "vn1", name: "Tet" }]);
     expect(await screen.findByRole("button", { name: "Tet" })).toBeTruthy();

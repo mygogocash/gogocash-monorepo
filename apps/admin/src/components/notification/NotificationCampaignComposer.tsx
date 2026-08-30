@@ -165,9 +165,25 @@ const inputClass =
  * preview therefore fails loudly instead of blasting a number nobody reviewed.
  */
 export default function NotificationCampaignComposer() {
-  const pathname = usePathname();
   const searchParams = useSearchParams();
   const market = parseMarketFilter(searchParams.get("market")) ?? "TH";
+  return (
+    <CampaignComposer
+      key={market}
+      market={market}
+      search={searchParams.toString()}
+    />
+  );
+}
+
+function CampaignComposer({
+  market,
+  search,
+}: {
+  market: string;
+  search: string;
+}) {
+  const pathname = usePathname();
 
   const { can } = usePermissions();
   const mayManage = can("notification:manage");
@@ -188,11 +204,6 @@ export default function NotificationCampaignComposer() {
   >(null);
   const listRequestRef = useRef(0);
   const previewRequestRef = useRef(0);
-  const latestContextRef = useRef({
-    market,
-    selectedId,
-    persistedDraftKey: persistedDraftKey(draft),
-  });
 
   const selected = useMemo(
     () => campaigns.find((campaign) => campaign.id === selectedId),
@@ -203,11 +214,6 @@ export default function NotificationCampaignComposer() {
     !selected ||
     !savedDraft ||
     persistedDraftKey(draft) !== persistedDraftKey(savedDraft);
-  latestContextRef.current = {
-    market,
-    selectedId,
-    persistedDraftKey: persistedDraftKey(draft),
-  };
   const timeZone =
     Intl.DateTimeFormat().resolvedOptions().timeZone || "local time";
 
@@ -231,19 +237,11 @@ export default function NotificationCampaignComposer() {
   }, [market]);
 
   useEffect(() => {
-    ++listRequestRef.current;
-    ++previewRequestRef.current;
-    setCampaigns([]);
-    setLoading(true);
-    setLoadError(null);
-    setSelectedId("");
-    setDraft(EMPTY_DRAFT);
-    setSavedDraft(null);
-    setPreview(null);
-    setConfirmation(null);
-    setBusy(false);
-    void reload();
-  }, [market, reload]);
+    const frame = requestAnimationFrame(() => {
+      void reload();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [reload]);
 
   /**
    * Any edit invalidates the dry run: a count belonging to a different audience
@@ -287,18 +285,11 @@ export default function NotificationCampaignComposer() {
     run(async () => {
       if (dirty || !selected) return;
       const requestId = ++previewRequestRef.current;
-      const requestContext = { ...latestContextRef.current };
       const result = await previewNotificationCampaignAudience(
         audienceOf(draft),
         market,
       );
-      const latest = latestContextRef.current;
-      if (
-        requestId !== previewRequestRef.current ||
-        latest.market !== requestContext.market ||
-        latest.selectedId !== requestContext.selectedId ||
-        latest.persistedDraftKey !== requestContext.persistedDraftKey
-      ) {
+      if (requestId !== previewRequestRef.current) {
         return;
       }
       setPreview({
@@ -309,15 +300,12 @@ export default function NotificationCampaignComposer() {
 
   const onSave = () =>
     run(async () => {
-      const actionMarket = market;
       const input = inputOf({ ...draft, scheduledAt: "" });
       const saved = selected
         ? await updateNotificationCampaign(selected.id, input, market)
         : await createNotificationCampaign(input, market);
-      if (latestContextRef.current.market !== actionMarket) return;
       toast.success(`Saved "${saved.name}". Nothing has been sent.`);
       await reload();
-      if (latestContextRef.current.market !== actionMarket) return;
       select(saved);
     });
 
@@ -325,17 +313,14 @@ export default function NotificationCampaignComposer() {
     run(
       async () => {
         if (!selected || dirty || !preview || !draft.scheduledAt) return;
-        const actionMarket = market;
         const saved = await updateNotificationCampaign(
           selected.id,
           inputOf(draft, preview.recipients),
           market,
         );
-        if (latestContextRef.current.market !== actionMarket) return;
         setConfirmation(null);
         toast.success(`Scheduled "${saved.name}".`);
         await reload();
-        if (latestContextRef.current.market !== actionMarket) return;
         select(saved);
       },
       (error) => {
@@ -351,13 +336,11 @@ export default function NotificationCampaignComposer() {
     run(
       async () => {
         if (!selected || dirty || !preview) return;
-        const actionMarket = market;
         const sent = await sendNotificationCampaign(
           selected.id,
           preview.recipients,
           market,
         );
-        if (latestContextRef.current.market !== actionMarket) return;
         setConfirmation(null);
         toast.success(
           `Sending "${sent.name}" to ${preview.recipients} member(s).`,
@@ -376,9 +359,7 @@ export default function NotificationCampaignComposer() {
   const onCancel = () =>
     run(async () => {
       if (!selected) return;
-      const actionMarket = market;
       const cancelled = await cancelNotificationCampaign(selected.id, market);
-      if (latestContextRef.current.market !== actionMarket) return;
       setConfirmation(null);
       toast.success(`Cancelled "${cancelled.name}".`);
       await reload();
@@ -400,7 +381,7 @@ export default function NotificationCampaignComposer() {
         <div className="mt-4">
           <CmsMarketScopeBar
             pathname={pathname ?? "/notifications"}
-            search={searchParams.toString()}
+            search={search}
             market={market}
           />
         </div>
