@@ -3,6 +3,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import {
+  STORE_GOTOTRACK_FLAG,
+  storeDocExpectations,
+} from "../test-support/gototrackStorePosture";
+
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
 
@@ -32,12 +37,22 @@ describe("Play Data safety declarations kit (#1124)", () => {
   );
 
   it("store kit > given production store profiles > then Data safety answers deny GoGoTrack and Sentry", () => {
-    expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
+    expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe(
+      STORE_GOTOTRACK_FLAG,
+    );
     expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
     expect(eas.build.production.env?.SENTRY_DISABLE_AUTO_UPLOAD).toBe("true");
 
-    expect(dataSafety).toMatch(/GoGoTrack.*(?:not|off|disabled|do not)/i);
-    expect(dataSafety).toMatch(/PACKAGE_USAGE_STATS.*(?:not|no|absent)/i);
+    // Derived from STORE_GOTOTRACK_FLAG, so flipping the flag inverts what this
+    // kit is required to say instead of leaving a stale denial in place (#2215).
+    const gototrack = storeDocExpectations();
+    for (const pattern of gototrack.required) {
+      expect(dataSafety).toMatch(pattern);
+    }
+    for (const pattern of gototrack.forbidden) {
+      expect(dataSafety).not.toMatch(pattern);
+    }
+
     expect(dataSafety).toMatch(/Sentry.*(?:not|disabled|no)/i);
     expect(dataSafety).toMatch(/PostHog/);
     expect(dataSafety).toContain("https://app.gogocash.co/account-deletion");

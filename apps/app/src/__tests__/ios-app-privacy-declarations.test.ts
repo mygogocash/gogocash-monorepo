@@ -3,6 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { STORE_GOTOTRACK_FLAG } from "../test-support/gototrackStorePosture";
+
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
 
@@ -34,7 +36,9 @@ describe("iOS App Privacy declarations kit (#1124)", () => {
   );
 
   it("store kit > given production store profiles > then App Privacy denies GoGoTrack and Sentry", () => {
-    expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
+    expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe(
+      STORE_GOTOTRACK_FLAG,
+    );
     expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
     expect(eas.build.production.env?.SENTRY_DISABLE_AUTO_UPLOAD).toBe("true");
 

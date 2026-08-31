@@ -3,6 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { STORE_GOTOTRACK_FLAG } from "../test-support/gototrackStorePosture";
+
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
 const repoRoot = path.resolve(mobileRoot, "../..");
@@ -35,7 +37,7 @@ describe("Play Store launch readiness", () => {
     // menu row shows, but the app can never appear in the OS Usage Access list,
     // so detection silently never works. closedtest and beta already pin "0";
     // production was the only store profile left incoherent.
-    expect(prod.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
+    expect(prod.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe(STORE_GOTOTRACK_FLAG);
     expect(prod.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
     // A floor, not a pin: the store-readiness invariant is that production ships a
     // coherent runtime, not one specific number. 0.4.0 adds expo-glass-effect and
@@ -103,7 +105,7 @@ describe("Play Store launch readiness", () => {
     // foreground-service) gated OFF. Otherwise the closed-test review hits
     // the usage-access rejection risk and testers exercise a flow production
     // won't have. GoGoTrack dogfooding → a separate internal-testing build.
-    expect(ct.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
+    expect(ct.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe(STORE_GOTOTRACK_FLAG);
     expect(ct.env.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
     expect(easJson.submit.closedtest.ios).toEqual({});
   });
@@ -256,7 +258,7 @@ describe("Play Store launch readiness", () => {
     expect(beta.env.EXPO_PUBLIC_APP_ENV).toBe("staging");
     expect(beta.env.EXPO_PUBLIC_ACCOUNT_DATA_SOURCE).toBe("backend");
     expect(beta.env.SENTRY_DISABLE_AUTO_UPLOAD).toBe("true");
-    expect(beta.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
+    expect(beta.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe(STORE_GOTOTRACK_FLAG);
     // GoGoPass (membership/subscription) is hidden for the beta rollout. The
     // flag is default-ON and ONLY the literal "0" hides (see
     // src/config/featureFlags.ts).
@@ -313,9 +315,15 @@ describe("Play Store launch readiness", () => {
     );
     expect(easJson.submit.gototrack).toBeUndefined();
     // Store profiles must stay pinned OFF — never reuse this for Alpha/beta.
-    expect(easJson.build.production.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
-    expect(easJson.build.closedtest.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
-    expect(easJson.build.beta.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
+    expect(easJson.build.production.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe(
+      STORE_GOTOTRACK_FLAG,
+    );
+    expect(easJson.build.closedtest.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe(
+      STORE_GOTOTRACK_FLAG,
+    );
+    expect(easJson.build.beta.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe(
+      STORE_GOTOTRACK_FLAG,
+    );
   });
 
   it("gototrack usage-access > given a store build > then the plugin actively strips the module-manifest permissions", () => {
