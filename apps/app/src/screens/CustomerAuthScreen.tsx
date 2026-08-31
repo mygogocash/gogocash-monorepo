@@ -1849,6 +1849,63 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         if (await blockCreateAccountIfPlayAgeRequires()) {
           return;
         }
+
+        // Stay or jump (founder decision 2026-08-31). Invite links land on the
+        // web app, and in Thailand they are opened from LINE chats — so this
+        // screen runs inside LINE's webview a lot. Phone, email and LINE all
+        // finish there; Google, Apple and Facebook cannot, because Firebase
+        // popup/redirect is refused by embedded browsers. Bounce only those
+        // three, and carry the invite on the URL: Safari has its own storage,
+        // so a code left behind in LINE's localStorage would be lost.
+        if (platform === "web") {
+          const [
+            {
+              buildSignInBreakoutUrl,
+              shouldFinishSignInInExternalBrowser,
+              SIGN_IN_BREAKOUT_BLOCKED_MESSAGE,
+            },
+            { openUrlInExternalBrowser },
+          ] = await Promise.all([
+            import("@mobile/auth/authExternalBrowser"),
+            import("@mobile/account/socialLinkInAppBrowser"),
+          ]);
+          const userAgent =
+            typeof navigator === "undefined" ? "" : navigator.userAgent;
+          if (
+            shouldFinishSignInInExternalBrowser({
+              provider: provider.id,
+              userAgent,
+            })
+          ) {
+            const breakoutUrl = buildSignInBreakoutUrl({
+              href: typeof window === "undefined" ? "" : window.location.href,
+              referralId: (await peekPendingReferralId()) ?? undefined,
+            });
+            // Say it before the screen changes under them: an unexplained jump
+            // into another browser reads as the app breaking.
+            toastCtx?.show(
+              tc(
+                `Opening Safari to finish with ${socialProviderLabel(provider.id)}`,
+              ),
+              { durationMs: AUTH_SOCIAL_TOAST_DURATION_MS },
+            );
+            if (
+              breakoutUrl &&
+              (await openUrlInExternalBrowser(breakoutUrl, { userAgent }))
+            ) {
+              return;
+            }
+            // Breakout refused (popup blocked, no LIFF). Tell them what to do
+            // rather than dropping them into a popup that cannot work.
+            setProviderError({
+              body: SIGN_IN_BREAKOUT_BLOCKED_MESSAGE,
+              kind: "error",
+              title: `Could not sign in with ${socialProviderLabel(provider.id)}`,
+            });
+            return;
+          }
+        }
+
         // Persist after Play Age Signals so a refused minor cannot leave a
         // leftover 20+ flag. Still before Firebase redirect (#1009).
         if (isCreateAccountSurface && ageAttested) {
