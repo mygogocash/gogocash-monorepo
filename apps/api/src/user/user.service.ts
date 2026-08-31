@@ -68,8 +68,6 @@ const SELF_EDITABLE_PROFILE_FIELDS = [
   'country',
   'birthdate',
   'gender',
-  'id_card',
-  'passport',
   'legal_address',
   'state',
   'city',
@@ -110,8 +108,6 @@ function pickSelfEditableFields(
 }
 
 const CANONICAL_PROFILE_PATTERNS = {
-  id_card: /^\d{13}$/,
-  passport: /^[A-Za-z0-9]{7,15}$/,
   zip: /^\d{5}$/,
 } as const;
 
@@ -760,7 +756,6 @@ export class UserService {
             email: '',
             email_mcb: '',
             gender: '',
-            id_card: '',
             id_crossmint: '',
             id_firebase: `deleted:${String(user._id)}`,
             id_line: '',
@@ -768,7 +763,6 @@ export class UserService {
             id_twitter: '',
             legal_address: '',
             mobile: '',
-            passport: '',
             state: '',
             username: '',
             zip: '',
@@ -808,6 +802,12 @@ export class UserService {
             id_google: '',
             id_facebook: '',
             id_password: '',
+            // Legacy identity documents. No longer schema fields, so `$set: ''`
+            // would re-add the keys it was meant to clear. `$unset` removes any
+            // value stored before collection was withdrawn, which also means an
+            // account anonymized before the purge script runs is still cleaned.
+            id_card: '',
+            passport: '',
           },
         },
       );

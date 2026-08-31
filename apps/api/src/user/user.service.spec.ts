@@ -300,8 +300,6 @@ describe('UserService', () => {
     });
 
     it.each([
-      ['id_card', '1-2345-67890-12-3'],
-      ['passport', 'AB12!345'],
       ['zip', '50-000'],
       ['birthdate', '02-05-1990'],
       ['birthdate', '1990-02-31'],
@@ -386,11 +384,9 @@ describe('UserService', () => {
       );
     });
 
-    it('updateProfile > given canonical identity and profile formats > then it preserves them', async () => {
+    it('updateProfile > given canonical profile formats > then it preserves them', async () => {
       await service.updateProfile(id, {
         birthdate: '1990-05-02',
-        id_card: '1234567890123',
-        passport: '',
         zip: '50000',
       } as never);
 
@@ -398,13 +394,38 @@ describe('UserService', () => {
         id,
         expect.objectContaining({
           birthdate: '1990-05-02',
-          id_card: '1234567890123',
-          passport: '',
           zip: '50000',
         }),
         { returnDocument: 'after' },
       );
     });
+
+    /**
+     * Collection of `id_card` and `passport` was withdrawn — see the note in
+     * `user.schema.ts`. They are gone from `SELF_EDITABLE_PROFILE_FIELDS`, so the
+     * fail-closed allowlist drops them like any other unknown key.
+     *
+     * Dropped rather than rejected on purpose: an old app build still sending the
+     * fields should keep working for everything else on the form, not 400 the
+     * member's whole profile save. The values simply do not land.
+     */
+    it.each(['id_card', 'passport'])(
+      'updateProfile > given a withdrawn identity field %s > then it never reaches the document',
+      async (field) => {
+        await service.updateProfile(id, {
+          username: 'alice',
+          [field]: '1234567890123',
+        } as never);
+
+        const persisted = findByIdAndUpdate.mock.calls[0][1] as Record<
+          string,
+          unknown
+        >;
+        expect(persisted).not.toHaveProperty(field);
+        // The rest of the save still goes through.
+        expect(persisted).toMatchObject({ username: 'alice' });
+      },
+    );
 
     it('updateProfile > given the legacy { data } envelope > then it is unwrapped and still allowlisted', async () => {
       await service.updateProfile(id, {

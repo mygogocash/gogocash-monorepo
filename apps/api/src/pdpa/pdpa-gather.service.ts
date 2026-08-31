@@ -39,6 +39,12 @@ const PROFILE_EXPORT_FIELDS = [
   'birthdate',
   'gender',
   'country',
+  // Retained in the export on purpose although collection was withdrawn and the
+  // fields are gone from `UserSchema`. The gather reads the raw document through
+  // `.lean()`, so any value stored before the withdrawal still surfaces here —
+  // and a member's right of access (PDPA s.30) covers data we hold, including
+  // data we have stopped using. Remove these two once
+  // `purge-identity-document-fields.ts` is confirmed run in every environment.
   'id_card',
   'passport',
   'legal_address',

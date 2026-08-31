@@ -203,8 +203,6 @@ describe('UserService account deletion', () => {
           email: '',
           mobile: '',
           username: '',
-          id_card: '',
-          passport: '',
           avatar_url: '',
           id_firebase: `deleted:${dueUser._id.toHexString()}`,
           anonymized_at: expect.any(Date),
@@ -216,6 +214,10 @@ describe('UserService account deletion', () => {
           id_google: '',
           id_facebook: '',
           id_password: '',
+          // Withdrawn identity documents — no longer schema fields, so the
+          // purge removes the keys instead of blanking them.
+          id_card: '',
+          passport: '',
         },
       }),
     );
@@ -379,6 +381,8 @@ describe('UserService account deletion', () => {
       id_google: '',
       id_facebook: '',
       id_password: '',
+      id_card: '',
+      passport: '',
     });
   });
 

@@ -25,9 +25,13 @@ import { hasLinkedMyCashback } from 'src/user/mycashback-link';
  * WHY AN ALLOWLIST, NOT A SPREAD
  * `listCheckWithdrawNew` also serves the CUSTOMER route (`POST
  * /withdraw/list-check`). Returning the raw document there would ship password
- * hashes, `id_firebase`, `session_version`, `id_card` and `passport` over the
- * wire. Fields are named one by one so adding a sensitive column to the user
- * schema can never widen this response by accident.
+ * hashes, `id_firebase` and `session_version` over the wire. Fields are named
+ * one by one so adding a sensitive column to the user schema can never widen
+ * this response by accident.
+ *
+ * This allowlist is also why withdrawing collection of `id_card` / `passport`
+ * changed nothing here: they were never in it. Nothing read them, which is the
+ * finding that led to dropping the fields.
  *
  * Note that `users` holds no first/last name — GoGoCash never collects them —
  * so those stay blank on the page legitimately. `address` IS the crypto wallet
