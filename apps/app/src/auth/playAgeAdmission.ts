@@ -12,8 +12,24 @@ export const PLAY_ADULT_AGE = 18;
 export const PLAY_AGE_VERIFICATION_STORE_URL =
   "https://play.google.com/store/account";
 
+/**
+ * Deliberately states no age. Two different thresholds apply — Play Age Signals
+ * refuses a band under `PLAY_ADULT_AGE` (18, for Brazil Digital ECA / Texas
+ * SB2420), while legal capacity in Thailand is 20 and is what the Terms and the
+ * Privacy Notice's PDPA section 20 clause rely on.
+ *
+ * The previous wording said "adults 18 and over", which told an Android user the
+ * service was for 18+ and contradicted the Terms. A 19-year-old passes Age
+ * Signals and is then refused by the 20+ attestation and the server-side
+ * birthdate check, so naming 18 here promised something the product does not do.
+ * Let the Terms carry the number; this message only says the account was refused.
+ *
+ * Keep this string byte-identical to `playAgeSignalsMinorRefused` in
+ * `src/messages/mobile-overlay.en.json` — `translateCopy` resolves English value
+ * to message key, so any drift silently disables the Thai and Vietnamese copy.
+ */
 export const PLAY_AGE_MINOR_REFUSED_COPY =
-  "GoGoCash is for adults 18 and over. You cannot create an account.";
+  "GoGoCash accounts are for adults only. You cannot create an account.";
 
 export const PLAY_AGE_VERIFICATION_REQUIRED_COPY =
   "Finish age verification in the Google Play Store, then try again.";
