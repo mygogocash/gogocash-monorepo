@@ -27,8 +27,6 @@ import type { Request } from 'express';
 const otpService = {
   createOtp: jest.fn(),
   verifyOtp: jest.fn(),
-  sendOtpToEmail: jest.fn(),
-  verifyOtpAndCreateToken: jest.fn(),
 };
 const emailService = { sendOtp: jest.fn() };
 const authService = {
@@ -609,14 +607,43 @@ describe('AuthController', () => {
     });
   });
 
-  describe('POST /auth/send-otp (legacy raw endpoint) > given a NoSQL operator object as email', () => {
-    it('then it is rejected with 400 before any OtpService call', async () => {
+  /*
+   * POST /auth/send-otp and POST /auth/verify-otp are REMOVED (#2216).
+   *
+   * They had no caller in this repository, were internet-reachable, and
+   * send-otp emailed a login code to any address supplied. #2212 locked them
+   * behind LEGACY_EMAIL_OTP_ENABLED; #2216 deletes the door, the UserOtp
+   * collection, and the switch. A leftover LEGACY_EMAIL_OTP_ENABLED=true must
+   * not bring them back.
+   *
+   * These tests are the fence: re-adding the routes turns them red.
+   */
+  describe('POST /auth/send-otp and /auth/verify-otp (removed, #2216)', () => {
+    const previous = process.env.LEGACY_EMAIL_OTP_ENABLED;
+
+    afterEach(() => {
+      if (previous === undefined) delete process.env.LEGACY_EMAIL_OTP_ENABLED;
+      else process.env.LEGACY_EMAIL_OTP_ENABLED = previous;
+    });
+
+    it('send-otp is gone even when the retired switch is on', async () => {
+      process.env.LEGACY_EMAIL_OTP_ENABLED = 'true';
       const res = await request(app.getHttpServer())
         .post('/auth/send-otp')
-        .send({ email: { $gt: '' } });
+        .send({ email: 'anyone@example.com' });
 
-      expect(res.status).toBe(400);
-      expect(otpService.sendOtpToEmail).not.toHaveBeenCalled();
+      expect(res.status).toBe(404);
+      expect(otpService.verifyOtp).not.toHaveBeenCalled();
+    });
+
+    it('verify-otp is gone even when the retired switch is on', async () => {
+      process.env.LEGACY_EMAIL_OTP_ENABLED = 'true';
+      const res = await request(app.getHttpServer())
+        .post('/auth/verify-otp')
+        .send({ email: 'anyone@example.com', otp: '123456' });
+
+      expect(res.status).toBe(404);
+      expect(otpService.verifyOtp).not.toHaveBeenCalled();
     });
   });
 

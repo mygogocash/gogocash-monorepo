@@ -15,7 +15,6 @@ import {
 } from 'src/user/schemas/user-my-cashback.schema';
 import { EmailModule } from 'src/email/email.module';
 import { OtpService } from './otp.service';
-import { UserOtp, UserOtpSchema } from 'src/user/schemas/user-otp.schema';
 import { SiweNonce, SiweNonceSchema } from './schemas/siwe-nonce.schema';
 import {
   TelegramAuthReplay,
@@ -45,7 +44,7 @@ import { LegalDocumentModule } from 'src/legal-documents/legal-document.module';
     ConfigModule.forRoot({
       isGlobal: true,
     }),
-    EmailModule, // Provides EmailService (Resend) — used by both OTP subsystems
+    EmailModule, // Provides EmailService (Resend) — used by /auth/email/request-otp
     AnalyticsModule, // Provides AnalyticsService
     PdpaModule, // PdpaConsentService for ACCOUNT_LINK after session minting
     // AuthController injects NotificationService for the security.new_sign_in
@@ -59,7 +58,6 @@ import { LegalDocumentModule } from 'src/legal-documents/legal-document.module';
       { name: User.name, schema: UserSchema },
       { name: Point.name, schema: PointSchema },
       { name: UserMyCashback.name, schema: UserMyCashbackSchema },
-      { name: UserOtp.name, schema: UserOtpSchema },
       { name: SiweNonce.name, schema: SiweNonceSchema },
       // Single-use ledger for verified Telegram callbacks (#620B).
       { name: TelegramAuthReplay.name, schema: TelegramAuthReplaySchema },
@@ -72,7 +70,7 @@ import { LegalDocumentModule } from 'src/legal-documents/legal-document.module';
     }),
     // Email is sent via Resend through EmailService (see EmailModule). The old
     // MailerModule/SMTP transport was retired together with the Gmail nodemailer
-    // transport — both OTP flows now go through one provider + verified domain.
+    // transport — email OTP now goes through one provider + verified domain.
   ],
   controllers: [AuthController],
   providers: [

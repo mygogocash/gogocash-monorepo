@@ -1,37 +1,14 @@
-import {
-  BadRequestException,
-  HttpException,
-  HttpStatus,
-  Injectable,
-  UnauthorizedException,
-} from '@nestjs/common';
-import { EmailService } from 'src/email/email.service';
-import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { UserOtp } from 'src/user/schemas/user-otp.schema';
 import { Model } from 'mongoose';
 import { randomInt } from 'crypto';
 import * as bcrypt from 'bcrypt';
-import { hashOtp, verifyOtpHash } from 'src/common/otp-hash';
 import {
   EmailOtpVerification,
   EmailOtpVerificationDocument,
 } from './schemas/email-otp.schema';
 
-const MAX_FAILED_ATTEMPTS = 3;
-const LOCKOUT_MS = 30 * 60_000;
-
-/**
- * Absolute lifetime of a legacy UserOtp code.
- *
- * Matches the 5 minutes this same service already uses for the
- * EmailOtpVerification flow (see requestEmailOtp below), rather than the
- * 10 minutes the admin withdraw-contact flow uses — a login code should not
- * outlive the sign-in attempt that asked for it.
- */
-const USER_OTP_TTL_MS = 5 * 60_000;
-
-/** Lifetime of an EmailOtpVerification code. Matches the legacy flow above. */
+/** Lifetime of an EmailOtpVerification code. */
 const EMAIL_OTP_TTL_MS = 5 * 60_000;
 
 /**
@@ -61,103 +38,13 @@ const EMAIL_OTP_LOCKOUT_MS = 30 * 60_000;
 
 @Injectable()
 export class OtpService {
-  // Two OTP subsystems coexist post-merge and DO NOT share state. Both now
-  // deliver email via Resend (EmailService); they differ only in storage/flow:
-  //  - UserOtp (legacy /send-otp, /verify-otp; hardened)
-  //  - EmailOtpVerification + bcrypt (LINE-signup /email/request-otp, /email/verify-otp)
+  // Live email-OTP: EmailOtpVerification + bcrypt (Profile → Link Email).
+  // The legacy UserOtp subsystem (/auth/send-otp, /auth/verify-otp) was
+  // deleted in #2216.
   constructor(
-    private readonly emailService: EmailService,
-    @InjectModel(UserOtp.name) private userOtpModel: Model<UserOtp>,
     @InjectModel(EmailOtpVerification.name)
     private otpModel: Model<EmailOtpVerificationDocument>,
-    private readonly branded: BrandedEmailRenderer,
   ) {}
-
-  async sendOtpToEmail(email: string) {
-    // Generate a 6-digit OTP with a CSPRNG (Math.random is not safe for
-    // anything authentication-related). Reset the lockout counter on every
-    // fresh request — issuing a new code starts a fresh attempt window.
-    const otp = randomInt(100000, 1_000_000).toString();
-    const otpHash = await hashOtp(otp);
-    const userOtp = await this.userOtpModel.findOneAndUpdate(
-      { email },
-      {
-        email,
-        otp: otpHash,
-        failed_attempts: 0,
-        locked_until: null,
-        expiresAt: new Date(Date.now() + USER_OTP_TTL_MS),
-      },
-      { upsert: true, returnDocument: 'after' },
-    );
-    if (userOtp) {
-      const html = await this.branded.renderLoginOtp(otp);
-      await this.emailService.sendEmail({
-        to: email,
-        subject: 'Gogocash รหัสยืนยันการเข้าสู่ระบบ (OTP)',
-        html,
-        text: `รหัส OTP ของคุณคือ: ${otp}`,
-      });
-    }
-
-    return { message: 'OTP sent successfully' };
-  }
-
-  async verifyOtpAndCreateToken(email: string, userOtp: string) {
-    const userOtpDoc = await this.userOtpModel.findOne({ email });
-
-    if (!userOtpDoc) throw new UnauthorizedException('OTP not found');
-
-    if (
-      userOtpDoc.locked_until &&
-      userOtpDoc.locked_until.getTime() > Date.now()
-    ) {
-      throw new HttpException(
-        'Too many incorrect attempts. Try again later.',
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-    }
-
-    // Expiry is checked AFTER the lockout so a locked-out caller still gets
-    // 429 and learns nothing new, and so burning an expired code cannot clear
-    // a live lockout.
-    //
-    // A missing expiresAt is treated as expired, not as "no limit": rows
-    // written before this shipped are exactly the unbounded codes this closes.
-    // Consume the row either way — an expired code must not survive to be
-    // retried once the clock is the only thing that changed.
-    const expiresAt = userOtpDoc.expiresAt;
-    if (!expiresAt || expiresAt.getTime() <= Date.now()) {
-      await this.userOtpModel.deleteOne({ email });
-      throw new UnauthorizedException('OTP expired');
-    }
-
-    if (await verifyOtpHash(userOtp, userOtpDoc.otp)) {
-      await this.userOtpModel.deleteOne({ email });
-      return { message: 'OTP verified successfully', status: 'success' };
-    }
-
-    const nextAttempts = (userOtpDoc.failed_attempts ?? 0) + 1;
-    if (nextAttempts >= MAX_FAILED_ATTEMPTS) {
-      await this.userOtpModel.updateOne(
-        { email },
-        {
-          failed_attempts: nextAttempts,
-          locked_until: new Date(Date.now() + LOCKOUT_MS),
-        },
-      );
-      throw new HttpException(
-        'Too many incorrect attempts. Try again later.',
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-    }
-
-    await this.userOtpModel.updateOne(
-      { email },
-      { failed_attempts: nextAttempts },
-    );
-    throw new UnauthorizedException('Invalid OTP');
-  }
 
   /**
    * Find pending (unverified, non-expired) OTP record by email
