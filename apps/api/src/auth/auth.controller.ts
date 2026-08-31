@@ -52,6 +52,7 @@ import { OtpService } from './otp.service';
 // alias the legacy one to disambiguate.
 import { SendOtpDto, VerifyOtpDto as LegacyVerifyOtpDto } from './dto/otp.dto';
 import { RateLimitGuard } from './rate-limit.guard';
+import { isLegacyEmailOtpEnabled } from './legacy-email-otp';
 import { RateLimit } from './rate-limit.decorator';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
@@ -898,13 +899,37 @@ export class AuthController {
   //   return cookies[key] || null;
   // }
 
-  // Legacy email-OTP (UserOtp subsystem). Send-OTP: limited to discourage
-  // email-bombing the same address.
+  /*
+   * Legacy email-OTP (UserOtp subsystem).
+   *
+   * CLOSED BY DEFAULT since 2026-08-31. Neither route has a caller anywhere in
+   * this repository — not the customer app, not admin, not a script — yet both
+   * were reachable from the internet, and `send-otp` will email a login code to
+   * any address supplied. Rate-limited, so never an emergency; but an unused
+   * door that sends mail on a stranger's command should be shut.
+   *
+   * Locked rather than deleted (founder decision) so a consumer outside this
+   * repository, should one exist, is restored by setting
+   * LEGACY_EMAIL_OTP_ENABLED=true — a config change, not a revert.
+   *
+   * 404 rather than 403: a closed door should not advertise that it exists.
+   */
+  private assertLegacyOtpOpen(): void {
+    if (!isLegacyEmailOtpEnabled()) {
+      throw new NotFoundException();
+    }
+  }
+
   @Post('send-otp')
   @UseGuards(RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 5 })
   @ApiBody({ type: SendOtpDto })
+  @ApiResponse({
+    status: 404,
+    description: 'Disabled unless explicitly enabled',
+  })
   async sendOtp(@Body(otpBodyValidation) body: SendOtpDto) {
+    this.assertLegacyOtpOpen();
     return this.otpService.sendOtpToEmail(body.email);
   }
 
@@ -915,7 +940,12 @@ export class AuthController {
   @UseGuards(RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 10 })
   @ApiBody({ type: LegacyVerifyOtpDto })
+  @ApiResponse({
+    status: 404,
+    description: 'Disabled unless explicitly enabled',
+  })
   async verifyLegacyOtp(@Body(otpBodyValidation) body: LegacyVerifyOtpDto) {
+    this.assertLegacyOtpOpen();
     return this.otpService.verifyOtpAndCreateToken(body.email, body.otp);
   }
 }

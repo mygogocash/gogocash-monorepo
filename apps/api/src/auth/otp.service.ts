@@ -45,6 +45,20 @@ const EMAIL_OTP_TTL_MS = 5 * 60_000;
  */
 const EMAIL_OTP_RESEND_COOLDOWN_MS = 60_000;
 
+/** Wrong guesses per code before that code is spent. */
+const EMAIL_OTP_MAX_ATTEMPTS = 5;
+
+/**
+ * Wrong guesses ACROSS codes before the address is locked — three codes' worth.
+ * Someone who has mistyped fifteen times has a different problem than a slow
+ * inbox, and an attacker cycling codes hits this long before it is worth their
+ * time. Not reset by requesting a new code; only a correct code clears it.
+ */
+const EMAIL_OTP_MAX_TOTAL_FAILURES = 15;
+
+/** How long the address is locked once that limit is crossed. */
+const EMAIL_OTP_LOCKOUT_MS = 30 * 60_000;
+
 @Injectable()
 export class OtpService {
   // Two OTP subsystems coexist post-merge and DO NOT share state. Both now
@@ -160,6 +174,32 @@ export class OtpService {
       .exec();
   }
 
+  /** Any row for this address, expired or not — locks outlive their code. */
+  private async findOtpRow(
+    email: string,
+  ): Promise<EmailOtpVerificationDocument | null> {
+    return this.otpModel.findOne({ email }).exec();
+  }
+
+  /**
+   * Throws while the address is locked. Read from whatever row exists rather
+   * than the pending one: a lock has to outlive the code that triggered it, or
+   * waiting five minutes for expiry would clear it.
+   */
+  private assertNotLocked(row: { lockedUntil?: Date | null } | null): void {
+    const until = row?.lockedUntil;
+    if (!until || until.getTime() <= Date.now()) {
+      return;
+    }
+    const minutes = Math.max(
+      1,
+      Math.ceil((until.getTime() - Date.now()) / 60_000),
+    );
+    throw new BadRequestException(
+      `Too many incorrect codes. Try again in ${minutes} minute(s).`,
+    );
+  }
+
   /**
    * Upsert OTP record - one email = one record (single source of truth)
    * Uses findOneAndUpdate with upsert to ensure only ONE record per email
@@ -168,6 +208,8 @@ export class OtpService {
     email: string;
     otpHash: string;
     expiresAt: Date;
+    /** Set once a lock has expired, so the served sentence is not re-served. */
+    clearLock?: boolean;
   }): Promise<EmailOtpVerificationDocument> {
     try {
       const saved = await this.otpModel
@@ -177,9 +219,14 @@ export class OtpService {
             $set: {
               otpHash: data.otpHash,
               expiresAt: data.expiresAt,
-              attempts: 0, // Reset attempts on new OTP
-              verified: false, // Reset verified status
+              attempts: 0, // Per-code budget is fresh...
+              verified: false,
+              ...(data.clearLock ? { failedTotal: 0, lockedUntil: null } : {}),
             },
+            // ...the running total is not, unless a lock has just been served.
+            $setOnInsert: data.clearLock
+              ? {}
+              : { failedTotal: 0, lockedUntil: null },
           },
           {
             upsert: true, // Create if doesn't exist
@@ -258,6 +305,15 @@ export class OtpService {
    * property, it is a dead end.
    */
   async createOtp(email: string): Promise<string> {
+    const anyRow = await this.findOtpRow(email);
+    // Checked before the cooldown: a locked address must not be able to pull
+    // fresh codes, or the lock is decorative — cycle a code, get five more
+    // guesses.
+    this.assertNotLocked(anyRow);
+
+    const lockExpired =
+      anyRow?.lockedUntil != null && anyRow.lockedUntil.getTime() <= Date.now();
+
     const existing = await this.findPendingOtp(email);
     if (existing) {
       // Derived rather than read from `createdAt`, so rows written before
@@ -280,8 +336,15 @@ export class OtpService {
     const expiresAt = new Date(Date.now() + EMAIL_OTP_TTL_MS);
 
     // Upserting on email retires the previous code and resets `attempts`, so a
-    // replacement never inherits a spent guess budget.
-    await this.upsertOtp({ email, otpHash, expiresAt });
+    // replacement never inherits a spent guess budget. `failedTotal` is
+    // deliberately NOT reset here — that is the whole point of it — except when
+    // a lock has just run its course, which is the sentence being served.
+    await this.upsertOtp({
+      email,
+      otpHash,
+      expiresAt,
+      ...(lockExpired ? { clearLock: true } : {}),
+    });
     return otp;
   }
 
@@ -300,6 +363,8 @@ export class OtpService {
    * @throws BadRequestException if OTP expired/not found or max attempts exceeded
    */
   async verifyOtp(email: string, otp: string): Promise<boolean> {
+    this.assertNotLocked(await this.findOtpRow(email));
+
     // Repository call: Find pending OTP record
     const record = await this.findPendingOtp(email);
 
@@ -311,7 +376,7 @@ export class OtpService {
     }
 
     // Business Rule 2: Check max attempts (brute-force protection)
-    if (record.attempts >= 5) {
+    if (record.attempts >= EMAIL_OTP_MAX_ATTEMPTS) {
       throw new BadRequestException(
         'Maximum verification attempts exceeded. Please request a new OTP.',
       );
@@ -321,13 +386,32 @@ export class OtpService {
     const isValid = await bcrypt.compare(otp, record.otpHash);
 
     if (!isValid) {
-      // Increment failed attempts counter
-      await this.updateOtpAttempts(record._id.toString(), record.attempts + 1);
+      const failedTotal = (record.failedTotal ?? 0) + 1;
+      await this.otpModel
+        .findByIdAndUpdate(record._id.toString(), {
+          attempts: record.attempts + 1,
+          failedTotal,
+          // Crossing the running total locks the address; exhausting a single
+          // code does not, because "request a new one" is the remedy the
+          // failure message names and it has to keep working.
+          ...(failedTotal >= EMAIL_OTP_MAX_TOTAL_FAILURES
+            ? { lockedUntil: new Date(Date.now() + EMAIL_OTP_LOCKOUT_MS) }
+            : {}),
+        })
+        .exec();
       return false;
     }
 
-    // Business Rule 4: Mark as verified on success
-    await this.markAsVerified(record._id.toString());
+    // Business Rule 4: Mark as verified on success. A correct code is the only
+    // thing that clears the running total — otherwise the next honest mistype
+    // would land on a counter inherited from a previous bad day.
+    await this.otpModel
+      .findByIdAndUpdate(record._id.toString(), {
+        verified: true,
+        failedTotal: 0,
+        lockedUntil: null,
+      })
+      .exec();
 
     return true;
   }

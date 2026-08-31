@@ -17,7 +17,22 @@ export class EmailOtpVerification {
   expiresAt: Date; // OTP expiration (5 minutes from creation)
 
   @Prop({ default: 0 })
-  attempts: number; // Failed verification attempts (max 5)
+  attempts: number; // Failed verification attempts against the CURRENT code
+
+  /**
+   * Wrong guesses across every code this address has been sent, cleared only by
+   * a successful verification.
+   *
+   * `attempts` alone stopped bounding anything once a replacement code could be
+   * requested every 60 seconds: each new code reset it, handing out five fresh
+   * guesses a minute, forever. This one survives the reset.
+   */
+  @Prop({ default: 0 })
+  failedTotal: number;
+
+  /** Set when `failedTotal` crosses the limit; blocks verifying AND sending. */
+  @Prop({ default: null, type: Date })
+  lockedUntil: Date | null;
 
   @Prop({ default: false })
   verified: boolean; // Whether OTP was successfully verified

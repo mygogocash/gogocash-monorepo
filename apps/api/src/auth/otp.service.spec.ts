@@ -265,3 +265,128 @@ describe('OtpService email verification — asking for another code', () => {
     await expect(service(model).createOtp(email)).resolves.toMatch(/^\d{6}$/);
   });
 });
+
+/**
+ * Guess-rate hardening.
+ *
+ * Allowing a replacement code every 60s (rather than every 5 minutes) is right
+ * for the member whose code went to spam — but it also lets an attacker cycle
+ * fresh codes, and `upsertOtp` resets `attempts` each time. Five guesses per
+ * minute against a six-digit code, forever, is not a rate anyone should have.
+ *
+ * The answer is a cumulative counter that a new code does NOT reset, and a
+ * lockout that names its own duration. Crucially the lockout must NOT re-create
+ * the dead end: a member who exhausts ONE code can still get another, because
+ * that is the remedy the failure message names.
+ */
+describe('OtpService email verification — guess rate', () => {
+  const email = 'target@example.com';
+
+  function model(seed?: Record<string, unknown>) {
+    let row: Record<string, unknown> | null = seed ? { ...seed } : null;
+    const wrap = (value: unknown) => ({ exec: async () => value });
+    return {
+      peek: () => row,
+      findOne: (filter: Record<string, any>) => {
+        if (!row) return wrap(null);
+        const okVerified =
+          filter.verified === undefined || row.verified === filter.verified;
+        const okExpiry =
+          !filter.expiresAt ||
+          (row.expiresAt as Date).getTime() >
+            (filter.expiresAt.$gt as Date).getTime();
+        return wrap(okVerified && okExpiry ? row : null);
+      },
+      findOneAndUpdate: (_f: unknown, update: Record<string, any>) => {
+        row = {
+          ...(row ?? {}),
+          ...(update.$set ?? {}),
+          ...(row ? {} : (update.$setOnInsert ?? {})),
+          _id: 'row1',
+        };
+        return wrap(row);
+      },
+      findByIdAndUpdate: (_id: string, patch: Record<string, unknown>) => {
+        row = { ...(row ?? {}), ...patch };
+        return wrap(row);
+      },
+    };
+  }
+
+  const service = (m: unknown) =>
+    new OtpService(
+      { sendEmail: jest.fn().mockResolvedValue(undefined) } as unknown as never,
+      { findOneAndUpdate: jest.fn() } as unknown as never,
+      m as never,
+      brandedRenderer(),
+    );
+
+  const live = (extra: Record<string, unknown> = {}) => ({
+    _id: 'row1',
+    email,
+    otpHash: '$2b$10$notarealhashnotarealhashnotarealhashnotarealhashno',
+    expiresAt: new Date(Date.now() + 4 * 60_000),
+    attempts: 0,
+    failedTotal: 0,
+    lockedUntil: null,
+    verified: false,
+    ...extra,
+  });
+
+  it('a new code does not wipe the cumulative failure count', async () => {
+    const m = model(
+      live({
+        attempts: 5,
+        failedTotal: 5,
+        expiresAt: new Date(Date.now() + 3 * 60_000),
+      }),
+    );
+    await service(m).createOtp(email);
+    // Per-code budget is fresh; the running total is not.
+    expect(m.peek()?.attempts).toBe(0);
+    expect(m.peek()?.failedTotal).toBe(5);
+  });
+
+  it('exhausting ONE code still lets you ask for another — the dead end stays closed', async () => {
+    const m = model(
+      live({
+        attempts: 5,
+        failedTotal: 5,
+        expiresAt: new Date(Date.now() + 3 * 60_000),
+      }),
+    );
+    await expect(service(m).createOtp(email)).resolves.toMatch(/^\d{6}$/);
+  });
+
+  it('enough wrong guesses across codes locks the address', async () => {
+    const m = model(live({ attempts: 4, failedTotal: 14 }));
+    await expect(service(m).verifyOtp(email, '000000')).resolves.toBe(false);
+    expect(m.peek()?.lockedUntil).toBeInstanceOf(Date);
+  });
+
+  it('a locked address cannot verify, and is told how long', async () => {
+    const m = model(live({ lockedUntil: new Date(Date.now() + 20 * 60_000) }));
+    await expect(service(m).verifyOtp(email, '000000')).rejects.toThrow(
+      /minute/i,
+    );
+  });
+
+  it('a locked address cannot pull fresh codes either', async () => {
+    // Otherwise the lock is decorative: cycle a new code, get five more guesses.
+    const m = model(live({ lockedUntil: new Date(Date.now() + 20 * 60_000) }));
+    await expect(service(m).createOtp(email)).rejects.toThrow(/minute/i);
+  });
+
+  it('an expired lock is no lock at all', async () => {
+    const m = model(
+      live({
+        lockedUntil: new Date(Date.now() - 1_000),
+        failedTotal: 15,
+        expiresAt: new Date(Date.now() + 3 * 60_000),
+      }),
+    );
+    await expect(service(m).createOtp(email)).resolves.toMatch(/^\d{6}$/);
+    // And the slate is clean, or the next wrong guess re-locks instantly.
+    expect(m.peek()?.failedTotal).toBe(0);
+  });
+});
