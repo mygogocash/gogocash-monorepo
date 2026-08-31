@@ -430,7 +430,14 @@ describe("CustomerAccountSettingsScreen (render)", () => {
       name: "Turning on notifications…",
     });
     expect(pending.hasAttribute("disabled")).toBe(true);
+    // #2219 — resolving without awaiting left this render alive into the next
+    // test, so the denial copy (or a missing retry) appeared at random.
     resolveRegistration?.("denied");
+    expect(
+      await screen.findByText(
+        "Notifications are blocked in your device or browser settings.",
+      ),
+    ).toBeTruthy();
   });
 
   it("push opt-in > permission denial remains opted out and offers retry", async () => {

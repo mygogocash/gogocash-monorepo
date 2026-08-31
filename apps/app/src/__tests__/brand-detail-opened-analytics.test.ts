@@ -18,6 +18,7 @@ import {
   writeGranularConsent,
   _resetConsentCacheForTesting,
 } from "@mobile/pdpa/cookieConsentStorage";
+import { scannableAnalyticsPayload } from "../test-support/analyticsPayloadScan";
 
 function registerCapture(name: "PH" | "GA") {
   const capture = vi.fn();
@@ -85,7 +86,9 @@ describe("brand_detail_opened navigation telemetry (#1500)", () => {
       source_section: "xtra",
       journey_id: expect.stringMatching(/^j_/),
     });
-    const serialized = JSON.stringify(posthog.mock.calls[0][1]);
+    // #2205 / #1847 — scan everything except bus-minted ids so a digit run
+    // inside journey_id cannot fail this privacy guard.
+    const serialized = scannableAnalyticsPayload(posthog.mock.calls[0][1]);
     expect(serialized).not.toContain("9988");
     expect(serialized).not.toContain("/shop/");
     expect(serialized).not.toContain("http");
