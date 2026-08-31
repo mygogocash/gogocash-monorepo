@@ -65,6 +65,10 @@ apps/app/public/sitemap.xml
 .superpowers/
 # Local Mimosa review ledger — per-session hook runs, not product source.
 .mimosa/
+# Cursor hook bookkeeping — per-machine run timestamps and local transcript
+# mtimes. Rewritten every session, so tracking it dirties the tree constantly
+# and blocks branch switches.
+.cursor/hooks/state/
 .DS_Store
 *.log
 coverage/
