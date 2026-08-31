@@ -325,4 +325,34 @@ describe('UpdateQuestTasksDto discriminated validation (integration)', () => {
       'audience.each value in tier_ids must be a mongodb id',
     );
   });
+  /**
+   * The admin campaign form sends `name` whenever the quest has one, and
+   * PointService reads it on this exact route ("Only written when the request
+   * carries one, so an older admin build that does not send the field cannot
+   * blank an existing name"). UpdateQuestCampaignDto omitted it from its
+   * PickType list, and the global pipe runs forbidNonWhitelisted, so every
+   * edit of a NAMED quest failed with "property name should not exist" —
+   * the operator could never save a renamed or already-named campaign.
+   */
+  it('given an edit body carrying the quest name > then it is accepted rather than rejected as an unknown property', async () => {
+    const response = await request(app.getHttpServer())
+      .patch('/quest-validation-test/campaign')
+      .field('request_key', 'quest-media:update-name')
+      .field('campaign_revision', '3')
+      .field('expected_config_revision', '7')
+      .field('name', 'GGQ September 2026')
+      .field('start_date', '2026-09-01T00:00:00.000Z')
+      .field('end_date', '2026-09-30T16:59:59.999Z')
+      .field('facebook_post', '')
+      .field('facebook_page', '')
+      .field('line', '');
+
+    expect(response.body.message ?? []).not.toContain(
+      'property name should not exist',
+    );
+    expect(response.status).toBe(200);
+    expect(response.body.body).toMatchObject({
+      name: 'GGQ September 2026',
+    });
+  });
 });

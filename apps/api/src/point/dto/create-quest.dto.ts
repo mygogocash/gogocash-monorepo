@@ -101,6 +101,11 @@ export class UpdateQuestCampaignDto extends PickType(CreateQuestDto, [
   'expected_config_revision',
   'qa_marker',
   'qa_cleanup_nonce',
+  // The admin form sends `name` whenever the quest has one, and PointService
+  // reads it on this route. Omitting it here meant forbidNonWhitelisted
+  // rejected every edit of a NAMED quest with "property name should not
+  // exist", so a campaign could be created but never edited again.
+  'name',
   'start_date',
   'end_date',
   'facebook_post',
