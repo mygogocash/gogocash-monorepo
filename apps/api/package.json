@@ -31,6 +31,8 @@
     "backfill:conversion-userid:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-conversion-userid.ts --dry-run",
     "backfill:referral-codes": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-referral-codes.ts",
     "backfill:referral-codes:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-referral-codes.ts --dry-run",
+    "migrate:gototrack-screenshot-job-index:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-gototrack-screenshot-job-index.ts --dry-run",
+    "migrate:gototrack-screenshot-job-index:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-gototrack-screenshot-job-index.ts --apply",
     "backfill:gototrack-detection-retention:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-gototrack-detection-retention.ts --dry-run",
     "backfill:gototrack-detection-retention:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-gototrack-detection-retention.ts --apply",
     "backfill:membership-tier-assignment": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-membership-tier-assignment.ts",
