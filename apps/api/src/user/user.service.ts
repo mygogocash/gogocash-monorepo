@@ -120,6 +120,35 @@ const CANONICAL_PROFILE_PATTERNS = {
  * This service-level fence also covers the legacy data envelope, which does
  * not receive nested DTO validation.
  */
+/**
+ * Thai age of majority (Civil and Commercial Code). The Terms §3.1 attestation,
+ * the Privacy Notice's PDPA section 20 minors clause, and the client birthdate
+ * gate all share this floor, so it is named once rather than repeated as `20`.
+ *
+ * Note this is deliberately NOT the 18 used by `playAgeAdmission.ts`, which
+ * exists for Play's Brazil/Texas age-signal requirements and is a different
+ * question from Thai contractual capacity.
+ */
+const THAI_AGE_OF_MAJORITY = 20;
+
+/**
+ * Completed years between `dob` and `now`, computed entirely in UTC to match the
+ * UTC-parsed birthdate and stay timezone-deterministic. Mirrors `isOver20` in
+ * `apps/app/src/account/ageVerification.ts` so client and server agree on the
+ * boundary — the day of the 20th birthday counts as 20.
+ */
+function ageInYearsUtc(dob: Date, now: Date): number {
+  let age = now.getUTCFullYear() - dob.getUTCFullYear();
+  const hasHadBirthdayThisYear =
+    now.getUTCMonth() > dob.getUTCMonth() ||
+    (now.getUTCMonth() === dob.getUTCMonth() &&
+      now.getUTCDate() >= dob.getUTCDate());
+  if (!hasHadBirthdayThisYear) {
+    age -= 1;
+  }
+  return age;
+}
+
 function validateCanonicalSelfEditableFields(
   dto: Record<string, unknown>,
 ): Record<string, unknown> {
@@ -160,6 +189,17 @@ function validateCanonicalSelfEditableFields(
         parsed.getTime() > Date.now()
       ) {
         throw new BadRequestException('birthdate has an invalid format');
+      }
+      // Age floor, enforced here because a client-side gate is not a gate.
+      // `apps/app/src/account/ageVerification.ts` (`isOver20`) held the only
+      // check, so this endpoint accepted any past date from a caller that
+      // skipped the screen. Separate message from the format branch: "invalid
+      // format" for a well-formed date the person is too young for would send
+      // the user to fix their typing instead of telling them the real reason.
+      if (ageInYearsUtc(parsed, new Date()) < THAI_AGE_OF_MAJORITY) {
+        throw new BadRequestException(
+          `You must be at least ${THAI_AGE_OF_MAJORITY} years old to use GoGoCash`,
+        );
       }
     }
     safe.birthdate = value;
@@ -712,10 +752,16 @@ export class UserService {
             avatar_url: '',
             birthdate: '',
             city: '',
+            // Derived profile. Scored from this person's behaviour, so it has no
+            // purpose once the account is anonymized. Reset to the schema
+            // defaults rather than unset so the fields stay well-typed.
+            credit_score: 0,
+            credit_tier: 'none',
             email: '',
             email_mcb: '',
             gender: '',
             id_card: '',
+            id_crossmint: '',
             id_firebase: `deleted:${String(user._id)}`,
             id_line: '',
             id_telegram: '',
@@ -746,6 +792,22 @@ export class UserService {
           $unset: {
             membership_tier: '',
             revenuecat_app_user_id: '',
+            // Optional fields, so unset rather than blank — `''` would leave a
+            // present-but-empty key that reads as "verified, no number".
+            //
+            // `verified_phone_e164` is the canonical E.164 identity Firebase
+            // confirmed. `mobile` beside it was already blanked; this one was
+            // added later and never joined the list, so an anonymized account
+            // still carried a working phone number.
+            verified_phone_e164: '',
+            // The remaining federated sign-in links. `id_line`, `id_telegram`
+            // and `id_twitter` were blanked above while these were not, which
+            // left the account reachable through the providers that were
+            // missed. `id_firebase` is deliberately rewritten rather than
+            // removed, so it stays in the `$set`.
+            id_google: '',
+            id_facebook: '',
+            id_password: '',
           },
         },
       );

@@ -315,6 +315,77 @@ describe('UserService', () => {
       },
     );
 
+    /**
+     * Server-side age floor.
+     *
+     * `birthdate` validation was format-only — a real calendar date, not in the
+     * future. The Thai majority rule (>= 20, Civil and Commercial Code; Terms
+     * §3.1 and the Privacy Notice both rely on it) lived ONLY in the client, in
+     * `apps/app/src/account/ageVerification.ts` `isOver20`. So `PUT
+     * /user/profile` accepted `2015-01-01` from any caller that skipped the
+     * screen, and `docs/legal/thai-alignment/EPIC.md` locked the decision as
+     * "reuse /age-verification + server checks" with only the client half built.
+     *
+     * A client-side age gate is not an age gate. This is the server half.
+     *
+     * Dates are computed relative to now rather than hardcoded, so the boundary
+     * cases keep testing the boundary as time passes.
+     */
+    const isoYearsAgo = (years: number, dayOffset = 0): string => {
+      const now = new Date();
+      const d = new Date(
+        Date.UTC(
+          now.getUTCFullYear() - years,
+          now.getUTCMonth(),
+          now.getUTCDate() + dayOffset,
+        ),
+      );
+      return d.toISOString().slice(0, 10);
+    };
+
+    it('updateProfile > given a birthdate under the Thai age of majority > then it rejects before persistence', async () => {
+      await expect(
+        service.updateProfile(id, { birthdate: isoYearsAgo(19) } as never),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateProfile > given a birthdate one day short of the 20th birthday > then it still rejects', async () => {
+      // +1 day means the 20th birthday has not arrived yet.
+      await expect(
+        service.updateProfile(id, { birthdate: isoYearsAgo(20, 1) } as never),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateProfile > given a 20th birthday exactly today > then it is accepted', async () => {
+      // The floor is `>= 20`, so the birthday itself qualifies. Asserted so a
+      // future refactor cannot quietly turn this into `> 20` and lock out
+      // someone on the day they become eligible.
+      await service.updateProfile(id, {
+        birthdate: isoYearsAgo(20),
+      } as never);
+
+      expect(findByIdAndUpdate).toHaveBeenCalledWith(
+        id,
+        expect.objectContaining({ birthdate: isoYearsAgo(20) }),
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('updateProfile > given an empty birthdate > then clearing the field is still allowed', async () => {
+      // The age floor must not become a trap that prevents correcting a bad
+      // value. An empty string clears the field and skips the age check, which
+      // is the pre-existing behaviour for every canonical field.
+      await service.updateProfile(id, { birthdate: '' } as never);
+
+      expect(findByIdAndUpdate).toHaveBeenCalledWith(
+        id,
+        expect.objectContaining({ birthdate: '' }),
+        { returnDocument: 'after' },
+      );
+    });
+
     it('updateProfile > given canonical identity and profile formats > then it preserves them', async () => {
       await service.updateProfile(id, {
         birthdate: '1990-05-02',
