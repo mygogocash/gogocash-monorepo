@@ -36,6 +36,14 @@
  * is empty, every ISO-2 code — sanctioned ones included — would seed
  * `launched: true`, opening account placement in jurisdictions that must stay
  * closed. The seed refuses to run until the list is authored (see SANCTIONS.md).
+ *
+ * ## It also refuses to run on an UNGOVERNED or STALE denylist
+ *
+ * Once the list has entries it must name an `owner`, a `review_cadence_days`,
+ * and the `last_reviewed_at` date it was last reviewed, and every entry must
+ * carry a `legal_basis` alongside its operator-facing reason. A list past its
+ * cadence is refused outright, with no override flag: a stale hold list is an
+ * unreviewed legal claim, so it is treated exactly as the empty list is.
  */
 
 import 'dotenv/config';
@@ -64,8 +72,51 @@ export const EMPTY_DENYLIST_MESSAGE =
   '(see SANCTIONS.md).';
 
 export const MALFORMED_DENYLIST_MESSAGE =
-  'sanctions-denylist.json has an entry that is not a valid ISO-2 + reason. ' +
-  'Refusing to seed: dropping a hold would open account placement in that market.';
+  'sanctions-denylist.json has an entry that is not a valid ISO-2 + legal_basis + ' +
+  'reason. Refusing to seed: dropping a hold would open account placement in that ' +
+  'market, and a hold with no legal basis is a claim no auditor can defend.';
+
+export const MISSING_DENYLIST_OWNER_MESSAGE =
+  'sanctions-denylist.json has entries but no `owner`. Refusing to seed: a hold ' +
+  'list nobody owns is a legal claim with no author, and there would be no one to ' +
+  'ask when a market is wrongly closed or wrongly opened.';
+
+export const INVALID_DENYLIST_CADENCE_MESSAGE =
+  'sanctions-denylist.json needs `review_cadence_days` as a positive whole number ' +
+  'of days. Refusing to seed: without a stated cadence the list can never be ' +
+  'called stale, and an unreviewed hold list silently drifts from the real ' +
+  'sanctions regime.';
+
+export const INVALID_DENYLIST_REVIEW_DATE_MESSAGE =
+  'sanctions-denylist.json needs `last_reviewed_at` as a real past-or-present ' +
+  'YYYY-MM-DD date. Refusing to seed: an absent, malformed, or future review date ' +
+  'cannot prove the list was ever reviewed, so its holds are unverified.';
+
+export const STALE_DENYLIST_MESSAGE =
+  'sanctions-denylist.json is past its review cadence. Refusing to seed: a stale ' +
+  'list is an unreviewed legal claim — it may hold a market that should be open, ' +
+  'or open one that counsel has since closed. Have counsel re-review it and update ' +
+  '`last_reviewed_at`. There is no override flag on purpose (see SANCTIONS.md).';
+
+/** One market counsel holds closed, and the authority they hold it under. */
+export type DenylistHold = { reason: string; legalBasis: string };
+
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const MS_PER_DAY = 86_400_000;
+
+/**
+ * The operator- and auditor-facing hold text written to `hold_reason`.
+ *
+ * The admin panel's `provenance()` renders `hold_reason` verbatim, and the
+ * ticket's requirement is that the recorded reason is what a future operator or
+ * auditor reads. The legal basis is therefore composed INTO the same string
+ * rather than kept beside it: the schema has one free-form `hold_reason` field
+ * and no length cap, so a basis stored anywhere else would never reach the
+ * person asking why this market is closed.
+ */
+export function composeHoldReason(hold: DenylistHold): string {
+  return `${hold.reason} — basis: ${hold.legalBasis}`;
+}
 
 export type SeedOptions = { apply: boolean; confirm: boolean };
 
@@ -79,33 +130,83 @@ export function parseSeedOptions(argv: readonly string[]): SeedOptions {
 }
 
 /**
- * Read the denylist into ISO-2 → reason.
+ * Read the denylist into ISO-2 → hold.
  *
- * An empty `entries` array is valid input and returns an empty map — `main`
- * then refuses to seed. A present entry that is missing a valid ISO-2 or a
- * non-empty reason is not dropped: dropping it would seed that market as
- * launched. The whole parse fails closed instead.
+ * An empty or absent `entries` array is valid input and returns an empty map
+ * WITHOUT checking the governance metadata — `main` then refuses to seed with
+ * `EMPTY_DENYLIST_MESSAGE`. That ordering is deliberate: while the list is
+ * unauthored, "author the list first" is the actionable error, and complaining
+ * about a missing `owner` on a file with nothing in it would send the operator
+ * after the wrong problem.
+ *
+ * Once there IS an entry, the metadata is load-bearing and every rule below
+ * fails closed. A present entry that is missing a valid ISO-2, a legal basis, or
+ * a reason is not dropped: dropping it would seed that market as launched. The
+ * whole parse fails instead.
+ *
+ * `now` is injectable so the staleness rule is testable without fake timers.
  */
-export function parseDenylist(raw: unknown): Map<string, string> {
-  const entries =
-    raw &&
-    typeof raw === 'object' &&
-    'entries' in raw &&
-    Array.isArray(raw.entries)
-      ? (raw.entries as unknown[])
-      : [];
-  const map = new Map<string, string>();
+export function parseDenylist(
+  raw: unknown,
+  now: Date = new Date(),
+): Map<string, DenylistHold> {
+  const root =
+    raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const entries = Array.isArray(root.entries)
+    ? (root.entries as unknown[])
+    : [];
+
+  const map = new Map<string, DenylistHold>();
+  if (entries.length === 0) return map;
+
+  const owner = String(root.owner ?? '').trim();
+  if (!owner) throw new Error(MISSING_DENYLIST_OWNER_MESSAGE);
+
+  const cadence = root.review_cadence_days;
+  if (
+    typeof cadence !== 'number' ||
+    !Number.isInteger(cadence) ||
+    cadence <= 0
+  ) {
+    throw new Error(INVALID_DENYLIST_CADENCE_MESSAGE);
+  }
+
+  const reviewedRaw = String(root.last_reviewed_at ?? '').trim();
+  if (!ISO_DATE_PATTERN.test(reviewedRaw)) {
+    throw new Error(INVALID_DENYLIST_REVIEW_DATE_MESSAGE);
+  }
+  const reviewedAt = new Date(`${reviewedRaw}T00:00:00.000Z`);
+  if (
+    Number.isNaN(reviewedAt.getTime()) ||
+    // Round-trip guard: `2025-02-31` parses to March 3, so a date that does not
+    // print back identically was never a real calendar day.
+    reviewedAt.toISOString().slice(0, 10) !== reviewedRaw
+  ) {
+    throw new Error(INVALID_DENYLIST_REVIEW_DATE_MESSAGE);
+  }
+  if (reviewedAt.getTime() > now.getTime()) {
+    throw new Error(INVALID_DENYLIST_REVIEW_DATE_MESSAGE);
+  }
+  if (reviewedAt.getTime() + cadence * MS_PER_DAY < now.getTime()) {
+    throw new Error(STALE_DENYLIST_MESSAGE);
+  }
+
   for (const entry of entries) {
     if (!entry || typeof entry !== 'object') {
       throw new Error(MALFORMED_DENYLIST_MESSAGE);
     }
-    const record = entry as { iso2?: unknown; reason?: unknown };
+    const record = entry as {
+      iso2?: unknown;
+      reason?: unknown;
+      legal_basis?: unknown;
+    };
     const iso2 = parseIso2(record.iso2);
     const reason = String(record.reason ?? '').trim();
-    if (!iso2 || !reason) {
+    const legalBasis = String(record.legal_basis ?? '').trim();
+    if (!iso2 || !reason || !legalBasis) {
       throw new Error(MALFORMED_DENYLIST_MESSAGE);
     }
-    map.set(iso2, reason);
+    map.set(iso2, { reason, legalBasis });
   }
   return map;
 }
@@ -120,7 +221,7 @@ export type SeedRow = {
 /**
  * Build one row per ISO-3166 country.
  *
- * - Denylisted → `launched: false` with the recorded reason.
+ * - Denylisted → `launched: false` with the recorded reason AND its legal basis.
  * - Every other country → `launched: true`.
  * - Every row pauses payouts (`withdrawals_enabled: false`).
  * - The home market is skipped: `resolveMarketAvailability` launches it anyway,
@@ -128,20 +229,20 @@ export type SeedRow = {
  */
 export function buildMarketAvailabilitySeedPlan(
   codes: readonly string[],
-  denylist: ReadonlyMap<string, string>,
+  denylist: ReadonlyMap<string, DenylistHold>,
 ): SeedRow[] {
   const rows: SeedRow[] = [];
   for (const code of codes) {
     const market = parseIso2(code);
     if (!market || market === HOME_MARKET) continue;
-    const reason = denylist.get(market);
+    const hold = denylist.get(market);
     rows.push(
-      reason
+      hold
         ? {
             market,
             launched: false,
             withdrawals_enabled: false,
-            hold_reason: reason,
+            hold_reason: composeHoldReason(hold),
           }
         : { market, launched: true, withdrawals_enabled: false },
     );
@@ -157,7 +258,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  let denylist: Map<string, string>;
+  let denylist: Map<string, DenylistHold>;
   try {
     denylist = parseDenylist(
       JSON.parse(
