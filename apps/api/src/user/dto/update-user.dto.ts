@@ -18,4 +18,20 @@ export class UpdateUserDto extends PartialType(CreateUserDto) {
   @IsOptional()
   @Allow()
   data?: Record<string, unknown>;
+
+  /**
+   * Withdrawn identity documents. Still accepted on the DTO so an old app
+   * build posting them does not 400 the whole profile save under
+   * `forbidNonWhitelisted`. They are not on `SELF_EDITABLE_PROFILE_FIELDS`
+   * and not on the schema, so they never persist.
+   */
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @Allow()
+  id_card?: unknown;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @Allow()
+  passport?: unknown;
 }

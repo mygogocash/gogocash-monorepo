@@ -308,7 +308,7 @@ export class PdpaGatherService {
    * known keys to allowlist, and it is the member's own delivery address.
    */
   private pickCommerceOrder(
-    order: Record<string, any>,
+    order: Record<string, unknown>,
   ): Record<string, unknown> {
     const items = Array.isArray(order.items) ? order.items : [];
     return definedRecord({
@@ -323,16 +323,21 @@ export class PdpaGatherService {
       paidAt: order.paid_at,
       createdAt: order.createdAt,
       updatedAt: order.updatedAt,
-      items: items.map((item: Record<string, unknown>) =>
-        definedRecord({
-          title: item.title,
-          variantSku: item.variant_sku,
-          quantity: item.quantity,
-          unitAmount: item.unit_amount,
-          currency: item.currency,
-          imageUrl: item.image_url,
-        }),
-      ),
+      items: items
+        .filter(
+          (item): item is Record<string, unknown> =>
+            item !== null && typeof item === 'object' && !Array.isArray(item),
+        )
+        .map((item) =>
+          definedRecord({
+            title: item.title,
+            variantSku: item.variant_sku,
+            quantity: item.quantity,
+            unitAmount: item.unit_amount,
+            currency: item.currency,
+            imageUrl: item.image_url,
+          }),
+        ),
     });
   }
 

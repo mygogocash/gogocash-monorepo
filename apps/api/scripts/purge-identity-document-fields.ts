@@ -142,9 +142,13 @@ async function main() {
     return;
   }
 
+  // `id_card` / `passport` are no longer schema paths. Default mongoose
+  // strict strips them from `$unset`, so APPLY would report a match and
+  // change nothing. See identity-document-mongoose-strict.spec.ts.
   const result = await UserModel.updateMany(
     identityDocumentFilter(),
     buildPurgeUpdate(),
+    { strict: false },
   );
   log(
     `purged: matched=${result.matchedCount} modified=${result.modifiedCount}`,

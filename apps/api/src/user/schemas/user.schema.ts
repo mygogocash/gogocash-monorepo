@@ -270,10 +270,11 @@ export class User {
   // no purpose is a data-minimisation problem, so collection was withdrawn
   // rather than protected.
   //
-  // Removing the `@Prop` stops Mongoose reading or writing them; it does not
-  // delete stored values. `apps/api/scripts/purge-identity-document-fields.ts`
-  // does that, and must be run per environment. Until it has, the PDPA export
-  // still surfaces legacy values from the raw document on purpose — a member's
+  // Removing the `@Prop` stops Mongoose reading or writing them under default
+  // strict, and does not delete stored values. Anonymize and
+  // `apps/api/scripts/purge-identity-document-fields.ts` therefore `$unset`
+  // with `{ strict: false }`. Until the purge has run, the PDPA export still
+  // surfaces legacy values from the raw document on purpose — a member's
   // right of access covers data we hold, including data we have stopped using.
 
   @Prop({ default: '' })

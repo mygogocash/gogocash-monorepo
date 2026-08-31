@@ -977,7 +977,9 @@ function formatDeletionDate(iso: string, locale: string): string {
     return iso;
   }
   try {
-    return parsed.toLocaleDateString(locale === "th" ? "th-TH" : "en-GB", {
+    const dateLocale =
+      locale === "th" ? "th-TH" : locale === "vi" ? "vi-VN" : "en-GB";
+    return parsed.toLocaleDateString(dateLocale, {
       year: "numeric",
       month: "long",
       day: "numeric",

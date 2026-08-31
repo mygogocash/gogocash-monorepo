@@ -220,6 +220,9 @@ describe('UserService account deletion', () => {
           passport: '',
         },
       }),
+      // Mongoose strict would otherwise drop `$unset.id_card` / `passport`
+      // (see identity-document-mongoose-strict.spec.ts).
+      { strict: false },
     );
     expect(purged).toBe(1);
   });
@@ -371,9 +374,10 @@ describe('UserService account deletion', () => {
     // `checkWithdrawMyCashback` scopes the deduction by account, not by user
     // (see `withdraw.mycashback.spec.ts`, "recorded under ANOTHER user_id").
     expect(updateOne).toHaveBeenCalledTimes(1);
-    const [filter, update] = updateOne.mock.calls[0];
+    const [filter, update, options] = updateOne.mock.calls[0];
     expect(filter).toEqual({ _id: dueUser._id });
     expect(Object.keys(update)).toEqual(['$set', '$unset']);
+    expect(options).toEqual({ strict: false });
     expect(update.$unset).toEqual({
       membership_tier: '',
       revenuecat_app_user_id: '',

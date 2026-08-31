@@ -810,6 +810,10 @@ export class UserService {
             passport: '',
           },
         },
+        // `id_card` / `passport` are no longer schema paths. Mongoose strict
+        // would strip them from `$unset` and leave the national ID on an
+        // anonymized document (identity-document-mongoose-strict.spec.ts).
+        { strict: false },
       );
       if (releasedMyCashbackIds.length > 0) {
         this.deletionLogger.log(

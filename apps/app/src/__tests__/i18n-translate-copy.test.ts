@@ -93,4 +93,20 @@ describe("translateCopy reverse-lookup catalog reuse", () => {
     );
     expect(translateCopy("Use on withdraw", "vi")).toBe("Dùng khi rút tiền");
   });
+
+  it("translates the scheduled-deletion cancel copy from the overlay catalog", () => {
+    expect(translateCopy("Your account will not be deleted.", "th")).toBe(
+      "บัญชีของคุณจะไม่ถูกลบ",
+    );
+    expect(translateCopy("Your account will not be deleted.", "vi")).toBe(
+      "Tài khoản của bạn sẽ không bị xóa.",
+    );
+    expect(translateCopy("Deletion scheduled", "th")).not.toBe(
+      "Deletion scheduled",
+    );
+    expect(translateCopy("Keep my account", "th")).toBe("เก็บบัญชีของฉันไว้");
+    expect(translateCopy("Keep my account", "vi")).toBe(
+      "Giữ tài khoản của tôi",
+    );
+  });
 });
