@@ -256,6 +256,21 @@ export class PointController {
     );
   }
 
+  @UseInterceptors(
+    // The admin campaign form posts every field plus its banner files as one
+    // multipart body (`buildQuestCampaignFormData`), and multipart is not
+    // touched by the JSON body parser — without Multer here `@Body()` arrives
+    // empty and EVERY required field on CreateQuestDto fails at once, so
+    // creating a quest was impossible while editing one still worked. The
+    // sibling routes (admin-create-point, PATCH admin-quest/:id/campaign)
+    // already declare this; `@UploadedFiles()` below is inert without it.
+    //
+    // prod-readiness F11: cap multipart body size at the multer layer (Multer
+    // buffers each field into memory before validation runs).
+    FileFieldsInterceptor(QUEST_BANNER_UPLOAD_FIELDS, {
+      limits: { fileSize: resolveMaxUploadBytes() },
+    }),
+  )
   @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
