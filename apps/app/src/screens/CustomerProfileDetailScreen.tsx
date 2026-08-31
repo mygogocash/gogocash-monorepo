@@ -17,8 +17,9 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
 // Re-exported from the shared panel (which now owns the personal-info form) so existing
-// unit tests can keep importing the identity validators from this screen module.
-export { isValidBirthdate, isValidPassportId } from "@mobile/components/ProfileInfoPanel";
+// unit tests can keep importing the validator from this screen module. The passport
+// validator went with the field — collection of `id_card` / `passport` was withdrawn.
+export { isValidBirthdate } from "@mobile/components/ProfileInfoPanel";
 
 /**
  * Header name for this page, read from the profile menu row that opens it. Tapping

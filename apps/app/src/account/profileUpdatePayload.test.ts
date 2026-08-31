@@ -10,8 +10,6 @@ const empty: ProfileFormValues = {
   birthdate: "",
   city: "",
   country: "",
-  idNumber: "",
-  idType: "national",
   state: "",
   username: "",
   zip: "",
@@ -25,13 +23,12 @@ const baseline = (over: Partial<ProfileFormValues> = {}): ProfileFormValues => (
 /**
  * Saving Personal Information. Two properties matter more than the mapping:
  *
- * 1. Only CHANGED fields are sent. The form never hydrates id_card,
- *    legal_address or zip from the profile, so they start empty for a member
- *    who already has them stored — sending the whole form would blank real KYC
- *    data on every save.
- * 2. The ID number lands in id_card or passport depending on the chosen type,
- *    and switching type clears the other one, so a stale national ID cannot
- *    survive behind a passport.
+ * Only CHANGED fields are sent. The form never hydrates legal_address or zip
+ * from the profile, so they start empty for a member who already has them
+ * stored — sending the whole form would blank real data on every save.
+ *
+ * `id_card` / `passport` used to be part of this mapping. Collection of both was
+ * withdrawn, so the payload no longer carries them at all.
  */
 describe("buildProfileUpdatePayload", () => {
   it("given nothing changed > then the payload is empty and no request is worth making", () => {
@@ -40,14 +37,13 @@ describe("buildProfileUpdatePayload", () => {
   });
 
   it("never sends an untouched empty field, so stored data cannot be blanked", () => {
-    // A member with a saved id_card / legal_address / zip opens the form: those
-    // inputs render empty because nothing hydrates them.
+    // A member with a saved legal_address / zip opens the form: those inputs
+    // render empty because nothing hydrates them.
     const payload = buildProfileUpdatePayload(
       baseline({ username: "Ana" }),
       baseline({ username: "Bee" }),
     );
     expect(payload).toEqual({ username: "Ana" });
-    expect(payload).not.toHaveProperty("id_card");
     expect(payload).not.toHaveProperty("legal_address");
     expect(payload).not.toHaveProperty("zip");
   });
@@ -80,76 +76,16 @@ describe("buildProfileUpdatePayload", () => {
     });
   });
 
-  it("given the national type > then the number goes to id_card and passport is cleared", () => {
-    const payload = buildProfileUpdatePayload(
-      baseline({ idNumber: "1234567890123", idType: "national" }),
-      empty,
-    );
-    expect(payload).toEqual({ id_card: "1234567890123", passport: "" });
-  });
-
-  it("given the passport type > then the number goes to passport and id_card is cleared", () => {
-    const payload = buildProfileUpdatePayload(
-      baseline({ idNumber: "AB1234567", idType: "passport" }),
-      empty,
-    );
-    expect(payload).toEqual({ id_card: "", passport: "AB1234567" });
-  });
-
-  it("given only the type switched with no number typed > then nothing is sent", () => {
-    // Switching the radio alone must not clear a stored id the form never saw.
-    const payload = buildProfileUpdatePayload(
-      baseline({ idType: "passport" }),
-      baseline({ idType: "national" }),
-    );
-    expect(payload).toEqual({});
-  });
-
-  it("moves a hydrated national ID to passport when only the selected type changes", () => {
-    const payload = buildProfileUpdatePayload(
-      baseline({ idNumber: "1234567890123", idType: "passport" }),
-      baseline({ idNumber: "1234567890123", idType: "national" }),
-    );
-
-    expect(payload).toEqual({
-      id_card: "",
-      passport: "1234567890123",
-    });
-  });
-
-  it("moves a hydrated passport to national ID when only the selected type changes", () => {
-    const payload = buildProfileUpdatePayload(
-      baseline({ idNumber: "1234567890123", idType: "national" }),
-      baseline({ idNumber: "1234567890123", idType: "passport" }),
-    );
-
-    expect(payload).toEqual({
-      id_card: "1234567890123",
-      passport: "",
-    });
-  });
-
   it("converts the DD-MM-YYYY display birthdate to canonical ISO", () => {
     expect(
       buildProfileUpdatePayload(baseline({ birthdate: "02-05-1990" }), empty),
     ).toEqual({ birthdate: "1990-05-02" });
   });
 
-  it("normalizes validated national ID and zip values before storage", () => {
+  it("normalizes validated zip values before storage", () => {
     expect(
-      buildProfileUpdatePayload(
-        baseline({
-          idNumber: "1-2345-67890-12-3",
-          idType: "national",
-          zip: "50 000",
-        }),
-        empty,
-      ),
-    ).toEqual({
-      id_card: "1234567890123",
-      passport: "",
-      zip: "50000",
-    });
+      buildProfileUpdatePayload(baseline({ zip: "50 000" }), empty),
+    ).toEqual({ zip: "50000" });
   });
 
   it("sends a cleared value when the user deliberately empties a field they had filled", () => {

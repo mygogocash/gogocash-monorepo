@@ -10,10 +10,8 @@ export type UserProfileResponse = {
   country?: string;
   city?: string;
   credit_tier?: string;
-  id_card?: string;
   legal_address?: string;
   membership_tier?: string;
-  passport?: string;
   state?: string;
   username?: string;
   zip?: string;
