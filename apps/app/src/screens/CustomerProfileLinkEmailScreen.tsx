@@ -26,6 +26,7 @@ import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot"
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { useDeadlineCountdown } from "@mobile/auth/useDeadlineCountdown";
 import { haptics } from "@mobile/lib/haptics";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -38,6 +39,13 @@ export const lineMiniAppLinkEmailBody =
   "Verify an email you own, then create a password. You will sign in on the GoGoCash app with that email. This keeps your current LINE account and cashback.";
 export const lineMiniAppLinkEmailSendCode = "Send code";
 export const lineMiniAppLinkEmailVerify = "Verify and create password";
+
+/**
+ * Mirrors EMAIL_OTP_RESEND_COOLDOWN_MS on the server. Used only when the server
+ * does not name its own remaining seconds, so the two can never disagree by
+ * more than one send.
+ */
+const OTP_RESEND_COOLDOWN_SECONDS = 60;
 export const lineMiniAppLinkEmailExistingHint =
   "This account already has an email. Verify it again here to create a password, or use Forgot password on the app login screen.";
 
@@ -54,13 +62,20 @@ export function CustomerProfileLinkEmailScreen() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [codeSent, setCodeSent] = useState(false);
+  /**
+   * When another code may be sent. The server enforces this too; the screen
+   * mirrors it so the wait is visible rather than arriving as a refusal after
+   * the member has already tapped.
+   */
+  const [resendUnlocksAt, setResendUnlocksAt] = useState<number | null>(null);
+  const resendSecondsRemaining = useDeadlineCountdown(resendUnlocksAt);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const normalizedEmail = email.trim().toLowerCase();
 
   const handleSendCode = async () => {
-    if (!normalizedEmail.includes("@") || pending) {
+    if (!normalizedEmail.includes("@") || pending || resendSecondsRemaining > 0) {
       return;
     }
     setError(null);
@@ -71,10 +86,27 @@ export function CustomerProfileLinkEmailScreen() {
         email: normalizedEmail,
       });
       setCodeSent(true);
+      setResendUnlocksAt(Date.now() + OTP_RESEND_COOLDOWN_SECONDS * 1000);
       void haptics.success();
-    } catch {
-      setError(tc("Could not send the email code. Please try again."));
-      void haptics.error();
+    } catch (thrown) {
+      // A cooldown is not a failure. Saying "could not send" when the truth is
+      // "you already have one, wait a moment" names no way forward for the
+      // member whose first code went to spam — which is the whole reason they
+      // are tapping this button again.
+      if (
+        thrown instanceof EmailLinkError &&
+        thrown.code === "EMAIL_OTP_COOLDOWN"
+      ) {
+        setCodeSent(true);
+        setResendUnlocksAt(
+          Date.now() +
+            (thrown.retryAfterSeconds ?? OTP_RESEND_COOLDOWN_SECONDS) * 1000,
+        );
+        setError(null);
+      } else {
+        setError(tc("Could not send the email code. Please try again."));
+        void haptics.error();
+      }
     } finally {
       setPending(false);
     }
@@ -201,16 +233,27 @@ export function CustomerProfileLinkEmailScreen() {
         />
         <Pressable
           accessibilityRole="button"
-          disabled={pending}
+          disabled={pending || resendSecondsRemaining > 0}
           onPress={() => {
             void handleSendCode();
           }}
           style={styles.secondaryButton}
         >
           <Text style={styles.secondaryButtonText}>
-            {tc(lineMiniAppLinkEmailSendCode)}
+            {resendSecondsRemaining > 0
+              ? tc(`Send again in ${resendSecondsRemaining}s`)
+              : codeSent
+                ? tc("Send the code again")
+                : tc(lineMiniAppLinkEmailSendCode)}
           </Text>
         </Pressable>
+        {codeSent ? (
+          <Text style={styles.body}>
+            {tc(
+              "No code yet? Check your spam folder, then send it again — the newest code is the one that works.",
+            )}
+          </Text>
+        ) : null}
         {codeSent ? (
           <>
             <TextInput

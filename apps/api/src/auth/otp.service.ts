@@ -31,6 +31,20 @@ const LOCKOUT_MS = 30 * 60_000;
  */
 const USER_OTP_TTL_MS = 5 * 60_000;
 
+/** Lifetime of an EmailOtpVerification code. Matches the legacy flow above. */
+const EMAIL_OTP_TTL_MS = 5 * 60_000;
+
+/**
+ * How long before another code may be sent to the same address.
+ *
+ * Short on purpose. The thing worth rate-limiting is mail volume, not the
+ * member: a code lost to a spam folder is the single most common reason a
+ * sign-up stalls, and a five-minute wall in front of the fix loses more people
+ * than it protects. The endpoint's own per-IP limiter (5/min) is the outer
+ * brake; this is the per-address one.
+ */
+const EMAIL_OTP_RESEND_COOLDOWN_MS = 60_000;
+
 @Injectable()
 export class OtpService {
   // Two OTP subsystems coexist post-merge and DO NOT share state. Both now
@@ -230,41 +244,44 @@ export class OtpService {
   }
 
   /**
-   * Create new OTP for email verification
-   * Business Rules:
-   * 1. Rate limiting: Max 1 OTP per 5 minutes per email
-   * 2. Generate 6-digit random code
-   * 3. Hash with bcrypt (security)
-   * 4. Store with 5-minute expiration
+   * Issue a code for email verification, replacing any outstanding one.
    *
-   * @param email - User's email address
-   * @returns Plaintext OTP (to be sent via email)
-   * @throws BadRequestException if rate limit exceeded
+   * Previously this refused outright while a code was still alive, which meant
+   * a member whose code went to spam — or who simply mistyped it — waited the
+   * full five minutes with nothing on screen explaining the wait. Worse, it made
+   * `verifyOtp`'s own advice impossible to follow: after the last wrong try that
+   * method says "request a new OTP", and this method was exactly what refused.
+   *
+   * Now the only bar is a short send cooldown, which is what actually protects
+   * the mail reputation. Reaching the attempt limit does NOT block a replacement:
+   * being locked out of the remedy you were just told to use is not a security
+   * property, it is a dead end.
    */
   async createOtp(email: string): Promise<string> {
-    // Business Rule 1: Rate limiting - check if pending OTP exists
     const existing = await this.findPendingOtp(email);
     if (existing) {
-      const timeRemaining = Math.ceil(
-        (existing.expiresAt.getTime() - Date.now()) / 1000 / 60,
-      );
-      throw new BadRequestException(
-        `Please wait ${timeRemaining} minute(s) before requesting a new OTP`,
-      );
+      // Derived rather than read from `createdAt`, so rows written before
+      // timestamps existed still get a sane cooldown instead of none.
+      const issuedAt = existing.expiresAt.getTime() - EMAIL_OTP_TTL_MS;
+      const waitedMs = Date.now() - issuedAt;
+      if (waitedMs < EMAIL_OTP_RESEND_COOLDOWN_MS) {
+        const secondsLeft = Math.max(
+          1,
+          Math.ceil((EMAIL_OTP_RESEND_COOLDOWN_MS - waitedMs) / 1000),
+        );
+        throw new BadRequestException(
+          `Please wait ${secondsLeft} second(s) before asking for another code`,
+        );
+      }
     }
 
-    // Business Rule 2: Generate 6-digit code
     const otp = this.generateOtp();
-
-    // Business Rule 3: Hash OTP for security (never store plaintext)
     const otpHash = await bcrypt.hash(otp, 10);
+    const expiresAt = new Date(Date.now() + EMAIL_OTP_TTL_MS);
 
-    // Business Rule 4: Set expiration (5 minutes from now)
-    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
-
-    // Repository call: Upsert to database (one email = one record)
+    // Upserting on email retires the previous code and resets `attempts`, so a
+    // replacement never inherits a spent guess budget.
     await this.upsertOtp({ email, otpHash, expiresAt });
-    // Return plaintext OTP (will be sent via email)
     return otp;
   }
 

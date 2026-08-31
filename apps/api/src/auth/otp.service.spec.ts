@@ -164,3 +164,104 @@ describe('OtpService.sendOtpToEmail (expiry stamping)', () => {
     expect((update.expiresAt as Date).getTime()).toBeGreaterThan(before);
   });
 });
+
+/**
+ * The EmailOtpVerification flow (Profile → Link Email). Two faults made it a
+ * trap for anyone whose code did not arrive, or who mistyped it:
+ *
+ *  - `createOtp` refused any second code while the first was still alive, so a
+ *    code lost to a spam folder cost the member a five-minute wait with nothing
+ *    on screen explaining it;
+ *  - after five wrong tries `verifyOtp` told them to "request a new OTP" — and
+ *    requesting one was exactly what `createOtp` refused. The instruction and
+ *    the system contradicted each other.
+ */
+describe('OtpService email verification — asking for another code', () => {
+  const email = 'linker@example.com';
+
+  function otpModel(seed?: Record<string, unknown>) {
+    let row: Record<string, unknown> | null = seed ? { ...seed } : null;
+    const wrap = (value: unknown) => ({ exec: async () => value });
+    return {
+      peek: () => row,
+      findOne: (filter: Record<string, any>) => {
+        if (!row) return wrap(null);
+        const okVerified =
+          filter.verified === undefined || row.verified === filter.verified;
+        const okExpiry =
+          !filter.expiresAt ||
+          (row.expiresAt as Date).getTime() >
+            (filter.expiresAt.$gt as Date).getTime();
+        return wrap(okVerified && okExpiry ? row : null);
+      },
+      findOneAndUpdate: (_f: unknown, update: Record<string, any>) => {
+        row = { ...(row ?? {}), ...(update.$set ?? {}), _id: 'row1' };
+        return wrap(row);
+      },
+      findByIdAndUpdate: (_id: string, patch: Record<string, unknown>) => {
+        row = { ...(row ?? {}), ...patch };
+        return wrap(row);
+      },
+    };
+  }
+
+  function service(model: unknown) {
+    return new OtpService(
+      { sendEmail: jest.fn().mockResolvedValue(undefined) } as unknown as never,
+      { findOneAndUpdate: jest.fn() } as unknown as never,
+      model as never,
+      brandedRenderer(),
+    );
+  }
+
+  /** A code issued `agoMs` ago, still inside its 5-minute life. */
+  const issued = (agoMs: number, attempts = 0) => ({
+    _id: 'row1',
+    email,
+    otpHash: '$2b$10$notarealhashnotarealhashnotarealhashnotarealhashno',
+    expiresAt: new Date(Date.now() + 5 * 60_000 - agoMs),
+    attempts,
+    verified: false,
+  });
+
+  it('a code that never arrived can be replaced after the send cooldown', async () => {
+    const model = otpModel(issued(90_000));
+    await expect(service(model).createOtp(email)).resolves.toMatch(/^\d{6}$/);
+  });
+
+  it('but not instantly — back-to-back requests are still refused', async () => {
+    const model = otpModel(issued(5_000));
+    await expect(service(model).createOtp(email)).rejects.toThrow(/second/i);
+  });
+
+  it('the refusal counts down in seconds, not "5 minutes"', async () => {
+    const model = otpModel(issued(5_000));
+    await expect(service(model).createOtp(email)).rejects.toThrow(/\b5[0-9]\b/);
+  });
+
+  it('after the last wrong try, asking for a new code WORKS', async () => {
+    // The dead end: verifyOtp names this remedy, so createOtp must honour it.
+    const model = otpModel(issued(90_000, 5));
+    await expect(service(model).verifyOtp(email, '000000')).rejects.toThrow(
+      /request a new/i,
+    );
+    await expect(service(model).createOtp(email)).resolves.toMatch(/^\d{6}$/);
+  });
+
+  it('a new code retires the old one', async () => {
+    const model = otpModel(issued(90_000, 4));
+    const before = model.peek()?.otpHash;
+
+    await service(model).createOtp(email);
+
+    const after = model.peek();
+    expect(after?.otpHash).not.toBe(before);
+    // Attempts reset too, or the replacement inherits a spent budget.
+    expect(after?.attempts).toBe(0);
+  });
+
+  it('given no code outstanding > issues one immediately', async () => {
+    const model = otpModel();
+    await expect(service(model).createOtp(email)).resolves.toMatch(/^\d{6}$/);
+  });
+});
