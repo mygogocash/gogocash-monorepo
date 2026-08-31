@@ -258,11 +258,13 @@ export function CustomerProfileLinkEmailScreen() {
           <>
             <TextInput
               accessibilityLabel={tc("Verification code")}
+              autoComplete="one-time-code"
               keyboardType="number-pad"
               maxLength={6}
               onChangeText={setOtp}
               placeholder={tc("Verification code")}
               style={styles.input}
+              textContentType="oneTimeCode"
               value={otp}
             />
             <TextInput

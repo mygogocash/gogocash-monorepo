@@ -852,6 +852,8 @@
   "emailLinkAlreadyLinked": "This email is already linked to another account. Sign in with that account or use a different email.",
   "emailLinkFailed": "The verified email could not be linked.",
   "emailLinkVerifyAgain": "Verify this email with a new code before creating the password.",
+  "emailLinkOtpInvalid": "That code is wrong. Check the digits and try again.",
+  "emailLinkOtpExpired": "That code has expired. Send a new one.",
   "emailLinkSessionRequired": "Your sign-in session is required to link this email.",
   "accountResetPasswordBody": "We'll email a link to change the password for this account.",
   "accountResetPasswordAction": "Send a password reset email",

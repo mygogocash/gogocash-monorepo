@@ -852,6 +852,8 @@
   "emailLinkAlreadyLinked": "อีเมลนี้ผูกกับบัญชีอื่นแล้ว เข้าสู่ระบบด้วยบัญชีนั้น หรือใช้อีเมลอื่น",
   "emailLinkFailed": "ผูกอีเมลที่ยืนยันแล้วไม่ได้",
   "emailLinkVerifyAgain": "ยืนยันอีเมลนี้ด้วยรหัสใหม่ก่อนสร้างรหัสผ่าน",
+  "emailLinkOtpInvalid": "รหัสไม่ถูกต้อง ตรวจสอบตัวเลขแล้วลองอีกครั้ง",
+  "emailLinkOtpExpired": "รหัสหมดอายุแล้ว ส่งรหัสใหม่",
   "emailLinkSessionRequired": "ต้องเข้าสู่ระบบก่อนจึงจะผูกอีเมลนี้ได้",
   "accountResetPasswordBody": "เราจะส่งลิงก์ไปที่อีเมลเพื่อเปลี่ยนรหัสผ่านของบัญชีนี้",
   "accountResetPasswordAction": "ส่งอีเมลรีเซ็ตรหัสผ่าน",

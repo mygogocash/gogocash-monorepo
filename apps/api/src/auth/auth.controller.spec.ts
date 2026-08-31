@@ -1,5 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import {
+  BadRequestException,
+  INestApplication,
+  ValidationPipe,
+} from '@nestjs/common';
 import request from 'supertest';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
@@ -572,6 +576,36 @@ describe('AuthController', () => {
 
       expect(res.status).toBe(201);
       expect(otpService.createOtp).toHaveBeenCalledWith('user@example.com');
+    });
+  });
+
+  describe('POST /auth/email/verify-otp (#2217 wrong vs expired)', () => {
+    it('a wrong code is 401 and does not mention expiry', async () => {
+      otpService.verifyOtp.mockResolvedValue(false);
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/email/verify-otp')
+        .send({ email: 'user@example.com', otp: '000000' });
+
+      expect(res.status).toBe(401);
+      expect(JSON.stringify(res.body)).not.toMatch(/expired/i);
+      expect(authService.generateTempToken).not.toHaveBeenCalled();
+    });
+
+    it('an expired code stays 400 so the member is told to send a new one', async () => {
+      otpService.verifyOtp.mockRejectedValue(
+        new BadRequestException(
+          'OTP not found or expired. Please request a new one.',
+        ),
+      );
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/email/verify-otp')
+        .send({ email: 'user@example.com', otp: '123456' });
+
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(res.body)).toMatch(/expired/i);
+      expect(authService.generateTempToken).not.toHaveBeenCalled();
     });
   });
 

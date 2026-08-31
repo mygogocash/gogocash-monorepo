@@ -94,6 +94,21 @@ describe("translateCopy reverse-lookup catalog reuse", () => {
     expect(translateCopy("Use on withdraw", "vi")).toBe("Dùng khi rút tiền");
   });
 
+  it("translates the link-email wrong-vs-expired OTP copy (#2217)", () => {
+    expect(
+      translateCopy("That code is wrong. Check the digits and try again.", "th"),
+    ).toBe("รหัสไม่ถูกต้อง ตรวจสอบตัวเลขแล้วลองอีกครั้ง");
+    expect(
+      translateCopy("That code is wrong. Check the digits and try again.", "vi"),
+    ).toBe("Mã không đúng. Kiểm tra các chữ số rồi thử lại.");
+    expect(translateCopy("That code has expired. Send a new one.", "th")).toBe(
+      "รหัสหมดอายุแล้ว ส่งรหัสใหม่",
+    );
+    expect(translateCopy("That code has expired. Send a new one.", "vi")).toBe(
+      "Mã đã hết hạn. Hãy gửi mã mới.",
+    );
+  });
+
   it("translates the scheduled-deletion cancel copy from the overlay catalog", () => {
     expect(translateCopy("Your account will not be deleted.", "th")).toBe(
       "บัญชีของคุณจะไม่ถูกลบ",

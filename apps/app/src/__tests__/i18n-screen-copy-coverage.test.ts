@@ -66,6 +66,8 @@ describe("i18n screen copy coverage — LINE mini-app store launch", () => {
       "This email is already linked to another account. Sign in with that account or use a different email.",
       "The verified email could not be linked.",
       "Verify this email with a new code before creating the password.",
+      "That code is wrong. Check the digits and try again.",
+      "That code has expired. Send a new one.",
       "Your sign-in session is required to link this email.",
       "We'll email a link to change the password for this account.",
       "Send a password reset email",

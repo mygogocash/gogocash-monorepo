@@ -3,6 +3,8 @@ export type EmailLinkErrorCode =
   | "EMAIL_ALREADY_LINKED"
   | "EMAIL_LINK_FAILED"
   | "EMAIL_OTP_COOLDOWN"
+  | "EMAIL_OTP_EXPIRED"
+  | "EMAIL_OTP_INVALID"
   | "EMAIL_VERIFICATION_REQUIRED"
   | "SESSION_REAUTH_REQUIRED";
 
@@ -13,6 +15,8 @@ const EMAIL_LINK_ERROR_MESSAGES: Record<EmailLinkErrorCode, string> = {
   EMAIL_LINK_FAILED: "The verified email could not be linked.",
   EMAIL_OTP_COOLDOWN:
     "A code was just sent. Wait a moment before asking for another one.",
+  EMAIL_OTP_EXPIRED: "That code has expired. Send a new one.",
+  EMAIL_OTP_INVALID: "That code is wrong. Check the digits and try again.",
   EMAIL_VERIFICATION_REQUIRED:
     "Verify this email with a new code before creating the password.",
   SESSION_REAUTH_REQUIRED:
@@ -122,6 +126,19 @@ export async function verifyEmailOtp(input: {
   );
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
+    // #2217 — a wrong code and an expired one need opposite next steps.
+    // The API already splits them (401 vs 400 expired); do not flatten them
+    // back into one sentence here. Other 400s (lockout, spent-code budget)
+    // keep the generic "verify again" copy.
+    if (response.status === 401) {
+      throw new EmailLinkError("EMAIL_OTP_INVALID", response.status);
+    }
+    if (
+      response.status === 400 &&
+      /expired|not found/i.test(getResponseMessage(payload))
+    ) {
+      throw new EmailLinkError("EMAIL_OTP_EXPIRED", response.status);
+    }
     throw new EmailLinkError("EMAIL_VERIFICATION_REQUIRED", response.status);
   }
   const tempToken =

@@ -780,6 +780,8 @@
   "emailLinkAlreadyLinked": "Email này đã được liên kết với tài khoản khác. Đăng nhập bằng tài khoản đó hoặc dùng email khác.",
   "emailLinkFailed": "Không liên kết được email đã xác minh.",
   "emailLinkVerifyAgain": "Xác minh email này bằng mã mới trước khi tạo mật khẩu.",
+  "emailLinkOtpInvalid": "Mã không đúng. Kiểm tra các chữ số rồi thử lại.",
+  "emailLinkOtpExpired": "Mã đã hết hạn. Hãy gửi mã mới.",
   "emailLinkSessionRequired": "Bạn cần đăng nhập trước khi liên kết email này.",
   "accountResetPasswordBody": "Chúng tôi sẽ gửi liên kết để đổi mật khẩu cho tài khoản này.",
   "accountResetPasswordAction": "Gửi email đặt lại mật khẩu",

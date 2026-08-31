@@ -811,13 +811,15 @@ export class AuthController {
     status: 200,
     description: 'OTP verified, temporary token issued',
   })
-  @ApiResponse({ status: 401, description: 'Invalid or expired OTP' })
+  @ApiResponse({ status: 401, description: 'Invalid OTP code' })
   async verifyOtp(@Body(otpBodyValidation) body: VerifyOtpDto) {
     // STEP 1: Verify OTP code (business logic in OtpService)
     const isValid = await this.otpService.verifyOtp(body.email, body.otp);
 
     if (!isValid) {
-      throw new UnauthorizedException('Invalid or expired OTP code');
+      // #2217 — expiry is already a 400 from OtpService. Saying "expired"
+      // here made a typo read the same as a spent code.
+      throw new UnauthorizedException('Invalid OTP code');
     }
 
     // STEP 2: Generate temporary token (5 minutes) for registration
