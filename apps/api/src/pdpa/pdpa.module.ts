@@ -76,6 +76,10 @@ import {
   SpendCategorySchema,
 } from 'src/spend/schemas/spend-category.schema';
 import { SpendTx, SpendTxSchema } from 'src/spend/schemas/spend-tx.schema';
+import {
+  CommerceOrder,
+  CommerceOrderSchema,
+} from 'src/catalog/schemas/order.schema';
 import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
 
 @Module({
@@ -115,6 +119,7 @@ import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
       { name: SpendWallet.name, schema: SpendWalletSchema },
       { name: SpendCategory.name, schema: SpendCategorySchema },
       { name: SpendTx.name, schema: SpendTxSchema },
+      { name: CommerceOrder.name, schema: CommerceOrderSchema },
     ]),
   ],
   controllers: [PdpaController],

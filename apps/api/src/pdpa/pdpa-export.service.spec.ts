@@ -34,6 +34,7 @@ const minimalBundle = (): PdpaDataBundle => ({
   spendTxs: [],
   supportThreads: [],
   supportMessages: [],
+  commerceOrders: [],
 });
 
 async function readZipEntries(zip: Buffer): Promise<Map<string, Buffer>> {
