@@ -213,8 +213,14 @@ describe('admin geo scope helpers', () => {
     });
 
     it('includes International/Global so country teams can still view those offers', () => {
+      // #2186 — same dual-read `$or` as the public browse clause, so an offer
+      // promoted to `is_global: true` does not vanish from a country team's
+      // list the moment the wildcard tokens are eventually dropped.
       expect(countrySetInClause(['TH'])).toEqual({
-        countries_iso: { $in: ['TH', 'INTERNATIONAL', 'GLOBAL'] },
+        $or: [
+          { is_global: true },
+          { countries_iso: { $in: ['TH', 'INTERNATIONAL', 'GLOBAL'] } },
+        ],
       });
     });
   });

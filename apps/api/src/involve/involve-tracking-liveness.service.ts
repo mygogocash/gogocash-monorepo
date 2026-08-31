@@ -899,8 +899,14 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     if (opts.trackingLinkRequired) {
       filter.tracking_link = { $type: 'string' };
     }
+    // The geo clause owns an `$or` (#2186) and the search box below assigns its
+    // own, so the scope goes under `$and` instead of being spread. Assigning
+    // over it would have silently unscoped the list for every country admin who
+    // typed in the search box.
     const geo = this.accessGeoClause(access.countrySet);
-    if (geo) Object.assign(filter, geo);
+    if (Object.keys(geo).length > 0) {
+      filter.$and = [geo];
+    }
     const market = parseMarketListFilter(opts.market);
     if (market) {
       filter.countries_iso = {

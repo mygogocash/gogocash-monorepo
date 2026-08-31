@@ -275,11 +275,19 @@ export class CompareService {
         disabled: { $ne: true },
         status: { $nin: ['pending_review', 'rejected'] },
         partner_availability: { $ne: 'unavailable' },
-        ...(countryClause ?? {}),
-        $or: [
-          { offer_name: { $regex: safe, $options: 'i' } },
-          { offer_name_display: { $regex: safe, $options: 'i' } },
-          { lookup_value: { $regex: safe, $options: 'i' } },
+        // Both the eligibility clause and the brand-token match are `$or`s
+        // (#2186), so they have to live in an `$and`. Spreading the country
+        // clause beside a sibling `$or` key drops one of them outright — here
+        // that would have widened every paste to the worldwide catalogue.
+        $and: [
+          ...(countryClause ? [countryClause] : []),
+          {
+            $or: [
+              { offer_name: { $regex: safe, $options: 'i' } },
+              { offer_name_display: { $regex: safe, $options: 'i' } },
+              { lookup_value: { $regex: safe, $options: 'i' } },
+            ],
+          },
         ],
       })
       .select(

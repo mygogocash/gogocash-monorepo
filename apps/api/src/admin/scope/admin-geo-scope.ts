@@ -5,7 +5,11 @@ import {
   COMPILED_COUNTRY_CODES,
 } from '@gogocash/contracts';
 
-import { countriesToIso2Tokens, toIso2Server } from 'src/utils/country';
+import {
+  countriesToIso2Tokens,
+  globalOrCountryIsoClause,
+  toIso2Server,
+} from 'src/utils/country';
 import { DEFAULT_MARKET, parseMarketListFilter } from 'src/utils/market';
 
 export const ADMIN_GEO_SCOPE_KINDS = ['hq', 'region', 'country'] as const;
@@ -392,15 +396,22 @@ export function assertOfferWritable(
   }
 }
 
+/**
+ * Admin geo scope clause for `offers`. Same `$or` shape as the public
+ * `countryEligibilityClause` (#2186 expand phase), built by the one shared
+ * helper so admin geo, compare, brand list, catalog and tracking-liveness
+ * cannot drift from browse.
+ *
+ * Composition contract: the returned clause owns an `$or`. Callers that also
+ * set their own `$or` (search boxes, name regexes) must combine both under
+ * `$and` — assigning over it drops the whole geo restriction, which on an admin
+ * list is a scope escape, not a slow query.
+ */
 export function countrySetInClause(
   countrySet: AdminCountrySet,
-): { countries_iso: { $in: string[] } } | null {
+): ReturnType<typeof globalOrCountryIsoClause> | null {
   if (isHqCountrySet(countrySet) || countrySet.length === 0) return null;
-  return {
-    countries_iso: {
-      $in: [...countrySet, 'INTERNATIONAL', 'GLOBAL'],
-    },
-  };
+  return globalOrCountryIsoClause([...countrySet, 'INTERNATIONAL', 'GLOBAL']);
 }
 
 /**

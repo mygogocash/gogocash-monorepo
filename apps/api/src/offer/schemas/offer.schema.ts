@@ -580,6 +580,13 @@ OfferSchema.index(
 );
 /** M2 — multikey ISO-2 country tokens; serves the post-backfill $in filter. */
 OfferSchema.index({ countries_iso: 1 }, { name: 'countries_iso_multikey' });
+/**
+ * #2186 — the second arm of the country eligibility `$or`
+ * (`globalOrCountryIsoClause`). Without it the worldwide arm is a COLLSCAN on
+ * every country-filtered browse, which is what would make the expand phase a
+ * latency regression instead of a no-op.
+ */
+OfferSchema.index({ is_global: 1 }, { name: 'is_global_flag' });
 OfferSchema.index(
   { tracking_hop_class: 1, tracking_hop_probed_at: -1 },
   { name: 'tracking_hop_class_probed' },

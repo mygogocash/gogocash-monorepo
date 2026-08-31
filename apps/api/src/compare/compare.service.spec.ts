@@ -104,9 +104,16 @@ describe('CompareService.rank', () => {
     });
     const serviceWithBoth = new CompareService(
       {
-        find: (filter: { countries_iso?: { $in: string[] } }) => {
+        find: (filter: { $and?: { $or?: Record<string, any>[] }[] }) => {
           offerFind(filter);
-          const allowed = filter.countries_iso?.$in ?? [];
+          // #2186 — eligibility is an `$or` of the `is_global` flag and the
+          // token `$in`, and it shares the filter with the brand-token `$or`
+          // under `$and`. Both are `$or`s, which is exactly why they cannot be
+          // spread as sibling keys.
+          const allowed =
+            (filter.$and ?? [])
+              .flatMap((clause) => clause.$or ?? [])
+              .find((arm) => arm.countries_iso)?.countries_iso.$in ?? [];
           const rows = [th, vn].filter((row) =>
             row.countries_iso.some((iso) => allowed.includes(iso)),
           );
@@ -135,7 +142,16 @@ describe('CompareService.rank', () => {
 
     expect(offerFind).toHaveBeenCalledWith(
       expect.objectContaining({
-        countries_iso: { $in: expect.arrayContaining(['TH']) },
+        $and: expect.arrayContaining([
+          {
+            $or: [
+              { is_global: true },
+              {
+                countries_iso: { $in: expect.arrayContaining(['TH']) },
+              },
+            ],
+          },
+        ]),
       }),
     );
     expect(result.items[0]).toMatchObject({

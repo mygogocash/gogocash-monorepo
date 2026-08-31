@@ -46,6 +46,8 @@
     "migrate:landing-rail-market-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-landing-rail-market-index.ts",
     "backfill:offer-countries": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-offer-countries-thailand.ts",
     "backfill:offer-countries:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-offer-countries-thailand.ts --dry-run",
+    "backfill:offer-is-global:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-offer-is-global.ts --dry-run",
+    "backfill:offer-is-global:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-offer-is-global.ts --apply",
     "backfill:offer-source": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-offer-source.ts",
     "backfill:offer-ops-alerted": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-offer-ops-alerted.ts",
     "backfill:offer-ops-alerted:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-offer-ops-alerted.ts --dry-run",

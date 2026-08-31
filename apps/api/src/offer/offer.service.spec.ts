@@ -377,9 +377,15 @@ describe('OfferService', () => {
       );
     }
 
-    /** The tokens the indexed filter matches on. */
+    /**
+     * The tokens the indexed filter matches on. Since the #2186 expand phase
+     * the clause is an `$or` of the `is_global` flag and the token `$in`, so
+     * the token arm is picked out rather than read off the top level.
+     */
     function countryIsoTokens(callIndex = 0): string[] {
-      return countryClause(callIndex).countries_iso.$in;
+      const clause = countryClause(callIndex);
+      return (clause.$or ?? []).find((arm: any) => arm.countries_iso)
+        .countries_iso.$in;
     }
 
     // The customer app must never surface disabled, unavailable, or unreviewed

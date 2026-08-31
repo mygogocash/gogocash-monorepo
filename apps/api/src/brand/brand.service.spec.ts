@@ -460,8 +460,15 @@ describe('BrandService', () => {
       );
     }
 
+    /**
+     * Since the #2186 expand phase the clause is an `$or` of the `is_global`
+     * flag and the token `$in`, so the token arm is picked out rather than read
+     * off the top level.
+     */
     function variantIsoTokens(callIndex = 0): string[] {
-      return variantCountryClause(callIndex).countries_iso.$in;
+      const clause = variantCountryClause(callIndex);
+      return (clause.$or ?? []).find((arm: any) => arm.countries_iso)
+        .countries_iso.$in;
     }
 
     it('list > given regex metacharacters in search > then brand_name filter escapes literals', async () => {
@@ -518,11 +525,13 @@ describe('BrandService', () => {
       // at all and every brand vanishes from the market.
       const [distinctField, distinctFilter] = offerModel.distinct.mock.calls[0];
       expect(distinctField).toBe('brand_id');
-      expect(distinctFilter.countries_iso.$in).toEqual([
-        'MY',
-        'INTERNATIONAL',
-        'GLOBAL',
-      ]);
+      expect(
+        distinctFilter.$or.find((arm: any) => arm.countries_iso).countries_iso
+          .$in,
+      ).toEqual(['MY', 'INTERNATIONAL', 'GLOBAL']);
+      // #2186 — a brand promoted to the flag must survive the eventual token
+      // drop, so the flag arm rides along on the same eligibility read.
+      expect(distinctFilter.$or).toContainEqual({ is_global: true });
       // Substring-matching Myanmar is structurally impossible now: whole-token
       // equality, no regex anywhere in the path.
       expect(variantIsoTokens()).toEqual(['MY', 'INTERNATIONAL', 'GLOBAL']);
