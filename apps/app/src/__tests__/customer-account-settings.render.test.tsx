@@ -1048,6 +1048,97 @@ describe("account deletion (Play policy)", () => {
     expect(mockLogout).not.toHaveBeenCalled();
   });
 
+  /**
+   * `POST /user/account-deletion/cancel` existed server-side, guarded on
+   * `anonymized_at: null` so it cannot resurrect a purged account — and nothing
+   * in the app ever called it. The 30-day grace window was real but unreachable,
+   * so a member who changed their mind had to open a support ticket.
+   *
+   * That also inverted the symmetry the Privacy Center already applies to
+   * consent, where the in-file comment notes that easy-to-grant and
+   * hard-to-withdraw is the asymmetry PDPA prohibits. Deletion was one tap plus
+   * a typed word; undoing it was an email.
+   */
+  describe("cancel a scheduled deletion", () => {
+    const profileWithPendingDeletion = {
+      _id: "user-a",
+      provider: "password",
+      deletion_requested_at: "2026-08-01T00:00:00.000Z",
+      deletion_scheduled_for: "2026-08-31T00:00:00.000Z",
+    };
+
+    const routeGet = (profile: unknown) => {
+      clientGet.mockImplementation(async (path: string) => {
+        if (path === "/user/profile") return profile;
+        return emailOffState;
+      });
+    };
+
+    it("given a pending deletion > then the scheduled date and a cancel action are shown", async () => {
+      routeGet(profileWithPendingDeletion);
+      renderScreen();
+
+      expect(await screen.findByText(/Deletion scheduled/)).toBeTruthy();
+      expect(screen.getByText("Keep my account")).toBeTruthy();
+    });
+
+    it("given no pending deletion > then no cancel action is offered", async () => {
+      routeGet({ _id: "user-a", provider: "password" });
+      renderScreen();
+
+      // Wait for the profile read to settle before asserting an absence.
+      await waitFor(() => {
+        expect(clientGet).toHaveBeenCalledWith("/user/profile");
+      });
+      expect(screen.queryByText("Keep my account")).toBeNull();
+    });
+
+    it("given the cancel action > then it POSTs the cancel route and clears the notice", async () => {
+      routeGet(profileWithPendingDeletion);
+      clientPost.mockClear();
+      clientPost.mockResolvedValue({ cancelled: true });
+      renderScreen();
+
+      fireEvent.click(await screen.findByText("Keep my account"));
+
+      await waitFor(() => {
+        expect(clientPost).toHaveBeenCalledWith(
+          "/user/account-deletion/cancel",
+          undefined,
+          undefined,
+          {
+            expectedSessionIdentity: {
+              accessToken: "backend-user-a",
+              accountId: "user-a",
+            },
+          },
+        );
+      });
+      // The notice must clear without a reload, or the member cannot tell it worked.
+      await waitFor(() => {
+        expect(screen.queryByText("Keep my account")).toBeNull();
+      });
+      // Cancelling must never sign the member out — that is the delete path.
+      expect(mockLogout).not.toHaveBeenCalled();
+    });
+
+    it("given the cancel request fails > then the notice stays so the member can retry", async () => {
+      routeGet(profileWithPendingDeletion);
+      clientPost.mockClear();
+      clientPost.mockRejectedValue(new Error("network"));
+      renderScreen();
+
+      fireEvent.click(await screen.findByText("Keep my account"));
+
+      expect(
+        await screen.findByText(
+          "Could not complete your request. Please try again.",
+        ),
+      ).toBeTruthy();
+      expect(screen.getByText("Keep my account")).toBeTruthy();
+    });
+  });
+
   it("public deletion URL > given Play's Data safety form > then the /account-deletion route exists", () => {
     const route = readFileSync(
       resolve(
