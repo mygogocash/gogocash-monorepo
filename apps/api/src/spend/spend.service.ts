@@ -230,7 +230,9 @@ export class SpendService {
           type: input.type,
         },
         { $set: set, $setOnInsert: { user_id: new Types.ObjectId(userId) } },
-        { new: true, upsert: true },
+        // `returnDocument`, not the deprecated `new` boolean — swept for by
+        // `mongoose-return-document`.
+        { returnDocument: 'after', upsert: true },
       )
       .lean();
     if (!row) {

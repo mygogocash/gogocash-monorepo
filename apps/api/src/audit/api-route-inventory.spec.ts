@@ -297,12 +297,19 @@ describe('API route inventory', () => {
     // registration/unregister routes are Firebase-authenticated. Admin campaign
     // list/detail/preview/create/update/send/cancel are role-gated; preview and
     // fan-out share one audience query, and sends stay behind exact opt-in flags.
+    // +0 controllers / +3 paths / +5 total / +5 authenticated 2026-08-31:
+    // GoGoSpend gains PATCH+DELETE /spend/txs/:id (editing and deleting a
+    // record), POST /spend/slips/read (reads a slip photo without storing it),
+    // and GET+POST /spend/categories (a member's own categories were being
+    // stored and never handed back). All five are Firebase-authenticated
+    // member routes behind the same product-access allowlist as the rest of
+    // spend — no new controller, no new public surface.
     expect(inventory.counts).toEqual({
-      total: 482,
+      total: 487,
       controllers: 74,
-      paths: 416,
+      paths: 419,
       public: 76,
-      authenticated: 110,
+      authenticated: 115,
       role_gated: 289,
       partner_scoped: 1,
       internal: 6,
