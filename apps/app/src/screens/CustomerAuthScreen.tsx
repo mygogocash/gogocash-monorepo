@@ -1658,6 +1658,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           }
           const lineAgeAttested =
             ageAttested || peekPendingAgeAttestation();
+          // Read before the provider round-trip: on web `requestLineLogin()`
+          // redirects away, so anything after it never runs in this document.
+          const lineReferralId = (await peekPendingReferralId()) ?? undefined;
           const { accessToken, profile } =
             Platform.OS === "web"
               ? await requestLineLogin()
@@ -1673,9 +1676,13 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             country: selectedCountry.code,
             market: marketRegion,
             profile,
+            referralId: lineReferralId,
           });
           if (lineAgeAttested) {
             consumePendingAgeAttestation();
+          }
+          if (lineReferralId && session.is_new_user === true) {
+            await consumePendingReferralId();
           }
           await completeSocialSession(session, intentGeneration);
         } catch (error) {

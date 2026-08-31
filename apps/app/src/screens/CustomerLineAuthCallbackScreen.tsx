@@ -17,6 +17,10 @@ import {
   consumePendingAgeAttestation,
   peekPendingAgeAttestation,
 } from "@mobile/auth/pendingAgeAttestation";
+import {
+  consumePendingReferralId,
+  peekPendingReferralId,
+} from "@mobile/auth/pendingReferral";
 import { setPendingLineAuthError } from "@mobile/auth/pendingLineAuthError";
 import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
@@ -256,13 +260,21 @@ async function completeLineCallback(
   const intentGeneration = captureMobileAuthIntent();
   const { accessToken, profile } = await resumeLineLogin();
   const ageAttested = peekPendingAgeAttestation();
+  // Web LINE login finishes here, not on the auth screen: `requestLineLogin()`
+  // navigated the document away, so the pending referral has to be re-read from
+  // storage on the way back or the whole web LINE route credits nobody.
+  const referralId = (await peekPendingReferralId()) ?? undefined;
   const session = await exchangeLineAuth({
     accessToken,
     ...(ageAttested ? { ageAttested: true, termsEvidence } : {}),
     apiUrl,
     profile,
+    referralId,
   });
   consumePendingAgeAttestation();
+  if (referralId && session.is_new_user === true) {
+    await consumePendingReferralId();
+  }
   // Prefer LINE profile fields when the API user row is still sparse.
   if (!session.username && profile.displayName) {
     session.username = profile.displayName;
