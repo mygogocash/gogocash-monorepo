@@ -8,6 +8,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { resolveReferrerCard } from './referrer-card';
 import { normalizeUserLocale, type UserLocale } from '@gogocash/contracts';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { getAdminAuth } from 'src/auth/firebase-admin.provider';
@@ -186,6 +187,15 @@ export class UserService {
     @Optional()
     private readonly posthogPersonDeletion?: PosthogPersonDeletionService,
   ) {}
+
+  /**
+   * Public, pre-authentication: the card an invited friend sees on the landing
+   * page — profile picture and username only. Delegates the projection and the
+   * junk rejection to `resolveReferrerCard`, which owns that security boundary.
+   */
+  async getReferrerCard(value?: string | null) {
+    return resolveReferrerCard(this.userModel, value);
+  }
 
   async createFromFirebase(createUserDto: CreateUserDto) {
     if (process.env.QUEST_TASK_V2_ENABLED?.trim().toLowerCase() === 'true') {
