@@ -836,15 +836,32 @@ export class PointService {
     if (!user) {
       return [];
     }
+    /*
+     * `select` is the privacy boundary, and it belongs here rather than in the
+     * client.
+     *
+     * These populates used to hand back WHOLE user documents, so a member
+     * received every field on each friend they invited — email and mobile among
+     * them — and `apps/app/src/api/referralMapper.ts` masked it afterwards. A
+     * mask on the client protects nobody: the data has already crossed the wire,
+     * sat in any proxy log, and is readable by anyone calling the API directly.
+     * It was also a PDPA exposure, handing a friend's contact details to another
+     * member with no consent step anywhere.
+     *
+     * Named fields only. A wildcard would silently start leaking whatever the
+     * User schema grows next, which is exactly how this got here.
+     */
     const credited = await this.pointModel
       .find({ user_id: user._id, action: 'referral' })
       .populate({
         path: 'user_id',
         model: 'User',
+        select: '_id username',
       })
       .populate({
         path: 'referral_id',
         model: 'User',
+        select: '_id username',
       })
       .exec();
 

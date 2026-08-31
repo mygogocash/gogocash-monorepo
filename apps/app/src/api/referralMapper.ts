@@ -17,8 +17,12 @@ function maskReferredId(id: string | undefined): string {
   return `***${id.slice(-4).padStart(4, "*")}`;
 }
 
-// Identity rule (privacy boundary): username when set, else the masked id —
-// never email, mobile, or any other populated PII field.
+// Identity rule: username when set, else the masked id.
+//
+// Defence in depth since #2211 moved the real boundary into the API, which now
+// projects the populate to `_id username`. Kept because a second consumer, or a
+// future widening of that projection, should not be one line away from putting
+// a contact detail on screen.
 function resolveIdentity(referredUser: ReferralPointRecord["referral_id"]): string {
   if (typeof referredUser === "string") {
     return maskReferredId(referredUser);

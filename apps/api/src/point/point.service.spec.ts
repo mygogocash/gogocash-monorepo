@@ -862,6 +862,54 @@ describe('PointService', () => {
       );
     });
 
+    /*
+     * The privacy boundary belongs on this side of the network.
+     *
+     * This endpoint used to populate `referral_id` as a WHOLE user document, so
+     * a member received every field on each friend they invited — email and
+     * mobile among them — and the mobile mapper masked it afterwards. A
+     * client-side mask protects nobody: the data has already crossed the wire,
+     * through any proxy log, and is visible to anyone reading the API directly.
+     * It is also a PDPA exposure, since a friend's contact details reach another
+     * member with no consent step anywhere.
+     */
+    it('getListReferral > populates only the fields the caller may see', async () => {
+      const userObjId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userObjId });
+      const query = makeQuery([]);
+      pointModel.find.mockReturnValue(query);
+      userModel.find.mockReturnValue({ lean: async () => [] });
+
+      await service.getListReferral(id);
+
+      const populated = query.populate.mock.calls.map(
+        (call) => call[0] as { path: string; select?: string },
+      );
+      expect(populated.length).toBeGreaterThan(0);
+      for (const spec of populated) {
+        // Anything not named here rides along invisibly the moment the User
+        // schema grows a field.
+        expect(spec.select).toBe('_id username');
+      }
+    });
+
+    it('getListReferral > never hands back a contact detail', async () => {
+      const userObjId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userObjId });
+      const query = makeQuery([]);
+      pointModel.find.mockReturnValue(query);
+      userModel.find.mockReturnValue({ lean: async () => [] });
+
+      await service.getListReferral(id);
+
+      const selects = query.populate.mock.calls
+        .map((call) => (call[0] as { select?: string }).select ?? '')
+        .join(' ');
+      for (const field of ['email', 'mobile', 'phone', 'verified_phone_e164']) {
+        expect(selects).not.toContain(field);
+      }
+    });
+
     it('getListReferral > given a friend already credited > then does not also list them as pending', async () => {
       const userObjId = new Types.ObjectId();
       const refereeId = new Types.ObjectId();
