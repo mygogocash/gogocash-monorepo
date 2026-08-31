@@ -69,8 +69,22 @@ export function mapReferralPointsToInviteRows(
      * tell a member they earned points from an invite that paid nothing — the number would
      * contradict the Reversed tag beside it. Report what they actually netted.
      */
-    point: record.type === "remove" ? "0 points" : `${record.point ?? 0} points`,
-    status: record.type === "remove" ? "Reversed" : "Success",
+    point:
+      record.type === "remove" || record.type === "pending"
+        ? "0 points"
+        : `${record.point ?? 0} points`,
+    /*
+     * "pending" is a friend who joined but has not verified a phone, so the
+     * reward is genuinely withheld rather than lost. Naming the wait is the
+     * honest read — and it tells the member the one thing that unblocks it,
+     * which "Success" beside 0 points would not.
+     */
+    status:
+      record.type === "remove"
+        ? "Reversed"
+        : record.type === "pending"
+          ? "Waiting for phone"
+          : "Success",
     user: resolveIdentity(record.referral_id),
   }));
 }

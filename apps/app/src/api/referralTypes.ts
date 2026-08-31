@@ -12,6 +12,12 @@ export type ReferralPointRecord = {
   createdAt?: string;
   point?: number;
   referral_id?: ReferralPointUser | string | null;
+  /**
+   * "add" | "remove" are ledger rows. "pending" is synthetic: a friend who
+   * joined but has not verified a phone yet, so the base referral is withheld
+   * (#1060 Phase 5). Before this existed such a friend did not appear at all,
+   * making a working invite look identical to one nobody ever used.
+   */
   type?: string;
 };
 

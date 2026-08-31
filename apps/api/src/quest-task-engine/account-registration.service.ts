@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 
 import {
+  Inject,
+  Optional,
   BadRequestException,
   ConflictException,
   Injectable,
@@ -34,6 +36,25 @@ import {
   RegistrationSource,
 } from './registration-source.manifest';
 import { refereeQualifiesForReferralBonus } from './referral-bonus-eligibility';
+
+/**
+ * Notify the REFERRER that an invited friend created their account. Injected
+ * rather than imported so this service stays free of the notification module.
+ */
+export type ReferralFriendJoinedNotifyHook = (input: {
+  userId: string;
+  idempotencyKey: string;
+}) => Promise<unknown>;
+
+/**
+ * DI token for the hook above. A bare function type carries no runtime token,
+ * so Nest needs this to inject it — without it the parameter silently stays
+ * undefined and no referrer is ever told, which is precisely the class of
+ * quiet failure this change set exists to remove.
+ */
+export const REFERRAL_FRIEND_JOINED_NOTIFY = Symbol(
+  'REFERRAL_FRIEND_JOINED_NOTIFY',
+);
 import {
   QuestAccountTransition,
   QuestAccountTransitionDocument,
@@ -168,6 +189,13 @@ export class AccountRegistrationService {
     private readonly transactions: QuestTaskTransactionService,
     private readonly revisionFence: QuestRevisionFenceService,
     private readonly marketAvailability: MarketAvailabilityService,
+    /**
+     * Optional so this service keeps no dependency on the notification module.
+     * Composed at the Nest call site, exactly like the referral BONUS hook.
+     */
+    @Optional()
+    @Inject(REFERRAL_FRIEND_JOINED_NOTIFY)
+    private readonly referralJoinNotify?: ReferralFriendJoinedNotifyHook,
   ) {}
 
   async registerVerified(
@@ -234,6 +262,7 @@ export class AccountRegistrationService {
   ): Promise<VerifiedRegistrationResult> {
     const session = await this.connection.startSession();
     let result: VerifiedRegistrationResult | undefined;
+    let joinedPair: { refereeId: string; referrerId: string } | null = null;
     try {
       await session.withTransaction(async () => {
         const existing = await this.userModel.findOne(
@@ -274,6 +303,15 @@ export class AccountRegistrationService {
         );
 
         let referralReconciliationRequired = false;
+        // Captured for the post-commit notification below. Deliberately not
+        // sent from inside the transaction: a rollback must not leave a member
+        // told about a friend who was never actually registered.
+        joinedPair = referrerId
+          ? {
+              refereeId: userId.toHexString(),
+              referrerId: referrerId.toHexString(),
+            }
+          : null;
         // #1060 Phase 5. Wallet-only signups (MiniPay SIWE, live on main) reach
         // this path with no verified phone claim. We keep the transition and
         // outbox so downstream analytics still see the account, but defer the
@@ -380,7 +418,37 @@ export class AccountRegistrationService {
     }
 
     await this.allocateReferralCodeBestEffort(result);
+    await this.notifyReferrerOfJoinBestEffort(joinedPair);
     return result;
+  }
+
+  /**
+   * Tell the referrer that their friend signed up.
+   *
+   * Until now the only referral message in the system fired when the friend
+   * SPENT — so someone could invite a friend, watch nothing happen for days,
+   * and reasonably conclude the invite was broken. This closes that silence.
+   *
+   * Best effort, after the commit, and swallowed on failure: the account and
+   * the referral edge are already durable, and mail must never turn a
+   * successful registration into a retried one. The base referral payout key is
+   * the occurrence id, so the notification layer's idempotency fence has the
+   * same grain as the ledger's.
+   */
+  private async notifyReferrerOfJoinBestEffort(
+    pair: { refereeId: string; referrerId: string } | null,
+  ): Promise<void> {
+    if (!pair || !this.referralJoinNotify) {
+      return;
+    }
+    try {
+      await this.referralJoinNotify({
+        userId: pair.referrerId,
+        idempotencyKey: `referral:base:v1:referrer:${pair.referrerId}:referee:${pair.refereeId}`,
+      });
+    } catch {
+      // Intentionally silent — see above.
+    }
   }
 
   /**

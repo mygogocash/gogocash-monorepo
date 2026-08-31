@@ -304,11 +304,19 @@ describe('API route inventory', () => {
     // stored and never handed back). All five are Firebase-authenticated
     // member routes behind the same product-access allowlist as the rest of
     // spend — no new controller, no new public surface.
+    // +0 controllers / +1 path / +1 total / +1 PUBLIC 2026-08-31: GET
+    // /user/referrer/:code, the card an invited friend sees before they have an
+    // account — which is why it cannot be authenticated. It is the only pre-auth
+    // read of another member's row in the API, so it returns username and avatar
+    // and nothing else, refuses disabled accounts, rejects junk before it reaches
+    // Mongo, and is rate-limited at 20/min because six characters is short enough
+    // to try at random. Founder-approved 2026-08-31; the projection is pinned by
+    // referrer-card.spec.ts so widening it fails there too.
     expect(inventory.counts).toEqual({
-      total: 487,
+      total: 488,
       controllers: 74,
-      paths: 419,
-      public: 76,
+      paths: 420,
+      public: 77,
       authenticated: 115,
       role_gated: 289,
       partner_scoped: 1,

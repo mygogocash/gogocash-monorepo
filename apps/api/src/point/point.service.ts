@@ -836,7 +836,7 @@ export class PointService {
     if (!user) {
       return [];
     }
-    return this.pointModel
+    const credited = await this.pointModel
       .find({ user_id: user._id, action: 'referral' })
       .populate({
         path: 'user_id',
@@ -847,6 +847,51 @@ export class PointService {
         model: 'User',
       })
       .exec();
+
+    /*
+     * Friends who joined but cannot be paid yet.
+     *
+     * The base referral row is withheld until the referee proves a Firebase
+     * phone (#1060 Phase 5 sybil gate), so until then the friend did not merely
+     * show as unpaid — they did not appear AT ALL. From the referrer's side an
+     * invite that worked looked identical to one that was never used, which is
+     * the single most confusing thing this feature could do to them.
+     *
+     * These synthetic rows carry `type: 'pending'` and no points, so the app
+     * can name the waiting state honestly. Only `_id` and `username` are
+     * selected: the referrer has no business seeing a friend's contact details,
+     * and unlike the populated rows above this half is not a legacy leak the
+     * client has to mask after the fact.
+     */
+    const creditedRefereeIds = new Set(
+      credited
+        .map((row) => {
+          const referred = (row as { referral_id?: unknown }).referral_id;
+          const value =
+            referred && typeof referred === 'object' && '_id' in referred
+              ? (referred as { _id?: unknown })._id
+              : referred;
+          return value ? String(value) : '';
+        })
+        .filter(Boolean),
+    );
+
+    const invited = await this.userModel
+      .find({ referred_by: user._id.toHexString() }, '_id username createdAt')
+      .lean();
+
+    const pending = invited
+      .filter((row) => !creditedRefereeIds.has(String(row._id)))
+      .map((row) => ({
+        _id: `pending:${String(row._id)}`,
+        createdAt: (row as { createdAt?: Date }).createdAt,
+        point: 0,
+        referral_id: { _id: String(row._id), username: row.username },
+        type: 'pending',
+        action: 'referral',
+      }));
+
+    return [...credited, ...pending];
   }
 
   async getQuestRankList(

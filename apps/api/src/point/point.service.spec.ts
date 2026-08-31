@@ -163,7 +163,7 @@ describe('PointService', () => {
     pointModelFn.find = jest.fn();
     pointModel = pointModelFn;
 
-    userModel = { findOne: jest.fn() };
+    userModel = { findOne: jest.fn(), find: jest.fn() };
     conversionModel = { aggregate: jest.fn(), find: jest.fn() };
     offerModel = {
       find: jest.fn(),
@@ -818,14 +818,65 @@ describe('PointService', () => {
     it('getListReferral > given a known user > then it queries referral points for that user', async () => {
       const userObjId = new Types.ObjectId();
       userModel.findOne.mockResolvedValue({ _id: userObjId });
-      const referrals = [{ _id: 'r1' }];
+      const referrals = [{ _id: 'r1', referral_id: { _id: 'referee-1' } }];
       pointModel.find.mockReturnValue(makeQuery(referrals));
+      userModel.find.mockReturnValue({ lean: async () => [] });
 
-      await expect(service.getListReferral(id)).resolves.toBe(referrals);
+      await expect(service.getListReferral(id)).resolves.toEqual(referrals);
       expect(pointModel.find).toHaveBeenCalledWith({
         user_id: userObjId,
         action: 'referral',
       });
+    });
+
+    /*
+     * The base referral row is withheld until the referee proves a phone
+     * (#1060 Phase 5 sybil gate). Before pending rows existed, such a friend
+     * did not merely show as unpaid — they did not appear at all, so a working
+     * invite looked identical to one nobody had ever used.
+     */
+    it('getListReferral > given a friend with no phone yet > then reports them as pending', async () => {
+      const userObjId = new Types.ObjectId();
+      const refereeId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userObjId });
+      pointModel.find.mockReturnValue(makeQuery([]));
+      userModel.find.mockReturnValue({
+        lean: async () => [{ _id: refereeId, username: 'Ploy' }],
+      });
+
+      const rows = (await service.getListReferral(id)) as Array<
+        Record<string, unknown>
+      >;
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ type: 'pending', point: 0 });
+      expect(rows[0].referral_id).toEqual({
+        _id: refereeId.toString(),
+        username: 'Ploy',
+      });
+      // Only id and username — a referrer has no business seeing a friend's
+      // contact details.
+      expect(userModel.find).toHaveBeenCalledWith(
+        { referred_by: userObjId.toHexString() },
+        '_id username createdAt',
+      );
+    });
+
+    it('getListReferral > given a friend already credited > then does not also list them as pending', async () => {
+      const userObjId = new Types.ObjectId();
+      const refereeId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: userObjId });
+      pointModel.find.mockReturnValue(
+        makeQuery([{ _id: 'r1', referral_id: { _id: refereeId } }]),
+      );
+      userModel.find.mockReturnValue({
+        lean: async () => [{ _id: refereeId, username: 'Ploy' }],
+      });
+
+      const rows = (await service.getListReferral(id)) as unknown[];
+
+      // One friend is one row, whichever state they are in.
+      expect(rows).toHaveLength(1);
     });
   });
 

@@ -18,7 +18,12 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 
-import { AccountRegistrationService } from './account-registration.service';
+import {
+  AccountRegistrationService,
+  REFERRAL_FRIEND_JOINED_NOTIFY,
+} from './account-registration.service';
+import { NotificationService } from 'src/notification/notification.service';
+import { buildReferralFriendJoinedNotifyHook } from 'src/notification/reward-notify.hooks';
 import { QuestConversionLifecycleService } from './conversion-lifecycle.service';
 import {
   DefaultQuestFxRateProvider,
@@ -141,6 +146,16 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
     {
       provide: QUEST_TASK_STATE_INSPECTOR,
       useExisting: QuestTaskStateInspectorService,
+    },
+    {
+      // Tell the referrer their friend signed up. Composed here rather than
+      // imported inside AccountRegistrationService, so that service keeps no
+      // dependency on the notification module — the same seam the referral
+      // BONUS hook uses.
+      provide: REFERRAL_FRIEND_JOINED_NOTIFY,
+      useFactory: (notifications: NotificationService) =>
+        buildReferralFriendJoinedNotifyHook(notifications),
+      inject: [NotificationService],
     },
   ],
   exports: [
