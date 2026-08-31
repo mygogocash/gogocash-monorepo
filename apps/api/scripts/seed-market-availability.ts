@@ -63,6 +63,10 @@ export const EMPTY_DENYLIST_MESSAGE =
   'every ISO-2 code, sanctioned jurisdictions included. Author the list first ' +
   '(see SANCTIONS.md).';
 
+export const MALFORMED_DENYLIST_MESSAGE =
+  'sanctions-denylist.json has an entry that is not a valid ISO-2 + reason. ' +
+  'Refusing to seed: dropping a hold would open account placement in that market.';
+
 export type SeedOptions = { apply: boolean; confirm: boolean };
 
 export function parseSeedOptions(argv: readonly string[]): SeedOptions {
@@ -75,9 +79,12 @@ export function parseSeedOptions(argv: readonly string[]): SeedOptions {
 }
 
 /**
- * Read the denylist into ISO-2 → reason. Entries missing either field are
- * dropped: a hold with no operator-visible reason reads as forgotten, which is
- * the state #2188 exists to remove.
+ * Read the denylist into ISO-2 → reason.
+ *
+ * An empty `entries` array is valid input and returns an empty map — `main`
+ * then refuses to seed. A present entry that is missing a valid ISO-2 or a
+ * non-empty reason is not dropped: dropping it would seed that market as
+ * launched. The whole parse fails closed instead.
  */
 export function parseDenylist(raw: unknown): Map<string, string> {
   const entries =
@@ -89,11 +96,16 @@ export function parseDenylist(raw: unknown): Map<string, string> {
       : [];
   const map = new Map<string, string>();
   for (const entry of entries) {
-    if (!entry || typeof entry !== 'object') continue;
+    if (!entry || typeof entry !== 'object') {
+      throw new Error(MALFORMED_DENYLIST_MESSAGE);
+    }
     const record = entry as { iso2?: unknown; reason?: unknown };
     const iso2 = parseIso2(record.iso2);
     const reason = String(record.reason ?? '').trim();
-    if (iso2 && reason) map.set(iso2, reason);
+    if (!iso2 || !reason) {
+      throw new Error(MALFORMED_DENYLIST_MESSAGE);
+    }
+    map.set(iso2, reason);
   }
   return map;
 }
@@ -145,11 +157,17 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const denylist = parseDenylist(
-    JSON.parse(
-      readFileSync(join(__dirname, 'sanctions-denylist.json'), 'utf8'),
-    ),
-  );
+  let denylist: Map<string, string>;
+  try {
+    denylist = parseDenylist(
+      JSON.parse(
+        readFileSync(join(__dirname, 'sanctions-denylist.json'), 'utf8'),
+      ),
+    );
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
   if (denylist.size === 0) {
     console.error(EMPTY_DENYLIST_MESSAGE);
     process.exit(1);

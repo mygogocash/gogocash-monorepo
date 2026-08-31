@@ -6,6 +6,7 @@ import {
 } from '@gogocash/contracts';
 
 import {
+  MALFORMED_DENYLIST_MESSAGE,
   buildMarketAvailabilitySeedPlan,
   parseDenylist,
   parseSeedOptions,
@@ -82,9 +83,22 @@ describe('parseDenylist', () => {
     expect(parseDenylist({ entries: [] }).size).toBe(0);
   });
 
-  it('given an entry with no reason > then it is dropped', () => {
-    // A hold with no operator-visible reason reads as forgotten, not deliberate.
-    expect(parseDenylist({ entries: [{ iso2: 'KP' }] }).size).toBe(0);
+  it('given an entry with no reason > then the parse refuses', () => {
+    expect(() => parseDenylist({ entries: [{ iso2: 'KP' }] })).toThrow(
+      MALFORMED_DENYLIST_MESSAGE,
+    );
+  });
+
+  it('given one valid hold and one reason-less hold > then the parse refuses', () => {
+    // Dropping IR here would seed it launched:true while KP is held.
+    expect(() =>
+      parseDenylist({
+        entries: [
+          { iso2: 'KP', reason: 'OFAC comprehensive sanctions' },
+          { iso2: 'IR' },
+        ],
+      }),
+    ).toThrow(MALFORMED_DENYLIST_MESSAGE);
   });
 
   it('given lowercase or padded codes > then they canonicalise to ISO-2', () => {
