@@ -312,11 +312,16 @@ describe('API route inventory', () => {
     // Mongo, and is rate-limited at 20/min because six characters is short enough
     // to try at random. Founder-approved 2026-08-31; the projection is pinned by
     // referrer-card.spec.ts so widening it fails there too.
+    // -0 controllers / -2 paths / -2 total / -2 public 2026-08-31: #2216
+    // deleted POST /auth/send-otp and POST /auth/verify-otp (UserOtp door).
+    // Live email codes remain POST /auth/email/request-otp +
+    // POST /auth/email/verify-otp. Named fence below so a reintroduction
+    // fails by route, not as `75 !== 77`.
     expect(inventory.counts).toEqual({
-      total: 488,
+      total: 486,
       controllers: 74,
-      paths: 420,
-      public: 77,
+      paths: 418,
+      public: 75,
       authenticated: 115,
       role_gated: 289,
       partner_scoped: 1,
@@ -369,6 +374,28 @@ describe('API route inventory', () => {
     ).toBeDefined();
     expect(
       findRoute(inventory, 'DELETE', '/withdraw/methods/{id}'),
+    ).toBeDefined();
+  });
+
+  // #2216: POST /auth/send-otp emailed a login code to any address and
+  // POST /auth/verify-otp minted a session from UserOtp. They had no in-repo
+  // caller. #2212 locked them behind LEGACY_EMAIL_OTP_ENABLED; #2216 deleted
+  // the routes, the collection, and the switch. The `counts` equality above
+  // already fails if either comes back, but it fails as `75 !== 77`. Name
+  // them, so a reintroduction says what was reintroduced.
+  it('never re-advertises the retired UserOtp send/verify routes (#2216)', () => {
+    const retired = inventory.routes.filter(
+      (route) =>
+        route.path === '/auth/send-otp' || route.path === '/auth/verify-otp',
+    );
+
+    expect(retired).toEqual([]);
+
+    expect(
+      findRoute(inventory, 'POST', '/auth/email/request-otp'),
+    ).toBeDefined();
+    expect(
+      findRoute(inventory, 'POST', '/auth/email/verify-otp'),
     ).toBeDefined();
   });
 
