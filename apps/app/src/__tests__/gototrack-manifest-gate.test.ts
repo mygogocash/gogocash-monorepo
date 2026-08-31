@@ -45,10 +45,30 @@ describe("gototrack manifest gate", () => {
     plugin.applyGototrackStripManifest(manifest);
 
     const perms = permissions(manifest);
-    for (const name of [FGS, FGS_SPECIAL, USAGE, NOTIF]) {
+    for (const name of [FGS, FGS_SPECIAL, USAGE]) {
       expect(perms).toContainEqual({ name, node: "remove" });
     }
     expect(manifest.$?.["xmlns:tools"]).toBe("http://schemas.android.com/tools");
+  });
+
+  // REGRESSION (found reviewing #2215): POST_NOTIFICATIONS is NOT gototrack's to
+  // strip. modules/gototrack-detector declares it, but so does expo-notifications
+  // in its OWN library manifest, and that package's config plugin adds nothing to
+  // the app manifest. tools:node="remove" matches by permission NAME and the app
+  // manifest outranks every library manifest, so stripping it here removed it for
+  // the WHOLE app. targetSdkVersion is 36 and production runs the strip branch
+  // (enableGototrack defaults to "0" there), so production AABs shipped with no
+  // POST_NOTIFICATIONS at all: on Android 13+ the runtime prompt can never be
+  // shown and push is silently dead. Strip only what gototrack exclusively owns.
+  it("strip mode > given expo-notifications shares POST_NOTIFICATIONS > then it is NOT force-removed", () => {
+    const manifest: Manifest = { application: [{}] };
+
+    plugin.applyGototrackStripManifest(manifest);
+
+    expect(permissions(manifest)).not.toContainEqual({
+      name: NOTIF,
+      node: "remove",
+    });
   });
 
   it("strip mode > given the specialUse service and receiver in the module manifest > then both components are force-removed", () => {
@@ -158,8 +178,15 @@ describe("gototrack manifest gate", () => {
         .map((entry) => entry.$["android:name"]),
     };
 
+    // A permission another installed library also declares is deliberately NOT
+    // stripped — see SHARED_NON_GOTOTRACK_PERMISSIONS in the plugin. That
+    // exclusion is itself guarded by the justification test below, so it cannot
+    // become a silent escape hatch for muting this drift guard.
+    const shared: string[] = plugin.SHARED_NON_GOTOTRACK_PERMISSIONS;
+
     const unstripped = [
       ...declared.permissions
+        .filter((name) => !shared.includes(name))
         .filter((name) => !removed.permissions.includes(name))
         .map((name) => `uses-permission ${name}`),
       ...declared.services
@@ -175,6 +202,37 @@ describe("gototrack manifest gate", () => {
       "library manifest declares entries the disabled-path plugin does not strip — " +
         "they WILL merge into the AAB at Gradle time (vc42 class)",
     ).toEqual([]);
+  });
+
+  // Guards the exclusion, so SHARED_NON_GOTOTRACK_PERMISSIONS cannot be used to
+  // quietly mute the drift guard above. A permission earns its place on that
+  // list ONLY because a second installed library genuinely declares it and would
+  // lose it app-wide to a name-matched tools:node="remove". If that stops being
+  // true, this fails and the exclusion has to be re-argued.
+  it("strip allowlist > given a permission is excluded from the strip > then another installed library really declares it", () => {
+    const fs = require("node:fs");
+    const path = require("node:path");
+
+    const shared: string[] = plugin.SHARED_NON_GOTOTRACK_PERMISSIONS;
+    expect(shared).toEqual([NOTIF]);
+
+    // Hoisting puts expo-notifications at the workspace root, but tolerate a
+    // nested install so a hoisting change does not silently skip the check.
+    const candidates = [
+      "../../../../node_modules/expo-notifications/android/src/main/AndroidManifest.xml",
+      "../../node_modules/expo-notifications/android/src/main/AndroidManifest.xml",
+    ].map((relative) => path.resolve(__dirname, relative));
+    const found = candidates.find((candidate) => fs.existsSync(candidate));
+
+    expect(
+      found,
+      `expo-notifications android manifest not found — checked ${candidates.join(", ")}`,
+    ).toBeTruthy();
+    expect(
+      fs.readFileSync(found as string, "utf8"),
+      "expo-notifications no longer declares POST_NOTIFICATIONS — the reason it " +
+        "is excluded from the gototrack strip list no longer holds",
+    ).toContain(NOTIF);
   });
 
   it("module library manifest > given specialUse FGS > then service + subtype match the Play checklist", () => {
