@@ -972,6 +972,38 @@ describe('PointService', () => {
       ...overrides,
     });
 
+    /**
+     * The "at least 5 tasks" rule lived only in the browser. The server
+     * accepted an empty list, so a quest could go live with nothing to do —
+     * exactly what happened to GGQ September 2026, which started earning with
+     * zero stored tasks while the app filled the screen from the fallback and
+     * nothing looked wrong to anyone.
+     *
+     * One is the floor, not five: a single-brand promotion is a legitimate
+     * quest. Zero never is.
+     */
+    it('updateQuestTasks > given no tasks > then it refuses before writing', async () => {
+      questModel.findById.mockReturnValue(makeQuery(futureQuest()));
+
+      await expect(
+        service.updateQuestTasks(questId, {
+          // Caps differ from the stored quest so this is a real change that
+          // reaches the write path — the refusal is about emptying the task
+          // list, not about a save that changes nothing.
+          ...config([]),
+          reward_caps: {
+            max_awards_per_user: 2,
+            max_referrals_per_user: null,
+          },
+        } as never),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: expect.objectContaining({
+          message: 'A quest needs at least one task. Add a task before saving.',
+        }),
+      });
+    });
+
     it('rejects an enabled positive-point brand task while GoGoPass is enabled', async () => {
       const previous = process.env.REVENUECAT_ENTITLEMENTS_ENABLED;
       process.env.REVENUECAT_ENTITLEMENTS_ENABLED = '  YES  ';
@@ -1684,7 +1716,9 @@ describe('PointService', () => {
       );
 
       await service.updateQuestTasks(questId, {
-        ...config([]),
+        // A task is present because a quest may no longer be saved empty; this
+        // test is about tier normalisation, not about the task list.
+        ...config([referralTask()]),
         audience: {
           kind: 'membership_tiers',
           tier_ids: [
@@ -2358,6 +2392,30 @@ describe('PointService', () => {
 
   describe('updateQuestRewards', () => {
     const questId = new Types.ObjectId().toHexString();
+
+    /**
+     * A quest with no prizes still runs and still counts points, so members
+     * compete for nothing. The admin form already shows "needs at least 1
+     * funded prize tier", but that rule lived only in the browser — the server
+     * accepted an empty list, which is how a live quest can end up with a
+     * leaderboard and nothing to win.
+     */
+    it('updateQuestRewards > given no prizes > then it refuses before writing', async () => {
+      await expect(
+        service.updateQuestRewards(questId, {
+          expected_config_revision: 0,
+          rewards: [],
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: expect.objectContaining({
+          message:
+            'A quest needs at least one prize. Add a prize before saving.',
+        }),
+      });
+
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
 
     it('updateQuestRewards > given duplicate ranks > then it rejects before writing', async () => {
       await expect(

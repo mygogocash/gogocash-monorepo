@@ -2368,6 +2368,26 @@ export class PointService {
         await this.assertActiveMembershipAudienceTiers(audience, session);
       }
 
+      // The "at least 5 tasks" rule lived only in the admin form. The server
+      // accepted an empty list, so a quest could go live with nothing to do —
+      // GGQ September 2026 started earning with zero stored tasks while the
+      // catalogue fallback filled the screen and nothing looked wrong.
+      //
+      // One is the floor rather than five: a single-brand promotion is a
+      // legitimate quest, zero never is. Disabled tasks do not count, since a
+      // quest whose every task is switched off is empty to a customer.
+      //
+      // Placed last on purpose. Every other check names a specific field the
+      // operator set and is the more useful error when both are wrong, so
+      // completeness is the final gate before the write rather than the first.
+      if (
+        normalizedTasks.filter((task) => task.enabled !== false).length === 0
+      ) {
+        throw new BadRequestException(
+          'A quest needs at least one task. Add a task before saving.',
+        );
+      }
+
       const revisionFilter =
         (quest as any).config_revision === undefined
           ? {
@@ -2505,6 +2525,15 @@ export class PointService {
     }
 
     const normalizedRewards = this.normalizeQuestRewards(payload);
+    // A quest with no prizes still runs and still counts points, so members
+    // compete for nothing. The admin form already refuses to advance without a
+    // funded prize tier, but that rule lived only in the browser and the
+    // server accepted an empty list.
+    if (normalizedRewards.length === 0) {
+      throw new BadRequestException(
+        'A quest needs at least one prize. Add a prize before saving.',
+      );
+    }
     const questId = new Types.ObjectId(id);
     const quest = await this.questModel.findById(questId).lean();
     if (!quest) {
