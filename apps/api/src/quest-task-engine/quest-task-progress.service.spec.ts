@@ -681,3 +681,120 @@ describe('QuestTaskProgressService pure contracts', () => {
     expect(progressModel.find).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('friend_referral sybil gate on account_created (#2246)', () => {
+  const occurredAt = new Date('2026-07-17T12:00:00.000Z');
+
+  const referralQuest = (questId: Types.ObjectId) => ({
+    _id: questId,
+    reward_model: 'task_v2',
+    publication_status: 'published',
+    config_revision: 1,
+    start_date: new Date('2026-07-01T00:00:00.000Z'),
+    end_date: new Date('2026-07-31T16:59:59.999Z'),
+    reward_caps: { max_awards_per_user: null, max_referrals_per_user: null },
+    audience: { kind: 'all', tier_ids: [] },
+    tasks: [
+      {
+        task_key: 'task_friend_referral_001',
+        task_type: 'friend_referral',
+        completion_rule: 'account_created',
+        points: 100,
+        sort_order: 0,
+        enabled: true,
+        wording: 'Refer a friend',
+        wording_en: 'Refer a friend',
+        wording_th: 'ชวนเพื่อน',
+        notes: '',
+      },
+    ],
+  });
+
+  const harness = (referee: Record<string, unknown> | null) => {
+    const questId = new Types.ObjectId();
+    const questModel = {
+      find: jest.fn().mockResolvedValue([referralQuest(questId)]),
+      updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+    };
+    const userModel = {
+      findById: jest.fn().mockResolvedValue(referee),
+      updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
+    };
+    const ingestionModel = {
+      findOne: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue([{}]),
+      updateOne: jest.fn().mockResolvedValue({}),
+    };
+    const progressModel = { findOne: jest.fn().mockResolvedValue(null) };
+    const failureHook = { afterStage: jest.fn().mockResolvedValue(undefined) };
+    const service = new QuestTaskProgressService(
+      questModel as never,
+      userModel as never,
+      {} as never,
+      {} as never,
+      ingestionModel as never,
+      progressModel as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      failureHook as never,
+      {} as never,
+    );
+    return { service, questModel, userModel, ingestionModel, progressModel };
+  };
+
+  const outboxFor = (
+    referrerId: Types.ObjectId,
+    refereeId: Types.ObjectId,
+  ) => ({
+    source_type: 'account_registration',
+    source_event_id: 'transition-2246',
+    aggregate_id: refereeId.toHexString(),
+    event_type: 'account_created',
+    transition_version: 1,
+    occurred_at: occurredAt,
+    payload: {
+      user_id: refereeId.toHexString(),
+      referrer_id: referrerId.toHexString(),
+      registration_source: 'line',
+    },
+  });
+
+  it('refuses the quest award when the referee has no verified phone', async () => {
+    const referrerId = new Types.ObjectId();
+    const refereeId = new Types.ObjectId();
+    const { service, userModel, progressModel } = harness({
+      _id: refereeId,
+      verified_phone_e164: null,
+    });
+
+    const outcome = await service.applyOutboxInSession(
+      outboxFor(referrerId, refereeId),
+      undefined as never,
+    );
+
+    expect(userModel.findById).toHaveBeenCalled();
+    expect(outcome).toMatchObject({ effect_count: 0 });
+    // Never reached the award path: no progress read, no award-cap lock.
+    expect(progressModel.findOne).not.toHaveBeenCalled();
+    expect(userModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('reaches the award path when the referee has a verified phone', async () => {
+    const referrerId = new Types.ObjectId();
+    const refereeId = new Types.ObjectId();
+    const { service, progressModel } = harness({
+      _id: refereeId,
+      verified_phone_e164: '+66812345678',
+    });
+
+    await service
+      .applyOutboxInSession(
+        outboxFor(referrerId, refereeId),
+        undefined as never,
+      )
+      .catch(() => undefined);
+
+    expect(progressModel.findOne).toHaveBeenCalled();
+  });
+});

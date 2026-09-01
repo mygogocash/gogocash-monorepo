@@ -684,6 +684,23 @@ export class QuestTaskProgressService {
       if (!beneficiaryId || !refereeId || beneficiaryId.equals(refereeId)) {
         return null;
       }
+      // #2246 sybil gate. `account_created` awards on the registration event
+      // alone, so without this the cheap reward is the unguarded one: a
+      // LINE-only account with no phone number earns its referrer zero base
+      // points (`reconcileBaseReferralInSession` above refuses) and full quest
+      // points. Same gate, same reload-inside-the-session shape.
+      //
+      // This refuses rather than defers: the ingestion row settles `ignored`
+      // and never re-drains, so a referee who verifies a phone later does not
+      // retro-earn this task. That matches `account_created` literally — the
+      // rule asks what was true at account creation. `first_earning_conversion`
+      // remains the rule for founders who want the later signal.
+      const referee = await this.userModel.findById(refereeId, null, {
+        session,
+      });
+      if (!refereeQualifiesForReferralBonus(referee)) {
+        return null;
+      }
       return {
         quest,
         task,

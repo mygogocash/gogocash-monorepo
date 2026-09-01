@@ -645,6 +645,7 @@ describe('QuestRevisionService', () => {
             completion_rule: 'account_created',
           },
         ],
+        reward_caps: { max_awards_per_user: null, max_referrals_per_user: 20 },
         rewards: [{ rank: 1, reward: 1200 }],
         banner_en: 'en',
         banner_th: 'th',
@@ -698,6 +699,7 @@ describe('QuestRevisionService', () => {
             completion_rule: 'account_created',
           },
         ],
+        reward_caps: { max_awards_per_user: null, max_referrals_per_user: 20 },
         rewards: [{ rank: 1, reward: 1200 }],
         banner_en: 'en',
         banner_th: 'th',
@@ -734,6 +736,57 @@ describe('QuestRevisionService', () => {
     expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
+  it('refuses to publish an account_created referral quest with no referrer ceiling (#2246)', async () => {
+    process.env.QUEST_TASK_V2_ENABLED = 'true';
+    const id = new Types.ObjectId();
+    const draft = {
+      _id: id,
+      revision_of: new Types.ObjectId(),
+      revision_source_campaign_revision: 2,
+      revision_source_config_revision: 3,
+      publication_status: 'draft',
+      reward_model: 'task_v2',
+      campaign_revision: 0,
+      config_revision: 0,
+      start_date: new Date('2099-08-01T00:00:00.000Z'),
+      end_date: new Date('2099-08-31T00:00:00.000Z'),
+      tasks: [
+        {
+          task_key: 'task_referral_12345678',
+          task_type: 'friend_referral',
+          points: 50,
+          enabled: true,
+          wording_en: 'Invite an eligible friend',
+          completion_rule: 'account_created',
+        },
+      ],
+      reward_caps: { max_awards_per_user: null, max_referrals_per_user: null },
+      rewards: [{ rank: 1, reward: 1200 }],
+      banner_en: 'en',
+      banner_th: 'th',
+      sub_banner_en: 'sub-en',
+      sub_banner_th: 'sub-th',
+      blocked_decisions: [],
+    };
+    questModel.findById.mockReturnValue(query(draft));
+    questModel.exists
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ _id: draft.revision_of });
+
+    await expect(
+      service.publishRevision(
+        id.toHexString(),
+        {
+          request_key: 'quest-publish:august-2026',
+          expected_campaign_revision: 0,
+          expected_config_revision: 0,
+        },
+        actorId,
+      ),
+    ).rejects.toThrow('max_referrals_per_user');
+    expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
   it('publishes a complete unblocked draft through one CAS update', async () => {
     process.env.QUEST_TASK_V2_ENABLED = 'true';
     const id = new Types.ObjectId();
@@ -758,6 +811,7 @@ describe('QuestRevisionService', () => {
           completion_rule: 'account_created',
         },
       ],
+      reward_caps: { max_awards_per_user: null, max_referrals_per_user: 20 },
       rewards: [{ rank: 1, reward: 1200 }],
       banner_en: 'en',
       banner_th: 'th',
@@ -839,6 +893,7 @@ describe('QuestRevisionService', () => {
             completion_rule: 'account_created',
           },
         ],
+        reward_caps: { max_awards_per_user: null, max_referrals_per_user: 20 },
         rewards: [{ rank: 1, reward: 1200 }],
         banner_en: 'en',
         banner_th: 'th',
@@ -947,6 +1002,7 @@ describe('QuestRevisionService', () => {
           completion_rule: 'account_created',
         },
       ],
+      reward_caps: { max_awards_per_user: null, max_referrals_per_user: 20 },
       rewards: [{ rank: 1, reward: 1200 }],
       banner_en: 'en',
       banner_th: 'th',

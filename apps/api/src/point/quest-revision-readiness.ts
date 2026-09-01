@@ -25,6 +25,12 @@ export const QUEST_REVISION_PARTNER_DISTRIBUTION_DELAY_INSUFFICIENT =
 // does not know is a hard-fail rather than "treat as zero-hold and hope" —
 // otherwise a typo silently downgrades the settlement guard.
 export const QUEST_REVISION_PARTNER_UNKNOWN = 'QUEST_REVISION_PARTNER_UNKNOWN';
+// #2246 — `friend_referral` + `account_created` awards on the registration
+// event alone. `max_referrals_per_user` is the only per-referrer ceiling and a
+// null cap means unlimited, so a quest published without one ships an
+// uncapped reward. The ceiling is required; its value stays the operator's.
+export const QUEST_REVISION_REFERRAL_CAP_REQUIRED =
+  'QUEST_REVISION_REFERRAL_CAP_REQUIRED';
 export const QUEST_REVISION_TASKS_REQUIRED = 'QUEST_REVISION_TASKS_REQUIRED';
 export const QUEST_REVISION_TASKS_INVALID = 'QUEST_REVISION_TASKS_INVALID';
 export const QUEST_REVISION_REWARDS_REQUIRED =
@@ -58,6 +64,7 @@ type QuestRevisionReadinessRecord = {
   sub_banner_en?: unknown;
   sub_banner_th?: unknown;
   banner_assets?: Record<string, { url?: unknown } | undefined>;
+  reward_caps?: { max_referrals_per_user?: unknown } | null;
   blocked_decisions?: unknown[];
 };
 
@@ -248,6 +255,10 @@ function hasValidRewards(rewards: Array<Record<string, unknown>>): boolean {
   });
 }
 
+function isPositiveReferralCap(value: unknown): boolean {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
+}
+
 export function questRevisionContentBlockers(
   quest: QuestRevisionReadinessRecord,
 ): string[] {
@@ -263,6 +274,19 @@ export function questRevisionContentBlockers(
       enabledTasks.length
   ) {
     blockers.push(QUEST_REVISION_TASKS_INVALID);
+  }
+  // Only `account_created` is gated here. `first_earning_conversion` already
+  // costs the farmer real cashback per referee, so an uncapped one is a
+  // commercial choice rather than an open door.
+  if (
+    enabledTasks.some(
+      (task) =>
+        task.task_type === 'friend_referral' &&
+        task.completion_rule === 'account_created',
+    ) &&
+    !isPositiveReferralCap(quest.reward_caps?.max_referrals_per_user)
+  ) {
+    blockers.push(QUEST_REVISION_REFERRAL_CAP_REQUIRED);
   }
   if (!Array.isArray(quest.rewards) || quest.rewards.length === 0) {
     blockers.push(QUEST_REVISION_REWARDS_REQUIRED);

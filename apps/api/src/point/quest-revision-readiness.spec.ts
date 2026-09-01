@@ -1,5 +1,7 @@
 import {
   QUEST_REVISION_PREFLIGHT_REQUIRED,
+  QUEST_REVISION_REFERRAL_CAP_REQUIRED,
+  questRevisionContentBlockers,
   questRevisionWorkflowReadiness,
 } from './quest-revision-readiness';
 
@@ -32,6 +34,7 @@ describe('questRevisionWorkflowReadiness', () => {
         completion_rule: 'account_created',
       },
     ],
+    reward_caps: { max_awards_per_user: null, max_referrals_per_user: 20 },
     rewards: [{ rank: 1, reward: 1200 }],
     banner_en: 'banner-en',
     banner_th: 'banner-th',
@@ -129,5 +132,61 @@ describe('questRevisionWorkflowReadiness', () => {
         'QUEST_REVISION_REWARDS_INVALID',
       ]),
     });
+  });
+});
+
+describe('friend_referral publication cap (#2246)', () => {
+  const referralDraft = (
+    rewardCaps: Record<string, unknown> | undefined,
+    completionRule = 'account_created',
+  ) => ({
+    publication_status: 'draft',
+    reward_model: 'task_v2',
+    ...(rewardCaps ? { reward_caps: rewardCaps } : {}),
+    tasks: [
+      {
+        task_key: 'task_referral_12345678',
+        task_type: 'friend_referral',
+        points: 50,
+        enabled: true,
+        wording_en: 'Invite an eligible friend',
+        completion_rule: completionRule,
+      },
+    ],
+    rewards: [{ rank: 1, reward: 1200 }],
+    banner_en: 'banner-en',
+    banner_th: 'banner-th',
+    sub_banner_en: 'sub-banner-en',
+    sub_banner_th: 'sub-banner-th',
+    blocked_decisions: [],
+  });
+
+  it.each([
+    ['no reward_caps at all', undefined],
+    ['an explicit null cap', { max_referrals_per_user: null }],
+    ['a zero cap', { max_referrals_per_user: 0 }],
+  ])(
+    'refuses to publish an account_created referral quest with %s',
+    (_label, caps) => {
+      expect(questRevisionContentBlockers(referralDraft(caps))).toContain(
+        QUEST_REVISION_REFERRAL_CAP_REQUIRED,
+      );
+    },
+  );
+
+  it('publishes once the referrer ceiling is an explicit positive integer', () => {
+    expect(
+      questRevisionContentBlockers(
+        referralDraft({ max_referrals_per_user: 20 }),
+      ),
+    ).not.toContain(QUEST_REVISION_REFERRAL_CAP_REQUIRED);
+  });
+
+  it('leaves first_earning_conversion referral quests alone — farming one costs real cashback', () => {
+    expect(
+      questRevisionContentBlockers(
+        referralDraft(undefined, 'first_earning_conversion'),
+      ),
+    ).not.toContain(QUEST_REVISION_REFERRAL_CAP_REQUIRED);
   });
 });

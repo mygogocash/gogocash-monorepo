@@ -703,6 +703,8 @@ const QUEST_REVISION_BLOCKER_LABELS: Record<string, string> = {
   QUEST_REVISION_REWARDS_REQUIRED: "Configure at least one rank reward.",
   QUEST_REVISION_MEDIA_REQUIRED:
     "Provide all four required Quest banner assets.",
+  QUEST_REVISION_REFERRAL_CAP_REQUIRED:
+    "Set a max referrals per user ceiling. A referral task that completes on account creation has no other limit.",
   QUEST_REVISION_DECISION_REQUIRED:
     "Resolve the listed product decisions before publishing.",
 };

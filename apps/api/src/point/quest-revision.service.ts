@@ -30,6 +30,7 @@ import {
   QUEST_REVISION_MEDIA_REQUIRED,
   QUEST_REVISION_OFFERS_UNAVAILABLE,
   QUEST_REVISION_PUBLISH_NOT_READY,
+  QUEST_REVISION_REFERRAL_CAP_REQUIRED,
   QUEST_REVISION_REWARDS_INVALID,
   QUEST_REVISION_REWARDS_REQUIRED,
   QUEST_REVISION_SOURCE_STALE,
@@ -663,6 +664,11 @@ export class QuestRevisionService {
           'Quest revision has unresolved product decisions and cannot publish.',
         blocked_decisions: draft.blocked_decisions,
       });
+    }
+    if (blockers.includes(QUEST_REVISION_REFERRAL_CAP_REQUIRED)) {
+      throw new BadRequestException(
+        'Quest revision awards a referral on account creation without a max_referrals_per_user ceiling.',
+      );
     }
   }
 
