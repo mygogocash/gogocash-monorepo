@@ -331,5 +331,48 @@ describe('AccesstradeService', () => {
         '/campaigns/unaffiliated',
       );
     });
+
+    it('stops paging when a full page repeats the first id', async () => {
+      const { service } = makeService();
+      const page = Array.from({ length: 20 }, (_, i) => ({ id: i + 1 }));
+      mockedAxios.get
+        .mockResolvedValueOnce(provision)
+        .mockResolvedValueOnce({ data: page })
+        .mockResolvedValueOnce({ data: page })
+        .mockResolvedValueOnce({ data: [] });
+
+      const rows = await service.fetchAllCampaigns();
+      expect(rows).toHaveLength(20);
+      const affCalls = mockedAxios.get.mock.calls.filter((c) =>
+        String(c[0]).includes('/campaigns/affiliated'),
+      );
+      expect(affCalls).toHaveLength(2);
+    });
+
+    it('stops affiliated paging after the page cap even if every page is full', async () => {
+      const { service } = makeService();
+      mockedAxios.get.mockImplementation(async (url: string) => {
+        if (String(url).includes('/publishers/auth/')) {
+          return { data: { userUid: 'uid-1', secretKey: 'sk-1' } };
+        }
+        if (String(url).includes('unaffiliated')) {
+          return { data: [] };
+        }
+        const affCallsSoFar = mockedAxios.get.mock.calls.filter((c) =>
+          String(c[0]).includes('/campaigns/affiliated'),
+        ).length;
+        const start = (affCallsSoFar - 1) * 20 + 1;
+        return {
+          data: Array.from({ length: 20 }, (_, i) => ({ id: start + i })),
+        };
+      });
+
+      const rows = await service.fetchAllCampaigns();
+      const affCalls = mockedAxios.get.mock.calls.filter((c) =>
+        String(c[0]).includes('/campaigns/affiliated'),
+      );
+      expect(affCalls).toHaveLength(25);
+      expect(rows).toHaveLength(500);
+    });
   });
 });

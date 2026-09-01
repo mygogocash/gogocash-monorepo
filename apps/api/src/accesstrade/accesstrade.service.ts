@@ -20,6 +20,8 @@ import {
 
 const ACCESSTRADE_TIMEOUT_MS = 10_000;
 const ACCESSTRADE_PAGE_LIMIT = 20;
+/** Hard stop so a full-page partner feed cannot loop forever. 25 × 20 = 500. */
+const ACCESSTRADE_MAX_PAGES = 25;
 const GENERAL_DESTINATION_SENTINEL = ' accesstrade-general-destination';
 
 type AccesstradeItem = Record<string, unknown>;
@@ -143,8 +145,16 @@ export class AccesstradeService {
         { limit: ACCESSTRADE_PAGE_LIMIT, page },
       );
       const content = this.unwrapCampaignPage(data);
+      const firstId = Number(content[0]?.id);
+      if (
+        Number.isFinite(firstId) &&
+        all.some((row) => Number(row.id) === firstId)
+      ) {
+        break;
+      }
       all.push(...content);
       if (content.length < ACCESSTRADE_PAGE_LIMIT) break;
+      if (page >= ACCESSTRADE_MAX_PAGES) break;
       page += 1;
     }
     return all;
