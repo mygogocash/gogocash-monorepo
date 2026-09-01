@@ -38,8 +38,8 @@ describe('ops alert catalog', () => {
     });
 
     expect(rendered.subject).toBe('New withdrawal request — 1,500.00 THB');
-    expect(rendered.text).toContain('Method: bank_transfer');
-    expect(rendered.text).toContain('Member ref: 439011');
+    expect(rendered.text).toContain('Method : bank_transfer');
+    expect(rendered.text).toContain('Member ref : 439011');
   });
 
   it('omits optional detail lines instead of printing empty labels', () => {
@@ -109,7 +109,8 @@ describe('ops alert catalog', () => {
       reference: 'abc123',
     });
     expect(withCount.subject).toBe('12 offer(s) awaiting review');
-    expect(withCount.text).toContain('Offers: Banana IT, Adidas');
+    expect(withCount.text).toContain('• Banana IT');
+    expect(withCount.text).toContain('• Adidas');
 
     // No count is still a coherent sentence, not "undefined offer(s)".
     const withoutCount = renderOpsAlertEvent(
@@ -117,7 +118,9 @@ describe('ops alert catalog', () => {
       {},
     );
     expect(withoutCount.subject).toBe('Offers awaiting review');
-    expect(withoutCount.text).toContain('added new offer(s)');
+    expect(withoutCount.text).toContain(
+      'found new offer(s) waiting for your review',
+    );
   });
 
   // IMPORTANT 3 (final whole-branch review): this alert used to tell the
@@ -136,6 +139,113 @@ describe('ops alert catalog', () => {
       'POST /admin/affiliate/stuck-reservations/clear',
     );
     expect(rendered.text).not.toMatch(/Admin\s*(→|->)\s*Stuck reservations/i);
+  });
+
+  // Restructured for a non-technical reader: a one-line headline, then labelled
+  // detail rows in a fixed order, then one action button. The reader should not
+  // have to find the admin panel themselves.
+  it('renders the withdrawal alert as headline, ordered detail rows, then a CTA', () => {
+    const rendered = renderOpsAlertEvent('ops.withdrawal.requested', {
+      amount: '1,500.00',
+      currency: 'THB',
+      method: 'PromptPay',
+      reference: '68f2a41c9d3e5b7f01a2c4d8',
+      userRef: 'a4c19f',
+      occurredAt: '2026-09-01T07:22:00.000Z',
+    });
+
+    expect(rendered.lines[0]).toBe(
+      'A member submitted a withdrawal request — 1,500.00 THB.',
+    );
+    expect(rendered.rows?.map((r) => r.label)).toEqual([
+      'Withdrawal request',
+      'Requested at',
+      'Method',
+      'Withdrawal id',
+      'Member ref',
+    ]);
+    expect(rendered.cta).toEqual({
+      label: 'Review now',
+      href: 'https://admin.gogocash.co/withdraw/68f2a41c9d3e5b7f01a2c4d8',
+    });
+  });
+
+  it('shows the withdrawal time on the Bangkok clock the team reads', () => {
+    const rendered = renderOpsAlertEvent('ops.withdrawal.requested', {
+      amount: '1,500.00',
+      currency: 'THB',
+      // 07:22 UTC is 14:22 in Bangkok.
+      occurredAt: '2026-09-01T07:22:00.000Z',
+    });
+
+    const requestedAt = rendered.rows?.find((r) => r.label === 'Requested at');
+    expect(requestedAt?.value).toBe('01-09-2026 (14:22)');
+  });
+
+  it('drops a CTA whose record id is missing rather than linking to nowhere', () => {
+    const rendered = renderOpsAlertEvent('ops.withdrawal.requested', {
+      amount: '1,500.00',
+      currency: 'THB',
+    });
+
+    expect(rendered.cta).toBeUndefined();
+  });
+
+  it('describes offers awaiting review in plain words, not a database status', () => {
+    const rendered = renderOpsAlertEvent('ops.offers.pending_review_batch', {
+      count: '3',
+      items: 'Shein SEA, Trip.com, Agoda',
+      reference: '6b069ca3',
+    });
+
+    const prose = [
+      ...rendered.lines,
+      ...(rendered.rows ?? []).map((r) => `${r.label} ${r.value}`),
+    ].join('\n');
+    expect(prose).not.toMatch(/pending_review/);
+    expect(rendered.lines[0]).toBe(
+      'A catalogue sync found 3 offer(s) waiting for your review.',
+    );
+  });
+
+  it('lists each offer awaiting review on its own line', () => {
+    const rendered = renderOpsAlertEvent('ops.offers.pending_review_batch', {
+      count: '3',
+      items: 'Shein SEA, Trip.com, Agoda',
+    });
+
+    expect(rendered.items).toEqual(['Shein SEA', 'Trip.com', 'Agoda']);
+    expect(rendered.text).toContain('• Shein SEA');
+    expect(rendered.text).toContain('• Agoda');
+  });
+
+  // The awaiting-review filter does not exist on the brands table yet, so the
+  // button opens the catalogue list. Tighten this to the filtered URL in the
+  // same change that adds the filter.
+  it('sends the offers reviewer to the brands catalogue', () => {
+    const rendered = renderOpsAlertEvent('ops.offers.pending_review_batch', {
+      count: '3',
+      items: 'Shein SEA',
+    });
+
+    expect(rendered.cta).toEqual({
+      label: 'Review now',
+      href: 'https://admin.gogocash.co/brands',
+    });
+  });
+
+  it('leaves the alerts we have not restructured yet without rows or a CTA', () => {
+    for (const key of OPS_ALERT_EVENT_KEYS) {
+      if (
+        key === 'ops.withdrawal.requested' ||
+        key === 'ops.offers.pending_review_batch'
+      ) {
+        continue;
+      }
+      const rendered = renderOpsAlertEvent(key, { count: '2' });
+      expect(rendered.rows).toBeUndefined();
+      expect(rendered.cta).toBeUndefined();
+    }
   });
 
   it('gives every event a header tag, so internal mail is scannable', () => {

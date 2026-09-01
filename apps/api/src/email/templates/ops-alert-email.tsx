@@ -1,5 +1,12 @@
 import { BrandedLayout } from './branded-layout';
-import { BodyHeading, BodyText, FineText } from './ui';
+import {
+  BodyHeading,
+  BodyText,
+  BulletList,
+  CtaButton,
+  DetailRows,
+  FineText,
+} from './ui';
 
 type Props = {
   logoUrl: string;
@@ -7,6 +14,12 @@ type Props = {
   lines: readonly string[];
   /** Short uppercase context tag for the header, e.g. "Withdrawals". */
   tag: string;
+  /** Labelled facts. Omitted by alerts that have not been restructured. */
+  rows?: readonly { label: string; value: string }[];
+  /** Batch names, one per line. */
+  items?: readonly string[];
+  /** The single action for the reader. Omitted when there is nowhere to send them. */
+  cta?: { label: string; href: string };
 };
 
 /**
@@ -23,7 +36,15 @@ type Props = {
  * Body lines come from `ops-alert-event.catalog.ts`; React escapes each on
  * render, so this is the escaping boundary for interpolated values.
  */
-export function OpsAlertEmail({ logoUrl, subject, lines, tag }: Props) {
+export function OpsAlertEmail({
+  logoUrl,
+  subject,
+  lines,
+  tag,
+  rows,
+  items,
+  cta,
+}: Props) {
   return (
     <BrandedLayout
       logoUrl={logoUrl}
@@ -36,6 +57,9 @@ export function OpsAlertEmail({ logoUrl, subject, lines, tag }: Props) {
       {lines.map((line, i) => (
         <BodyText key={`line-${i}`}>{line}</BodyText>
       ))}
+      {rows && rows.length > 0 ? <DetailRows rows={[...rows]} /> : null}
+      {items && items.length > 0 ? <BulletList items={items} /> : null}
+      {cta ? <CtaButton href={cta.href}>{cta.label}</CtaButton> : null}
       <FineText>
         This is an automated internal GoGoCash operations alert. Do not reply.
       </FineText>

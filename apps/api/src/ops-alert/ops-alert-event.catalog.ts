@@ -52,10 +52,28 @@ export interface OpsAlertVars {
   readonly occurredAt?: string;
 }
 
+/** One labelled fact, rendered as a row in the email's detail box. */
+export interface OpsAlertRow {
+  readonly label: string;
+  readonly value: string;
+}
+
+/** The single action the reader should take, rendered as a button. */
+export interface OpsAlertCta {
+  readonly label: string;
+  readonly href: string;
+}
+
 export interface RenderedOpsAlert {
   readonly subject: string;
   readonly text: string;
   readonly lines: readonly string[];
+  /** Labelled detail rows. Absent for alerts not yet restructured. */
+  readonly rows?: readonly OpsAlertRow[];
+  /** Bulleted names, e.g. the offers in a batch. */
+  readonly items?: readonly string[];
+  /** Absent when the alert has no single destination, or no id to link to. */
+  readonly cta?: OpsAlertCta;
 }
 
 export interface OpsAlertEventDefinition {
@@ -65,6 +83,14 @@ export interface OpsAlertEventDefinition {
   readonly tag: string;
   readonly subject: (vars: OpsAlertVars) => string;
   readonly lines: (vars: OpsAlertVars) => readonly string[];
+  /**
+   * Optional structured detail. An alert that supplies these renders a detail
+   * box and an action button; one that does not renders exactly as before, so
+   * restructuring one alert cannot disturb the others.
+   */
+  readonly rows?: (vars: OpsAlertVars) => readonly OpsAlertRow[];
+  readonly items?: (vars: OpsAlertVars) => readonly string[];
+  readonly cta?: (vars: OpsAlertVars) => OpsAlertCta | undefined;
 }
 
 /** "1,500.00 THB", or a neutral placeholder when the caller passed nothing. */
@@ -73,6 +99,61 @@ function money(vars: OpsAlertVars): string {
   const currency = vars.currency?.trim();
   if (!amount) return 'an unspecified amount';
   return currency ? `${amount} ${currency}` : amount;
+}
+
+/**
+ * `01-09-2026 (14:22)` on the Bangkok clock.
+ *
+ * Callers pass an ISO-8601 UTC timestamp. The team reads these alerts in
+ * Bangkok and the admin panel shows Bangkok, so a UTC time in the email would
+ * be seven hours out of step with the screen the reader opens next — on money.
+ * Returns the input untouched if it is not a parseable timestamp, so a caller
+ * passing something else degrades to prose rather than to "Invalid Date".
+ */
+function bangkokDateTime(value?: string): string {
+  const raw = value?.trim();
+  if (!raw) return '';
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return raw;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Bangkok',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(parsed);
+  const at = (type: string) =>
+    parts.find((part) => part.type === type)?.value ?? '';
+  return `${at('day')}-${at('month')}-${at('year')} (${at('hour')}:${at('minute')})`;
+}
+
+/**
+ * Admin deep link. Read from the environment rather than injected so this
+ * catalog stays dependency-free and unit-testable without Nest, matching the
+ * default in `config/env.config.ts`.
+ */
+function adminUrl(path: string): string {
+  const base = (
+    process.env.ADMIN_APP_URL?.trim() || 'https://admin.gogocash.co'
+  ).replace(/\/+$/, '');
+  return `${base}${path}`;
+}
+
+function optionalRow(label: string, value?: string): readonly OpsAlertRow[] {
+  const trimmed = value?.trim();
+  return trimmed ? [{ label, value: trimmed }] : [];
+}
+
+/** Splits the pre-joined, pre-truncated batch summary back into bullets. */
+function bulletItems(value?: string): readonly string[] {
+  const trimmed = value?.trim();
+  if (!trimmed) return [];
+  return trimmed
+    .split(',')
+    .map((name) => name.trim())
+    .filter((name) => name.length > 0);
 }
 
 function optionalLine(label: string, value?: string): readonly string[] {
@@ -96,13 +177,24 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     tag: 'Withdrawals',
     subject: (vars) => `New withdrawal request — ${money(vars)}`,
     lines: (vars) => [
-      `A member submitted a withdrawal request for ${money(vars)}.`,
-      ...optionalLine('Method', vars.method),
-      ...optionalLine('Withdrawal id', vars.reference),
-      ...optionalLine('Member ref', vars.userRef),
-      ...optionalLine('Requested at', vars.occurredAt),
-      'Review it in Withdraw Management.',
+      `A member submitted a withdrawal request — ${money(vars)}.`,
     ],
+    rows: (vars) => [
+      { label: 'Withdrawal request', value: money(vars) },
+      ...optionalRow('Requested at', bangkokDateTime(vars.occurredAt)),
+      ...optionalRow('Method', vars.method),
+      ...optionalRow('Withdrawal id', vars.reference),
+      ...optionalRow('Member ref', vars.userRef),
+    ],
+    // Lands on this withdrawal's own record, not the queue. Without an id there
+    // is nothing specific to open, so no button is shown rather than one that
+    // dumps the reader on a list to search by hand.
+    cta: (vars) => {
+      const id = vars.reference?.trim();
+      return id
+        ? { label: 'Review now', href: adminUrl(`/withdraw/${id}`) }
+        : undefined;
+    },
   },
   'ops.offers.pending_review_batch': {
     key: 'ops.offers.pending_review_batch',
@@ -114,12 +206,24 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
         ? `${count} offer(s) awaiting review`
         : 'Offers awaiting review';
     },
+    // "pending_review" is the database status, not language an operator who
+    // joined last week can act on. The row labels carry the same meaning.
     lines: (vars) => [
-      `A catalogue sync added ${vars.count?.trim() || 'new'} offer(s) with status pending_review.`,
-      ...optionalLine('Offers', vars.items),
-      ...optionalLine('Batch ref', vars.reference),
-      'Approve or reject them in Brands Management.',
+      `A catalogue sync found ${vars.count?.trim() || 'new'} offer(s) waiting for your review.`,
     ],
+    rows: (vars) => [
+      {
+        label: 'Awaiting review',
+        value: `${vars.count?.trim() || 'new'} offer(s)`,
+      },
+      ...optionalRow('Batch ref', vars.reference),
+    ],
+    items: (vars) => bulletItems(vars.items),
+    // Lands on the catalogue list, not a filtered awaiting-review view: the
+    // brands table has no status filter yet. The email names the offers, so the
+    // reader knows what to look for — but the filter is the real fix, tracked
+    // separately. Point this at it the moment it exists.
+    cta: () => ({ label: 'Review now', href: adminUrl('/brands') }),
   },
   'ops.affiliate.stuck_mint_reservations': {
     key: 'ops.affiliate.stuck_mint_reservations',
@@ -232,9 +336,29 @@ export function renderOpsAlertEvent(
 ): RenderedOpsAlert {
   const definition = OPS_ALERT_EVENT_CATALOG[key];
   const lines = definition.lines(vars).filter((line) => line.trim().length > 0);
+  const rows = definition.rows?.(vars).filter((row) => row.value.trim() !== '');
+  const items = definition.items?.(vars);
+  const cta = definition.cta?.(vars);
+
+  // The plain-text part mirrors the HTML so a text-only client loses nothing:
+  // headline, the same rows, the same bullets, then the button as a bare URL.
+  const textBlocks: string[] = [...lines];
+  if (rows?.length) {
+    textBlocks.push('', ...rows.map((row) => `${row.label} : ${row.value}`));
+  }
+  if (items?.length) {
+    textBlocks.push('Offers:', ...items.map((name) => `• ${name}`));
+  }
+  if (cta) {
+    textBlocks.push('', `${cta.label}: ${cta.href}`);
+  }
+
   return {
     subject: definition.subject(vars),
     lines,
-    text: [...lines, ...SIGN_OFF].join('\n'),
+    ...(rows?.length ? { rows } : {}),
+    ...(items?.length ? { items } : {}),
+    ...(cta ? { cta } : {}),
+    text: [...textBlocks, ...SIGN_OFF].join('\n'),
   };
 }

@@ -103,6 +103,9 @@ export class BrandedEmailRenderer {
     subject: string;
     lines: readonly string[];
     tag: string;
+    rows?: readonly { label: string; value: string }[];
+    items?: readonly string[];
+    cta?: { label: string; href: string };
   }): Promise<string> {
     return renderEmailHtml(
       createElement(OpsAlertEmail, { logoUrl: this.logoUrl, ...opts }),

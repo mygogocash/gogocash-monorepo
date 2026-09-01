@@ -7,6 +7,52 @@ function makeRenderer(
 }
 
 describe('BrandedEmailRenderer', () => {
+  describe('renderOpsAlert', () => {
+    it('renders detail rows and an action button so the reader is not left hunting', async () => {
+      const html = await makeRenderer().renderOpsAlert({
+        subject: 'New withdrawal request — 1,500.00 THB',
+        tag: 'Withdrawals',
+        lines: ['A member submitted a withdrawal request — 1,500.00 THB.'],
+        rows: [
+          { label: 'Withdrawal request', value: '1,500.00 THB' },
+          { label: 'Requested at', value: '01-09-2026 (14:22)' },
+        ],
+        cta: {
+          label: 'Review now',
+          href: 'https://admin.test/withdraw/68f2a41c',
+        },
+      });
+
+      expect(html).toContain('Withdrawal request');
+      expect(html).toContain('01-09-2026 (14:22)');
+      expect(html).toContain('Review now');
+      expect(html).toContain('https://admin.test/withdraw/68f2a41c');
+    });
+
+    it('renders bulleted items for a batch alert', async () => {
+      const html = await makeRenderer().renderOpsAlert({
+        subject: '3 offer(s) awaiting review',
+        tag: 'Catalog',
+        lines: ['A catalogue sync found 3 offer(s) waiting for your review.'],
+        items: ['Shein SEA', 'Trip.com', 'Agoda'],
+      });
+
+      expect(html).toContain('Shein SEA');
+      expect(html).toContain('Agoda');
+    });
+
+    it('renders an alert with no rows, items or CTA exactly as a plain body', async () => {
+      const html = await makeRenderer().renderOpsAlert({
+        subject: 'Scheduled-job owner is down',
+        tag: 'Scheduler',
+        lines: ['The legacy-cron owner has stopped writing its heartbeat.'],
+      });
+
+      expect(html).toContain('stopped writing its heartbeat');
+      expect(html).not.toContain('Review now');
+    });
+  });
+
   describe('renderPdpaExport', () => {
     it('renders the signed download URL and CTA for the link variant (en)', async () => {
       const html = await makeRenderer().renderPdpaExport({

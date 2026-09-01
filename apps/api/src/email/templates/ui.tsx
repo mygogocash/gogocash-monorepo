@@ -91,6 +91,30 @@ export function CodeBox({ code }: { code: string }) {
 }
 
 /** A bordered label/value list for transaction details. */
+/**
+ * Names in a batch alert, one per line. Kept tighter than stacked `BodyText`
+ * so a five-offer list reads as a list rather than five paragraphs.
+ */
+export function BulletList({ items }: { items: readonly string[] }) {
+  return (
+    <Section style={{ margin: '0 0 16px' }}>
+      {items.map((item, i) => (
+        <Text
+          key={`item-${i}`}
+          style={{
+            fontSize: '15px',
+            lineHeight: '1.5',
+            margin: '0 0 4px',
+            color: c.ink,
+          }}
+        >
+          {`\u2022 ${item}`}
+        </Text>
+      ))}
+    </Section>
+  );
+}
+
 export function DetailRows({ rows }: { rows: Array<{ label: string; value: string }> }) {
   return (
     <Section
