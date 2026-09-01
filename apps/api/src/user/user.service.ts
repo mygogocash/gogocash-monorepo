@@ -205,6 +205,35 @@ function validateCanonicalSelfEditableFields(
   return safe;
 }
 
+/**
+ * #2221 — the admin customer list (GET /user) is projected to exactly what the
+ * admin surfaces render, because it used to return unprojected User documents
+ * — birthdate, legal_address, mobile, verified_phone_e164, every federated
+ * provider id, credit fields — to the lowest admin tier, with free-text search
+ * across the whole customer base. The member's own PDPA export is allowlisted
+ * (`PROFILE_EXPORT_FIELDS`); the admin view of the same person must not be
+ * broader.
+ *
+ * The list is what the consumers actually read, verified per surface:
+ * - apps/admin UsersTable: _id, username, email, address (wallet line), market
+ * - apps/admin global search: _id, username, email
+ * - apps/admin-native UsersScreen: _id, username, email
+ * - the PDPA read-audit (`recordAdminRead` -> subject ids): _id
+ *
+ * Inclusion-style on purpose: a field added to the schema later stays OFF this
+ * wire until someone puts it here deliberately. Search predicates are
+ * unaffected — Mongo applies a projection to returned columns, not matching —
+ * so the mobile/address search behaviour is unchanged while neither field
+ * ships back beyond the wallet address the table shows.
+ */
+export const USER_LIST_PROJECTION = {
+  _id: 1,
+  username: 1,
+  email: 1,
+  address: 1,
+  market: 1,
+} as const;
+
 @Injectable()
 export class UserService {
   /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
@@ -305,7 +334,12 @@ export class UserService {
     const scopedQuery = mergeMarketScope(query, access.countrySet);
 
     const [data, total] = await Promise.all([
-      this.userModel.find(scopedQuery).skip(skip).limit(limit).exec(),
+      this.userModel
+        .find(scopedQuery)
+        .select(USER_LIST_PROJECTION)
+        .skip(skip)
+        .limit(limit)
+        .exec(),
       this.userModel.countDocuments(scopedQuery).exec(),
     ]);
 

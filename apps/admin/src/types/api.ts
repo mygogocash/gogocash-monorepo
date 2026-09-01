@@ -130,6 +130,17 @@ export interface Pagination {
 
 // Regular User Types (from /user endpoint)
 
+/**
+ * #2221 — the LIST endpoint (`GET /user`) now projects each row to
+ * `_id, username, email, address, market` (see `USER_LIST_PROJECTION`,
+ * apps/api/src/user/user.service.ts). Every other field below arrives only
+ * from other sources (mock mode, create/update payload typing) or not at all —
+ * `membershipTier` / `subscriptionPlan` / `creditScore` were never populated
+ * by the live API, which is why those columns render "—" outside mock mode.
+ * Do not widen the projection to feed a new column without deciding the
+ * data-minimisation question first: the admin view of a member must not be
+ * broader than the member's own PDPA export.
+ */
 export interface RegularUser {
   _id: string;
   address: string;

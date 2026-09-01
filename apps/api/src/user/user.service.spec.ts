@@ -10,7 +10,7 @@ import {
   ConflictException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { UserService } from './user.service';
+import { USER_LIST_PROJECTION, UserService } from './user.service';
 import { User } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
@@ -39,6 +39,7 @@ describe('UserService', () => {
     findByIdAndUpdate = jest.fn().mockResolvedValue({});
     findById = jest.fn();
     find = jest.fn().mockReturnValue({
+      select: jest.fn().mockReturnThis(),
       skip: jest.fn().mockReturnThis(),
       limit: jest.fn().mockReturnThis(),
       exec: jest.fn().mockResolvedValue([]),
@@ -527,6 +528,49 @@ describe('UserService', () => {
   });
 
   describe('findAll', () => {
+    // #2221 — the list used to return unprojected User documents (birthdate,
+    // legal_address, mobile, verified_phone_e164, provider ids, credit fields)
+    // to the lowest admin tier. The projection is the fix; these specs are the
+    // lock. The allowlist is exactly what the admin surfaces render: the web
+    // users table reads _id/username/email/address/market, admin-native reads
+    // _id/username/email, and the PDPA read-audit needs _id.
+    it('findAll > projects the list to the admin-rendered allowlist, nothing more', async () => {
+      await service.findAll(1, 10, '');
+
+      const chain = find.mock.results[0].value as {
+        select: jest.Mock;
+      };
+      expect(chain.select).toHaveBeenCalledWith(USER_LIST_PROJECTION);
+      // Inclusion-style, so a new sensitive field added to the schema stays
+      // off this wire by default instead of leaking until someone notices.
+      expect(USER_LIST_PROJECTION).toEqual({
+        _id: 1,
+        username: 1,
+        email: 1,
+        address: 1,
+        market: 1,
+      });
+    });
+
+    it('findAll > the allowlist carries no identity, contact or credit field', () => {
+      for (const field of [
+        'id_card',
+        'passport',
+        'birthdate',
+        'legal_address',
+        'mobile',
+        'verified_phone_e164',
+        'id_password',
+        'id_google',
+        'id_facebook',
+        'id_firebase',
+        'credit_score',
+        'credit_tier',
+      ]) {
+        expect(USER_LIST_PROJECTION).not.toHaveProperty(field);
+      }
+    });
+
     it('findAll > given regex metacharacters > then search input is escaped literally', async () => {
       await service.findAll(1, 10, '  a.*  ');
 
