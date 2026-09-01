@@ -1143,5 +1143,12 @@
   "spendCategoryEmojiHint": "แตะแล้วเลือกอีโมจิจากแป้นพิมพ์ เว้นว่างไว้จะใช้ป้ายธรรมดา",
   "spendCategoryColour": "สี",
   "spendCategoryAdd": "เพิ่มหมวดนี้",
-  "spendCategoryAddFailed": "เพิ่มหมวดไม่สำเร็จ ลองใหม่อีกครั้ง"
+  "spendCategoryAddFailed": "เพิ่มหมวดไม่สำเร็จ ลองใหม่อีกครั้ง",
+  "referrerInviteCardInvitedYou": "{name} ชวนคุณ",
+  "referrerInviteCardAvatarAlt": "รูปโปรไฟล์ของ {name}",
+  "linkEmailResendCountdown": "ส่งอีกครั้งใน {seconds} วินาที",
+  "linkEmailResendCode": "ส่งรหัสอีกครั้ง",
+  "linkEmailSpamFolderHint": "ยังไม่ได้รับรหัส? ตรวจสอบในโฟลเดอร์สแปม แล้วส่งอีกครั้ง — รหัสล่าสุดเท่านั้นที่ใช้ได้",
+  "referralStatusWaitingForPhone": "รอยืนยันเบอร์โทร",
+  "authBreakoutOpeningSafari": "กำลังเปิด Safari เพื่อดำเนินการต่อด้วย {provider}"
 }

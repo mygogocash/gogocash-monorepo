@@ -1066,5 +1066,12 @@
   "spendCategoryEmojiHint": "Chạm và chọn biểu tượng từ bàn phím. Để trống thì dùng thẻ thường.",
   "spendCategoryColour": "Màu",
   "spendCategoryAdd": "Thêm danh mục này",
-  "spendCategoryAddFailed": "Không thêm được danh mục. Thử lại."
+  "spendCategoryAddFailed": "Không thêm được danh mục. Thử lại.",
+  "referrerInviteCardInvitedYou": "{name} đã mời bạn",
+  "referrerInviteCardAvatarAlt": "Ảnh đại diện của {name}",
+  "linkEmailResendCountdown": "Gửi lại sau {seconds} giây",
+  "linkEmailResendCode": "Gửi lại mã",
+  "linkEmailSpamFolderHint": "Chưa nhận được mã? Hãy kiểm tra thư mục spam rồi gửi lại — chỉ mã mới nhất mới dùng được.",
+  "referralStatusWaitingForPhone": "Đang chờ xác minh số điện thoại",
+  "authBreakoutOpeningSafari": "Đang mở Safari để hoàn tất với {provider}"
 }

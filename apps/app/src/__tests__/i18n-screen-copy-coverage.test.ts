@@ -716,3 +716,34 @@ describe("i18n screen copy coverage — CustomerPrivacyNoticeScreen", () => {
     expectAllTranslatedToThai(["Privacy Notice"]);
   });
 });
+
+/**
+ * #2245 — the referral and email sign-up-code copy from #2208 and #2212. None
+ * of these screens had a case here, which is exactly why the full suite stayed
+ * green while five strings shipped English-only to a Thai-first market.
+ *
+ * Vietnamese is asserted alongside Thai for this block. The rest of this file
+ * checks Thai only, so a vi gap elsewhere is still invisible — worth widening,
+ * but widening it wholesale would fail on the vi catalog's existing 77-key
+ * shortfall rather than on anything this change introduced.
+ */
+function expectAllTranslatedToThaiAndVietnamese(
+  strings: readonly string[],
+): void {
+  expect(strings.filter((s) => translateCopy(s, "th") === s)).toEqual([]);
+  expect(strings.filter((s) => translateCopy(s, "vi") === s)).toEqual([]);
+}
+
+describe("i18n screen copy coverage — referral invite and email sign-up codes", () => {
+  it("translates the invite card, resend controls and breakout toast", () => {
+    expectAllTranslatedToThaiAndVietnamese([
+      "{name} invited you",
+      "{name}'s profile picture",
+      "Send again in {seconds}s",
+      "Send the code again",
+      "No code yet? Check your spam folder, then send it again — the newest code is the one that works.",
+      "Waiting for phone",
+      "Opening Safari to finish with {provider}",
+    ]);
+  });
+});

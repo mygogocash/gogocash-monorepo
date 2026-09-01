@@ -1909,9 +1909,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             // Say it before the screen changes under them: an unexplained jump
             // into another browser reads as the app breaking.
             toastCtx?.show(
-              tc(
-                `Opening Safari to finish with ${socialProviderLabel(provider.id)}`,
-              ),
+              tc("Opening Safari to finish with {provider}", {
+                provider: socialProviderLabel(provider.id),
+              }),
               { durationMs: AUTH_SOCIAL_TOAST_DURATION_MS },
             );
             if (

@@ -241,7 +241,9 @@ export function CustomerProfileLinkEmailScreen() {
         >
           <Text style={styles.secondaryButtonText}>
             {resendSecondsRemaining > 0
-              ? tc(`Send again in ${resendSecondsRemaining}s`)
+              ? tc("Send again in {seconds}s", {
+                  seconds: resendSecondsRemaining,
+                })
               : codeSent
                 ? tc("Send the code again")
                 : tc(lineMiniAppLinkEmailSendCode)}
