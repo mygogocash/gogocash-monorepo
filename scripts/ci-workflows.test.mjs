@@ -237,6 +237,37 @@ test('app-web nginx runtime upgrades Alpine openssl past CVE-2026-14456', () => 
   }
 });
 
+test('app-web nginx runtime upgrades Alpine expat past CVE-2026-66046/76641', () => {
+  // Trivy's database picked these up on 2026-09-01 and the app-web candidate
+  // scan started failing between 14:09 and 14:46 Bangkok — nothing in the repo
+  // changed. nginx:alpine ships libexpat 2.8.2-r0; Alpine v3.24 has 2.8.4-r0.
+  //
+  // A failed scan is not cosmetic: images.yml refuses to publish the digest, so
+  // the preview app stops moving entirely and every later commit looks stuck.
+  for (const file of [
+    'apps/app/Dockerfile.web',
+    'apps/app/Dockerfile.web.depot',
+    'apps/app/Dockerfile.web.railway',
+  ]) {
+    const source = read(file);
+    const lastFrom = source.lastIndexOf('\nFROM nginx:alpine\n');
+    assert.notEqual(lastFrom, -1, `${file} must declare an nginx:alpine runtime stage`);
+    const runtime = source.slice(lastFrom);
+    assert.match(
+      runtime,
+      /apk add --no-cache --upgrade [^\n]*\blibexpat\b/,
+      `${file} runtime must upgrade libexpat to 2.8.4-r0 (CVE-2026-66046, CVE-2026-76641)`,
+    );
+    const userNginx = runtime.search(/^USER nginx\s*$/m);
+    if (userNginx !== -1) {
+      assert.ok(
+        runtime.search(/apk add --no-cache --upgrade [^\n]*\blibexpat\b/) < userNginx,
+        `${file} must upgrade expat before dropping to USER nginx`,
+      );
+    }
+  }
+});
+
 test('local E2E Mongo pins the supported 8.0 patch and immutable image digest', () => {
   assert.match(
     read(E2E_COMPOSE),
