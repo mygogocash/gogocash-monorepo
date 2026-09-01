@@ -3893,6 +3893,56 @@ describe('PointService', () => {
       }) as never;
 
     /**
+     * Phase 1 — GGQ is the core monthly feature and runs one at a time
+     * (1st 00:01 to last day 23:59, never overlapping). Nothing enforced that:
+     * overlap protection existed ONLY in the revision preflight, so two quests
+     * created directly could both go live. The customer read returns a single
+     * quest sorted by newest start, so the older one would simply vanish from
+     * the app with no error anywhere.
+     *
+     * Written as a per-window check now so that when sponsor quests arrive
+     * (which MAY overlap each other) the rule narrows by quest type rather
+     * than needing to be rewritten.
+     */
+    /**
+     * updateQuestCampaign delegates into createQuest with `_id` set, so the
+     * same overlap check guards editing. Without excluding the quest being
+     * edited it would collide with ITSELF and no campaign could ever be saved
+     * twice — the check must skip its own row.
+     */
+    it('given an edit of an existing quest > then the overlap check excludes that quest', async () => {
+      questModel.findOne.mockReturnValue(makeQuery(null));
+      const questIdHex = '6942b79d7b9f8214ada6eed5';
+
+      await service
+        .updateQuestCampaign(questIdHex, dto() as never, allFiles())
+        .catch(() => undefined);
+
+      const overlapCall = questModel.findOne.mock.calls
+        .map((call: unknown[]) => call[0] as Record<string, unknown>)
+        .find((filter) => filter && '_id' in filter && 'end_date' in filter);
+      expect(overlapCall).toBeDefined();
+      expect(String((overlapCall!._id as { $ne: unknown }).$ne)).toBe(
+        questIdHex,
+      );
+    });
+
+    it('given another quest already covers these dates > then creation is refused instead of running two at once', async () => {
+      questModel.findOne.mockReturnValue(
+        makeQuery({ _id: 'existing-quest', name: 'GGQ September 2026' }),
+      );
+
+      await expect(
+        service.createQuest(dto(), allFiles()),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({ code: 'QUEST_WINDOW_OVERLAP' }),
+      });
+
+      expect(questMediaWrite.execute).not.toHaveBeenCalled();
+    });
+
+    /**
      * GGQ is the core monthly feature; GoGoPass is a paid add-on for some
      * members. The create path used to call assertGoGoPassQuestCompatible({})
      * — an EMPTY record, so it inspected nothing and could never pass while

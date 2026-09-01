@@ -95,6 +95,10 @@ import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.sch
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { activeQuestFilter } from './quest-active-filter';
 import { questConfigWarnings } from './quest-config-warnings';
+import {
+  overlappingQuestFilter,
+  questWindowOverlapConflict,
+} from './quest-window-overlap';
 import { questCoveringRangeFilter } from './quest-range-containment';
 import {
   QUEST_DIRECT_CREATE_DISABLED,
@@ -2958,6 +2962,27 @@ export class PointService {
     const questId = createQuestDto._id
       ? requireObjectId(String(createQuestDto._id), 'quest id')
       : deterministicQuestId(requestKey);
+
+    // One live campaign at a time. Overlap protection previously existed ONLY
+    // in the revision preflight, so two quests created from the admin form
+    // could both cover the same dates — and because every customer read takes
+    // the newest by start_date, the older one would vanish from the app with
+    // no error raised anywhere. Checked before media upload and persistence so
+    // a rejected window never leaves an orphaned banner in storage.
+    const overlapping = (await this.questModel
+      .findOne(
+        overlappingQuestFilter(
+          new Date(createQuestDto.start_date),
+          new Date(createQuestDto.end_date),
+          { excludeQuestId: questId },
+        ),
+      )
+      .lean()) as { name?: unknown } | null;
+    if (overlapping) {
+      throw questWindowOverlapConflict(
+        typeof overlapping.name === 'string' ? overlapping.name : null,
+      );
+    }
 
     // Validate and decode the complete selected set before media preparation,
     // durable intent creation, object storage, or quest persistence. Banner
