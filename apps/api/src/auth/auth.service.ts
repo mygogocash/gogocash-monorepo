@@ -503,6 +503,7 @@ export class AuthService {
         id: payload.id,
         username: payload.username,
         market: payload.market,
+        referral_id: payload.referral_id,
         age_attested: payload.age_attested,
         terms_version: payload.terms_version,
         terms_content_sha256: payload.terms_content_sha256,
@@ -539,6 +540,7 @@ export class AuthService {
       terms_content_sha256?: string;
     } = {},
     market?: string,
+    referral_id?: string,
   ) {
     try {
       const telegramMiniAppBotToken = this.getTelegramMiniAppBotToken();
@@ -591,6 +593,7 @@ export class AuthService {
         id: tgUser.id,
         username: tgUser.username || '',
         market,
+        referral_id,
         age_attested: ageAttested,
         ...termsEvidence,
       });
@@ -812,15 +815,16 @@ export class AuthService {
   }
 
   async verifyTelegramAuth(data: TelegramAuthDto): Promise<boolean> {
-    // age_attested / market are GoGoCash sibling fields — never part of
-    // Telegram's HMAC. Any new sibling field MUST be stripped here or every
-    // widget login sending it fails verification.
+    // age_attested / market / referral_id are GoGoCash sibling fields — never
+    // part of Telegram's HMAC. Any new sibling field MUST be stripped here or
+    // every widget login sending it fails verification.
     const {
       hash,
       age_attested: _ageAttested,
       terms_version: _termsVersion,
       terms_content_sha256: _termsContentSha256,
       market: _market,
+      referral_id: _referralId,
       ...payload
     } = data;
     const telegramLoginBotToken = this.getTelegramLoginBotToken();

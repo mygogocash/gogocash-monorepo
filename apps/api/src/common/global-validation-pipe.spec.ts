@@ -279,7 +279,7 @@ describe('global ValidationPipe wiring (#46 whitelist)', () => {
       400,
     ));
 
-  it.each(['email', 'referral_id', 'country'])(
+  it.each(['email', 'country'])(
     'rejects unsigned TelegramAuthDto metadata field %s',
     (field) =>
       expectStatus(
@@ -295,6 +295,18 @@ describe('global ValidationPipe wiring (#46 whitelist)', () => {
         400,
       ),
   );
+
+  it('accepts TelegramAuthDto sibling referral_id without putting it in the HMAC', () =>
+    request(app.getHttpServer())
+      .post('/pipe-test/telegram')
+      .send({
+        id: 12345,
+        first_name: 'Ada',
+        auth_date: 1_700_000_000,
+        hash: 'abc123',
+        referral_id: 'K7M2QX',
+      })
+      .expect(201));
 
   it('rejects TelegramAuthDto bodies missing required fields', () =>
     expectStatus(

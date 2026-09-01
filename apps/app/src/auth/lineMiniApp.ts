@@ -174,12 +174,19 @@ export function startLineMiniAppAutoLogin(options?: {
         return false;
       }
 
+      const { consumePendingReferralId, peekPendingReferralId } =
+        await import("@mobile/auth/pendingReferral");
+      const referralId = (await peekPendingReferralId()) ?? undefined;
       const session = await exchangeLineAuth({
         accessToken: lineCredential.accessToken,
         apiUrl,
         fetchImpl: options?.fetchImpl,
         profile: lineCredential.profile,
+        referralId,
       });
+      if (referralId && session.is_new_user === true) {
+        await consumePendingReferralId();
+      }
       return runMobileAuthTransition(async () => {
         if (!isMobileAuthIntentCurrent(intentGeneration)) {
           return false;

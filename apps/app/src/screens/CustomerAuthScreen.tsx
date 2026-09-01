@@ -1784,6 +1784,8 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           }
           const telegramAgeAttested =
             ageAttested || peekPendingAgeAttestation();
+          const telegramReferralId =
+            (await peekPendingReferralId()) ?? undefined;
           const payload = await requestTelegramLogin(getTelegramBotId());
           const session = await exchangeTelegramAuth({
             ...(telegramAgeAttested
@@ -1791,9 +1793,13 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
               : {}),
             apiUrl: env.apiUrl,
             payload,
+            referralId: telegramReferralId,
           });
           if (telegramAgeAttested) {
             consumePendingAgeAttestation();
+          }
+          if (telegramReferralId && session.is_new_user === true) {
+            await consumePendingReferralId();
           }
           await completeSocialSession(session, intentGeneration);
         } catch (error) {
@@ -1832,12 +1838,17 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           if (await blockCreateAccountIfPlayAgeRequires()) {
             return;
           }
+          const walletReferralId = (await peekPendingReferralId()) ?? undefined;
           const session = await signInWithMiniPaySiwe({
             ...(isCreateAccountSurface && ageAttested
               ? { ageAttested: true, termsEvidence: registrationTermsEvidence }
               : {}),
             apiUrl: env.apiUrl,
+            referralId: walletReferralId,
           });
+          if (walletReferralId && session.is_new_user === true) {
+            await consumePendingReferralId();
+          }
           await completeSocialSession(session, intentGeneration);
         } catch (error) {
           const kind = toSendErrorKind(error);

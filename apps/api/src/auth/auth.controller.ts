@@ -466,6 +466,7 @@ export class AuthController {
         terms_content_sha256: body.terms_content_sha256,
       },
       body.market,
+      body.referral_id,
     );
     await this.notifyNewSignIn(user, 'telegram_miniapp');
     await this.linkPdpaConsentIfPresent(req, user.user?._id?.toString());

@@ -58,10 +58,49 @@ describe("telegram login > exchangeTelegramAuth", () => {
 
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://api.dev.gogocash.co/auth/log-in/telegram");
-    expect(
-      (init.headers as Record<string, string>)["X-PDPA-Consent-ID"],
-    ).toBe("install-telegram");
+    expect((init.headers as Record<string, string>)["X-PDPA-Consent-ID"]).toBe(
+      "install-telegram",
+    );
     expect(JSON.parse(String(init.body))).toEqual(telegramPayload);
+  });
+
+  it("exchangeTelegramAuth > given a referral id > then forwards it as referral_id", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: () => Promise.resolve(okResponse),
+      ok: true,
+      status: 201,
+    } as unknown as Response);
+
+    await exchangeTelegramAuth({
+      apiUrl: "https://api.dev.gogocash.co",
+      fetchImpl,
+      payload: telegramPayload,
+      referralId: "K7M2QX",
+    });
+
+    const body = JSON.parse(
+      String((fetchImpl.mock.calls[0][1] as { body: string }).body),
+    ) as Record<string, unknown>;
+    expect(body.referral_id).toBe("K7M2QX");
+  });
+
+  it("exchangeTelegramAuth > given no referral id > then omits referral_id entirely", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: () => Promise.resolve(okResponse),
+      ok: true,
+      status: 201,
+    } as unknown as Response);
+
+    await exchangeTelegramAuth({
+      apiUrl: "https://api.dev.gogocash.co",
+      fetchImpl,
+      payload: telegramPayload,
+    });
+
+    const body = JSON.parse(
+      String((fetchImpl.mock.calls[0][1] as { body: string }).body),
+    ) as Record<string, unknown>;
+    expect(body).not.toHaveProperty("referral_id");
   });
 
   it("maps the backend provider into the persisted session", async () => {

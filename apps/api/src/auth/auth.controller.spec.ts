@@ -751,12 +751,40 @@ describe('AuthController', () => {
           terms_version: undefined,
         },
         undefined,
+        undefined,
       );
       expect(res.body).toMatchObject({
         message: 'Login successful!',
         token: 'jwt',
         auth_flow: 'login',
       });
+    });
+
+    it('given a sibling referral_id > forwards it as the fifth argument', async () => {
+      const initData =
+        'query_id=AA&user=%7B%22id%22%3A1%7D&auth_date=1700000000&hash=abc';
+      authService.signInTelegramMiniApp.mockResolvedValue({
+        token: 'jwt',
+        user: { _id: 'u1', provider: 'telegram' },
+        is_new_user: true,
+        auth_flow: 'register',
+      });
+
+      const res = await request(miniApp.getHttpServer())
+        .post('/auth/log-in/telegram-miniapp')
+        .send({ initData, referral_id: 'K7M2QX' });
+
+      expect(res.status).toBe(201);
+      expect(authService.signInTelegramMiniApp).toHaveBeenCalledWith(
+        initData,
+        undefined,
+        {
+          terms_content_sha256: undefined,
+          terms_version: undefined,
+        },
+        undefined,
+        'K7M2QX',
+      );
     });
 
     it('given a missing initData > rejects with 400 before AuthService is called', async () => {
