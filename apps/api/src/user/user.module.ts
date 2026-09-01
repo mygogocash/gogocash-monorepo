@@ -39,6 +39,7 @@ import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.se
 import { ProductAccessModule } from 'src/product-access/product-access.module';
 import { SpendModule } from 'src/spend/spend.module';
 import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
+import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 
 @Module({
   imports: [
@@ -61,6 +62,7 @@ import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
     SpendModule,
     SupportInboxModule,
     ProductAccessModule,
+    AdminActivityModule,
   ],
   controllers: [UserController],
   providers: [

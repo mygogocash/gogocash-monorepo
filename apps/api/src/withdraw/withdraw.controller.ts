@@ -50,6 +50,8 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
 import { RequirePermission } from 'src/admin/permissions.decorator';
 import { requireAdminActor } from 'src/admin/activity/admin-activity.actor';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import { recordAdminRead } from 'src/admin/activity/admin-activity-read';
 import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-reward.dto';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
@@ -82,6 +84,7 @@ export class WithdrawController {
   constructor(
     private readonly withdrawService: WithdrawService,
     private readonly userContactOtpService: UserContactOtpService,
+    private readonly adminActivity: AdminActivityService,
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
@@ -179,15 +182,24 @@ export class WithdrawController {
   @Roles('viewer')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @AdminReadOperation()
   @Post('check-admin/:userId')
   async checkWithdrawGGCAdmin(
     @Req() req: Request,
     @Param('userId') userId: string,
   ) {
-    return this.withdrawService.checkWithdraw(
+    const result = await this.withdrawService.checkWithdraw(
       userId,
       await this.resolveAccess(req),
     );
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'withdraw.user_summary_viewed',
+      entity_type: 'user',
+      entity_id: userId,
+      summary: 'Viewed customer withdrawal eligibility',
+      result,
+    });
+    return result;
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
@@ -209,10 +221,18 @@ export class WithdrawController {
     @Req() req: Request,
     @Param('userId') userId: string,
   ) {
-    return this.withdrawService.listCheckWithdrawNew(
+    const result = await this.withdrawService.listCheckWithdrawNew(
       userId,
       await this.resolveAccess(req),
     );
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'withdraw.user_summary_viewed',
+      entity_type: 'user',
+      entity_id: userId,
+      summary: 'Viewed customer withdrawal summary',
+      result,
+    });
+    return result;
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
@@ -235,11 +255,19 @@ export class WithdrawController {
     @Req() req: Request,
     @Param('userId') userId: string,
   ) {
-    return this.withdrawService.checkWithdrawMyCashback(
+    const result = await this.withdrawService.checkWithdrawMyCashback(
       userId,
       undefined,
       await this.resolveAccess(req),
     );
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'withdraw.user_summary_viewed',
+      entity_type: 'user',
+      entity_id: userId,
+      summary: 'Viewed customer MyCashback withdrawal check',
+      result,
+    });
+    return result;
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)

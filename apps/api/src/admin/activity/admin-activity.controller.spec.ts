@@ -38,4 +38,13 @@ describe('AdminActivityController contract', () => {
     await expect(validate(dto)).resolves.toEqual([]);
     expect(dto).toMatchObject({ page: 2, limit: 50, search: 'coupon' });
   });
+
+  it('transforms include_reads from a query string', async () => {
+    const dto = plainToInstance(ListAdminActivityQueryDto, {
+      include_reads: 'true',
+    });
+
+    await expect(validate(dto)).resolves.toEqual([]);
+    expect(dto.include_reads).toBe(true);
+  });
 });

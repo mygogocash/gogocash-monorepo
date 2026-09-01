@@ -44,6 +44,20 @@ export class AdminActivityEvent {
 
   @Prop({ type: Object, required: false, default: {} })
   metadata?: Record<string, unknown>;
+
+  /**
+   * `read` on access-log rows so Platform Activity can exclude them.
+   * Mutation rows omit the field (treated as write).
+   */
+  @Prop({ type: String, required: false, enum: ['read', 'write'] })
+  access_kind?: 'read' | 'write';
+
+  /**
+   * TTL deadline for read events only. Mutation rows leave this unset so
+   * Mongo's TTL sweeper never touches the forensic mutation log.
+   */
+  @Prop({ type: Date, required: false })
+  expire_at?: Date;
 }
 
 export const AdminActivityEventSchema =
@@ -57,3 +71,16 @@ AdminActivityEventSchema.index({
   occurred_at: -1,
 });
 AdminActivityEventSchema.index({ action: 1, occurred_at: -1 });
+AdminActivityEventSchema.index({ access_kind: 1, occurred_at: -1 });
+AdminActivityEventSchema.index({
+  'metadata.subject_ids': 1,
+  occurred_at: -1,
+});
+AdminActivityEventSchema.index(
+  { expire_at: 1 },
+  {
+    name: 'ttl_admin_activity_read_event',
+    expireAfterSeconds: 0,
+    sparse: true,
+  },
+);

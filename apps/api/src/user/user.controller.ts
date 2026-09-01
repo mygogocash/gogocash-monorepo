@@ -31,6 +31,8 @@ import { Types } from 'mongoose';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import { recordAdminRead } from 'src/admin/activity/admin-activity-read';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
 import { ApiBearerAuth, ApiResponse, ApiSecurity } from '@nestjs/swagger';
@@ -46,6 +48,7 @@ export class UserController {
   constructor(
     private readonly userService: UserService,
     private readonly myCashbackClaimService: MyCashbackClaimService,
+    private readonly adminActivity: AdminActivityService,
     @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
@@ -188,7 +191,8 @@ export class UserController {
     stream.pipe(res);
   }
 
-  @UseGuards(AuthAdminGuard, RolesGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('viewer')
@@ -208,7 +212,22 @@ export class UserController {
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
-    return this.userService.findAll(page, limit, search, market, access);
+    const result = await this.userService.findAll(
+      page,
+      limit,
+      search,
+      market,
+      access,
+    );
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'user.list_viewed',
+      entity_type: 'user',
+      summary: 'Viewed customer list',
+      search,
+      result,
+      market,
+    });
+    return result;
   }
 
   // DECLARED BEFORE `@Patch(':id')` ON PURPOSE. Nest matches routes in
@@ -269,7 +288,15 @@ export class UserController {
     const access = this.adminScope
       ? await this.adminScope.resolveFromRequest(req)
       : HQ_ACCESS;
-    return this.userService.getBalanceMyCashback(id, access);
+    const result = await this.userService.getBalanceMyCashback(id, access);
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'user.balance_viewed',
+      entity_type: 'user',
+      entity_id: id,
+      summary: 'Viewed customer MyCashback balance',
+      result,
+    });
+    return result;
   }
 
   // #810 — claim a MyCashback account by PROVING possession of the contact

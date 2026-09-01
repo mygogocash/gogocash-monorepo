@@ -35,6 +35,7 @@ import { ROLES_KEY } from 'src/admin/roles.decorator';
 import { PERMISSIONS_KEY } from 'src/admin/permissions.decorator';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 
 /**
  * The controller is a thin authorization/identity boundary in front of
@@ -200,6 +201,10 @@ describe('WithdrawController unsupported mutation routes (HTTP)', () => {
             updateWithdrawUser: jest.fn(),
           },
         },
+        {
+          provide: AdminActivityService,
+          useValue: { appendRead: jest.fn().mockResolvedValue(undefined) },
+        },
       ],
     })
       .overrideGuard(FirebaseAuthGuard)
@@ -241,9 +246,11 @@ describe('WithdrawController unsupported mutation routes (HTTP)', () => {
 describe('WithdrawController', () => {
   let controller: WithdrawController;
   let service: jest.Mocked<Partial<WithdrawService>>;
+  let adminActivity: { appendRead: jest.Mock };
 
   beforeEach(async () => {
     service = makeService();
+    adminActivity = { appendRead: jest.fn().mockResolvedValue(undefined) };
     const moduleRef: TestingModule = await Test.createTestingModule({
       controllers: [WithdrawController],
       providers: [
@@ -255,6 +262,10 @@ describe('WithdrawController', () => {
             verifyOtp: jest.fn(),
             updateWithdrawUser: jest.fn(),
           },
+        },
+        {
+          provide: AdminActivityService,
+          useValue: adminActivity,
         },
       ],
     })
@@ -364,6 +375,12 @@ describe('WithdrawController', () => {
         HQ_ACCESS,
       );
       expect(service.checkWithdraw).not.toHaveBeenCalledWith('admin-1');
+      expect(adminActivity.appendRead).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'withdraw.user_summary_viewed',
+          entity_id: 'target-user',
+        }),
+      );
     });
   });
 
@@ -381,6 +398,12 @@ describe('WithdrawController', () => {
       expect(service.listCheckWithdrawNew).toHaveBeenCalledWith(
         'target-user',
         HQ_ACCESS,
+      );
+      expect(adminActivity.appendRead).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'withdraw.user_summary_viewed',
+          entity_id: 'target-user',
+        }),
       );
     });
   });
@@ -826,6 +849,15 @@ describe('WithdrawController', () => {
       Reflect.getMetadata(
         ADMIN_READ_OPERATION_KEY,
         WithdrawController.prototype.checkWithdrawMyCashbackAdmin,
+      ),
+    ).toBe(true);
+  });
+
+  it('marks the native GGC eligibility POST as read-only for the session gate', () => {
+    expect(
+      Reflect.getMetadata(
+        ADMIN_READ_OPERATION_KEY,
+        WithdrawController.prototype.checkWithdrawGGCAdmin,
       ),
     ).toBe(true);
   });

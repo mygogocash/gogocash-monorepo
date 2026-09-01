@@ -1,0 +1,258 @@
+import { requireAdminActor } from './admin-activity.actor';
+
+/**
+ * Admin access-log retention for read events. Mutation rows stay immortal.
+ *
+ * 90 days matches GoGoTrack detection-event retention and is enough for the
+ * 72-hour PDPA s.37(4) clock only if the breach is noticed immediately. A year
+ * is the first bound that still has the log after a missed quarterly review.
+ * Raising it needs a justification in the schema spec, same as detection TTL.
+ */
+export const ADMIN_READ_EVENT_RETENTION_DAYS = 365;
+
+export const ADMIN_READ_ACTIONS = [
+  'user.list_viewed',
+  'user.balance_viewed',
+  'usermycashback.list_viewed',
+  'usermycashback.detail_viewed',
+  'withdraw.list_viewed',
+  'withdraw.user_summary_viewed',
+] as const;
+
+export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];
+
+export type AppendReadInput = {
+  actor_id: string;
+  actor_label: string;
+  action: AdminReadAction;
+  entity_type: string;
+  entity_id?: string;
+  summary: string;
+  metadata?: Record<string, unknown>;
+};
+
+type ReadAuditSink = {
+  appendRead(input: AppendReadInput): Promise<void>;
+};
+
+export const ADMIN_READ_QUERY_KINDS = [
+  'empty',
+  'objectid',
+  'email',
+  'phone',
+  'text',
+] as const;
+
+export type AdminReadQueryKind = (typeof ADMIN_READ_QUERY_KINDS)[number];
+
+const READ_METADATA_KEYS = new Set([
+  'result_count',
+  'page',
+  'limit',
+  'query_kind',
+  'query_len',
+  'subject_ids',
+  'market',
+]);
+
+const MAX_SUBJECT_IDS = 100;
+
+const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
+
+export function isAdminReadAction(action: string): action is AdminReadAction {
+  return (ADMIN_READ_ACTIONS as readonly string[]).includes(action);
+}
+
+export function readExpireAt(now = new Date()): Date {
+  return new Date(
+    now.getTime() + ADMIN_READ_EVENT_RETENTION_DAYS * 24 * 60 * 60 * 1000,
+  );
+}
+
+export function classifyAdminSearch(search: string | undefined): {
+  query_kind: AdminReadQueryKind;
+  query_len: number;
+} {
+  const trimmed = String(search ?? '').trim();
+  if (!trimmed) {
+    return { query_kind: 'empty', query_len: 0 };
+  }
+  if (OBJECT_ID_HEX.test(trimmed)) {
+    return { query_kind: 'objectid', query_len: trimmed.length };
+  }
+  if (trimmed.includes('@')) {
+    return { query_kind: 'email', query_len: trimmed.length };
+  }
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length >= 8) {
+    return { query_kind: 'phone', query_len: trimmed.length };
+  }
+  return { query_kind: 'text', query_len: trimmed.length };
+}
+
+export function subjectIdsFrom(
+  result: unknown,
+  field: '_id' | 'user_id' = '_id',
+  cap = MAX_SUBJECT_IDS,
+): string[] {
+  const rows = rowsFrom(result);
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const row of rows) {
+    const value = valueAt(row, field);
+    const id = stringifyId(value);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+    if (ids.length >= cap) break;
+  }
+  return ids;
+}
+
+export function sanitizeReadMetadata(
+  metadata: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
+    return {};
+  }
+  const clean: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(metadata)) {
+    if (!READ_METADATA_KEYS.has(key)) continue;
+    if (key === 'subject_ids') {
+      clean.subject_ids = sanitizeSubjectIds(value);
+      continue;
+    }
+    if (key === 'query_kind') {
+      if (
+        typeof value === 'string' &&
+        (ADMIN_READ_QUERY_KINDS as readonly string[]).includes(value)
+      ) {
+        clean.query_kind = value;
+      }
+      continue;
+    }
+    if (
+      key === 'result_count' ||
+      key === 'page' ||
+      key === 'limit' ||
+      key === 'query_len'
+    ) {
+      if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+        clean[key] = Math.floor(value);
+      }
+      continue;
+    }
+    if (key === 'market' && typeof value === 'string' && value.trim()) {
+      clean.market = value.trim().slice(0, 8);
+    }
+  }
+  return clean;
+}
+
+export function buildReadMetadata(input: {
+  search?: string;
+  result?: unknown;
+  subjectField?: '_id' | 'user_id';
+  market?: string;
+}): Record<string, unknown> {
+  const query = classifyAdminSearch(input.search);
+  const rows = rowsFrom(input.result);
+  const pagination =
+    input.result &&
+    typeof input.result === 'object' &&
+    !Array.isArray(input.result)
+      ? (
+          input.result as {
+            pagination?: { page?: unknown; limit?: unknown; total?: unknown };
+          }
+        ).pagination
+      : undefined;
+  return sanitizeReadMetadata({
+    result_count:
+      typeof pagination?.total === 'number' ? pagination.total : rows.length,
+    page: typeof pagination?.page === 'number' ? pagination.page : undefined,
+    limit: typeof pagination?.limit === 'number' ? pagination.limit : undefined,
+    query_kind: query.query_kind,
+    query_len: query.query_len,
+    subject_ids: subjectIdsFrom(input.result, input.subjectField ?? '_id'),
+    market: input.market,
+  });
+}
+
+export async function recordAdminRead(
+  activity: ReadAuditSink,
+  request: unknown,
+  details: {
+    action: AdminReadAction;
+    entity_type: string;
+    entity_id?: string;
+    summary: string;
+    search?: string;
+    result?: unknown;
+    subjectField?: '_id' | 'user_id';
+    market?: string;
+  },
+): Promise<void> {
+  const actor = requireAdminActor(request);
+  await activity.appendRead({
+    actor_id: actor.id,
+    actor_label: actor.label,
+    action: details.action,
+    entity_type: details.entity_type,
+    entity_id: details.entity_id,
+    summary: details.summary,
+    metadata: buildReadMetadata({
+      search: details.search,
+      result: details.result,
+      subjectField: details.subjectField,
+      market: details.market,
+    }),
+  });
+}
+
+function rowsFrom(result: unknown): unknown[] {
+  if (Array.isArray(result)) return result;
+  if (result && typeof result === 'object' && 'data' in result) {
+    const data = (result as { data?: unknown }).data;
+    if (Array.isArray(data)) return data;
+  }
+  return [];
+}
+
+function valueAt(row: unknown, field: string): unknown {
+  if (!row || typeof row !== 'object') return undefined;
+  return (row as Record<string, unknown>)[field];
+}
+
+function stringifyId(value: unknown): string | undefined {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return OBJECT_ID_HEX.test(trimmed) ? trimmed : undefined;
+  }
+  if (!value || typeof value !== 'object') return undefined;
+  // BSON ObjectId exposes `_id` as itself. Unwrap nested `_id` only after
+  // the hex helper, and never recurse into the same object.
+  const withHex = value as { toHexString?: () => string };
+  if (typeof withHex.toHexString === 'function') {
+    return stringifyId(withHex.toHexString());
+  }
+  if ('_id' in value && (value as { _id: unknown })._id !== value) {
+    return stringifyId((value as { _id: unknown })._id);
+  }
+  const text = typeof value.toString === 'function' ? value.toString() : '';
+  return OBJECT_ID_HEX.test(text) ? text : undefined;
+}
+
+function sanitizeSubjectIds(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const item of value) {
+    const id = stringifyId(item);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+    if (ids.length >= MAX_SUBJECT_IDS) break;
+  }
+  return ids;
+}
