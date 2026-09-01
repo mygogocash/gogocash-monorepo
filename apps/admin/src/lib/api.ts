@@ -54,8 +54,8 @@ import {
 import type { Permission } from "@/lib/rbac";
 import { friendlyStatusMessage } from "@/lib/getApiErrorMessage";
 import {
-  SIGN_IN_PATH,
   shouldRedirectToSignInOn401,
+  signInHrefFor,
 } from "@/lib/axios/sessionRedirect";
 import {
   resolveAdminApiBaseURL,
@@ -963,7 +963,11 @@ class ApiClient {
             data: error.response.data,
           })
         ) {
-          window.location.assign(SIGN_IN_PATH);
+          // #2263 — keep the deep link across an expired-session bounce, the
+          // same way lib/axios/client.ts does.
+          window.location.assign(
+            signInHrefFor(window.location.pathname, window.location.search),
+          );
         }
         // Prefer the backend's own message (RolesGuard etc.); otherwise use
         // plain, status-aware copy — never a raw "HTTP Error 403".

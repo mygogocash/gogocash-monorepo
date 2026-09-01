@@ -4,6 +4,7 @@ import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import { usePermissions } from "@/hooks/usePermissions";
 import { apiClient } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { brandsListHref } from "@/lib/offerStatusFilter";
 import { canFetchForCountrySet } from "@/lib/rbac/geoScope";
 import { toPendingOfferRow, type PendingOfferRow } from "@/types/pendingOffer";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -23,6 +24,17 @@ import { PendingOfferReviewPage } from "./PendingOfferReviewContent";
  * Now: the list comes from `GET /offer/admin?status=pending_review`, and the
  * actions call `POST /admin/offer/:id/{approve,reject}`, which already existed and
  * were simply never wired up.
+ *
+ * #2263 — the three programmatic exits (approve, reject, close) return to the
+ * awaiting-review queue rather than the whole catalogue. The offers ops-alert
+ * names a batch of brands, so a deep link that only survives the first offer
+ * reinstates the hand-search it exists to remove. The breadcrumbs are left
+ * pointing at plain /brands: those are a navigation the operator chose, not one
+ * handed to them by an email.
+ *
+ * After approve and reject the offer has left that queue by the time it renders,
+ * so the confirmation is carried by the toast each mutation fires rather than by
+ * the row still being there. Close fires no toast because nothing changed.
  */
 export default function PendingOfferReviewRouteClient({
   offerId,
@@ -61,6 +73,18 @@ export default function PendingOfferReviewRouteClient({
     void queryClient.invalidateQueries({
       queryKey: ["admin", "notifications"],
     });
+    // #2263 — and the Brands list, which is where every exit now lands.
+    // `pendingOffersQueryKey` is ["offers","pending_review",…]; the list is
+    // ["offers","list",…] (offersQueries.ts), so neither key above touches it.
+    // `refetchType: "all"` rather than the default "active" because that list
+    // is unmounted right now, and the app-wide default is
+    // `refetchOnMount: false` (lib/query/queryClient.ts) — marking it stale
+    // would leave the operator reading a cached "Awaiting review" table that
+    // still lists the brand they just actioned, for up to the 30-minute gcTime.
+    void queryClient.invalidateQueries({
+      queryKey: ["offers", "list"],
+      refetchType: "all",
+    });
   };
 
   const approve = useMutation({
@@ -71,7 +95,7 @@ export default function PendingOfferReviewRouteClient({
         `Approved “${row?.offer_name_display?.trim() || row?.offer_name || "offer"}”.`,
       );
       invalidate();
-      router.push("/brands");
+      router.push(brandsListHref("pending_review"));
     },
     onError: (err) =>
       setActionError(getApiErrorMessage(err, "Could not approve this offer.")),
@@ -86,7 +110,7 @@ export default function PendingOfferReviewRouteClient({
         { icon: "⛔" },
       );
       invalidate();
-      router.push("/brands");
+      router.push(brandsListHref("pending_review"));
     },
     onError: (err) =>
       setActionError(getApiErrorMessage(err, "Could not reject this offer.")),
@@ -118,7 +142,7 @@ export default function PendingOfferReviewRouteClient({
   );
 
   const handleClose = useCallback(() => {
-    router.push("/brands");
+    router.push(brandsListHref("pending_review"));
   }, [router]);
 
   if (isLoading) {

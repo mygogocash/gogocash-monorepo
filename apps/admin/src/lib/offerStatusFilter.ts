@@ -37,9 +37,17 @@ const STATUS_LABEL: Record<OfferStatusFilter, string> = {
   rejected: "Rejected",
 };
 
-/** Options for the shared status <select>. Empty value means "no filter". */
+/**
+ * Options for the shared status <select>. Empty value means "no filter".
+ *
+ * "All review statuses", not "All statuses": the table already has a Status
+ * column, and that one means Live/Hidden visibility
+ * (`offerVisibilityStatusLabel`). An operator arriving from the ops-alert deep
+ * link reads a list they believe is awaiting review while every row's Status
+ * cell says "Live" — two true statements that look like a contradiction.
+ */
 export const OFFER_STATUS_FILTER_OPTIONS = [
-  { value: "", label: "All statuses" },
+  { value: "", label: "All review statuses" },
   ...OFFER_STATUS_FILTERS.map((value) => ({
     value,
     label: STATUS_LABEL[value],

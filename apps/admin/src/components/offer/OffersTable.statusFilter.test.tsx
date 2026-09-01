@@ -115,7 +115,8 @@ function renderTable() {
   );
 }
 
-const statusSelect = () => screen.getByRole("combobox", { name: "Status" });
+const statusSelect = () =>
+  screen.getByRole("combobox", { name: "Review status" });
 
 describe("OffersTable status filter", () => {
   beforeEach(() => {
@@ -135,7 +136,7 @@ describe("OffersTable status filter", () => {
     cleanup();
   });
 
-  it('given no ?status= > then "All statuses" is selected and no status is sent', async () => {
+  it('given no ?status= > then "All review statuses" is selected and no status is sent', async () => {
     renderTable();
 
     await waitFor(() => expect(mocks.fetchOffersList).toHaveBeenCalled());

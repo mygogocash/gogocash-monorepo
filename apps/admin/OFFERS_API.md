@@ -69,7 +69,7 @@ interface OffersQuery {
   limit?: number; // Number of offers per page (default: 100)
   page?: number; // Page number (default: 1)
   category?: string; // Filter by category
-  status?: string; // Filter by status (active, inactive, expired)
+  status?: string; // Admin-only curation status: pending_review | approved | rejected
   type?: string; // Filter by offer type
   country?: string; // Filter by country name (mapped to ISO codes against Offer.countries)
 }
@@ -84,8 +84,8 @@ await getOffers({ search: "y", limit: 100, page: 1 });
 // Search for specific offers
 await getOffers({ search: "discount" });
 
-// Get active offers only
-await getOffers({ status: "active" });
+// Get the offers awaiting review only (what /brands?status=pending_review sends)
+await getOffers({ status: "pending_review" });
 
 // Filter by category
 await getOffers({ category: "electronics" });
@@ -97,7 +97,7 @@ await getOffers({ country: "Thailand" });
 await getOffers({
   search: "sale",
   category: "clothing",
-  status: "active",
+  status: "approved",
   limit: 50,
 });
 ```
@@ -244,7 +244,7 @@ curl -X 'GET' \
 
 # With additional filters
 curl -X 'GET' \
-  'http://localhost:8080/offer?search=discount&category=electronics&status=active&limit=50&page=1' \
+  'http://localhost:8080/offer/admin?search=discount&category=electronics&status=pending_review&limit=50&page=1' \
   -H 'accept: */*'
 ```
 
@@ -288,7 +288,7 @@ NEXTAUTH_URL=http://localhost:3000
 - 🔍 **Search by title/description** - Matches your cURL search parameter
 - 📄 **Pagination with limit/page** - Exactly as in your API (limit=100, page=1)
 - 🏷️ **Category filtering** - Filter offers by category
-- 📊 **Status filtering** - Active, inactive, expired offers
+- 📊 **Curation status filtering** - Awaiting review, approved, rejected offers
 - 🖼️ **Image display** with Next.js optimization
 - 💰 **Price formatting** with currency display
 - 🎯 **Discount prices** - Shows original price crossed out

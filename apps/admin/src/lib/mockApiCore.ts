@@ -963,12 +963,17 @@ const createdCategories: MockPolicyCategory[] = [];
 const mockReadNotificationKeys = new Set<string>();
 
 /**
- * Offers the mock catalogue presents as awaiting review. `mockOffers` generates
- * everything as approved, so without this the offers half of the bell would always
- * be empty in mock mode. Fabricating rows is the documented purpose of `/api/mock`
- * — it is only reachable when `NEXT_PUBLIC_API_URL` is unset, and the admin carries
- * an "ALL DATA IS MOCK" banner in that mode. NOT the same as the fixtures deleted
- * from the bell itself, which rendered in production.
+ * How many awaiting-review offers the mock bell surfaces. Fabricating rows is the
+ * documented purpose of `/api/mock` — it is only reachable when
+ * `NEXT_PUBLIC_API_URL` is unset, and the admin carries an "ALL DATA IS MOCK"
+ * banner in that mode. NOT the same as the fixtures deleted from the bell itself,
+ * which rendered in production.
+ *
+ * #2263 — these are now selected by `status`, not by position. `mockOffers` used
+ * to be uniformly approved so a slice off the front was as good as any pick; now
+ * that offers carry a real status and `GET /offer/admin?status=pending_review`
+ * honours it, a positional slice advertises approved rows and the review screen
+ * behind the link answers "no longer in the queue".
  */
 const MOCK_PENDING_REVIEW_OFFER_COUNT = 2;
 
@@ -988,7 +993,9 @@ function buildMockAdminNotificationInbox(
   const pendingWithdrawals = mockWithdraws
     .filter((w) => w.status === "pending")
     .slice(0, BUCKET);
-  const pendingOffers = mockOffers.slice(0, MOCK_PENDING_REVIEW_OFFER_COUNT);
+  const pendingOffers = mockOffers
+    .filter((o) => String(o.status ?? "approved") === "pending_review")
+    .slice(0, MOCK_PENDING_REVIEW_OFFER_COUNT);
 
   const iso = (value: unknown): string => {
     const date = value instanceof Date ? value : new Date(String(value ?? ""));
@@ -1035,7 +1042,14 @@ function buildMockAdminNotificationInbox(
         secondary:
           String((o as { source?: string }).source ?? "").trim() ||
           "unknown source",
-        occurredAt: iso((o as { createdAt?: unknown }).createdAt),
+        // `mockOffers` has no `createdAt`; `datetime_created` is its real one.
+        // Falling through to epoch sorted every offer behind all 50 pending
+        // withdrawals, which pushed them past the slice — the offers half of
+        // the bell rendered nothing at all.
+        occurredAt: iso(
+          (o as { createdAt?: unknown }).createdAt ??
+            (o as { datetime_created?: unknown }).datetime_created,
+        ),
         href: `/brands/pending/${entityId}`,
         read: mockReadNotificationKeys.has(`o:${entityId}`),
       };

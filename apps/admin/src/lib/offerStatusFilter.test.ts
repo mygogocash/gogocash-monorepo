@@ -105,7 +105,7 @@ describe("OFFER_STATUS_FILTER_OPTIONS", () => {
   it("leads with an all-statuses choice whose value clears the param", () => {
     expect(OFFER_STATUS_FILTER_OPTIONS[0]).toEqual({
       value: "",
-      label: "All statuses",
+      label: "All review statuses",
     });
   });
 

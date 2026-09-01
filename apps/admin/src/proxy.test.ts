@@ -82,3 +82,40 @@ describe("isPublicPath — BFF auth endpoints", () => {
     expect(isPublicPath("/api/backend/admin/forgot-password-x")).toBe(false);
   });
 });
+
+describe("sign-in redirect preserves the deep link", () => {
+  // #2263 — the offers ops-alert "Review now" button points at
+  // `/brands?status=pending_review`. The recipient of an email is the case most
+  // likely to arrive without a session, so if the edge drops the query on its
+  // way to /signin they sign in and land on the whole catalogue — the exact
+  // behaviour the issue was filed to remove.
+  it("carries the query string into callbackUrl", async () => {
+    const response = await proxy(
+      new NextRequest("https://admin.gogocash.co/brands?status=pending_review"),
+    );
+
+    const location = new URL(response.headers.get("location") ?? "");
+    expect(location.pathname).toBe("/signin");
+    expect(location.searchParams.get("callbackUrl")).toBe(
+      "/brands?status=pending_review",
+    );
+  });
+
+  it("does not leak the protected route's own params onto /signin", async () => {
+    const response = await proxy(
+      new NextRequest("https://admin.gogocash.co/brands?status=pending_review"),
+    );
+
+    const location = new URL(response.headers.get("location") ?? "");
+    expect([...location.searchParams.keys()]).toEqual(["callbackUrl"]);
+  });
+
+  it("still sends a bare protected route as a plain path", async () => {
+    const response = await proxy(
+      new NextRequest("https://admin.gogocash.co/brands"),
+    );
+
+    const location = new URL(response.headers.get("location") ?? "");
+    expect(location.searchParams.get("callbackUrl")).toBe("/brands");
+  });
+});

@@ -118,9 +118,19 @@ export async function proxy(req: NextRequest) {
     if (pathname.startsWith("/api/")) {
       return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
     }
+    // #2263 — the callback carries the query string, not just the path. The
+    // offers ops-alert links to `/brands?status=pending_review`, and an email
+    // recipient is the case most likely to arrive without a session; dropping
+    // the query here signs them in and lands them on the whole catalogue,
+    // which is the behaviour that alert's deep link exists to remove.
+    // `safeAppPathFromCallback` already accepts a query-bearing relative path.
+    const callbackUrl = `${pathname}${req.nextUrl.search}`;
     const url = req.nextUrl.clone();
     url.pathname = "/signin";
-    url.searchParams.set("callbackUrl", pathname);
+    // The clone still carries the protected route's own params. Left in place
+    // they ride along on /signin as if they were sign-in params.
+    url.search = "";
+    url.searchParams.set("callbackUrl", callbackUrl);
     return NextResponse.redirect(url);
   }
 

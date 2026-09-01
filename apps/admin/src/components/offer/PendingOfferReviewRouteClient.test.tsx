@@ -1,20 +1,27 @@
 // @vitest-environment happy-dom
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getOffers: vi.fn(),
+  approveOffer: vi.fn(),
+  rejectOffer: vi.fn(),
   countrySet: "all" as "all" | readonly string[],
   push: vi.fn(),
+  lastPageProps: null as {
+    onClose: () => void;
+    onApprove: (offer: { _id: string }) => void;
+    onReject: (offer: { _id: string; offer_name?: string }) => void;
+  } | null,
 }));
 
 vi.mock("@/lib/api", () => ({
   apiClient: {
     getOffers: mocks.getOffers,
-    approveOffer: vi.fn(),
-    rejectOffer: vi.fn(),
+    approveOffer: mocks.approveOffer,
+    rejectOffer: mocks.rejectOffer,
   },
 }));
 
@@ -35,12 +42,26 @@ vi.mock("@/components/common/PageBreadCrumb", () => ({
 }));
 
 vi.mock("./PendingOfferReviewContent", () => ({
-  PendingOfferReviewPage: () => <div data-testid="pending-review-page" />,
+  PendingOfferReviewPage: (props: {
+    onClose: () => void;
+    onApprove: (offer: { _id: string }) => void;
+    onReject: (offer: { _id: string; offer_name?: string }) => void;
+  }) => {
+    mocks.lastPageProps = props;
+    return <div data-testid="pending-review-page" />;
+  },
 }));
 
-vi.mock("react-hot-toast", () => ({
-  default: { success: vi.fn(), error: vi.fn() },
-}));
+// `reject` calls `toast(...)` directly for its custom icon, while `approve`
+// calls `toast.success(...)`. A plain object mock throws on the first, which
+// aborts onSuccess before it can navigate.
+vi.mock("react-hot-toast", () => {
+  const toast = Object.assign(vi.fn(), {
+    success: vi.fn(),
+    error: vi.fn(),
+  });
+  return { default: toast };
+});
 
 import PendingOfferReviewRouteClient from "./PendingOfferReviewRouteClient";
 
@@ -94,5 +115,136 @@ describe("PendingOfferReviewRouteClient geo clamp", () => {
       }),
     );
     expect(mocks.getOffers.mock.calls[0]?.[0]).not.toHaveProperty("market");
+  });
+});
+
+/**
+ * #2263 — leaving the review screen must land back on the awaiting-review
+ * queue, not the whole catalogue.
+ *
+ * The offers ops-alert is a batch: it names several brands at once. A deep link
+ * that only survives the first offer reinstates the hand-search the alert exists
+ * to remove for every offer after it.
+ */
+describe("PendingOfferReviewRouteClient exit path", () => {
+  beforeEach(() => {
+    // This file has no global RTL cleanup, so a previous test's tree is still
+    // mounted; querying the DOM here would read the stale one.
+    cleanup();
+    mocks.push.mockReset();
+    mocks.lastPageProps = null;
+    mocks.countrySet = "all";
+    mocks.approveOffer.mockReset();
+    mocks.rejectOffer.mockReset();
+    mocks.getOffers.mockReset().mockResolvedValue({
+      data: [
+        {
+          _id: "o1",
+          offer_id: 1,
+          offer_name: "Merchant One",
+          offer_name_display: "Merchant One",
+          status: "pending_review",
+          countries: "Thailand",
+        },
+      ],
+      total: 1,
+    });
+  });
+
+  it("returns to the awaiting-review queue on close, keeping the batch in view", async () => {
+    renderPending("o1");
+
+    await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
+    mocks.lastPageProps!.onClose();
+
+    expect(mocks.push).toHaveBeenCalledWith("/brands?status=pending_review");
+  });
+
+  // Approve and reject are the exits an operator working a batch actually
+  // takes; close is the one that changes nothing.
+  it("returns to the queue after approving", async () => {
+    mocks.approveOffer.mockResolvedValue({ ok: true });
+    renderPending("o1");
+
+    await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
+    mocks.lastPageProps!.onApprove({ _id: "o1" });
+
+    await waitFor(() =>
+      expect(mocks.push).toHaveBeenCalledWith("/brands?status=pending_review"),
+    );
+  });
+
+  it("returns to the queue after rejecting", async () => {
+    mocks.rejectOffer.mockResolvedValue({ ok: true });
+    // happy-dom ships no window.confirm, so there is nothing to spy on.
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => true),
+    );
+    renderPending("o1");
+
+    await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
+    mocks.lastPageProps!.onReject({ _id: "o1", offer_name: "Merchant One" });
+
+    await waitFor(() =>
+      expect(mocks.push).toHaveBeenCalledWith("/brands?status=pending_review"),
+    );
+    vi.unstubAllGlobals();
+  });
+});
+
+/**
+ * #2263 — the queue the operator is pushed back to must not still list the
+ * offer they just approved.
+ *
+ * Sending them to the filtered list makes a stale cache self-contradictory in a
+ * way the unfiltered list did not: the bell refetches and drops the item while
+ * an "Awaiting review" table still shows it. `["offers","pending_review"]` is
+ * not a prefix of the Brands list key `["offers","list",...]`, and the app-wide
+ * default is `refetchOnMount: false`, so the list must be refetched here rather
+ * than merely marked stale.
+ */
+describe("PendingOfferReviewRouteClient cache invalidation", () => {
+  beforeEach(() => {
+    cleanup();
+    mocks.push.mockReset();
+    mocks.lastPageProps = null;
+    mocks.countrySet = "all";
+    mocks.approveOffer.mockReset().mockResolvedValue({ ok: true });
+    mocks.rejectOffer.mockReset().mockResolvedValue({ ok: true });
+    mocks.getOffers.mockReset().mockResolvedValue({
+      data: [
+        {
+          _id: "o1",
+          offer_id: 1,
+          offer_name: "Merchant One",
+          offer_name_display: "Merchant One",
+          status: "pending_review",
+          countries: "Thailand",
+        },
+      ],
+      total: 1,
+    });
+  });
+
+  it("refetches the Brands list after approving, not just the pending queue", async () => {
+    const spy = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+    renderPending("o1");
+
+    await waitFor(() => expect(mocks.lastPageProps).not.toBeNull());
+    mocks.lastPageProps!.onApprove({ _id: "o1" });
+
+    await waitFor(() => expect(mocks.approveOffer).toHaveBeenCalledWith("o1"));
+    await waitFor(() =>
+      expect(spy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          queryKey: ["offers", "list"],
+          // Inactive at this moment — the operator is on the review screen —
+          // and `refetchOnMount: false` means arriving will not refetch it.
+          refetchType: "all",
+        }),
+      ),
+    );
+    spy.mockRestore();
   });
 });

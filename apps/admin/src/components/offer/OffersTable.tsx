@@ -485,7 +485,7 @@ export default function OffersTable({
             */}
             <SortByDropdown
               id="brands-toolbar-status"
-              aria-label="Status"
+              aria-label="Review status"
               value={query.status ?? ""}
               onChange={(e) => handleStatusFilter(e.target.value)}
             >

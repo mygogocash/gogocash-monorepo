@@ -112,8 +112,12 @@ client.interceptors.request.use(
 );
 
 /** Shared with lib/api.ts — see sessionRedirect.ts for the extraction note. */
-export { SIGN_IN_PATH, shouldRedirectToSignInOn401 } from "./sessionRedirect";
-import { SIGN_IN_PATH, shouldRedirectToSignInOn401 } from "./sessionRedirect";
+export {
+  SIGN_IN_PATH,
+  shouldRedirectToSignInOn401,
+  signInHrefFor,
+} from "./sessionRedirect";
+import { shouldRedirectToSignInOn401, signInHrefFor } from "./sessionRedirect";
 
 client.interceptors.response.use(
   (response) => response,
@@ -129,7 +133,9 @@ client.interceptors.response.use(
           data: error.response.data,
         })
       ) {
-        window.location.assign(SIGN_IN_PATH);
+        window.location.assign(
+          signInHrefFor(window.location.pathname, window.location.search),
+        );
       }
       return Promise.reject(error.response);
     }

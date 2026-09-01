@@ -1651,3 +1651,53 @@ describe("offer/admin curation status filter (#2263)", () => {
     expect(await listStatuses({ status: "pending", limit: "500" })).toEqual([]);
   });
 });
+
+/**
+ * #2263 — the bell's offers half has to point at rows the review screen can
+ * actually open.
+ *
+ * `mockOffers` used to be uniformly approved, so the bell took a positional
+ * slice off the front of the catalogue. Now that offers carry a real `status`
+ * and `GET /offer/admin?status=pending_review` honours it, a positional slice
+ * hands out approved rows: the notification says "pending review" and the
+ * screen behind it says the submission is no longer in the queue.
+ */
+describe("mock notification bell — offers awaiting review", () => {
+  const inbox = async () => {
+    const res = await call("GET", ["admin", "notifications"], {
+      query: { filter: "all", limit: "50" },
+    });
+    expect(res.status).toBe(200);
+    return (
+      res.body as {
+        items: { kind: string; entityId: string; href: string }[];
+      }
+    ).items;
+  };
+
+  it("surfaces offer notifications at all, instead of burying them behind withdrawals", async () => {
+    const items = await inbox();
+    // Exactly the configured count, not merely "some": a later change that
+    // pushes one of the two back outside the slice should turn this red.
+    expect(items.filter((i) => i.kind === "offer_pending_review")).toHaveLength(
+      2,
+    );
+  });
+
+  it("every offer it advertises is really awaiting review", async () => {
+    const items = await inbox();
+    const advertised = items
+      .filter((i) => i.kind === "offer_pending_review")
+      .map((i) => i.entityId);
+
+    const listed = await call("GET", ["offer", "admin"], {
+      query: { status: "pending_review", limit: "500" },
+    });
+    const ids = new Set(
+      (listed.body as { data: { _id: string }[] }).data.map((o) => o._id),
+    );
+
+    expect(advertised.length).toBeGreaterThan(0);
+    for (const id of advertised) expect(ids.has(id)).toBe(true);
+  });
+});

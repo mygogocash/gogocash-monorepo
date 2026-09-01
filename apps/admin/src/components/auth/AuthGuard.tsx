@@ -35,7 +35,18 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!mounted || status !== "unauthenticated") return;
-    const path = pathname || "/dashboard";
+    // #2263 — keep the query string. The offers ops-alert links to
+    // `/brands?status=pending_review`, and an email recipient is the case most
+    // likely to arrive without a session; a callback of the path alone signs
+    // them in and drops them on the whole catalogue.
+    //
+    // Read from `window` rather than `useSearchParams()` on purpose: this
+    // component sits in the (admin) layout, and a layout-level
+    // `useSearchParams` needs a Suspense boundary and forces the whole admin
+    // tree to client-render in the static-export build. This effect already
+    // only runs after mount, so `window` is available.
+    const search = window.location.search;
+    const path = `${pathname || "/dashboard"}${search}`;
     router.replace(`/signin?callbackUrl=${encodeURIComponent(path)}`);
   }, [mounted, status, router, pathname]);
 
