@@ -40,6 +40,10 @@ import { ProductAccessModule } from 'src/product-access/product-access.module';
 import { SpendModule } from 'src/spend/spend.module';
 import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
 import { PdpaModule } from 'src/pdpa/pdpa.module';
+import {
+  WithdrawMethod,
+  WithdrawMethodSchema,
+} from 'src/withdraw/schemas/withdrawMethod.schema';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 
 @Module({
@@ -55,6 +59,7 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
         name: GoGoPassEnrollmentPermit.name,
         schema: GoGoPassEnrollmentPermitSchema,
       },
+      { name: WithdrawMethod.name, schema: WithdrawMethodSchema },
     ]),
     MediaModule,
     EmailModule,

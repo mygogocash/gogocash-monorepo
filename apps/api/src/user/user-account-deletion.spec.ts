@@ -12,6 +12,7 @@ import { StoredMediaService } from 'src/media/stored-media.service';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 import { SpendImportService } from 'src/spend/spend-import.service';
 import { PdpaExportRetentionService } from 'src/pdpa/pdpa-export-retention.service';
+import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 
 jest.mock('src/auth/firebase-admin.provider', () => ({
   getAdminAuth: jest.fn(),
@@ -42,6 +43,7 @@ describe('UserService account deletion', () => {
   let goGoPassLifecycle: { prepareAnonymization: jest.Mock };
   let spendImport: { purgeForUser: jest.Mock };
   let pdpaExportRetention: { purgeExportsForUser: jest.Mock };
+  let deleteManyWithdrawMethods: jest.Mock;
 
   const userId = new Types.ObjectId().toHexString();
 
@@ -66,6 +68,9 @@ describe('UserService account deletion', () => {
     pdpaExportRetention = {
       purgeExportsForUser: jest.fn().mockResolvedValue(0),
     };
+    deleteManyWithdrawMethods = jest.fn().mockResolvedValue({
+      deletedCount: 0,
+    });
     (getAdminAuth as jest.Mock).mockReturnValue({
       deleteUser: deleteFirebaseUser,
     });
@@ -81,6 +86,10 @@ describe('UserService account deletion', () => {
         {
           provide: getModelToken(QuestTaskActivity.name),
           useValue: { deleteMany: deleteManyQuestActivities },
+        },
+        {
+          provide: getModelToken(WithdrawMethod.name),
+          useValue: { deleteMany: deleteManyWithdrawMethods },
         },
         {
           provide: StoredMediaService,
@@ -209,6 +218,12 @@ describe('UserService account deletion', () => {
     expect(pdpaExportRetention.purgeExportsForUser).toHaveBeenCalledWith(
       dueUser._id,
     );
+    // #2228 — a saved payout destination is a convenience credential, not a
+    // financial record; the retained history lives in `withdraws`. Bank
+    // account numbers must not survive the person they belong to.
+    expect(deleteManyWithdrawMethods).toHaveBeenCalledWith({
+      user_id: dueUser._id,
+    });
     expect(updateOne).toHaveBeenCalledWith(
       { _id: dueUser._id },
       expect.objectContaining({
@@ -239,6 +254,22 @@ describe('UserService account deletion', () => {
       { strict: false },
     );
     expect(purged).toBe(1);
+  });
+
+  it('purgeDueAccountDeletions > given the withdraw-method purge fails > then the account is retried next run, not half-anonymized', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-wm',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    deleteManyWithdrawMethods.mockRejectedValue(new Error('mongo unreachable'));
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(purged).toBe(0);
   });
 
   it('purgeDueAccountDeletions > given the R2 export purge fails > then the account is retried next run, not half-anonymized', async () => {

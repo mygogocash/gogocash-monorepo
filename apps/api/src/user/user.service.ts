@@ -20,6 +20,7 @@ import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.se
 import { ProductAccessService } from 'src/product-access/product-access.service';
 import { SpendImportService } from 'src/spend/spend-import.service';
 import { PdpaExportRetentionService } from 'src/pdpa/pdpa-export-retention.service';
+import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -244,6 +245,8 @@ export class UserService {
     private userMyCashbacksModel: Model<UserMyCashback>,
     @InjectModel(QuestTaskActivity.name)
     private questTaskActivityModel: Model<QuestTaskActivity>,
+    @InjectModel(WithdrawMethod.name)
+    private withdrawMethodModel: Model<WithdrawMethod>,
     private readonly storedMediaService: StoredMediaService,
     private readonly goGoPassAccountLifecycle: GoGoPassAccountLifecycleService,
     @Optional() private readonly spendImport?: SpendImportService,
@@ -770,6 +773,30 @@ export class UserService {
       } catch (error) {
         this.deletionLogger.error(
           `Support inbox purge failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      // #2228 — saved payout destinations (bank account number, holder name,
+      // bank) are convenience credentials for FUTURE payouts, and a deleted
+      // account has none. They are not financial records: the retained history
+      // an accounting or AML obligation attaches to lives in `withdraws`,
+      // whose survival purgeDueAccountDeletions already documents. Without
+      // this step the numbers sat keyed to a user_id that no longer resolved
+      // to a person.
+      try {
+        const wipedMethods = await this.withdrawMethodModel.deleteMany({
+          user_id: user._id,
+        });
+        if ((wipedMethods.deletedCount ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${wipedMethods.deletedCount} withdraw method(s) for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `Withdraw-method purge failed for user ${userIdHex} — retrying next run`,
           error instanceof Error ? error.stack : String(error),
         );
         continue;

@@ -11,6 +11,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { USER_LIST_PROJECTION, UserService } from './user.service';
+import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { User } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
@@ -67,6 +68,12 @@ describe('UserService', () => {
         { provide: getModelToken(UserMyCashback.name), useValue: {} },
         {
           provide: getModelToken(QuestTaskActivity.name),
+          useValue: {
+            deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }),
+          },
+        },
+        {
+          provide: getModelToken(WithdrawMethod.name),
           useValue: {
             deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }),
           },
@@ -783,6 +790,10 @@ describe('UserService', () => {
             provide: getModelToken(QuestTaskActivity.name),
             useValue: { deleteMany: jest.fn() },
           },
+          {
+            provide: getModelToken(WithdrawMethod.name),
+            useValue: { deleteMany: jest.fn() },
+          },
           { provide: StoredMediaService, useValue: storedMediaService },
           {
             provide: GoGoPassAccountLifecycleService,
@@ -896,6 +907,12 @@ describe('UserService', () => {
           },
           {
             provide: getModelToken(QuestTaskActivity.name),
+            useValue: {
+              deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }),
+            },
+          },
+          {
+            provide: getModelToken(WithdrawMethod.name),
             useValue: {
               deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }),
             },
