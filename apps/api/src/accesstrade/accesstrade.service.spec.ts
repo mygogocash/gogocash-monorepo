@@ -194,6 +194,32 @@ describe('AccesstradeService', () => {
         }),
       );
     });
+
+    // Live gurkha POST /creatives/custom with an empty landingUrl is HTTP 400.
+    // Shop Now / general mint must use GET /creatives/quicklink instead.
+    it('given no targetUrl > then it mints via GET quicklink, not POST custom', async () => {
+      const { service, deeplinkModel } = makeService();
+      mockedAxios.post = jest.fn();
+      mockedAxios.get
+        .mockResolvedValueOnce({
+          data: { userUid: 'uid-1', secretKey: 'sk-1' },
+        })
+        .mockResolvedValueOnce({
+          data: { affiliateLink: 'https://atth.me/go/abc' },
+        });
+      deeplinkModel.create.mockResolvedValue({
+        deeplink: 'https://atth.me/go/abc',
+      });
+
+      await expect(
+        service.createTrackingLink({ ...req, targetUrl: '' }),
+      ).resolves.toEqual({ deeplink: 'https://atth.me/go/abc' });
+
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+      expect(String(mockedAxios.get.mock.calls[1][0])).toContain(
+        '/creatives/quicklink',
+      );
+    });
   });
 
   describe('provisioning + JWT auth', () => {

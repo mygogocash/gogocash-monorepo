@@ -244,10 +244,10 @@ export class AccesstradeService {
   }
 
   /**
-   * Mint (or reuse) a user-scoped tracking link. Accesstrade attributes the
-   * GoGoCash userId via a custom creative's `subIds` (label `uid`), which yields
-   * an `affiliateLink` (rk-keyed redirect). Reuse-first on the Deeplink identity
-   * to avoid re-creating creatives.
+   * Mint (or reuse) a user-scoped tracking link. Product destinations POST a
+   * custom creative (`subIds` label `uid`). General mint (no destination) uses
+   * GET quicklink — empty landingUrl is HTTP 400 on live gurkha. Reuse-first
+   * on the Deeplink identity to avoid re-creating creatives.
    */
   async createTrackingLink(req: {
     userId: string;
@@ -268,7 +268,9 @@ export class AccesstradeService {
       return { deeplink: existing.deeplink };
     }
 
-    const affiliateLink = await this.createCustomCreative(req);
+    const affiliateLink = req.targetUrl
+      ? await this.createCustomCreative(req)
+      : await this.fetchQuicklink(req.offerId);
     if (!affiliateLink) {
       throw new BadGatewayException({ code: 'ACCESSTRADE_EMPTY_DEEPLINK' });
     }
@@ -279,6 +281,29 @@ export class AccesstradeService {
       destination_url: req.targetUrl || undefined,
     });
     return { deeplink: created.deeplink };
+  }
+
+  /**
+   * GET /creatives/quicklink — general (no-destination) mint. Live gurkha
+   * rejects POST /creatives/custom with an empty landingUrl (HTTP 400).
+   */
+  private async fetchQuicklink(offerId: number): Promise<string> {
+    try {
+      const res = await axios.get<{ affiliateLink?: string }>(
+        `${this.base()}/v1/publishers/me/sites/${this.siteId()}/campaigns/${offerId}/creatives/quicklink`,
+        { headers: await this.authHeaders(), timeout: ACCESSTRADE_TIMEOUT_MS },
+      );
+      return typeof res.data?.affiliateLink === 'string'
+        ? res.data.affiliateLink
+        : '';
+    } catch (error) {
+      const status =
+        (error as { response?: { status?: number } })?.response?.status ?? 0;
+      throw new BadGatewayException({
+        code: 'ACCESSTRADE_CREATIVE_FAILED',
+        upstreamStatusCode: status,
+      });
+    }
   }
 
   /** POST a custom creative carrying the userId in subIds; returns affiliateLink. */
