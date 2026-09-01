@@ -42,7 +42,7 @@ function registrableHost(hostname: string): string {
     .toLowerCase();
 }
 
-export function isCompareCompetitorHost(hostname: string): boolean {
+function isCompareCompetitorHost(hostname: string): boolean {
   const host = registrableHost(hostname);
   if (!host || isIP(host.replace(/^\[|\]$/g, '')) !== 0) {
     return false;
@@ -50,7 +50,7 @@ export function isCompareCompetitorHost(hostname: string): boolean {
   return COMPETITOR_HOSTS.has(host);
 }
 
-export function canonicalMerchantUrlForBrandToken(
+function canonicalMerchantUrlForBrandToken(
   brandToken: string,
 ): string | null {
   const token = brandToken.trim().toLowerCase();

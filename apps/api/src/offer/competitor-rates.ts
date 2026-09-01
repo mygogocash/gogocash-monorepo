@@ -10,7 +10,7 @@ export const COMPETITOR_RATE_CAVEATS = [
 ] as const;
 export type CompetitorRateCaveat = (typeof COMPETITOR_RATE_CAVEATS)[number];
 
-export const COMPETITOR_RATES_MAX = 8;
+const COMPETITOR_RATES_MAX = 8;
 
 export type CompetitorRate = {
   platform: CompetitorPlatform;
@@ -89,7 +89,7 @@ export function parseCompetitorRatesField(
   return normalizeCompetitorRates(parsed);
 }
 
-export function normalizeCompetitorRates(rows: unknown[]): CompetitorRate[] {
+function normalizeCompetitorRates(rows: unknown[]): CompetitorRate[] {
   if (rows.length > COMPETITOR_RATES_MAX) {
     throw new BadRequestException(
       `competitor_rates accepts at most ${COMPETITOR_RATES_MAX} rows`,
