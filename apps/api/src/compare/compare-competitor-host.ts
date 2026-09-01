@@ -50,9 +50,7 @@ function isCompareCompetitorHost(hostname: string): boolean {
   return COMPETITOR_HOSTS.has(host);
 }
 
-function canonicalMerchantUrlForBrandToken(
-  brandToken: string,
-): string | null {
+function canonicalMerchantUrlForBrandToken(brandToken: string): string | null {
   const token = brandToken.trim().toLowerCase();
   return BRAND_CANONICAL_ORIGIN[token] ?? null;
 }
