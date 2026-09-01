@@ -44,7 +44,9 @@ describe("shopbackRateFromList", () => {
 
 describe("serializeCompetitorRates", () => {
   it("JSON-encodes the array for multipart PATCH", () => {
-    expect(serializeCompetitorRates([shopback])).toBe(JSON.stringify([shopback]));
+    expect(serializeCompetitorRates([shopback])).toBe(
+      JSON.stringify([shopback]),
+    );
     expect(serializeCompetitorRates(undefined)).toBe("[]");
   });
 });

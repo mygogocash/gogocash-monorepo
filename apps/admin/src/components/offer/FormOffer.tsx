@@ -1568,8 +1568,7 @@ const FormOffer = ({
     if (!form.id) return;
     const percentRaw = shopbackPercentDraft.trim();
     const parsedPercent = Number(percentRaw);
-    const hasShopbackRate =
-      percentRaw !== "" && Number.isFinite(parsedPercent);
+    const hasShopbackRate = percentRaw !== "" && Number.isFinite(parsedPercent);
     if (hasShopbackRate) {
       if (parsedPercent < 0 || parsedPercent > 100) {
         setCashbackSaveError("competitor_rates net_rate_percent must be 0–100");

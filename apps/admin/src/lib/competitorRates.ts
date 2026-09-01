@@ -1,7 +1,4 @@
-import type {
-  OfferCompetitorCaveat,
-  OfferCompetitorRate,
-} from "@/types/api";
+import type { OfferCompetitorCaveat, OfferCompetitorRate } from "@/types/api";
 
 export const SHOPBACK_CAVEAT_LABELS: Record<OfferCompetitorCaveat, string> = {
   none: "None",
