@@ -18,6 +18,13 @@ type ProductDeeplinkRequest = {
  * only after the exact campaign passes signed-in Android product + attribution
  * acceptance. A server-side redirect probe is not a substitute: it records a
  * synthetic provider click and cannot reproduce Android App Links.
+ *
+ * #2254 owns lifting this. The entry has no expiry BY DESIGN — nothing here can
+ * prove the campaign fixed itself, only a device run can — so the ticket, not a
+ * date, is the exit. Refusals are now countable: the client reports this 422 as
+ * the `destination_mismatch` failure reason rather than folding it into
+ * `offer_unavailable` beside disabled offers, so how many members reach this is
+ * answerable before anyone decides how urgent removing it is.
  */
 const UNVERIFIED_PRODUCT_DEEPLINK_CAMPAIGNS = new Set(['involve:5031:103877']);
 

@@ -35,5 +35,10 @@ export function frozenTrackingShouldReturnHome(
   status?: number,
 ): boolean {
   if (reason === "offer_unavailable") return true;
+  // #2254 — the same treatment. This reason was carved out of
+  // `offer_unavailable` so the product-destination backstop could be counted
+  // separately; the member's experience was not meant to move with it, and a
+  // retry is just as useless here.
+  if (reason === "destination_mismatch") return true;
   return reason === "server_error" && status === 503;
 }

@@ -970,7 +970,12 @@ export async function mintUserTrackingLink({
       // The bucket + retry-after further pin WHICH of our buckets rejected, so a
       // per-member cap is distinguishable from a shared-budget defect (#1243).
       const { bucket, retryAfterSeconds } = readMintRateLimitMeta(error);
-      onFallback?.(fallbackReasonForStatus(status), {
+      // #2254 — classify WITH the code, as `activateManualTrackingLink` has
+      // since #1410. This is the path that calls the endpoint raising
+      // AFFILIATE_DESTINATION_UNVERIFIED, so classifying on status alone filed
+      // an unverified product destination as a plain `offer_unavailable` and
+      // made it uncountable against the disabled offers already in that bucket.
+      onFallback?.(mintFallbackReasonForHttpError(status, code), {
         status,
         ...(code ? { code } : {}),
         ...(bucket ? { bucket } : {}),

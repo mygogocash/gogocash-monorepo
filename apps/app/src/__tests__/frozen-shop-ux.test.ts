@@ -91,3 +91,17 @@ describe("frozen shop copy", () => {
     );
   });
 });
+
+/**
+ * #2254 — splitting the unverified-product-destination refusal out of
+ * `offer_unavailable` was done to make it countable, not to change what the
+ * member sees. Both reasons must still return home: retrying cannot work in
+ * either case, so leaving the page interactive would offer an action that
+ * always fails.
+ */
+describe("destination_mismatch keeps the offer_unavailable treatment (#2254)", () => {
+  it("returns home, exactly as the reason it was split out of does", () => {
+    expect(frozenTrackingShouldReturnHome("destination_mismatch")).toBe(true);
+    expect(frozenTrackingShouldReturnHome("offer_unavailable")).toBe(true);
+  });
+});

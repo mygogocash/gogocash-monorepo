@@ -155,3 +155,28 @@ describe("mintFailureKind", () => {
     expect(isRetryableMintFailure("http_error")).toBe(false);
   });
 });
+
+/**
+ * #2254 — the server-side backstop for an unverified product destination.
+ *
+ * `UNVERIFIED_PRODUCT_DEEPLINK_CAMPAIGNS` refuses a Shopee product deeplink
+ * with a 422 the client turns into `destination_mismatch`. That reason had no
+ * case in the ladder, so it fell through to `provider` — the one bucket that
+ * offers a retry. Retrying a refusal keyed on (campaign, destination) cannot
+ * ever succeed: it is a property of the campaign, exactly like
+ * `offer_unavailable` (#1817).
+ */
+describe("destination_mismatch (#2254)", () => {
+  it("is unrecoverable, not a provider blip", () => {
+    expect(mintFailureKind("destination_mismatch")).toBe("unrecoverable");
+  });
+
+  it("never offers a retry", () => {
+    expect(isRetryableMintFailure("destination_mismatch")).toBe(false);
+  });
+
+  it("stays unrecoverable whatever status accompanied it", () => {
+    expect(mintFailureKind("destination_mismatch", 422)).toBe("unrecoverable");
+    expect(mintFailureKind("destination_mismatch", 503)).toBe("unrecoverable");
+  });
+});

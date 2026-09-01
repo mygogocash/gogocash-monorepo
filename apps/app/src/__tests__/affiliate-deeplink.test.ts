@@ -475,6 +475,59 @@ describe("mintUserTrackingLink", () => {
       },
     );
 
+    /**
+     * #2254 — the Shopee product-deeplink backstop. `mintUserTrackingLink`
+     * calls the one endpoint that raises AFFILIATE_DESTINATION_UNVERIFIED and
+     * already reads the code for the fallback detail, but classified on status
+     * alone, so the refusal was counted as a generic `offer_unavailable`
+     * alongside disabled offers. `activateManualTrackingLink` has used the
+     * code-aware mapper since #1410; this path had not caught up.
+     */
+    it("given a 422 with AFFILIATE_DESTINATION_UNVERIFIED > reports destination_mismatch, not offer_unavailable", async () => {
+      const calls: Array<{ reason: string; code?: string }> = [];
+      sharedClientMocks.post.mockRejectedValue(
+        Object.assign(new Error("HTTP 422"), {
+          status: 422,
+          code: "AFFILIATE_DESTINATION_UNVERIFIED",
+        }),
+      );
+
+      await mintUserTrackingLink({
+        apiUrl: base.apiUrl,
+        deeplink: base.deeplink,
+        merchantId: base.merchantId,
+        offerId: base.offerId,
+        onFallback: (reason, detail) =>
+          calls.push({ reason, code: detail?.code }),
+        requestIdentity: REQUEST_IDENTITY,
+      });
+
+      expect(calls).toEqual([
+        {
+          reason: "destination_mismatch",
+          code: "AFFILIATE_DESTINATION_UNVERIFIED",
+        },
+      ]);
+    });
+
+    it("leaves a bare 422 as offer_unavailable so a disabled offer is not relabelled", async () => {
+      const reasons: string[] = [];
+      sharedClientMocks.post.mockRejectedValue(
+        Object.assign(new Error("HTTP 422"), { status: 422 }),
+      );
+
+      await mintUserTrackingLink({
+        apiUrl: base.apiUrl,
+        deeplink: base.deeplink,
+        merchantId: base.merchantId,
+        offerId: base.offerId,
+        onFallback: (reason) => reasons.push(reason),
+        requestIdentity: REQUEST_IDENTITY,
+      });
+
+      expect(reasons).toEqual(["offer_unavailable"]);
+    });
+
     it.each([["RATE_LIMITED"], ["PROVIDER_RATE_LIMITED"]])(
       "given the shared client rejects 429 with code %s > carries the code in the fallback detail",
       async (code) => {
