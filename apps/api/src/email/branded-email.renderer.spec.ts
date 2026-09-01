@@ -29,6 +29,27 @@ describe('BrandedEmailRenderer', () => {
       expect(html).toContain('https://admin.test/withdraw/68f2a41c');
     });
 
+    /**
+     * The blank line the operator asked for. In HTML it is a spacer row inside
+     * the detail box, so the money facts and the identifiers read as two
+     * groups rather than one flat list of equally weighted facts.
+     */
+    it('breaks the detail box where the row group changes', async () => {
+      const html = await makeRenderer().renderOpsAlert({
+        subject: 'New withdrawal request — 1,500.00 THB',
+        tag: 'Withdrawals',
+        lines: ['A member submitted a withdrawal request — 1,500.00 THB.'],
+        rows: [
+          { label: 'Withdrawal request', value: '1,500.00 THB', group: 1 },
+          { label: 'Method', value: 'bank_transfer', group: 1 },
+          { label: 'Withdrawal id', value: '68f2a41c', group: 2 },
+        ],
+      });
+
+      expect(html).toContain('data-ops-row-break');
+      expect(html.match(/data-ops-row-break/g)).toHaveLength(1);
+    });
+
     it('renders bulleted items for a batch alert', async () => {
       const html = await makeRenderer().renderOpsAlert({
         subject: '3 offer(s) awaiting review',

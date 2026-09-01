@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { Button, Column, Row, Section, Text } from '@react-email/components';
 import { emailTheme } from '../theme';
 
@@ -115,7 +115,11 @@ export function BulletList({ items }: { items: readonly string[] }) {
   );
 }
 
-export function DetailRows({ rows }: { rows: Array<{ label: string; value: string }> }) {
+export function DetailRows({
+  rows,
+}: {
+  rows: Array<{ label: string; value: string; group?: number }>;
+}) {
   return (
     <Section
       style={{
@@ -125,20 +129,33 @@ export function DetailRows({ rows }: { rows: Array<{ label: string; value: strin
         padding: '4px 15px',
       }}
     >
-      {rows.map((r, i) => (
-        <Row
-          key={`${r.label}-${i}`}
-          style={i > 0 ? { borderTop: `1px solid ${c.line}` } : undefined}
-        >
-          <Column style={{ padding: '11px 0', fontSize: '13.5px', color: c.muted }}>{r.label}</Column>
-          <Column
-            align="right"
-            style={{ padding: '11px 0', fontSize: '13.5px', fontWeight: 600, color: c.ink }}
-          >
-            {r.value}
-          </Column>
-        </Row>
-      ))}
+      {rows.map((r, i) => {
+        // A change of `group` is the reader's blank line: an empty spacer row
+        // in place of the hairline, so the box reads as blocks rather than one
+        // flat list. A real table row, not a margin — Outlook drops margins
+        // between table rows, and the grouping is the point of the layout.
+        const breaks = i > 0 && r.group !== rows[i - 1].group;
+        return (
+          <Fragment key={`${r.label}-${i}`}>
+            {breaks ? (
+              <Row data-ops-row-break="true">
+                <Column style={{ height: '10px', fontSize: '1px', lineHeight: '10px' }}>&nbsp;</Column>
+              </Row>
+            ) : null}
+            <Row
+              style={i > 0 && !breaks ? { borderTop: `1px solid ${c.line}` } : undefined}
+            >
+              <Column style={{ padding: '11px 0', fontSize: '13.5px', color: c.muted }}>{r.label}</Column>
+              <Column
+                align="right"
+                style={{ padding: '11px 0', fontSize: '13.5px', fontWeight: 600, color: c.ink }}
+              >
+                {r.value}
+              </Column>
+            </Row>
+          </Fragment>
+        );
+      })}
     </Section>
   );
 }

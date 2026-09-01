@@ -103,7 +103,7 @@ export class BrandedEmailRenderer {
     subject: string;
     lines: readonly string[];
     tag: string;
-    rows?: readonly { label: string; value: string }[];
+    rows?: readonly { label: string; value: string; group?: number }[];
     items?: readonly string[];
     cta?: { label: string; href: string };
   }): Promise<string> {

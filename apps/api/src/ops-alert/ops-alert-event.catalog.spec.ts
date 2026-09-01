@@ -42,6 +42,64 @@ describe('ops alert catalog', () => {
     expect(rendered.text).toContain('Member ref : 439011');
   });
 
+  /**
+   * The reader skims. Money facts (what was asked for, when, how) are one
+   * group; the identifiers they only need when something looks wrong are the
+   * next. A flat five-row block reads as five equally important facts.
+   */
+  it('separates the money facts from the identifiers with a blank line', () => {
+    const rendered = renderOpsAlertEvent('ops.withdrawal.requested', {
+      amount: '1,500.00',
+      currency: 'THB',
+      method: 'bank_transfer',
+      occurredAt: '2026-09-01T07:22:00.000Z',
+      reference: '507f1f77bcf86cd799439011',
+      userRef: '439011',
+    });
+
+    expect(rendered.text).toContain(
+      [
+        'Withdrawal request : 1,500.00 THB',
+        'Requested at : 01-09-2026 (14:22)',
+        'Method : bank_transfer',
+        '',
+        'Withdrawal id : 507f1f77bcf86cd799439011',
+        'Member ref : 439011',
+      ].join('\n'),
+    );
+  });
+
+  /**
+   * The break follows the GROUP, not a fixed row index: with no timestamp and
+   * no method the first group is one row, and the identifiers must still be
+   * separated rather than the break landing mid-group.
+   */
+  it('keeps the break correct when optional rows are missing', () => {
+    const rendered = renderOpsAlertEvent('ops.withdrawal.requested', {
+      amount: '10',
+      currency: 'USD',
+      reference: 'w-1',
+    });
+
+    expect(rendered.text).toContain(
+      ['Withdrawal request : 10 USD', '', 'Withdrawal id : w-1'].join('\n'),
+    );
+  });
+
+  /** Nothing to separate — no stray blank line at the end of the block. */
+  it('adds no break when only the first group has rows', () => {
+    const rendered = renderOpsAlertEvent('ops.withdrawal.requested', {
+      amount: '10',
+      currency: 'USD',
+      method: 'promptpay',
+    });
+
+    expect(rendered.text).toContain(
+      ['Withdrawal request : 10 USD', 'Method : promptpay', ''].join('\n'),
+    );
+    expect(rendered.text).not.toContain('promptpay\n\n\n');
+  });
+
   it('omits optional detail lines instead of printing empty labels', () => {
     const rendered = renderOpsAlertEvent('ops.withdrawal.requested', {
       amount: '10',
@@ -219,6 +277,10 @@ describe('ops alert catalog', () => {
     expect(rendered.text).toContain('• Agoda');
   });
 
+  // #2263 — the button opens the review queue itself, not the whole
+  // catalogue. Opening the unfiltered list made the reader hunt for rows the
+  // email had just named; the admin brands table now reads `?status=` from the
+  // URL (`apps/admin/src/lib/offerStatusFilter.ts`).
   it('sends the offers reviewer straight to the awaiting-review list', () => {
     const rendered = renderOpsAlertEvent('ops.offers.pending_review_batch', {
       count: '3',
@@ -229,6 +291,43 @@ describe('ops alert catalog', () => {
       label: 'Review now',
       href: 'https://admin.gogocash.co/brands?status=pending_review',
     });
+  });
+
+  /**
+   * The brand list is its own block, like the identifiers in the withdrawal
+   * alert. Without the break it ran straight on from "Batch ref", so the last
+   * detail row and the first brand read as one run of text.
+   */
+  it('separates the brand list from the detail rows', () => {
+    const rendered = renderOpsAlertEvent('ops.offers.pending_review_batch', {
+      count: '3',
+      reference: 'sync-2026-09-01',
+      items: 'Shein SEA, Trip.com',
+    });
+
+    expect(rendered.text).toContain(
+      ['Batch ref : sync-2026-09-01', '', 'Offers:', '\u2022 Shein SEA'].join(
+        '\n',
+      ),
+    );
+  });
+
+  /** With no rows to follow, the break separates the list from the headline. */
+  it('separates the brand list from the headline when there are no rows', () => {
+    const rendered = renderOpsAlertEvent('ops.offers.pending_review_batch', {
+      items: 'Shein SEA',
+    });
+
+    expect(rendered.text).toContain(
+      [
+        'A catalogue sync found new offer(s) waiting for your review.',
+        '',
+        'Awaiting review : new offer(s)',
+        '',
+        'Offers:',
+        '\u2022 Shein SEA',
+      ].join('\n'),
+    );
   });
 
   it('leaves the alerts we have not restructured yet without rows or a CTA', () => {

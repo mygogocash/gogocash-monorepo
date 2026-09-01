@@ -15,7 +15,7 @@ type Props = {
   /** Short uppercase context tag for the header, e.g. "Withdrawals". */
   tag: string;
   /** Labelled facts. Omitted by alerts that have not been restructured. */
-  rows?: readonly { label: string; value: string }[];
+  rows?: readonly { label: string; value: string; group?: number }[];
   /** Batch names, one per line. */
   items?: readonly string[];
   /** The single action for the reader. Omitted when there is nowhere to send them. */

@@ -56,6 +56,16 @@ export interface OpsAlertVars {
 export interface OpsAlertRow {
   readonly label: string;
   readonly value: string;
+  /**
+   * Which block of the detail box this row belongs to. Rows sharing a number
+   * are rendered together; a change of number is the blank line the reader
+   * skims by. Undefined means "no grouping" — the whole block reads as one.
+   *
+   * A NUMBER, not a `startsGroup` flag on the boundary row: optional rows are
+   * dropped when their value is empty, so a flag pinned to one row would
+   * vanish with it and the break would land mid-block.
+   */
+  readonly group?: number;
 }
 
 /** The single action the reader should take, rendered as a button. */
@@ -141,9 +151,14 @@ function adminUrl(path: string): string {
   return `${base}${path}`;
 }
 
-function optionalRow(label: string, value?: string): readonly OpsAlertRow[] {
+function optionalRow(
+  label: string,
+  value?: string,
+  group?: number,
+): readonly OpsAlertRow[] {
   const trimmed = value?.trim();
-  return trimmed ? [{ label, value: trimmed }] : [];
+  if (!trimmed) return [];
+  return [{ label, value: trimmed, ...(group === undefined ? {} : { group }) }];
 }
 
 /** Splits the pre-joined, pre-truncated batch summary back into bullets. */
@@ -179,12 +194,15 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     lines: (vars) => [
       `A member submitted a withdrawal request — ${money(vars)}.`,
     ],
+    // Two blocks: what was asked for (and when, and how), then the references
+    // the reader only needs when something looks wrong. Five flat rows read as
+    // five equally important facts; the break is what makes it skimmable.
     rows: (vars) => [
-      { label: 'Withdrawal request', value: money(vars) },
-      ...optionalRow('Requested at', bangkokDateTime(vars.occurredAt)),
-      ...optionalRow('Method', vars.method),
-      ...optionalRow('Withdrawal id', vars.reference),
-      ...optionalRow('Member ref', vars.userRef),
+      { label: 'Withdrawal request', value: money(vars), group: 1 },
+      ...optionalRow('Requested at', bangkokDateTime(vars.occurredAt), 1),
+      ...optionalRow('Method', vars.method, 1),
+      ...optionalRow('Withdrawal id', vars.reference, 2),
+      ...optionalRow('Member ref', vars.userRef, 2),
     ],
     // Lands on this withdrawal's own record, not the queue. Without an id there
     // is nothing specific to open, so no button is shown rather than one that
@@ -350,10 +368,19 @@ export function renderOpsAlertEvent(
   // headline, the same rows, the same bullets, then the button as a bare URL.
   const textBlocks: string[] = [...lines];
   if (rows?.length) {
-    textBlocks.push('', ...rows.map((row) => `${row.label} : ${row.value}`));
+    textBlocks.push('');
+    rows.forEach((row, i) => {
+      // Same break as the HTML spacer, so a text-only client reads the same
+      // two blocks rather than one undifferentiated list.
+      if (i > 0 && row.group !== rows[i - 1].group) textBlocks.push('');
+      textBlocks.push(`${row.label} : ${row.value}`);
+    });
   }
   if (items?.length) {
-    textBlocks.push('Offers:', ...items.map((name) => `• ${name}`));
+    // Its own block, like the identifier rows above: the brand list is what the
+    // reader scans, and running it straight on from the last detail row turned
+    // the two into one paragraph.
+    textBlocks.push('', 'Offers:', ...items.map((name) => `• ${name}`));
   }
   if (cta) {
     textBlocks.push('', `${cta.label}: ${cta.href}`);
