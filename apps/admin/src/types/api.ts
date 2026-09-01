@@ -815,6 +815,25 @@ export type TrackingLivenessListResponse = {
   };
 };
 
+export const OFFER_COMPETITOR_PLATFORMS = ["shopback", "magpie"] as const;
+export type OfferCompetitorPlatform =
+  (typeof OFFER_COMPETITOR_PLATFORMS)[number];
+
+export const OFFER_COMPETITOR_CAVEATS = [
+  "none",
+  "in_app_only",
+  "web_excluded",
+] as const;
+export type OfferCompetitorCaveat = (typeof OFFER_COMPETITOR_CAVEATS)[number];
+
+/** Admin-entered customer-facing competitor net for GoGoCompare. */
+export type OfferCompetitorRate = {
+  platform: OfferCompetitorPlatform;
+  net_rate_percent: number;
+  as_of: string;
+  caveat: OfferCompetitorCaveat;
+};
+
 // Offer Types (from /offer endpoint)
 export interface Offer {
   _id: string;
@@ -900,6 +919,8 @@ export interface Offer {
   disabled: boolean;
   offer_name_display: string;
   commission_store: number | null;
+  /** Admin-entered competitor nets for GoGoCompare. Absent on public GET /offer. */
+  competitor_rates?: OfferCompetitorRate[];
   /** Admin-configured cap (editable in this form). */
   max_cap: number | null;
   /** Max cap as supplied by the partner / network feed (read-only). */
@@ -975,6 +996,8 @@ export interface OfferRequestForm {
   disabled: boolean;
   max_cap: number | null;
   commission_store: number | null;
+  /** GoGoCompare competitor nets. Empty array clears stored rates. */
+  competitor_rates: OfferCompetitorRate[];
   /** Manual entry vs. derived from partner API with −30% (see Commission Management fetch-best). */
   commission_entry_mode: "manual" | "auto";
   id: string;

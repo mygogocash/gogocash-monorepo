@@ -24,5 +24,6 @@ describe("FormOffer cashback save (#428 / #429)", () => {
     expect(formSource).toContain("appendCashbackPatchFields");
     expect(formSource).toContain("all_product_types: form.all_product_types");
     expect(formSource).toContain("product_types: form.product_types");
+    expect(formSource).toContain("competitor_rates: competitorRates");
   });
 });

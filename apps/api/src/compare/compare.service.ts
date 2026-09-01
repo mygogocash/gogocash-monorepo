@@ -7,12 +7,18 @@ import {
   goLinkBrandTokenFromHost,
   parseGoLinkPreviewUrl,
 } from 'src/golink/golink-preview.util';
+import type { CompetitorRate } from 'src/offer/competitor-rates';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { countryEligibilityClause } from 'src/utils/country';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
 import {
+  parseCompareCompetitorHost,
+  type CompareCompetitorHost,
+} from './compare-competitor-host';
+import {
   applyWinner,
+  buildCompetitorEstimates,
   COMPARE_KIT_PASTE,
   estimateCashbackMinor,
   parseCustomerNetRatePercent,
@@ -20,6 +26,7 @@ import {
   STICKER_MINOR_PER_MAJOR,
   type CompareItemStatus,
   type CompareRankedItem,
+  type CompareRateSource,
 } from './compare-rank';
 import type { CompareRankItemDto } from './dto/compare-rank.dto';
 
@@ -54,6 +61,7 @@ type OfferMatch = {
   upsize_end_time?: unknown;
   disabled?: boolean;
   status?: string;
+  competitor_rates?: CompetitorRate[];
 };
 
 @Injectable()
@@ -142,7 +150,10 @@ export class CompareService {
         ? args.item.slot
         : args.slot;
 
-    const blank = (status: CompareItemStatus): CompareRankedItem => ({
+    const blank = (
+      status: CompareItemStatus,
+      extras: Partial<CompareRankedItem> = {},
+    ): CompareRankedItem => ({
       slot,
       status,
       brand_token: null,
@@ -157,6 +168,10 @@ export class CompareService {
       net_pay_minor: null,
       max_cap_minor: null,
       is_winner: false,
+      rate_source: 'gogocash',
+      competitor_estimates: [],
+      canonical_merchant_url: null,
+      ...extras,
     });
 
     if (!url) {
@@ -164,21 +179,32 @@ export class CompareService {
     }
 
     const parsed = parseGoLinkPreviewUrl(url);
-    if (!parsed) {
+    const competitor: CompareCompetitorHost | null = parsed
+      ? null
+      : parseCompareCompetitorHost(url);
+    if (!parsed && !competitor) {
       return blank('invalid_url');
     }
 
-    const brandToken = goLinkBrandTokenFromHost(parsed.hostname);
+    const brandToken = parsed
+      ? goLinkBrandTokenFromHost(parsed.hostname)
+      : (competitor?.brandToken ?? null);
     if (!brandToken) {
       return blank('invalid_url');
     }
 
+    const rateSource: CompareRateSource = competitor ? 'shopback' : 'gogocash';
+    const canonicalMerchantUrl = competitor?.canonicalMerchantUrl ?? null;
+
     const offer = await this.matchOffer(brandToken, args.country);
     if (!offer) {
-      return { ...blank('unmatched'), brand_token: brandToken };
+      return blank('unmatched', {
+        brand_token: brandToken,
+        rate_source: rateSource,
+        canonical_merchant_url: canonicalMerchantUrl,
+      });
     }
 
-    const netRate = parseCustomerNetRatePercent(offer);
     const catalogOfferId =
       typeof offer.offer_id === 'number' && Number.isFinite(offer.offer_id)
         ? offer.offer_id
@@ -189,8 +215,9 @@ export class CompareService {
         ? offer.merchant_id
         : null;
     const source = compareOfferSource(offer.source);
-    const mintable =
+    const gogocashMintable =
       catalogOfferId != null && merchantId != null && source != null;
+    const mintable = rateSource === 'gogocash' && gogocashMintable;
     const brandName =
       String(offer.offer_name_display ?? offer.offer_name ?? '').trim() ||
       brandToken;
@@ -201,37 +228,46 @@ export class CompareService {
       estimatesVisible && offerCap != null
         ? Math.round(offerCap * STICKER_MINOR_PER_MAJOR)
         : null;
+    const conversionCap = offerCap ?? args.feeMaxCap;
+    const competitorRates = Array.isArray(offer.competitor_rates)
+      ? offer.competitor_rates
+      : [];
+    const identity = {
+      brand_token: brandToken,
+      shop_id: offer._id.toString(),
+      catalog_offer_id: catalogOfferId,
+      merchant_id: merchantId,
+      source,
+      brand_name: brandName,
+      mintable,
+      max_cap_minor: maxCapMinor,
+      rate_source: rateSource,
+      canonical_merchant_url: canonicalMerchantUrl,
+    };
+
+    const netRate = parseCustomerNetRatePercent(offer);
+    const competitorEstimates = buildCompetitorEstimates({
+      rates: competitorRates,
+      stickerMinor,
+      feeSystemPercent: args.feeSystemPercent,
+      maxCapMajor: conversionCap,
+      estimatesVisible,
+    });
 
     if (netRate == null) {
-      return {
-        ...blank('zero_commission'),
-        brand_token: brandToken,
-        shop_id: offer._id.toString(),
-        catalog_offer_id: catalogOfferId,
-        merchant_id: merchantId,
-        source,
-        brand_name: brandName,
-        mintable,
-        max_cap_minor: maxCapMinor,
-      };
+      return blank('zero_commission', {
+        ...identity,
+        competitor_estimates: competitorEstimates,
+      });
     }
 
     if (stickerMinor == null) {
-      return {
-        ...blank('needs_price'),
-        status: 'needs_price',
-        brand_token: brandToken,
-        shop_id: offer._id.toString(),
-        catalog_offer_id: catalogOfferId,
-        merchant_id: merchantId,
-        source,
-        brand_name: brandName,
-        mintable,
-        max_cap_minor: maxCapMinor,
-      };
+      return blank('needs_price', {
+        ...identity,
+        competitor_estimates: competitorEstimates,
+      });
     }
 
-    const conversionCap = offerCap ?? args.feeMaxCap;
     const expectedCbMinor =
       estimatesVisible && args.feeSystemPercent != null
         ? estimateCashbackMinor({
@@ -246,22 +282,12 @@ export class CompareService {
         ? Math.max(0, stickerMinor - expectedCbMinor)
         : null;
 
-    return {
-      slot,
-      status: 'matched',
-      brand_token: brandToken,
-      shop_id: offer._id.toString(),
-      catalog_offer_id: catalogOfferId,
-      merchant_id: merchantId,
-      source,
-      brand_name: brandName,
-      mintable,
+    return blank('matched', {
+      ...identity,
       expected_cb_minor: expectedCbMinor,
-      sticker_minor: stickerMinor,
       net_pay_minor: netPayMinor,
-      max_cap_minor: maxCapMinor,
-      is_winner: false,
-    };
+      competitor_estimates: competitorEstimates,
+    });
   }
 
   private async matchOffer(
@@ -291,7 +317,7 @@ export class CompareService {
         ],
       })
       .select(
-        '_id offer_id merchant_id source offer_name offer_name_display lookup_value commission_store commissions max_cap upsize_max_cap upsize_start_date upsize_end_date upsize_start_time upsize_end_time',
+        '_id offer_id merchant_id source offer_name offer_name_display lookup_value commission_store commissions max_cap upsize_max_cap upsize_start_date upsize_end_date upsize_start_time upsize_end_time competitor_rates',
       )
       .limit(20)
       .lean();

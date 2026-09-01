@@ -538,7 +538,7 @@ describe('OfferService', () => {
       await service.findAll(1, 10, '', '');
 
       expect(query.select).toHaveBeenCalledWith(
-        '-tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains -tracking_hop_class -tracking_hop_probed_at -tracking_hop_status -tracking_hop_host -tracking_hop_error -tracking_hop_remap_previous_offer_id -tracking_hop_remap_next_offer_id -tracking_relinked_at -tracking_relink_from_offer_id -tracking_relink_to_offer_id -tracking_liveness_applied_by_type -tracking_liveness_applied_by_id -tracking_liveness_applied_by_label -tracking_liveness_applied_at -tracking_liveness_unhide_override_reason -tracking_liveness_skip_auto_hide',
+        '-tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains -tracking_hop_class -tracking_hop_probed_at -tracking_hop_status -tracking_hop_host -tracking_hop_error -tracking_hop_remap_previous_offer_id -tracking_hop_remap_next_offer_id -tracking_relinked_at -tracking_relink_from_offer_id -tracking_relink_to_offer_id -tracking_liveness_applied_by_type -tracking_liveness_applied_by_id -tracking_liveness_applied_by_label -tracking_liveness_applied_at -tracking_liveness_unhide_override_reason -tracking_liveness_skip_auto_hide -competitor_rates',
       );
     });
 
@@ -1377,6 +1377,29 @@ describe('OfferService', () => {
       expect(result).not.toHaveProperty('flow_type');
       expect(result).not.toHaveProperty('tracking_subtitle');
       expect(result).not.toHaveProperty('confirm_subtitle');
+      expect(result).not.toHaveProperty('competitor_rates');
+    });
+
+    it('findOne > given competitor_rates on the document > then public detail omits them', async () => {
+      const offerId = new Types.ObjectId().toHexString();
+      const query = makeQuery({
+        _id: offerId,
+        offer_name: 'Shopee',
+        competitor_rates: [
+          {
+            platform: 'shopback',
+            net_rate_percent: 8,
+            as_of: '2026-08-31',
+            caveat: 'in_app_only',
+          },
+        ],
+      });
+      offerModel.findOne.mockReturnValue(query);
+
+      const result = await service.findOne(offerId);
+
+      expect(result).toMatchObject({ offer_name: 'Shopee' });
+      expect(result).not.toHaveProperty('competitor_rates');
     });
 
     it('findOne > given a stored two_step flow with custom subtitles > then the derived tracking_period carries them', async () => {
@@ -2327,6 +2350,51 @@ describe('OfferService', () => {
           quest_task_sort_order: 1,
         }),
       ]);
+      expect(result[0]).not.toHaveProperty('competitor_rates');
+    });
+
+    it('getOfferExtraPoint > given competitor_rates on the document > then the public payload omits them', async () => {
+      const offerA = new Types.ObjectId();
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: new Types.ObjectId(),
+          status: 'open',
+          tasks: [
+            {
+              offer: offerA,
+              offer_id: 101,
+              merchant_id: 1001,
+              extra_point: 50,
+              sort_order: 0,
+              enabled: true,
+            },
+          ],
+        }),
+      );
+      const query = makeQuery([
+        {
+          _id: offerA,
+          offer_id: 101,
+          merchant_id: 1001,
+          offer_name: 'A',
+          competitor_rates: [
+            {
+              platform: 'shopback',
+              net_rate_percent: 8,
+              as_of: '2026-08-31',
+              caveat: 'in_app_only',
+            },
+          ],
+        },
+      ]);
+      offerModel.find.mockReturnValue(query);
+
+      const result = await service.getOfferExtraPoint();
+
+      expect(query.select).toHaveBeenCalledWith(
+        expect.stringContaining('-competitor_rates'),
+      );
+      expect(result[0]).not.toHaveProperty('competitor_rates');
     });
 
     it('getOfferExtraPoint > given no quest tasks > then it falls back to the legacy extra_point query with active-offer filters', async () => {

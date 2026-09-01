@@ -46,6 +46,10 @@ describe("i18n screen copy coverage — GoGoCompare", () => {
       "Trip kits",
       "Open kit",
       "Share this kit",
+      "Shopback est.",
+      "Better than Shopback on this price",
+      "Shopback lists a higher rate; it often pays only in their app. Shop Now still tracks GoGoCash.",
+      "Sign in to see cashback vs Shopback",
     ]);
   });
 });

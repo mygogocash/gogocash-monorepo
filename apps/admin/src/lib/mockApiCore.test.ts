@@ -1520,6 +1520,25 @@ describe("withdraw detail user", () => {
   });
 });
 
+describe("update-offer competitor_rates", () => {
+  it("persists Shopback JSON on cashback PATCH", async () => {
+    const rates = [
+      {
+        platform: "shopback",
+        net_rate_percent: 8,
+        as_of: "2026-08-31",
+        caveat: "in_app_only",
+      },
+    ];
+    await call("PATCH", ["admin", "update-offer", "o1"], {
+      body: { competitor_rates: JSON.stringify(rates) },
+    });
+    const res = await call("GET", ["offer", "o1"]);
+    const body = res.body as { competitor_rates?: unknown };
+    expect(body.competitor_rates).toEqual(rates);
+  });
+});
+
 describe("update-offer numeric guard", () => {
   it("ignores a non-numeric commission_store instead of storing NaN", async () => {
     await call("PATCH", ["admin", "update-offer", "o1"], {

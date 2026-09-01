@@ -1,4 +1,9 @@
 import { cappedConversionNet } from 'src/withdraw/withdraw-conversion-cap';
+import type {
+  CompetitorPlatform,
+  CompetitorRate,
+  CompetitorRateCaveat,
+} from 'src/offer/competitor-rates';
 
 export const COMPARE_MAX_ITEMS = 3;
 export const STICKER_MINOR_PER_MAJOR = 100;
@@ -6,6 +11,17 @@ export const COMPARE_KIT_PASTE = 'paste';
 
 export type CompareItemStatus =
   'matched' | 'unmatched' | 'invalid_url' | 'zero_commission' | 'needs_price';
+
+export type CompareRateSource = 'gogocash' | 'shopback';
+
+export type CompareCompetitorEstimate = {
+  platform: CompetitorPlatform;
+  rate_percent: number;
+  expected_cb_minor: number | null;
+  net_pay_minor: number | null;
+  as_of: string;
+  caveat: CompetitorRateCaveat;
+};
 
 export type CompareRankedItem = {
   slot: number;
@@ -22,6 +38,9 @@ export type CompareRankedItem = {
   net_pay_minor: number | null;
   max_cap_minor: number | null;
   is_winner: boolean;
+  rate_source: CompareRateSource;
+  competitor_estimates: CompareCompetitorEstimate[];
+  canonical_merchant_url: string | null;
 };
 
 function parsePercent(value: unknown): number | null {
@@ -213,4 +232,48 @@ export function applyWinner(
 ): CompareRankedItem[] {
   const winner = pickWinnerSlot(items);
   return items.map((item) => ({ ...item, is_winner: winner === item.slot }));
+}
+
+/**
+ * Same fee + Max-cap path as GoGoCash estimates. Rows with rate ≤ 0 are
+ * omitted so a missing competitor column stays missing.
+ */
+export function buildCompetitorEstimates(args: {
+  rates: readonly CompetitorRate[] | null | undefined;
+  stickerMinor: number | null;
+  feeSystemPercent: number | null;
+  maxCapMajor: number | null;
+  estimatesVisible: boolean;
+}): CompareCompetitorEstimate[] {
+  if (!args.estimatesVisible || !args.rates || args.rates.length === 0) {
+    return [];
+  }
+  const out: CompareCompetitorEstimate[] = [];
+  for (const row of args.rates) {
+    if (!(row.net_rate_percent > 0)) continue;
+    const expectedCbMinor =
+      args.estimatesVisible &&
+      args.feeSystemPercent != null &&
+      args.stickerMinor != null
+        ? estimateCashbackMinor({
+            stickerMinor: args.stickerMinor,
+            netRatePercent: row.net_rate_percent,
+            feeSystemPercent: args.feeSystemPercent,
+            maxCapMajor: args.maxCapMajor,
+          })
+        : null;
+    const netPayMinor =
+      expectedCbMinor != null && args.stickerMinor != null
+        ? Math.max(0, args.stickerMinor - expectedCbMinor)
+        : null;
+    out.push({
+      platform: row.platform,
+      rate_percent: row.net_rate_percent,
+      expected_cb_minor: expectedCbMinor,
+      net_pay_minor: netPayMinor,
+      as_of: row.as_of,
+      caveat: row.caveat,
+    });
+  }
+  return out;
 }

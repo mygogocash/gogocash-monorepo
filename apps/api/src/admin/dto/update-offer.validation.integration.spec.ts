@@ -208,6 +208,23 @@ describe('UpdateOfferAdminDto validation (integration)', () => {
     expect(response.body.body.product_types).toBe('[]');
   });
 
+  it('given competitor_rates JSON > then the DTO whitelist accepts the field', async () => {
+    const competitorRates = JSON.stringify([
+      {
+        platform: 'shopback',
+        net_rate_percent: 8,
+        as_of: '2026-08-31',
+        caveat: 'in_app_only',
+      },
+    ]);
+    const response = await request(app.getHttpServer())
+      .patch('/offer-test/update-offer/offer-1')
+      .field('competitor_rates', competitorRates);
+
+    expect(response.status).toBe(200);
+    expect(response.body.body.competitor_rates).toBe(competitorRates);
+  });
+
   // DTO only validates string presence; controller require* throws on bad JSON.
   // Here we pin that a garbage string is still whitelisted (not forbidNonWhitelisted).
   it('given a non-JSON product_types string > then DTO whitelist still accepts the field', async () => {

@@ -9,9 +9,14 @@ import {
 } from "@mobile/analytics/events";
 import {
   buildCompareRankItems,
-  firstMintableCompareItem,
+  compareMintUrl,
+  compareShopNowItem,
+  formatCompareAsOf,
   formatMinorBaht,
+  gogocashNetBeatsShopback,
   postCompareRank,
+  shopbackEstimate,
+  type CompareCompetitorEstimate,
   type CompareItemStatus,
   type CompareRankedItem,
   type CompareSlotInput,
@@ -50,6 +55,15 @@ const EMPTY_SLOTS: CompareSlotInput[] = [
   { url: "", priceBaht: "" },
   { url: "", priceBaht: "" },
 ];
+
+function caveatCopy(
+  caveat: CompareCompetitorEstimate["caveat"],
+  tc: (value: string) => string,
+): string | null {
+  if (caveat === "in_app_only") return tc(compareCopy.caveatInApp);
+  if (caveat === "web_excluded") return tc(compareCopy.caveatWebExcluded);
+  return null;
+}
 
 function statusCopy(status: CompareItemStatus, tc: (value: string) => string) {
   switch (status) {
@@ -92,11 +106,10 @@ export function CustomerCompareScreen() {
     trackCompareKitOpen({ kitId: "paste" });
   }, [compareLive]);
 
-  const winner = useMemo(
-    () => ranked?.find((item) => item.is_winner) ?? null,
+  const shopNowItem = useMemo(
+    () => compareShopNowItem(ranked),
     [ranked],
   );
-  const shopNowItem = winner ?? firstMintableCompareItem(ranked);
   const prevAuthedRef = useRef(isAuthed);
 
   const updateSlot = (index: number, patch: Partial<CompareSlotInput>) => {
@@ -141,6 +154,14 @@ export function CustomerCompareScreen() {
         matchedCount: result.items.filter((item) => item.status === "matched")
           .length,
         hasWinner: result.items.some((item) => item.is_winner),
+        hasCompetitorRate: result.items.some(
+          (item) =>
+            item.competitor_estimates.length > 0 ||
+            item.rate_source === "shopback",
+        ),
+        gogocashNetBeatsCompetitor: result.items.some(
+          (item) => gogocashNetBeatsShopback(item) === true,
+        ),
       });
     } catch {
       if (generation !== rankGeneration.current) return;
@@ -174,7 +195,12 @@ export function CustomerCompareScreen() {
   }, [authReady, isAuthed, compareLive]);
 
   const handleWinner = async () => {
-    if (!shopNowItem?.mintable || !shopNowItem.shop_id) return;
+    if (!shopNowItem?.shop_id) return;
+    const canMintGoGoCash =
+      shopNowItem.mintable ||
+      (shopNowItem.rate_source === "shopback" &&
+        Boolean(shopNowItem.canonical_merchant_url));
+    if (!canMintGoGoCash) return;
     if (!authReady) return;
     if (!isAuthed) {
       router.push(buildLoginRedirectWithCallback("/compare") as never);
@@ -185,8 +211,7 @@ export function CustomerCompareScreen() {
       router.push(buildLoginRedirectWithCallback("/compare") as never);
       return;
     }
-    const pinned = rankedPayload.find((item) => item.slot === shopNowItem.slot);
-    const localUrl = pinned?.url;
+    const localUrl = compareMintUrl(shopNowItem, rankedPayload);
     if (
       !localUrl ||
       shopNowItem.brand_token == null ||
@@ -199,6 +224,11 @@ export function CustomerCompareScreen() {
     trackCompareWinnerClick({
       kitId: "paste",
       brandToken: shopNowItem.brand_token,
+      hasCompetitorRate:
+        shopNowItem.competitor_estimates.length > 0 ||
+        shopNowItem.rate_source === "shopback",
+      gogocashNetBeatsCompetitor:
+        gogocashNetBeatsShopback(shopNowItem) === true,
     });
     recordCompareWinnerClick();
     const offer: GoLinkOfferLike = {
@@ -336,7 +366,9 @@ export function CustomerCompareScreen() {
             <Text style={styles.winnerLabel}>{tc(compareCopy.winner)}</Text>
           ) : null}
           <Text style={styles.brand}>
-            {item.brand_name ?? item.brand_token ?? tc(compareCopy.unmatched)}
+            {item.rate_source === "shopback"
+              ? `${tc(compareCopy.shopbackLabel)} · ${item.brand_name ?? item.brand_token ?? tc(compareCopy.unmatched)}`
+              : (item.brand_name ?? item.brand_token ?? tc(compareCopy.unmatched))}
           </Text>
           {statusCopy(item.status, tc) ? (
             <Text style={styles.status}>{statusCopy(item.status, tc)}</Text>
@@ -356,6 +388,44 @@ export function CustomerCompareScreen() {
               ) : null}
             </>
           ) : null}
+          {estimatesVisible && shopbackEstimate(item)?.expected_cb_minor != null
+            ? (() => {
+                const shopback = shopbackEstimate(item);
+                if (shopback?.expected_cb_minor == null) return null;
+                const caveat = caveatCopy(shopback.caveat, tc);
+                const beats = gogocashNetBeatsShopback(item);
+                return (
+                  <>
+                    <Text style={styles.status}>
+                      {tc(compareCopy.shopbackEst)}{" "}
+                      {formatMinorBaht(shopback.expected_cb_minor)}
+                      {" ("}
+                      {tc(compareCopy.asOf)} {formatCompareAsOf(shopback.as_of)}
+                      {caveat ? `, ${caveat}` : ""}
+                      {")"}
+                    </Text>
+                    {beats === true ? (
+                      <Text style={styles.status}>
+                        {tc(compareCopy.beatsShopback)}
+                      </Text>
+                    ) : null}
+                    {beats === false ? (
+                      <Text style={styles.status}>
+                        {tc(compareCopy.shopbackHigher)}
+                      </Text>
+                    ) : null}
+                  </>
+                );
+              })()
+            : null}
+          {authReady &&
+          !isAuthed &&
+          item.status === "matched" &&
+          item.rate_source === "shopback" ? (
+            <Text style={styles.status}>
+              {tc(compareCopy.guestVsShopback)}
+            </Text>
+          ) : null}
           {estimatesVisible && item.max_cap_minor != null ? (
             <Text style={styles.metric}>
               {tc(compareCopy.maxCashback)}{" "}
@@ -364,7 +434,10 @@ export function CustomerCompareScreen() {
           ) : null}
         </View>
       ))}
-      {shopNowItem?.mintable ? (
+      {shopNowItem?.shop_id &&
+      (shopNowItem.mintable ||
+        (shopNowItem.rate_source === "shopback" &&
+          Boolean(shopNowItem.canonical_merchant_url))) ? (
         <Pressable
           accessibilityRole="button"
           onPress={() => {

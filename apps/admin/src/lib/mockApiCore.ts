@@ -5079,6 +5079,16 @@ async function handleMockPATCH(
       const n = Number(b.commission_store);
       if (Number.isFinite(n)) offer.commission_store = n;
     }
+    if (b.competitor_rates != null && b.competitor_rates !== "") {
+      try {
+        const parsed: unknown = JSON.parse(String(b.competitor_rates));
+        if (Array.isArray(parsed)) {
+          offer.competitor_rates = parsed as Offer["competitor_rates"];
+        }
+      } catch {
+        // Ignore invalid JSON so a mock save cannot store garbage.
+      }
+    }
     if (b.max_cap != null && b.max_cap !== "") {
       const n = Number(b.max_cap);
       if (Number.isFinite(n)) offer.max_cap = n;

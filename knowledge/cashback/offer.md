@@ -37,6 +37,12 @@ catalog — see [detection-event](../gototrack/detection-event.md).
 The catalog Offer's `commissions` field is the Involve-shaped one. Parsing rules
 in [commission-parsing](./commission-parsing.md).
 
+## Competitor rates (admin, Compare only)
+
+`competitor_rates[]` is `{ platform: shopback | magpie, net_rate_percent, as_of, caveat }`.
+Admin write only. Public `GET /offer` list/detail omit it. GoGoCompare rank
+selects it to show Shopback baht beside GoGoCash. Never a scrape.
+
 ## Max cap (per offer)
 
 | Field | Role |

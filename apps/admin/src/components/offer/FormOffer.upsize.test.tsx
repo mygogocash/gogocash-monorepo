@@ -92,6 +92,7 @@ function baseForm(overrides: Partial<OfferRequestForm> = {}): OfferRequestForm {
     disabled: false,
     max_cap: null,
     commission_store: 7,
+    competitor_rates: [],
     commission_entry_mode: "auto",
     id: "offer-1",
     banner_mobile: null,

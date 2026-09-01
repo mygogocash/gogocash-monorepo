@@ -168,6 +168,7 @@ import {
   safeTrackingUrlOrNull,
 } from 'src/offer/safe-tracking-link';
 import { isOfferCoverMediaRef } from 'src/offer/offer-logo.util';
+import type { CompetitorRate } from 'src/offer/competitor-rates';
 import {
   bestPercentFromPartnerRates,
   buildSuggestedAppDeeplink,
@@ -184,6 +185,7 @@ type AdminOfferUpdateData = {
   offer_display_tags?: OfferDisplayTags;
   disabled?: boolean;
   commission_store?: number;
+  competitor_rates?: CompetitorRate[];
   max_cap?: number;
   extra_store?: boolean;
   is_platform?: boolean;
@@ -1929,6 +1931,9 @@ export class AdminService {
           disabled: Boolean(updateData.disabled ?? offer.disabled),
           commission_store:
             updateData.commission_store ?? offer.commission_store ?? 0,
+          ...(updateData.competitor_rates !== undefined
+            ? { competitor_rates: updateData.competitor_rates }
+            : {}),
           max_cap: updateData.max_cap ?? offer.max_cap ?? 0,
           extra_store: Boolean(updateData.extra_store ?? offer.extra_store),
           is_platform: Boolean(updateData.is_platform ?? offer.is_platform),
@@ -2066,6 +2071,9 @@ export class AdminService {
         disabled: Boolean(updateData.disabled ?? offer.disabled),
         commission_store:
           updateData.commission_store ?? offer.commission_store ?? 0,
+        ...(updateData.competitor_rates !== undefined
+          ? { competitor_rates: updateData.competitor_rates }
+          : {}),
         max_cap: updateData.max_cap ?? offer.max_cap ?? 0,
         extra_store: Boolean(updateData.extra_store ?? offer.extra_store),
         is_platform: Boolean(updateData.is_platform ?? offer.is_platform),

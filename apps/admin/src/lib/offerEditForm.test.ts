@@ -4,6 +4,35 @@ import { offerToEditForm } from "./offerEditForm";
 import type { Offer } from "@/types/api";
 
 describe("offerToEditForm", () => {
+  it("seeds competitor_rates from the offer, defaulting to []", () => {
+    const withRates = offerToEditForm({
+      _id: "offer-rates",
+      offer_name: "Shopee",
+      competitor_rates: [
+        {
+          platform: "shopback",
+          net_rate_percent: 8,
+          as_of: "2026-08-31",
+          caveat: "in_app_only",
+        },
+      ],
+    } as unknown as Offer);
+    expect(withRates.competitor_rates).toEqual([
+      {
+        platform: "shopback",
+        net_rate_percent: 8,
+        as_of: "2026-08-31",
+        caveat: "in_app_only",
+      },
+    ]);
+
+    const empty = offerToEditForm({
+      _id: "offer-empty-rates",
+      offer_name: "Shopee",
+    } as unknown as Offer);
+    expect(empty.competitor_rates).toEqual([]);
+  });
+
   it("maps offer fields into the edit form shape", () => {
     const offer = {
       _id: "offer-1",

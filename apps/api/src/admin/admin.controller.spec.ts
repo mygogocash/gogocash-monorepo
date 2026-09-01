@@ -1045,6 +1045,52 @@ describe('AdminController', () => {
       expect(arg.lookup_value).toBe('shopee_th');
     });
 
+    it('updateOffer > given competitor_rates JSON > then it forwards parsed rows', async () => {
+      await controller.updateOffer(
+        'offer-1',
+        {
+          competitor_rates: JSON.stringify([
+            {
+              platform: 'shopback',
+              net_rate_percent: 8,
+              as_of: '2026-08-31',
+              caveat: 'in_app_only',
+            },
+          ]),
+        } as never,
+        {},
+      );
+
+      const arg = adminService.updateOffer.mock.calls[0][1];
+      expect(arg.competitor_rates).toEqual([
+        {
+          platform: 'shopback',
+          net_rate_percent: 8,
+          as_of: '2026-08-31',
+          caveat: 'in_app_only',
+        },
+      ]);
+    });
+
+    it('updateOffer > given an unknown competitor platform > then it 400s', async () => {
+      await expect(
+        controller.updateOffer(
+          'offer-1',
+          {
+            competitor_rates: JSON.stringify([
+              {
+                platform: 'rakuten',
+                net_rate_percent: 8,
+                as_of: '2026-08-31',
+                caveat: 'none',
+              },
+            ]),
+          } as never,
+          {},
+        ),
+      ).rejects.toThrow(/shopback or magpie/);
+    });
+
     it('updateOffer > given offer_display_tags JSON > then it forwards normalized tags', async () => {
       await controller.updateOffer(
         'offer-1',

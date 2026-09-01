@@ -15,6 +15,14 @@ function offerDoc(overrides: Record<string, unknown> = {}) {
     commissions: [],
     max_cap: 200,
     countries_iso: ['TH'],
+    competitor_rates: [
+      {
+        platform: 'shopback',
+        net_rate_percent: 10,
+        as_of: '2026-08-31',
+        caveat: 'in_app_only',
+      },
+    ],
     ...overrides,
   };
 }
@@ -64,6 +72,7 @@ describe('CompareService.rank', () => {
       net_pay_minor: null,
       max_cap_minor: null,
       is_winner: false,
+      competitor_estimates: [],
     });
   });
 
@@ -204,5 +213,121 @@ describe('CompareService.rank', () => {
     });
     expect(result.items[0].status).toBe('invalid_url');
     expect(offerFind).not.toHaveBeenCalled();
+  });
+
+  it('adds Shopback competitor estimates on a GoGoCash slot without changing จ่ายสุทธิ', async () => {
+    const result = await service.rank({
+      authenticated: true,
+      items: [
+        {
+          url: 'https://shopee.co.th/product/1',
+          sticker_minor: 100_000,
+        },
+      ],
+    });
+    expect(result.items[0]).toMatchObject({
+      rate_source: 'gogocash',
+      mintable: true,
+      expected_cb_minor: 7_000,
+      net_pay_minor: 93_000,
+      is_winner: true,
+    });
+    expect(result.items[0].competitor_estimates).toEqual([
+      {
+        platform: 'shopback',
+        rate_percent: 10,
+        expected_cb_minor: 10_000,
+        net_pay_minor: 90_000,
+        as_of: '2026-08-31',
+        caveat: 'in_app_only',
+      },
+    ]);
+  });
+
+  it('ranks a Shopback paste as non-mintable even when Shopback net is cheaper', async () => {
+    const result = await service.rank({
+      authenticated: true,
+      items: [
+        {
+          url: 'https://shopback.co.th/shopee',
+          sticker_minor: 100_000,
+        },
+      ],
+    });
+    expect(result.items[0]).toMatchObject({
+      status: 'matched',
+      rate_source: 'shopback',
+      brand_token: 'shopee',
+      mintable: false,
+      is_winner: false,
+      expected_cb_minor: 7_000,
+      net_pay_minor: 93_000,
+      canonical_merchant_url: 'https://shopee.co.th',
+    });
+    expect(result.items[0].competitor_estimates).toEqual([
+      {
+        platform: 'shopback',
+        rate_percent: 10,
+        expected_cb_minor: 10_000,
+        net_pay_minor: 90_000,
+        as_of: '2026-08-31',
+        caveat: 'in_app_only',
+      },
+    ]);
+  });
+
+  it('keeps the GoGoCash winner when a Shopback paste looks cheaper', async () => {
+    const result = await service.rank({
+      authenticated: true,
+      items: [
+        {
+          slot: 0,
+          url: 'https://shopee.co.th/product/1',
+          sticker_minor: 100_000,
+        },
+        {
+          slot: 1,
+          url: 'https://shopback.co.th/shopee',
+          sticker_minor: 100_000,
+        },
+      ],
+    });
+    expect(result.items.map((row) => row.is_winner)).toEqual([true, false]);
+    expect(result.items[0].rate_source).toBe('gogocash');
+    expect(result.items[1].rate_source).toBe('shopback');
+    expect(result.items[1].mintable).toBe(false);
+  });
+
+  it('rejects an unknown Shopback path without querying the catalog', async () => {
+    const result = await service.rank({
+      authenticated: true,
+      items: [
+        { url: 'https://shopback.co.th/unknown', sticker_minor: 100_000 },
+      ],
+    });
+    expect(result.items[0].status).toBe('invalid_url');
+    expect(offerFind).not.toHaveBeenCalled();
+  });
+
+  it('omits competitor_estimates when the offer has no Shopback rate', async () => {
+    const bare = new CompareService(
+      {
+        find: () => ({
+          select: () => ({
+            limit: () => ({
+              lean: async () => [offerDoc({ competitor_rates: [] })],
+            }),
+          }),
+        }),
+      } as never,
+      { findOne: () => ({ lean: feeFindOne }) } as never,
+    );
+    const result = await bare.rank({
+      authenticated: true,
+      items: [
+        { url: 'https://shopee.co.th/product/1', sticker_minor: 100_000 },
+      ],
+    });
+    expect(result.items[0].competitor_estimates).toEqual([]);
   });
 });

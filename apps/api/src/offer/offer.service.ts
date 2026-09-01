@@ -344,7 +344,7 @@ const OFFER_DETAIL_DERIVATION_FIELDS = [
 // Exclusion projection for the public LIST endpoints (which otherwise return
 // whole docs): raw tracking-period config stays admin-only there too.
 const PUBLIC_LIST_EXCLUDED_FIELDS_SELECT =
-  '-tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains -tracking_hop_class -tracking_hop_probed_at -tracking_hop_status -tracking_hop_host -tracking_hop_error -tracking_hop_remap_previous_offer_id -tracking_hop_remap_next_offer_id -tracking_relinked_at -tracking_relink_from_offer_id -tracking_relink_to_offer_id -tracking_liveness_applied_by_type -tracking_liveness_applied_by_id -tracking_liveness_applied_by_label -tracking_liveness_applied_at -tracking_liveness_unhide_override_reason -tracking_liveness_skip_auto_hide';
+  '-tracking_period_mode -tracking_mode -confirm_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains -tracking_hop_class -tracking_hop_probed_at -tracking_hop_status -tracking_hop_host -tracking_hop_error -tracking_hop_remap_previous_offer_id -tracking_hop_remap_next_offer_id -tracking_relinked_at -tracking_relink_from_offer_id -tracking_relink_to_offer_id -tracking_liveness_applied_by_type -tracking_liveness_applied_by_id -tracking_liveness_applied_by_label -tracking_liveness_applied_at -tracking_liveness_unhide_override_reason -tracking_liveness_skip_auto_hide -competitor_rates';
 const PUBLIC_OFFER_DETAIL_SELECT = [
   ...PUBLIC_OFFER_DETAIL_FIELDS,
   ...OFFER_DETAIL_DERIVATION_FIELDS,
@@ -2636,6 +2636,7 @@ export class OfferService implements OnApplicationBootstrap {
           _id: { $in: orderedOfferIds },
           ...ACTIVE_OFFER_FILTER,
         } as any)
+        .select(PUBLIC_LIST_EXCLUDED_FIELDS_SELECT)
         .lean();
       const presentedOffers = await this.projectLinkedBrandPresentation(offers);
       const offerById = new Map(
@@ -2662,8 +2663,12 @@ export class OfferService implements OnApplicationBootstrap {
             typeof task.wording_th === 'string' && task.wording_th.trim()
               ? task.wording_th.trim()
               : `สั่งซื้อที่ ${brand}`;
+          const publicOffer = {
+            ...(offer as unknown as Record<string, unknown>),
+          };
+          delete publicOffer.competitor_rates;
           return {
-            ...offer,
+            ...publicOffer,
             extra_point: Number(task.points ?? task.extra_point),
             quest_task_sort_order: Number(task.sort_order ?? 0),
             quest_task_wording: wordingEn,
@@ -2680,9 +2685,15 @@ export class OfferService implements OnApplicationBootstrap {
 
     const offers = await this.offerModel
       .find({ extra_point: { $gt: 1 }, ...ACTIVE_OFFER_FILTER } as any)
+      .select(PUBLIC_LIST_EXCLUDED_FIELDS_SELECT)
       .sort({ extra_point: -1, offer_name: 1 })
       .lean();
-    return this.projectLinkedBrandPresentation(offers);
+    const presented = await this.projectLinkedBrandPresentation(offers);
+    return presented.map((offer) => {
+      const publicOffer = { ...(offer as unknown as Record<string, unknown>) };
+      delete publicOffer.competitor_rates;
+      return publicOffer;
+    });
   }
 
   async saveMissingOrder(

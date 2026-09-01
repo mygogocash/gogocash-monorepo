@@ -3,10 +3,38 @@ import { describe, expect, it } from "vitest";
 import { translateCopy } from "@mobile/i18n/messages";
 import {
   buildCompareRankItems,
+  compareMintUrl,
+  compareShopNowItem,
   firstMintableCompareItem,
+  formatCompareAsOf,
   formatMinorBaht,
   parseCompareRankResponse,
 } from "@mobile/api/compareRank";
+import type { CompareRankedItem } from "@mobile/api/compareRank";
+
+function ranked(
+  overrides: Partial<CompareRankedItem> & Pick<CompareRankedItem, "slot">,
+): CompareRankedItem {
+  return {
+    status: "matched",
+    brand_token: "shopee",
+    shop_id: "shop-1",
+    catalog_offer_id: 11,
+    merchant_id: 22,
+    source: "involve",
+    brand_name: "Shopee",
+    mintable: true,
+    expected_cb_minor: 7000,
+    sticker_minor: 100000,
+    net_pay_minor: 93000,
+    max_cap_minor: null,
+    is_winner: false,
+    rate_source: "gogocash",
+    competitor_estimates: [],
+    canonical_merchant_url: null,
+    ...overrides,
+  };
+}
 import { compareCopy } from "@mobile/screens/compareCopy";
 
 describe("buildCompareRankItems", () => {
@@ -73,6 +101,18 @@ describe("parseCompareRankResponse", () => {
             net_pay_minor: 93000,
             max_cap_minor: 20000,
             is_winner: true,
+            rate_source: "gogocash",
+            competitor_estimates: [
+              {
+                platform: "shopback",
+                rate_percent: 10,
+                expected_cb_minor: 10000,
+                net_pay_minor: 90000,
+                as_of: "2026-08-31",
+                caveat: "in_app_only",
+              },
+            ],
+            canonical_merchant_url: null,
           },
         ],
       }),
@@ -80,7 +120,13 @@ describe("parseCompareRankResponse", () => {
       kit_id: "paste",
       estimates_visible: true,
       items: [
-        { slot: 0, catalog_offer_id: 11, merchant_id: 22, is_winner: true },
+        {
+          slot: 0,
+          catalog_offer_id: 11,
+          merchant_id: 22,
+          is_winner: true,
+          competitor_estimates: [{ platform: "shopback", as_of: "2026-08-31" }],
+        },
       ],
     });
   });
@@ -129,38 +175,22 @@ describe("firstMintableCompareItem", () => {
   it("skips zero-commission mintable rows", () => {
     expect(
       firstMintableCompareItem([
-        {
+        ranked({
           slot: 0,
           status: "zero_commission",
           brand_token: "lazada",
           shop_id: "shop-0",
           catalog_offer_id: 1,
           merchant_id: 2,
-          source: "involve",
           brand_name: "Lazada",
-          mintable: true,
           expected_cb_minor: 0,
-          sticker_minor: 100000,
           net_pay_minor: 100000,
-          max_cap_minor: null,
-          is_winner: false,
-        },
-        {
+        }),
+        ranked({
           slot: 1,
-          status: "matched",
-          brand_token: "shopee",
-          shop_id: "shop-1",
-          catalog_offer_id: 11,
-          merchant_id: 22,
-          source: "involve",
-          brand_name: "Shopee",
-          mintable: true,
           expected_cb_minor: null,
-          sticker_minor: 100000,
           net_pay_minor: null,
-          max_cap_minor: null,
-          is_winner: false,
-        },
+        }),
       ])?.shop_id,
     ).toBe("shop-1");
   });
@@ -168,7 +198,7 @@ describe("firstMintableCompareItem", () => {
   it("picks a mintable row when no คุ้มสุด winner exists", () => {
     expect(
       firstMintableCompareItem([
-        {
+        ranked({
           slot: 0,
           status: "unmatched",
           brand_token: null,
@@ -181,27 +211,110 @@ describe("firstMintableCompareItem", () => {
           expected_cb_minor: null,
           sticker_minor: null,
           net_pay_minor: null,
-          max_cap_minor: null,
-          is_winner: false,
-        },
-        {
+        }),
+        ranked({
           slot: 1,
-          status: "matched",
-          brand_token: "shopee",
-          shop_id: "shop-1",
-          catalog_offer_id: 11,
-          merchant_id: 22,
-          source: "involve",
-          brand_name: "Shopee",
-          mintable: true,
           expected_cb_minor: null,
           net_pay_minor: null,
-          sticker_minor: 100000,
-          max_cap_minor: null,
-          is_winner: false,
-        },
+        }),
       ])?.shop_id,
     ).toBe("shop-1");
+  });
+});
+
+describe("parseCompareRankResponse Shopback mint identity", () => {
+  it("rejects a Shopback row whose canonical origin is a Shopback host", () => {
+    expect(() =>
+      parseCompareRankResponse({
+        kit_id: "paste",
+        estimates_visible: true,
+        items: [
+          {
+            slot: 0,
+            status: "matched",
+            brand_token: "shopee",
+            shop_id: "abc",
+            catalog_offer_id: 11,
+            merchant_id: 22,
+            source: "involve",
+            brand_name: "Shopee",
+            mintable: false,
+            expected_cb_minor: 7000,
+            sticker_minor: 100000,
+            net_pay_minor: 93000,
+            max_cap_minor: null,
+            is_winner: false,
+            rate_source: "shopback",
+            competitor_estimates: [],
+            canonical_merchant_url: "https://shopback.co.th/shopee",
+          },
+        ],
+      }),
+    ).toThrow(/compare rank/i);
+  });
+
+  it("rejects an unknown rate_source instead of treating it as GoGoCash", () => {
+    expect(() =>
+      parseCompareRankResponse({
+        kit_id: "paste",
+        estimates_visible: true,
+        items: [
+          {
+            slot: 0,
+            status: "matched",
+            brand_token: "shopee",
+            shop_id: "abc",
+            catalog_offer_id: 11,
+            merchant_id: 22,
+            source: "involve",
+            brand_name: "Shopee",
+            mintable: true,
+            expected_cb_minor: 7000,
+            sticker_minor: 100000,
+            net_pay_minor: 93000,
+            max_cap_minor: null,
+            is_winner: true,
+            rate_source: "magpie",
+            competitor_estimates: [],
+            canonical_merchant_url: null,
+          },
+        ],
+      }),
+    ).toThrow(/compare rank/i);
+  });
+});
+
+describe("compareShopNowItem", () => {
+  it("mints a Shopback paste against the canonical merchant origin", () => {
+    const shopback = ranked({
+      slot: 0,
+      rate_source: "shopback",
+      mintable: false,
+      is_winner: false,
+      canonical_merchant_url: "https://shopee.co.th",
+    });
+    expect(compareShopNowItem([shopback])?.canonical_merchant_url).toBe(
+      "https://shopee.co.th",
+    );
+    expect(
+      compareMintUrl(shopback, [
+        { slot: 0, url: "https://shopback.co.th/shopee" },
+      ]),
+    ).toBe("https://shopee.co.th");
+  });
+
+  it("keeps GoGoCash winner mint on the pasted shop URL", () => {
+    const winner = ranked({ slot: 0, is_winner: true });
+    expect(compareShopNowItem([winner])?.is_winner).toBe(true);
+    expect(
+      compareMintUrl(winner, [{ slot: 0, url: "https://shopee.co.th/item/1" }]),
+    ).toBe("https://shopee.co.th/item/1");
+  });
+});
+
+describe("formatCompareAsOf", () => {
+  it("renders YYYY-MM-DD as D/M", () => {
+    expect(formatCompareAsOf("2026-08-31")).toBe("31/8");
   });
 });
 

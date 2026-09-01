@@ -73,6 +73,7 @@ import {
 import { AdminMyCashbackClaimService } from './mycashback-claim/admin-mycashback-claim.service';
 import { ApiBearerAuth, ApiBody, ApiSecurity } from '@nestjs/swagger';
 import { parseOfferDisplayTagsField } from 'src/offer/offer-display-tags.util';
+import { parseCompetitorRatesField } from 'src/offer/competitor-rates';
 import {
   requireProductTypeRowsField,
   resolveProductTypeUpdate,
@@ -896,6 +897,9 @@ export class AdminController {
       ),
       disabled: coerceOptionalBoolean(updateAdminDto?.disabled),
       commission_store: coerceOptionalNumber(updateAdminDto.commission_store),
+      competitor_rates: parseCompetitorRatesField(
+        updateAdminDto.competitor_rates,
+      ),
       max_cap: coerceOptionalNumber(updateAdminDto.max_cap),
       extra_store: coerceOptionalBoolean(updateAdminDto.extra_store),
       is_platform: coerceOptionalBoolean(updateAdminDto.is_platform),

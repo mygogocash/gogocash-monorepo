@@ -91,9 +91,7 @@ describe("Compare fail-open pins", () => {
       path.join(mobileRoot, "src/screens/CustomerCompareScreen.tsx"),
       "utf8",
     );
-    expect(screen).toContain(
-      "rankedPayload.find((item) => item.slot === shopNowItem.slot)",
-    );
+    expect(screen).toContain("compareMintUrl(shopNowItem, rankedPayload)");
     expect(screen).not.toMatch(/handleWinner[\s\S]*slots\[/);
     expect(screen).toContain("useCatalogCountry()");
     expect(screen).toContain("becameGuest");

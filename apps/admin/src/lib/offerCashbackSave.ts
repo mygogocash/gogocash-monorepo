@@ -1,9 +1,14 @@
 import type { OfferRequestForm } from "@/types/api";
+import { serializeCompetitorRates } from "@/lib/competitorRates";
 import { serializeOfferProductTypes } from "@/lib/productTypeDraft";
 
 export type CashbackPatchFields = Pick<
   OfferRequestForm,
-  "commission_store" | "max_cap" | "all_product_types" | "product_types"
+  | "commission_store"
+  | "max_cap"
+  | "all_product_types"
+  | "product_types"
+  | "competitor_rates"
 >;
 
 /** Multipart fields for PATCH /admin/update-offer cashback economics. */
@@ -24,5 +29,9 @@ export function appendCashbackPatchFields(
   fd.append(
     "product_types",
     JSON.stringify(serializeOfferProductTypes(fields.product_types ?? [])),
+  );
+  fd.append(
+    "competitor_rates",
+    serializeCompetitorRates(fields.competitor_rates),
   );
 }

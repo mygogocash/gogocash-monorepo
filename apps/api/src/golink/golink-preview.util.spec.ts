@@ -25,6 +25,8 @@ describe('isAllowedGoLinkPreviewHost', () => {
     expect(isAllowedGoLinkPreviewHost('169.254.169.254')).toBe(false);
     expect(isAllowedGoLinkPreviewHost('localhost')).toBe(false);
     expect(isAllowedGoLinkPreviewHost('127.0.0.1')).toBe(false);
+    expect(isAllowedGoLinkPreviewHost('shopback.co.th')).toBe(false);
+    expect(isAllowedGoLinkPreviewHost('www.shopback.co.th')).toBe(false);
   });
 });
 

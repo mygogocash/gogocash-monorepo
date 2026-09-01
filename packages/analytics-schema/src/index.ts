@@ -481,11 +481,15 @@ export interface CompareRankViewProps {
   item_count: number;
   matched_count: number;
   has_winner: boolean;
+  has_competitor_rate?: boolean;
+  gogocash_net_beats_competitor?: boolean;
 }
 
 export interface CompareWinnerClickProps {
   kit_id: string;
   brand_token?: string;
+  has_competitor_rate?: boolean;
+  gogocash_net_beats_competitor?: boolean;
 }
 
 // Attribution & Earning

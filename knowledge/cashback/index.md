@@ -21,7 +21,7 @@ covers what an offer *is*, not how to turn one on.
 - [rate-display](./rate-display.md) — compact `2.02%`, no "Up to " prefix
 - [logo-resolution](./logo-resolution.md) — `resolvePublicOfferLogo` fallback order
 - [golink](./golink.md) — paste-a-link → match offer → mint tracked deeplink
-- [gogocompare](./gogocompare.md) — paste shop URLs, rank by จ่ายสุทธิ, mint via GoLink
+- [gogocompare](./gogocompare.md) — paste shop URLs, rank by จ่ายสุทธิ vs Shopback admin rates, mint via GoLink
 - [webmcp](./webmcp.md) — catalog site tools on customer web; not GoGoTrack MCP
 
 Wallet / withdrawable nets (fee + Max-cap gate) live in

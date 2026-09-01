@@ -33,4 +33,13 @@ export const compareCopy = {
   reminderAction: "Set one reminder",
   reminderSet: "Reminder already set for this kit",
   shareFailed: "Could not share this kit. Please try again.",
+  shopbackLabel: "Shopback",
+  shopbackEst: "Shopback est.",
+  asOf: "as of date",
+  caveatInApp: "in-app only",
+  caveatWebExcluded: "website orders excluded",
+  beatsShopback: "Better than Shopback on this price",
+  shopbackHigher:
+    "Shopback lists a higher rate; it often pays only in their app. Shop Now still tracks GoGoCash.",
+  guestVsShopback: "Sign in to see cashback vs Shopback",
 } as const;

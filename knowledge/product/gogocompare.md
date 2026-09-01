@@ -23,6 +23,10 @@ It is **not** a travel scraper. Canonical flow:
 
 Production stays dark until chrome is live, access is not Off, and `COMPARE_ENABLED=1`.
 
+## Competitor rates
+
+Admin types a customer-facing Shopback net % on the catalog offer (`competitor_rates`, as-of date + caveat). Compare shows GoGoCash baht vs Shopback baht on the same sticker. Shop Now still tracks GoGoCash. Optional paste of `shopback.co.th/{brand}` matches the catalog brand; it never mints Shopback.
+
 ## Non-goals
 
-Scrape, GDS, LLM itinerary, a 6th tab, a new Railway service.
+Scrape, GDS, LLM itinerary, a 6th tab, a new Railway service, minting competitor URLs.

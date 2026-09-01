@@ -1,10 +1,36 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
+import type {
+  CompetitorPlatform,
+  CompetitorRateCaveat,
+} from '../competitor-rates';
 import {
   CategoryMediaAsset,
   CategoryMediaAssetSchema,
 } from './category.schema';
+
+@Schema({ _id: false })
+export class OfferCompetitorRate {
+  @Prop({ required: true, type: String, enum: ['shopback', 'magpie'] })
+  platform: CompetitorPlatform;
+
+  @Prop({ required: true, type: Number })
+  net_rate_percent: number;
+
+  @Prop({ required: true, type: String })
+  as_of: string;
+
+  @Prop({
+    required: true,
+    type: String,
+    enum: ['none', 'in_app_only', 'web_excluded'],
+  })
+  caveat: CompetitorRateCaveat;
+}
+
+export const OfferCompetitorRateSchema =
+  SchemaFactory.createForClass(OfferCompetitorRate);
 
 export type OfferDocument = HydratedDocument<Offer>;
 
@@ -220,6 +246,13 @@ export class Offer {
 
   @Prop()
   commission_store: number;
+
+  /**
+   * Admin-entered customer-facing competitor nets for GoGoCompare.
+   * Compare-only — never projected on public GET /offer list or detail.
+   */
+  @Prop({ type: [OfferCompetitorRateSchema], required: false, default: [] })
+  competitor_rates?: OfferCompetitorRate[];
 
   @Prop()
   max_cap: number;

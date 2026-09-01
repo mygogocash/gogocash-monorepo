@@ -7,6 +7,19 @@ export const COMPARE_MAX_SLOTS = 3;
 export type CompareItemStatus =
   "matched" | "unmatched" | "invalid_url" | "zero_commission" | "needs_price";
 
+export type CompareRateSource = "gogocash" | "shopback";
+
+export type CompareCompetitorCaveat = "none" | "in_app_only" | "web_excluded";
+
+export type CompareCompetitorEstimate = {
+  platform: "shopback" | "magpie";
+  rate_percent: number;
+  expected_cb_minor: number | null;
+  net_pay_minor: number | null;
+  as_of: string;
+  caveat: CompareCompetitorCaveat;
+};
+
 export type CompareRankedItem = {
   slot: number;
   status: CompareItemStatus;
@@ -22,6 +35,9 @@ export type CompareRankedItem = {
   net_pay_minor: number | null;
   max_cap_minor: number | null;
   is_winner: boolean;
+  rate_source: CompareRateSource;
+  competitor_estimates: CompareCompetitorEstimate[];
+  canonical_merchant_url: string | null;
 };
 
 export type CompareRankResponse = {
@@ -45,6 +61,18 @@ const COMPARE_SOURCES = new Set([
   "accesstrade",
 ]);
 
+const COMPARE_RATE_SOURCES = new Set<CompareRateSource>([
+  "gogocash",
+  "shopback",
+]);
+
+const COMPARE_COMPETITOR_PLATFORMS = new Set(["shopback", "magpie"]);
+const COMPARE_COMPETITOR_CAVEATS = new Set<CompareCompetitorCaveat>([
+  "none",
+  "in_app_only",
+  "web_excluded",
+]);
+
 function compareRankError(): Error {
   return new Error("Invalid compare rank response.");
 }
@@ -62,6 +90,57 @@ function optionalInt(value: unknown): number | null {
     throw compareRankError();
   }
   return value;
+}
+
+function parseCompetitorEstimate(value: unknown): CompareCompetitorEstimate {
+  if (!value || typeof value !== "object") {
+    throw compareRankError();
+  }
+  const row = value as Record<string, unknown>;
+  if (
+    typeof row.platform !== "string" ||
+    !COMPARE_COMPETITOR_PLATFORMS.has(row.platform)
+  ) {
+    throw compareRankError();
+  }
+  if (typeof row.rate_percent !== "number" || !Number.isFinite(row.rate_percent)) {
+    throw compareRankError();
+  }
+  if (typeof row.as_of !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.as_of)) {
+    throw compareRankError();
+  }
+  if (
+    typeof row.caveat !== "string" ||
+    !COMPARE_COMPETITOR_CAVEATS.has(row.caveat as CompareCompetitorCaveat)
+  ) {
+    throw compareRankError();
+  }
+  return {
+    platform: row.platform as CompareCompetitorEstimate["platform"],
+    rate_percent: row.rate_percent,
+    expected_cb_minor: optionalInt(row.expected_cb_minor),
+    net_pay_minor: optionalInt(row.net_pay_minor),
+    as_of: row.as_of,
+    caveat: row.caveat as CompareCompetitorCaveat,
+  };
+}
+
+function isSafeCanonicalMerchantUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.username !== "" ||
+      parsed.password !== "" ||
+      parsed.port !== ""
+    ) {
+      return false;
+    }
+    const host = parsed.hostname.replace(/^www\./i, "").toLowerCase();
+    return host !== "shopback.co.th" && !host.endsWith(".shopback.co.th");
+  } catch {
+    return false;
+  }
 }
 
 function parseRankedItem(value: unknown): CompareRankedItem {
@@ -84,6 +163,22 @@ function parseRankedItem(value: unknown): CompareRankedItem {
   }
   const sourceRaw = optionalString(row.source)?.toLowerCase() ?? null;
   const source = sourceRaw && COMPARE_SOURCES.has(sourceRaw) ? sourceRaw : null;
+  const rateSourceRaw = optionalString(row.rate_source)?.toLowerCase();
+  if (
+    rateSourceRaw != null &&
+    !COMPARE_RATE_SOURCES.has(rateSourceRaw as CompareRateSource)
+  ) {
+    throw compareRankError();
+  }
+  const rate_source: CompareRateSource =
+    (rateSourceRaw as CompareRateSource | null) ?? "gogocash";
+  let competitor_estimates: CompareCompetitorEstimate[] = [];
+  if (row.competitor_estimates != null) {
+    if (!Array.isArray(row.competitor_estimates)) {
+      throw compareRankError();
+    }
+    competitor_estimates = row.competitor_estimates.map(parseCompetitorEstimate);
+  }
   const item: CompareRankedItem = {
     slot,
     status: row.status as CompareItemStatus,
@@ -99,6 +194,9 @@ function parseRankedItem(value: unknown): CompareRankedItem {
     net_pay_minor: optionalInt(row.net_pay_minor),
     max_cap_minor: optionalInt(row.max_cap_minor),
     is_winner: row.is_winner,
+    rate_source,
+    competitor_estimates,
+    canonical_merchant_url: optionalString(row.canonical_merchant_url),
   };
   if (
     item.mintable &&
@@ -108,6 +206,18 @@ function parseRankedItem(value: unknown): CompareRankedItem {
       !item.source)
   ) {
     throw compareRankError();
+  }
+  if (item.rate_source === "shopback") {
+    if (
+      !item.canonical_merchant_url ||
+      !isSafeCanonicalMerchantUrl(item.canonical_merchant_url) ||
+      !item.shop_id ||
+      item.catalog_offer_id == null ||
+      item.merchant_id == null ||
+      !item.source
+    ) {
+      throw compareRankError();
+    }
   }
   return item;
 }
@@ -239,4 +349,72 @@ export function firstMintableCompareItem(
         item.status === "matched" && item.mintable && Boolean(item.shop_id),
     ) ?? null
   );
+}
+
+function hasGoGoCashMintIdentity(item: CompareRankedItem): boolean {
+  return Boolean(
+    item.shop_id &&
+      item.catalog_offer_id != null &&
+      item.merchant_id != null &&
+      item.source &&
+      item.canonical_merchant_url,
+  );
+}
+
+/**
+ * Winner Shop Now, else first mintable GoGoCash row, else a Shopback paste
+ * that still carries a catalog identity + canonical merchant origin.
+ */
+export function compareShopNowItem(
+  items: readonly CompareRankedItem[] | null | undefined,
+): CompareRankedItem | null {
+  const winner = items?.find((item) => item.is_winner) ?? null;
+  if (winner?.mintable && winner.shop_id) return winner;
+  const mintable = firstMintableCompareItem(items);
+  if (mintable) return mintable;
+  return (
+    items?.find(
+      (item) =>
+        item.status === "matched" &&
+        item.rate_source === "shopback" &&
+        hasGoGoCashMintIdentity(item),
+    ) ?? null
+  );
+}
+
+export function compareMintUrl(
+  item: CompareRankedItem,
+  rankedPayload: readonly { slot: number; url?: string }[],
+): string | null {
+  if (item.rate_source === "shopback") {
+    return item.canonical_merchant_url;
+  }
+  return rankedPayload.find((row) => row.slot === item.slot)?.url ?? null;
+}
+
+export function shopbackEstimate(
+  item: CompareRankedItem,
+): CompareCompetitorEstimate | null {
+  return (
+    item.competitor_estimates.find((row) => row.platform === "shopback") ??
+    null
+  );
+}
+
+export function gogocashNetBeatsShopback(item: CompareRankedItem): boolean | null {
+  const shopback = shopbackEstimate(item);
+  if (
+    item.rate_source !== "gogocash" ||
+    item.net_pay_minor == null ||
+    shopback?.net_pay_minor == null
+  ) {
+    return null;
+  }
+  return item.net_pay_minor < shopback.net_pay_minor;
+}
+
+export function formatCompareAsOf(asOf: string): string {
+  const match = asOf.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return asOf;
+  return `${Number(match[3])}/${Number(match[2])}`;
 }
