@@ -1625,6 +1625,16 @@ function handleMockGET(
         return codes.some((code) => offerCodes.includes(code));
       });
     }
+    // #2263 — curation status, the scope the offers ops-alert CTA links to.
+    // Matched exactly, the way the API does (`filter.status = adminFilters.status`),
+    // so an unknown value returns nothing here too instead of quietly showing
+    // the full catalogue under a URL that claims a filter.
+    const status = searchParams.get("status") || "";
+    if (status) {
+      filtered = filtered.filter(
+        (o) => String(o.status ?? "approved") === status,
+      );
+    }
     return ok(paginateFlat(filtered, page, limit));
   }
 

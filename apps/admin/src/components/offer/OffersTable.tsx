@@ -46,6 +46,12 @@ import {
   parseMarketFilter,
   pathWithMarket,
 } from "@/lib/marketFilter";
+import {
+  OFFER_STATUS_FILTER_OPTIONS,
+  hasInvalidOfferStatusParam,
+  parseOfferStatusFilter,
+  pathWithOfferStatus,
+} from "@/lib/offerStatusFilter";
 
 export function offerVisibilityStatusLabel(
   disabled: boolean,
@@ -117,12 +123,18 @@ export default function OffersTable({
   // per row (see `OffersTable.marketFilter.test.tsx`).
   const rawMarketParam = searchParams.get("market");
   const marketFromUrl = parseMarketFilter(rawMarketParam);
+  // #2263 — curation status in the URL for the same reason the market is: the
+  // offers ops-alert names the brands awaiting review and needs somewhere to
+  // send the reader that already shows only those.
+  const rawStatusParam = searchParams.get("status");
+  const statusFromUrl = parseOfferStatusFilter(rawStatusParam);
   const [query, setQuery] = useState<OffersQuery>({
     search: "",
     limit: 10,
     page: 1,
     country: "",
     market: marketFromUrl,
+    status: statusFromUrl,
   });
 
   // Strip an unlaunched ?market= so the address bar matches what is shown.
@@ -132,6 +144,15 @@ export default function OffersTable({
       scroll: false,
     });
   }, [rawMarketParam, router, searchParams]);
+
+  // Same for an unknown ?status=: a URL that claims a filter while the table
+  // shows everything is worse than no filter, and it is shareable.
+  useEffect(() => {
+    if (!hasInvalidOfferStatusParam(rawStatusParam)) return;
+    router.replace(pathWithOfferStatus("/brands", searchParams, undefined), {
+      scroll: false,
+    });
+  }, [rawStatusParam, router, searchParams]);
 
   // Keep query.market aligned with the URL during render. No manual refetch
   // is needed here: `market` is part of the TanStack query key, so changing it
@@ -146,6 +167,25 @@ export default function OffersTable({
     // URL-only; the render-time sync above moves it into `query`.
     router.replace(
       pathWithMarket("/brands", searchParams, parseMarketFilter(value)),
+      { scroll: false },
+    );
+  };
+
+  // `status` is part of the TanStack key too, so the render-time sync is the
+  // whole refetch story here as well.
+  const [prevStatusFromUrl, setPrevStatusFromUrl] = useState(statusFromUrl);
+  if (statusFromUrl !== prevStatusFromUrl) {
+    setPrevStatusFromUrl(statusFromUrl);
+    setQuery((prev) => ({ ...prev, page: 1, status: statusFromUrl }));
+  }
+
+  const handleStatusFilter = (value: string) => {
+    router.replace(
+      pathWithOfferStatus(
+        "/brands",
+        searchParams,
+        parseOfferStatusFilter(value),
+      ),
       { scroll: false },
     );
   };
@@ -435,6 +475,22 @@ export default function OffersTable({
             >
               {marketFilterOptions.map((opt) => (
                 <option key={opt.label} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </SortByDropdown>
+            {/*
+              Curation status, beside the market scope. Both are request params
+              the API applies server-side, so the two AND together.
+            */}
+            <SortByDropdown
+              id="brands-toolbar-status"
+              aria-label="Status"
+              value={query.status ?? ""}
+              onChange={(e) => handleStatusFilter(e.target.value)}
+            >
+              {OFFER_STATUS_FILTER_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>
               ))}

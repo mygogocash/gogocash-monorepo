@@ -219,11 +219,17 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       ...optionalRow('Batch ref', vars.reference),
     ],
     items: (vars) => bulletItems(vars.items),
-    // Lands on the catalogue list, not a filtered awaiting-review view: the
-    // brands table has no status filter yet. The email names the offers, so the
-    // reader knows what to look for — but the filter is the real fix, tracked
-    // separately. Point this at it the moment it exists.
-    cta: () => ({ label: 'Review now', href: adminUrl('/brands') }),
+    // #2263 — lands on the awaiting-review list itself, not the whole
+    // catalogue. `status` is the console's URL contract for the curation
+    // filter (`apps/admin/src/lib/offerStatusFilter.ts`, `brandsListHref`) and
+    // the same value `GET /offer/admin?status=` already takes, so the link and
+    // the query behind it use one vocabulary. An unknown status is stripped by
+    // the console rather than silently ignored, so a stale link degrades to
+    // the full list instead of lying about a filter.
+    cta: () => ({
+      label: 'Review now',
+      href: adminUrl('/brands?status=pending_review'),
+    }),
   },
   'ops.affiliate.stuck_mint_reservations': {
     key: 'ops.affiliate.stuck_mint_reservations',

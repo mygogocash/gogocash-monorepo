@@ -1619,3 +1619,35 @@ describe("update-offer product types — pay-in", () => {
     expect(body.product_types?.[0]?.pay_in).toBe("cashback");
   });
 });
+
+describe("offer/admin curation status filter (#2263)", () => {
+  const listStatuses = async (query?: Record<string, string>) => {
+    const res = await call("GET", ["offer", "admin"], { query });
+    const body = res.body as { data: Array<{ status?: string }> };
+    return body.data.map((offer) => offer.status ?? "approved");
+  };
+
+  it("returns every offer when no status is asked for", async () => {
+    const all = await listStatuses();
+    expect(all.length).toBeGreaterThan(0);
+  });
+
+  it("narrows to the awaiting-review offers the ops alert links to", async () => {
+    const pending = await listStatuses({
+      status: "pending_review",
+      limit: "500",
+    });
+    expect(pending.length).toBeGreaterThan(0);
+    expect(new Set(pending)).toEqual(new Set(["pending_review"]));
+  });
+
+  // The API assigns `filter.status` straight through
+  // (`offer.service.ts` — `filter.status = adminFilters.status`), so an
+  // unrecognised value matches nothing. The mock mirrors that rather than
+  // being lenient; the console strips an unknown `?status=` before it can be
+  // sent, so this is unreachable through the UI and only matters for a
+  // hand-typed request.
+  it("returns nothing for a status the API would not recognise, as the API does", async () => {
+    expect(await listStatuses({ status: "pending", limit: "500" })).toEqual([]);
+  });
+});

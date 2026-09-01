@@ -377,6 +377,23 @@ export const mockOffers = Array.from({ length: 550 }, (_, i) => {
     offer_name: `${names[i % offerTemplates.length]} #${i + 1}`,
     tracking_link: `https://track.example.com/${lookups[i % offerTemplates.length]}/${i}`,
     affiliate_partner: affiliateNetworkName(affiliateNetworkIdForOfferId(_id)),
+    // #2263 — curation status. Every generated offer was implicitly approved,
+    // so `GET /offer/admin?status=pending_review` had nothing to return and the
+    // awaiting-review screens could not be exercised in mock mode at all. A
+    // handful of pending and rejected rows makes the status filter, the ops
+    // alert's deep link and the pending review screen demonstrable.
+    // Left of index 12 everything stays approved: `o1`/`o2` and their
+    // neighbours are named directly by other fixtures and tests (top-brands
+    // round-trip, dashboard insights), and those paths refuse an offer that is
+    // not live.
+    status:
+      i < 12
+        ? "approved"
+        : i % 37 === 0
+          ? "pending_review"
+          : i % 53 === 0
+            ? "rejected"
+            : "approved",
   };
 });
 

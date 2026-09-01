@@ -219,10 +219,7 @@ describe('ops alert catalog', () => {
     expect(rendered.text).toContain('• Agoda');
   });
 
-  // The awaiting-review filter does not exist on the brands table yet, so the
-  // button opens the catalogue list. Tighten this to the filtered URL in the
-  // same change that adds the filter.
-  it('sends the offers reviewer to the brands catalogue', () => {
+  it('sends the offers reviewer straight to the awaiting-review list', () => {
     const rendered = renderOpsAlertEvent('ops.offers.pending_review_batch', {
       count: '3',
       items: 'Shein SEA',
@@ -230,7 +227,7 @@ describe('ops alert catalog', () => {
 
     expect(rendered.cta).toEqual({
       label: 'Review now',
-      href: 'https://admin.gogocash.co/brands',
+      href: 'https://admin.gogocash.co/brands?status=pending_review',
     });
   });
 
