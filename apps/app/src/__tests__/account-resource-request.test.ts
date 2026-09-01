@@ -1,9 +1,42 @@
 import { describe, expect, it } from "vitest";
+import {
+  PUBLIC_CMS_COUNTRY_QUERY_CODES,
+  PUBLIC_CMS_COUNTRY_QUERY_OMIT_CODES,
+  shouldAppendPublicCmsCountryQuery,
+} from "@gogocash/contracts";
 import { PUBLIC_ADMIN_CONFIGURED_RESOURCE_IDS } from "../account/customerAccountResourceIds";
 import {
   resolveCustomerAccountResourceRequest,
   shouldFetchCustomerAccountResourceFromBackend,
 } from "../account/customerAccountResourceEndpoints";
+
+describe("shouldAppendPublicCmsCountryQuery", () => {
+  it.each([
+    ["TH", true],
+    ["VN", true],
+    ["PH", true],
+    ["LA", true],
+    ["ID", true],
+    ["MY", true],
+    ["MM", true],
+    ["SG", false],
+    ["TW", false],
+    ["CN", false],
+    ["JP", false],
+    ["US", false],
+    ["FR", false],
+    ["SEA", false],
+  ] as const)("%s > then append=%s", (code, expected) => {
+    expect(shouldAppendPublicCmsCountryQuery(code)).toBe(expected);
+  });
+
+  it("omit codes are picker chrome, never CMS tenants", () => {
+    for (const code of PUBLIC_CMS_COUNTRY_QUERY_OMIT_CODES) {
+      expect(PUBLIC_CMS_COUNTRY_QUERY_CODES).not.toContain(code);
+      expect(shouldAppendPublicCmsCountryQuery(code)).toBe(false);
+    }
+  });
+});
 
 describe("resolveCustomerAccountResourceRequest", () => {
   it("offers > then describes the real backend contract: POST /offer/my-offers with a paged body", () => {
@@ -90,6 +123,18 @@ describe("resolveCustomerAccountResourceRequest", () => {
     });
   });
 
+  it("homeBanner + PH > then appends country=PH so empty is empty, not Thai", () => {
+    expect(
+      resolveCustomerAccountResourceRequest({
+        resourceId: "homeBanner",
+        regionCode: "PH",
+      }),
+    ).toEqual({
+      method: "GET",
+      path: "/offer/banner-home?country=PH",
+    });
+  });
+
   it("homeBanner + ID > then appends country=ID", () => {
     expect(
       resolveCustomerAccountResourceRequest({
@@ -131,6 +176,30 @@ describe("resolveCustomerAccountResourceRequest", () => {
       resolveCustomerAccountResourceRequest({
         resourceId: "homeBanner",
         regionCode: "TW",
+      }),
+    ).toEqual({
+      method: "GET",
+      path: "/offer/banner-home",
+    });
+  });
+
+  it("homeBanner + US > then omits country so ISO-seed picker chrome keeps the Thai public read", () => {
+    expect(
+      resolveCustomerAccountResourceRequest({
+        resourceId: "homeBanner",
+        regionCode: "US",
+      }),
+    ).toEqual({
+      method: "GET",
+      path: "/offer/banner-home",
+    });
+  });
+
+  it("homeBanner + FR > then omits country so a French OS locale keeps the Thai public read", () => {
+    expect(
+      resolveCustomerAccountResourceRequest({
+        resourceId: "homeBanner",
+        regionCode: "FR",
       }),
     ).toEqual({
       method: "GET",
@@ -196,6 +265,18 @@ describe("resolveCustomerAccountResourceRequest", () => {
       resolveCustomerAccountResourceRequest({
         resourceId: "allShopBanner",
         regionCode: "TW",
+      }),
+    ).toEqual({
+      method: "GET",
+      path: "/offer/banner-specific-page/all-shops",
+    });
+  });
+
+  it("allShopBanner + US > then omits country so ISO-seed picker chrome keeps Thai artwork", () => {
+    expect(
+      resolveCustomerAccountResourceRequest({
+        resourceId: "allShopBanner",
+        regionCode: "US",
       }),
     ).toEqual({
       method: "GET",

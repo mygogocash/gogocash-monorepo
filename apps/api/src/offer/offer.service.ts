@@ -38,7 +38,10 @@ import { FavoriteOffer } from './schemas/favorite-offer.schema';
 import { ALL_BRAND_BANNER_MODEL, Banner } from './schemas/banner.schema';
 import { parsePublicCountryQuery } from 'src/utils/strict-cms-market';
 import { CountriesService } from 'src/countries/countries.service';
-import { SEEDED_COUNTRY_CODES } from '@gogocash/contracts';
+import {
+  SEEDED_COUNTRY_CODES,
+  shouldAppendPublicCmsCountryQuery,
+} from '@gogocash/contracts';
 import type { MissingOrderBrandOption } from '@gogocash/contracts';
 import { SPECIFIC_PAGE_BANNER_MODEL } from './schemas/specific-page-banner.schema';
 import { requireSpecificPageBannerTarget } from './specific-page-banner.contract';
@@ -2024,19 +2027,9 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   async getBannerHome(country?: string) {
-    const registered = await this.registeredCmsCodes();
-    const parsed = parsePublicCountryQuery(country, registered);
-    if (parsed.kind === 'empty') {
-      return null;
-    }
-    if (parsed.kind === 'market') {
-      return this.bannerModel.findOne({ market: parsed.code }).exec();
-    }
-    const namedTh = await this.bannerModel.findOne({ market: 'TH' }).exec();
-    if (namedTh) {
-      return namedTh;
-    }
-    return this.bannerModel.findOne({ market: { $exists: false } }).exec();
+    return this.readPublicCmsSingleton(country, (filter) =>
+      this.bannerModel.findOne(filter).exec(),
+    );
   }
 
   async getAllBrandBanner() {
@@ -2045,33 +2038,51 @@ export class OfferService implements OnApplicationBootstrap {
 
   async getSpecificPageBanner(targetValue: string, country?: string) {
     const target = requireSpecificPageBannerTarget(targetValue);
+    const found = await this.readPublicCmsSingleton(country, async (filter) => {
+      return (
+        (await this.specificPageBannerModel
+          ?.findOne({ target, ...filter })
+          .exec()) ?? null
+      );
+    });
+    if (found || target !== 'all-brands') {
+      return found;
+    }
+    return this.allBrandBannerModel.findOne().exec();
+  }
+
+  /**
+   * Public CMS singleton (home / specific-page banners). Distinct from
+   * `findMarketContentDocument`, which always ladders VN → TH for catalog
+   * rails. Campaign art must not leak into a CMS tenant; ISO-seed picker
+   * chrome (US/FR/SG) keeps the Thai public read so a detected OS region
+   * cannot blank the home hero.
+   */
+  private async readPublicCmsSingleton<T>(
+    country: string | undefined,
+    find: (
+      filter: { market: string } | { market: { $exists: false } },
+    ) => Promise<T | null>,
+  ): Promise<T | null> {
     const registered = await this.registeredCmsCodes();
     const parsed = parsePublicCountryQuery(country, registered);
     if (parsed.kind === 'empty') {
       return null;
     }
     if (parsed.kind === 'market') {
-      return (
-        (await this.specificPageBannerModel
-          ?.findOne({ target, market: parsed.code })
-          .exec()) ?? null
-      );
+      const named = await find({ market: parsed.code });
+      if (named) {
+        return named;
+      }
+      if (shouldAppendPublicCmsCountryQuery(parsed.code)) {
+        return null;
+      }
     }
-    const namedTh =
-      (await this.specificPageBannerModel
-        ?.findOne({ target, market: 'TH' })
-        .exec()) ?? null;
+    const namedTh = await find({ market: 'TH' });
     if (namedTh) {
       return namedTh;
     }
-    const untagged =
-      (await this.specificPageBannerModel
-        ?.findOne({ target, market: { $exists: false } })
-        .exec()) ?? null;
-    if (untagged || target !== 'all-brands') {
-      return untagged;
-    }
-    return this.allBrandBannerModel.findOne().exec();
+    return find({ market: { $exists: false } });
   }
 
   /**

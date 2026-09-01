@@ -25,6 +25,7 @@ import {
   countryByIso2,
   countryTimezone,
   SEEDED_COUNTRY_CODES,
+  shouldAppendPublicCmsCountryQuery,
 } from '@gogocash/contracts';
 import { CountriesService } from 'src/countries/countries.service';
 import type {
@@ -171,7 +172,14 @@ export class AppOpenPopupService {
         .findOne({ market: parsed.code })
         .lean()
         .exec();
-      return this.rowsFromDoc(doc as { popups?: unknown } | null);
+      if (doc) {
+        return this.rowsFromDoc(doc as { popups?: unknown });
+      }
+      // Same policy as home banners: CMS tenants stay empty; ISO-seed
+      // picker chrome keeps the Thai public read.
+      if (shouldAppendPublicCmsCountryQuery(parsed.code)) {
+        return [];
+      }
     }
     return this.readThSet();
   }

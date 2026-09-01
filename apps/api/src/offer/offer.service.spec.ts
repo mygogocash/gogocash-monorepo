@@ -3625,15 +3625,44 @@ describe('OfferService', () => {
       });
     });
 
-    it('getBannerHome > given country SG and no SG doc > then returns null not the TH banner', async () => {
+    it('getBannerHome > given country SG and no SG doc > then keeps the Thai public read', async () => {
       bannerModel.findOne.mockImplementation((filter: { market?: unknown }) =>
-        makeQuery(filter?.market === 'SG' ? null : thBanner),
+        makeQuery(
+          filter?.market === 'SG'
+            ? null
+            : filter?.market === 'TH'
+              ? thBanner
+              : null,
+        ),
       );
-      await expect(service.getBannerHome('SG')).resolves.toBeNull();
+      await expect(service.getBannerHome('SG')).resolves.toEqual(
+        expect.objectContaining({ image_1: 'banner-1' }),
+      );
       expect(bannerModel.findOne).toHaveBeenCalledWith({ market: 'SG' });
-      expect(bannerModel.findOne).not.toHaveBeenCalledWith({
-        market: { $exists: false },
+      expect(bannerModel.findOne).toHaveBeenCalledWith({ market: 'TH' });
+    });
+
+    it('getBannerHome > given country US in the live registry and no US doc > then keeps the Thai public read', async () => {
+      Object.assign(service, {
+        countries: {
+          listIso2Codes: async () => ['TH', 'US', 'VN'],
+        },
       });
+      bannerModel.findOne.mockImplementation((filter: { market?: unknown }) =>
+        makeQuery(
+          filter?.market === 'US'
+            ? null
+            : filter?.market === 'TH'
+              ? thBanner
+              : null,
+        ),
+      );
+
+      await expect(service.getBannerHome('US')).resolves.toEqual(
+        expect.objectContaining({ image_1: 'banner-1' }),
+      );
+      expect(bannerModel.findOne).toHaveBeenCalledWith({ market: 'US' });
+      expect(bannerModel.findOne).toHaveBeenCalledWith({ market: 'TH' });
     });
 
     it('getBannerHome > given country MM and no MM doc > then returns null not the TH banner', async () => {
@@ -3645,6 +3674,15 @@ describe('OfferService', () => {
       expect(bannerModel.findOne).not.toHaveBeenCalledWith({
         market: { $exists: false },
       });
+    });
+
+    it('getBannerHome > given country ID and no ID doc > then returns null not the TH banner', async () => {
+      bannerModel.findOne.mockImplementation((filter: { market?: unknown }) =>
+        makeQuery(filter?.market === 'ID' ? null : thBanner),
+      );
+      await expect(service.getBannerHome('ID')).resolves.toBeNull();
+      expect(bannerModel.findOne).toHaveBeenCalledWith({ market: 'ID' });
+      expect(bannerModel.findOne).not.toHaveBeenCalledWith({ market: 'TH' });
     });
   });
 
@@ -3690,17 +3728,56 @@ describe('OfferService', () => {
       });
     });
 
-    it('getSpecificPageBanner > given country SG and no SG doc > then returns null not the TH banner', async () => {
+    it('getSpecificPageBanner > given country US in the live registry and no US doc > then keeps the Thai public read', async () => {
+      Object.assign(service, {
+        countries: {
+          listIso2Codes: async () => ['TH', 'US', 'VN'],
+        },
+      });
       specificPageBannerModel.findOne.mockImplementation(
         (filter: { market?: unknown }) =>
-          makeQuery(filter?.market === 'SG' ? null : { image_1: 'th.png' }),
+          makeQuery(
+            filter?.market === 'US'
+              ? null
+              : filter?.market === 'TH'
+                ? { image_1: 'th.png' }
+                : null,
+          ),
+      );
+      await expect(
+        service.getSpecificPageBanner('all-shops', 'US'),
+      ).resolves.toEqual({ image_1: 'th.png' });
+      expect(specificPageBannerModel.findOne).toHaveBeenCalledWith({
+        target: 'all-shops',
+        market: 'US',
+      });
+      expect(specificPageBannerModel.findOne).toHaveBeenCalledWith({
+        target: 'all-shops',
+        market: 'TH',
+      });
+    });
+
+    it('getSpecificPageBanner > given country SG and no SG doc > then keeps the Thai public read', async () => {
+      specificPageBannerModel.findOne.mockImplementation(
+        (filter: { market?: unknown }) =>
+          makeQuery(
+            filter?.market === 'SG'
+              ? null
+              : filter?.market === 'TH'
+                ? { image_1: 'th.png' }
+                : null,
+          ),
       );
       await expect(
         service.getSpecificPageBanner('all-shops', 'SG'),
-      ).resolves.toBeNull();
+      ).resolves.toEqual({ image_1: 'th.png' });
       expect(specificPageBannerModel.findOne).toHaveBeenCalledWith({
         target: 'all-shops',
         market: 'SG',
+      });
+      expect(specificPageBannerModel.findOne).toHaveBeenCalledWith({
+        target: 'all-shops',
+        market: 'TH',
       });
     });
 

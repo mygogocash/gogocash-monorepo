@@ -47,8 +47,9 @@ function appendCountryQueryParam(path: string, regionCode: string): string {
 }
 
 /**
- * Home banners / app-open popups only. ID/MY/MM send `?country=` so empty is
- * empty. SG/TW/SEA omit and keep today's Thai public read.
+ * Home banners / app-open popups only. VN/PH/LA/ID/MY/MM send `?country=` so
+ * empty is empty. SG/TW/SEA and ISO-seed picker chrome (US/FR/…) omit and
+ * keep today's Thai public read.
  */
 export function appendWithdrawMarketCountryQueryParam(
   path: string,
