@@ -2,10 +2,16 @@
 
 ## API Endpoint
 
+The admin console lists offers through the admin-only route, not the public
+`GET /offer` catalogue route. `GET /offer/admin` is guarded by `AuthAdminGuard`
+
+- `RolesGuard` (`@Roles('viewer')`), so it needs an admin bearer token.
+
 ```bash
 curl -X 'GET' \
-  'http://localhost:8080/offer?search=y&limit=100&page=1' \
-  -H 'accept: */*'
+  'http://localhost:8080/offer/admin?search=y&limit=100&page=1' \
+  -H 'accept: */*' \
+  -H 'Authorization: Bearer <admin-access-token>'
 ```
 
 ## Usage Examples
@@ -23,7 +29,7 @@ const response = await apiClient.getOffers({
 });
 
 console.log(response.data); // Array of offers
-console.log(response.pagination); // Pagination info
+console.log(response.page, response.limit, response.total, response.totalPages); // Pagination fields (flat, not nested)
 ```
 
 ### 2. Using React Hook (Recommended)
@@ -43,7 +49,7 @@ function OfferComponent() {
       });
 
       console.log('Offers:', response.data);
-      console.log('Pagination:', response.pagination);
+      console.log('Pagination:', response.page, response.limit, response.total, response.totalPages);
     } catch (err) {
       console.error('Failed to fetch offers:', err);
     }
@@ -65,13 +71,14 @@ function OfferComponent() {
 
 ```typescript
 interface OffersQuery {
-  search?: string; // Search term for offer title/description
-  limit?: number; // Number of offers per page (default: 100)
+  search?: string; // Matches offer_name, offer_name_display, categories, lookup_value, countries; also offer_id (numeric term) or _id (24-char ObjectId)
+| **Default Limit**    | 10                                             | 10                             | 10                              |
   page?: number; // Page number (default: 1)
   category?: string; // Filter by category
   status?: string; // Admin-only curation status: pending_review | approved | rejected
-  type?: string; // Filter by offer type
-  country?: string; // Filter by country name (mapped to ISO codes against Offer.countries)
+  type?: string; // Sent on the wire but currently ignored by GET /offer/admin and GET /offer (no server-side filter)
+  country?: string; // Country name or ISO-2; canonicalised to ISO tokens and matched against Offer.countries_iso (or is_global), never Offer.countries
+  market?: string; // #1890 launch-market scope (TH | VN | PH | LA); resolved from Offer.countries_iso, unsupported values ignored by the API rather than rejected
 }
 ```
 
@@ -127,14 +134,15 @@ interface Offer {
   __v: number;
   categories: string;
   commission_tracking: string;
-  commissions: string[];
-  countries: string; // ISO codes, e.g. "TH" or "TH,US" (used by the country filter)
+  commissions: Array<string | Record<string, string>>; // Involve partner rows ({ Commission: "2.80%" }) or legacy plain strings
+  countries: string; // Full country names from the partner feed, e.g. "Thailand" or "Thailand, Global"
+  countries_iso?: string[]; // Derived ISO-2 tokens (plus GLOBAL/INTERNATIONAL markers); this is what the country and market filters match
   currency: string;
   datetime_created: Date;
   datetime_updated: Date;
   description: string;
   is_require_approval: number;
-  logo: string; // 1:1 logo used for both desktop and mobile
+  logo: string; // Partner (Involve) feed logo
   merchant_id: number;
   offer_name: string;
   offer_name_display: string;
@@ -175,7 +183,9 @@ interface Offer {
 
 ## Available Offer Operations
 
-### 1. Get All Offers (No Authentication Required)
+### 1. List Offers (Admin Authentication Required)
+
+`getOffers` calls `GET /offer/admin`, not the public `GET /offer`. That route is guarded by `AuthAdminGuard` + `RolesGuard` with `@Roles('viewer')`, so it needs a signed-in admin session (viewer role or above).
 
 ```typescript
 const { getOffers } = useApi();
@@ -189,33 +199,52 @@ const { getOffer } = useApi();
 const offer = await getOffer("offer_id");
 ```
 
-### 3. Create Offer (Authentication Required)
+### 3. Create Offer (Approver + `brands:manage`)
+
+`POST /offer` is an admin multipart route: `AuthAdminGuard` + `RolesGuard`, `@Roles('approver')`, `@RequirePermission('brands:manage')`. The text body is validated against `CreateAdminOfferDto`, and the global pipe runs with `whitelist: true` + `forbidNonWhitelisted: true`, so any field the DTO does not declare returns 400. Every declared field is a string (multipart); the file fields are `logo_desktop`, `logo_mobile`, `banner`, `logo_circle`, `banner_mobile`.
+
+The console creates brands through `apiClient.createBrandFromAffiliate`, which posts `FormData`:
 
 ```typescript
-const { createOffer } = useApi();
-const newOffer = await createOffer({
-  title: "Special Discount",
-  description: "Get 50% off on all items",
-  price: 100,
-  discountPrice: 50,
-  category: "electronics",
-  status: "active",
-  validFrom: "2025-01-01",
-  validTo: "2025-12-31",
+import { apiClient } from "@/lib/api";
+
+const formData = new FormData();
+formData.append("brand_name", "Shopee");
+formData.append("affiliate_tracking_link", "https://track.example/abc");
+formData.append("countries", "Thailand");
+formData.append("currency", "THB");
+formData.append("description", "Get 50% off on all items");
+formData.append("commission_store", "5");
+formData.append("disabled", "false");
+formData.append("extra_store", "false");
+if (logoFile) formData.append("logo_desktop", logoFile);
+
+const newOffer = await apiClient.createBrandFromAffiliate(formData);
+```
+
+`useApi().createOffer` also exists, but it POSTs JSON typed as `Omit<Offer, "_id" | "createdAt" | "updatedAt" | "__v">`. `Offer` has no `createdAt`/`updatedAt` keys, so every other non-optional field (`offer_id`, `merchant_id`, `datetime_created`, `tracking_type`, `validation_terms`, …) stays required by the type while being undeclared on `CreateAdminOfferDto` — a payload that typechecks is rejected by the server. No component in the console calls it.
+
+### 4. Update Offer (Superadmin Only)
+
+`apiClient.updateOffer` sends `PUT /offer/{id}`, and the API has no `@Put` handler under `offer`, so that call 404s. Offer edits go through `PATCH /admin/update-offer/:id`, a multipart route on `AdminController` (class-level `AuthAdminGuard` + `RolesGuard`) marked `@Roles('superadmin')` because it edits `commission_store` / `max_cap`. That is what the offer edit form calls:
+
+```typescript
+import client from "@/lib/axios/client";
+
+const fd = new FormData();
+fd.append("offer_name_display", "Updated Offer");
+// `disabled` is the admin hide/live switch; the review state is `status`
+// (pending_review | approved | rejected) and is not set from this form.
+fd.append("disabled", "true");
+
+await client.patch(`/admin/update-offer/${offerId}`, fd, {
+  headers: { "Content-Type": "multipart/form-data" },
 });
 ```
 
-### 4. Update Offer (Authentication Required)
+### 5. Delete Offer (Superadmin or Approver, `brands:manage`)
 
-```typescript
-const { updateOffer } = useApi();
-const updatedOffer = await updateOffer("offer_id", {
-  title: "Updated Offer",
-  status: "inactive",
-});
-```
-
-### 5. Delete Offer (Authentication Required)
+`DELETE /offer/:id` is guarded by `AuthAdminGuard` + `RolesGuard` with `@Roles('superadmin', 'approver')` and `@RequirePermission('brands:manage')`; an authenticated viewer is rejected with 403.
 
 ```typescript
 const { deleteOffer } = useApi();
@@ -224,28 +253,37 @@ const result = await deleteOffer("offer_id");
 
 ## Authentication
 
-**Note:** The GET `/offer` endpoint does **NOT** require authentication (no Bearer token needed), but CREATE, UPDATE, and DELETE operations do require authentication:
+Every route this console uses is guarded. The unauthenticated `GET /offer` route
+exists, but it is the customer catalogue — the admin client never calls it, and
+it hides `pending_review` and `rejected` offers, so it cannot answer the
+questions this screen asks.
 
-```typescript
-// GET offers - No token required
-const response = await getOffers(); // Works without authentication
+| Operation | Route                           | Guard                                         |
+| --------- | ------------------------------- | --------------------------------------------- |
+| List      | `GET /offer/admin`              | `viewer`                                      |
+| Get one   | `GET /offer/:id`                | none (public catalogue route)                 |
+| Create    | `POST /offer`                   | `approver` + `brands:manage`                  |
+| Update    | `PATCH /admin/update-offer/:id` | `superadmin`                                  |
+| Delete    | `DELETE /offer/:id`             | `superadmin` or `approver`, + `brands:manage` |
 
-// CREATE/UPDATE/DELETE - Token required automatically
-const newOffer = await createOffer(offerData); // Token added automatically from session
-```
+The bearer token is attached from the NextAuth session by the API client; no
+call site passes one by hand.
 
 ## Example cURL Request
 
 ```bash
-# Exact command from your specification
+# Wire equivalent of `apiClient.getOffers({ search: "y", limit: 100, page: 1 })`.
+# The admin client always calls the guarded /offer/admin route, never public /offer.
 curl -X 'GET' \
-  'http://localhost:8080/offer?search=y&limit=100&page=1' \
-  -H 'accept: */*'
+  'http://localhost:8080/offer/admin?search=y&limit=100&page=1' \
+  -H 'accept: */*' \
+  -H 'Authorization: Bearer <admin-access-token>'
 
-# With additional filters
+# With additional filters (admin-only route — requires an admin Bearer token)
 curl -X 'GET' \
   'http://localhost:8080/offer/admin?search=discount&category=electronics&status=pending_review&limit=50&page=1' \
-  -H 'accept: */*'
+  -H 'accept: */*' \
+  -H 'Authorization: Bearer <admin-access-token>'
 ```
 
 ## Demo Component
@@ -285,30 +323,29 @@ NEXTAUTH_URL=http://localhost:3000
 
 ## Features
 
-- 🔍 **Search by title/description** - Matches your cURL search parameter
+- 🔍 **Search by brand name, category, slug, country, or offer ID** - Matches your cURL search parameter
 - 📄 **Pagination with limit/page** - Exactly as in your API (limit=100, page=1)
 - 🏷️ **Category filtering** - Filter offers by category
 - 📊 **Curation status filtering** - Awaiting review, approved, rejected offers
 - 🖼️ **Image display** with Next.js optimization
-- 💰 **Price formatting** with currency display
-- 🎯 **Discount prices** - Shows original price crossed out
-- 📅 **Validity dates** - Display valid until dates
+- 💰 **Commission display** - Shows `commission_store` as the "Max %" column
+- 📅 **Upsize window** - A live upsize promo shows an "Upsize" tag on the row
 - 🏢 **Company info** - Display offer company/location
 - 🔗 **Tags support** - Display offer tags
 - 📱 **Responsive design** with dark mode support
-- ⚡ **No authentication required** for viewing offers
+- 🔒 **Admin bearer token required** for listing offers (`GET /offer/admin`); only `GET /offer` and `GET /offer/:id` are public
 - 🗑️ **Delete functionality** with confirmation (requires auth)
-- ✏️ **Edit button** ready for implementation (requires auth)
+- ✏️ **Inline edit** - Row click or the Edit action opens the `FormOffer` editor (requires auth)
 
 ## API Comparison
 
-| Feature              | Offers API (`/offer`)                          | Users API (`/user`)            | Admin API (`/admin`)            |
-| -------------------- | ---------------------------------------------- | ------------------------------ | ------------------------------- |
-| **Endpoint**         | `http://localhost:8080/offer`                  | `http://localhost:8080/user`   | `http://localhost:8080/admin`   |
-| **Authentication**   | ❌ Not required for GET                        | ✅ Required                    | ✅ Required                     |
-| **Default Limit**    | 100                                            | 12                             | 12                              |
-| **Search Parameter** | `search`                                       | `search`                       | `search`                        |
-| **Response Format**  | `{ data: [], page, limit, total, totalPages }` | `{ data: [], pagination: {} }` | `{ users: [], pagination: {} }` |
+| Feature              | Offers API (`/offer`)                          | Users API (`/user`)            | Admin API (`/admin`)           |
+| -------------------- | ---------------------------------------------- | ------------------------------ | ------------------------------ |
+| **Endpoint**         | `http://localhost:8080/offer/admin`            | `http://localhost:8080/user`   | `http://localhost:8080/admin`  |
+| **Authentication**   | ✅ Required (admin bearer token)               | ✅ Required                    | ✅ Required                    |
+| **Default Limit**    | 10                                             | 10                             | 10                             |
+| **Search Parameter** | `search`                                       | `search`                       | `search`                       |
+| **Response Format**  | `{ data: [], page, limit, total, totalPages }` | `{ data: [], pagination: {} }` | `{ data: [], pagination: {} }` |
 
 ## Sample Response
 
