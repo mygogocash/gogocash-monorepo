@@ -320,13 +320,17 @@ describe('API route inventory', () => {
     // +1 controller / +1 path / +1 total / +1 role_gated 2026-09-01: #2258
     // GET /admin/affiliate/involve-quota (viewer). Rolling Involve mint
     // consumption must be visible before rationing exists.
+    // +1 controller / +2 paths / +2 total / +2 role_gated 2026-09-01: #2257
+    // GET /admin/affiliate/catalog-coverage (viewer) and POST
+    // /admin/affiliate/sync-offers (superadmin). Catalogue sync runs on the
+    // API process so publisher credentials on gogocash-api actually fire.
     expect(inventory.counts).toEqual({
-      total: 487,
-      controllers: 75,
-      paths: 419,
+      total: 489,
+      controllers: 76,
+      paths: 421,
       public: 75,
       authenticated: 115,
-      role_gated: 290,
+      role_gated: 292,
       partner_scoped: 1,
       internal: 6,
     });
@@ -667,6 +671,18 @@ describe('API route inventory', () => {
     ).toMatchObject({
       classification: 'role-gated',
       roles: ['support'],
+    });
+    expect(
+      findRoute(inventory, 'GET', '/admin/affiliate/catalog-coverage'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['viewer'],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/admin/affiliate/sync-offers'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['superadmin'],
     });
   });
 

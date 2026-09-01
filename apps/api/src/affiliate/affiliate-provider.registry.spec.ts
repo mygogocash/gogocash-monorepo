@@ -44,4 +44,8 @@ describe('AffiliateProviderRegistry', () => {
     expect(enabled).toEqual([involve]);
     expect(enabled).not.toContain(optimise);
   });
+
+  it('registeredProviders > given a mix of enabled/disabled > then returns every adapter so a skip can be logged', () => {
+    expect(registry.registeredProviders()).toEqual([involve, optimise]);
+  });
 });

@@ -20,13 +20,18 @@ describe('AccesstradeAffiliateProvider', () => {
   });
 
   describe('isEnabled', () => {
-    it('requires BOTH username and password (the provisioning flow needs both)', () => {
+    it('requires username, password, AND site id (empty site id syncs /sites//campaigns)', () => {
       const provider = new AccesstradeAffiliateProvider(makeService() as never);
 
       process.env.ACCESSTRADE_USERNAME = 'pub@gogocash.co';
       process.env.ACCESSTRADE_PASSWORD = 'secret';
+      process.env.ACCESSTRADE_SITE_ID = '123456';
       expect(provider.isEnabled()).toBe(true);
 
+      delete process.env.ACCESSTRADE_SITE_ID;
+      expect(provider.isEnabled()).toBe(false);
+
+      process.env.ACCESSTRADE_SITE_ID = '123456';
       delete process.env.ACCESSTRADE_PASSWORD;
       expect(provider.isEnabled()).toBe(false);
 

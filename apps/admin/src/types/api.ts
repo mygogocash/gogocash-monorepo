@@ -1391,6 +1391,28 @@ export interface ResponseFee {
   referral_bonus_percent?: number;
 }
 
+/** One network row from `GET /admin/affiliate/catalog-coverage`. */
+export interface AffiliateCatalogSourceCoverage {
+  source: string;
+  enabled: boolean;
+  total: number;
+  approved: number;
+  pending_review: number;
+  rejected: number;
+  last_synced_at: string | null;
+}
+
+export type AffiliateSyncProviderResult =
+  | { source: string; status: "upserted"; upserted: number }
+  | { source: string; status: "skipped"; reason: "disabled" }
+  | { source: string; status: "failed"; error: string };
+
+export interface AffiliateSyncOffersResponse {
+  providers: AffiliateSyncProviderResult[];
+  pendingReviewAlerted: number;
+  coverage: AffiliateCatalogSourceCoverage[];
+}
+
 /** Why `/admin/affiliate/stuck-reservations/clear` refused one row. */
 export type ClearRefusal =
   | "not_stuck"

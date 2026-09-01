@@ -19,6 +19,7 @@ import {
   getMembershipTiers,
   getMembershipUsers,
   getMissingOrders,
+  getAffiliateCatalogCoverage,
   getStuckReservations,
   getWalletAdjustments,
   getWalletDetail,
@@ -29,6 +30,7 @@ import {
   authProviderAvailabilityQueryKey,
   getAuthProviderAvailability,
   patchAuthProviderAvailability,
+  postAffiliateSyncOffers,
   postStuckReservationsClear,
   postWalletAdjust,
   putMissingOrderReject,
@@ -289,6 +291,47 @@ describe("adminModulesApi", () => {
 
     await expect(getMissingOrders({ page: 1, limit: 10 })).rejects.toBe(
       failure,
+    );
+  });
+
+  it("getAffiliateCatalogCoverage__returns_the_sources_array", async () => {
+    const sources = [
+      {
+        source: "involve",
+        enabled: true,
+        total: 191,
+        approved: 191,
+        pending_review: 0,
+        rejected: 0,
+        last_synced_at: "2026-09-01T12:00:44.000Z",
+      },
+    ];
+    mockClient.get.mockResolvedValueOnce({ data: { sources } });
+
+    await expect(getAffiliateCatalogCoverage()).resolves.toEqual(sources);
+    expect(mockClient.get).toHaveBeenCalledWith(
+      "/admin/affiliate/catalog-coverage",
+    );
+  });
+
+  it("postAffiliateSyncOffers__posts_with_no_body__then_returns_the_receipt", async () => {
+    const receipt = {
+      providers: [
+        { source: "involve", status: "upserted" as const, upserted: 268 },
+        {
+          source: "accesstrade",
+          status: "skipped" as const,
+          reason: "disabled",
+        },
+      ],
+      pendingReviewAlerted: 77,
+      coverage: [],
+    };
+    mockClient.post.mockResolvedValueOnce({ data: receipt });
+
+    await expect(postAffiliateSyncOffers()).resolves.toEqual(receipt);
+    expect(mockClient.post).toHaveBeenCalledWith(
+      "/admin/affiliate/sync-offers",
     );
   });
 

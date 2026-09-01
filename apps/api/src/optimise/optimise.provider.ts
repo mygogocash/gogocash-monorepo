@@ -18,10 +18,19 @@ import { OptimiseService } from './optimise.service';
  * mirroring {@link InvolveAffiliateProvider}. The provider owns the port shape
  * (patch-building, deeplink normalization); the service owns HTTP + Mongo.
  *
- * `isEnabled()` gates dispatch: with `OPTIMISE_API_KEY` unset (the current
- * production state) the registry never routes a sync/mint/refresh here, so
- * registering this provider has no runtime effect until the key is provisioned.
+ * `isEnabled()` gates dispatch: API key AND contact id must both be set.
+ * An API key without a contact id used to look enabled and then throw
+ * mid-sync on the worker.
  */
+/** API key alone is not enough — sync/mint both need the publisher contact id. */
+export function isOptimiseEnabled(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return Boolean(
+    env.OPTIMISE_API_KEY?.trim() && env.OPTIMISE_CONTACT_ID?.trim(),
+  );
+}
+
 @Injectable()
 export class OptimiseAffiliateProvider implements AffiliateNetworkProvider {
   readonly source: NetworkSource = 'optimise';
@@ -29,10 +38,7 @@ export class OptimiseAffiliateProvider implements AffiliateNetworkProvider {
   constructor(private readonly optimiseService: OptimiseService) {}
 
   isEnabled(): boolean {
-    // Match the admin panel's connected check
-    // (admin/commission-management/affiliate-networks.ts) so the seam and the
-    // panel can never disagree about whether Optimise is wired up.
-    return Boolean(process.env.OPTIMISE_API_KEY?.trim());
+    return isOptimiseEnabled();
   }
 
   async syncOffers(): Promise<{ upserted: number }> {

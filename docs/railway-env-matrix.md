@@ -152,14 +152,14 @@ Production must override every outbound URL producer below. These values create
 email links, checkout returns, Telegram/Mini App links, billing callbacks, and
 branded email assets; no new output may contain a `*-beta` hostname.
 
-| Variable | Production value |
-| --- | --- |
-| `ADMIN_APP_URL` | `https://admin.gogocash.co` |
-| `WEB_APP_URL` | `https://app.gogocash.co` |
-| `CUSTOMER_APP_URL` | `https://app.gogocash.co` |
-| `CUSTOMER_FRONTEND_URL` | `https://app.gogocash.co` |
-| `API_BASE_URL` | `https://api.gogocash.co` |
-| `EMAIL_LOGO_URL` | `https://media.gogocash.co/email/gogocash-logo.png` |
+| Variable                | Production value                                    |
+| ----------------------- | --------------------------------------------------- |
+| `ADMIN_APP_URL`         | `https://admin.gogocash.co`                         |
+| `WEB_APP_URL`           | `https://app.gogocash.co`                           |
+| `CUSTOMER_APP_URL`      | `https://app.gogocash.co`                           |
+| `CUSTOMER_FRONTEND_URL` | `https://app.gogocash.co`                           |
+| `API_BASE_URL`          | `https://api.gogocash.co`                           |
+| `EMAIL_LOGO_URL`        | `https://media.gogocash.co/email/gogocash-logo.png` |
 
 The production env template and `scripts/railway-apply-secrets.sh` carry and
 forward this exact set without logging their values.
@@ -201,6 +201,21 @@ on "unset" for the worker, because Railway's variable-copy workflow would carry 
 ```bash
 railway variables --set 'CRON_ENABLED=false' --set 'TELEGRAM_POLLER_ENABLED=false' --service gogocash-api
 railway variables --set 'CRON_ENABLED=true'  --set 'TELEGRAM_POLLER_ENABLED=true'  --service gogocash-worker
+
+# Catalogue sync (#2257) is a monthly in-process cron on the WORKER. Minting
+# HTTP runs on gogocash-api. Copy publisher identity onto the worker or the
+# cron logs `skipped (disabled)` / throws OPTIMISE_CONTACT_ID missing.
+# Prefer Railway references so the secret lives in one place:
+#   ACCESSTRADE_USERNAME=${{gogocash-api.ACCESSTRADE_USERNAME}}
+#   ACCESSTRADE_PASSWORD=${{gogocash-api.ACCESSTRADE_PASSWORD}}
+#   ACCESSTRADE_SITE_ID=${{gogocash-api.ACCESSTRADE_SITE_ID}}
+#   ACCESSTRADE_API_BASE=${{gogocash-api.ACCESSTRADE_API_BASE}}
+#   OPTIMISE_CONTACT_ID=${{gogocash-api.OPTIMISE_CONTACT_ID}}
+#   OPTIMISE_AGENCY_ID=${{gogocash-api.OPTIMISE_AGENCY_ID}}
+#   OPTIMISE_API_BASE=${{gogocash-api.OPTIMISE_API_BASE}}
+# Worker already has OPTIMISE_API_KEY / postback secrets / INVOLVE_SECRET.
+# Superadmin POST /admin/affiliate/sync-offers runs on the API and does not
+# wait for this copy. New rows stay pending_review until Brands approves.
 ```
 
 `QUEST_TASK_V2_ENABLED` / `QUEST_PROVISIONAL_SCORE_*` are also single-owner resources but are

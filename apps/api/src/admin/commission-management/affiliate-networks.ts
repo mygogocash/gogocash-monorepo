@@ -1,3 +1,5 @@
+import { isAccesstradeEnabled } from 'src/accesstrade/accesstrade.provider';
+import { isOptimiseEnabled } from 'src/optimise/optimise.provider';
 import type { OfferSource } from 'src/offer/schemas/offer.schema';
 
 export type AffiliateNetworkId = 'involve_asia' | 'optimise' | 'accesstrade';
@@ -62,15 +64,9 @@ export function listAffiliateNetworks(): AffiliateNetworkDto[] {
       n.id === 'involve_asia'
         ? Boolean(process.env.INVOLVE_SECRET?.trim())
         : n.id === 'optimise'
-          ? Boolean(process.env.OPTIMISE_API_KEY?.trim())
+          ? isOptimiseEnabled()
           : n.id === 'accesstrade'
-            ? // Matches AccesstradeAffiliateProvider.isEnabled — the provider
-              // authenticates via the username+password provisioning flow, so
-              // "connected" tracks those, not the legacy ACCESSTRADE_API_KEY.
-              Boolean(
-                process.env.ACCESSTRADE_USERNAME?.trim() &&
-                process.env.ACCESSTRADE_PASSWORD?.trim(),
-              )
+            ? isAccesstradeEnabled()
             : false,
   }));
 }

@@ -35,7 +35,11 @@ describe('TasksController', () => {
       | 'awardApprovedConversionPoints'
     >
   >;
-  let involveProvider: { source: string; syncOffers: jest.Mock };
+  let involveProvider: {
+    source: string;
+    isEnabled: () => boolean;
+    syncOffers: jest.Mock;
+  };
   let registry: { enabledProviders: jest.Mock };
   let pointService: { addPointsToUser: jest.Mock };
   let jobService: { syncConversion: jest.Mock };
@@ -65,6 +69,7 @@ describe('TasksController', () => {
     };
     involveProvider = {
       source: 'involve',
+      isEnabled: () => true,
       syncOffers: jest.fn().mockResolvedValue({ upserted: 1 }),
     };
     registry = {

@@ -458,6 +458,56 @@ function tryMockPartnersRequest(input: MockApiInput): MockApiResult | null {
 }
 
 const ok = (body: unknown): MockApiResult => ({ status: 200, body });
+
+function mockAffiliateCatalogCoverage() {
+  const approved = mockOffers.filter(
+    (o) => o.status !== "pending_review" && o.status !== "rejected",
+  ).length;
+  const pending = mockOffers.filter(
+    (o) => o.status === "pending_review",
+  ).length;
+  const rejected = mockOffers.filter((o) => o.status === "rejected").length;
+  return {
+    sources: [
+      {
+        source: "involve",
+        enabled: true,
+        total: mockOffers.length,
+        approved,
+        pending_review: pending,
+        rejected,
+        last_synced_at: null,
+      },
+      {
+        source: "optimise",
+        enabled: false,
+        total: 0,
+        approved: 0,
+        pending_review: 0,
+        rejected: 0,
+        last_synced_at: null,
+      },
+      {
+        source: "accesstrade",
+        enabled: false,
+        total: 0,
+        approved: 0,
+        pending_review: 0,
+        rejected: 0,
+        last_synced_at: null,
+      },
+      {
+        source: "manual",
+        enabled: false,
+        total: 0,
+        approved: 0,
+        pending_review: 0,
+        rejected: 0,
+        last_synced_at: null,
+      },
+    ],
+  };
+}
 const jsonErr = (status: number, body: unknown): MockApiResult => ({
   status,
   body,
@@ -2211,6 +2261,10 @@ function handleMockGET(
     return ok(mockOffers);
   }
 
+  if (joined === "admin/affiliate/catalog-coverage") {
+    return ok(mockAffiliateCatalogCoverage());
+  }
+
   if (joined === "admin/commission-management/networks") {
     return ok({ data: AFFILIATE_NETWORKS });
   }
@@ -3758,6 +3812,23 @@ async function handleMockPOST(
 
   if (joined === "user") {
     return ok({ _id: "u_new", ...(body as object) });
+  }
+
+  if (joined === "admin/affiliate/sync-offers") {
+    const coverage = mockAffiliateCatalogCoverage();
+    return ok({
+      providers: [
+        {
+          source: "involve",
+          status: "upserted",
+          upserted: coverage.sources[0]?.total ?? 0,
+        },
+        { source: "optimise", status: "skipped", reason: "disabled" },
+        { source: "accesstrade", status: "skipped", reason: "disabled" },
+      ],
+      pendingReviewAlerted: 0,
+      coverage: coverage.sources,
+    });
   }
 
   if (joined === "admin/commission-management/fetch-best") {

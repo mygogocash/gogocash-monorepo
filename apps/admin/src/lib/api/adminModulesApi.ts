@@ -28,6 +28,8 @@ import type {
   WalletAdjustment,
 } from "@/types/adminModules";
 import type {
+  AffiliateCatalogSourceCoverage,
+  AffiliateSyncOffersResponse,
   ClearRefusal,
   StuckReservationRow,
   TrackingLivenessListResponse,
@@ -867,6 +869,20 @@ export async function postSearchBlacklistImport(keywords: string[]) {
   const { data } = await client.post("/admin/search/blacklist/import", {
     keywords,
   });
+  return data;
+}
+
+export async function getAffiliateCatalogCoverage() {
+  const { data } = await client.get<{
+    sources: AffiliateCatalogSourceCoverage[];
+  }>("/admin/affiliate/catalog-coverage");
+  return data.sources;
+}
+
+export async function postAffiliateSyncOffers() {
+  const { data } = await client.post<AffiliateSyncOffersResponse>(
+    "/admin/affiliate/sync-offers",
+  );
   return data;
 }
 
