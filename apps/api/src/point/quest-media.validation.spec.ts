@@ -43,7 +43,7 @@ describe('validateQuestBannerFiles', () => {
 
     await expect(validateQuestBannerFiles(files, true)).rejects.toMatchObject({
       message:
-        'Banner TH must be a genuine PNG, JPEG, or WebP image. Please choose the image again.',
+        "Banner TH isn't a picture we can use. Save it as PNG, JPG or WebP.",
     });
   });
 

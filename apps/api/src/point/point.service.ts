@@ -1570,7 +1570,7 @@ export class PointService {
       throw new BadRequestException({
         code: 'QUEST_MEMBERSHIP_TIERS_UNAVAILABLE',
         message:
-          'One or more selected membership tiers no longer exist or are inactive. Reload the tier list and choose active tiers.',
+          'A member group you chose is no longer available. Reload the list.',
         tier_ids: unavailable,
       });
     }
@@ -1757,10 +1757,7 @@ export class PointService {
       }
       const offerId = String(task.offer);
       if (seenOffers.has(offerId)) {
-        throw new HttpException(
-          'Quest tasks cannot contain duplicate offers',
-          400,
-        );
+        throw new HttpException('This brand is already in the list.', 400);
       }
       seenOffers.add(offerId);
       const requestedKey = task.task_key ? String(task.task_key) : '';
@@ -1812,7 +1809,7 @@ export class PointService {
     );
     if (offersById.size !== brandOfferIds.length) {
       throw new HttpException(
-        'Quest tasks can only use existing approved active offers',
+        "This brand isn't live. Remove it, or ask for it to be switched on.",
         400,
       );
     }
@@ -1836,11 +1833,8 @@ export class PointService {
       }
 
       const points = Number(task.points ?? task.extra_point);
-      if (!Number.isSafeInteger(points) || points < 2 || points > 10000) {
-        throw new HttpException(
-          'Quest task points must be between 2 and 10000',
-          400,
-        );
+      if (!Number.isSafeInteger(points) || points < 1 || points > 10000) {
+        throw new HttpException('Points must be between 1 and 10,000.', 400);
       }
 
       const requestedKey = task.task_key ? String(task.task_key) : '';
@@ -1862,7 +1856,7 @@ export class PointService {
       const wordingTh = String(task.wording_th ?? '').trim();
       if (!wordingEn && !wordingTh) {
         throw new HttpException(
-          'Quest task requires customer-visible wording in English or Thai',
+          'Each task needs wording in English or Thai.',
           400,
         );
       }
@@ -1962,24 +1956,24 @@ export class PointService {
         const reward = Number(item.reward);
         const currency = (item.currency?.trim() || 'THB').toUpperCase();
 
-        if (!Number.isInteger(rank) || rank < 1 || rank > 1000) {
+        if (!Number.isInteger(rank) || rank < 1 || rank > 100) {
           throw new HttpException(
-            'Quest reward rank must be between 1 and 1000',
+            'Prize place must be between 1 and 100.',
             400,
           );
         }
         if (!Number.isFinite(reward) || reward < 0 || reward > 1000000) {
           throw new HttpException(
-            'Quest reward amount must be between 0 and 1000000',
+            'Prize amount must be between 0 and 1,000,000.',
             400,
           );
         }
         if (!currency || currency.length > 12) {
-          throw new HttpException('Quest reward currency is invalid', 400);
+          throw new HttpException("That currency isn't supported.", 400);
         }
         if (seenRanks.has(rank)) {
           throw new HttpException(
-            'Quest rewards cannot contain duplicate ranks',
+            'Two prizes have the same place. Change one.',
             400,
           );
         }
@@ -2215,7 +2209,10 @@ export class PointService {
     const questId = new Types.ObjectId(id);
     const quest = await this.questModel.findById(questId).lean();
     if (!quest) {
-      throw new HttpException('Quest not found', 404);
+      throw new HttpException(
+        'This quest no longer exists. Go back to the quest list.',
+        404,
+      );
     }
 
     let rewardModel: 'legacy_v1' | 'task_v2';

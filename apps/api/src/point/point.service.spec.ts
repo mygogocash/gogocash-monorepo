@@ -2417,6 +2417,36 @@ describe('PointService', () => {
       expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
+    /**
+     * Places lowered from 1000 to 100 (operator decision, 1 Sep 2026). A
+     * thousand prize places was never reachable in a real campaign and made
+     * a mistyped place look plausible.
+     */
+    it('updateQuestRewards > given a prize place above 100 > then it refuses', async () => {
+      await expect(
+        service.updateQuestRewards(questId, {
+          expected_config_revision: 0,
+          rewards: [{ rank: 101, reward: 1000, currency: 'THB' }],
+        }),
+      ).rejects.toMatchObject({
+        response: 'Prize place must be between 1 and 100.',
+      });
+
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateQuestRewards > given place 100 > then the place itself is accepted', async () => {
+      // The boundary is inclusive; only 101 is out.
+      await expect(
+        service.updateQuestRewards(questId, {
+          expected_config_revision: 0,
+          rewards: [{ rank: 100, reward: 1000, currency: 'THB' }],
+        }),
+      ).rejects.not.toMatchObject({
+        response: 'Prize place must be between 1 and 100.',
+      });
+    });
+
     it('updateQuestRewards > given duplicate ranks > then it rejects before writing', async () => {
       await expect(
         service.updateQuestRewards(questId, {
@@ -4035,7 +4065,7 @@ describe('PointService', () => {
 
       await expect(service.createQuest(dto(), files)).rejects.toMatchObject({
         message:
-          'Banner TH must be a genuine PNG, JPEG, or WebP image. Please choose the image again.',
+          "Banner TH isn't a picture we can use. Save it as PNG, JPG or WebP.",
       });
       expect(questModel.findById).not.toHaveBeenCalled();
       expect(questMediaWrite.execute).not.toHaveBeenCalled();

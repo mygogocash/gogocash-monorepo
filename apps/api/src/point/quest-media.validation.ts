@@ -59,7 +59,7 @@ async function assertGenuineImage(
   const label = QUEST_BANNER_FIELDS.find((field) => field.key === key)!.label;
   if (!ALLOWED_IMAGE_MIME_TYPES.has(file.mimetype)) {
     throw new BadRequestException(
-      `${label} must be a genuine PNG, JPEG, or WebP image. Please choose the image again.`,
+      `${label} isn't a picture we can use. Save it as PNG, JPG or WebP.`,
     );
   }
 
@@ -68,18 +68,16 @@ async function assertGenuineImage(
     buffer = await readMulterUploadBuffer(file);
   } catch {
     throw new BadRequestException(
-      `${label} could not be read. Please choose the image again.`,
+      `${label} couldn't be opened. Choose another picture.`,
     );
   }
   if (!buffer.length) {
-    throw new BadRequestException(
-      `${label} is empty. Please choose the image again.`,
-    );
+    throw new BadRequestException(`${label} is empty. Choose another picture.`);
   }
   const maxBytes = resolveMaxUploadBytes();
   if (buffer.length > maxBytes) {
     throw new BadRequestException(
-      `${label} is too large. Please upload an image under ${Math.floor(maxBytes / (1024 * 1024))} MB.`,
+      `${label} is too large. Use a picture under ${Math.floor(maxBytes / (1024 * 1024))} MB.`,
     );
   }
 
@@ -94,7 +92,7 @@ async function assertGenuineImage(
     }
   } catch {
     throw new BadRequestException(
-      `${label} must be a genuine PNG, JPEG, or WebP image. Please choose the image again.`,
+      `${label} isn't a picture we can use. Save it as PNG, JPG or WebP.`,
     );
   }
 }
@@ -114,9 +112,7 @@ export async function validateQuestBannerFiles(
   for (const { key, label, required } of QUEST_BANNER_FIELDS) {
     const candidates = files[key] ?? [];
     if (candidates.length > 1) {
-      throw new BadRequestException(
-        `${label} accepts one image only. Please choose a single image.`,
-      );
+      throw new BadRequestException(`${label} accepts one picture only.`);
     }
     const file = candidates[0];
     if (!file) {
