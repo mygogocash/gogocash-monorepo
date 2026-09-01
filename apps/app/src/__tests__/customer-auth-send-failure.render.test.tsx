@@ -24,6 +24,7 @@ vi.mock("@mobile/auth/firebasePhoneAuth", () => ({
   clearPhoneOtpRecaptcha: vi.fn(),
   sendPhoneOtp: (phoneE164: string) => sendPhoneOtp(phoneE164),
   confirmPhoneOtp: vi.fn(),
+  warmPhoneOtpRecaptcha: vi.fn(),
 }));
 vi.mock("@mobile/auth/firebaseLogin", () => ({
   exchangeFirebaseIdToken: vi.fn(),

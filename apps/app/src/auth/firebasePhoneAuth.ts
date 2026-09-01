@@ -1,4 +1,8 @@
-import { RecaptchaVerifier, signInWithPhoneNumber } from "firebase/auth";
+import {
+  initializeRecaptchaConfig,
+  RecaptchaVerifier,
+  signInWithPhoneNumber,
+} from "firebase/auth";
 import type { ApplicationVerifier, ConfirmationResult } from "firebase/auth";
 import { Platform } from "react-native";
 
@@ -58,6 +62,7 @@ type WebRecaptchaHandle = {
 const defaultRecaptchaOwner: PhoneOtpRecaptchaOwner = {};
 const activeRecaptchaHandles = new Set<WebRecaptchaHandle>();
 let recaptchaContainerSequence = 0;
+let enterpriseConfigWarm: Promise<void> | null = null;
 
 function ensureRecaptchaPlacementStyle(): void {
   if (document.getElementById(RECAPTCHA_PLACEMENT_STYLE_ID)) return;
@@ -107,6 +112,24 @@ export function clearPhoneOtpRecaptcha(owner?: PhoneOtpRecaptchaOwner): void {
       clearWebRecaptchaHandle(handle);
     }
   }
+  if (!owner) {
+    // Full teardown (tests, or no owner) also drops the in-flight enterprise
+    // config warm so the next session can retry a failed preload.
+    enterpriseConfigWarm = null;
+  }
+}
+
+function startEnterpriseRecaptchaWarm(): Promise<void> {
+  if (!enterpriseConfigWarm) {
+    enterpriseConfigWarm = initializeRecaptchaConfig(getClientAuth()).then(
+      () => undefined,
+      (error: unknown) => {
+        enterpriseConfigWarm = null;
+        throw error;
+      },
+    );
+  }
+  return enterpriseConfigWarm;
 }
 
 function createInvisibleRecaptcha(
@@ -130,6 +153,52 @@ function createInvisibleRecaptcha(
   } catch (error) {
     container.remove();
     throw error;
+  }
+}
+
+function webRecaptchaForOwner(
+  owner: PhoneOtpRecaptchaOwner,
+): WebRecaptchaHandle | undefined {
+  for (const handle of activeRecaptchaHandles) {
+    if (handle.owner === owner) {
+      return handle;
+    }
+  }
+  return undefined;
+}
+
+function getOrCreateWebRecaptcha(
+  owner: PhoneOtpRecaptchaOwner,
+): WebRecaptchaHandle {
+  return webRecaptchaForOwner(owner) ?? createInvisibleRecaptcha(owner);
+}
+
+/**
+ * Start loading phone reCAPTCHA before the member taps Send.
+ *
+ * `signInWithPhoneNumber` restarts the auth flow when enterprise config is
+ * missing (`initializeRecaptchaConfig`), and RecaptchaVerifier only fetches
+ * recaptchaConfig / grecaptcha inside `render()`. Preview login paid that
+ * (~2–3s) on the tap. Warming on login-screen mount overlaps it with the
+ * privacy/age checkboxes. No-op off web or when Firebase is not configured.
+ */
+export function warmPhoneOtpRecaptcha(
+  owner: PhoneOtpRecaptchaOwner = defaultRecaptchaOwner,
+): void {
+  if (!isWebPhoneAuthEnvironment() || !isFirebaseConfigured()) {
+    return;
+  }
+  try {
+    void startEnterpriseRecaptchaWarm().catch(() => {
+      // Send still initializes enterprise config inside signInWithPhoneNumber.
+    });
+    void getOrCreateWebRecaptcha(owner)
+      .verifier.render()
+      .catch(() => {
+        // verify() renders on demand if this warm lost the race.
+      });
+  } catch {
+    // Send still constructs on demand if warm loses a race with SDK setup.
   }
 }
 
@@ -169,17 +238,31 @@ async function sendPhoneOtpOnce(
   }
 
   const webRecaptcha = isWebPhoneAuthEnvironment()
-    ? createInvisibleRecaptcha(recaptchaOwner)
+    ? getOrCreateWebRecaptcha(recaptchaOwner)
     : null;
   const verifier =
     webRecaptcha?.verifier ?? resolveApplicationVerifier(applicationVerifier);
 
+  if (webRecaptcha) {
+    try {
+      await startEnterpriseRecaptchaWarm();
+    } catch {
+      // SDK still loads enterprise config inside signInWithPhoneNumber.
+    }
+    try {
+      await webRecaptcha.verifier.render();
+    } catch {
+      // verify() renders on demand if this warm lost the race.
+    }
+  }
+
   try {
     return await signInWithPhoneNumber(getClientAuth(), phoneE164, verifier);
-  } finally {
-    // The confirmation handle no longer needs the application verifier once
-    // Firebase has accepted or rejected the SMS request. Recreate on resend.
+  } catch (error) {
+    // A failed send can leave a dead token on this widget. Drop it so retry
+    // (and the next warm) gets a fresh verifier instead of reusing a dud.
     if (webRecaptcha) clearWebRecaptchaHandle(webRecaptcha);
+    throw error;
   }
 }
 
