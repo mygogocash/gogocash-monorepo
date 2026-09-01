@@ -110,6 +110,68 @@ describe("questStepStates > tasks", () => {
   });
 });
 
+/**
+ * The server enforces five tasks ONLY before a quest starts. Once it is
+ * running the floor drops to one, because six existing quests hold fewer than
+ * five and a flat rule would have made every one of them permanently
+ * unsaveable. Once it has ended nothing is enforced at all.
+ *
+ * The rail must not claim a requirement the server does not have. A step that
+ * says "needs at least 5" beside a Save that succeeds anyway is how an
+ * operator learns to disbelieve the colour — which is the one thing that made
+ * GGQ September's empty prize table invisible in the first place.
+ */
+describe("questStepStates > tasks across the quest lifecycle", () => {
+  it("given a quest that has not started > then five is still the bar", () => {
+    const step = stateFor("tasks", {
+      ...complete,
+      questStatus: "scheduled",
+      taskCount: 2,
+    });
+    expect(step.status).toBe("incomplete");
+    expect(step.label).toContain(String(MIN_TASKS));
+  });
+
+  it("given a running quest holding fewer than five > then it does not demand five", () => {
+    const step = stateFor("tasks", {
+      ...complete,
+      questStatus: "open",
+      taskCount: 2,
+    });
+    expect(step.status).toBe("ready");
+    expect(step.label).not.toMatch(/at least 5|needs/i);
+    expect(step.label).toContain("2");
+  });
+
+  it("given a running quest with no tasks at all > then it says so and stays amber", () => {
+    const step = stateFor("tasks", {
+      ...complete,
+      questStatus: "open",
+      taskCount: 0,
+    });
+    expect(step.status).toBe("incomplete");
+    expect(step.label).toMatch(/one task/i);
+  });
+
+  it("given a quest that has ended > then nothing is demanded of it", () => {
+    const step = stateFor("tasks", {
+      ...complete,
+      questStatus: "close",
+      taskCount: 0,
+    });
+    expect(step.status).toBe("ready");
+  });
+
+  it("given no status at all > then it holds the pre-start bar", () => {
+    // Creating a quest passes no status yet, and a quest being drafted has not
+    // started. Defaulting the other way would silently drop the five-task rule
+    // on the one screen it exists for.
+    const step = stateFor("tasks", { ...complete, taskCount: 2 });
+    expect(step.status).toBe("incomplete");
+    expect(step.label).toContain(String(MIN_TASKS));
+  });
+});
+
 describe("questStepStates > shape", () => {
   it("given any input > then all three steps are returned in flow order", () => {
     expect(questStepStates(complete).map((step) => step.id)).toEqual([

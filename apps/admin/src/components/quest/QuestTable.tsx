@@ -59,6 +59,7 @@ import {
   questBannerFieldsForSurface,
 } from "./questBannerFields";
 import { QUEST_BANNER_FIELDS } from "./questBannerFields";
+import { QUEST_MEDIA_MAX_UPLOAD_BYTES } from "@gogocash/contracts";
 import { fetchOffersList, offersListQueryKey } from "@/lib/query/offersQueries";
 import {
   createQuestRevision,
@@ -83,6 +84,7 @@ import type { Offer, OffersQuery } from "@/types/api";
 import type { MembershipTier } from "@/types/adminModules";
 import type {
   QuestAudience,
+  QuestConfigWarning,
   QuestEffectiveTask,
   QuestEffectiveTaskCatalogSource,
   QuestEffectiveTaskSource,
@@ -869,6 +871,24 @@ export default function QuestTable({
     return null;
   }, [creatingNew, quests, selectedQuestId, view]);
 
+  /**
+   * Advisory problems the API reports on an already-running quest.
+   *
+   * Defensive on purpose: a server that predates `config_warnings` simply omits
+   * it, and "missing" must read as "no warnings" rather than putting a box on
+   * every quest. Entries without a message are dropped for the same reason —
+   * an empty bullet tells the operator nothing and costs them trust in the
+   * whole strip.
+   */
+  const questConfigWarnings = useMemo<QuestConfigWarning[]>(() => {
+    const raw = selectedQuest?.config_warnings;
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(
+      (warning): warning is QuestConfigWarning =>
+        typeof warning?.message === "string" && warning.message.trim() !== "",
+    );
+  }, [selectedQuest]);
+
   const offersQuery = useQuery({
     queryKey: offersListQueryKey(OFFERS_QUERY),
     queryFn: () => fetchOffersList(OFFERS_QUERY),
@@ -1057,6 +1077,13 @@ export default function QuestTable({
     saveAllMutation.mutate();
   };
 
+  const derivedCampaignStatus =
+    campaignDraft.startDate && campaignDraft.endDate
+      ? deriveQuestStatus(
+          bangkokDateTimeInputToISOString(campaignDraft.startDate),
+          bangkokDateTimeInputToISOString(campaignDraft.endDate),
+        )
+      : "scheduled";
   const questStepperStates = useMemo(
     () =>
       questStepStates({
@@ -1082,10 +1109,17 @@ export default function QuestTable({
           0,
         ),
         taskCount: taskDrafts.length,
+        // The five-task bar is the server's PRE-START rule. A running quest
+        // only has to keep one, and an ended one has no rule at all, so the
+        // rail is told where the quest is rather than assuming it is being
+        // created. Saying "needs at least 5" beside a Save that succeeds is
+        // how an operator learns to disbelieve the colour.
+        questStatus: creatingNew ? undefined : derivedCampaignStatus,
       }),
     [
       campaignDraft,
       creatingNew,
+      derivedCampaignStatus,
       rewardDrafts,
       rewardsPayload,
       selectedQuest,
@@ -1094,13 +1128,6 @@ export default function QuestTable({
   );
   const combinedDirty =
     campaignDirty || tasksDirty || rewardsDirty || hasIncompleteSettingsSave;
-  const derivedCampaignStatus =
-    campaignDraft.startDate && campaignDraft.endDate
-      ? deriveQuestStatus(
-          bangkokDateTimeInputToISOString(campaignDraft.startDate),
-          bangkokDateTimeInputToISOString(campaignDraft.endDate),
-        )
-      : "scheduled";
   const scheduleAdvisory = questScheduleAdvisory({
     status: derivedCampaignStatus,
     creatingNew,
@@ -1937,6 +1964,20 @@ export default function QuestTable({
     : effectiveTaskCatalog?.revision_workflow;
   const isRevisionDraft =
     !creatingNew && selectedQuest?.publication_status === "draft";
+  /**
+   * Whether the revision panel is worth any space in the editor.
+   *
+   * Direct create is the default route and now carries the same guards the
+   * revision preflight had, so a panel whose every control is inert is pure
+   * noise on the one screen an operator uses monthly.
+   *
+   * Driven by the SERVER's readiness rather than a hardcoded false: if the
+   * rollout gate is switched back on the panel returns with no code change.
+   * An existing draft keeps it regardless — hiding the only publish control
+   * for a draft that already exists would strand it with no way to finish.
+   */
+  const showRevisionWorkflow =
+    isRevisionDraft || revisionWorkflow?.workflow_enabled === true;
   const revisionBlockedDecisions = Array.from(
     new Set([
       ...(selectedQuest?.blocked_decisions ?? []),
@@ -2070,6 +2111,38 @@ export default function QuestTable({
           {saveError && (
             <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200">
               {saveError}
+            </div>
+          )}
+
+          {/*
+            Problems the API found on a quest that is ALREADY running.
+
+            GGQ September 2026 launched holding zero tasks and every surface
+            agreed it was healthy: the customer app filled its screen from
+            qualifying brands, and the admin showed 0 stored beside 7 effective.
+            The fallback that kept customers seeing a working quest is the same
+            fallback that hid the fault from the only people who could fix it.
+
+            Amber rather than red, and above the step rail rather than inside a
+            step: nothing here is a failed save the operator just caused, and
+            the whole point is that it is visible before they choose a step.
+            `role="status"` announces it without stealing focus.
+          */}
+          {questConfigWarnings.length > 0 && (
+            <div
+              role="status"
+              className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 dark:border-amber-800/60 dark:bg-amber-950/30"
+            >
+              <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+                {questConfigWarnings.length === 1
+                  ? "This live quest needs attention"
+                  : `This live quest needs attention (${questConfigWarnings.length} things)`}
+              </p>
+              <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-amber-800 dark:text-amber-200/90">
+                {questConfigWarnings.map((warning) => (
+                  <li key={warning.code}>{warning.message}</li>
+                ))}
+              </ul>
             </div>
           )}
 
@@ -2280,7 +2353,7 @@ export default function QuestTable({
                     </div>
                   </div>
                   <div>
-                    <Label htmlFor="quest-campaign-facebook-page">
+                    <Label htmlFor="quest-campaign-facebook-page" optional>
                       Facebook page
                     </Label>
                     <Input
@@ -2297,7 +2370,7 @@ export default function QuestTable({
                     />
                   </div>
                   <div>
-                    <Label htmlFor="quest-campaign-facebook-post">
+                    <Label htmlFor="quest-campaign-facebook-post" optional>
                       Facebook post
                     </Label>
                     <Input
@@ -2314,7 +2387,9 @@ export default function QuestTable({
                     />
                   </div>
                   <div>
-                    <Label htmlFor="quest-campaign-line-link">LINE link</Label>
+                    <Label htmlFor="quest-campaign-line-link" optional>
+                      LINE link
+                    </Label>
                     <Input
                       id="quest-campaign-line-link"
                       name="line"
@@ -2343,9 +2418,18 @@ export default function QuestTable({
                       {QUEST_BANNER_FIELDS.filter((f) => f.required).length}{" "}
                       required
                     </p>
+                    {/*
+                      The rule the server will judge these files by, stated
+                      before a file is chosen. An operator who only learns the
+                      shape rule from a rejection has already exported the
+                      wrong file — and the size on each slot alone reads as
+                      "exactly this", which would stop someone shipping a
+                      perfectly good 2x export.
+                    */}
                     <p className="text-xs text-gray-500 dark:text-gray-400">
-                      Uploaded artwork shows here so you can check it before
-                      launch
+                      Bigger is fine · under{" "}
+                      {Math.floor(QUEST_MEDIA_MAX_UPLOAD_BYTES / (1024 * 1024))}{" "}
+                      MB each
                     </p>
                   </div>
                 ) : null}
@@ -2404,8 +2488,18 @@ export default function QuestTable({
                               {QUEST_BANNER_SURFACE_LABEL[surface]}
                             </span>
                             <span className="ml-2 text-xs text-gray-500 dark:text-gray-400">
-                              {spec.width}×{spec.height} ·{" "}
-                              {isRequired ? "required" : "optional"}
+                              {/*
+                                A fixed frame states its exact size; a card
+                                states only the width it needs, because its
+                                height follows the picture. Printing an exact
+                                size on a card would read as a demand and stop
+                                someone shipping a taller graphic the API
+                                accepts perfectly well.
+                              */}
+                              {spec.heightFlexible
+                                ? `${spec.width} wide · any height`
+                                : `${spec.width}×${spec.height}`}{" "}
+                              · {isRequired ? "required" : "optional"}
                             </span>
                           </span>
                           <span
@@ -2472,7 +2566,10 @@ export default function QuestTable({
                 ) : null}
               </section>
 
-              {!creatingNew && selectedQuest && canInspectEffectiveTasks ? (
+              {!creatingNew &&
+              selectedQuest &&
+              canInspectEffectiveTasks &&
+              showRevisionWorkflow ? (
                 <section
                   aria-labelledby="quest-revision-heading"
                   className="mb-5 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]"

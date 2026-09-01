@@ -380,6 +380,8 @@ export type {
   PayoutIdentifierResult,
 } from "./payout-identifier.ts";
 export {
+  QUEST_MEDIA_MAX_HEIGHT_MULTIPLE,
+  QUEST_MEDIA_MAX_UPLOAD_BYTES,
   QUEST_MEDIA_REQUIRED_SLOTS,
   QUEST_MEDIA_SLOT_KEYS,
   QUEST_MEDIA_SLOTS,

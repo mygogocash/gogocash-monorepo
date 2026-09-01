@@ -11,9 +11,27 @@ interface LabelProps {
    * requirement is conveyed to everyone.
    */
   required?: boolean;
+  /**
+   * Marks the field as explicitly optional.
+   *
+   * The mirror of `required`, for fields where an operator would otherwise
+   * have to infer it from a blank space. Written out in grey rather than
+   * signalled by a glyph: it is a reassurance, not a demand, and a second
+   * coloured symbol would read as a second kind of warning.
+   *
+   * Ignored when `required` is also set — contradictory props are a caller
+   * mistake, and showing both would tell the operator two opposite things.
+   */
+  optional?: boolean;
 }
 
-const Label: FC<LabelProps> = ({ htmlFor, children, className, required }) => {
+const Label: FC<LabelProps> = ({
+  htmlFor,
+  children,
+  className,
+  required,
+  optional,
+}) => {
   return (
     <label
       htmlFor={htmlFor}
@@ -33,6 +51,14 @@ const Label: FC<LabelProps> = ({ htmlFor, children, className, required }) => {
             *
           </span>
           <span className="sr-only">(required)</span>
+        </>
+      )}
+      {!required && optional && (
+        <>
+          {" "}
+          <span className="text-xs font-normal text-gray-500 dark:text-gray-400">
+            (optional)
+          </span>
         </>
       )}
     </label>

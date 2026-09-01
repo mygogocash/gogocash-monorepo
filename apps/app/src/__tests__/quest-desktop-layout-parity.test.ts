@@ -62,6 +62,20 @@ describe("Quest desktop two-column layout parity", () => {
     expect(questScreen).toContain("style={[styles.heroBanner, { height: heroHeight }]}");
   });
 
+  it("quest sub banner > given admin-uploaded art > then it sizes to the picture instead of cover-cropping", () => {
+    // The how-to-earn card was the last surface still forcing artwork into the
+    // 1216×930 registry box with `resizeMode="cover"`, which trimmed anything
+    // drawn taller and said nothing. It now measures the image, exactly as the
+    // promo card does.
+    expect(questScreen).toContain(
+      "const howToEarnRatio = useMeasuredImageRatio(questMedia.howToEarn)",
+    );
+    expect(questScreen).toContain("questMediaAspectRatio(\"howToEarn\")");
+    expect(questScreen).not.toMatch(
+      /alt=\{tc\("GoGoQuest how to earn illustration"\)\}[\s\S]{0,240}resizeMode="cover"/,
+    );
+  });
+
   it("quest desktop columns > given equal width split > then gap is 96px and columns can shrink (minWidth:0)", () => {
     expect(questScreen).toContain("QUEST_DESKTOP_COLUMN_GAP = 96");
     expect(questScreen).toContain("QUEST_DESKTOP_PRIMARY_FLEX = 1");
@@ -83,8 +97,11 @@ describe("Quest desktop two-column layout parity", () => {
 
   it("mobile quest tabs > given the mock layout > then How to score is sub-only and Task owns the list", () => {
     // Mobile how-to tab ends at the sub banner (no nested task panel).
-    expect(normalized).toContain(
-      '{activeTab === "how-to-win" ? ( <View style={styles.questColumn}> <Image alt={tc("GoGoQuest how to earn illustration")} resizeMode="cover" source={questMedia.howToEarn} style={[styles.howToEarnImage, { height: howToEarnHeight }]} /> </View> ) : null}',
+    // Matched structurally rather than character-for-character: the previous
+    // exact-string form broke on an explanatory comment inside the JSX, which
+    // changes nothing about the layout this test exists to guard.
+    expect(normalized).toMatch(
+      /\{activeTab === "how-to-win" \? \( <View style=\{styles\.questColumn\}> <Image alt=\{tc\("GoGoQuest how to earn illustration"\)\}[\s\S]{0,240}source=\{questMedia\.howToEarn\} style=\{\[styles\.howToEarnImage, \{ height: howToEarnHeight \}\]\} \/> <\/View> \) : null\}/,
     );
     expect(normalized).toContain(
       '{activeTab === "tasks" ? ( <View style={styles.questColumn}> <QuestTaskPanel />',

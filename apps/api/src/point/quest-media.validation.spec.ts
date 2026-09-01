@@ -1,16 +1,21 @@
 import { BadRequestException } from '@nestjs/common';
 
+import { questBannerImageBytes } from './quest-banner-image.fixture';
 import {
   QUEST_BANNER_FIELDS,
   validateQuestBannerFiles,
 } from './quest-media.validation';
 
-const ONE_PIXEL_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII=',
-  'base64',
-);
-
-function image(name: string, buffer = ONE_PIXEL_PNG): Express.Multer.File {
+/**
+ * Banners are validated for shape and minimum size, so a fixture must be the
+ * size its slot expects. Asking the shared fixture for the slot's image keeps
+ * these tests about the SELECTION rules they exist for rather than about
+ * pixels — and means a future dimension change does not touch this file.
+ */
+function image(
+  name: string,
+  buffer = questBannerImageBytes(name),
+): Express.Multer.File {
   return {
     fieldname: name,
     originalname: `${name}.png`,

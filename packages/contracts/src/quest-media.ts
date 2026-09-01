@@ -34,25 +34,54 @@ export type QuestMediaSlot = {
   readonly locale: QuestMediaLocale;
   readonly surface: QuestMediaSurface;
   /**
-   * Intended pixel size. The customer screen derives its aspect ratio from
-   * these, and the admin editor shows them as the upload spec, so an operator
-   * is told the target instead of guessing it. Not enforced anywhere — the API
-   * has no dimension check, and a browser-only gate would block legitimate
-   * uploads on the one surface operators cannot bypass.
+   * Target pixel size, and the MINIMUM width the API accepts.
+   *
+   * The customer screen uses these as its pre-measurement shape, and the admin
+   * editor shows them as the upload spec. Since 1 Sep 2026 the API enforces
+   * them too: an upload may be larger, but must not be narrower. Enforced
+   * server-side rather than in the browser — a browser-only gate is the one an
+   * operator cannot bypass and the one no other caller honours.
    */
   readonly width: number;
   readonly height: number;
+  /**
+   * Whether the height follows the artwork instead of this slot's shape.
+   *
+   * The hero is a fixed 16:9 frame: a different shape there is stretched or
+   * cropped by the layout, so it is refused. The sub banners are cards that
+   * size to their own image, so a taller explainer graphic is a legitimate
+   * design rather than a mistake — `height` is the pre-measurement fallback,
+   * not a demand.
+   *
+   * A flexible slot still has a ceiling
+   * (`QUEST_MEDIA_MAX_HEIGHT_MULTIPLE`), because "any height" with no limit
+   * means one wrong export can take over the customer's screen.
+   */
+  readonly heightFlexible: boolean;
 };
+
+/**
+ * How many times its own width a flexible-height banner may be.
+ *
+ * 3x covers every long "how to earn" explainer anyone has drawn, and still
+ * refuses the wrong-file case that would otherwise render as a screen-height
+ * ribbon on the quest page. Chosen with the operator, 1 Sep 2026.
+ */
+export const QUEST_MEDIA_MAX_HEIGHT_MULTIPLE = 3;
 
 export const QUEST_MEDIA_SLOTS = [
   {
+    // 1920x1080 replaced the documented 1200x675 on 1 Sep 2026. Identical 16:9
+    // shape, so no customer surface changes; the old number was simply too
+    // small to be worth shipping as the target.
     key: "banner_en",
     label: "Banner EN",
     required: true,
     locale: "en",
     surface: "hero",
-    width: 1200,
-    height: 675,
+    width: 1920,
+    height: 1080,
+    heightFlexible: false,
   },
   {
     key: "banner_th",
@@ -60,8 +89,9 @@ export const QUEST_MEDIA_SLOTS = [
     required: true,
     locale: "th",
     surface: "hero",
-    width: 1200,
-    height: 675,
+    width: 1920,
+    height: 1080,
+    heightFlexible: false,
   },
   {
     key: "sub_banner_en",
@@ -71,6 +101,7 @@ export const QUEST_MEDIA_SLOTS = [
     surface: "howToEarn",
     width: 1216,
     height: 930,
+    heightFlexible: true,
   },
   {
     key: "sub_banner_th",
@@ -80,6 +111,7 @@ export const QUEST_MEDIA_SLOTS = [
     surface: "howToEarn",
     width: 1216,
     height: 930,
+    heightFlexible: true,
   },
   {
     key: "sub_banner_right_en",
@@ -89,6 +121,7 @@ export const QUEST_MEDIA_SLOTS = [
     surface: "promo",
     width: 484,
     height: 320,
+    heightFlexible: true,
   },
   {
     key: "sub_banner_right_th",
@@ -98,8 +131,21 @@ export const QUEST_MEDIA_SLOTS = [
     surface: "promo",
     width: 484,
     height: 320,
+    heightFlexible: true,
   },
 ] as const satisfies readonly QuestMediaSlot[];
+
+/**
+ * Byte ceiling for a single quest banner, tighter than the 10 MB the media
+ * pipeline allows elsewhere: a quest save carries up to six images in ONE
+ * multipart request, so the global per-file limit is the wrong ceiling here.
+ *
+ * The API keeps its own copy (`QUEST_BANNER_MAX_BYTES`) because its runtime
+ * cannot load this package; parity is asserted by
+ * `quest-media-slots.contract-parity.spec.ts`. Shared so the admin can print
+ * the same number it will be judged against.
+ */
+export const QUEST_MEDIA_MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 
 export type QuestMediaSlotKey = (typeof QUEST_MEDIA_SLOTS)[number]["key"];
 

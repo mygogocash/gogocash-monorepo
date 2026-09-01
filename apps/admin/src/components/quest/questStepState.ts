@@ -1,3 +1,5 @@
+import type { QuestStatus } from "@/lib/questStatus";
+
 /**
  * Whether each step of the three-step Create Quest flow reads finished.
  *
@@ -13,6 +15,13 @@
  */
 export const MIN_REWARD_TIERS = 1;
 export const MIN_TASKS = 5;
+/**
+ * The floor once a quest is RUNNING. The server drops to one there rather than
+ * five: six existing quests hold fewer than five tasks, and a flat five would
+ * have made every one of them permanently unsaveable — the admin always posts
+ * the whole list, so any save would be judged against the full rule.
+ */
+const MIN_TASKS_WHILE_LIVE = 1;
 
 export type QuestStepId = "general" | "rewards" | "tasks";
 
@@ -33,6 +42,12 @@ export type QuestStepInput = {
   rewardTierCount: number;
   rewardTotalTHB: number;
   taskCount: number;
+  /**
+   * Where the quest is in its life, so the rail never states a requirement the
+   * server does not have. Absent while creating — a quest being drafted has not
+   * started, so the pre-start bar is the right default.
+   */
+  questStatus?: QuestStatus;
 };
 
 export type QuestStepState = {
@@ -92,6 +107,26 @@ function rewardsState(input: QuestStepInput): QuestStepState {
 }
 
 function tasksState(input: QuestStepInput): QuestStepState {
+  const ready: QuestStepState = {
+    id: "tasks",
+    status: "ready",
+    label: `${input.taskCount} brands earning points`,
+  };
+
+  // Ended: nothing about the task list is actionable any more, and the status
+  // badge already says Closed. A second amber demand would just be noise.
+  if (input.questStatus === "close") return ready;
+
+  if (input.questStatus === "open") {
+    return input.taskCount < MIN_TASKS_WHILE_LIVE
+      ? {
+          id: "tasks",
+          status: "incomplete",
+          label: "A running quest needs at least one task",
+        }
+      : ready;
+  }
+
   if (input.taskCount < MIN_TASKS) {
     return {
       id: "tasks",
@@ -100,11 +135,7 @@ function tasksState(input: QuestStepInput): QuestStepState {
     };
   }
 
-  return {
-    id: "tasks",
-    status: "ready",
-    label: `${input.taskCount} brands earning points`,
-  };
+  return ready;
 }
 
 export function questStepStates(input: QuestStepInput): QuestStepState[] {

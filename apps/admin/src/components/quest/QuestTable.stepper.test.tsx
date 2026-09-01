@@ -53,6 +53,51 @@ describe("QuestTable three-step editor", () => {
     vi.clearAllMocks();
   });
 
+  /**
+   * The API refuses a banner that is the wrong shape, smaller than its slot's
+   * target, or over 8 MB. An operator who only learns that from a rejection
+   * has already exported the file, so the rule is stated beside the boxes.
+   *
+   * The byte figure is read from the shared contract rather than typed here,
+   * so the number the operator is shown cannot drift from the one enforced.
+   */
+  it("states the banner upload rule before a file is chosen", async () => {
+    renderQuestTable("create");
+
+    // The copy is broken across elements by the interpolated size, so the
+    // match is on the rendered text of the paragraph, not on one text node.
+    // Shape is NOT claimed here any more: it differs per group, and each group
+    // heading states its own rule.
+    const rule = await screen.findByText((_text, element) => {
+      const content = element?.textContent ?? "";
+      return (
+        element?.tagName === "P" &&
+        /Bigger is fine/i.test(content) &&
+        /8 MB/.test(content)
+      );
+    });
+
+    expect(rule).toBeTruthy();
+  });
+
+  /**
+   * The hero is a fixed 16:9 frame; the sub banners are cards that size to
+   * their own artwork. Printing "1216×930" beside a card reads as a demand
+   * and would stop someone shipping a taller explainer graphic the API
+   * accepts perfectly well.
+   */
+  it("states each banner group's real rule, not one rule for all three", async () => {
+    renderQuestTable("create");
+
+    // The hero keeps its exact size; the per-slot labels repeat it, so this
+    // asserts the GROUP heading rather than a unique match.
+    expect(await screen.findByText(/1920×1080 · required/)).toBeTruthy();
+    expect(screen.getByText(/1216 wide · any height/i)).toBeTruthy();
+    expect(screen.getByText(/484 wide · any height/i)).toBeTruthy();
+    // The old fixed-size wording must be gone from the flexible groups.
+    expect(screen.queryByText(/1216×930 · required/)).toBeNull();
+  });
+
   it("given the flag is off > then the rail is not rendered", () => {
     vi.stubEnv("NEXT_PUBLIC_QUEST_STEPPER_ENABLED", "false");
     renderQuestTable("create");

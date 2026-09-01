@@ -330,6 +330,20 @@ export interface QuestLeaderboardResponse {
   data: QuestLeaderboardRow[];
 }
 
+/**
+ * A problem the API found on a quest that is ALREADY running, one entry per
+ * problem. Advisory: the API blocks nothing here, because a live quest cannot
+ * be un-launched — the point is that the operator finds out from the page
+ * instead of from a customer.
+ *
+ * Absent on a server that predates the field, so a reader must treat "missing"
+ * as "no warnings" rather than assuming the list is always present.
+ */
+export interface QuestConfigWarning {
+  code: "QUEST_LIVE_WITHOUT_TASKS" | "QUEST_LIVE_WITHOUT_REWARDS";
+  message: string;
+}
+
 export interface ResponseQuestDate {
   _id: string;
   /**
@@ -375,6 +389,7 @@ export interface ResponseQuestDate {
   banner_asset_provenance?: QuestBannerAssetProvenance;
   tasks?: QuestTask[];
   rewards?: QuestReward[];
+  config_warnings?: QuestConfigWarning[];
 }
 
 /**

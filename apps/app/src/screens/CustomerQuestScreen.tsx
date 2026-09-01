@@ -11,7 +11,7 @@ import {
   Trophy as TrophyIcon,
 } from "@mobile/theme/icons";
 import type { IconComponent } from "@mobile/theme/icons";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   Image,
   type ImageSourcePropType,
@@ -61,7 +61,6 @@ import {
 } from "@mobile/quest/questHistoryPeriods";
 import {
   questMediaHeight,
-  questMediaUri,
   resolveQuestMediaSources,
 } from "@mobile/quest/questMedia";
 import {
@@ -86,6 +85,8 @@ import type {
   QuestTaskRow,
 } from "@mobile/quest/questTaskResource";
 import { questMediaAspectRatio } from "@gogocash/contracts";
+
+import { useMeasuredImageRatio } from "@mobile/quest/useMeasuredImageRatio";
 import {
   mergeQuestTaskCatalogProgress,
   useQuestTaskCatalog,
@@ -270,7 +271,6 @@ function CustomerQuestMainScreen({
     ? (desktopSplitInner * QUEST_DESKTOP_RAIL_FLEX) /
       (QUEST_DESKTOP_PRIMARY_FLEX + QUEST_DESKTOP_RAIL_FLEX)
     : contentWidth;
-  const howToEarnHeight = columnWidth / questMediaAspectRatio("howToEarn");
   // Live quest window carries admin Banner / Sub banner URLs; fixtures stay as
   // fallbacks when the window is missing or a role has no upload yet.
   const { window: questWindow } = useQuestWindow({
@@ -290,6 +290,22 @@ function CustomerQuestMainScreen({
         apiUrl,
       ),
     [apiUrl, locale, questWindow],
+  );
+
+  /**
+   * The how-to-earn card sizes to its own artwork, not to the 1216×930 slot
+   * spec. It was the last surface still cropping to the registry box with
+   * `resizeMode="cover"`, which silently trimmed any upload drawn taller —
+   * the exact fault the promo card was already fixed for.
+   *
+   * The registry ratio stays as the pre-measurement fallback so the card holds
+   * its designed shape instead of collapsing to zero and jumping.
+   */
+  const howToEarnRatio = useMeasuredImageRatio(questMedia.howToEarn);
+  const howToEarnHeight = questMediaHeight(
+    columnWidth,
+    howToEarnRatio,
+    questMediaAspectRatio("howToEarn"),
   );
 
   return (
@@ -371,7 +387,11 @@ function CustomerQuestMainScreen({
           <View style={[styles.questColumn, styles.questColumnPrimary]}>
             <Image
               alt={tc("GoGoQuest how to earn illustration")}
-              resizeMode="cover"
+              // Once the height follows the artwork these are equivalent;
+              // before the measurement lands, `contain` shows the whole
+              // picture where `cover` would trim it to a shape it does
+              // not have.
+              resizeMode="contain"
               source={questMedia.howToEarn}
               style={[styles.howToEarnImage, { height: howToEarnHeight }]}
             />
@@ -394,7 +414,11 @@ function CustomerQuestMainScreen({
             <View style={styles.questColumn}>
               <Image
                 alt={tc("GoGoQuest how to earn illustration")}
-                resizeMode="cover"
+                // Once the height follows the artwork these are equivalent;
+                // before the measurement lands, `contain` shows the whole
+                // picture where `cover` would trim it to a shape it does
+                // not have.
+                resizeMode="contain"
                 source={questMedia.howToEarn}
                 style={[styles.howToEarnImage, { height: howToEarnHeight }]}
               />
@@ -1118,45 +1142,7 @@ function QuestLeaderboardPanel({
    * so until it answers (and if it never does) the registry ratio holds the
    * card at its designed shape rather than collapsing to nothing.
    */
-  const [promoRatio, setPromoRatio] = useState<number | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    setPromoRatio(null);
-    // Native only: bundled assets carry their dimensions and answer instantly.
-    // react-native-web has no `resolveAssetSource` at all, so this is a probe,
-    // not a call we can assume lands.
-    const resolveAssetSource = (
-      Image as unknown as {
-        resolveAssetSource?: (source: ImageSourcePropType) => {
-          uri?: string;
-          width?: number;
-          height?: number;
-        } | null;
-      }
-    ).resolveAssetSource;
-    const resolved =
-      typeof resolveAssetSource === "function"
-        ? resolveAssetSource(promoSource)
-        : null;
-    if (resolved?.width && resolved?.height) {
-      setPromoRatio(resolved.width / resolved.height);
-      return;
-    }
-    const uri = resolved?.uri ?? questMediaUri(promoSource);
-    if (!uri) return;
-    Image.getSize(
-      uri,
-      (width, height) => {
-        if (!cancelled && height > 0) setPromoRatio(width / height);
-      },
-      // A failed measure is not an error state: the card keeps the slot ratio
-      // and the image still renders.
-      () => {},
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [promoSource]);
+  const promoRatio = useMeasuredImageRatio(promoSource);
   const promoHeight = questMediaHeight(
     mediaColumnWidth,
     promoRatio,

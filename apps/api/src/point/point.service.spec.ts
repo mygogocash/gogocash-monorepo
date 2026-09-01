@@ -18,6 +18,7 @@ import { SocialReward } from './schemas/social-reward.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import * as helper from 'src/utils/helper';
+import { questBannerImageBytes } from './quest-banner-image.fixture';
 import { QuestMediaWriteService } from './quest-media-write.service';
 import {
   QUEST_CONFIG_REVISION_CONFLICT,
@@ -932,6 +933,27 @@ describe('PointService', () => {
     const questId = new Types.ObjectId().toHexString();
     const offerObjectId = new Types.ObjectId();
 
+    /**
+     * Pre-start quests must carry MIN_QUEST_TASKS_BEFORE_START enabled tasks.
+     * Most tests here assert something about ONE task, so the helper tops the
+     * list up with referral fillers — they need no Offer lookup, unlike brand
+     * tasks — and appends them so the task under test keeps index 0.
+     */
+    const fillerTasks = (count: number) =>
+      Array.from({ length: Math.max(0, count) }, (_unused, index) => ({
+        task_type: 'friend_referral',
+        completion_rule: 'account_created',
+        points: 50,
+        enabled: true,
+        wording_en: `Filler ${index + 1}`,
+        wording_th: `ฟิลเลอร์ ${index + 1}`,
+        notes: '',
+      }));
+
+    /** config() topped up to the pre-start minimum, task under test first. */
+    const configMin = (tasks: Array<Record<string, unknown>>, revision = 0) =>
+      config([...tasks, ...fillerTasks(5 - tasks.length)], revision);
+
     const config = (tasks: Array<Record<string, unknown>>, revision = 0) =>
       ({
         reward_model: 'task_v2',
@@ -982,7 +1004,7 @@ describe('PointService', () => {
      * One is the floor, not five: a single-brand promotion is a legitimate
      * quest. Zero never is.
      */
-    it('updateQuestTasks > given no tasks > then it refuses before writing', async () => {
+    it('updateQuestTasks > given a not-yet-started quest with no tasks > then it refuses', async () => {
       questModel.findById.mockReturnValue(makeQuery(futureQuest()));
 
       await expect(
@@ -999,7 +1021,69 @@ describe('PointService', () => {
       ).rejects.toMatchObject({
         status: 400,
         response: expect.objectContaining({
-          message: 'A quest needs at least one task. Add a task before saving.',
+          message:
+            'A quest needs at least 5 tasks before it starts — you have 0.',
+        }),
+      });
+    });
+
+    /**
+     * A running quest keeps only the "do not empty it underneath the entrants"
+     * floor. Five is an editorial standard for what a campaign launches with,
+     * not a rule people already competing should be held to — and applying it
+     * here would strand every historical quest holding fewer, six of the eight
+     * that exist, with no way to fix even a typo.
+     */
+    it('updateQuestTasks > given a running quest > then one task is enough', async () => {
+      questModel.findById.mockReturnValue(
+        makeQuery(
+          futureQuest({
+            start_date: new Date('2020-01-01T00:00:00.000Z'),
+            end_date: new Date('2099-12-31T00:00:00.000Z'),
+          }),
+        ),
+      );
+
+      const rejection = await service
+        .updateQuestTasks(questId, config([referralTask()]))
+        .then(() => null)
+        .catch((error: unknown) => error);
+
+      const message = (rejection as { response?: { message?: string } } | null)
+        ?.response?.message;
+      expect(String(message ?? '')).not.toContain('tasks before it starts');
+    });
+
+    it('updateQuestTasks > given a running quest > then it cannot be emptied', async () => {
+      questModel.findById.mockReturnValue(
+        makeQuery(
+          futureQuest({
+            start_date: new Date('2020-01-01T00:00:00.000Z'),
+            end_date: new Date('2099-12-31T00:00:00.000Z'),
+            // Caps and audience match the payload so this is a TASK-ONLY
+            // edit. Changing them as well would trip the economics freeze
+            // first and never reach the rule under test.
+            tasks: [
+              {
+                task_key: 'task_existing_referral',
+                task_type: 'friend_referral',
+                completion_rule: 'account_created',
+                points: 50,
+                enabled: true,
+                sort_order: 0,
+                wording_en: 'Invite a friend',
+                wording_th: 'ชวนเพื่อน',
+              },
+            ],
+          }),
+        ),
+      );
+
+      await expect(
+        service.updateQuestTasks(questId, config([])),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          message: 'A running quest must keep at least one task.',
         }),
       });
     });
@@ -1371,7 +1455,7 @@ describe('PointService', () => {
 
       const result = await service.updateQuestTasks(
         questId,
-        config([
+        configMin([
           {
             task_type: 'brand_purchase',
             offer: offerObjectId.toHexString(),
@@ -1431,7 +1515,7 @@ describe('PointService', () => {
 
       await service.updateQuestTasks(
         questId,
-        config([
+        configMin([
           referralTask({ task_key: taskKey, wording_en: 'Invite one friend' }),
         ]),
       );
@@ -1452,7 +1536,7 @@ describe('PointService', () => {
 
       await service.updateQuestTasks(
         questId,
-        config([referralTask({ wording: 'Invite a friend' })]),
+        configMin([referralTask({ wording: 'Invite a friend' })]),
       );
 
       expect(questModel.findOneAndUpdate).toHaveBeenCalledWith(
@@ -1654,7 +1738,7 @@ describe('PointService', () => {
 
       await service.updateQuestTasks(
         questId,
-        config([referralTask({ task_key: taskKey, points: 75 })]),
+        configMin([referralTask({ task_key: taskKey, points: 75 })]),
       );
 
       const [, update] = questModel.findOneAndUpdate.mock.calls[0];
@@ -1678,7 +1762,7 @@ describe('PointService', () => {
         makeQuery([{ _id: tierId, is_active: true }]),
       );
 
-      const payload = config([
+      const payload = configMin([
         referralTask({ task_key: taskKey }),
       ]) as unknown as Record<string, unknown>;
       await service.updateQuestTasks(questId, {
@@ -1718,7 +1802,7 @@ describe('PointService', () => {
       await service.updateQuestTasks(questId, {
         // A task is present because a quest may no longer be saved empty; this
         // test is about tier normalisation, not about the task list.
-        ...config([referralTask()]),
+        ...configMin([referralTask()]),
         audience: {
           kind: 'membership_tiers',
           tier_ids: [
@@ -3891,11 +3975,14 @@ describe('PointService', () => {
   });
 
   describe('createQuest', () => {
-    const png = Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII=',
-      'base64',
-    );
-    const image = (fieldname: string, buffer = png) =>
+    // Banners are validated for shape and minimum size, so a fixture has to be
+    // the size its slot expects. These tests are about the write saga, the
+    // replay hash and the quest record — not pixels — so they ask the shared
+    // fixture for a passing image rather than carrying one.
+    const image = (
+      fieldname: string,
+      buffer = questBannerImageBytes(fieldname),
+    ) =>
       ({
         fieldname,
         originalname: `${fieldname}.png`,
@@ -4423,6 +4510,96 @@ describe('PointService', () => {
         }),
       );
       expect(second.payloadHash).not.toBe(first.payloadHash);
+    });
+
+    /**
+     * The Facebook page, Facebook post and LINE link are OPTIONAL — the Quest
+     * schema stores all three as `required: false` and the admin form marks
+     * none of them required. The request contract disagreed: `@IsString()`
+     * with no `@IsOptional()` demanded the FIELD BE PRESENT, which is why the
+     * operator saw all three named as required in the 31 August wall of
+     * errors (the multipart body had arrived empty, so they were absent).
+     *
+     * Loosening the contract alone would be a data-loss bug: the patch writes
+     * all three unconditionally, so a client that legitimately omits one would
+     * blank whatever is stored. They are therefore written only when the
+     * request actually carries them — the same guard `name` already has.
+     */
+    it('given an edit that omits the social links > then the stored ones survive', async () => {
+      const questId = new Types.ObjectId();
+      const existingQuestRecord = {
+        _id: questId,
+        campaign_revision: 1,
+        config_revision: 0,
+        start_date: new Date('2099-06-27'),
+        end_date: new Date('2099-06-30'),
+        facebook_post: 'https://facebook.example/gogocash/posts/1',
+        facebook_page: 'https://facebook.example/gogocash',
+        line: 'https://line.example/gogocash',
+        reward_model: 'legacy_v1',
+      };
+      questModel.findById.mockResolvedValue({
+        ...existingQuestRecord,
+        toObject: () => existingQuestRecord,
+        $isDefault: () => false,
+      });
+      questModel.findOneAndUpdate.mockResolvedValue(existingQuestRecord);
+
+      const body = dto({
+        _id: String(questId),
+        campaign_revision: 1,
+      }) as Record<string, unknown>;
+      delete body.facebook_post;
+      delete body.facebook_page;
+      delete body.line;
+
+      await service.createQuest(body as never, {});
+
+      // No banner uploads, so the save goes straight through the quest model
+      // rather than the media write command.
+      const [, update] = questModel.findOneAndUpdate.mock.calls[0] as [
+        unknown,
+        { $set: Record<string, unknown> },
+      ];
+      expect(update.$set).not.toHaveProperty('facebook_post');
+      expect(update.$set).not.toHaveProperty('facebook_page');
+      expect(update.$set).not.toHaveProperty('line');
+    });
+
+    it('given an edit that clears a social link to empty > then the clear is written', async () => {
+      // Absent and empty must stay different: "I did not send this" leaves the
+      // stored value alone, "I sent an empty box" is the operator deleting it.
+      const questId = new Types.ObjectId();
+      const existingQuestRecord = {
+        _id: questId,
+        campaign_revision: 1,
+        config_revision: 0,
+        start_date: new Date('2099-06-27'),
+        end_date: new Date('2099-06-30'),
+        facebook_post: 'https://facebook.example/gogocash/posts/1',
+        facebook_page: 'https://facebook.example/gogocash',
+        line: 'https://line.example/gogocash',
+        reward_model: 'legacy_v1',
+      };
+      questModel.findById.mockResolvedValue({
+        ...existingQuestRecord,
+        toObject: () => existingQuestRecord,
+        $isDefault: () => false,
+      });
+      questModel.findOneAndUpdate.mockResolvedValue(existingQuestRecord);
+
+      await service.createQuest(
+        dto({ _id: String(questId), campaign_revision: 1 }),
+        {},
+      );
+
+      const [, update] = questModel.findOneAndUpdate.mock.calls[0] as [
+        unknown,
+        { $set: Record<string, unknown> },
+      ];
+      expect(update.$set.facebook_post).toBe('');
+      expect(update.$set.facebook_page).toBe('');
+      expect(update.$set.line).toBe('');
     });
 
     it('carries the same guarded QA ownership through a four-banner replacement', async () => {

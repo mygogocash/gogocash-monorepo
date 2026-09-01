@@ -107,9 +107,9 @@ describe("MediaSlotInput", () => {
   });
 
   describe("the dimension check", () => {
-    // Deliberately a warning, never a gate: the API performs no dimension
-    // check, so blocking here would stop a legitimate upload on the one
-    // surface an operator cannot work around.
+    // Deliberately a warning, never a gate. The API DOES check dimensions now,
+    // so this is the earlier, friendlier half of the same rule — it says what
+    // the save would say, before the operator waits for a save.
     it("warns with the delta when the pending image is the wrong size", () => {
       renderSlot({
         file: new File(["x"], "small.png", { type: "image/png" }),
@@ -120,8 +120,11 @@ describe("MediaSlotInput", () => {
       Object.defineProperty(preview, "naturalHeight", { value: 400 });
       fireEvent.load(preview);
 
+      // Too narrow is checked before shape, on every slot: it is the more
+      // actionable of the two, and re-exporting bigger fixes both at once.
+      expect(screen.getByRole("status")).toHaveTextContent(/600×400px/);
       expect(screen.getByRole("status")).toHaveTextContent(
-        `600×400px, expected ${heroField.width}×${heroField.height}px`,
+        new RegExp(`at least ${heroField.width}px wide`),
       );
     });
 
@@ -138,7 +141,7 @@ describe("MediaSlotInput", () => {
       expect(screen.getByLabelText(heroField.label)).not.toBeDisabled();
     });
 
-    it("warns when a saved Sub banner is far below the 1216×930 spec", () => {
+    it("warns when a saved Sub banner is narrower than the 1216 the slot needs", () => {
       const howToEarn = QUEST_BANNER_FIELDS.find(
         (field) => field.slotKey === "sub_banner_en",
       )!;
@@ -163,12 +166,83 @@ describe("MediaSlotInput", () => {
       Object.defineProperty(saved, "naturalHeight", { value: 695 });
       fireEvent.load(saved);
 
+      expect(screen.getByRole("status")).toHaveTextContent(/360×695px/);
       expect(screen.getByRole("status")).toHaveTextContent(
-        "360×695px, expected 1216×930px",
+        /at least 1216px wide/,
       );
-      expect(screen.getByRole("status")).toHaveTextContent(
-        "phones will stretch it and it will look soft",
+    });
+
+    /**
+     * The sub banners are cards that size to their own artwork, so a taller
+     * picture is a design decision rather than a mistake. Warning about it
+     * would contradict the group heading, which says "any height".
+     */
+    it("says nothing about a taller Sub banner, because its height is free", () => {
+      const howToEarn = QUEST_BANNER_FIELDS.find(
+        (field) => field.slotKey === "sub_banner_en",
+      )!;
+      render(
+        <MediaSlotInput
+          field={howToEarn}
+          currentUrl="https://cdn.example.com/sub-en.webp"
+          provenance={undefined}
+          file={null}
+          creatingNew={false}
+          disabled={false}
+          onSelect={() => {}}
+        />,
       );
+
+      const saved = screen.getByAltText(`Current ${howToEarn.label}`);
+      Object.defineProperty(saved, "naturalWidth", { value: 1216 });
+      Object.defineProperty(saved, "naturalHeight", { value: 2400 });
+      fireEvent.load(saved);
+
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("warns when a Sub banner is taller than three times its width", () => {
+      const howToEarn = QUEST_BANNER_FIELDS.find(
+        (field) => field.slotKey === "sub_banner_en",
+      )!;
+      render(
+        <MediaSlotInput
+          field={howToEarn}
+          currentUrl="https://cdn.example.com/sub-en.webp"
+          provenance={undefined}
+          file={null}
+          creatingNew={false}
+          disabled={false}
+          onSelect={() => {}}
+        />,
+      );
+
+      const saved = screen.getByAltText(`Current ${howToEarn.label}`);
+      Object.defineProperty(saved, "naturalWidth", { value: 1216 });
+      Object.defineProperty(saved, "naturalHeight", { value: 1216 * 3 + 1 });
+      fireEvent.load(saved);
+
+      expect(screen.getByRole("status")).toHaveTextContent(/too tall/i);
+    });
+
+    it("labels a flexible slot by width alone, not by an exact size", () => {
+      const howToEarn = QUEST_BANNER_FIELDS.find(
+        (field) => field.slotKey === "sub_banner_en",
+      )!;
+      render(
+        <MediaSlotInput
+          field={howToEarn}
+          currentUrl={null}
+          provenance={undefined}
+          file={null}
+          creatingNew
+          disabled={false}
+          onSelect={() => {}}
+        />,
+      );
+
+      expect(screen.getByText(/1216px wide/)).toBeInTheDocument();
+      expect(screen.queryByText(/1216×930px/)).toBeNull();
     });
 
     it("says nothing when the pending image matches the slot spec", () => {

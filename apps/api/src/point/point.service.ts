@@ -95,6 +95,27 @@ import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.sch
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { activeQuestFilter } from './quest-active-filter';
 import { questConfigWarnings } from './quest-config-warnings';
+
+/**
+ * Minimum enabled tasks a quest must reach BEFORE it starts.
+ *
+ * Kept in step with MIN_TASKS in the admin form
+ * (apps/admin/src/components/quest/questStepState.ts). The two disagreed until
+ * 1 Sep 2026 — the browser demanded five while the server accepted one — so a
+ * quest the server would happily store could not be built in the UI.
+ */
+const MIN_QUEST_TASKS_BEFORE_START = 5;
+
+/**
+ * Minimum for a quest that is already running.
+ *
+ * Deliberately lower. The five-task standard is an editorial rule about what a
+ * campaign should launch with; once people are competing, the only thing that
+ * must hold is that the quest is not emptied underneath them. Applying five
+ * here would strand every historical quest holding fewer — six of the eight
+ * that exist — with no way to fix even a typo.
+ */
+const MIN_QUEST_TASKS_WHILE_LIVE = 1;
 import {
   overlappingQuestFilter,
   questWindowOverlapConflict,
@@ -2381,18 +2402,41 @@ export class PointService {
       // GGQ September 2026 started earning with zero stored tasks while the
       // catalogue fallback filled the screen and nothing looked wrong.
       //
-      // One is the floor rather than five: a single-brand promotion is a
-      // legitimate quest, zero never is. Disabled tasks do not count, since a
-      // quest whose every task is switched off is empty to a customer.
+      // Five, matching the admin form (operator decision, 1 Sep 2026, revising
+      // an earlier call of one). The form and the server previously disagreed:
+      // the browser demanded five while the server accepted one, so the form
+      // blocked quests the server would have taken. Disabled tasks do not
+      // count, since a quest whose every task is switched off is empty to a
+      // customer.
+      //
+      // MIN_TASKS in apps/admin/.../questStepState.ts is the same number and
+      // must move with it.
       //
       // Placed last on purpose. Every other check names a specific field the
       // operator set and is the more useful error when both are wrong, so
       // completeness is the final gate before the write rather than the first.
-      if (
-        normalizedTasks.filter((task) => task.enabled !== false).length === 0
-      ) {
+      const enabledTaskCount = normalizedTasks.filter(
+        (task) => task.enabled !== false,
+      ).length;
+      // Three tiers, by where the quest is in its life:
+      //   not started -> the full editorial standard applies
+      //   running     -> only "do not empty it underneath the entrants"
+      //   finished    -> nothing; it is history, and its content is settled
+      const questStatus = deriveQuestStatus(
+        (quest as any).start_date,
+        (quest as any).end_date,
+      );
+      const minimumTasks =
+        questStatus === 'scheduled'
+          ? MIN_QUEST_TASKS_BEFORE_START
+          : questStatus === 'open'
+            ? MIN_QUEST_TASKS_WHILE_LIVE
+            : 0;
+      if (enabledTaskCount < minimumTasks) {
         throw new BadRequestException(
-          'A quest needs at least one task. Add a task before saving.',
+          minimumTasks === MIN_QUEST_TASKS_BEFORE_START
+            ? `A quest needs at least ${minimumTasks} tasks before it starts — you have ${enabledTaskCount}.`
+            : 'A running quest must keep at least one task.',
         );
       }
 
@@ -3094,12 +3138,29 @@ export class PointService {
       isCreateRequest || scheduleEconomicChange
         ? commandRewardDistribution
         : {};
+    /*
+      The three social links are optional, so ABSENT and EMPTY must not mean
+      the same thing. Writing them unconditionally put `undefined` into `$set`
+      whenever a client left one out, which is a silent way to blank a stored
+      link. An omitted field now leaves what is stored alone; an empty string
+      is still written, because that is the operator clearing the box.
+
+      Built as its own object so it can be spread into the SAME slot the three
+      fields always occupied. `questMediaPayloadHash` hashes
+      `JSON.stringify(questPatch)`, so key order is part of the retry identity:
+      moving these after `rewardDistribution` changes the hash of an otherwise
+      identical request and breaks idempotent replay.
+    */
+    const socialLinkPatch: Record<string, unknown> = {};
+    for (const field of ['facebook_post', 'facebook_page', 'line'] as const) {
+      if (createQuestDto[field] !== undefined) {
+        socialLinkPatch[field] = createQuestDto[field];
+      }
+    }
     const questPatch: Record<string, unknown> = {
       start_date: createQuestDto.start_date,
       end_date: createQuestDto.end_date,
-      facebook_post: createQuestDto.facebook_post,
-      facebook_page: createQuestDto.facebook_page,
-      line: createQuestDto.line,
+      ...socialLinkPatch,
       ...rewardDistribution,
     };
     /*

@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 
+import { QUEST_MEDIA_MAX_HEIGHT_MULTIPLE } from "@gogocash/contracts";
+
 import Label from "@/components/form/Label";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
 import type { QuestBannerAssetProvenance } from "@/types/quest";
@@ -122,11 +124,28 @@ export function MediaSlotInput({
 
   const state = mediaSlotState(currentUrl, provenance);
   const fieldId = `quest-campaign-${field.draftKey}`;
-  const spec = `${field.width}×${field.height}px`;
-  const sizeMismatch =
-    measuredSize &&
-    (measuredSize.width !== field.width ||
-      measuredSize.height !== field.height);
+  /*
+    A fixed frame states its exact size; a card states only the width it needs,
+    because its height follows the picture. Printing "1216×930px" on a card and
+    then warning about a taller upload would contradict both the group heading
+    and the API, which accepts it.
+  */
+  const spec = field.heightFlexible
+    ? `${field.width}px wide`
+    : `${field.width}×${field.height}px`;
+  const sizeProblem = !measuredSize
+    ? null
+    : measuredSize.width < field.width
+      ? `This image is ${measuredSize.width}×${measuredSize.height}px. ${field.label} needs to be at least ${field.width}px wide, or phones will stretch it and it will look soft.`
+      : field.heightFlexible
+        ? measuredSize.height >
+          measuredSize.width * QUEST_MEDIA_MAX_HEIGHT_MULTIPLE
+          ? `This image is ${measuredSize.width}×${measuredSize.height}px, which is too tall. For a picture this wide the limit is ${measuredSize.width * QUEST_MEDIA_MAX_HEIGHT_MULTIPLE}px.`
+          : null
+        : measuredSize.width !== field.width ||
+            measuredSize.height !== field.height
+          ? `This image is ${measuredSize.width}×${measuredSize.height}px, expected ${spec}. It will still upload, but phones will stretch it and it will look soft.`
+          : null;
 
   return (
     <div>
@@ -236,12 +255,12 @@ export function MediaSlotInput({
         refusing the upload here would block a legitimate image on the one
         surface an operator has no way around.
       */}
-      {sizeMismatch ? (
+      {sizeProblem ? (
         <p
           role="status"
           className="mt-1 text-xs text-amber-600 dark:text-amber-400"
         >
-          {`This image is ${measuredSize.width}×${measuredSize.height}px, expected ${spec}. It will still upload, but phones will stretch it and it will look soft.`}
+          {sizeProblem}
         </p>
       ) : null}
     </div>

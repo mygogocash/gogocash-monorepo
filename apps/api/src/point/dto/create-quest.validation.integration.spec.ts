@@ -111,6 +111,70 @@ describe('CreateQuestDto multipart validation (integration)', () => {
     });
   });
 
+  /**
+   * The Facebook page, Facebook post and LINE link are OPTIONAL: the Quest
+   * schema stores them as `required: false`, the admin form marks none of them
+   * with an asterisk, and a quest saves perfectly well without any of them.
+   *
+   * The request contract disagreed. `@IsString()` with no `@IsOptional()`
+   * demands the FIELD BE PRESENT, so a body that simply left them out was
+   * refused with "facebook_post must be a string". That is exactly what the
+   * operator saw on 31 August: the multipart body arrived empty, and these
+   * three were named in the wall of errors as though they were required.
+   *
+   * Fixing the multipart parsing stopped the wall, but left this contract
+   * mismatch behind — any client that omits an empty optional field would
+   * still be refused for no reason the operator could act on.
+   */
+  it('given a body that omits the optional social links > then it is accepted', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/quest-validation-test')
+      .field('request_key', 'quest-media:optional-social-links')
+      .field('campaign_revision', '0')
+      .field('expected_config_revision', '0')
+      .field('start_date', '2026-07-20T02:00:00.000Z')
+      .field('end_date', '2026-07-31T15:00:00.000Z');
+
+    expect(response.status).toBe(201);
+    expect(response.body.body).toMatchObject({
+      request_key: 'quest-media:optional-social-links',
+    });
+  });
+
+  it('given an edit body that omits them > then it is accepted too', async () => {
+    const response = await request(app.getHttpServer())
+      .patch('/quest-validation-test/campaign')
+      .field('request_key', 'quest-media:optional-social-links-edit')
+      .field('campaign_revision', '1')
+      .field('expected_config_revision', '1')
+      .field('start_date', '2026-07-20T02:00:00.000Z')
+      .field('end_date', '2026-07-31T15:00:00.000Z');
+
+    expect(response.status).toBe(200);
+  });
+
+  it('given they are sent as empty strings > then that still works', async () => {
+    // The admin form sends '' rather than omitting, and must keep working —
+    // making a field optional must not make the present-but-empty case fail.
+    const response = await request(app.getHttpServer())
+      .post('/quest-validation-test')
+      .field('request_key', 'quest-media:empty-social-links')
+      .field('campaign_revision', '0')
+      .field('expected_config_revision', '0')
+      .field('start_date', '2026-07-20T02:00:00.000Z')
+      .field('end_date', '2026-07-31T15:00:00.000Z')
+      .field('facebook_post', '')
+      .field('facebook_page', '')
+      .field('line', '');
+
+    expect(response.status).toBe(201);
+    expect(response.body.body).toMatchObject({
+      facebook_post: '',
+      facebook_page: '',
+      line: '',
+    });
+  });
+
   it('rejects legacy banner strings so they cannot prove an upload', async () => {
     const response = await request(app.getHttpServer())
       .post('/quest-validation-test')

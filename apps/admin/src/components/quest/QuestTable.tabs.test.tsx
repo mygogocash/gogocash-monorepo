@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import QuestTable from "./QuestTable";
 import type { Offer } from "@/types/api";
 import type { ResponseQuestDate } from "@/types/quest";
+import { QUEST_MEDIA_SLOTS } from "@gogocash/contracts";
 
 const questQueries = vi.hoisted(() => ({
   createQuestRevision: vi.fn(),
@@ -986,11 +987,24 @@ describe("QuestTable management tabs", () => {
     expect(
       await screen.findByTestId("quest-detail-editor"),
     ).toBeInTheDocument();
-    // Hero pair, from QUEST_MEDIA_SLOTS width/height.
     expect(screen.getAllByText(/Main banner/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/1200×675px/).length).toBe(2);
-    expect(screen.getAllByText(/1216×930px/).length).toBe(2);
-    expect(screen.getAllByText(/484×320px/).length).toBe(2);
+    // Read from the registry rather than repeated as literals: this test says
+    // it exists so a dimension change reaches the editor without an edit here,
+    // and hardcoded numbers made that untrue — the 1920×1080 main banner broke
+    // it for no reason other than the numbers being written down twice.
+    for (const [spec, slots] of Object.entries(
+      QUEST_MEDIA_SLOTS.reduce<Record<string, number>>((seen, slot) => {
+        // A card states the width it needs; a fixed frame states its exact
+        // size. Same split the editor makes, read from the same flag.
+        const key = slot.heightFlexible
+          ? `${slot.width}px wide`
+          : `${slot.width}×${slot.height}px`;
+        seen[key] = (seen[key] ?? 0) + 1;
+        return seen;
+      }, {}),
+    )) {
+      expect(screen.getAllByText(new RegExp(spec)).length).toBe(slots);
+    }
     // The aria-labels the upload inputs are queried by must survive.
     expect(screen.getByLabelText("Banner EN")).toBeInTheDocument();
     expect(screen.getByLabelText("Sub banner right TH")).toBeInTheDocument();
@@ -1160,9 +1174,9 @@ describe("QuestTable management tabs", () => {
     ).toBeVisible();
     expect(screen.getByLabelText("Quest start date and time")).toBeDisabled();
     expect(screen.getByLabelText("Quest end date and time")).toBeDisabled();
-    expect(screen.getByLabelText("Facebook page")).toBeDisabled();
-    expect(screen.getByLabelText("Facebook post")).toBeDisabled();
-    expect(screen.getByLabelText("LINE link")).toBeDisabled();
+    expect(screen.getByLabelText(/Facebook page/)).toBeDisabled();
+    expect(screen.getByLabelText(/Facebook post/)).toBeDisabled();
+    expect(screen.getByLabelText(/LINE link/)).toBeDisabled();
     // Changed deliberately: task economics now move while a campaign runs, so
     // this control is exactly the one that must NOT be disabled here. Campaign
     // economics above it stay frozen.
@@ -1258,7 +1272,7 @@ describe("QuestTable management tabs", () => {
     expect(screen.getByLabelText("Quest start date and time")).toBeDisabled();
     expect(screen.getByLabelText("Quest end date and time")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Add task" })).toBeDisabled();
-    expect(screen.getByLabelText("Facebook page")).toBeDisabled();
+    expect(screen.getByLabelText(/Facebook page/)).toBeDisabled();
   });
 
   it("disables a dirty save when a capability refresh fails", async () => {
@@ -2403,7 +2417,7 @@ describe("QuestTable management tabs", () => {
     renderQuestTable();
     await waitForEffectiveCatalog();
 
-    const facebookPage = await screen.findByLabelText("Facebook page");
+    const facebookPage = await screen.findByLabelText(/Facebook page/);
     await user.clear(facebookPage);
     await user.type(facebookPage, "https://facebook.example/campaign-only");
     await user.click(
@@ -2458,7 +2472,7 @@ describe("QuestTable management tabs", () => {
     renderQuestTable();
     await waitForEffectiveCatalog();
 
-    const facebookPage = await screen.findByLabelText("Facebook page");
+    const facebookPage = await screen.findByLabelText(/Facebook page/);
     const englishWording = screen.getByLabelText("English title");
     await user.clear(englishWording);
     await user.type(englishWording, "Updated brand wording");
@@ -2531,7 +2545,7 @@ describe("QuestTable management tabs", () => {
     );
     await screen.findByText("task save failed");
     await waitForEffectiveCatalog();
-    fireEvent.change(screen.getByLabelText("Facebook page"), {
+    fireEvent.change(screen.getByLabelText(/Facebook page/), {
       target: { value: "https://facebook.example/changed" },
     });
     const changedBanner = new File(["changed"], "changed-banner-en.png", {

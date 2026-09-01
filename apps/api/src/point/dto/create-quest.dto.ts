@@ -75,17 +75,34 @@ export class CreateQuestDto {
   @IsDate()
   end_date: Date;
 
-  @ApiProperty({ example: '' })
-  @IsString()
-  facebook_post: string;
+  /*
+    The three social links are OPTIONAL. The Quest schema stores all of them
+    as `required: false`, the admin form marks none of them with an asterisk,
+    and a quest saves perfectly well without any of them.
 
-  @ApiProperty({ example: '' })
-  @IsString()
-  facebook_page: string;
+    `@IsString()` alone did not say that: it demands the FIELD BE PRESENT and
+    only tolerates an empty string. That is why all three appeared in the wall
+    of "must be a string" errors on 31 August — the multipart body had arrived
+    unparsed, so they were absent rather than empty, and the operator was told
+    three optional fields were required.
 
-  @ApiProperty({ example: '' })
+    Absent and empty stay DIFFERENT downstream: an omitted field leaves the
+    stored link untouched, an empty string is the operator clearing it.
+  */
+  @ApiProperty({ example: '', required: false })
+  @IsOptional()
   @IsString()
-  line: string;
+  facebook_post?: string;
+
+  @ApiProperty({ example: '', required: false })
+  @IsOptional()
+  @IsString()
+  facebook_page?: string;
+
+  @ApiProperty({ example: '', required: false })
+  @IsOptional()
+  @IsString()
+  line?: string;
 }
 
 /**
