@@ -101,7 +101,7 @@ describe("mapMerchantOfferToShopDetail", () => {
     expect(shop.merchantId).toBe(2048);
     expect(shop.logoUri).toBe("https://cdn.example/logo.png");
     expect(shop.bannerUri).toBe(
-      "https://drive.google.com/thumbnail?id=backend-banner-file-id&sz=w1920"
+      "https://drive.google.com/thumbnail?id=backend-banner-file-id&sz=w1920",
     );
     expect(shop.logoText).toBe("LT");
     expect(shop.extraCashback).toBe("5.6%");
@@ -328,14 +328,23 @@ describe("mapMerchantOfferToShopDetail", () => {
 
   it("buildTrackingPeriodSteps > given zero, negative, or non-integer days > then it returns null", () => {
     expect(buildTrackingPeriodSteps(undefined)).toBeNull();
-    expect(buildTrackingPeriodSteps({ tracking_days: 0, confirm_days: 30 })).toBeNull();
-    expect(buildTrackingPeriodSteps({ tracking_days: 30, confirm_days: -1 })).toBeNull();
-    expect(buildTrackingPeriodSteps({ tracking_days: 2.5, confirm_days: 30 })).toBeNull();
+    expect(
+      buildTrackingPeriodSteps({ tracking_days: 0, confirm_days: 30 }),
+    ).toBeNull();
+    expect(
+      buildTrackingPeriodSteps({ tracking_days: 30, confirm_days: -1 }),
+    ).toBeNull();
+    expect(
+      buildTrackingPeriodSteps({ tracking_days: 2.5, confirm_days: 30 }),
+    ).toBeNull();
     expect(buildTrackingPeriodSteps({ tracking_days: 30 })).toBeNull();
   });
 
   it("given missing commission info > then does not leak fixture cashback onto the live merchant", () => {
-    const shop = mapMerchantOfferToShopDetail({ ...liveOffer, commissions: [] }, fixtureShop);
+    const shop = mapMerchantOfferToShopDetail(
+      { ...liveOffer, commissions: [] },
+      fixtureShop,
+    );
 
     expect(shop.cashback).toBe("—");
     expect(shop.extraCashback).toBe("—");
@@ -386,14 +395,20 @@ describe("mapMerchantOfferToShopDetail", () => {
     const on = mapMerchantOfferToShopDetail(
       {
         ...liveOffer,
-        offer_display_tags: { expire_in_days_enabled: true, expire_in_days: 14 },
+        offer_display_tags: {
+          expire_in_days_enabled: true,
+          expire_in_days: 14,
+        },
       },
       fixtureShop,
     );
     const off = mapMerchantOfferToShopDetail(
       {
         ...liveOffer,
-        offer_display_tags: { expire_in_days_enabled: false, expire_in_days: 14 },
+        offer_display_tags: {
+          expire_in_days_enabled: false,
+          expire_in_days: 14,
+        },
       },
       fixtureShop,
     );
@@ -420,7 +435,7 @@ describe("mapMerchantOfferToShopDetail", () => {
   it("given a numeric commission without a percent sign > then formats it", () => {
     const shop = mapMerchantOfferToShopDetail(
       { ...liveOffer, commissions: [{ Commission: "7.25" }] },
-      fixtureShop
+      fixtureShop,
     );
 
     expect(shop.cashback).toBe("7.25%");
@@ -433,7 +448,7 @@ describe("mapMerchantOfferToShopDetail", () => {
         logo: "https://cdn.example/legacy.png",
         logo_desktop: "https://cdn.example/desktop.png",
       },
-      fixtureShop
+      fixtureShop,
     );
 
     expect(shop.logoUri).toBe("https://cdn.example/desktop.png");
@@ -448,7 +463,7 @@ describe("mapMerchantOfferToShopDetail", () => {
         offer_name_display: "Shopee",
         commissions: [{ Commission: "2.02%" }],
       },
-      fixtureShop
+      fixtureShop,
     );
 
     expect(shop.brand).toBe("Shopee");
@@ -462,7 +477,7 @@ describe("mapMerchantOfferToShopDetail", () => {
         offer_name: "",
         offer_name_display: "Shopee",
       },
-      fixtureShop
+      fixtureShop,
     );
 
     expect(shop.brand).toBe("Shopee");
@@ -475,7 +490,7 @@ describe("mapMerchantOfferToShopDetail", () => {
         banner: undefined,
         logo_circle: "https://cdn.example/cover.png",
       },
-      fixtureShop
+      fixtureShop,
     );
 
     expect(shop.bannerUri).toBe("https://cdn.example/cover.png");
@@ -589,6 +604,38 @@ describe("mapMerchantOfferToShopDetail", () => {
     expect(shop.productRates).toEqual([
       { name: "Phones", rate: "2.8%" },
       { name: "Accessories", rate: "1.4%" },
+    ]);
+  });
+
+  it("maps competitor_rate_labels from public offer detail and hides a zero Shopback row", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...liveOffer,
+        competitor_rate_labels: [
+          {
+            platform: "shopback",
+            net_rate_percent: 10,
+            as_of: "2026-09-01",
+            caveat: "in_app_only",
+          },
+          {
+            platform: "magpie",
+            net_rate_percent: 0,
+            as_of: "2026-09-01",
+            caveat: "none",
+          },
+        ],
+      },
+      fixtureShop,
+    );
+
+    expect(shop.competitorRateLabels).toEqual([
+      {
+        platform: "shopback",
+        net_rate_percent: 10,
+        as_of: "2026-09-01",
+        caveat: "in_app_only",
+      },
     ]);
   });
 

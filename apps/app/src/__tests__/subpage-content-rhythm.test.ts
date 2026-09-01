@@ -104,7 +104,6 @@ const FRAME_PAGES: ReadonlyArray<{
   // and "View all" is the day-by-day list the front page links to.
   { file: "src/screens/CustomerSpendImportScreen.tsx", contentStyle: null },
   { file: "src/screens/CustomerSpendAllScreen.tsx", contentStyle: null },
-  { file: "src/screens/CustomerCompareScreen.tsx", contentStyle: null },
   { file: "src/screens/CustomerCompareKitScreen.tsx", contentStyle: null },
   { file: "src/screens/CustomerWalletCouponsScreen.tsx", contentStyle: null },
 ];

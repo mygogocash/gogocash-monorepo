@@ -138,3 +138,34 @@ function normalizeCompetitorRates(rows: unknown[]): CompetitorRate[] {
   }
   return out;
 }
+
+/**
+ * Label-only projection for public GET /offer/:id. Skips invalid/zero rows
+ * instead of 400 — stored admin data must not 500 the shop page.
+ * Never include this on list GET /offer.
+ */
+export function publicCompetitorRateLabels(value: unknown): CompetitorRate[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<CompetitorPlatform>();
+  const out: CompetitorRate[] = [];
+  for (const row of value) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+    const record = row as Record<string, unknown>;
+    if (!isCompetitorPlatform(record.platform)) continue;
+    if (seen.has(record.platform)) continue;
+    const netRate = parseNetRatePercent(record.net_rate_percent);
+    if (netRate == null || netRate <= 0) continue;
+    if (typeof record.as_of !== 'string' || !isCalendarDate(record.as_of)) {
+      continue;
+    }
+    if (!isCompetitorCaveat(record.caveat)) continue;
+    seen.add(record.platform);
+    out.push({
+      platform: record.platform,
+      net_rate_percent: netRate,
+      as_of: record.as_of,
+      caveat: record.caveat,
+    });
+  }
+  return out;
+}

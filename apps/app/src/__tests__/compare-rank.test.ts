@@ -51,6 +51,23 @@ describe("buildCompareRankItems", () => {
     ]);
   });
 
+  it("keeps a catalog shop_id so Rank this shop can match without a merchant URL", () => {
+    expect(
+      buildCompareRankItems([
+        {
+          url: "",
+          priceBaht: "",
+          shopId: "6a49f3e6ce2e0da81d6dc375",
+        },
+      ]),
+    ).toEqual([
+      {
+        slot: 0,
+        shop_id: "6a49f3e6ce2e0da81d6dc375",
+      },
+    ]);
+  });
+
   it("upgrades http pasted URLs to https before rank", () => {
     expect(
       buildCompareRankItems([
@@ -310,6 +327,15 @@ describe("compareShopNowItem", () => {
       compareMintUrl(winner, [{ slot: 0, url: "https://shopee.co.th/item/1" }]),
     ).toBe("https://shopee.co.th/item/1");
   });
+
+  it("falls back to canonical merchant origin when the paste slot has no URL", () => {
+    const winner = ranked({
+      slot: 0,
+      is_winner: true,
+      canonical_merchant_url: "https://shopee.co.th",
+    });
+    expect(compareMintUrl(winner, [{ slot: 0 }])).toBe("https://shopee.co.th");
+  });
 });
 
 describe("formatCompareAsOf", () => {
@@ -330,7 +356,7 @@ describe("Compare overlay copy", () => {
   // must-differ rule, same as in i18n-screen-copy-coverage.
   it("translates P0 Compare prose to Thai and Vietnamese", () => {
     for (const [key, english] of Object.entries(compareCopy)) {
-      if (key === "title") continue;
+      if (key === "title" || key === "gogoCashLabel") continue;
       expect(translateCopy(english, "th")).not.toBe(english);
       expect(translateCopy(english, "vi")).not.toBe(english);
     }

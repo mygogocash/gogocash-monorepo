@@ -19,6 +19,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { publicCompetitorRateLabels } from 'src/offer/competitor-rates';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
@@ -340,6 +341,9 @@ const OFFER_DETAIL_DERIVATION_FIELDS = [
   'flow_type',
   'tracking_subtitle',
   'confirm_subtitle',
+  // Fetched only to project competitor_rate_labels on detail. pickPublicOfferDetail
+  // still strips the raw array.
+  'competitor_rates',
 ] as const;
 // Exclusion projection for the public LIST endpoints (which otherwise return
 // whole docs): raw tracking-period config stays admin-only there too.
@@ -1228,9 +1232,14 @@ export class OfferService implements OnApplicationBootstrap {
     }
     // Derived tracking windows are the only tracking-period data customers
     // see; the raw mode/day/validation fields stay admin-only.
+    // competitor_rate_labels is a detail-only projection; list GET /offer
+    // still omits competitor_rates entirely.
     return {
       ...picked,
       tracking_period: resolveTrackingPeriod(offer as Record<string, any>),
+      competitor_rate_labels: publicCompetitorRateLabels(
+        (offer as Record<string, any> | null)?.competitor_rates,
+      ),
     };
   }
 

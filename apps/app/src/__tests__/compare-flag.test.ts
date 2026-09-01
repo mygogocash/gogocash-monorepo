@@ -78,7 +78,7 @@ describe("Compare fail-open pins", () => {
     );
     expect(shop).toContain("isCompareEnabled()");
     expect(shop).toContain("useMarketCompareEnabled");
-    expect(shop).toContain('href="/compare"');
+    expect(shop).toContain("/compare?shop=");
     expect(screen).toContain("isCompareEnabled()");
     expect(screen).toContain("useMarketCompareEnabled");
     expect(screen).toContain('Redirect href="/"');
@@ -95,6 +95,9 @@ describe("Compare fail-open pins", () => {
     expect(screen).not.toMatch(/handleWinner[\s\S]*slots\[/);
     expect(screen).toContain("useCatalogCountry()");
     expect(screen).toContain("becameGuest");
+    expect(screen).not.toContain("ProfileSubPageFrame");
+    expect(screen).toContain("CustomerMobileBottomNav");
+    expect(screen).toContain("showTripKits");
     expect(screen).toContain("rankGeneration");
     expect(screen).toContain("silentEmpty: true");
     expect(screen).toContain("region,");

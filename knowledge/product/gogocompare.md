@@ -8,7 +8,7 @@ timestamp: 2026-08-27T00:00:00Z
 
 # GoGoCompare
 
-Paste-and-rank at `/compare`, plus eight locked trip kits at `/compare/[kit]`.
+Paste-and-rank at `/compare` (catalog chrome, not Profile). Shop pages show a guest-visible GoGoCash vs Shopback card and **Rank this shop** (`/compare?shop=:id`). Eight locked trip kits sit collapsed below paste at `/compare/[kit]`.
 It is **not** a travel scraper. Canonical flow:
 [cashback/gogocompare](../cashback/gogocompare.md).
 
@@ -25,7 +25,7 @@ Production stays dark until chrome is live, access is not Off, and `COMPARE_ENAB
 
 ## Competitor rates
 
-Admin types a customer-facing Shopback net % on the catalog offer (`competitor_rates`, as-of date + caveat). Compare shows GoGoCash baht vs Shopback baht on the same sticker. Shop Now still tracks GoGoCash. Optional paste of `shopback.co.th/{brand}` matches the catalog brand; it never mints Shopback.
+Admin types a customer-facing Shopback net % on the catalog offer (`competitor_rates`, as-of date + caveat). Guests see catalog % on the shop vs card and baht on Rank (global FeeRate.system). Shop Now still tracks GoGoCash and still requires sign-in. Optional paste of `shopback.co.th/{brand}` matches the catalog brand; it never mints Shopback. Hide the Shopback line when no rate is saved.
 
 ## Non-goals
 

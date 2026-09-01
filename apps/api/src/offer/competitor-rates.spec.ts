@@ -3,6 +3,7 @@ import { BadRequestException } from '@nestjs/common';
 import {
   competitorRateForPlatform,
   parseCompetitorRatesField,
+  publicCompetitorRateLabels,
 } from './competitor-rates';
 
 describe('parseCompetitorRatesField', () => {
@@ -146,5 +147,39 @@ describe('competitorRateForPlatform', () => {
       8,
     );
     expect(competitorRateForPlatform(rows, 'magpie')).toBeNull();
+  });
+});
+
+describe('publicCompetitorRateLabels', () => {
+  it('projects a Shopback row and drops zero / invalid rows', () => {
+    expect(
+      publicCompetitorRateLabels([
+        {
+          platform: 'shopback',
+          net_rate_percent: 10,
+          as_of: '2026-09-01',
+          caveat: 'in_app_only',
+        },
+        {
+          platform: 'magpie',
+          net_rate_percent: 0,
+          as_of: '2026-09-01',
+          caveat: 'none',
+        },
+        { platform: 'rakuten', net_rate_percent: 4 },
+      ]),
+    ).toEqual([
+      {
+        platform: 'shopback',
+        net_rate_percent: 10,
+        as_of: '2026-09-01',
+        caveat: 'in_app_only',
+      },
+    ]);
+  });
+
+  it('returns [] when the stored field is missing', () => {
+    expect(publicCompetitorRateLabels(undefined)).toEqual([]);
+    expect(publicCompetitorRateLabels(null)).toEqual([]);
   });
 });

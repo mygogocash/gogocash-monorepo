@@ -1380,7 +1380,7 @@ describe('OfferService', () => {
       expect(result).not.toHaveProperty('competitor_rates');
     });
 
-    it('findOne > given competitor_rates on the document > then public detail omits them', async () => {
+    it('findOne > given competitor_rates on the document > then public detail omits them and exposes competitor_rate_labels', async () => {
       const offerId = new Types.ObjectId().toHexString();
       const query = makeQuery({
         _id: offerId,
@@ -1400,6 +1400,16 @@ describe('OfferService', () => {
 
       expect(result).toMatchObject({ offer_name: 'Shopee' });
       expect(result).not.toHaveProperty('competitor_rates');
+      expect(result).toMatchObject({
+        competitor_rate_labels: [
+          {
+            platform: 'shopback',
+            net_rate_percent: 8,
+            as_of: '2026-08-31',
+            caveat: 'in_app_only',
+          },
+        ],
+      });
     });
 
     it('findOne > given a stored two_step flow with custom subtitles > then the derived tracking_period carries them', async () => {
@@ -2395,6 +2405,7 @@ describe('OfferService', () => {
         expect.stringContaining('-competitor_rates'),
       );
       expect(result[0]).not.toHaveProperty('competitor_rates');
+      expect(result[0]).not.toHaveProperty('competitor_rate_labels');
     });
 
     it('getOfferExtraPoint > given no quest tasks > then it falls back to the legacy extra_point query with active-offer filters', async () => {

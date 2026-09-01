@@ -37,6 +37,66 @@ type ProductRate = {
   rate: string;
 };
 
+export type ShopCompetitorRateLabel = {
+  platform: "shopback" | "magpie";
+  net_rate_percent: number;
+  as_of: string;
+  caveat: "none" | "in_app_only" | "web_excluded";
+};
+
+const COMPETITOR_LABEL_PLATFORMS = new Set(["shopback", "magpie"]);
+const COMPETITOR_LABEL_CAVEATS = new Set([
+  "none",
+  "in_app_only",
+  "web_excluded",
+]);
+
+function mapCompetitorRateLabels(
+  raw: MerchantOfferResponse["competitor_rate_labels"],
+): ShopCompetitorRateLabel[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ShopCompetitorRateLabel[] = [];
+  const seen = new Set<string>();
+  for (const row of raw) {
+    if (!row || typeof row !== "object") continue;
+    if (
+      typeof row.platform !== "string" ||
+      !COMPETITOR_LABEL_PLATFORMS.has(row.platform)
+    ) {
+      continue;
+    }
+    if (seen.has(row.platform)) continue;
+    if (
+      typeof row.net_rate_percent !== "number" ||
+      !Number.isFinite(row.net_rate_percent) ||
+      row.net_rate_percent <= 0 ||
+      row.net_rate_percent > 100
+    ) {
+      continue;
+    }
+    if (
+      typeof row.as_of !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(row.as_of)
+    ) {
+      continue;
+    }
+    if (
+      typeof row.caveat !== "string" ||
+      !COMPETITOR_LABEL_CAVEATS.has(row.caveat)
+    ) {
+      continue;
+    }
+    seen.add(row.platform);
+    out.push({
+      platform: row.platform as ShopCompetitorRateLabel["platform"],
+      net_rate_percent: row.net_rate_percent,
+      as_of: row.as_of,
+      caveat: row.caveat as ShopCompetitorRateLabel["caveat"],
+    });
+  }
+  return out;
+}
+
 const KNOWN_OFFER_SOURCES = new Set([
   "involve",
   "optimise",
@@ -188,6 +248,7 @@ type LiveShopDetailFields = {
   /** Admin "Expire in {n} days" tag; null when off. */
   expireInDays: number | null;
   trackingPeriod: readonly TrackingPeriodStep[];
+  competitorRateLabels: ShopCompetitorRateLabel[];
 };
 
 export type TrackingPeriodStep = {
@@ -380,8 +441,7 @@ export function mapMerchantOfferToShopDetail<
         ? undefined
         : offer.policy_category_id?.trim() || undefined,
     productRates,
-    rateSummary:
-      summarizeCashbackRange(productRates.map((row) => row.rate)) ??
+    rateSummary: summarizeCashbackRange(productRates.map((row) => row.rate)) ??
       summarizeCashbackRange(cashback === "—" ? [] : [cashback]) ?? {
         from: "0%",
         upTo: "0%",
@@ -395,5 +455,6 @@ export function mapMerchantOfferToShopDetail<
       buildTrackingPeriodSteps(offer.tracking_period) ??
       fixtureShop.trackingPeriod,
     trackingUrl: safeHttpUrl(offer.tracking_link) ?? undefined,
+    competitorRateLabels: mapCompetitorRateLabels(offer.competitor_rate_labels),
   };
 }

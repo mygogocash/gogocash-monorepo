@@ -55,6 +55,39 @@ function canonicalMerchantUrlForBrandToken(brandToken: string): string | null {
   return BRAND_CANONICAL_ORIGIN[token] ?? null;
 }
 
+export function compareCanonicalMerchantOrigin(
+  brandToken: string,
+): string | null {
+  return canonicalMerchantUrlForBrandToken(brandToken);
+}
+
+export function compareBrandTokenFromCatalog(offer: {
+  lookup_value?: unknown;
+  offer_name?: unknown;
+  offer_name_display?: unknown;
+}): string | null {
+  const lookup = String(offer.lookup_value ?? '')
+    .trim()
+    .toLowerCase();
+  if (lookup && BRAND_CANONICAL_ORIGIN[lookup]) {
+    return lookup;
+  }
+  const haystack = [
+    offer.offer_name_display,
+    offer.offer_name,
+    offer.lookup_value,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  for (const token of Object.keys(BRAND_CANONICAL_ORIGIN)) {
+    if (haystack.includes(token)) {
+      return token;
+    }
+  }
+  return lookup || null;
+}
+
 /**
  * Parse a pasted competitor URL for Compare rank only.
  * Returns null when the URL is not a compare competitor host, or when the

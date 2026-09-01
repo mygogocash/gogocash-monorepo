@@ -40,8 +40,10 @@ in [commission-parsing](./commission-parsing.md).
 ## Competitor rates (admin, Compare only)
 
 `competitor_rates[]` is `{ platform: shopback | magpie, net_rate_percent, as_of, caveat }`.
-Admin write only. Public `GET /offer` list/detail omit it. GoGoCompare rank
-selects it to show Shopback baht beside GoGoCash. Never a scrape.
+Admin write only. Public list `GET /offer` omits it. Public detail `GET /offer/:id`
+projects `competitor_rate_labels[]` (same four fields) and still omits the raw
+array. GoGoCompare rank selects the raw array to show Shopback baht beside
+GoGoCash. Never a scrape.
 
 ## Max cap (per offer)
 

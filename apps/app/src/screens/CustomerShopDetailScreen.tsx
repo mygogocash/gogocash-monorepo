@@ -15,7 +15,6 @@ import {
   AppState,
   Image,
   Platform,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -69,8 +68,11 @@ import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
 import {
   mapMerchantOfferToShopDetail,
+  type ShopCompetitorRateLabel,
   type TrackingPeriodStep,
 } from "@mobile/api/merchantMapper";
+import { formatPercentValue } from "@mobile/api/offerCashbackFormat";
+import { CompareVsCard } from "@mobile/screens/compare/CompareVsCard";
 import { getMobileEnv } from "@mobile/config/env";
 import {
   isCompareEnabled,
@@ -184,6 +186,7 @@ type ShopDetail = Omit<
   expireInDays?: number | null;
   trackingPeriod: readonly TrackingPeriodStep[];
   trackingUrl?: string;
+  competitorRateLabels?: ShopCompetitorRateLabel[];
 };
 type TrackingStep = ShopDetail["trackingPeriod"][number];
 
@@ -955,13 +958,7 @@ export function CustomerShopDetailScreen({
     }
     toast.show(tc(FROZEN_SHOP_COPY));
     router.replace(FROZEN_SHOP_HOME_HREF as never);
-  }, [
-    merchantResource.error,
-    merchantResource.status,
-    router,
-    tc,
-    toast,
-  ]);
+  }, [merchantResource.error, merchantResource.status, router, tc, toast]);
 
   if (merchantResource.status !== "ready") {
     return (
@@ -1162,7 +1159,6 @@ function ShopHero({
   shop: ShopDetail;
 }) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
-  const tc = useCopy();
   const compareLive = useMarketCompareEnabled();
   const [bannerFailed, setBannerFailed] = useState(false);
   useEffect(() => {
@@ -1172,6 +1168,9 @@ function ShopHero({
     shop.bannerUri && !bannerFailed
       ? { uri: shop.bannerUri }
       : shopBannerAssets[shop.bannerAsset];
+  const shopbackLabel = shop.competitorRateLabels?.find(
+    (row) => row.platform === "shopback",
+  );
 
   return (
     <View style={styles.heroWrap}>
@@ -1207,16 +1206,21 @@ function ShopHero({
         shop={shop}
       />
       {isCompareEnabled() && compareLive ? (
-        <Link asChild href="/compare">
-          <Pressable
-            accessibilityRole="link"
-            style={styles.compareChip}
-          >
-            <Text style={styles.compareChipText}>
-              {tc("Compare prices across apps")}
-            </Text>
-          </Pressable>
-        </Link>
+        <CompareVsCard
+          gogoCashRate={shop.cashback}
+          rankHref={`/compare?shop=${shop.id}`}
+          shopback={
+            shopbackLabel
+              ? {
+                  rate:
+                    formatPercentValue(shopbackLabel.net_rate_percent) ??
+                    `${shopbackLabel.net_rate_percent}%`,
+                  asOf: shopbackLabel.as_of,
+                  caveat: shopbackLabel.caveat,
+                }
+              : null
+          }
+        />
       ) : null}
     </View>
   );

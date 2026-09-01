@@ -163,6 +163,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     screenFiles: [
       "src/screens/CustomerCompareScreen.tsx",
       "src/screens/compareCopy.ts",
+      "src/screens/compare/CompareVsCard.tsx",
     ],
     userFlow:
       "Customer pastes shop URLs and sticker prices, ranks net pay after cashback, and taps Shop Now on the winner.",

@@ -103,7 +103,10 @@ function parseCompetitorEstimate(value: unknown): CompareCompetitorEstimate {
   ) {
     throw compareRankError();
   }
-  if (typeof row.rate_percent !== "number" || !Number.isFinite(row.rate_percent)) {
+  if (
+    typeof row.rate_percent !== "number" ||
+    !Number.isFinite(row.rate_percent)
+  ) {
     throw compareRankError();
   }
   if (typeof row.as_of !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.as_of)) {
@@ -177,7 +180,9 @@ function parseRankedItem(value: unknown): CompareRankedItem {
     if (!Array.isArray(row.competitor_estimates)) {
       throw compareRankError();
     }
-    competitor_estimates = row.competitor_estimates.map(parseCompetitorEstimate);
+    competitor_estimates = row.competitor_estimates.map(
+      parseCompetitorEstimate,
+    );
   }
   const item: CompareRankedItem = {
     slot,
@@ -244,11 +249,6 @@ export function parseCompareRankResponse(body: unknown): CompareRankResponse {
   };
 }
 
-export type CompareSlotInput = {
-  url: string;
-  priceBaht: string;
-};
-
 function httpsCompareUrl(value: string): string | undefined {
   const normalized = normalizeGoLinkUrl(value);
   if (!normalized) return undefined;
@@ -275,10 +275,29 @@ function stickerMinorFromBaht(value: string): number | undefined {
   return Math.round(parsed * 100);
 }
 
+const CATALOG_OFFER_ID = /^[a-fA-F0-9]{24}$/;
+
+export type CompareSlotInput = {
+  url: string;
+  priceBaht: string;
+  shopId?: string;
+};
+
+function catalogOfferObjectId(value: unknown): string | undefined {
+  return typeof value === "string" && CATALOG_OFFER_ID.test(value)
+    ? value
+    : undefined;
+}
+
 export function buildCompareRankItems(
   slots: readonly CompareSlotInput[],
-): { slot: number; url?: string; sticker_minor?: number }[] {
-  const items: { slot: number; url?: string; sticker_minor?: number }[] = [];
+): { slot: number; url?: string; sticker_minor?: number; shop_id?: string }[] {
+  const items: {
+    slot: number;
+    url?: string;
+    sticker_minor?: number;
+    shop_id?: string;
+  }[] = [];
   for (
     let slot = 0;
     slot < Math.min(slots.length, COMPARE_MAX_SLOTS);
@@ -286,11 +305,13 @@ export function buildCompareRankItems(
   ) {
     const url = httpsCompareUrl(slots[slot].url);
     const sticker_minor = stickerMinorFromBaht(slots[slot].priceBaht);
-    if (!url && sticker_minor == null) continue;
+    const shop_id = catalogOfferObjectId(slots[slot].shopId);
+    if (!url && sticker_minor == null && !shop_id) continue;
     items.push({
       slot,
       ...(url ? { url } : {}),
       ...(sticker_minor != null ? { sticker_minor } : {}),
+      ...(shop_id ? { shop_id } : {}),
     });
   }
   return items;
@@ -298,7 +319,12 @@ export function buildCompareRankItems(
 
 export async function postCompareRankItems(args: {
   apiUrl: string;
-  items: { slot: number; url?: string; sticker_minor?: number }[];
+  items: {
+    slot: number;
+    url?: string;
+    sticker_minor?: number;
+    shop_id?: string;
+  }[];
   country?: string;
   requestIdentity?: MobileSessionIdentity;
 }): Promise<CompareRankResponse> {
@@ -354,10 +380,10 @@ export function firstMintableCompareItem(
 function hasGoGoCashMintIdentity(item: CompareRankedItem): boolean {
   return Boolean(
     item.shop_id &&
-      item.catalog_offer_id != null &&
-      item.merchant_id != null &&
-      item.source &&
-      item.canonical_merchant_url,
+    item.catalog_offer_id != null &&
+    item.merchant_id != null &&
+    item.source &&
+    item.canonical_merchant_url,
   );
 }
 
@@ -389,19 +415,23 @@ export function compareMintUrl(
   if (item.rate_source === "shopback") {
     return item.canonical_merchant_url;
   }
-  return rankedPayload.find((row) => row.slot === item.slot)?.url ?? null;
+  return (
+    rankedPayload.find((row) => row.slot === item.slot)?.url ??
+    item.canonical_merchant_url
+  );
 }
 
 export function shopbackEstimate(
   item: CompareRankedItem,
 ): CompareCompetitorEstimate | null {
   return (
-    item.competitor_estimates.find((row) => row.platform === "shopback") ??
-    null
+    item.competitor_estimates.find((row) => row.platform === "shopback") ?? null
   );
 }
 
-export function gogocashNetBeatsShopback(item: CompareRankedItem): boolean | null {
+export function gogocashNetBeatsShopback(
+  item: CompareRankedItem,
+): boolean | null {
   const shopback = shopbackEstimate(item);
   if (
     item.rate_source !== "gogocash" ||
