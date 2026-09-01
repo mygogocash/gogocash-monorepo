@@ -156,7 +156,7 @@ describe("Thai locale sweep — catalog coverage", () => {
     // variant from being added with English-only copy: the record is the
     // union's exhaustiveness site, so tsc forces the entry to exist and this
     // forces it into the catalogs.
-    expect(disclosures).toHaveLength(4);
+    expect(disclosures).toHaveLength(5);
     expect(
       disclosures.some((sentence) => /Terms of Service/.test(sentence)),
     ).toBe(true);

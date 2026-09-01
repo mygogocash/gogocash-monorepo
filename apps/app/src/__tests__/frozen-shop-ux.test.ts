@@ -105,3 +105,9 @@ describe("destination_mismatch keeps the offer_unavailable treatment (#2254)", (
     expect(frozenTrackingShouldReturnHome("offer_unavailable")).toBe(true);
   });
 });
+
+describe("quota_rationed (#2258)", () => {
+  it("returns home so Shop Now is not retried against a monthly cap", () => {
+    expect(frozenTrackingShouldReturnHome("quota_rationed")).toBe(true);
+  });
+});

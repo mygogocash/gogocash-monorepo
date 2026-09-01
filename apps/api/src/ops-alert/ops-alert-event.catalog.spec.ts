@@ -199,6 +199,18 @@ describe('ops alert catalog', () => {
     expect(rendered.text).not.toMatch(/Admin\s*(→|->)\s*Stuck reservations/i);
   });
 
+  it('points Involve quota warnings at the read-only admin endpoint (#2258)', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.involve_mint_quota_warn',
+      { count: '720', reference: '1000' },
+    );
+    expect(rendered.subject).toBe(
+      'Involve mint quota 720/1000 in the rolling window',
+    );
+    expect(rendered.text).toContain('GET /admin/affiliate/involve-quota');
+    expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+  });
+
   // Restructured for a non-technical reader: a one-line headline, then labelled
   // detail rows in a fixed order, then one action button. The reader should not
   // have to find the admin panel themselves.

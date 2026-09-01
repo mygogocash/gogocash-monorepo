@@ -750,6 +750,7 @@
   "mobileShopRedirectFailureTransient": "Cashback tracking did not activate in time. Trying again usually works.",
   "mobileShopRedirectFailureProvider": "Cashback tracking is temporarily unavailable for this shop. Please try again shortly.",
   "mobileShopRedirectFailureUnrecoverable": "Cashback tracking could not be activated. Stay on GoGoCash and try again later.",
+  "mobileShopRedirectFailureQuota": "This month's cashback-link budget for new shops is used up. Shops you already activated still work. Use one of those, or come back next month.",
   "mobileShopRedirectStay": "Stay on GoGoCash",
   "mobileWalletTxPaginationToolbar": "Transaction pages",
   "mobileWalletTxPageSummary": "Page {page} of {pageCount} · {total} transactions",

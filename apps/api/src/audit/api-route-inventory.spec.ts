@@ -317,13 +317,16 @@ describe('API route inventory', () => {
     // Live email codes remain POST /auth/email/request-otp +
     // POST /auth/email/verify-otp. Named fence below so a reintroduction
     // fails by route, not as `75 !== 77`.
+    // +1 controller / +1 path / +1 total / +1 role_gated 2026-09-01: #2258
+    // GET /admin/affiliate/involve-quota (viewer). Rolling Involve mint
+    // consumption must be visible before rationing exists.
     expect(inventory.counts).toEqual({
-      total: 486,
-      controllers: 74,
-      paths: 418,
+      total: 487,
+      controllers: 75,
+      paths: 419,
       public: 75,
       authenticated: 115,
-      role_gated: 289,
+      role_gated: 290,
       partner_scoped: 1,
       internal: 6,
     });

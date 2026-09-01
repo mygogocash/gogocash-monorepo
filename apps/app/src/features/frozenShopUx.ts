@@ -40,5 +40,6 @@ export function frozenTrackingShouldReturnHome(
   // separately; the member's experience was not meant to move with it, and a
   // retry is just as useless here.
   if (reason === "destination_mismatch") return true;
+  if (reason === "quota_rationed") return true;
   return reason === "server_error" && status === 503;
 }

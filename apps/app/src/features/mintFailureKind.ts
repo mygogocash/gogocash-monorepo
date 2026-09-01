@@ -19,7 +19,11 @@ import type { MintFallbackReason } from "@mobile/api/affiliateDeeplink";
  * hold the key to.
  */
 export type MintFailureKind =
-  "transient" | "provider" | "unrecoverable" | "consent";
+  | "transient"
+  | "provider"
+  | "unrecoverable"
+  | "consent"
+  | "quota";
 
 /**
  * A 503 from the mint is not a transient server error.
@@ -72,6 +76,9 @@ export function mintFailureKind(
   // here rather than falling through to the `provider` default — that default is
   // retryable, and a retry cannot change a static allowlist.
   if (reason === "destination_mismatch") return "unrecoverable";
+  // #2258 — monthly Involve generate cap, not a transient outage. "Try again"
+  // is false; shops already minted still work.
+  if (reason === "quota_rationed") return "quota";
   if (reason === "timeout" || reason === "network_error") return "transient";
   if (reason === "server_error") {
     return status === UNRECOVERABLE_SERVER_STATUS

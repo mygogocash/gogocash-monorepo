@@ -9,6 +9,7 @@ import { User } from 'src/user/schemas/user.schema';
 import { Deeplink } from './schemas/deeplink.schema';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { InvolveModule } from './involve.module';
+import { InvolveMintQuotaService } from './involve-mint-quota.service';
 import { InvolveTrackingLivenessRun } from './schemas/involve-tracking-liveness-run.schema';
 
 /**
@@ -75,5 +76,12 @@ describe('InvolveModule wiring', () => {
 
   it('imports AdminActivityModule for tracking liveness mutation audit', () => {
     expect(importedModules()).toContain(AdminActivityModule);
+  });
+
+  it('registers InvolveMintQuotaService so a dropped provider cannot silently skip #2258', () => {
+    const providers =
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
+        unknown[] | undefined) ?? [];
+    expect(providers).toContain(InvolveMintQuotaService);
   });
 });

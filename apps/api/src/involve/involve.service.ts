@@ -98,6 +98,7 @@ import { relinkMissingInvolveTrackingIdentities } from './involve-tracking-relin
 import { isTrackingLivenessProbesEnabled } from './involve-tracking-liveness-gate';
 import { dispatchTrackingHopHiddenAlert } from 'src/ops-alert/tracking-hop-hidden-alert';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
+import { InvolveMintQuotaService } from './involve-mint-quota.service';
 import {
   GOTOTRACK_ACTIVATION_EVENT_COLLECTION,
   MANUAL_OFFER_ACTIVATION_SOURCE,
@@ -473,6 +474,7 @@ export class InvolveService implements OnModuleInit {
     private readonly involveShopModel: Model<InvolveShop>,
     private readonly categoryIntegrity: CategoryIntegrityService,
     @Optional() private readonly opsAlerts?: OpsAlertService,
+    @Optional() private readonly mintQuota?: InvolveMintQuotaService,
   ) {
     this.endpoint = `https://api.involve.asia/api`;
   }
@@ -2505,6 +2507,9 @@ export class InvolveService implements OnModuleInit {
         return legacy;
       }
     }
+    // #2258 — quota is spent only on a cache miss. Do this before the
+    // reservation so a rationed member is not fenced as provider_started.
+    await this.mintQuota?.assertAllows(userId, identity.merchant_id);
     if (!(await this.ensureDestinationIdentityIndex())) {
       throw new ServiceUnavailableException(
         'Affiliate destination cache is temporarily unavailable',

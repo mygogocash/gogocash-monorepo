@@ -70,6 +70,12 @@ describe("mintFallbackReasonForHttpError (#1410 device follow-up)", () => {
       "offer_unavailable",
     );
   });
+
+  it("classifies the Involve mint quota ration as quota_rationed (#2258)", () => {
+    expect(
+      mintFallbackReasonForHttpError(422, "INVOLVE_MINT_QUOTA_RATIONED"),
+    ).toBe("quota_rationed");
+  });
 });
 
 describe("activateManualTrackingLink", () => {
@@ -1243,5 +1249,6 @@ describe("shouldReportMintFallbackException", () => {
         code: "RATE_LIMITED",
       }),
     ).toBe(false);
+    expect(shouldReportMintFallbackException("quota_rationed")).toBe(false);
   });
 });

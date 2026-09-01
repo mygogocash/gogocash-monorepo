@@ -117,6 +117,7 @@ export type MintFallbackReason =
    * signal existed at the boundary the whole time; only this mapping was missing.
    */
   | "offer_unavailable"
+  | "quota_rationed"
   | "http_error"
   | "timeout"
   | "network_error"
@@ -212,6 +213,9 @@ export function mintFallbackReasonForHttpError(
 ): MintFallbackReason {
   if (status === 422 && code === "AFFILIATE_DESTINATION_UNVERIFIED") {
     return "destination_mismatch";
+  }
+  if (status === 422 && code === "INVOLVE_MINT_QUOTA_RATIONED") {
+    return "quota_rationed";
   }
   return fallbackReasonForStatus(status);
 }
@@ -366,6 +370,10 @@ export function shouldReportMintFallbackException(
     case "terms_required":
     case "missing_auth":
     case "unauthorized":
+      return false;
+    case "quota_rationed":
+      // #2258 — expected once the rolling generate cap is rationing. Ops
+      // already get the 70% warning email; Error Tracking would just flood.
       return false;
     case "rate_limited":
       // Self = member hit our RateLimitGuard (expected UX). Provider = Involve

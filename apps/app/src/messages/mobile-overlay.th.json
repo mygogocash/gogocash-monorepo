@@ -750,6 +750,7 @@
   "mobileShopRedirectFailureTransient": "เปิดการติดตามแคชแบ็กไม่ทันเวลา ลองอีกครั้งมักจะสำเร็จ",
   "mobileShopRedirectFailureProvider": "การติดตามแคชแบ็กของร้านนี้ไม่พร้อมใช้งานชั่วคราว กรุณาลองใหม่อีกสักครู่",
   "mobileShopRedirectFailureUnrecoverable": "ไม่สามารถเปิดการติดตามแคชแบ็กได้ อยู่กับ GoGoCash แล้วลองใหม่ภายหลัง",
+  "mobileShopRedirectFailureQuota": "งบลิงก์แคชแบ็กของเดือนนี้สำหรับร้านใหม่ถูกใช้ครบแล้ว ร้านที่คุณเปิดติดตามไว้แล้วยังใช้ได้ ใช้ร้านเหล่านั้น หรือกลับมาใหม่เดือนหน้า",
   "mobileShopRedirectStay": "อยู่กับ GoGoCash ต่อ",
   "mobileWalletTxPaginationToolbar": "หน้ารายการธุรกรรม",
   "mobileWalletTxPageSummary": "หน้า {page} จาก {pageCount} · {total} รายการ",

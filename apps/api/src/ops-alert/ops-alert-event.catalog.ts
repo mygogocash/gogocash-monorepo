@@ -30,6 +30,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.scheduler.heartbeat_stale',
   'ops.scheduler.heartbeat_conflict',
   'ops.affiliate.tracking_hop_hidden_batch',
+  'ops.affiliate.involve_mint_quota_warn',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -346,6 +347,26 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       ...optionalLine('Owner tokens', vars.reference),
       ...optionalLine('Detected at', vars.occurredAt),
       'Set CRON_ENABLED=false on every service except gogocash-worker — see docs/railway-env-matrix.md, Legacy cron gate.',
+    ],
+  },
+  'ops.affiliate.involve_mint_quota_warn': {
+    key: 'ops.affiliate.involve_mint_quota_warn',
+    label: 'Involve mint quota warning (ops)',
+    tag: 'Affiliate',
+    subject: (vars) => {
+      const used = vars.count?.trim();
+      const cap = vars.reference?.trim();
+      return used && cap
+        ? `Involve mint quota ${used}/${cap} in the rolling window`
+        : 'Involve mint quota warning';
+    },
+    lines: (vars) => [
+      'Rolling 30-day Involve /deeplink/generate use has crossed the warning line (#2258).',
+      'Cache hits are free. New unique member×brand×destination mints spend the cap.',
+      ...optionalLine('Used', vars.count),
+      ...optionalLine('Cap', vars.reference),
+      ...optionalLine('Observed at', vars.occurredAt),
+      'Inspect with GET /admin/affiliate/involve-quota. Floors are env (INVOLVE_MINT_QUOTA_*). Plan B is a second network (#2257).',
     ],
   },
 };
