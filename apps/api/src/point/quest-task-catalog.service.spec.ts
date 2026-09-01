@@ -7,6 +7,7 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { QuestTaskCatalogService } from './quest-task-catalog.service';
 import { Quest } from './schemas/quest.schema';
 
@@ -1072,5 +1073,119 @@ describe('QuestTaskCatalogService', () => {
         countrySet: ['TH'],
       }),
     ).rejects.toThrow(ADMIN_GEO_OUT_OF_SCOPE);
+  });
+});
+
+/**
+ * The fallback brand list used to be ordered by `extra_point` — how much a
+ * brand pays per order. That is willingness to pay, not what members actually
+ * shop, so a brand paying well but converting rarely could take a quest slot
+ * from one members use constantly. Ordering is now by approved conversions,
+ * all time.
+ *
+ * The eligible SET is deliberately unchanged: a paying brand must still
+ * appear, which is the whole reason this fallback exists.
+ */
+describe('QuestTaskCatalogService brand ordering', () => {
+  const questModel = { findOne: jest.fn(), findById: jest.fn() };
+  const offerModel = { find: jest.fn() };
+  const conversionModel = { aggregate: jest.fn() };
+  const revisionPreflight = {
+    evaluate: jest.fn().mockResolvedValue({ checked: true, blockers: [] }),
+  };
+
+  /** Offers come back from Mongo in the OLD (pay-ranked) order. */
+  const payRankedOffers = [
+    { _id: 'o-pays-most', merchant_id: 1, offer_name: 'PaysMost' },
+    { _id: 'o-middle', merchant_id: 2, offer_name: 'Middle' },
+    { _id: 'o-popular', merchant_id: 3, offer_name: 'Popular' },
+    { _id: 'o-unranked', merchant_id: 4, offer_name: 'NoHistory' },
+  ];
+
+  function buildService(aggregateImpl: jest.Mock) {
+    offerModel.find.mockReturnValue({
+      select: () => ({
+        sort: () => ({
+          limit: () => ({ lean: async () => payRankedOffers }),
+        }),
+      }),
+    });
+    conversionModel.aggregate = aggregateImpl;
+    return Test.createTestingModule({
+      providers: [
+        QuestTaskCatalogService,
+        QuestEconomicMutationPolicy,
+        { provide: QuestRevisionPreflightService, useValue: revisionPreflight },
+        { provide: getModelToken(Quest.name), useValue: questModel },
+        { provide: getModelToken(Offer.name), useValue: offerModel },
+        { provide: getModelToken(Conversion.name), useValue: conversionModel },
+      ],
+    }).compile();
+  }
+
+  /** `qualifyingLegacyOffers` is private; exercised through its own name. */
+  const orderedNames = async (service: QuestTaskCatalogService) =>
+    (
+      await (
+        service as unknown as {
+          qualifyingLegacyOffers: () => Promise<{ offer_name: string }[]>;
+        }
+      ).qualifyingLegacyOffers()
+    ).map((offer) => offer.offer_name);
+
+  it('given conversion history > then the most-shopped brand leads, not the best payer', async () => {
+    const module = await buildService(
+      jest.fn().mockReturnValue({
+        exec: async () => [
+          { _id: 3, conversions: 900 },
+          { _id: 2, conversions: 100 },
+        ],
+      }),
+    );
+    const service = module.get(QuestTaskCatalogService);
+
+    expect(await orderedNames(service)).toEqual([
+      'Popular',
+      'Middle',
+      // Unranked brands keep the order the database already applied rather
+      // than disappearing for lack of history.
+      'PaysMost',
+      'NoHistory',
+    ]);
+  });
+
+  it('given the ranking cannot be computed > then the catalogue still renders in the old order', async () => {
+    const module = await buildService(
+      jest.fn().mockReturnValue({
+        exec: async () => {
+          throw new Error('aggregation unavailable');
+        },
+      }),
+    );
+    const service = module.get(QuestTaskCatalogService);
+
+    // A customer-facing catalogue must not fail because a ranking could not be
+    // computed; the same brands in a less useful order beats an error.
+    expect(await orderedNames(service)).toEqual([
+      'PaysMost',
+      'Middle',
+      'Popular',
+      'NoHistory',
+    ]);
+  });
+
+  it('given a second call > then the ranking is served from cache, not recomputed', async () => {
+    const aggregate = jest.fn().mockReturnValue({
+      exec: async () => [{ _id: 3, conversions: 900 }],
+    });
+    const module = await buildService(aggregate);
+    const service = module.get(QuestTaskCatalogService);
+
+    await orderedNames(service);
+    await orderedNames(service);
+
+    // The public catalogue is a hot path and this ranking is all-time, so
+    // recomputing per request would be pure waste.
+    expect(aggregate).toHaveBeenCalledTimes(1);
   });
 });
