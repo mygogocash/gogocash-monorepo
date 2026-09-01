@@ -21,7 +21,19 @@ import { PdpaGatherService, type PdpaDataBundle } from './pdpa-gather.service';
 
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 const RATE_LIMIT_MS = 24 * 60 * 60 * 1000;
-const SIGNED_URL_TTL_SECONDS = 24 * 60 * 60;
+/**
+ * Exported for the retention sweep (#2227): an export object is deletable once
+ * this window (plus the sweep's grace) has passed, because the only pointer to
+ * it — the signed link in the member's email — is dead.
+ */
+export const SIGNED_URL_TTL_SECONDS = 24 * 60 * 60;
+/**
+ * Key contract shared with `pdpa-export-retention.service.ts`. Uploads write
+ * `${PDPA_EXPORT_OBJECT_PREFIX}<userId>/<epochMs>-gogocash-data-export.zip`;
+ * the retention sweep parses the epoch back out of the key, so a change here
+ * must update `parsePdpaExportObjectKey` and its spec in the same commit.
+ */
+export const PDPA_EXPORT_OBJECT_PREFIX = 'pdpa-exports/';
 
 export type PdpaDataExportResult = {
   requestId: string;
@@ -86,7 +98,7 @@ export class PdpaExportService {
         });
       } else {
         delivery = 'link';
-        const objectKey = `pdpa-exports/${userId}/${Date.now()}-gogocash-data-export.zip`;
+        const objectKey = `${PDPA_EXPORT_OBJECT_PREFIX}${userId}/${Date.now()}-gogocash-data-export.zip`;
         await this.r2.uploadBuffer(objectKey, zipBuffer, 'application/zip');
         const downloadUrl = await this.r2.getSignedDownloadUrl(
           objectKey,

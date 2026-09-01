@@ -19,6 +19,7 @@ import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-delet
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 import { ProductAccessService } from 'src/product-access/product-access.service';
 import { SpendImportService } from 'src/spend/spend-import.service';
+import { PdpaExportRetentionService } from 'src/pdpa/pdpa-export-retention.service';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -217,6 +218,8 @@ export class UserService {
     private readonly storedMediaService: StoredMediaService,
     private readonly goGoPassAccountLifecycle: GoGoPassAccountLifecycleService,
     @Optional() private readonly spendImport?: SpendImportService,
+    @Optional()
+    private readonly pdpaExportRetention?: PdpaExportRetentionService,
     @Optional() private readonly productAccess?: ProductAccessService,
     @Optional() private readonly supportInbox?: SupportInboxService,
     @Optional() private readonly analytics?: AnalyticsService,
@@ -733,6 +736,20 @@ export class UserService {
       } catch (error) {
         this.deletionLogger.error(
           `Support inbox purge failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      // #2227 — delete the member's PDPA export dossiers from R2. Erasure must
+      // not leave a national-ID zip waiting out the retention sweep, and this
+      // must run BEFORE the anonymizing $set below: a row marked anonymized
+      // while the R2 objects survive would never be retried.
+      try {
+        await this.pdpaExportRetention?.purgeExportsForUser(user._id);
+      } catch (error) {
+        this.deletionLogger.error(
+          `PDPA export purge failed for user ${userIdHex} — retrying next run`,
           error instanceof Error ? error.stack : String(error),
         );
         continue;

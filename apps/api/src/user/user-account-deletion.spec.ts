@@ -11,6 +11,7 @@ import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema'
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 import { SpendImportService } from 'src/spend/spend-import.service';
+import { PdpaExportRetentionService } from 'src/pdpa/pdpa-export-retention.service';
 
 jest.mock('src/auth/firebase-admin.provider', () => ({
   getAdminAuth: jest.fn(),
@@ -40,6 +41,7 @@ describe('UserService account deletion', () => {
   let posthogPersonDeletion: { enqueueDeletion: jest.Mock };
   let goGoPassLifecycle: { prepareAnonymization: jest.Mock };
   let spendImport: { purgeForUser: jest.Mock };
+  let pdpaExportRetention: { purgeExportsForUser: jest.Mock };
 
   const userId = new Types.ObjectId().toHexString();
 
@@ -60,6 +62,9 @@ describe('UserService account deletion', () => {
     };
     spendImport = {
       purgeForUser: jest.fn().mockResolvedValue(undefined),
+    };
+    pdpaExportRetention = {
+      purgeExportsForUser: jest.fn().mockResolvedValue(0),
     };
     (getAdminAuth as jest.Mock).mockReturnValue({
       deleteUser: deleteFirebaseUser,
@@ -93,6 +98,10 @@ describe('UserService account deletion', () => {
         {
           provide: SpendImportService,
           useValue: spendImport,
+        },
+        {
+          provide: PdpaExportRetentionService,
+          useValue: pdpaExportRetention,
         },
       ],
     }).compile();
@@ -195,6 +204,11 @@ describe('UserService account deletion', () => {
       new Date('2026-08-11T00:00:00Z'),
     );
     expect(spendImport.purgeForUser).toHaveBeenCalledWith(dueUser._id);
+    // #2227 — erasure must delete the member's PDPA export dossiers from R2
+    // immediately, not leave them waiting out the signed-link TTL sweep.
+    expect(pdpaExportRetention.purgeExportsForUser).toHaveBeenCalledWith(
+      dueUser._id,
+    );
     expect(updateOne).toHaveBeenCalledWith(
       { _id: dueUser._id },
       expect.objectContaining({
@@ -225,6 +239,26 @@ describe('UserService account deletion', () => {
       { strict: false },
     );
     expect(purged).toBe(1);
+  });
+
+  it('purgeDueAccountDeletions > given the R2 export purge fails > then the account is retried next run, not half-anonymized', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-r2',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    pdpaExportRetention.purgeExportsForUser.mockRejectedValue(
+      new Error('r2 unreachable'),
+    );
+
+    const purged = await service.purgeDueAccountDeletions(
+      new Date('2026-08-11T00:00:00Z'),
+    );
+
+    // The anonymizing $set must not run: a user row marked anonymized while
+    // the R2 dossier survives would never be retried.
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(purged).toBe(0);
   });
 
   it('purgeDueAccountDeletions > retries later when GoGoPass cleanup cannot fence entitlement', async () => {

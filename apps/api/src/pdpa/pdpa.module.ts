@@ -47,6 +47,8 @@ import {
 } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { ConsentDecisionCacheService } from './consent-decision-cache.service';
 import { PdpaController } from './pdpa.controller';
+import { PdpaExportRetentionCron } from './pdpa-export-retention.cron';
+import { PdpaExportRetentionService } from './pdpa-export-retention.service';
 import { PdpaExportService } from './pdpa-export.service';
 import { PdpaGatherService } from './pdpa-gather.service';
 import { PdpaConsentService } from './pdpa-consent.service';
@@ -126,11 +128,13 @@ import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
   providers: [
     PdpaGatherService,
     PdpaExportService,
+    PdpaExportRetentionService,
+    PdpaExportRetentionCron,
     ConsentDecisionCacheService,
     PdpaConsentService,
     FirebaseAuthGuard,
     OptionalFirebaseAuthGuard,
   ],
-  exports: [PdpaConsentService],
+  exports: [PdpaConsentService, PdpaExportRetentionService],
 })
 export class PdpaModule {}
