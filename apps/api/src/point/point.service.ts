@@ -94,6 +94,7 @@ import { legacySocialPayoutKey } from 'src/tasks/legacy-reward-identity';
 import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.schema';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { activeQuestFilter } from './quest-active-filter';
+import { questConfigWarnings } from './quest-config-warnings';
 import { questCoveringRangeFilter } from './quest-range-containment';
 import {
   QUEST_DIRECT_CREATE_DISABLED,
@@ -258,11 +259,17 @@ export class PointService {
   private adminQuestRecord(
     quest: Record<string, any>,
     options: { canonicalize?: boolean } = {},
-  ) {
+  ): Record<string, any> {
     const sanitized = sanitizeAdminQuestRecord(quest);
-    return options.canonicalize
-      ? this.withCanonicalQuestTasks(sanitized)
-      : sanitized;
+    const record = (
+      options.canonicalize ? this.withCanonicalQuestTasks(sanitized) : sanitized
+    ) as Record<string, unknown>;
+    // Computed from the STORED quest rather than the canonicalised copy: the
+    // warning is about what the operator configured, and canonicalisation can
+    // materialise tasks a live quest does not actually have stored — which is
+    // precisely the confusion that let GGQ September 2026 look healthy while
+    // its task list was empty.
+    return { ...record, config_warnings: questConfigWarnings(quest) };
   }
 
   private withEffectiveQuestStatus(quest: Record<string, any>) {
