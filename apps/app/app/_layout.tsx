@@ -15,7 +15,11 @@ import {
   startLineMiniAppSessionKeepAlive,
 } from "@mobile/auth/lineMiniApp";
 import { startMiniPaySiweAutoLogin } from "@mobile/auth/minipaySiwe";
-import { startReferralCapture } from "@mobile/auth/pendingReferral";
+import { trackReferralInviteLanded } from "@mobile/analytics/events";
+import {
+  setReferralLandAnalytics,
+  startReferralCapture,
+} from "@mobile/auth/pendingReferral";
 import { startTelegramMiniAppAutoLogin } from "@mobile/auth/telegramMiniApp";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { CustomerDesktopRouteChrome } from "@mobile/components/CustomerDesktopRouteChrome";
@@ -56,6 +60,9 @@ void startMiniPaySiweAutoLogin();
 // Stash the code before any auth surface mounts so the eventual signup can
 // credit the referrer — until 2026-08-11 nothing read the parameter at all and
 // every Firebase-path referral paid nobody. Never throws; no-op without a code.
+setReferralLandAnalytics((input) => {
+  trackReferralInviteLanded(null, { linkShape: input.linkShape });
+});
 startReferralCapture();
 
 // Image download deterrent (founder request 2026-07-22): swallow right-click

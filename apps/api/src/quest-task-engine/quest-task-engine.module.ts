@@ -21,7 +21,10 @@ import {
 import {
   AccountRegistrationService,
   REFERRAL_FRIEND_JOINED_NOTIFY,
+  REFERRAL_SIGNUP_ATTACHED_ANALYTICS,
 } from './account-registration.service';
+import { AnalyticsService } from 'src/analytics/analytics.service';
+import { buildReferralSignupAttachedHook } from 'src/analytics/referral-analytics.hooks';
 import { NotificationService } from 'src/notification/notification.service';
 import { buildReferralFriendJoinedNotifyHook } from 'src/notification/reward-notify.hooks';
 import { QuestConversionLifecycleService } from './conversion-lifecycle.service';
@@ -156,6 +159,12 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
       useFactory: (notifications: NotificationService) =>
         buildReferralFriendJoinedNotifyHook(notifications),
       inject: [NotificationService],
+    },
+    {
+      provide: REFERRAL_SIGNUP_ATTACHED_ANALYTICS,
+      useFactory: (analytics: AnalyticsService) =>
+        buildReferralSignupAttachedHook(analytics),
+      inject: [AnalyticsService],
     },
   ],
   exports: [

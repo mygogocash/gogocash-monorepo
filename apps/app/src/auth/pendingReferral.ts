@@ -86,6 +86,22 @@ function readReferralParam(url: string): string | null {
 
 type PendingReferral = { capturedAt: number; id: string };
 
+/** How the invite arrived. Never the code or the referrer id (#2248). */
+export type ReferralInviteLinkShape = "referral_id" | "ref" | "liff_state";
+
+type ReferralLandAnalytics = (input: {
+  linkShape: ReferralInviteLinkShape;
+}) => void;
+
+let landAnalytics: ReferralLandAnalytics | undefined;
+
+/** App shell wires this so capture stays free of the analytics module. */
+export function setReferralLandAnalytics(
+  fn: ReferralLandAnalytics | undefined,
+): void {
+  landAnalytics = fn;
+}
+
 /** The subset of Storage/AsyncStorage this module needs, sync or async. */
 export type ReferralStore = {
   getItem(key: string): Promise<string | null> | string | null;
@@ -229,6 +245,11 @@ export function captureReferralFromUrl(url: string | null | undefined): boolean 
   }
 
   let raw = readReferralParam(url);
+  let linkShape: ReferralInviteLinkShape | null = raw
+    ? REFERRAL_PARAM_PATTERN.exec(url)
+      ? "referral_id"
+      : "ref"
+    : null;
 
   // Nothing on the URL itself — look inside LINE's wrapper before giving up.
   // One decode level is all LINE applies; a nested wrapper is not a shape it
@@ -242,19 +263,29 @@ export function captureReferralFromUrl(url: string | null | undefined): boolean 
         // Malformed percent-encoding — try the wrapper's raw text.
         raw = readReferralParam(state);
       }
+      if (raw) linkShape = "liff_state";
     }
   }
 
-  if (!raw) {
+  if (!raw || !linkShape) {
     return false;
   }
 
+  let accepted = false;
   try {
-    return captureReferralId(decodeURIComponent(raw));
+    accepted = captureReferralId(decodeURIComponent(raw));
   } catch {
     // Malformed percent-encoding — fall back to the raw value.
-    return captureReferralId(raw);
+    accepted = captureReferralId(raw);
   }
+  if (accepted) {
+    try {
+      landAnalytics?.({ linkShape });
+    } catch {
+      // Analytics must never block invite capture.
+    }
+  }
+  return accepted;
 }
 
 /**
@@ -336,6 +367,7 @@ export function setReferralStoreForTests(store: ReferralStore | null): void {
 export async function resetPendingReferralForTests(): Promise<void> {
   pending = null;
   captureStarted = false;
+  landAnalytics = undefined;
   await clearStored();
   storeOverride = null;
 }

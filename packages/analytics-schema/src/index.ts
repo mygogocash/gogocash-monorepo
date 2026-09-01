@@ -817,6 +817,18 @@ export interface ReferralAttributedProps {
   days_from_share?: number;
 }
 
+/** How the invite arrived. Never the code or the referrer id (#2248). */
+export type ReferralInviteLinkShape = "referral_id" | "ref" | "liff_state";
+
+export interface ReferralInviteLandedProps {
+  link_shape: ReferralInviteLinkShape;
+}
+
+export interface ReferralSignupAttachedProps {
+  referrer_cohort: string;
+  signup_source?: string;
+}
+
 export interface MembershipTierChangedProps {
   from_tier: string;
   to_tier: string;
@@ -1068,6 +1080,8 @@ export interface EventPayloadMap {
   push_received: PushEventProps;
   push_opened: PushEventProps;
   referral_link_shared: ReferralSharedProps;
+  referral_invite_landed: ReferralInviteLandedProps;
+  referral_signup_attached: ReferralSignupAttachedProps;
   referral_signup_attributed: ReferralAttributedProps;
   membership_tier_changed: MembershipTierChangedProps;
   subscription_started: SubscriptionProps;
@@ -1237,6 +1251,8 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   push_received: ["PH"],
   push_opened: ["PH"],
   referral_link_shared: ["PH", "GA"],
+  referral_invite_landed: ["PH"],
+  referral_signup_attached: ["PH", "GA"],
   referral_signup_attributed: ["PH", "GA", "Ads"],
   membership_tier_changed: ["PH"],
   subscription_started: ["PH", "GA", "Ads"],
@@ -1300,6 +1316,7 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "quest_task_completed",
   "quest_completed",
   "referral_signup_attributed",
+  "referral_signup_attached",
   "conversion_recorded",
   "conversion_status_changed",
   "conversion_rejected",
@@ -1358,6 +1375,7 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "favorite_added",
   "favorite_removed",
   "referral_link_shared",
+  "referral_invite_landed",
   "coupon_viewed",
   "coupon_copied",
   "compare_kit_open",
@@ -2148,6 +2166,20 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     pii: "none",
     owner: "growth",
     description: "Referral link shared",
+  },
+  referral_invite_landed: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "growth",
+    description: "Friend opened an invite link (no referrer identity)",
+  },
+  referral_signup_attached: {
+    source: "server",
+    destinations: ["PH", "GA"],
+    pii: "pseudonymous",
+    owner: "growth",
+    description: "New account created with a referrer attached",
   },
   referral_signup_attributed: {
     source: "server",

@@ -221,6 +221,8 @@ const EVENT_PAYLOAD_KEYS: Record<EventName, EventPayloadKeyList> = {
   push_received: ["campaign_id", "notification_type", "hours_since_sent"],
   push_opened: ["campaign_id", "notification_type", "hours_since_sent"],
   referral_link_shared: ["share_channel", "source_section"],
+  referral_invite_landed: ["link_shape"],
+  referral_signup_attached: ["referrer_cohort", "signup_source"],
   referral_signup_attributed: ["referrer_cohort", "days_from_share"],
   membership_tier_changed: ["from_tier", "to_tier", "direction", "trigger"],
   subscription_started: ["plan_id", "price_band", "cancel_reason"],

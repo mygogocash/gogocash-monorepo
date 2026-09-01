@@ -82,6 +82,7 @@ export const ANALYTICS_EVENTS = {
   favoriteAdded: "favorite_added",
   favoriteRemoved: "favorite_removed",
   referralLinkShared: "referral_link_shared",
+  referralInviteLanded: "referral_invite_landed",
   couponViewed: "coupon_viewed",
   couponCopied: "coupon_copied",
   compareKitOpen: "compare_kit_open",
@@ -818,6 +819,18 @@ export function trackReferralLinkShared(
     compact({
       share_channel: args.shareChannel,
       source_section: args.sourceSection,
+    }),
+  );
+}
+
+export function trackReferralInviteLanded(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: { linkShape: "referral_id" | "ref" | "liff_state" },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.referralInviteLanded,
+    compact({
+      link_shape: args.linkShape,
     }),
   );
 }

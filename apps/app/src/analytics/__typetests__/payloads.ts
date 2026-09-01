@@ -204,6 +204,10 @@ const referral_link_shared = {
   source_section: "referral",
 } satisfies EventPayloadMap["referral_link_shared"];
 
+const referral_invite_landed = {
+  link_shape: "ref",
+} satisfies EventPayloadMap["referral_invite_landed"];
+
 const coupon_viewed = {
   coupon_id: "coupon-1",
   brand_id: "shop-1",
@@ -253,6 +257,7 @@ void [
   favorite_added,
   favorite_removed,
   referral_link_shared,
+  referral_invite_landed,
   coupon_viewed,
   coupon_copied,
 ];

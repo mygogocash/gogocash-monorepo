@@ -8,6 +8,7 @@ import {
   peekPendingReferralId,
   type ReferralStore,
   resetPendingReferralForTests,
+  setReferralLandAnalytics,
   setReferralStoreForTests,
 } from "@mobile/auth/pendingReferral";
 
@@ -194,6 +195,32 @@ describe("pendingReferral", () => {
       ),
     ).toBe(true);
     await expect(peekPendingReferralId()).resolves.toBe(ANN);
+  });
+
+  it("emits a land event with the link shape and never the code (#2248)", () => {
+    const land = vi.fn();
+    setReferralLandAnalytics(land);
+
+    expect(captureReferralFromUrl("https://app.gogocash.co/?ref=K7M2QX")).toBe(
+      true,
+    );
+    expect(land).toHaveBeenCalledWith({ linkShape: "ref" });
+    expect(JSON.stringify(land.mock.calls)).not.toContain("K7M2QX");
+
+    land.mockClear();
+    expect(
+      captureReferralFromUrl(`https://gogocash.com/?referral_id=${ANN}`),
+    ).toBe(true);
+    expect(land).toHaveBeenCalledWith({ linkShape: "referral_id" });
+    expect(JSON.stringify(land.mock.calls)).not.toContain(ANN);
+
+    land.mockClear();
+    expect(
+      captureReferralFromUrl(
+        "https://app.gogocash.co/?liff.state=%3Fref%3DK7M2QX",
+      ),
+    ).toBe(true);
+    expect(land).toHaveBeenCalledWith({ linkShape: "liff_state" });
   });
 
   it("drops a restart-restored entry that has since expired", async () => {

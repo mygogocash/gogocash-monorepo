@@ -55,6 +55,15 @@ export type ReferralFriendJoinedNotifyHook = (input: {
 export const REFERRAL_FRIEND_JOINED_NOTIFY = Symbol(
   'REFERRAL_FRIEND_JOINED_NOTIFY',
 );
+
+export type ReferralSignupAttachedAnalyticsHook = (input: {
+  referrerId: string;
+  signupSource: string;
+}) => void;
+
+export const REFERRAL_SIGNUP_ATTACHED_ANALYTICS = Symbol(
+  'REFERRAL_SIGNUP_ATTACHED_ANALYTICS',
+);
 import {
   QuestAccountTransition,
   QuestAccountTransitionDocument,
@@ -196,6 +205,9 @@ export class AccountRegistrationService {
     @Optional()
     @Inject(REFERRAL_FRIEND_JOINED_NOTIFY)
     private readonly referralJoinNotify?: ReferralFriendJoinedNotifyHook,
+    @Optional()
+    @Inject(REFERRAL_SIGNUP_ATTACHED_ANALYTICS)
+    private readonly referralSignupAttached?: ReferralSignupAttachedAnalyticsHook,
   ) {}
 
   async registerVerified(
@@ -418,7 +430,7 @@ export class AccountRegistrationService {
     }
 
     await this.allocateReferralCodeBestEffort(result);
-    await this.notifyReferrerOfJoinBestEffort(joinedPair);
+    await this.notifyReferrerOfJoinBestEffort(joinedPair, source);
     return result;
   }
 
@@ -437,8 +449,20 @@ export class AccountRegistrationService {
    */
   private async notifyReferrerOfJoinBestEffort(
     pair: { refereeId: string; referrerId: string } | null,
+    signupSource: string,
   ): Promise<void> {
-    if (!pair || !this.referralJoinNotify) {
+    if (!pair) {
+      return;
+    }
+    try {
+      this.referralSignupAttached?.({
+        referrerId: pair.referrerId,
+        signupSource,
+      });
+    } catch {
+      // Analytics must never turn a successful registration into a retry.
+    }
+    if (!this.referralJoinNotify) {
       return;
     }
     try {
