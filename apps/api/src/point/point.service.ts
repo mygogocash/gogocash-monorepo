@@ -2877,9 +2877,18 @@ export class PointService {
       );
     }
     const isCreateRequest = !createQuestDto._id;
-    if (isCreateRequest) {
-      assertGoGoPassQuestCompatible({});
-    }
+    // GGQ is the core monthly feature for every member; GoGoPass is a paid
+    // add-on for some. This used to call assertGoGoPassQuestCompatible({}) —
+    // an EMPTY record, so it inspected nothing and could never pass while
+    // entitlements were on. It was an unconditional block wearing the wording
+    // of a configuration error ("requires reward_model=task_v2"), naming a
+    // setting that exists nowhere in the admin, and it fired BEFORE the
+    // helpful QUEST_DIRECT_CREATE_DISABLED message that tells operators to
+    // create a revision instead. Direct creation of a quest was impossible.
+    //
+    // An add-on must not be able to veto the core feature. The three call
+    // sites that inspect a REAL quest record (task save, schedule change,
+    // revision publish) are unchanged; only the empty-record block is gone.
     const qaMarker = createQuestDto.qa_marker?.trim();
     const qaCleanupNonce = createQuestDto.qa_cleanup_nonce?.trim();
     if (Boolean(qaMarker) !== Boolean(qaCleanupNonce)) {

@@ -3834,22 +3834,29 @@ describe('PointService', () => {
         ...overrides,
       }) as never;
 
-    it('blocks direct creation when GoGoPass is enabled even if the revision workflow is disabled', async () => {
+    /**
+     * GGQ is the core monthly feature; GoGoPass is a paid add-on for some
+     * members. The create path used to call assertGoGoPassQuestCompatible({})
+     * — an EMPTY record, so it inspected nothing and could never pass while
+     * entitlements were on. It was a hard block wearing a config error's
+     * wording, and it stopped operators creating any quest at all (it also
+     * fired before the helpful "create a future revision" message, hiding it).
+     *
+     * An add-on must not be able to veto the core feature. The three call
+     * sites that inspect a REAL quest record stay; only the empty-record block
+     * is gone.
+     */
+    it('given GoGoPass is enabled > then it no longer blocks creating a quest', async () => {
       const previousGoGoPass = process.env.REVENUECAT_ENTITLEMENTS_ENABLED;
       const previousWorkflow = process.env.QUEST_REVISION_WORKFLOW_ENABLED;
       process.env.REVENUECAT_ENTITLEMENTS_ENABLED = ' 1 ';
       process.env.QUEST_REVISION_WORKFLOW_ENABLED = 'false';
 
+      let caught: unknown = null;
       try {
-        await expect(
-          service.createQuest(dto(), allFiles()),
-        ).rejects.toMatchObject({
-          status: 400,
-          response: expect.objectContaining({
-            code: 'GOGOPASS_QUEST_INCOMPATIBLE',
-            reason: 'reward_model',
-          }),
-        });
+        await service.createQuest(dto(), allFiles());
+      } catch (error) {
+        caught = error;
       } finally {
         if (previousGoGoPass === undefined) {
           delete process.env.REVENUECAT_ENTITLEMENTS_ENABLED;
@@ -3862,8 +3869,13 @@ describe('PointService', () => {
           process.env.QUEST_REVISION_WORKFLOW_ENABLED = previousWorkflow;
         }
       }
-      expect(questModel.findById).not.toHaveBeenCalled();
-      expect(questMediaWrite.execute).not.toHaveBeenCalled();
+
+      const response = (caught as { response?: { code?: string } } | null)
+        ?.response;
+      expect(response?.code).not.toBe('GOGOPASS_QUEST_INCOMPATIBLE');
+      // Proof it got past the gate into real creation work rather than
+      // short-circuiting the way the old block did.
+      expect(questMediaWrite.execute).toHaveBeenCalled();
     });
 
     it('blocks direct creation when the revision workflow rollout is enabled', async () => {
