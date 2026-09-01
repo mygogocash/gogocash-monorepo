@@ -464,7 +464,9 @@ Important endpoints:
 
 Core behavior:
 
-- Supports search/category/country filtering and pagination.
+- Supports search/category/country filtering and pagination; the admin list
+  (`GET /offer/admin`) additionally filters by `status` (curation:
+  `pending_review | approved | rejected`), `source`, and `market` (#1890).
 - Non-admin listing excludes `disabled: true`.
 - Favorite endpoint is toggle-style (create/remove).
 - Coupon updates support both create and update based on presence of `id`.
@@ -609,12 +611,12 @@ Core behavior:
 
 ## 9. Cron Jobs and Background Work
 
-| Module                     | Cron               | Purpose                                                       |
-| -------------------------- | ------------------ | ------------------------------------------------------------- |
-| `withdraw/tasksService.ts` | Every 12 hours     | Sync recent conversions from Involve into local `conversions` |
-| `point/tasksService.ts`    | Daily midnight     | Convert approved conversions to point ledger entries          |
-| `offer/tasksService.ts`    | 1st day each month | Trigger full offer sync via Involve                           |
-| `point/quest-auto-close.cron.ts` | Every minute | Store `status: 'close'` on quests past their end date (gated by `QUEST_AUTO_CLOSE_ENABLED` on top of `CRON_ENABLED`) |
+| Module                           | Cron               | Purpose                                                                                                              |
+| -------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `withdraw/tasksService.ts`       | Every 12 hours     | Sync recent conversions from Involve into local `conversions`                                                        |
+| `point/tasksService.ts`          | Daily midnight     | Convert approved conversions to point ledger entries                                                                 |
+| `offer/tasksService.ts`          | 1st day each month | Trigger full offer sync via Involve                                                                                  |
+| `point/quest-auto-close.cron.ts` | Every minute       | Store `status: 'close'` on quests past their end date (gated by `QUEST_AUTO_CLOSE_ENABLED` on top of `CRON_ENABLED`) |
 
 ## 10. Business Flows
 

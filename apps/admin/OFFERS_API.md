@@ -222,11 +222,11 @@ if (logoFile) formData.append("logo_desktop", logoFile);
 const newOffer = await apiClient.createBrandFromAffiliate(formData);
 ```
 
-`useApi().createOffer` also exists, but it POSTs JSON typed as `Omit<Offer, "_id" | "createdAt" | "updatedAt" | "__v">`. `Offer` has no `createdAt`/`updatedAt` keys, so every other non-optional field (`offer_id`, `merchant_id`, `datetime_created`, `tracking_type`, `validation_terms`, …) stays required by the type while being undeclared on `CreateAdminOfferDto` — a payload that typechecks is rejected by the server. No component in the console calls it.
+A `useApi().createOffer` used to exist alongside this, POSTing JSON typed as `Omit<Offer, "_id" | "createdAt" | "updatedAt" | "__v">` — a payload the server always rejected, since `CreateAdminOfferDto` declares none of those fields and the global pipe runs `forbidNonWhitelisted`. It had no callers and was removed; `createBrandFromAffiliate` above is the create path.
 
 ### 4. Update Offer (Superadmin Only)
 
-`apiClient.updateOffer` sends `PUT /offer/{id}`, and the API has no `@Put` handler under `offer`, so that call 404s. Offer edits go through `PATCH /admin/update-offer/:id`, a multipart route on `AdminController` (class-level `AuthAdminGuard` + `RolesGuard`) marked `@Roles('superadmin')` because it edits `commission_store` / `max_cap`. That is what the offer edit form calls:
+There is no generic update helper. The old `apiClient.updateOffer` sent `PUT /offer/{id}` — a route the API has never served — so it 404ed on every call; it had no callers and was removed. Offer edits go through `PATCH /admin/update-offer/:id`, a multipart route on `AdminController` (class-level `AuthAdminGuard` + `RolesGuard`) marked `@Roles('superadmin')` because it edits `commission_store` / `max_cap`. That is what the offer edit form calls:
 
 ```typescript
 import client from "@/lib/axios/client";

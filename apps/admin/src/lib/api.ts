@@ -2128,22 +2128,6 @@ class ApiClient {
     });
   }
 
-  async createOffer(
-    offerData: Omit<Offer, "_id" | "createdAt" | "updatedAt" | "__v">,
-    token?: string,
-  ): Promise<Offer> {
-    const headers: Record<string, string> = {};
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-
-    return this.request<Offer>("/offer", {
-      method: "POST",
-      headers,
-      body: JSON.stringify(offerData),
-    });
-  }
-
   /**
    * Registers a new brand/offer from affiliate tracking data, optional app link, and optional image assets.
    * Use `FormData`: text fields (brand_name, affiliate_network_id, …) plus optional files
@@ -2302,22 +2286,10 @@ class ApiClient {
     );
   }
 
-  async updateOffer(
-    offerId: string,
-    offerData: Partial<Omit<Offer, "_id" | "createdAt" | "updatedAt" | "__v">>,
-    token?: string,
-  ): Promise<Offer> {
-    const headers: Record<string, string> = {};
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-
-    return this.request<Offer>(`/offer/${offerId}`, {
-      method: "PUT",
-      headers,
-      body: JSON.stringify(offerData),
-    });
-  }
+  // No generic updateOffer here on purpose. The old one sent PUT /offer/:id,
+  // a route the API has never served (offer edits are PATCH
+  // /admin/update-offer/:id, superadmin, multipart) — it 404ed for years and
+  // nothing noticed because nothing called it. See OFFERS_API.md "Update Offer".
 
   async deleteOffer(
     offerId: string,

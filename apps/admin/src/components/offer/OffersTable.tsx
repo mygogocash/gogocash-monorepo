@@ -450,6 +450,7 @@ export default function OffersTable({
             />
             <SortByDropdown
               id="brands-toolbar-country"
+              aria-label="Country"
               value={query.country ?? ""}
               onChange={(e) =>
                 setQuery((q) => ({ ...q, country: e.target.value, page: 1 }))
