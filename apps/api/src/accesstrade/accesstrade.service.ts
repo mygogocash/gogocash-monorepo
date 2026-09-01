@@ -119,21 +119,53 @@ export class AccesstradeService {
     }
   }
 
-  /** Page GET /v1/publishers/me/sites/{siteId}/campaigns/unaffiliated. */
-  async fetchAllCampaigns(): Promise<AccesstradeItem[]> {
+  /**
+   * Live gurkha returns a raw JSON array. The published docs also show a
+   * `{ content: [] }` envelope. Reading only `.content` drops every row.
+   */
+  private unwrapCampaignPage(data: unknown): AccesstradeItem[] {
+    if (Array.isArray(data)) return data as AccesstradeItem[];
+    if (data && typeof data === 'object') {
+      const content = (data as { content?: unknown }).content;
+      if (Array.isArray(content)) return content as AccesstradeItem[];
+    }
+    return [];
+  }
+
+  private async fetchCampaignList(
+    kind: 'affiliated' | 'unaffiliated',
+  ): Promise<AccesstradeItem[]> {
     const all: AccesstradeItem[] = [];
     let page = 1;
     for (;;) {
-      const data = await this.httpGet<{ content?: AccesstradeItem[] }>(
-        `/v1/publishers/me/sites/${this.siteId()}/campaigns/unaffiliated`,
+      const data = await this.httpGet<unknown>(
+        `/v1/publishers/me/sites/${this.siteId()}/campaigns/${kind}`,
         { limit: ACCESSTRADE_PAGE_LIMIT, page },
       );
-      const content = Array.isArray(data?.content) ? data.content : [];
+      const content = this.unwrapCampaignPage(data);
       all.push(...content);
       if (content.length < ACCESSTRADE_PAGE_LIMIT) break;
       page += 1;
     }
     return all;
+  }
+
+  /**
+   * Affiliated first (mintable), then unaffiliated (discovery). Same id keeps
+   * the affiliated row because that is the one that carries a tracking URL.
+   */
+  async fetchAllCampaigns(): Promise<AccesstradeItem[]> {
+    const affiliated = await this.fetchCampaignList('affiliated');
+    const unaffiliated = await this.fetchCampaignList('unaffiliated');
+    const seen = new Set<number>();
+    const out: AccesstradeItem[] = [];
+    for (const item of [...affiliated, ...unaffiliated]) {
+      const id = Number(item?.id);
+      if (!Number.isFinite(id) || id <= 0 || seen.has(id)) continue;
+      seen.add(id);
+      out.push(item);
+    }
+    return out;
   }
 
   /**
@@ -149,13 +181,11 @@ export class AccesstradeService {
    * newly-seen campaigns seed to pending_review and a re-sync never reverts an
    * approve/reject. `type`/`disabled` still track upstream state each pass.
    *
-   * DELIBERATELY NO STALE-SWEEP. This reads `/campaigns/unaffiliated`, a partial
-   * view of the catalogue: a campaign leaves that list precisely when we
-   * affiliate it, which is the goal state (Accesstrade requires affiliation
-   * before a campaign can earn). Sweeping "everything absent from the pull"
-   * would disable an offer the moment it became earnable. A correct sweep needs
-   * an authoritative full-catalogue enumeration; that endpoint is unconfirmed
-   * against a live account, so this sync only ever adds and refreshes.
+   * DELIBERATELY NO STALE-SWEEP. Affiliated + unaffiliated is still a partial
+   * catalogue: applied/rejected live on other lists. Sweeping "everything
+   * absent from this union" would disable a campaign the moment it left
+   * affiliated for a reason we do not model. A correct sweep needs a full
+   * enumeration; until then this sync only ever adds and refreshes.
    */
   async syncOffers(): Promise<{ upserted: number }> {
     const campaigns = await this.fetchAllCampaigns();

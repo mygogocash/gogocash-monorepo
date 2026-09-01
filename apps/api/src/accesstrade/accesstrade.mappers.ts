@@ -4,8 +4,8 @@ import type { OfferStatus } from 'src/offer/schemas/offer.schema';
 /**
  * Pure mapping helpers for the Accesstrade provider — the campaign-item ->
  * Offer translation, unit-tested away from HTTP/Mongo. Field names follow the
- * Accesstrade "campaigns/unaffiliated" item shape
- * (support.accesstrade.global/api).
+ * Accesstrade campaign item shape (affiliated + unaffiliated;
+ * support.accesstrade.global/api). Live gurkha uses highestRewardSummaries.
  */
 
 type AccesstradeItem = Record<string, unknown>;
@@ -70,18 +70,21 @@ export function mapAccesstradeCampaignToOffer(
   if (categories) offer.categories = categories;
 
   const commissions: { [key: string]: string }[] = [];
-  if (Array.isArray(item.defaultRewards)) {
-    for (const raw of item.defaultRewards) {
-      const reward = raw && typeof raw === 'object' ? raw : {};
-      const type = asString((reward as Record<string, unknown>).type);
-      const value = asString((reward as Record<string, unknown>).reward);
-      if (type && value) commissions.push({ [type]: value });
-    }
+  const rewardRows = Array.isArray(item.defaultRewards)
+    ? item.defaultRewards
+    : Array.isArray(item.highestRewardSummaries)
+      ? item.highestRewardSummaries
+      : [];
+  for (const raw of rewardRows) {
+    const reward = raw && typeof raw === 'object' ? raw : {};
+    const type = asString((reward as Record<string, unknown>).type);
+    const value = asString((reward as Record<string, unknown>).reward);
+    if (type && value) commissions.push({ [type]: value });
   }
   if (commissions.length > 0) {
     offer.commissions = commissions;
     const firstType = asString(
-      (item.defaultRewards as Record<string, unknown>[])[0]?.type,
+      (rewardRows as Record<string, unknown>[])[0]?.type,
     );
     if (firstType) offer.commission_tracking = firstType;
   }
