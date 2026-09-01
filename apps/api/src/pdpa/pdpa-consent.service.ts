@@ -103,6 +103,9 @@ export class PdpaConsentService {
       method: dto.method,
       purposes: dto.purposes,
       locale: dto.locale,
+      // #2230 — absent stays absent: a defaulted version would fabricate
+      // evidence for rows written by clients that never sent one.
+      policyVersion: dto.policyVersion,
     });
     this.decisionCache.invalidate({
       consentId: dto.consentId,

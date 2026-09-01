@@ -68,8 +68,7 @@ function migrateLegacyConsent(legacyGranted: boolean): GranularConsent {
 
 function isPolicyStale(policyVersion: unknown): boolean {
   return (
-    typeof policyVersion !== "number" ||
-    policyVersion < CONSENT_POLICY_VERSION
+    typeof policyVersion !== "number" || policyVersion < CONSENT_POLICY_VERSION
   );
 }
 
@@ -394,6 +393,8 @@ export async function recordConsentDecision(input: {
       method: input.method,
       purposes: input.purposes,
       locale: input.locale,
+      // #2230 — the notice version in force when this decision was made.
+      policyVersion: CONSENT_POLICY_VERSION,
     });
   } catch {
     return false;

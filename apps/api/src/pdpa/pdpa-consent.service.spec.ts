@@ -16,6 +16,7 @@ describe('PdpaConsentService.recordConsent', () => {
       { purposeCode: 'ANALYTICS_TRACKING', granted: false, consentText: 'y' },
     ],
     locale: 'en',
+    policyVersion: 1,
   };
 
   const build = (analytics?: { capture: jest.Mock }) => {
@@ -61,6 +62,9 @@ describe('PdpaConsentService.recordConsent', () => {
         purposes: dto.purposes,
         locale: 'en',
         userId: undefined,
+        // #2230 — the notice version in force when the person decided. Without
+        // it the row cannot say WHICH policy was agreed to, only its wording.
+        policyVersion: 1,
       }),
     );
     expect(decisionCache.invalidate).toHaveBeenCalledWith({
@@ -68,6 +72,18 @@ describe('PdpaConsentService.recordConsent', () => {
       userId: undefined,
     });
     expect(result).toEqual({ recorded: true, id: created._id.toString() });
+  });
+
+  it('omits policyVersion rather than inventing one when an old client does not send it', async () => {
+    const { service, consentModel } = build();
+    const legacyDto = { ...dto };
+    delete (legacyDto as { policyVersion?: number }).policyVersion;
+
+    await service.recordConsent(legacyDto);
+
+    // Legacy rows are version-unknown by design (#2230): a backfilled or
+    // defaulted version would claim evidence that does not exist.
+    expect(consentModel.create.mock.calls[0][0].policyVersion).toBeUndefined();
   });
 
   it('stores legacy purposeCode strings verbatim (never rewrites append-only rows)', async () => {
