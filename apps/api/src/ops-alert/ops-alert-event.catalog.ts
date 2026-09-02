@@ -48,6 +48,13 @@ export interface OpsAlertVars {
   /** MASKED member reference, e.g. the last 6 hex of the ObjectId. Never PII. */
   readonly userRef?: string;
   readonly count?: string;
+  /**
+   * How many distinct BRANDS a batch touches, when that is a different number
+   * from `count`. The stuck-shopping alert counts people in `count` and brands
+   * here: one person blocked on two brands is one person and two brands, and
+   * printing the same figure for both would misreport the outage either way.
+   */
+  readonly brands?: string;
   /** Pre-truncated, comma-joined names for a batch alert. */
   readonly items?: string;
   readonly occurredAt?: string;
@@ -101,6 +108,12 @@ export interface OpsAlertEventDefinition {
    */
   readonly rows?: (vars: OpsAlertVars) => readonly OpsAlertRow[];
   readonly items?: (vars: OpsAlertVars) => readonly string[];
+  /**
+   * Heading above the bullet list in the plain-text part. Defaults to
+   * "Offers:" so the alert that shipped with that wording keeps it; the
+   * stuck-shopping alert lists brands the reader recognises and says so.
+   */
+  readonly itemsLabel?: string;
   readonly cta?: (vars: OpsAlertVars) => OpsAlertCta | undefined;
 }
 
@@ -252,26 +265,34 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
   },
   'ops.affiliate.stuck_mint_reservations': {
     key: 'ops.affiliate.stuck_mint_reservations',
-    label: 'Members blocked by an uncertain mint (ops)',
+    label: 'Brand shopping flow blocked (ops)',
     tag: 'Affiliate',
+    // Counts BRANDS, not records: a blocked brand is the thing losing sales,
+    // and it is the unit the reader can act on. The people are counted in the
+    // detail row below, because that is a different number.
     subject: (vars) => {
-      const count = vars.count?.trim();
-      return count
-        ? `${count} member(s) blocked by an uncertain mint`
-        : 'Members blocked by an uncertain mint';
+      const brands = vars.brands?.trim();
+      return brands
+        ? `${brands} brand(s) shopping flow was blocked`
+        : 'Brand shopping flow was blocked';
     },
-    lines: (vars) => [
-      `${vars.count?.trim() || 'Some'} affiliate mint reservation(s) are stuck after the provider call was started but never confirmed.`,
-      'Affected members cannot earn cashback on those brands until the reservation is cleared.',
-      ...optionalLine('Offers', vars.items),
-      ...optionalLine('Batch ref', vars.reference),
-      // IMPORTANT 3 (final whole-branch review): the admin panel this used to
-      // point at (StuckReservationsPanel.tsx) is not mounted anywhere in
-      // apps/admin — no page, route, or API client imports it — so sending an
-      // operator to "Admin → Stuck reservations" sent them to a screen that
-      // does not exist. Name the actual superadmin API instead.
-      'Inspect with GET /admin/affiliate/stuck-reservations, clear with POST /admin/affiliate/stuck-reservations/clear.',
+    // No "mint", no "reservation is uncertain", no "provider call". The reader
+    // is an operator who needs to know what broke, what it costs, and that the
+    // fix is safe — not how the affiliate mint state machine works.
+    lines: () => [
+      'User(s) cannot earn cashback on brand(s), because the tracking link we created never came back from our partner.',
+      'User(s) can shop again, after admin clear stuck reservation(s).',
     ],
+    rows: (vars) => [
+      ...optionalRow('User waiting', vars.count),
+      ...optionalRow('Batch ref', vars.reference),
+    ],
+    items: (vars) => bulletItems(vars.items),
+    itemsLabel: 'Brands:',
+    // The screen the operator actually clears these on. A previous review
+    // concluded it was unmounted and replaced it with two curl-shaped
+    // endpoints; the page exists at /stuck-reservations and is in the sidebar.
+    cta: () => ({ label: 'Clear now', href: adminUrl('/stuck-reservations') }),
   },
   'ops.affiliate.tracking_hop_hidden_batch': {
     key: 'ops.affiliate.tracking_hop_hidden_batch',
@@ -401,7 +422,11 @@ export function renderOpsAlertEvent(
     // Its own block, like the identifier rows above: the brand list is what the
     // reader scans, and running it straight on from the last detail row turned
     // the two into one paragraph.
-    textBlocks.push('', 'Offers:', ...items.map((name) => `• ${name}`));
+    textBlocks.push(
+      '',
+      definition.itemsLabel ?? 'Offers:',
+      ...items.map((name) => `• ${name}`),
+    );
   }
   if (cta) {
     textBlocks.push('', `${cta.label}: ${cta.href}`);

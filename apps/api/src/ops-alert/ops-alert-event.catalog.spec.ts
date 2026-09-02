@@ -181,22 +181,109 @@ describe('ops alert catalog', () => {
     );
   });
 
-  // IMPORTANT 3 (final whole-branch review): this alert used to tell the
-  // operator to "Review and clear them in Admin → Stuck reservations", but
-  // that admin panel is never mounted (no page, route, or API client) in this
-  // branch. Point at the real superadmin endpoints instead of a screen that
-  // does not exist.
-  it('tells the operator the real endpoint, not an unmounted admin screen', () => {
+  /**
+   * The alert used to end with "Inspect with GET /admin/affiliate/... , clear
+   * with POST /admin/affiliate/.../clear" because a previous review concluded
+   * the admin panel was never mounted. It IS mounted: `/stuck-reservations`,
+   * listed in the console sidebar. Two shell commands were being handed to a
+   * reader who has a button — so the button replaces them.
+   */
+  it('sends the reader to the Stuck Reservations screen, not a shell command', () => {
     const rendered = renderOpsAlertEvent(
       'ops.affiliate.stuck_mint_reservations',
-      { count: '3' },
+      { count: '5', brands: '3' },
     );
 
-    expect(rendered.text).toContain('GET /admin/affiliate/stuck-reservations');
-    expect(rendered.text).toContain(
-      'POST /admin/affiliate/stuck-reservations/clear',
+    expect(rendered.cta).toEqual({
+      label: 'Clear now',
+      href: 'https://admin.gogocash.co/stuck-reservations',
+    });
+    expect(rendered.text).not.toContain('GET /admin/affiliate');
+    expect(rendered.text).not.toContain('POST /admin/affiliate');
+  });
+
+  /**
+   * Counts two different things on purpose. The subject counts BRANDS, because
+   * a blocked brand is the thing that is losing sales; the row counts PEOPLE,
+   * because that is who is waiting. One person stuck on two brands is one
+   * person and two brands, and the alert must not print the same number twice.
+   */
+  it('renders the blocked-shopping alert exactly as specified', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.stuck_mint_reservations',
+      {
+        count: '5',
+        brands: '3',
+        reference: 'a3f19c2e',
+        items: 'Shein SEA, Lazada Talent, Trip.com',
+      },
     );
-    expect(rendered.text).not.toMatch(/Admin\s*(→|->)\s*Stuck reservations/i);
+
+    expect(rendered.subject).toBe('3 brand(s) shopping flow was blocked');
+    expect(rendered.text).toContain(
+      [
+        'User(s) cannot earn cashback on brand(s), because the tracking link we created never came back from our partner.',
+        'User(s) can shop again, after admin clear stuck reservation(s).',
+        '',
+        'User waiting : 5',
+        'Batch ref : a3f19c2e',
+        '',
+        'Brands:',
+        '\u2022 Shein SEA',
+        '\u2022 Lazada Talent',
+        '\u2022 Trip.com',
+        '',
+        'Clear now: https://admin.gogocash.co/stuck-reservations',
+      ].join('\n'),
+    );
+  });
+
+  /** No jargon survives: the old copy called it a "mint" in the subject. */
+  it('keeps the internal vocabulary out of the blocked-shopping alert', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.stuck_mint_reservations',
+      { count: '5', brands: '3', items: 'Shein SEA' },
+    );
+
+    const wholeEmail = `${rendered.subject}\n${rendered.text}`;
+    expect(wholeEmail).not.toMatch(/mint/i);
+    expect(wholeEmail).not.toMatch(/reservation\(s\) are stuck/i);
+    expect(wholeEmail).not.toMatch(/provider/i);
+  });
+
+  /**
+   * The counts come from the sender. If it ever dispatches without them the
+   * email must still read as a sentence, not "undefined brand(s)".
+   */
+  it('reads correctly when the counts are missing', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.stuck_mint_reservations',
+      {},
+    );
+
+    expect(rendered.subject).toBe('Brand shopping flow was blocked');
+    expect(rendered.text).not.toContain('undefined');
+    expect(rendered.rows).toBeUndefined();
+  });
+
+  /**
+   * "Offers:" is the offers alert's own heading and stays there. This list is
+   * of brands the reader recognises, so it says Brands.
+   */
+  it('heads the stuck list "Brands:" while the offers alert keeps "Offers:"', () => {
+    const stuck = renderOpsAlertEvent('ops.affiliate.stuck_mint_reservations', {
+      count: '5',
+      brands: '1',
+      items: 'Shein SEA',
+    });
+    const offers = renderOpsAlertEvent('ops.offers.pending_review_batch', {
+      count: '1',
+      items: 'Shein SEA',
+    });
+
+    expect(stuck.text).toContain('Brands:');
+    expect(stuck.text).not.toContain('Offers:');
+    expect(offers.text).toContain('Offers:');
   });
 
   it('points Involve quota warnings at the read-only admin endpoint (#2258)', () => {
@@ -346,7 +433,8 @@ describe('ops alert catalog', () => {
     for (const key of OPS_ALERT_EVENT_KEYS) {
       if (
         key === 'ops.withdrawal.requested' ||
-        key === 'ops.offers.pending_review_batch'
+        key === 'ops.offers.pending_review_batch' ||
+        key === 'ops.affiliate.stuck_mint_reservations'
       ) {
         continue;
       }
