@@ -2438,7 +2438,11 @@ describe('PointService', () => {
       // (UTC+7), so 1 Jul closes at 16:59:59.999Z and 31 Jul opens at
       // 2026-07-30T17:00:00.000Z. Parsing these as UTC missed a quest stored at
       // Bangkok-local midnight by seven hours.
+      // Pinned to GGQ: this lookup feeds the public leaderboard and the frozen
+      // payout manifest, and both take the newest quest covering the range. A
+      // sponsor quest may cover the same dates and would usually be newer.
       expect(questModel.findOne).toHaveBeenCalledWith({
+        quest_type: { $in: ['ggq', null] },
         publication_status: { $ne: 'draft' },
         start_date: { $lte: new Date('2026-07-01T16:59:59.999Z') },
         end_date: { $gte: new Date('2026-07-30T17:00:00.000Z') },
@@ -4292,6 +4296,95 @@ describe('PointService', () => {
       });
 
       expect(questMediaWrite.execute).not.toHaveBeenCalled();
+    });
+
+    /**
+     * Sponsor quests are a different product from the monthly campaign: a
+     * sponsor buys their OWN competition, with its own leaderboard and its own
+     * prizes, so it runs alongside GGQ and alongside other sponsor quests on
+     * purpose. The window rule therefore narrows to the quest KIND rather than
+     * spanning every quest.
+     */
+    it('given a sponsor quest over the same dates as a GGQ > then it is allowed', async () => {
+      // A blocker exists in the collection; the point is that the sponsor
+      // quest never asks about it.
+      questModel.findOne.mockReturnValue(
+        makeQuery({ _id: 'live-ggq', name: 'GGQ September 2026' }),
+      );
+
+      await service
+        .createQuest(dto({ quest_type: 'sponsor' }), allFiles())
+        .catch(() => undefined);
+
+      const overlapCall = questModel.findOne.mock.calls
+        .map((call: unknown[]) => call[0] as Record<string, unknown>)
+        .find(
+          (filter) => filter && 'end_date' in filter && 'start_date' in filter,
+        );
+      expect(overlapCall).toBeUndefined();
+    });
+
+    it('given a GGQ > then the window check only looks at other GGQs', async () => {
+      questModel.findOne.mockReturnValue(makeQuery(null));
+
+      await service.createQuest(dto(), allFiles()).catch(() => undefined);
+
+      const overlapCall = questModel.findOne.mock.calls
+        .map((call: unknown[]) => call[0] as Record<string, unknown>)
+        .find(
+          (filter) => filter && 'end_date' in filter && 'start_date' in filter,
+        );
+      // `$in: [..., null]` and not the bare string: every quest in the
+      // database today has no quest_type field and every one is a GGQ, so a
+      // literal match would see none of them and let a second GGQ go live.
+      expect(overlapCall?.quest_type).toEqual({ $in: ['ggq', null] });
+    });
+
+    /**
+     * The kind is fixed at creation. Letting an edit change it would let a
+     * live GGQ be relabelled "sponsor", which exempts it from the window rule
+     * — and two GGQs live at once is the silent failure the rule exists to
+     * stop. So an edit reads the STORED kind and ignores what the request
+     * claims.
+     */
+    it('given an edit claiming to be a sponsor quest > then the stored GGQ kind is used instead', async () => {
+      const questIdHex = '6942b79d7b9f8214ada6eed5';
+      // First read is the stored-kind lookup, then the overlap probe.
+      questModel.findOne
+        .mockReturnValueOnce(makeQuery({ _id: questIdHex, quest_type: 'ggq' }))
+        .mockReturnValue(makeQuery(null));
+
+      await service
+        .updateQuestCampaign(
+          questIdHex,
+          dto({ quest_type: 'sponsor' }) as never,
+          allFiles(),
+        )
+        .catch(() => undefined);
+
+      const overlapCall = questModel.findOne.mock.calls
+        .map((call: unknown[]) => call[0] as Record<string, unknown>)
+        .find(
+          (filter) => filter && 'end_date' in filter && 'start_date' in filter,
+        );
+      expect(overlapCall?.quest_type).toEqual({ $in: ['ggq', null] });
+    });
+
+    it('given a new GGQ > then no quest_type is written, so existing replay hashes are untouched', async () => {
+      // Absent already reads as GGQ. Writing the field for the default kind
+      // would change `questMediaPayloadHash` for every ordinary create.
+      questModel.findOne.mockReturnValue(makeQuery(null));
+
+      await service.createQuest(dto(), allFiles()).catch(() => undefined);
+
+      const written = questMediaWrite.execute.mock.calls
+        .map(
+          (call: unknown[]) => call[0] as Record<string, unknown> | undefined,
+        )
+        .filter(Boolean);
+      for (const call of written) {
+        expect(JSON.stringify(call)).not.toContain('quest_type');
+      }
     });
 
     /**

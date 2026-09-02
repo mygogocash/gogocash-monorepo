@@ -51,3 +51,40 @@ describe('questCoveringRangeFilter', () => {
     expect(new Date('2026-08-29T17:00:00.000Z') >= end_date.$gte).toBe(false);
   });
 });
+
+/**
+ * This lookup feeds TWO money-path readers: the public leaderboard and
+ * `getQuestExtraPointTasksForRange`, which builds frozen payout manifests.
+ * Both take the newest by start date.
+ *
+ * A sponsor quest may cover the same dates as the monthly campaign on purpose,
+ * and it will usually have the NEWER start date — so without narrowing, the
+ * first sponsor quest created would silently take over the GGQ leaderboard and
+ * the GGQ payout manifest. Same class of failure as the two-live-GGQ bug, but
+ * on money rather than display.
+ */
+describe('questCoveringRangeFilter > quest kind', () => {
+  it('given the GGQ kind > then it also matches quests saved before the field existed', () => {
+    const filter = questCoveringRangeFilter('2026-07-01', '2026-07-31', {
+      questType: 'ggq',
+    });
+
+    expect(filter.quest_type).toEqual({ $in: ['ggq', null] });
+  });
+
+  it('given no kind asked for > then the filter is unchanged', () => {
+    expect(
+      questCoveringRangeFilter('2026-07-01', '2026-07-31'),
+    ).not.toHaveProperty('quest_type');
+  });
+
+  it('given the GGQ kind > then the date and draft clauses still apply', () => {
+    const filter = questCoveringRangeFilter('2026-07-01', '2026-07-31', {
+      questType: 'ggq',
+    });
+
+    expect(filter.publication_status).toEqual({ $ne: 'draft' });
+    expect(filter.start_date).toBeDefined();
+    expect(filter.end_date).toBeDefined();
+  });
+});

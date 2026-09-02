@@ -57,3 +57,41 @@ describe('activeQuestFilter', () => {
     ).toBe(false);
   });
 });
+
+/**
+ * Every customer surface reads ONE active quest, sorted by newest start date.
+ * That was safe while the window rule guaranteed only one could be live.
+ * Sponsor quests break that guarantee on purpose, so the moment one exists a
+ * sponsor quest could out-sort the monthly campaign and take over the Quest
+ * page, the shop bonus and the task list — silently, with no error anywhere.
+ *
+ * Pinning these reads to GGQ changes nothing today (every quest is a GGQ) and
+ * stops that the day a sponsor quest is created.
+ */
+describe('activeQuestFilter > quest kind', () => {
+  it('given the GGQ kind > then it also matches quests saved before the field existed', () => {
+    const filter = activeQuestFilter(new Date('2026-09-02T00:00:00.000Z'), {
+      questType: 'ggq',
+    });
+
+    expect(filter.quest_type).toEqual({ $in: ['ggq', null] });
+  });
+
+  it('given no kind asked for > then the filter is unchanged', () => {
+    // Admin reads and the auto-close sweep want every quest, not just GGQ.
+    expect(
+      activeQuestFilter(new Date('2026-09-02T00:00:00.000Z')),
+    ).not.toHaveProperty('quest_type');
+  });
+
+  it('given the GGQ kind > then the date clauses still apply', () => {
+    // The kind narrows the filter; it must not replace what was there.
+    const filter = activeQuestFilter(new Date('2026-09-02T00:00:00.000Z'), {
+      questType: 'ggq',
+    });
+
+    expect(filter.publication_status).toEqual({ $ne: 'draft' });
+    expect(filter.status).toEqual({ $ne: 'close' });
+    expect(Array.isArray(filter.$and)).toBe(true);
+  });
+});

@@ -79,6 +79,60 @@ describe("right sub banner slot", () => {
   });
 });
 
+/**
+ * GGQ is the monthly campaign and runs one at a time. A sponsor quest is a
+ * different product — its own leaderboard, its own prizes — so it runs
+ * alongside GGQ and alongside other sponsor quests on purpose, and the API's
+ * window rule narrows by this field.
+ *
+ * Absent already means GGQ on the server, for every quest that predates the
+ * field. So the field is sent ONLY for a sponsor quest: sending "ggq"
+ * explicitly would change the replay identity of every ordinary create for no
+ * gain.
+ */
+describe("quest kind", () => {
+  const base = {
+    requestKey: "quest-media:kind",
+    campaignRevision: 0,
+    configRevision: 0,
+    startDate: "2026-07-01T02:30:00.000Z",
+    endDate: "2026-07-31T15:15:00.000Z",
+    facebookPage: "",
+    facebookPost: "",
+    line: "",
+    ...REQUIRED_ONLY,
+  };
+
+  it("given a sponsor quest > then the kind is sent", () => {
+    const form = buildQuestCampaignFormData({ ...base, questType: "sponsor" });
+
+    expect(form.get("quest_type")).toBe("sponsor");
+  });
+
+  it("given an ordinary GGQ > then no kind is sent", () => {
+    expect(buildQuestCampaignFormData(base).has("quest_type")).toBe(false);
+    expect(
+      buildQuestCampaignFormData({ ...base, questType: "ggq" }).has(
+        "quest_type",
+      ),
+    ).toBe(false);
+  });
+
+  it("given a GGQ > then the replay fingerprint is unchanged by the new field", () => {
+    // A changed fingerprint on every existing quest would make the first save
+    // after deploy look like a different command.
+    expect(questCampaignFingerprint({ ...base, questType: "ggq" })).toBe(
+      questCampaignFingerprint(base),
+    );
+  });
+
+  it("given a sponsor quest > then it is a different command from the same GGQ", () => {
+    expect(
+      questCampaignFingerprint({ ...base, questType: "sponsor" }),
+    ).not.toBe(questCampaignFingerprint(base));
+  });
+});
+
 describe("questCampaignFormData", () => {
   it("sends command identity and only multipart File values for all four banners", () => {
     const banners = {

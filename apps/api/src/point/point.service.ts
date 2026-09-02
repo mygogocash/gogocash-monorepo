@@ -122,6 +122,7 @@ import {
   overlappingQuestFilter,
   questWindowOverlapConflict,
 } from './quest-window-overlap';
+import { normalizeQuestType, questWindowOverlapScope } from './quest-type';
 import { questCoveringRangeFilter } from './quest-range-containment';
 import {
   QUEST_DIRECT_CREATE_DISABLED,
@@ -1508,12 +1509,22 @@ export class PointService {
     };
   }
 
+  /**
+   * Pinned to GGQ. Both callers are money-path — the public leaderboard and
+   * the frozen payout manifest — and both take the newest quest covering the
+   * range. A sponsor quest covering the same dates would usually be newer, so
+   * an unpinned lookup would hand the monthly campaign's leaderboard and
+   * payout to a sponsor quest. Sponsor leaderboards are resolved by quest id,
+   * never by date range.
+   */
   private async findPublishedQuestCoveringRange(
     startDate: string,
     endDate: string,
   ) {
     return this.questModel
-      .findOne(questCoveringRangeFilter(startDate, endDate))
+      .findOne(
+        questCoveringRangeFilter(startDate, endDate, { questType: 'ggq' }),
+      )
       .sort({ start_date: -1, _id: -1 })
       .lean();
   }
@@ -3062,15 +3073,42 @@ export class PointService {
     // the newest by start_date, the older one would vanish from the app with
     // no error raised anywhere. Checked before media upload and persistence so
     // a rejected window never leaves an orphaned banner in storage.
-    const overlapping = (await this.questModel
-      .findOne(
-        overlappingQuestFilter(
-          new Date(createQuestDto.start_date),
-          new Date(createQuestDto.end_date),
-          { excludeQuestId: questId },
-        ),
-      )
-      .lean()) as { name?: unknown } | null;
+    // Narrowed to the quest KIND. A sponsor quest buys its own competition
+    // and runs alongside the monthly campaign on purpose, so its scope is
+    // null and the check is skipped outright rather than run against a filter
+    // built to match nothing.
+    // The kind is fixed at creation. An EDIT reads the stored kind and
+    // ignores whatever the request claims: relabelling a live GGQ as a sponsor
+    // quest would exempt it from this very rule, and two GGQs live at once is
+    // the silent failure the rule exists to stop.
+    // `questId` is minted for a create too, so the create/edit split has to
+    // come from `isCreateRequest` — keying on the id would read a stored kind
+    // that does not exist yet and land every sponsor create back on GGQ.
+    const storedQuestType = isCreateRequest
+      ? null
+      : await this.questModel
+          .findOne({ _id: questId })
+          .select('quest_type')
+          .lean();
+    const questType = isCreateRequest
+      ? normalizeQuestType(
+          (createQuestDto as { quest_type?: unknown }).quest_type,
+        )
+      : normalizeQuestType(
+          (storedQuestType as { quest_type?: unknown } | null)?.quest_type,
+        );
+    const overlapScope = questWindowOverlapScope(questType);
+    const overlapping = overlapScope
+      ? ((await this.questModel
+          .findOne(
+            overlappingQuestFilter(
+              new Date(createQuestDto.start_date),
+              new Date(createQuestDto.end_date),
+              { excludeQuestId: questId, scope: overlapScope },
+            ),
+          )
+          .lean()) as { name?: unknown } | null)
+      : null;
     if (overlapping) {
       throw questWindowOverlapConflict(
         typeof overlapping.name === 'string' ? overlapping.name : null,
@@ -3230,6 +3268,13 @@ export class PointService {
         createQuestDto.start_date,
         createQuestDto.end_date,
       );
+      // Only written for a sponsor quest. Absent already reads as GGQ, and
+      // `questMediaPayloadHash` hashes `JSON.stringify(questPatch)` — writing
+      // the default kind would change the replay identity of every ordinary
+      // create for no gain.
+      if (questType === 'sponsor') {
+        questPatch.quest_type = 'sponsor';
+      }
     }
     if (qaMarker) questPatch.qa_marker = qaMarker;
     if (taskV2TaskIdentityChange) {
@@ -3394,7 +3439,7 @@ export class PointService {
 
   async getQuestOpen() {
     const quest = await this.questModel
-      .findOne(activeQuestFilter())
+      .findOne(activeQuestFilter(new Date(), { questType: 'ggq' }))
       .sort({ start_date: -1, _id: -1 })
       .populate({ path: 'tasks.offer', select: QUEST_TASK_OFFER_SELECT })
       .lean();
@@ -3446,7 +3491,7 @@ export class PointService {
 
   async getQuestSocial(userId: string) {
     const quest = await this.questModel
-      .findOne(activeQuestFilter())
+      .findOne(activeQuestFilter(new Date(), { questType: 'ggq' }))
       .sort({ start_date: -1, _id: -1 })
       .lean();
     if (!quest) {
@@ -3472,7 +3517,7 @@ export class PointService {
     const quest = await this.questModel
       .findOne({
         $and: [
-          activeQuestFilter(),
+          activeQuestFilter(new Date(), { questType: 'ggq' }),
           {
             $or: [
               { reward_model: { $exists: false } },

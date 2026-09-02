@@ -163,6 +163,11 @@ import {
 type CampaignDraft = {
   /** Operator label. Suggested from the start date, never forced. */
   name: string;
+  /**
+   * GoGoQuest or a sponsor quest. Fixed at creation on the server, so this is
+   * only editable while creating — see `quest-type.ts` in the API.
+   */
+  questType: "ggq" | "sponsor";
   startDate: string;
   endDate: string;
   facebookPage: string;
@@ -346,6 +351,7 @@ function customerTaskWording(
 function makeCampaignDraft(quest?: ResponseQuestDate | null): CampaignDraft {
   return {
     name: quest?.name ?? "",
+    questType: quest?.quest_type === "sponsor" ? "sponsor" : "ggq",
     startDate: toBangkokDateTimeInput(quest?.start_date),
     endDate: toBangkokDateTimeInput(quest?.end_date),
     facebookPage: sanitizeQuestCampaignText(quest?.facebook_page),
@@ -1252,6 +1258,7 @@ export default function QuestTable({
         name: questNameForSave,
         startDate: bangkokDateTimeInputToISOString(campaignDraft.startDate),
         endDate: bangkokDateTimeInputToISOString(campaignDraft.endDate),
+        questType: campaignDraft.questType,
         facebookPage: campaignDraft.facebookPage,
         facebookPost: campaignDraft.facebookPost,
         line: campaignDraft.line,
@@ -2372,6 +2379,60 @@ export default function QuestTable({
                 <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
                   Only your team sees this — customers never do. Filled in from
                   the start date; change it to anything you like.
+                </p>
+              </section>
+
+              {/*
+                GoGoQuest runs one at a time; sponsor quests run alongside it
+                and alongside each other. The server fixes the kind when the
+                quest is created — relabelling a live GoGoQuest would exempt it
+                from the one-at-a-time rule — so this is a plain read-out once
+                the quest exists.
+
+                Deliberately unstyled beyond the surrounding form: the design
+                for this belongs to the UX round, not to the rule that makes it
+                possible.
+              */}
+              <section className="mb-6">
+                <label
+                  htmlFor="quest-campaign-type"
+                  className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Quest kind
+                </label>
+                {creatingNew ? (
+                  <select
+                    id="quest-campaign-type"
+                    aria-label="Quest kind"
+                    value={campaignDraft.questType}
+                    onChange={(event) =>
+                      setCampaignDraft((draft) => ({
+                        ...draft,
+                        questType:
+                          event.target.value === "sponsor" ? "sponsor" : "ggq",
+                      }))
+                    }
+                    className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
+                  >
+                    <option value="ggq">
+                      GoGoQuest — the monthly campaign
+                    </option>
+                    <option value="sponsor">Sponsor quest</option>
+                  </select>
+                ) : (
+                  <p
+                    data-testid="quest-campaign-type"
+                    className="flex h-11 items-center text-sm text-gray-700 dark:text-gray-300"
+                  >
+                    {campaignDraft.questType === "sponsor"
+                      ? "Sponsor quest"
+                      : "GoGoQuest — the monthly campaign"}
+                  </p>
+                )}
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  {creatingNew
+                    ? "Only one GoGoQuest can run at a time. Sponsor quests can run alongside it, and alongside each other."
+                    : "Set when the quest was created and cannot be changed."}
                 </p>
               </section>
 
