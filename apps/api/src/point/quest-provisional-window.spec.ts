@@ -1,7 +1,6 @@
 import {
   buildQuestProvisionalWindow,
   graceOutlastsPayout,
-  rankPayoutFiresAt,
 } from './quest-provisional-window';
 
 describe('buildQuestProvisionalWindow', () => {
@@ -83,33 +82,39 @@ describe('buildQuestProvisionalWindow', () => {
 });
 
 /*
- * The rank-payout cron is `@Cron('0 1 0 7 * *')` — 00:01 on the 7th, SERVER time
- * (UTC). Grace that runs past it means the frozen payout manifest is computed
- * from standings the board is still changing underneath.
+ * Grace must close before the prize is worked out.
+ *
+ * The payout date is the QUEST'S own: end date + the delay the prize step asks
+ * for (`questPayoutDueAt`). Grace that runs past it means the frozen payout
+ * manifest is computed from standings the board is still changing underneath.
  *
  * This is not hypothetical: "seven days after month end" is the obvious reading
- * of the product rule, and for a Bangkok month it lands SEVEN HOURS PAST the
- * cron. The natural default is the wrong one.
+ * of the product rule, and a seven-day grace on a quest paying seven days after
+ * it ends lands on exactly the same instant — a tie the board loses.
  */
 describe('graceOutlastsPayout', () => {
-  it('given the intuitive 7-day grace > then it runs PAST the payout cron', () => {
+  const augustQuest = {
+    end_date: new Date('2026-08-31T17:00:00.000Z'),
+    reward_distribution_mode: 'after_days',
+    reward_distribution_delay_days: 7,
+  };
+
+  it('given a grace as long as the payout delay > then it runs to the payout instant', () => {
     const w = buildQuestProvisionalWindow({
       month: '2026-08',
       graceDays: 7,
       state: 'live',
     });
 
-    // 31 Aug 17:00Z + 7d = 7 Sep 17:00Z, but the cron fires 7 Sep 00:01Z.
+    // 31 Aug 17:00Z + 7d, from both sides. A tie still freezes the manifest
+    // against a board that accepted arrivals up to that same moment.
     expect(w.arrival_grace_end_at).toEqual(
       new Date('2026-09-07T17:00:00.000Z'),
     );
-    expect(rankPayoutFiresAt('2026-08')).toEqual(
-      new Date('2026-09-07T00:01:00.000Z'),
-    );
-    expect(graceOutlastsPayout(w, '2026-08')).toBe(true);
+    expect(graceOutlastsPayout(w, augustQuest)).toBe(true);
   });
 
-  it('given 6 days > then grace closes before the cron fires', () => {
+  it('given a grace shorter than the payout delay > then it closes first', () => {
     const w = buildQuestProvisionalWindow({
       month: '2026-08',
       graceDays: 6,
@@ -119,6 +124,38 @@ describe('graceOutlastsPayout', () => {
     expect(w.arrival_grace_end_at).toEqual(
       new Date('2026-09-06T17:00:00.000Z'),
     );
-    expect(graceOutlastsPayout(w, '2026-08')).toBe(false);
+    expect(graceOutlastsPayout(w, augustQuest)).toBe(false);
+  });
+
+  it('given a quest paid by hand > then there is no scheduled freeze to outrun', () => {
+    // The operator picks the moment and can see the board when they do. There
+    // is no cron racing the grace tail, so this guard has nothing to refuse.
+    const w = buildQuestProvisionalWindow({
+      month: '2026-08',
+      graceDays: 30,
+      state: 'live',
+    });
+
+    expect(
+      graceOutlastsPayout(w, {
+        ...augustQuest,
+        reward_distribution_mode: 'manual',
+      }),
+    ).toBe(false);
+  });
+
+  it('given a quest that pays the day it ends > then any grace at all outlasts it', () => {
+    const w = buildQuestProvisionalWindow({
+      month: '2026-08',
+      graceDays: 1,
+      state: 'live',
+    });
+
+    expect(
+      graceOutlastsPayout(w, {
+        end_date: augustQuest.end_date,
+        reward_distribution_mode: 'campaign_end',
+      }),
+    ).toBe(true);
   });
 });

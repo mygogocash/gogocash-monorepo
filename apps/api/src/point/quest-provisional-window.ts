@@ -17,6 +17,11 @@
  * boundaries are plain arithmetic rather than a timezone library.
  */
 
+import {
+  questPayoutDueAt,
+  type QuestPayoutScheduleInput,
+} from './quest-payout-schedule';
+
 const BANGKOK_UTC_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 export const TRACKED_PENDING_POLICY = 'tracked_pending_v1';
@@ -35,8 +40,9 @@ export type QuestProvisionalWindowInput = {
   month: string;
   /**
    * Days after the month ends during which a late-arriving conversion still
-   * scores to that month. Must land before the rank-payout cron fires at 00:01
-   * on the 7th, or prizes are computed from a board still taking arrivals.
+   * scores to that month. Must close before the quest's own prize is worked
+   * out — see `graceOutlastsPayout` — or prizes are computed from a board
+   * still taking arrivals.
    */
   graceDays: number;
   state: 'shadow' | 'live';
@@ -93,26 +99,28 @@ export function buildQuestProvisionalWindow(
 }
 
 /**
- * When the rank-payout cron fires for a month: 00:01 on the 7th of the FOLLOWING
- * month, per `@Cron('0 1 0 7 * *')` in withdraw/tasksService.
+ * Does the grace tail run past the moment the prize is worked out?
  *
- * Grace that outlasts the payout means prizes are computed from a board still
- * accepting arrivals — the manifest freezes against one set of standings and the
- * board keeps moving underneath it.
+ * The payout instant is the QUEST's own — its end date plus the delay the prize
+ * step asks for — so this asks the one question that matters: is the board
+ * still accepting arrivals when the winner list is frozen? Grace that outlasts
+ * the payout means prizes are computed from standings that keep moving
+ * underneath the manifest.
+ *
+ * A tie counts as outlasting. Grace ending at the same instant the payout runs
+ * is a race between a cron and a conversion, and the money is on the wrong side
+ * of it.
+ *
+ * No due date means nothing scheduled to outrun: a quest paid by hand is paid
+ * at a moment the operator chooses, with the board in front of them.
  */
-export function rankPayoutFiresAt(month: string): Date {
-  const match = /^(\d{4})-(\d{2})$/.exec(month.trim());
-  if (!match) throw new Error(`Month must be YYYY-MM, received "${month}".`);
-  const year = Number(match[1]);
-  const monthIndex = Number(match[2]) - 1;
-  return new Date(Date.UTC(year, monthIndex + 1, 7, 0, 1, 0, 0));
-}
-
 export function graceOutlastsPayout(
   window: QuestProvisionalWindow,
-  month: string,
+  quest: QuestPayoutScheduleInput,
 ): boolean {
-  return window.arrival_grace_end_at >= rankPayoutFiresAt(month);
+  const dueAt = questPayoutDueAt(quest);
+  if (!dueAt) return false;
+  return window.arrival_grace_end_at >= dueAt;
 }
 
 function bangkokMidnight(year: number, monthIndex: number, day: number): Date {
