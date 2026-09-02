@@ -125,6 +125,8 @@ describe("full landing-page terms markdown", () => {
     expect(currentPrivacyNoticeMarkdown).not.toContain("**Version:** 3.0");
   });
 
+  // Position recorded in docs/legal/thai-alignment/pdpa-section-41-dpo-assessment.md
+  // (#2224). Invert these assertions only if that record changes to "appointed".
   it("uses a neutral privacy contact because GoGoCash has not appointed a DPO", () => {
     expect(currentPrivacyNoticeMarkdown).toContain("### 2.1 Privacy contact");
     expect(currentPrivacyNoticeMarkdown).toContain(

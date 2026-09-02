@@ -178,13 +178,40 @@ decision — this draft deliberately does not pick.
 
 ---
 
+## C-05 — §2.1 is silent on section 41 while the programme record said "appointed"
+
+Three sources disagreed (#2224). `EPIC.md` listed "Option A (appointed)"; live 3.1 §2.1 is headed "Privacy contact" and drops the appointment sentence; `apps/app/src/legal/legalMarkdown.integration.test.ts:128` pins "has not appointed a DPO". The counsel draft still carried both options.
+
+Resolved on the facts in [`../pdpa-section-41-dpo-assessment.md`](../pdpa-section-41-dpo-assessment.md): 760 registered data subjects at 2026-07-28 against the 100,000 large-scale threshold, and §4.6 declares no section 26 collection. Position recorded: **not appointed, privacy contact maintained** (Option B). `EPIC.md` and the counsel draft now say the same. The live heading is already right. The body should state the assessment rather than stay silent, so a data subject can see the section 41 question was considered.
+
+**EN — before** (3.1)
+
+For privacy and data subject requests, contact us at **dpo@gogocash.co** or at the registered address above, marked for the attention of the privacy contact.
+
+**EN — after**
+
+We have assessed our processing against PDPA section 41 and concluded that we are not currently required to appoint a Data Protection Officer. We nonetheless maintain a dedicated privacy contact at **dpo@gogocash.co** or at the registered address above, marked for the attention of the privacy contact, and we review this assessment whenever our processing activities materially change.
+
+**TH — before** (3.1)
+
+สำหรับเรื่องความเป็นส่วนตัวและการใช้สิทธิของเจ้าของข้อมูล โปรดติดต่อเราที่ **dpo@gogocash.co** หรือตามที่อยู่จดทะเบียนข้างต้น โดยระบุถึงผู้รับผิดชอบด้านความเป็นส่วนตัว
+
+**TH — after**
+
+เราได้ประเมินกิจกรรมการประมวลผลของเราตามมาตรา 41 แล้ว และเห็นว่าปัจจุบันเรายังไม่มีหน้าที่ต้องแต่งตั้งเจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคล อย่างไรก็ดี เราจัดให้มีช่องทางติดต่อเฉพาะด้านความเป็นส่วนตัวที่ **dpo@gogocash.co** หรือตามที่อยู่จดทะเบียนข้างต้น โดยระบุถึงผู้รับผิดชอบด้านความเป็นส่วนตัว และเราจะทบทวนการประเมินนี้ทุกครั้งที่กิจกรรมการประมวลผลของเราเปลี่ยนแปลงอย่างมีนัยสำคัญ
+
+Test impact: `legalMarkdown.integration.test.ts:134` asserts the bundled notice never contains "Data Protection Officer". That pins the 3.1 bundle and is untouched by a Legal Management 3.2 publish. If 3.2 is ever re-bundled, relax that one assertion to the appointment sentence ("appointed a Data Protection Officer"), which the neighbouring assertions already cover.
+
+Open: ‹‹COUNSEL CONFIRM›› the assessment, and whether the 1,410,613 legacy MyCashBack rows are "data subjects" for the threshold. If they are, the answer flips to Option A and this item is withdrawn.
+
+---
+
 ## Still open, not yet drafted
 
 | Item | Why it is not in this draft |
 | --- | --- |
 | §11 cross-border table | All eight rows are `‹‹CONFIRM››` placeholders. Needs the destination audit finished (PostHog defaults to **US**, SaltEdge is **EU**, Involve **MY/SG**, LINE **JP**), plus the Railway region and R2 jurisdiction, which are not pinned anywhere in the repo |
 | Processor / vendor table | Around fourteen live processors appear absent from it — most importantly **SaltEdge** (open banking) — while it lists **Stripe**, which `STRIPE_BILLING_ENABLED=false` says is not in use. Needs verification per processor before redlining |
-| §2.1 DPO | `EPIC.md` says appointed; live 3.1 says "Privacy contact"; `legalMarkdown.integration.test.ts:128` pins "has not appointed a DPO"; the draft still ships both Option A and Option B. Blocked on the founder answer and the data-subject count |
 | §6 legitimate-interest summary | The notice offers a summary of the balancing assessment for rows 4, 8, 9, 11, 14. No such assessment exists in the repo. Either write it or stop offering it |
 | Rights §13.4 / 13.7 / 13.8 | Objection, restriction and rectification-as-request have no endpoint. Either build them or qualify the notice |
 | Retention rows generally | Declared 2y / 5y / 24m windows need reconciling against actual TTLs and purge jobs |
