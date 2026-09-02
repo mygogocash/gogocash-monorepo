@@ -2630,7 +2630,7 @@ export class OfferService implements OnApplicationBootstrap {
 
   async getOfferExtraPoint() {
     const quest = await this.questModel
-      .findOne(activeQuestFilter())
+      .findOne(activeQuestFilter(new Date(), { questType: 'ggq' }))
       .sort({ start_date: -1, _id: -1 })
       .lean();
     const tasks = ((quest as any)?.tasks ?? [])

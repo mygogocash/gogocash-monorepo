@@ -15,6 +15,7 @@ import {
   QuestRevisionPublishPreflight,
 } from './quest-revision-readiness';
 import { Quest } from './schemas/quest.schema';
+import { normalizeQuestType, questWindowOverlapScope } from './quest-type';
 
 const ACTIVE_APPROVED_OFFER_FILTER = {
   disabled: { $ne: true },
@@ -199,14 +200,22 @@ export class QuestRevisionPreflightService {
         : Promise.resolve([]);
 
     const draftId = objectId(draft._id);
-    const overlapLookup = windowIsValid
-      ? this.questModel.exists({
-          ...(draftId ? { _id: { $ne: draftId } } : {}),
-          publication_status: { $ne: 'draft' },
-          start_date: { $lte: end },
-          end_date: { $gte: start },
-        })
-      : Promise.resolve(null);
+    // Same narrowing as the create and revision paths: a sponsor quest may
+    // cover the same dates as the monthly campaign on purpose, so its scope is
+    // null and the lookup is skipped entirely.
+    const overlapScope = questWindowOverlapScope(
+      normalizeQuestType((draft as { quest_type?: unknown }).quest_type),
+    );
+    const overlapLookup =
+      windowIsValid && overlapScope
+        ? this.questModel.exists({
+            ...overlapScope,
+            ...(draftId ? { _id: { $ne: draftId } } : {}),
+            publication_status: { $ne: 'draft' },
+            start_date: { $lte: end },
+            end_date: { $gte: start },
+          })
+        : Promise.resolve(null);
 
     const [source, activeOffers, overlap] = await Promise.all([
       sourceLookup,

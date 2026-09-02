@@ -26,6 +26,20 @@ export class CreateQuestDto {
   @IsString()
   _id?: string;
 
+  /**
+   * What KIND of campaign this is — see `quest-type.ts`.
+   *
+   * Read only when CREATING. The kind is fixed at creation, because
+   * relabelling a live GGQ as a sponsor quest would exempt it from the window
+   * rule and let two monthly campaigns run at once. An edit that sends this
+   * is ignored rather than refused: older admin builds do not send it at all,
+   * and a refusal would break them.
+   */
+  @ApiProperty({ enum: ['ggq', 'sponsor'], required: false })
+  @IsOptional()
+  @IsIn(['ggq', 'sponsor'])
+  quest_type?: 'ggq' | 'sponsor';
+
   @ApiProperty({ example: 'quest-media:8c296a30-53c0-4de6-87df-b99d984d791a' })
   @IsString()
   @Matches(/^[A-Za-z0-9][A-Za-z0-9:._/-]{7,255}$/)

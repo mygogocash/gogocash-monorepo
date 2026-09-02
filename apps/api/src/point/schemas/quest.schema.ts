@@ -276,6 +276,16 @@ export class Quest {
   reward_model?: 'legacy_v1' | 'task_v2';
 
   /**
+   * What KIND of campaign this is. See `quest-type.ts`.
+   *
+   * Absent means GGQ — every quest that predates the field is one, and reading
+   * it that way avoids a migration that would have to touch every row of a
+   * money-path collection to change nothing.
+   */
+  @Prop({ type: String, required: false, enum: ['ggq', 'sponsor'] })
+  quest_type?: 'ggq' | 'sponsor';
+
+  /**
    * Offers whose BACKUP row this Quest switches off.
    *
    * Backup rows are computed from the live Offer catalogue rather than stored

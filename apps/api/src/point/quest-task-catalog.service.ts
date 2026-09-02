@@ -440,7 +440,7 @@ export class QuestTaskCatalogService {
   private async resolveActiveCatalog(): Promise<ResolvedCatalog> {
     const now = new Date();
     const quest = (await this.questModel
-      .findOne(activeQuestFilter(now))
+      .findOne(activeQuestFilter(now, { questType: 'ggq' }))
       .sort({ start_date: -1, _id: -1 })
       .lean()) as QuestRecord | null;
     if (!quest) {

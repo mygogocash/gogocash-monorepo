@@ -25,6 +25,12 @@ export type QuestCampaignFormInput = QuestCampaignBannerDraft & {
   facebookPage: string;
   facebookPost: string;
   line: string;
+  /**
+   * What KIND of campaign this is. Only meaningful when CREATING — the server
+   * fixes the kind at creation, because relabelling a live GGQ as a sponsor
+   * quest would exempt it from the one-at-a-time window rule.
+   */
+  questType?: "ggq" | "sponsor";
 };
 
 export type QuestCampaignRequest = {
@@ -234,6 +240,9 @@ export function questCampaignFingerprint(
     facebookPage: input.facebookPage,
     facebookPost: input.facebookPost,
     line: input.line,
+    // Omitted for GGQ, so the fingerprint of every existing quest is untouched
+    // by the field's arrival.
+    ...(input.questType === "sponsor" ? { questType: "sponsor" } : {}),
     files,
   });
 }
@@ -264,6 +273,10 @@ export function buildQuestCampaignFormData(
   if (name) form.append("name", name);
   form.append("start_date", input.startDate);
   form.append("end_date", input.endDate);
+  // Sent only for a sponsor quest. Absent already means GGQ on the server, so
+  // sending "ggq" explicitly would change the replay identity of every
+  // ordinary create and buy nothing.
+  if (input.questType === "sponsor") form.append("quest_type", "sponsor");
   form.append("facebook_page", sanitizeQuestCampaignText(input.facebookPage));
   form.append("facebook_post", sanitizeQuestCampaignText(input.facebookPost));
   form.append("line", sanitizeQuestCampaignText(input.line));

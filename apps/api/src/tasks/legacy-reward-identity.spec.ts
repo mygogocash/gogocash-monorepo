@@ -15,7 +15,13 @@ describe('legacy reward identities', () => {
     expect(isLegacyRewardModel('task_v2')).toBe(false);
     expect(isLegacyRewardModel('future_v3')).toBe(false);
 
+    // Pinned to GGQ. Both callers pay real money out of a CLOSED quest —
+    // the special-point round and the rank payout — using machinery built for
+    // the monthly campaign. Sponsor payouts are not designed yet, so a sponsor
+    // quest that reached payout-ready state must not fall into this path by
+    // accident. Unpinning is a deliberate act when sponsor payouts are built.
     expect(legacyQuestRewardFilter()).toEqual({
+      quest_type: { $in: ['ggq', null] },
       $or: [
         { reward_model: { $exists: false } },
         { reward_model: 'legacy_v1' },

@@ -106,7 +106,12 @@ describe('QuestRevisionPreflightService', () => {
       disabled: { $ne: true },
       status: { $nin: ['pending_review', 'rejected'] },
     });
+    // Narrowed to the quest KIND. A revision inherits the kind of the quest it
+    // revises, and only another GGQ may block a GGQ's window — sponsor quests
+    // cover the same dates on purpose. `$in: [..., null]` because every quest
+    // that predates the field is a GGQ.
     expect(questModel.exists).toHaveBeenNthCalledWith(2, {
+      quest_type: { $in: ['ggq', null] },
       _id: { $ne: draft._id },
       publication_status: { $ne: 'draft' },
       start_date: { $lte: draft.end_date },

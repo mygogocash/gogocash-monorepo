@@ -1,3 +1,5 @@
+import { questTypeMatch } from '../point/quest-type';
+
 import { QueryFilter } from 'mongoose';
 import type { Quest } from '../point/schemas/quest.schema';
 import { createHash } from 'node:crypto';
@@ -19,6 +21,12 @@ export function isLegacyRewardModel(value: unknown): boolean {
 
 export function legacyQuestRewardFilter(): QueryFilter<Quest> {
   return {
+    // Pinned to GGQ. Both callers move real money out of a CLOSED quest — the
+    // special-point round and the rank payout — through machinery written for
+    // the monthly campaign. Sponsor quests get their own payout path; until
+    // that exists, one reaching payout-ready state must not be swept up here.
+    // Unpinning is a deliberate act, not a side effect.
+    ...questTypeMatch('ggq'),
     $or: [{ reward_model: { $exists: false } }, { reward_model: 'legacy_v1' }],
   } as QueryFilter<Quest>;
 }

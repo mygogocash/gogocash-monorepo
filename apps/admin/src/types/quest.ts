@@ -363,6 +363,11 @@ export interface ResponseQuestDate {
   campaign_revision?: number;
   config_revision?: number;
   reward_model?: QuestRewardModel;
+  /**
+   * GoGoQuest or a sponsor quest. Absent means GoGoQuest — every quest that
+   * predates the field is one.
+   */
+  quest_type?: "ggq" | "sponsor";
   timezone?: "Asia/Bangkok";
   audience?: QuestAudience;
   reward_caps?: QuestRewardCaps;
