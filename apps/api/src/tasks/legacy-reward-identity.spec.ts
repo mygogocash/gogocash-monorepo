@@ -2,6 +2,7 @@ import {
   isLegacyRewardModel,
   legacyPurchasePointKey,
   legacyQuestRewardFilter,
+  questRankPayoutFilter,
   legacyRankPayoutKey,
   legacySyntheticConversionId,
   legacySocialPayoutKey,
@@ -27,6 +28,24 @@ describe('legacy reward identities', () => {
         { reward_model: 'legacy_v1' },
       ],
     });
+  });
+
+  /**
+   * The RANK prize is the one thing every quest has in the same shape: a table
+   * of positions and amounts, paid once the quest closes.
+   *
+   * It gets its own eligibility filter because the payer already works on ONE
+   * named quest — it reads a frozen, human-attested winner list keyed by that
+   * quest id and pays that quest's own prize table, with idempotency keys that
+   * carry the quest id. Nothing in that machinery is specific to a quest KIND
+   * or to a scoring model; only the filter in front of it was.
+   *
+   * Deliberately NOT the same filter as the special-point round. That round is
+   * legacy economics belonging to the monthly campaign, and widening it would
+   * be a second money path changed as a side effect of this one.
+   */
+  it('lets the rank prize be paid for any quest, on its own numbers', () => {
+    expect(questRankPayoutFilter()).toEqual({});
   });
 
   it('builds deterministic store-specific recipient identities', () => {

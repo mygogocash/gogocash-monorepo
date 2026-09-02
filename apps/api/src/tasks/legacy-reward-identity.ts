@@ -21,14 +21,39 @@ export function isLegacyRewardModel(value: unknown): boolean {
 
 export function legacyQuestRewardFilter(): QueryFilter<Quest> {
   return {
-    // Pinned to GGQ. Both callers move real money out of a CLOSED quest — the
-    // special-point round and the rank payout — through machinery written for
-    // the monthly campaign. Sponsor quests get their own payout path; until
-    // that exists, one reaching payout-ready state must not be swept up here.
-    // Unpinning is a deliberate act, not a side effect.
+    // Pinned to GGQ, and to legacy economics. Its remaining caller is the
+    // special-point round, which pays a bonus defined by the monthly
+    // campaign's own rules out of a CLOSED quest. A sponsor quest has no such
+    // round, so one reaching payout-ready state must not be swept up here.
+    //
+    // The RANK prize moved to `questRankPayoutFilter` below. Widening this one
+    // would have changed the special-point round as a side effect of a decision
+    // that was only ever about prizes.
     ...questTypeMatch('ggq'),
     $or: [{ reward_model: { $exists: false } }, { reward_model: 'legacy_v1' }],
   } as QueryFilter<Quest>;
+}
+
+/**
+ * Which quests may have their RANK prize paid.
+ *
+ * Empty on purpose: eligibility for a prize is about the STATE of a quest, not
+ * its kind or its scoring. The caller already requires closed, reconciled at
+ * the current version, an un-run payout, a matching config checksum and a due
+ * distribution schedule — and then pays from a frozen, human-attested winner
+ * list keyed by that quest id, with idempotency keys that carry the quest id
+ * and rank. Every one of those is per quest already.
+ *
+ * So a sponsor quest pays by exactly the same rules as the monthly campaign,
+ * counted on its own board. Founder call 2026-09-02: same logic, worked out
+ * separately per quest — the same shape as one quest page serving every quest
+ * while each supplies its own tasks.
+ *
+ * A function rather than a bare constant so the intent is greppable and the
+ * next person adding a condition has an obvious home for it.
+ */
+export function questRankPayoutFilter(): QueryFilter<Quest> {
+  return {} as QueryFilter<Quest>;
 }
 
 export function legacyPurchasePointKey(

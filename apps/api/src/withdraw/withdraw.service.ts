@@ -157,9 +157,9 @@ import {
   requireTrimmedString,
 } from 'src/common/mongo-query';
 import {
-  legacyQuestRewardFilter,
   legacyRankPayoutKey,
   legacySyntheticConversionId,
+  questRankPayoutFilter,
 } from 'src/tasks/legacy-reward-identity';
 import {
   assertLegacyRewardManifest,
@@ -5731,7 +5731,11 @@ export class WithdrawService {
       legacy_payout_reconciliation_version: 1,
       legacy_rank_payout_completed_at: { $exists: false },
       $and: [
-        legacyQuestRewardFilter(),
+        // Any quest, on its own numbers. Everything that makes this safe is
+        // already per quest: the closed status above, the reconciliation
+        // version, the config checksum checked below, the frozen winner list
+        // keyed by this quest id, and payout keys that carry quest id + rank.
+        questRankPayoutFilter(),
         {
           $or: [
             { reward_distribution_mode: { $exists: false } },
