@@ -1,6 +1,6 @@
 import { Image as ExpoImage } from "expo-image";
 import { Link, useRouter } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   BadgePercent as BadgePercentIcon,
   Banknote as BanknoteIcon,
@@ -10,6 +10,7 @@ import {
   Shirt as ShirtIcon,
   ShoppingBag as ShoppingBagIcon,
   Share2 as ShareIcon,
+  Trophy as TrophyIcon,
 } from "@mobile/theme/icons";
 import {
   AppState,
@@ -66,13 +67,16 @@ import {
 } from "@mobile/features/frozenShopUx";
 import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
+import { listedRateOutcome } from "@mobile/api/compareRank";
 import {
   mapMerchantOfferToShopDetail,
   type ShopCompetitorRateLabel,
   type TrackingPeriodStep,
 } from "@mobile/api/merchantMapper";
 import { formatPercentValue } from "@mobile/api/offerCashbackFormat";
+import { CompareQuietRow } from "@mobile/screens/compare/CompareQuietRow";
 import { CompareVsCard } from "@mobile/screens/compare/CompareVsCard";
+import { compareCopy } from "@mobile/screens/compareCopy";
 import { getMobileEnv } from "@mobile/config/env";
 import {
   isCompareEnabled,
@@ -960,6 +964,32 @@ export function CustomerShopDetailScreen({
     router.replace(FROZEN_SHOP_HOME_HREF as never);
   }, [merchantResource.error, merchantResource.status, router, tc, toast]);
 
+  // GoGoCompare placement. Both gates must hold; then the LISTED-rate outcome
+  // decides where the comparison lives: a card in the hero when we match or
+  // beat Shopback (plus a "Best rate now" tag on the rail), a quiet line under
+  // the tracking steps when Shopback lists more or our headline is unreadable.
+  const compareLive = useMarketCompareEnabled();
+  const compareVisible = isCompareEnabled() && compareLive;
+  const shopbackLabel = shop.competitorRateLabels?.find(
+    (row) => row.platform === "shopback",
+  );
+  const shopbackView: ShopbackRateView | null = shopbackLabel
+    ? {
+        rate:
+          formatPercentValue(shopbackLabel.net_rate_percent) ??
+          `${shopbackLabel.net_rate_percent}%`,
+        asOf: shopbackLabel.as_of,
+        caveat: shopbackLabel.caveat,
+      }
+    : null;
+  const compareOutcome = listedRateOutcome({
+    cashback: shop.cashback,
+    shopback: shopbackLabel ?? null,
+  });
+  const compareDemoted =
+    compareOutcome === "lose" || compareOutcome === "unknown";
+  const compareRankHref = `/compare?shop=${shop.id}`;
+
   if (merchantResource.status !== "ready") {
     return (
       <CustomerAccountResourceState
@@ -976,7 +1006,16 @@ export function CustomerShopDetailScreen({
 
   const shopPageContent = (
     <>
-      <ShopHero isDesktop={isDesktop} onShopNow={handleShopNow} shop={shop} />
+      <ShopHero
+        compare={
+          compareVisible && !compareDemoted
+            ? { rankHref: compareRankHref, shopback: shopbackView }
+            : null
+        }
+        isDesktop={isDesktop}
+        onShopNow={handleShopNow}
+        shop={shop}
+      />
       <View
         style={[styles.detailGrid, isDesktop ? styles.detailGridDesktop : null]}
       >
@@ -986,8 +1025,22 @@ export function CustomerShopDetailScreen({
             isDesktop ? styles.leftColumnDesktop : null,
           ]}
         >
-          <ShopCashbackRail shop={shop} />
-          <ShopTrackingPeriod shop={shop} />
+          <ShopCashbackRail
+            bestRate={compareVisible && compareOutcome === "win"}
+            shop={shop}
+          />
+          <ShopTrackingPeriod
+            footer={
+              compareVisible && compareDemoted && shopbackView ? (
+                <CompareQuietRow
+                  gogoCashRate={shop.cashback}
+                  rankHref={compareRankHref}
+                  shopback={shopbackView}
+                />
+              ) : null
+            }
+            shop={shop}
+          />
           <ShopReferralCard
             onShare={handleShareReferral}
             referralCopy={referralCopy}
@@ -1149,17 +1202,30 @@ export function CustomerShopDetailScreen({
   );
 }
 
+type ShopbackRateView = {
+  rate: string;
+  asOf: string;
+  caveat: ShopCompetitorRateLabel["caveat"];
+};
+
+type HeroCompare = {
+  rankHref: string;
+  shopback: ShopbackRateView | null;
+};
+
 function ShopHero({
+  compare,
   isDesktop,
   onShopNow,
   shop,
 }: {
+  /** null hides the card — the comparison is demoted or the feature is off. */
+  compare: HeroCompare | null;
   isDesktop: boolean;
   onShopNow: () => void;
   shop: ShopDetail;
 }) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
-  const compareLive = useMarketCompareEnabled();
   const [bannerFailed, setBannerFailed] = useState(false);
   useEffect(() => {
     setBannerFailed(false);
@@ -1168,9 +1234,6 @@ function ShopHero({
     shop.bannerUri && !bannerFailed
       ? { uri: shop.bannerUri }
       : shopBannerAssets[shop.bannerAsset];
-  const shopbackLabel = shop.competitorRateLabels?.find(
-    (row) => row.platform === "shopback",
-  );
 
   return (
     <View style={styles.heroWrap}>
@@ -1205,21 +1268,11 @@ function ShopHero({
         onShopNow={onShopNow}
         shop={shop}
       />
-      {isCompareEnabled() && compareLive ? (
+      {compare ? (
         <CompareVsCard
           gogoCashRate={shop.cashback}
-          rankHref={`/compare?shop=${shop.id}`}
-          shopback={
-            shopbackLabel
-              ? {
-                  rate:
-                    formatPercentValue(shopbackLabel.net_rate_percent) ??
-                    `${shopbackLabel.net_rate_percent}%`,
-                  asOf: shopbackLabel.as_of,
-                  caveat: shopbackLabel.caveat,
-                }
-              : null
-          }
+          rankHref={compare.rankHref}
+          shopback={compare.shopback}
         />
       ) : null}
     </View>
@@ -1333,7 +1386,14 @@ function ShopHeroSummaryCard({
 // Brands with <=5 rates show every row and no control.
 const PRODUCT_RATE_COLLAPSED_LIMIT = 5;
 
-function ShopCashbackRail({ shop }: { shop: ShopDetail }) {
+function ShopCashbackRail({
+  bestRate,
+  shop,
+}: {
+  /** Our listed ceiling matches or beats Shopback's saved rate. */
+  bestRate: boolean;
+  shop: ShopDetail;
+}) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
@@ -1372,6 +1432,18 @@ function ShopCashbackRail({ shop }: { shop: ShopDetail }) {
             <Text style={styles.tagText}>{shop.category}</Text>
           </MotionPressable>
         </Link>
+        {bestRate ? (
+          <View style={styles.extraTag} testID="shop-detail-best-rate-tag">
+            <TrophyIcon
+              color={colors.primaryDark}
+              size={18}
+              strokeWidth={typography.iconStrokeWidth}
+            />
+            <Text style={[styles.tagText, styles.tagStrong]}>
+              {tc(compareCopy.bestRateNow)}
+            </Text>
+          </View>
+        ) : null}
         {shop.showExtraCashbackTag === true ? (
           <View style={styles.extraTag} testID="shop-detail-extra-cashback-tag">
             <Text style={styles.fireIcon}>🔥</Text>
@@ -1444,13 +1516,20 @@ function ShopCashbackRail({ shop }: { shop: ShopDetail }) {
   );
 }
 
-function ShopTrackingPeriod({ shop }: { shop: ShopDetail }) {
+function ShopTrackingPeriod({
+  footer,
+  shop,
+}: {
+  /** Rendered under the steps — the demoted comparison lives here. */
+  footer?: ReactNode;
+  shop: ShopDetail;
+}) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const tc = useCopy();
   return (
     <View style={styles.trackingSection}>
       <Text style={styles.sectionTitle}>{tc("Cashback Tracking Period")}</Text>
-      <View style={styles.trackingRow}>
+      <View style={styles.trackingRow} testID="shop-detail-tracking-row">
         {shop.trackingPeriod.map((step, index) => (
           <TrackingStepItem
             key={step.label}
@@ -1459,6 +1538,7 @@ function ShopTrackingPeriod({ shop }: { shop: ShopDetail }) {
           />
         ))}
       </View>
+      {footer}
     </View>
   );
 }
@@ -1973,17 +2053,6 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       justifyContent: "center",
       minWidth: 126,
       paddingHorizontal: 18,
-    },
-    compareChip: {
-      alignSelf: "flex-start",
-      marginTop: spacing.sm,
-      paddingVertical: spacing.xs,
-    },
-    compareChipText: {
-      color: colors.link,
-      fontFamily: typography.family,
-      fontSize: 14,
-      fontWeight: "600",
     },
     shopNowText: {
       color: colors.white,

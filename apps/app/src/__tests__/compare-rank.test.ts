@@ -8,6 +8,7 @@ import {
   firstMintableCompareItem,
   formatCompareAsOf,
   formatMinorBaht,
+  listedRateOutcome,
   parseCompareRankResponse,
 } from "@mobile/api/compareRank";
 import type { CompareRankedItem } from "@mobile/api/compareRank";
@@ -366,5 +367,55 @@ describe("Compare overlay copy", () => {
     for (const locale of ["th", "vi"] as const) {
       expect(translateCopy(compareCopy.title, locale)).toBe("GoGoCompare");
     }
+  });
+});
+
+// Shop page: listed catalog rate vs Shopback's saved listed rate. This is a
+// different question from gogocashNetBeatsShopback, which compares net baht on
+// a specific sticker price on /compare.
+describe("listedRateOutcome", () => {
+  const shopback = { net_rate_percent: 10 };
+
+  it("wins when our listed rate is higher", () => {
+    expect(listedRateOutcome({ cashback: "12%", shopback })).toBe("win");
+  });
+
+  it("treats an equal listed rate as a win", () => {
+    expect(listedRateOutcome({ cashback: "10%", shopback })).toBe("win");
+  });
+
+  it("loses when Shopback lists more", () => {
+    expect(listedRateOutcome({ cashback: "0.29%", shopback })).toBe("lose");
+  });
+
+  it("is unknown when the headline is the mapper's em-dash sentinel", () => {
+    expect(listedRateOutcome({ cashback: "—", shopback })).toBe("unknown");
+  });
+
+  it("is unknown for a 0% headline", () => {
+    expect(listedRateOutcome({ cashback: "0%", shopback })).toBe("unknown");
+  });
+
+  it("is unknown when the headline does not parse", () => {
+    expect(listedRateOutcome({ cashback: "abc", shopback })).toBe("unknown");
+  });
+
+  // The card and the quiet row both print shop.cashback, so a higher
+  // product-rate ceiling must NOT win the comparison behind its back —
+  // that would claim "Best rate now" beside a headline that loses.
+  it("judges the headline even when a product rate would beat Shopback", () => {
+    expect(listedRateOutcome({ cashback: "5%", shopback })).toBe("lose");
+  });
+
+  it("reports no competitor when Shopback has no saved rate", () => {
+    expect(listedRateOutcome({ cashback: "12%", shopback: null })).toBe(
+      "no_competitor",
+    );
+  });
+
+  it("prefers no competitor over unknown when both sides are missing", () => {
+    expect(listedRateOutcome({ cashback: "—", shopback: null })).toBe(
+      "no_competitor",
+    );
   });
 });

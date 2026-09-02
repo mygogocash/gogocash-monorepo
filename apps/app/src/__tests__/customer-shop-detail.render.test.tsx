@@ -129,6 +129,18 @@ const couponResourceState = vi.hoisted(() => ({
   source: "fixtures" as "fixtures" | "backend",
 }));
 
+// Market chrome is compiled hidden in this harness, so the GoGoCompare card is
+// invisible to every test above. The placement block below flips this on.
+const compareState = vi.hoisted(() => ({ live: false }));
+vi.mock("@mobile/navigation/appChrome", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/navigation/appChrome")>();
+  return {
+    ...actual,
+    useMarketCompareEnabled: () => compareState.live,
+  };
+});
+
 vi.mock("@mobile/account/customerAccountResource", async (importOriginal) => {
   const actual =
     await importOriginal<
@@ -2688,5 +2700,204 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
       expect(session.getSnapshot().mintedShopId).toBeNull();
     });
+  });
+});
+
+// The shop page decides where the GoGoCash-vs-Shopback comparison lives from
+// the LISTED rates: a card in the hero (plus a "Best rate now" tag on the rail)
+// when we match or beat Shopback, one quiet line under the tracking steps when
+// Shopback lists more. Both flags must hold for either to render.
+describe("GoGoCompare placement on the shop page", () => {
+  const SHOP_ID = "6a49f3e6ce2e0da81d6dc375";
+  const RANK_HREF = `/compare?shop=${SHOP_ID}`;
+
+  function liveCompareOffer(input: {
+    ours?: string;
+    shopback?: {
+      platform?: "shopback" | "magpie";
+      rate: number;
+      caveat?: "none" | "in_app_only" | "web_excluded";
+    } | null;
+  }) {
+    merchantResourceState.source = "backend";
+    merchantResourceState.status = "ready";
+    merchantResourceState.data = {
+      _id: SHOP_ID,
+      offer_name: "Shopee Affiliate Program",
+      offer_name_display: "Shopee",
+      ...(input.ours ? { commissions: [{ Commission: input.ours }] } : {}),
+      tracking_link: "https://tracking.example/shopee",
+      ...(input.shopback
+        ? {
+            competitor_rate_labels: [
+              {
+                platform: input.shopback.platform ?? "shopback",
+                net_rate_percent: input.shopback.rate,
+                as_of: "2026-09-01",
+                caveat: input.shopback.caveat ?? "in_app_only",
+              },
+            ],
+          }
+        : {}),
+    };
+  }
+
+  /** True when `later` comes after `earlier` in document order. */
+  const precedes = (earlier: Element, later: Element) =>
+    (earlier.compareDocumentPosition(later) &
+      Node.DOCUMENT_POSITION_FOLLOWING) !==
+    0;
+
+  const expectNothingRendered = () => {
+    expect(screen.queryByText("Compare prices across apps")).toBeNull();
+    expect(screen.queryByTestId("shop-detail-best-rate-tag")).toBeNull();
+    expect(screen.queryByTestId("shop-compare-quiet-row")).toBeNull();
+    expect(screen.queryByText("Rank this shop")).toBeNull();
+    expect(screen.queryByText(/Compare rates/)).toBeNull();
+  };
+
+  beforeEach(() => {
+    // This block runs after ~80 tests that leave platform, auth and resource
+    // state behind; reset the same things the main block's beforeEach does.
+    platformState.OS = "web";
+    vi.restoreAllMocks();
+    couponRedirectMocks.auth.isAuthed = true;
+    couponRedirectMocks.auth.ready = true;
+    merchantResourceState.data = null;
+    merchantResourceState.status = "ready";
+    merchantResourceState.source = "fixtures";
+    couponResourceState.data = null;
+    couponResourceState.status = "empty";
+    couponResourceState.source = "fixtures";
+    compareState.live = true;
+  });
+
+  afterEach(() => {
+    compareState.live = false;
+    vi.unstubAllEnvs();
+  });
+
+  it("lose > Shopback lists more > one quiet line under the tracking steps, card gone from the hero", () => {
+    liveCompareOffer({ ours: "0.29%", shopback: { rate: 10 } });
+    renderScreen();
+
+    expect(screen.queryByText("Compare prices across apps")).toBeNull();
+    expect(screen.queryByText("Rank this shop")).toBeNull();
+    expect(screen.queryByTestId("shop-detail-best-rate-tag")).toBeNull();
+
+    const row = screen.getByTestId("shop-compare-quiet-row");
+    expect(row.textContent).toContain("GoGoCash 0.29%");
+    expect(row.textContent).toContain("Shopback 10%");
+    expect(row.textContent).toContain("as of date 1/9");
+    expect(row.textContent).toContain("in-app only");
+    expect(
+      screen.getByRole("link", { name: /Compare rates/ }).getAttribute("href"),
+    ).toBe(RANK_HREF);
+
+    // Under the section title and BELOW every step — not spliced into the
+    // steps row as a fourth column — and above the referral card.
+    expect(precedes(screen.getByText("Cashback Tracking Period"), row)).toBe(true);
+    expect(precedes(screen.getByText("Confirm"), row)).toBe(true);
+    expect(
+      screen.getByTestId("shop-detail-tracking-row").contains(row),
+    ).toBe(false);
+    expect(precedes(row, screen.getByText("10% Cashback Bonus"))).toBe(true);
+  });
+
+  it("win > our listed rate beats Shopback > card stays in the hero and the rail carries the Best rate tag", () => {
+    liveCompareOffer({ ours: "12%", shopback: { rate: 10 } });
+    renderScreen();
+
+    const heading = screen.getByText("Compare prices across apps");
+    expect(screen.getByText("Shopback")).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Rank this shop" }).getAttribute("href"),
+    ).toBe(RANK_HREF);
+    expect(screen.queryByTestId("shop-compare-quiet-row")).toBeNull();
+
+    const tag = screen.getByTestId("shop-detail-best-rate-tag");
+    expect(tag.textContent).toBe("Best rate now");
+    // Card in the hero, tag in the rail's tag row, both above the tracking section.
+    const tracking = screen.getByText("Cashback Tracking Period");
+    expect(precedes(heading, screen.getByText("Cashback up to"))).toBe(true);
+    expect(precedes(screen.getByText("Cashback up to"), tag)).toBe(true);
+    expect(precedes(tag, tracking)).toBe(true);
+  });
+
+  it("tie > an equal listed rate still counts as the best rate", () => {
+    liveCompareOffer({ ours: "10%", shopback: { rate: 10 } });
+    renderScreen();
+
+    expect(screen.getByText("Compare prices across apps")).toBeTruthy();
+    expect(screen.getByTestId("shop-detail-best-rate-tag")).toBeTruthy();
+    expect(screen.queryByTestId("shop-compare-quiet-row")).toBeNull();
+  });
+
+  it("no competitor > no Shopback rate saved > plain card, no Shopback line, no tag", () => {
+    liveCompareOffer({ ours: "12%", shopback: null });
+    renderScreen();
+
+    expect(screen.getByText("Compare prices across apps")).toBeTruthy();
+    expect(screen.getByText("Rank this shop")).toBeTruthy();
+    expect(screen.queryByText("Shopback")).toBeNull();
+    expect(screen.queryByTestId("shop-detail-best-rate-tag")).toBeNull();
+    expect(screen.queryByTestId("shop-compare-quiet-row")).toBeNull();
+  });
+
+  it("magpie-only labels are not a Shopback comparison", () => {
+    liveCompareOffer({ ours: "12%", shopback: { platform: "magpie", rate: 15 } });
+    renderScreen();
+
+    expect(screen.getByText("Compare prices across apps")).toBeTruthy();
+    expect(screen.queryByText("Shopback")).toBeNull();
+    expect(screen.queryByTestId("shop-detail-best-rate-tag")).toBeNull();
+    expect(screen.queryByTestId("shop-compare-quiet-row")).toBeNull();
+  });
+
+  it("unknown > our headline is unreadable > never shows a competitor rate in the hero", () => {
+    liveCompareOffer({ shopback: { rate: 10 } });
+    renderScreen();
+
+    expect(screen.queryByText("Compare prices across apps")).toBeNull();
+    expect(screen.queryByTestId("shop-detail-best-rate-tag")).toBeNull();
+    expect(screen.getByTestId("shop-compare-quiet-row").textContent).toContain(
+      "Shopback 10%",
+    );
+  });
+
+  it("caveat 'none' > the line ends after the as-of date", () => {
+    liveCompareOffer({ ours: "0.29%", shopback: { rate: 10, caveat: "none" } });
+    renderScreen();
+
+    const row = screen.getByTestId("shop-compare-quiet-row");
+    expect(row.textContent).toContain("as of date 1/9");
+    expect(row.textContent).not.toContain("in-app only");
+    expect(row.textContent).not.toContain("·  ");
+  });
+
+  it("caveat 'web_excluded' > the line carries the website-orders wording", () => {
+    liveCompareOffer({
+      ours: "0.29%",
+      shopback: { rate: 10, caveat: "web_excluded" },
+    });
+    renderScreen();
+
+    expect(
+      screen.getByTestId("shop-compare-quiet-row").textContent,
+    ).toContain("website orders excluded");
+  });
+
+  it("market chrome off > nothing renders in either place", () => {
+    compareState.live = false;
+    liveCompareOffer({ ours: "12%", shopback: { rate: 10 } });
+    renderScreen();
+    expectNothingRendered();
+  });
+
+  it("client flag off > nothing renders even with market chrome live", () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_COMPARE", "0");
+    liveCompareOffer({ ours: "0.29%", shopback: { rate: 10 } });
+    renderScreen();
+    expectNothingRendered();
   });
 });

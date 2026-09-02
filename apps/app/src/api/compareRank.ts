@@ -1,3 +1,4 @@
+import { parsePercentNumber } from "@mobile/api/offerCashbackFormat";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import type { MobileSessionIdentity } from "@mobile/auth/session";
 import { normalizeGoLinkUrl } from "@mobile/features/golink";
@@ -441,6 +442,33 @@ export function gogocashNetBeatsShopback(
     return null;
   }
   return item.net_pay_minor < shopback.net_pay_minor;
+}
+
+export type ListedRateOutcome = "win" | "lose" | "unknown" | "no_competitor";
+
+/**
+ * Shop page: our LISTED catalog rate against Shopback's saved LISTED rate.
+ * Unlike gogocashNetBeatsShopback (net baht on a sticker price, /compare),
+ * this is a rate-vs-rate reading with no price involved.
+ *
+ * Read from the HEADLINE rate (`shop.cashback`) and nothing else, because that
+ * is the number both the card and the quiet row put next to Shopback's. Judging
+ * by the product-rate ceiling instead would let a shop show "Best rate now"
+ * beside a headline that plainly loses.
+ *
+ * - no_competitor: no Shopback rate is saved for this shop
+ * - unknown: the headline cannot be read (the mapper's "—" / 0% sentinel)
+ * - win: our headline is at least Shopback's rate — a tie is still a best rate
+ * - lose: Shopback lists more
+ */
+export function listedRateOutcome(input: {
+  cashback: string;
+  shopback: { net_rate_percent: number } | null;
+}): ListedRateOutcome {
+  if (!input.shopback) return "no_competitor";
+  const ours = parsePercentNumber(input.cashback);
+  if (ours == null || ours <= 0) return "unknown";
+  return ours >= input.shopback.net_rate_percent ? "win" : "lose";
 }
 
 export function formatCompareAsOf(asOf: string): string {

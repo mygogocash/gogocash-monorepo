@@ -12,7 +12,7 @@ import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
-function caveatCopy(
+export function caveatCopy(
   caveat: CompareCompetitorCaveat,
   tc: (value: string) => string,
 ): string | null {

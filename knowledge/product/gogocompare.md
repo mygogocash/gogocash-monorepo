@@ -8,7 +8,7 @@ timestamp: 2026-08-27T00:00:00Z
 
 # GoGoCompare
 
-Paste-and-rank at `/compare` (catalog chrome, not Profile). Shop pages show a guest-visible GoGoCash vs Shopback card and **Rank this shop** (`/compare?shop=:id`). Eight locked trip kits sit collapsed below paste at `/compare/[kit]`.
+Paste-and-rank at `/compare` (catalog chrome, not Profile). Shop pages show a guest-visible GoGoCash vs Shopback card and **Rank this shop** (`/compare?shop=:id`). When Shopback's saved rate beats our headline rate, that card leaves the hero and becomes one muted line under Cashback Tracking Period (both rates kept, linking to `/compare?shop=:id`); when we match or beat it, the card stays and a **Best rate now** chip joins the tag row. Eight locked trip kits sit collapsed below paste at `/compare/[kit]`.
 It is **not** a travel scraper. Canonical flow:
 [cashback/gogocompare](../cashback/gogocompare.md).
 
