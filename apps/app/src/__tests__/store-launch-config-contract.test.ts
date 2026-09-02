@@ -20,11 +20,16 @@ const sha256FingerprintPattern = /^[0-9A-F]{2}(?::[0-9A-F]{2}){31}$/i;
  * meant to hit production data paths; only its Play track differs.
  * `production-gogopass` is the separately named, key-validated launch lane;
  * the ordinary production profiles remain dark.
+ * `production-push-internal` is founder dogfood with the push client flag on.
+ * It hits production data so transactional sends can land on allowlisted
+ * devices; its OTA channel is isolated so we never publish the flag onto the
+ * store production channel. Store profiles stay `"0"`.
  */
 const PRODUCTION_LANE_PROFILES = new Set([
   "production",
   "production-closed",
   "production-gogopass",
+  "production-push-internal",
 ]);
 
 /**
@@ -52,6 +57,7 @@ const EXPECTED_SUBMIT_TRACKS: Record<string, string> = {
 
 type EasProfile = {
   channel?: string;
+  distribution?: string;
   environment?: string;
   env?: Record<string, string>;
   extends?: string;
@@ -437,6 +443,33 @@ describe("store launch configuration contract", () => {
     });
   });
 
+  it("push dogfood > production-push-internal hits production API with isolated OTA and no store submit", () => {
+    expect(eas.build["production-push-internal"]).toEqual({
+      extends: "production",
+      channel: "production-push-internal",
+      distribution: "internal",
+      environment: "production",
+      env: {
+        EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS: "1",
+      },
+    });
+    const profile = eas.build["production-push-internal"];
+    const parent = eas.build[profile.extends ?? ""];
+    const resolved = {
+      ...parent,
+      ...profile,
+      env: { ...parent?.env, ...profile.env },
+    };
+    expect(resolved.env?.EXPO_PUBLIC_API_URL).toBe("https://api.gogocash.co");
+    expect(resolved.env?.EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS).toBe("1");
+    expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS).toBe(
+      "0",
+    );
+    expect(resolved.channel).toBe("production-push-internal");
+    expect(resolved.channel).not.toBe(eas.build.production.channel);
+    expect(eas.submit["production-push-internal"]).toBeUndefined();
+  });
+
   it("GoGoPass sandbox > staging-gogopass is Play internal on the staging API", () => {
     expect(eas.build["staging-gogopass"]).toEqual({
       extends: "closedtest",
@@ -501,15 +534,16 @@ describe("store launch configuration contract", () => {
     );
   });
 
-  // The allowlist must not be widened by accident: the two dark defaults and
-  // the explicit GoGoPass launch profile are the only entries permitted to
-  // reach production.
+  // The allowlist must not be widened by accident: the two dark defaults,
+  // the explicit GoGoPass launch profile, and the internal-only push dogfood
+  // profile are the only entries permitted to reach production.
   it("accepts the production lane targeting production", () => {
     expect(validateEasConfig(eas)).toEqual([]);
     expect([...PRODUCTION_LANE_PROFILES].sort()).toEqual([
       "production",
       "production-closed",
       "production-gogopass",
+      "production-push-internal",
     ]);
   });
 

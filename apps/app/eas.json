@@ -169,6 +169,7 @@
       "extends": "production",
       "channel": "production-push-internal",
       "distribution": "internal",
+      "environment": "production",
       "env": {
         "EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS": "1"
       }

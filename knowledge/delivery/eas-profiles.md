@@ -23,6 +23,7 @@ Android compute on Depot uses `eas build --local` — see
 | `production-closed` | inherits production config, isolated OTA channel, Play closed track `GoGoCash Alpha`            |
 | `staging-gogopass`  | extends `closedtest`; `EXPO_PUBLIC_ENABLE_GOGOPASS=1` for post–quest sandbox / pilot devices    |
 | `production-gogopass` | extends `production`; `EXPO_PUBLIC_ENABLE_GOGOPASS=1` only after launch §6 sign-off            |
+| `production-push-internal` | extends `production`; `EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS=1`; isolated OTA channel; EAS internal distribution (sideload). Store profiles stay `"0"`. Do not OTA this flag onto the production channel. |
 
 Submit-only (no matching build profile):
 

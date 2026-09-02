@@ -60,8 +60,11 @@ before any `1.0.5` OTA; an OTA alone cannot install the native module.
    Their schemas keep `autoIndex:false`; the first relevant action calls
    `createIndexes()` and fails closed if the unique/lease indexes conflict.
    There is no automatic deletion or conflict repair.
-5. Enable the client UI on an internal test build, set only
-   `PUSH_INTERNAL_USER_IDS`, then set `PUSH_ENABLED=1`. Keep campaigns off.
+5. Enable the client UI on the `production-push-internal` EAS profile (isolated
+   OTA channel, `distribution: internal`, flag `"1"`). Store profiles stay `"0"`.
+   Do not OTA `"1"` onto the production channel — that spends the OS prompt for
+   every Play 1.0.5 user. Set only `PUSH_INTERNAL_USER_IDS`, then
+   `PUSH_ENABLED=1`. Keep campaigns off.
 6. Complete the real-device checks below and observe provider rejection,
    retry/quarantine, duplicate-claim, and device-prune signals.
 7. Set `PUSH_ENABLED_MARKETS` to one exact market. Observe before adding another
