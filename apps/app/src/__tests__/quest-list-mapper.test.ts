@@ -4,6 +4,7 @@ import {
   mapQuestListCards,
   questListEndpoint,
   questTabDestination,
+  questTabView,
 } from "@mobile/quest/questListMapper";
 
 /**
@@ -100,6 +101,38 @@ describe("mapQuestListCards", () => {
     expect(card.currency).toBe("THB");
   });
 
+  it("given a prize row in another currency > then it is left out rather than added to baht", () => {
+    // Every prize is in baht today (operator call 2026-09-02). Adding a USD row
+    // to a THB row would print a number that is not money in any currency, so a
+    // row that is not baht is dropped and the total stays true for the rest.
+    const [card] = mapQuestListCards(
+      [
+        {
+          ...ggq,
+          rewards: [
+            { rank: 1, reward: 3000, currency: "THB" },
+            { rank: 2, reward: 40, currency: "USD" },
+          ],
+        },
+      ],
+      "en",
+      NOW,
+    );
+
+    expect(card.prizeTotal).toBe(3000);
+    expect(card.currency).toBe("THB");
+  });
+
+  it("given a prize row with no currency > then it counts, because baht is the default", () => {
+    const [card] = mapQuestListCards(
+      [{ ...ggq, rewards: [{ rank: 1, reward: 250 }] }],
+      "en",
+      NOW,
+    );
+
+    expect(card.prizeTotal).toBe(250);
+  });
+
   it("given no prizes > then the total is zero rather than absent", () => {
     const [card] = mapQuestListCards([{ ...ggq, rewards: [] }], "en", NOW);
 
@@ -119,7 +152,13 @@ describe("mapQuestListCards", () => {
 
   it("given a window across two months > then both months are named", () => {
     const [card] = mapQuestListCards(
-      [{ ...ggq, start_date: "2026-08-16T00:00:00.000Z", end_date: "2026-09-15T00:00:00.000Z" }],
+      [
+        {
+          ...ggq,
+          start_date: "2026-08-16T00:00:00.000Z",
+          end_date: "2026-09-15T00:00:00.000Z",
+        },
+      ],
       "en",
       NOW,
     );
@@ -129,7 +168,13 @@ describe("mapQuestListCards", () => {
 
   it("given a window across two years > then both years are named", () => {
     const [card] = mapQuestListCards(
-      [{ ...ggq, start_date: "2025-12-28T00:00:00.000Z", end_date: "2026-01-03T00:00:00.000Z" }],
+      [
+        {
+          ...ggq,
+          start_date: "2025-12-28T00:00:00.000Z",
+          end_date: "2026-01-03T00:00:00.000Z",
+        },
+      ],
       "en",
       NOW,
     );
@@ -139,7 +184,13 @@ describe("mapQuestListCards", () => {
 
   it("given a half-run quest > then the bar is half full", () => {
     const [card] = mapQuestListCards(
-      [{ ...ggq, start_date: "2026-09-01T00:00:00.000Z", end_date: "2026-09-09T00:00:00.000Z" }],
+      [
+        {
+          ...ggq,
+          start_date: "2026-09-01T00:00:00.000Z",
+          end_date: "2026-09-09T00:00:00.000Z",
+        },
+      ],
       "en",
       NOW,
     );
@@ -149,7 +200,13 @@ describe("mapQuestListCards", () => {
 
   it("given a quest that has not started > then the bar is empty rather than negative", () => {
     const [card] = mapQuestListCards(
-      [{ ...ggq, start_date: "2026-09-10T00:00:00.000Z", end_date: "2026-09-20T00:00:00.000Z" }],
+      [
+        {
+          ...ggq,
+          start_date: "2026-09-10T00:00:00.000Z",
+          end_date: "2026-09-20T00:00:00.000Z",
+        },
+      ],
       "en",
       NOW,
     );
@@ -161,7 +218,13 @@ describe("mapQuestListCards", () => {
     // The server can still call a quest live for a beat after its end instant.
     // A bar drawn past 100% escapes its own track.
     const [card] = mapQuestListCards(
-      [{ ...ggq, start_date: "2026-08-01T00:00:00.000Z", end_date: "2026-09-01T00:00:00.000Z" }],
+      [
+        {
+          ...ggq,
+          start_date: "2026-08-01T00:00:00.000Z",
+          end_date: "2026-09-01T00:00:00.000Z",
+        },
+      ],
       "en",
       NOW,
     );
@@ -184,7 +247,13 @@ describe("mapQuestListCards", () => {
 
   it("given a window with no length > then the bar is full rather than dividing by zero", () => {
     const [card] = mapQuestListCards(
-      [{ ...ggq, start_date: "2026-09-01T00:00:00.000Z", end_date: "2026-09-01T00:00:00.000Z" }],
+      [
+        {
+          ...ggq,
+          start_date: "2026-09-01T00:00:00.000Z",
+          end_date: "2026-09-01T00:00:00.000Z",
+        },
+      ],
       "en",
       NOW,
     );
@@ -250,5 +319,57 @@ describe("questTabDestination", () => {
     // Between campaigns. The tab needs an empty state, not a list of nothing
     // and not a redirect to a quest that does not exist.
     expect(questTabDestination([])).toEqual({ kind: "empty" });
+  });
+});
+
+/**
+ * What the Quest tab paints, including while it is still asking.
+ *
+ * The tab used to mount the single-quest page immediately and swap to the
+ * chooser when the list arrived, which flashed the wrong screen for a beat
+ * every time two quests were live. The live app is the reference for what is
+ * correct here: one quest still opens straight into that quest, and no state
+ * ever paints content that belongs to a different screen.
+ */
+describe("questTabView", () => {
+  const card = (questId: string) => ({
+    questId,
+    kind: "ggq" as const,
+    prizeTotal: 0,
+    currency: "THB",
+    windowLabel: "",
+    windowProgress: 0,
+  });
+
+  it("given the list has not arrived > then it waits rather than guessing", () => {
+    expect(questTabView("loading", [])).toEqual({ kind: "loading" });
+  });
+
+  it("given one live quest > then it opens that quest, as it always has", () => {
+    expect(questTabView("ready", [card("a")])).toEqual({
+      kind: "quest",
+      questId: "a",
+    });
+  });
+
+  it("given two live quests > then it opens the chooser", () => {
+    expect(questTabView("ready", [card("a"), card("b")])).toEqual({
+      kind: "list",
+    });
+  });
+
+  it("given a design build or a failed request > then it opens the quest page, exactly as before", () => {
+    // Fixtures builds have no live list to read, and a failed request is not a
+    // reason to replace the screen everyone opens daily.
+    for (const status of ["fixtures", "error", "signed-out"] as const) {
+      expect(questTabView(status, [])).toEqual({ kind: "quest" });
+    }
+  });
+
+  it("given the server says nothing is live > then it still opens the quest page", () => {
+    // The operator's rule: GoGoQuest always runs, so this should not happen.
+    // If it ever does, the quest page owns the honest empty state already --
+    // inventing a second one here would be a screen nobody has designed.
+    expect(questTabView("ready", [])).toEqual({ kind: "quest" });
   });
 });

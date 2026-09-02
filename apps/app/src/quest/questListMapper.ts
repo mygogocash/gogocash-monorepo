@@ -63,19 +63,34 @@ function localized(
   return text(row[`${base}_${preferred}`]) ?? text(row[`${base}_${other}`]);
 }
 
+/** Every prize is in baht today. Operator call 2026-09-02. */
+const QUEST_PRIZE_CURRENCY = "THB";
+
+/**
+ * The prize table added up, in baht.
+ *
+ * Rows in another currency are DROPPED rather than added in. The card prints
+ * one number under one symbol, so mixing currencies would produce a figure
+ * that is not money in any of them — worse than a total that is short. Nothing
+ * mixes today; this is the behaviour if anything ever does.
+ *
+ * A row with no currency counts: baht is the default everywhere else in the
+ * quest payload, and historical rows predate the field.
+ */
 function prizeTotal(rewards: unknown): { total: number; currency: string } {
-  if (!Array.isArray(rewards)) return { total: 0, currency: "THB" };
+  if (!Array.isArray(rewards)) {
+    return { total: 0, currency: QUEST_PRIZE_CURRENCY };
+  }
   let total = 0;
-  let currency = "THB";
   for (const reward of rewards) {
     if (!reward || typeof reward !== "object") continue;
     const row = reward as Record<string, unknown>;
+    const rowCurrency = text(row.currency)?.toUpperCase();
+    if (rowCurrency && rowCurrency !== QUEST_PRIZE_CURRENCY) continue;
     const amount = Number(row.reward);
     if (Number.isFinite(amount)) total += amount;
-    const rowCurrency = text(row.currency);
-    if (rowCurrency) currency = rowCurrency.toUpperCase();
   }
-  return { total, currency };
+  return { total, currency: QUEST_PRIZE_CURRENCY };
 }
 
 function parseDate(value: unknown): Date | null {
@@ -192,4 +207,42 @@ export function questTabDestination(
   if (cards.length === 0) return { kind: "empty" };
   if (cards.length === 1) return { kind: "quest", questId: cards[0].questId };
   return { kind: "list" };
+}
+
+/**
+ * What the Quest tab should paint, including while it is still asking.
+ *
+ * Separate from `questTabDestination` because that answers a question about
+ * QUESTS, and this one also has to answer for the moment before any answer
+ * exists. The tab used to mount the single-quest page immediately and swap to
+ * the chooser when the list arrived, which flashed the wrong screen for a beat
+ * every time two quests were live.
+ *
+ * The live app is the reference for correct here:
+ *
+ * - Loading waits. It is the only state that can paint the wrong screen, and a
+ *   beat of the tab's own loading state is not a different screen.
+ * - A design build, a failed request or a signed-out reader opens the quest
+ *   page, exactly as before. None of those is a reason to replace the screen
+ *   people open every day.
+ * - Nothing live also opens the quest page. The operator's rule is that
+ *   GoGoQuest always runs, so it should not happen; if it ever does, the quest
+ *   page already owns an honest empty state and inventing a second one here
+ *   would be a screen nobody has designed.
+ */
+export type QuestTabView =
+  { kind: "loading" } | { kind: "list" } | { kind: "quest"; questId?: string };
+
+export function questTabView(
+  status: "error" | "fixtures" | "loading" | "ready" | "signed-out",
+  cards: readonly QuestListCard[],
+): QuestTabView {
+  if (status === "loading") return { kind: "loading" };
+  if (status !== "ready") return { kind: "quest" };
+  const destination = questTabDestination(cards);
+  if (destination.kind === "list") return { kind: "list" };
+  if (destination.kind === "quest") {
+    return { kind: "quest", questId: destination.questId };
+  }
+  return { kind: "quest" };
 }

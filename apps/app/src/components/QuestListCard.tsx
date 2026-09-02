@@ -66,14 +66,13 @@ export const QUEST_CARD_ASPECT_RATIO = resolveCardAspectRatio();
 /**
  * Prizes are whole baht in the quest payload, not minor units.
  *
- * Any other currency prints its code after the amount rather than guessing a
- * symbol — a wrong symbol on a prize is worse than a verbose one.
+ * Baht only, by operator call on 2026-09-02. The mapper drops any row in
+ * another currency before it reaches here, so the symbol is always true of the
+ * number beside it — there is no case where this prints ฿ over a total that
+ * added up something else.
  */
-function formatPrize(total: number, currency: string): string {
-  const amount = Math.round(total).toLocaleString("en-US");
-  return currency.toUpperCase() === "THB"
-    ? `฿${amount}`
-    : `${amount} ${currency}`;
+function formatPrize(total: number): string {
+  return `฿${Math.round(total).toLocaleString("en-US")}`;
 }
 
 export type QuestListCardProps = {
@@ -125,9 +124,7 @@ export function QuestListCard({
       <View style={styles.meta}>
         <View style={styles.prizeRow}>
           <Text style={styles.caption}>{tc("Total prize")}</Text>
-          <Text style={styles.prizeValue}>
-            {formatPrize(card.prizeTotal, card.currency)}
-          </Text>
+          <Text style={styles.prizeValue}>{formatPrize(card.prizeTotal)}</Text>
         </View>
 
         {card.description ? (

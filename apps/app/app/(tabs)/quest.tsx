@@ -2,7 +2,11 @@ import { ObserveInteractiveMarker } from "expo-observe";
 import { useMemo } from "react";
 import { useRouter } from "expo-router";
 
+import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
+import { useCopy } from "@mobile/i18n/useCopy";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
+import { questTabView } from "@mobile/quest/questListMapper";
 import {
   useLiveQuests,
   useQuestCardRanks,
@@ -12,27 +16,30 @@ import { CustomerQuestScreen } from "@mobile/screens/CustomerQuestScreen";
 
 export default function QuestRoute() {
   const router = useRouter();
+  const tc = useCopy();
   const { locale } = useLocale();
   const { cards, status, refresh } = useLiveQuests(locale);
   const questIds = useMemo(() => cards.map((card) => card.questId), [cards]);
   const rankByQuestId = useQuestCardRanks(questIds);
 
   /**
-   * The chooser appears ONLY once the server has confirmed more than one live
-   * quest. Every other state — loading, fixtures/design builds, an error, a
-   * single quest — opens the quest page directly, exactly as the tab has always
-   * done.
+   * What the tab paints, decided in one place — see `questTabView`.
    *
-   * Deliberately not `questTabDestination(cards)`, which also has an "empty"
-   * answer: an empty list is indistinguishable from a list that has not
-   * arrived, and swapping the tab everyone opens daily for an empty state on a
-   * failed request would be a regression dressed as a feature.
+   * The tab used to mount the quest page immediately and swap to the chooser
+   * when the list arrived, which flashed the wrong screen for a beat every time
+   * two quests were live. It now waits, and only while it is waiting: a design
+   * build, a failed request, a signed-out reader and a single live quest all
+   * open the quest page exactly as they always have.
    */
-  const showChooser = status === "ready" && cards.length > 1;
+  const view = questTabView(status, cards);
 
   return (
     <>
-      {showChooser ? (
+      {view.kind === "loading" ? (
+        <AccountPageShell activeRouteId="quest" title={tc("Quest")}>
+          <CustomerRouteState embedded variant="loading" />
+        </AccountPageShell>
+      ) : view.kind === "list" ? (
         <CustomerQuestListScreen
           cards={cards}
           onOpenQuest={(questId) => router.push(`/quest/${questId}`)}
