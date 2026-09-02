@@ -404,6 +404,10 @@ const mobileExpoConfig = ({ config }) => ({
     // Also applied automatically by EAS prebuild (versionedExpoSDKPackages); explicit entry
     // keeps OTA intent visible and ensures config survives custom prebuild flows.
     "expo-updates",
+    // APNs entitlements / Android notification channel. Autolinking ships the
+    // native module; the plugin is what writes iOS remote-notification support
+    // into the IPA. Background silent pushes stay off (default).
+    "expo-notifications",
     "expo-router",
     "@sentry/react-native",
     "@react-native-community/datetimepicker",

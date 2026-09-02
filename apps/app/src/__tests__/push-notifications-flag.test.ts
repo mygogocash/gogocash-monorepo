@@ -69,6 +69,23 @@ describe("push flag wiring (source-pinned, fail-closed)", () => {
     }
   });
 
+  it('eas.json production-push-internal is the only store-api profile that pins the flag to "1"', () => {
+    const eas = JSON.parse(readMobileFile("eas.json")) as {
+      build: Record<
+        string,
+        { extends?: string; env?: Record<string, string> }
+      >;
+    };
+    expect(eas.build["production-push-internal"]?.extends).toBe("production");
+    expect(
+      eas.build["production-push-internal"]?.env
+        ?.EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS,
+    ).toBe("1");
+    expect(
+      eas.build.production.env?.EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS,
+    ).toBe("0");
+  });
+
   it("env example documents the flag as fail-closed", () => {
     const example = readMobileFile(".env.example");
     expect(example).toContain("EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS");

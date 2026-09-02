@@ -196,6 +196,14 @@ describe("GoGoCash mobile launch contract", () => {
     expect(config.plugins).toContain("expo-status-bar");
   });
 
+  it("expo config > given push on native > then includes the expo-notifications plugin", () => {
+    const config = mobileExpoConfig({ config: {} } as Parameters<
+      typeof mobileExpoConfig
+    >[0]);
+
+    expect(config.plugins).toContain("expo-notifications");
+  });
+
   it("production launch contract > given EAS production profile > then it explicitly targets production public endpoints", () => {
     const easConfig = JSON.parse(
       fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
