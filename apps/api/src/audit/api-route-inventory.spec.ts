@@ -337,12 +337,20 @@ describe('API route inventory', () => {
     // dated siblings answer "the quest covering these dates" and are pinned to
     // GGQ, which stopped being a single answer once a sponsor quest could run
     // alongside the monthly campaign. Both resolve LIVE quests only.
+    // +1 controller / +2 paths / +2 total / +1 public / +1 authenticated
+    // 2026-09-02: daily puzzles. GET /minigame/:gameKey/today is public
+    // because the board is the same for everyone and carries no member data,
+    // so a logged-out visitor can play; POST /minigame/:gameKey/attempt is
+    // authenticated because it writes an attempt row against a member and is
+    // where points will eventually be awarded. The server rebuilds the board
+    // from its seed and replays the submitted move log, so neither route
+    // trusts a client-reported result.
     expect(inventory.counts).toEqual({
-      total: 493,
-      controllers: 76,
-      paths: 425,
-      public: 78,
-      authenticated: 116,
+      total: 495,
+      controllers: 77,
+      paths: 427,
+      public: 79,
+      authenticated: 117,
       role_gated: 292,
       partner_scoped: 1,
       internal: 6,
