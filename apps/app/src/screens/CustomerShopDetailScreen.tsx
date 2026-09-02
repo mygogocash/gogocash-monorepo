@@ -1,6 +1,6 @@
 import { Image as ExpoImage } from "expo-image";
 import { Link, useRouter } from "expo-router";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BadgePercent as BadgePercentIcon,
   Banknote as BanknoteIcon,
@@ -74,7 +74,7 @@ import {
   type TrackingPeriodStep,
 } from "@mobile/api/merchantMapper";
 import { formatPercentValue } from "@mobile/api/offerCashbackFormat";
-import { CompareQuietRow } from "@mobile/screens/compare/CompareQuietRow";
+import { CompareShopSection } from "@mobile/screens/compare/CompareShopSection";
 import { CompareVsCard } from "@mobile/screens/compare/CompareVsCard";
 import { compareCopy } from "@mobile/screens/compareCopy";
 import { getMobileEnv } from "@mobile/config/env";
@@ -1029,18 +1029,13 @@ export function CustomerShopDetailScreen({
             bestRate={compareVisible && compareOutcome === "win"}
             shop={shop}
           />
-          <ShopTrackingPeriod
-            footer={
-              compareVisible && compareDemoted && shopbackView ? (
-                <CompareQuietRow
-                  gogoCashRate={shop.cashback}
-                  rankHref={compareRankHref}
-                  shopback={shopbackView}
-                />
-              ) : null
-            }
-            shop={shop}
-          />
+          <ShopTrackingPeriod shop={shop} />
+          {compareVisible && compareDemoted && shopbackView ? (
+            <CompareShopSection
+              gogoCashRate={shop.cashback}
+              shopback={shopbackView}
+            />
+          ) : null}
           <ShopReferralCard
             onShare={handleShareReferral}
             referralCopy={referralCopy}
@@ -1516,20 +1511,13 @@ function ShopCashbackRail({
   );
 }
 
-function ShopTrackingPeriod({
-  footer,
-  shop,
-}: {
-  /** Rendered under the steps — the demoted comparison lives here. */
-  footer?: ReactNode;
-  shop: ShopDetail;
-}) {
+function ShopTrackingPeriod({ shop }: { shop: ShopDetail }) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const tc = useCopy();
   return (
     <View style={styles.trackingSection}>
       <Text style={styles.sectionTitle}>{tc("Cashback Tracking Period")}</Text>
-      <View style={styles.trackingRow} testID="shop-detail-tracking-row">
+      <View style={styles.trackingRow}>
         {shop.trackingPeriod.map((step, index) => (
           <TrackingStepItem
             key={step.label}
@@ -1538,7 +1526,6 @@ function ShopTrackingPeriod({
           />
         ))}
       </View>
-      {footer}
     </View>
   );
 }

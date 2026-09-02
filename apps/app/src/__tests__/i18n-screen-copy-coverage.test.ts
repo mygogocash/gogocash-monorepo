@@ -53,7 +53,6 @@ describe("i18n screen copy coverage — GoGoCompare", () => {
       "Shopback lists a higher rate; it often pays only in their app. Shop Now still tracks GoGoCash.",
       "Sign in to see cashback vs Shopback",
       "Best rate now",
-      "Compare rates",
     ]);
   });
 });
