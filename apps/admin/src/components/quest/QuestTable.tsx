@@ -149,6 +149,7 @@ import {
 } from "./questScheduleAdvisory";
 import { lockedRewardRanks } from "./questRewardLock";
 import { questStepStates, type QuestStepId } from "./questStepState";
+import { resolveQuestRewardModel } from "./questRewardModel";
 import {
   buildQuestCampaignFormData,
   hasCompleteQuestBannerSet,
@@ -1342,21 +1343,21 @@ export default function QuestTable({
         taskKeySourceTasks,
         campaignTasks,
       );
-      const taskRewardModel: QuestRewardModel =
-        ownDrafts.some(
+      const taskRewardModel: QuestRewardModel = resolveQuestRewardModel({
+        questType: campaignDraft.questType,
+        hasAdvancedTasks: ownDrafts.some(
           (task) =>
             task.task_type === "friend_referral" ||
             task.task_type === "spend_target",
-        ) ||
-        taskConfigPayload.audience.kind !== "all" ||
-        taskConfigPayload.reward_caps.max_awards_per_user !== null ||
-        taskConfigPayload.reward_caps.max_referrals_per_user !== null
-          ? "task_v2"
-          : isInitialCreate
-            ? "legacy_v1"
-            : (committedCampaign?.taskRewardModel ??
-              campaign.reward_model ??
-              "legacy_v1");
+        ),
+        hasNarrowAudience: taskConfigPayload.audience.kind !== "all",
+        hasRewardCaps:
+          taskConfigPayload.reward_caps.max_awards_per_user !== null ||
+          taskConfigPayload.reward_caps.max_referrals_per_user !== null,
+        isInitialCreate,
+        committedRewardModel: committedCampaign?.taskRewardModel,
+        campaignRewardModel: campaign.reward_model,
+      });
       const taskPayload: QuestTaskConfigSavePayload = {
         reward_model: taskRewardModel,
         expected_config_revision: Number(campaign.config_revision ?? 0),

@@ -1433,6 +1433,105 @@ export class PointService {
   }
 
   /**
+   * The live quest with this id, or a 404. Same visibility rule as
+   * `quests-live`, so a closed or scheduled quest cannot be probed by id.
+   */
+  private async findLiveQuestById(id: string) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new HttpException('Invalid quest id', 400);
+    }
+    const quest = await this.questModel
+      .findOne({
+        ...activeQuestFilter(new Date()),
+        _id: new Types.ObjectId(id),
+      })
+      .lean();
+    if (!quest) {
+      throw new HttpException('Quest not found', 404);
+    }
+    return quest as Partial<Quest> & { _id?: unknown; reward_model?: string };
+  }
+
+  /**
+   * Rank rows for ONE named quest.
+   *
+   * The range-addressed reads resolve "the quest covering these dates" and are
+   * pinned to GGQ, because a sponsor quest covering the same dates is usually
+   * newer and would take the monthly campaign's board. Naming the quest removes
+   * the ambiguity, which is what the quest chooser needs.
+   *
+   * The legacy_v1 refusal below is not a missing feature, it is the data model:
+   * a legacy Point row carries a user, an amount and a time, and NO quest. Two
+   * quests running over the same dates therefore share one pool of points by
+   * construction, and there is no filter that can separate them. Serving the
+   * range board here would print the monthly campaign's numbers under a
+   * sponsor's name. task_v2 anchors every award to `quest:<id>:task:…`, which is
+   * what makes a per-quest board possible at all.
+   */
+  private async questRankRowsForQuest(
+    quest: Partial<Quest> & { _id?: unknown; reward_model?: string },
+    userId?: string,
+  ) {
+    if (this.questProvisionalScore?.shouldServeProjection(quest)) {
+      return this.questProvisionalScore.leaderboard(quest, userId);
+    }
+    if (effectiveQuestRewardModel(quest.reward_model) === 'task_v2') {
+      return this.getTaskV2QuestRankListOfPoint(String(quest._id), userId);
+    }
+    if (normalizeQuestType((quest as any).quest_type) === 'sponsor') {
+      throw new HttpException(
+        'This quest scores on legacy_v1, which counts points by date and cannot separate quests that overlap. Set reward_model=task_v2 to give it a leaderboard of its own.',
+        409,
+      );
+    }
+    return this.getQuestRankListOfPoint(
+      this.formatQuestDate((quest as any).start_date),
+      this.formatQuestDate((quest as any).end_date),
+      userId,
+    );
+  }
+
+  /** Public, PII-stripped leaderboard for one named quest. */
+  async getQuestLeaderboardForQuest(questId: string) {
+    const quest = await this.findLiveQuestById(questId);
+    const rows = await this.questRankRowsForQuest(quest);
+    return rows.map((row: Record<string, any>) =>
+      this.toPublicQuestLeaderboardRow(row),
+    );
+  }
+
+  /**
+   * The signed-in customer's own bundle for one named quest: the same
+   * PII-stripped board plus where they stand in it, off one snapshot.
+   */
+  async getQuestLiveRankBundleForQuest(userId: string, questId: string) {
+    if (!Types.ObjectId.isValid(userId)) {
+      throw new UnauthorizedException('User not found');
+    }
+    const user = await this.userModel.findOne({
+      _id: new Types.ObjectId(userId),
+    });
+    if (!user) {
+      throw new UnauthorizedException('User not found');
+    }
+    const quest = await this.findLiveQuestById(questId);
+    const rows = await this.questRankRowsForQuest(quest);
+    const leaderboard = rows.map((row: Record<string, any>) =>
+      this.toPublicQuestLeaderboardRow(row),
+    );
+    const rankIndex = leaderboard.findIndex(
+      (row) => row.user_id?.toString() === userId,
+    );
+    return {
+      leaderboard,
+      my_rank:
+        rankIndex >= 0
+          ? { ...leaderboard[rankIndex], rank: rankIndex + 1 }
+          : { rank: 0 },
+    };
+  }
+
+  /**
    * One authenticated customer read for the visible live Quest route. Keeping
    * leaderboard + My Rank on the same immutable projection snapshot lets the
    * app poll every 30 seconds and refresh on foreground without doubling its
@@ -2271,6 +2370,33 @@ export class PointService {
       );
     } catch (error) {
       throw new HttpException((error as Error).message, 400);
+    }
+    /*
+      A sponsor quest scores per quest, always (founder call 2026-09-02).
+
+      Creation stamps it task_v2, but the reward model is settled again on
+      every task-config save — the admin derives it from the task list and can
+      arrive at legacy_v1. Letting that through would take a live sponsor
+      quest's leaderboard away without anyone touching the leaderboard: legacy
+      points record a user, an amount and a time and no quest, so a sponsor
+      running alongside the monthly campaign becomes indistinguishable from it.
+
+      Checked before the task-shape rules so the operator reads the reason
+      that actually applies rather than "legacy_v1 supports only
+      brand_purchase tasks", which is a symptom of this.
+
+      GGQ is untouched: it never overlaps another GGQ, and every quest in the
+      catalogue today is legacy_v1.
+    */
+    if (
+      normalizeQuestType((quest as any).quest_type) === 'sponsor' &&
+      rewardModel !== 'task_v2'
+    ) {
+      throw new BadRequestException({
+        code: 'QUEST_SPONSOR_REQUIRES_TASK_V2',
+        message:
+          'A sponsor quest must score per quest. legacy_v1 counts points by date with no quest attached, so it cannot be told apart from a campaign running over the same days. Set reward_model=task_v2.',
+      });
     }
     const expectedRevision = Number(payload.expected_config_revision ?? 0);
     const currentRevision = Number((quest as any).config_revision ?? 0);
@@ -3291,6 +3417,16 @@ export class PointService {
       // create for no gain.
       if (questType === 'sponsor') {
         questPatch.quest_type = 'sponsor';
+        // A sponsor quest runs ALONGSIDE the monthly campaign, so it only has
+        // a leaderboard of its own if every point it awards is stamped with
+        // the quest that awarded it. legacy_v1 stores a user, an amount and a
+        // time and no quest, so two quests over the same dates share one pool
+        // by construction — the exact situation a sponsor quest creates.
+        // Founder call 2026-09-02: always the per-quest model.
+        //
+        // Same hash rule as the kind: only written for sponsor quests, so an
+        // ordinary GGQ create hashes exactly as it did before.
+        questPatch.reward_model = 'task_v2';
       }
     }
     if (qaMarker) questPatch.qa_marker = qaMarker;

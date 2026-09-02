@@ -1028,6 +1028,56 @@ describe('PointService', () => {
     });
 
     /**
+     * The other half of the sponsor scoring rule (founder call 2026-09-02).
+     *
+     * Creating a sponsor quest stamps it task_v2, but the reward model is
+     * settled again on every task-config save — the admin computes it from the
+     * task list and can arrive at legacy_v1. Letting that through would quietly
+     * take a live sponsor quest's leaderboard away, because legacy points carry
+     * no quest and cannot be told apart from the monthly campaign's.
+     */
+    it('updateQuestTasks > given a sponsor quest saved as legacy_v1 > then it is refused', async () => {
+      questModel.findById.mockReturnValue(
+        makeQuery(
+          futureQuest({ quest_type: 'sponsor', reward_model: 'task_v2' }),
+        ),
+      );
+
+      await expect(
+        service.updateQuestTasks(questId, {
+          ...configMin([referralTask()]),
+          reward_model: 'legacy_v1',
+        } as never),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: expect.objectContaining({
+          code: 'QUEST_SPONSOR_REQUIRES_TASK_V2',
+        }),
+      });
+    });
+
+    it('updateQuestTasks > given a GGQ saved as legacy_v1 > then it is still allowed', async () => {
+      // The rule is about quests that can overlap. GGQ never overlaps another
+      // GGQ, and every historical quest is legacy_v1 — forcing them would
+      // strand the whole existing catalogue.
+      questModel.findById.mockReturnValue(
+        makeQuery(futureQuest({ reward_model: 'legacy_v1' })),
+      );
+
+      const rejection = await service
+        .updateQuestTasks(questId, {
+          ...configMin([referralTask()]),
+          reward_model: 'legacy_v1',
+        } as never)
+        .then(() => null)
+        .catch((error: unknown) => error);
+
+      expect(
+        (rejection as { response?: { code?: string } } | null)?.response?.code,
+      ).not.toBe('QUEST_SPONSOR_REQUIRES_TASK_V2');
+    });
+
+    /**
      * A running quest keeps only the "do not empty it underneath the entrants"
      * floor. Five is an editorial standard for what a campaign launches with,
      * not a rule people already competing should be held to — and applying it
@@ -3690,6 +3740,130 @@ describe('PointService', () => {
   // route, so its rows must never carry PII (email) or per-user merchant
   // purchase history (unique_merchants / conversion), while still exposing the
   // leaderboard/rank fields the customer mappers read.
+  /**
+   * Leaderboards addressed by quest id rather than by date range.
+   *
+   * The range-addressed reads are pinned to GGQ on purpose - a sponsor quest
+   * covering the same dates is usually newer, so an unpinned lookup would hand
+   * the monthly campaign's board to a sponsor. Once more than one quest can be
+   * live at a time the customer has to be able to ask for a NAMED quest, which
+   * is what these do.
+   */
+  describe('quest leaderboards addressed by quest id', () => {
+    const questId = new Types.ObjectId().toHexString();
+
+    it('given a task_v2 quest id > then it ranks that quest own ledger and strips PII', async () => {
+      const leaderId = new Types.ObjectId();
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'task_v2',
+          start_date: new Date('2026-09-01T00:00:00.000Z'),
+          end_date: new Date('2026-09-12T00:00:00.000Z'),
+        }),
+      );
+      pointModel.aggregate.mockResolvedValue([
+        {
+          _id: leaderId,
+          user_id: leaderId,
+          username: 'sponsor-leader',
+          email: 'secret@example.com',
+          point: 42,
+        },
+      ]);
+
+      const rows = (await service.getQuestLeaderboardForQuest(
+        questId,
+      )) as Array<Record<string, unknown>>;
+
+      expect(rows).toEqual([
+        expect.objectContaining({ username: 'sponsor-leader', point: 42 }),
+      ]);
+      expect(rows[0]).not.toHaveProperty('email');
+      // The ledger prefix carries the quest id, which is what makes this board
+      // that quest's own rather than everyone's points over the same dates.
+      const calls = pointModel.aggregate.mock.calls as any[][];
+      const pipeline = calls[calls.length - 1]?.[0] as Array<
+        Record<string, any>
+      >;
+      expect(JSON.stringify(pipeline)).toContain('quest:' + questId + ':task:');
+    });
+
+    it('given an id that is not a live quest > then it is not found', async () => {
+      questModel.findOne.mockReturnValue(makeQuery(null));
+
+      await expect(
+        service.getQuestLeaderboardForQuest(questId),
+      ).rejects.toThrow(/not found/i);
+    });
+
+    it('given an id that is not an object id > then it is rejected before any query', async () => {
+      await expect(
+        service.getQuestLeaderboardForQuest('not-an-id'),
+      ).rejects.toThrow(/invalid quest id/i);
+    });
+
+    it('given a signed-in customer > then the bundle carries that quest board and their place in it', async () => {
+      const meId = new Types.ObjectId();
+      const leaderId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: meId });
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'task_v2',
+          start_date: new Date('2026-09-01T00:00:00.000Z'),
+          end_date: new Date('2026-09-12T00:00:00.000Z'),
+        }),
+      );
+      pointModel.aggregate.mockResolvedValue([
+        { _id: leaderId, user_id: leaderId, username: 'leader', point: 90 },
+        { _id: meId, user_id: meId, username: 'me', point: 40 },
+      ]);
+
+      const bundle = (await service.getQuestLiveRankBundleForQuest(
+        meId.toHexString(),
+        questId,
+      )) as { leaderboard: unknown[]; my_rank: { rank: number } };
+
+      expect(bundle.leaderboard).toHaveLength(2);
+      expect(bundle.my_rank.rank).toBe(2);
+    });
+
+    it('given a legacy_v1 sponsor quest > then it refuses rather than serving the monthly board under a sponsor name', async () => {
+      // legacy_v1 Point rows carry a user, an amount and a time, and no quest.
+      // Two quests over the same dates share one pool of points by
+      // construction, so there is no honest per-quest answer to give here.
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          quest_type: 'sponsor',
+          start_date: new Date('2026-09-01T00:00:00.000Z'),
+          end_date: new Date('2026-09-12T00:00:00.000Z'),
+        }),
+      );
+
+      await expect(
+        service.getQuestLeaderboardForQuest(questId),
+      ).rejects.toThrow(/task_v2/);
+    });
+
+    it('given a customer who has not scored > then their rank is zero rather than absent', async () => {
+      const meId = new Types.ObjectId();
+      userModel.findOne.mockResolvedValue({ _id: meId });
+      questModel.findOne.mockReturnValue(
+        makeQuery({ _id: questId, reward_model: 'task_v2' }),
+      );
+      pointModel.aggregate.mockResolvedValue([]);
+
+      const bundle = (await service.getQuestLiveRankBundleForQuest(
+        meId.toHexString(),
+        questId,
+      )) as { my_rank: { rank: number } };
+
+      expect(bundle.my_rank.rank).toBe(0);
+    });
+  });
+
   describe('getPublicQuestLeaderboard PII stripping', () => {
     it('given a row with email/unique_merchants/conversion > then only non-PII leaderboard fields are returned', async () => {
       const userObjectId = new Types.ObjectId();
@@ -4417,6 +4591,48 @@ describe('PointService', () => {
           (filter) => filter && 'end_date' in filter && 'start_date' in filter,
         );
       expect(overlapCall?.quest_type).toEqual({ $in: ['ggq', null] });
+    });
+
+    /**
+     * A sponsor quest only has a leaderboard of its own if it scores on the
+     * per-quest model. legacy_v1 counts points by date with no quest attached,
+     * so two quests over the same dates share one pool by construction — which
+     * is exactly the situation a sponsor quest creates. Founder call 2026-09-02.
+     */
+    it('given a new sponsor quest > then it is created on the per-quest scoring model', async () => {
+      questModel.findOne.mockReturnValue(makeQuery(null));
+
+      await service
+        .createQuest(dto({ quest_type: 'sponsor' }), allFiles())
+        .catch(() => undefined);
+
+      const written = questMediaWrite.execute.mock.calls
+        .map((call: unknown[]) => call[0] as Record<string, any> | undefined)
+        .filter(Boolean) as Record<string, any>[];
+      const patches = written
+        .map((call) => call.questPatch ?? call)
+        .filter((patch) => patch && typeof patch === 'object');
+      expect(patches.some((patch) => patch.reward_model === 'task_v2')).toBe(
+        true,
+      );
+    });
+
+    it('given a new GGQ > then no reward_model is forced, so existing replay hashes are untouched', async () => {
+      // Same rule as quest_type: absent already reads as legacy_v1, and
+      // `questMediaPayloadHash` hashes the patch, so writing a default would
+      // change the replay identity of every ordinary create.
+      questModel.findOne.mockReturnValue(makeQuery(null));
+
+      await service.createQuest(dto(), allFiles()).catch(() => undefined);
+
+      const written = questMediaWrite.execute.mock.calls
+        .map(
+          (call: unknown[]) => call[0] as Record<string, unknown> | undefined,
+        )
+        .filter(Boolean);
+      for (const call of written) {
+        expect(JSON.stringify(call)).not.toContain('reward_model');
+      }
     });
 
     it('given a new GGQ > then no quest_type is written, so existing replay hashes are untouched', async () => {

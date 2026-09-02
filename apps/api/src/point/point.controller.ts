@@ -179,6 +179,51 @@ export class PointController {
     );
   }
 
+  /**
+   * The signed-in customer's board and place for ONE named quest.
+   *
+   * The dated sibling above answers "the quest covering these dates", pinned to
+   * GGQ. That question stopped having one answer when a sponsor quest could run
+   * alongside the monthly campaign, so the quest chooser names the quest it
+   * wants instead.
+   */
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('essential')
+  @RateLimit({
+    windowMs: 60_000,
+    max: 30,
+    key: 'quest-live-rank-authenticated',
+    authenticatedPrincipal: { maxPerClient: 600 },
+  })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Header('Cache-Control', 'private, no-store')
+  @Get('quest-rank/:questId')
+  getQuestRankForQuest(
+    @Req() req: AuthenticatedCustomerRequest,
+    @Param('questId') questId: string,
+  ) {
+    return this.pointService.getQuestLiveRankBundleForQuest(
+      req.user.sub,
+      questId,
+    );
+  }
+
+  /**
+   * Public leaderboard for ONE named quest. Same PII-stripped projection and
+   * the same conservative rate budget as the dated public route below.
+   */
+  @UseGuards(RateLimitGuard)
+  @RateLimit({
+    windowMs: 60_000,
+    max: 120,
+    key: 'quest-leaderboard-public',
+  })
+  @Get('quest-leaderboard/:questId')
+  getQuestLeaderboardForQuest(@Param('questId') questId: string) {
+    return this.pointService.getQuestLeaderboardForQuest(questId);
+  }
+
   // Public quest leaderboard. SECURITY (prod-readiness F1): served via the
   // PII-stripped projection so this unauthenticated route cannot leak user
   // email or per-user merchant purchase history.

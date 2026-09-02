@@ -331,12 +331,18 @@ describe('API route inventory', () => {
     // sponsor quest runs alongside the monthly campaign and can only be
     // opened by id. The by-id catalogue resolves LIVE quests only, so a
     // draft or a closed quest cannot be read through it.
+    // +2 paths / +2 total / +1 public / +1 authenticated 2026-09-02: sponsor
+    // quest leaderboards. GET /point/quest-leaderboard/:questId (public,
+    // PII-stripped) and GET /point/quest-rank/:questId (authenticated). Their
+    // dated siblings answer "the quest covering these dates" and are pinned to
+    // GGQ, which stopped being a single answer once a sponsor quest could run
+    // alongside the monthly campaign. Both resolve LIVE quests only.
     expect(inventory.counts).toEqual({
-      total: 491,
+      total: 493,
       controllers: 76,
-      paths: 423,
-      public: 77,
-      authenticated: 115,
+      paths: 425,
+      public: 78,
+      authenticated: 116,
       role_gated: 292,
       partner_scoped: 1,
       internal: 6,
