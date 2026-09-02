@@ -76,7 +76,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 - **Security review packet — native admin session** — Reviewed native-admin session boundary, server write gate, refresh-token replay handling, and the remaining preview and device acceptance evidence. `knowledge/delivery/admin-native-session-review.md`
 - **Admin session origin gate** — /admin/session/* is origin-gated — verified live; a client sending no Origin is refused, which blocks any native admin client. `knowledge/delivery/admin-session-origin.md`
-- **App Store review** — GoGoCash iOS is public on the App Store; retain 2.1/4.1 review history and the Sign in with Apple signing blocker for the next IPA. `knowledge/delivery/app-store-review.md`
+- **App Store review** — GoGoCash iOS is public on the App Store; retain 2.1/4.1 review history and the Identifiers signing blocker (Sign in with Apple and Push Notifications) for the next IPA. `knowledge/delivery/app-store-review.md`
 - **CI workflows** — Native Depot CI gates, DevSecOps, GHCR image publish, and retired lanes. `knowledge/delivery/ci-workflows.md`
 - **Cursor Cloud specific instructions** — Non-obvious startup/run caveats for Cursor Cloud agent VMs — Node 24, local Mongo replica set, and the three dev servers. `knowledge/delivery/cursor-cloud.md`
 - **Deploy lanes** — What actually deploys what, and the Depot CI gate that guards it. `knowledge/delivery/deploy-lanes.md`

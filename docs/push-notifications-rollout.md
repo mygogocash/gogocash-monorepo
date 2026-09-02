@@ -38,6 +38,12 @@ Native compatibility boundary: `expo-notifications` first ships in app/runtime
 `1.0.4` runtime/channel. Produce and validate new iOS and Android EAS binaries
 before any `1.0.5` OTA; an OTA alone cannot install the native module.
 
+**iOS APNs is parked** until Apple company verification lets Identifiers enable
+Push Notifications on `co.gogocash.app`. Same lock as Sign in with Apple
+(#2027). Do not ask to enable that checkbox, and do not cut an iOS IPA that
+writes `aps-environment` while the lock holds. Android-internal
+(`production-push-internal` APK) is the native dogfood path.
+
 1. Run the push-device identity audit against the intended database:
 
    ```sh

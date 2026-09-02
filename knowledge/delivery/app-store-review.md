@@ -1,7 +1,7 @@
 ---
 type: Runbook
 title: App Store review
-description: GoGoCash iOS is public on the App Store; retain 2.1/4.1 review history and the Sign in with Apple signing blocker for the next IPA.
+description: GoGoCash iOS is public on the App Store; retain 2.1/4.1 review history and the Identifiers signing blocker (Sign in with Apple and Push Notifications) for the next IPA.
 tags: [audience:internal, delivery, ios, app-store]
 timestamp: 2026-08-27T08:45:00+07:00
 ---
@@ -62,11 +62,16 @@ the IPA carries the entitlement). Staging does not.
   Sign In with Apple / `com.apple.developer.applesignin`
 - iOS **1.0.2 (27)** `99407b49-dba8-40d3-85ca-0d41532879f4` **FINISHED**
   with entitlement **off** (current store path)
+- iOS **1.0.5 (30)** `a133e2f4-17e1-4a37-a444-3c43aec3d885` **ERRORED**
+  (2026-09-02): the same App Store profile missing Push Notifications /
+  `aps-environment`. Founder: do **not** enable Push on Identifiers until
+  company verification finishes. Park iOS APNs. Android-internal dogfood
+  does not need this Apple capability.
 
 When Identifiers loads:
 
-1. Apple Developer → Identifiers → `co.gogocash.app` → enable **Sign In with Apple**
-2. `eas credentials -p ios` so the App Store profile includes SIWA
+1. Apple Developer → Identifiers → `co.gogocash.app` → enable **Sign In with Apple** and, separately, **Push Notifications** (only when iOS push is unparked)
+2. `eas credentials -p ios` so the App Store profile includes those capabilities
 3. Flip `appleSignInEntitlementEnabled` to `true` (Apple+Google coupled, Guideline 4.8)
 4. New `eas build --platform ios --profile production` that **FINISHED**
 5. Review notes switch to the “Next IPA” Apple-first-then-Google block in `DECLARATIONS.md`
