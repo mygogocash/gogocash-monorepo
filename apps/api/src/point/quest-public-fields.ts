@@ -7,6 +7,10 @@
  */
 export const PUBLIC_QUEST_FIELDS = [
   '_id',
+  // The customer's quest list renders GGQ and sponsor quests together and has
+  // to tell them apart. `name` deliberately stays out — it is the operator's
+  // internal label and customers never see it.
+  'quest_type',
   'campaign_revision',
   'config_revision',
   'reward_model',

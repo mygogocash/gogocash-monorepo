@@ -338,6 +338,71 @@ describe('QuestTaskCatalogService', () => {
     ]);
   });
 
+  /**
+   * Until sponsor quests existed, "the customer catalogue" had one right
+   * answer and the route needed no id. A sponsor quest can only be opened by
+   * id, so the catalogue has to answer for a NAMED quest too.
+   *
+   * The id is the security boundary: it must resolve only quests that are
+   * live right now. A draft, a future quest or a closed one is not the
+   * customer's business, and an id-addressable route is exactly how that would
+   * leak.
+   */
+  it('given a live sponsor quest id > then its catalogue is served', async () => {
+    const questId = new Types.ObjectId();
+    const offerId = new Types.ObjectId();
+    questModel.findOne.mockReturnValue(
+      query({
+        _id: questId,
+        status: 'open',
+        quest_type: 'sponsor',
+        publication_status: 'published',
+        reward_model: 'legacy_v1',
+        config_revision: 2,
+        start_date: new Date('2026-07-01T00:00:00.000Z'),
+        end_date: new Date('2099-07-31T23:59:59.999Z'),
+        tasks: [],
+      }),
+    );
+    offerModel.find.mockReturnValue(
+      projectingQuery([
+        {
+          _id: offerId,
+          offer_name_display: 'Sponsor brand',
+          merchant_id: 10,
+          extra_point: 50,
+        },
+      ]),
+    );
+
+    const result = await service.getPublicCatalogForQuest(
+      questId.toHexString(),
+    );
+
+    expect(result.quest_id).toBe(questId.toHexString());
+    expect(result.tasks.map((task) => task.task_key)).toEqual([
+      `legacy:offer:${offerId}`,
+      'legacy:points-threshold:300',
+    ]);
+  });
+
+  it('given a quest that is not live > then it is not served', async () => {
+    // The lookup itself carries the live filter, so a draft or a closed quest
+    // simply does not match.
+    questModel.findOne.mockReturnValue(query(null));
+
+    await expect(
+      service.getPublicCatalogForQuest(new Types.ObjectId().toHexString()),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('given an id that is not a quest id > then it is refused before any lookup', async () => {
+    await expect(
+      service.getPublicCatalogForQuest('not-an-id'),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(questModel.findOne).not.toHaveBeenCalled();
+  });
+
   it('does not fall back to offers for an empty task-v2 quest', async () => {
     questModel.findOne.mockReturnValue(
       query({
