@@ -70,6 +70,7 @@ import {
   QuestTaskStateInspection,
   QuestTaskStateInspector,
 } from './quest-task.contract';
+import { normalizeHiddenBackupOfferIds } from './quest-hidden-backup-brands';
 import { mergeMerchantPriceCatalogue } from '../quest-provisional-score/quest-merchant-bonus-overlay';
 import { assertSamePointLedgerEffect } from './point-ledger-idempotency';
 import {
@@ -95,6 +96,7 @@ import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.sch
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { activeQuestFilter } from './quest-active-filter';
 import { questConfigWarnings } from './quest-config-warnings';
+import { savedRewardLockViolation } from './quest-reward-lock';
 
 /**
  * Minimum enabled tasks a quest must reach BEFORE it starts.
@@ -2207,8 +2209,18 @@ export class PointService {
       return questTasks;
     }
 
+    // Brands the operator switched off in the Quest editor. The customer
+    // catalogue drops the same ids, so what is paid and what is shown stay in
+    // step; pricing a hidden brand here would move money for a row nobody saw.
+    const hidden = normalizeHiddenBackupOfferIds(
+      (quest as any)?.hidden_backup_offer_ids,
+    );
     const offers = await this.offerModel
-      .find({ extra_point: { $gt: 1 }, ...ACTIVE_OFFER_FILTER } as any)
+      .find({
+        extra_point: { $gt: 1 },
+        ...ACTIVE_OFFER_FILTER,
+        ...(hidden.length > 0 ? { _id: { $nin: hidden } } : {}),
+      } as any)
       .select('merchant_id extra_point')
       .lean();
 
@@ -2301,6 +2313,12 @@ export class PointService {
         task_key: newQuestTaskKey(),
       })) as NormalizedQuestTask[];
     }
+    // The admin always sends the whole list, like the task list. An absent
+    // field therefore means "no backup brand is switched off", not "leave
+    // whatever was there" — a merge would make un-hiding impossible.
+    const hiddenBackupOfferIds = normalizeHiddenBackupOfferIds(
+      payload.hidden_backup_offer_ids,
+    );
     const nextConfig = {
       reward_model: rewardModel,
       timezone,
@@ -2309,6 +2327,7 @@ export class PointService {
       audience,
       reward_caps: rewardCaps,
       tasks: normalizedTasks as unknown as Array<Record<string, unknown>>,
+      hidden_backup_offer_ids: hiddenBackupOfferIds,
     };
     assertGoGoPassQuestCompatible({
       ...nextConfig,
@@ -2322,6 +2341,7 @@ export class PointService {
       audience: (quest as any).audience,
       reward_caps: (quest as any).reward_caps,
       tasks: currentTasks as unknown as Array<Record<string, unknown>>,
+      hidden_backup_offer_ids: (quest as any).hidden_backup_offer_ids,
     };
     const economicChange = hasQuestTaskEconomicChange(
       currentEconomicConfig,
@@ -2336,7 +2356,15 @@ export class PointService {
      * would drift. A live campaign may edit tasks; those it may not.
      */
     const nonTaskEconomicChange = hasQuestTaskEconomicChange(
-      { ...currentEconomicConfig, tasks: nextConfig.tasks },
+      {
+        ...currentEconomicConfig,
+        tasks: nextConfig.tasks,
+        // Held constant alongside `tasks`: switching a backup brand off is a
+        // change to the TASK LIST, which a running campaign may make. Leaving
+        // it out here would classify it as a campaign-level edit and refuse it
+        // for exactly the quests the operator needs to fix.
+        hidden_backup_offer_ids: nextConfig.hidden_backup_offer_ids,
+      },
       nextConfig,
     );
     const configChange = hasQuestTaskConfigChange(
@@ -2348,6 +2376,7 @@ export class PointService {
         audience: (quest as any).audience,
         reward_caps: (quest as any).reward_caps,
         tasks: currentTasks as unknown as Array<Record<string, unknown>>,
+        hidden_backup_offer_ids: (quest as any).hidden_backup_offer_ids,
       },
       nextConfig,
     );
@@ -2371,6 +2400,7 @@ export class PointService {
       audience,
       reward_caps: rewardCaps,
       tasks: normalizedTasks,
+      hidden_backup_offer_ids: hiddenBackupOfferIds,
     };
 
     const persist = async (
@@ -2635,6 +2665,28 @@ export class PointService {
       throw new HttpException((error as Error).message, 400);
     }
     this.assertLegacyPayoutConfigEditable(quest as any, economicChange);
+    /*
+      Once the quest is running, a prize that is ALREADY SAVED is fixed.
+      Entrants are competing for the amounts on their screen, and a prize table
+      that can still move is a promise that can still be broken.
+
+      This replaced `acknowledge_live_reward_change`, which asked whether the
+      operator MEANT to break the promise rather than stopping them — and the
+      member whose prize changed never saw the dialog. Adding a rank stays
+      allowed: it takes nothing from anyone already competing.
+    */
+    if (
+      deriveQuestStatus((quest as any).start_date, (quest as any).end_date) !==
+      'scheduled'
+    ) {
+      const lockViolation = savedRewardLockViolation(
+        currentRewards,
+        normalizedRewards,
+      );
+      if (lockViolation) {
+        throw new BadRequestException(lockViolation);
+      }
+    }
     const persist = async (
       state?: QuestTaskStateInspection,
       session?: ClientSession,

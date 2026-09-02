@@ -40,6 +40,7 @@ import {
   isPricedBrandTask,
   resolveMerchantBonusPoints,
 } from './quest-merchant-bonus-overlay';
+import { normalizeHiddenBackupOfferIds } from '../point/quest-hidden-backup-brands';
 import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coordinator';
 import {
   QuestPointSourceRow,
@@ -903,6 +904,13 @@ export class QuestProvisionalScoreService {
             Number(task.merchant_id) === merchantId,
         ),
     );
+    // Brands the operator switched off in the Quest editor. Excluded HERE, in
+    // the same query the catalogue's backup rows are drawn from, so that what
+    // a customer earns and what they see can never disagree.
+    const hidden = normalizeHiddenBackupOfferIds(
+      (quest as unknown as { hidden_backup_offer_ids?: unknown })
+        .hidden_backup_offer_ids,
+    );
     const offers =
       uncovered.length === 0
         ? []
@@ -913,6 +921,7 @@ export class QuestProvisionalScoreService {
                 extra_point: { $gt: 1 },
                 disabled: { $ne: true },
                 status: { $nin: ['pending_review', 'rejected'] },
+                ...(hidden.length > 0 ? { _id: { $nin: hidden } } : {}),
               },
               null,
               { session },

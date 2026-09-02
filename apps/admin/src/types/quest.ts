@@ -95,6 +95,8 @@ export interface QuestTaskConfigSavePayload {
   audience: QuestAudience;
   reward_caps: QuestRewardCaps;
   tasks: QuestTaskPayload[];
+  /** Backup brands switched off. Always sent whole, like `tasks`. */
+  hidden_backup_offer_ids: string[];
 }
 
 export interface QuestTaskDeeplinkSummary {
@@ -388,6 +390,12 @@ export interface ResponseQuestDate {
   sub_banner_right_th?: string;
   banner_asset_provenance?: QuestBannerAssetProvenance;
   tasks?: QuestTask[];
+  /**
+   * Backup brands this quest switches off. See `questBackupTasks.ts`: a backup
+   * row is computed from the shop catalogue rather than stored in `tasks`, so
+   * removing one is a suppression list rather than a delete.
+   */
+  hidden_backup_offer_ids?: string[];
   rewards?: QuestReward[];
   config_warnings?: QuestConfigWarning[];
 }

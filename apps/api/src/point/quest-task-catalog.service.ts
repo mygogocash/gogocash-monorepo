@@ -35,6 +35,10 @@ import {
   QuestTaskCatalogTaskSource,
 } from './quest-task-catalog.contract';
 import { Quest } from './schemas/quest.schema';
+import {
+  normalizeHiddenBackupOfferIds,
+  withoutHiddenBackupOffers,
+} from './quest-hidden-backup-brands';
 import { activeQuestFilter, isActiveQuestRecord } from './quest-active-filter';
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
 import { questRevisionWorkflowReadiness } from './quest-revision-readiness';
@@ -455,6 +459,9 @@ export class QuestTaskCatalogService {
     allowLegacyCompatibility: boolean,
   ): Promise<ResolvedCatalog> {
     const storedTasks = Array.isArray(quest.tasks) ? quest.tasks : [];
+    const hiddenBackupOfferIds = normalizeHiddenBackupOfferIds(
+      quest.hidden_backup_offer_ids,
+    );
     if (storedTasks.length > 0) {
       const rendersLegacyFallback =
         effectiveQuestRewardModel(quest.reward_model) === 'legacy_v1' &&
@@ -484,8 +491,12 @@ export class QuestTaskCatalogService {
       // its merchant, and every other qualifying offer still renders. The old
       // rule showed canonical tasks alone, so a brand that kept PAYING from
       // the Offer catalogue silently vanished from the app.
+      // Hiding is a statement about the BACKUP set only, so it is applied
+      // here and not to `qualifyingOffers` as a whole: `resolveCanonicalTasks`
+      // reads that same list to resolve the operator's OWN tasks, and a stale
+      // entry left behind after adopting a brand must never delete their work.
       const uncoveredBrands = this.resolveUncoveredLegacyBrandTasks(
-        qualifyingOffers,
+        withoutHiddenBackupOffers(qualifyingOffers, hiddenBackupOfferIds),
         storedTaskCoverage(storedTasks),
         nextSortOrder(canonicalTasks),
       );
@@ -514,7 +525,7 @@ export class QuestTaskCatalogService {
       quest,
       catalog_source: 'legacy_compatibility',
       stored_task_count: 0,
-      tasks: await this.resolveLegacyCompatibilityTasks(),
+      tasks: await this.resolveLegacyCompatibilityTasks(hiddenBackupOfferIds),
     };
   }
 
@@ -728,8 +739,15 @@ export class QuestTaskCatalogService {
       .map((offer, index) => this.legacyBrandTask(offer, sortOffset + index));
   }
 
-  private async resolveLegacyCompatibilityTasks(): Promise<ResolvedTask[]> {
-    const offers = await this.qualifyingLegacyOffers();
+  private async resolveLegacyCompatibilityTasks(
+    hiddenBackupOfferIds: readonly string[],
+  ): Promise<ResolvedTask[]> {
+    const offers = withoutHiddenBackupOffers(
+      await this.qualifyingLegacyOffers(),
+      hiddenBackupOfferIds,
+    );
+    // Numbered after filtering, not before: a gap in `sort_order` renders as
+    // two rows sharing a position on the customer app.
     const brandTasks = offers.map((offer, index) =>
       this.legacyBrandTask(offer, index),
     );

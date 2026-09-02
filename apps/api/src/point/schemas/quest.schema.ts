@@ -275,6 +275,17 @@ export class Quest {
   })
   reward_model?: 'legacy_v1' | 'task_v2';
 
+  /**
+   * Offers whose BACKUP row this Quest switches off.
+   *
+   * Backup rows are computed from the live Offer catalogue rather than stored
+   * in `tasks`, so removing one cannot be a delete. Both the task catalogue
+   * (what the customer sees) and the merchant bonus overlay (what the customer
+   * earns) read this list, and they must never disagree.
+   */
+  @Prop({ type: [String], required: false, default: undefined })
+  hidden_backup_offer_ids?: string[];
+
   @Prop({
     type: String,
     required: true,

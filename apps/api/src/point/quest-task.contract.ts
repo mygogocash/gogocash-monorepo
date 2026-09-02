@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { ClientSession } from 'mongoose';
+import { normalizeHiddenBackupOfferIds } from './quest-hidden-backup-brands';
 
 export const QUEST_TIMEZONE = 'Asia/Bangkok' as const;
 export const QUEST_TASK_STATE_INSPECTOR = Symbol('QUEST_TASK_STATE_INSPECTOR');
@@ -225,6 +226,12 @@ type QuestEconomicConfig = {
   audience?: unknown;
   reward_caps?: unknown;
   tasks?: Array<Record<string, unknown>>;
+  /**
+   * Backup brands this Quest suppresses. Part of the ECONOMIC projection —
+   * switching one off changes what the campaign pays, so a save that moves it
+   * must meet the same mutation policy and database fence a task edit does.
+   */
+  hidden_backup_offer_ids?: unknown;
 };
 
 function dateIdentity(value: unknown): string | null {
@@ -325,6 +332,11 @@ function economicProjection(config: QuestEconomicConfig) {
       max_referrals_per_user: caps?.max_referrals_per_user ?? null,
     },
     tasks: (config.tasks ?? []).map(taskEconomicProjection),
+    // Sorted: the admin sends this in screen order, and a reorder alone is not
+    // an economic change.
+    hidden_backup_offer_ids: normalizeHiddenBackupOfferIds(
+      config.hidden_backup_offer_ids,
+    ).sort(),
   };
 }
 

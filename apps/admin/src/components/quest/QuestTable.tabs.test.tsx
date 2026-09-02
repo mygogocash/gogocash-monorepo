@@ -443,10 +443,16 @@ function renderQuestTable(
   return { ...result, queryClient };
 }
 
+/**
+ * The server's catalogue has landed.
+ *
+ * It used to be signalled by a provenance note above a separate read-only
+ * panel. That panel is gone — backup rows now sit in the one task list — so
+ * the signal is the count of what customers actually see, which only the
+ * catalogue can supply.
+ */
 async function waitForEffectiveCatalog() {
-  await screen.findByText(
-    /Canonical Quest tasks|Legacy compatibility catalog|No customer tasks/i,
-  );
+  await screen.findByText(/Customers see:/i);
 }
 
 /**
@@ -634,7 +640,9 @@ describe("QuestTable management tabs", () => {
     expect(screen.getByLabelText("Reward distribution delay days")).toHaveValue(
       7,
     );
-    expect(screen.getByDisplayValue("1200")).toBeVisible();
+    // Running quest: the saved prize is shown as a value, not an input box,
+    // so it is read by its text rather than by an input's display value.
+    expect(screen.getByText("1,200")).toBeVisible();
     expect(screen.queryByText("Leader One")).not.toBeInTheDocument();
   });
 
@@ -858,9 +866,12 @@ describe("QuestTable management tabs", () => {
     renderQuestTable();
 
     await user.click(await screen.findByRole("tab", { name: /Rewards/i }));
-    const reward = screen.getByLabelText("Reward");
-    await user.clear(reward);
-    await user.type(reward, "9999");
+    // A SAVED prize is locked outright since 2 Sep 2026, so the confirmation
+    // is reached by adding a rank — the one live prize change still allowed.
+    await user.click(screen.getByRole("button", { name: /Add rank reward/i }));
+    const added = screen.getAllByLabelText("Reward").at(-1)!;
+    await user.clear(added);
+    await user.type(added, "500");
     await user.click(
       screen.getByRole("button", { name: /Save quest changes/i }),
     );
@@ -872,6 +883,45 @@ describe("QuestTable management tabs", () => {
 
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(questQueries.saveQuestRewards).not.toHaveBeenCalled();
+  });
+
+  it("given a running campaign > then a saved prize cannot be typed into at all", async () => {
+    // The lock is shown, not merely enforced on save: an operator who can type
+    // a new amount into a box that will be refused has already wasted the work.
+    const user = userEvent.setup();
+    questQueries.fetchAdminQuests.mockResolvedValue([quest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveCatalogFor(quest, {
+        can_edit_rewards: false,
+        can_edit_rewards_live: true,
+        freeze_reason: "QUEST_ALREADY_STARTED",
+      }),
+    );
+    renderQuestTable();
+
+    await user.click(await screen.findByRole("tab", { name: /Rewards/i }));
+    // Read as a value, not offered as a control. A disabled input is still a
+    // box, and the file already made this call for the rank badge: "rather
+    // than as a disabled text box an operator would try to type into".
+    expect(screen.queryByLabelText("Reward")).toBeNull();
+    expect(screen.queryByLabelText("Currency")).toBeNull();
+    const lockedValues = screen.getByTestId("quest-reward-row-locked");
+    expect(lockedValues.querySelector("input")).toBeNull();
+    expect(lockedValues.textContent).toMatch(/1,?200/);
+    expect(lockedValues.textContent).toMatch(/THB/);
+    // Remove is gone rather than disabled: a delete-and-re-add would walk
+    // straight around the lock.
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+    // The row has to LOOK inert, not merely refuse on save. A greyed word
+    // beside a normal-looking card reads as a note about the card, not as the
+    // card being closed.
+    const lockedRow = screen.getByTestId("quest-reward-row-locked");
+    expect(lockedRow).toHaveAttribute("aria-disabled", "true");
+    expect(lockedRow.className).toMatch(/border-dashed/);
+    // Adding is still the way to extend the table mid-quest.
+    expect(
+      screen.getByRole("button", { name: /Add rank reward/i }),
+    ).toBeEnabled();
   });
 
   /**
@@ -897,9 +947,13 @@ describe("QuestTable management tabs", () => {
     renderQuestTable();
 
     await user.click(await screen.findByRole("tab", { name: /Rewards/i }));
-    const reward = screen.getByLabelText("Reward");
-    await user.clear(reward);
-    await user.type(reward, "9999");
+    // The saved rank 1 goes through untouched; rank 2 is the addition being
+    // confirmed. Repricing rank 1 is refused outright now, so an add is what
+    // this acknowledgement actually guards.
+    await user.click(screen.getByRole("button", { name: /Add rank reward/i }));
+    const added = screen.getAllByLabelText("Reward").at(-1)!;
+    await user.clear(added);
+    await user.type(added, "500");
     await user.click(
       screen.getByRole("button", { name: /Save quest changes/i }),
     );
@@ -916,7 +970,10 @@ describe("QuestTable management tabs", () => {
         "quest-1",
         expect.objectContaining({
           acknowledge_live_reward_change: true,
-          rewards: [{ rank: 1, reward: 9999, currency: "THB" }],
+          rewards: [
+            { rank: 1, reward: 1200, currency: "THB" },
+            { rank: 2, reward: 500, currency: "THB" },
+          ],
         }),
       ),
     );
@@ -1204,8 +1261,12 @@ describe("QuestTable management tabs", () => {
     // Rank is the row's position now, shown as a badge rather than a field —
     // there is no control left to enable, only a number to read.
     expect(screen.getByLabelText("Rank 1")).toBeInTheDocument();
-    expect(screen.getByLabelText("Reward")).toBeEnabled();
-    expect(screen.getByLabelText("Currency")).toBeEnabled();
+    // Saved prizes are locked once the campaign starts (2 Sep 2026), and a
+    // locked prize is read rather than operated — no input is rendered at all.
+    expect(screen.queryByLabelText("Reward")).toBeNull();
+    expect(screen.getByTestId("quest-reward-row-locked").textContent).toMatch(
+      /1,?200/,
+    );
   });
 
   it("shows actionable copy when the API rejects a frozen task configuration", async () => {
@@ -1266,9 +1327,7 @@ describe("QuestTable management tabs", () => {
     renderQuestTable();
 
     expect(await screen.findByText(apiMessage)).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "Retry task catalog" }),
-    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
     expect(screen.getByLabelText("Quest start date and time")).toBeDisabled();
     expect(screen.getByLabelText("Quest end date and time")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Add task" })).toBeDisabled();
@@ -2606,6 +2665,118 @@ describe("QuestTable management tabs", () => {
     expect(screen.queryByAltText("Current Banner EN")).not.toBeInTheDocument();
   });
 
+  /**
+   * A backup quest: no stored tasks, two brands standing in from the shop
+   * catalogue. The two cases below are the whole point of merging the lists —
+   * the operator can now act on a backup row without leaving the editor, and
+   * both actions have to reach the server.
+   */
+  function renderBackupOnlyQuest() {
+    const tasklessLegacyQuest = {
+      ...quest,
+      tasks: [],
+      reward_model: "legacy_v1" as const,
+      start_date: "2099-07-01T00:00:00.000Z",
+      end_date: "2099-07-31T00:00:00.000Z",
+    };
+    questQueries.fetchAdminQuests.mockResolvedValue([tasklessLegacyQuest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue({
+      ...effectiveCatalogFor(tasklessLegacyQuest),
+      catalog_source: "legacy_compatibility",
+      stored_task_count: 0,
+      effective_task_count: 2,
+      tasks: [
+        {
+          editable_fields: [],
+          offer: { id: offer._id, name: "Klook Travel" },
+          points: 50,
+          sort_order: 0,
+          source: "legacy_offer_fallback",
+          task_key: `legacy:offer:${offer._id}`,
+          task_kind: "brand_purchase",
+          target: { kind: "purchase", required_purchases: 1 },
+          wording_en: "Shop at Klook Travel",
+          wording_th: "ช้อปที่ Klook Travel",
+        },
+        {
+          editable_fields: [],
+          points: 50,
+          sort_order: 1,
+          source: "legacy_system_rule",
+          task_key: "legacy:points-threshold:300",
+          task_kind: "points_threshold_bonus",
+          target: { kind: "quest_points_threshold", threshold_points: 300 },
+          wording_en: "Reach 300 quest points",
+          wording_th: "สะสมคะแนนเควสต์ให้ครบ 300 คะแนน",
+        },
+      ],
+    });
+    return renderQuestTable();
+  }
+
+  it("given a backup brand the operator reprices > then it is saved as their own task", async () => {
+    // Their rule: a task they wrote is core, backup is secondary, and core
+    // replaces backup. Typing is how a backup row becomes theirs.
+    const user = userEvent.setup();
+    renderBackupOnlyQuest();
+    await waitForEffectiveCatalog();
+
+    const backupRow = screen.getAllByTestId("quest-backup-task")[0];
+    const points = within(backupRow).getByLabelText("Points");
+    await user.clear(points);
+    await user.type(points, "80");
+
+    // It stops being framed as backup the moment it is theirs.
+    expect(
+      screen.getAllByTestId("quest-backup-task").map((row) => row.textContent),
+    ).toHaveLength(1);
+
+    await user.click(
+      screen.getByRole("button", { name: "Save quest changes" }),
+    );
+
+    await waitFor(() =>
+      expect(questQueries.saveQuestTasks).toHaveBeenCalledWith(
+        "quest-1",
+        expect.objectContaining({
+          tasks: [
+            expect.objectContaining({
+              task_type: "brand_purchase",
+              offer: offer._id,
+              points: 80,
+            }),
+          ],
+        }),
+      ),
+    );
+  });
+
+  it("given a backup brand removed > then the quest saves it as switched off", async () => {
+    // Nothing to delete — the row is computed from the shop catalogue — so the
+    // brand travels to the server as a suppression, which stops it both
+    // showing to customers and paying into their score.
+    const user = userEvent.setup();
+    renderBackupOnlyQuest();
+    await waitForEffectiveCatalog();
+
+    const backupRow = screen.getAllByTestId("quest-backup-task")[0];
+    await user.click(within(backupRow).getByRole("button", { name: "Remove" }));
+
+    await user.click(
+      screen.getByRole("button", { name: "Save quest changes" }),
+    );
+
+    await waitFor(() =>
+      expect(questQueries.saveQuestTasks).toHaveBeenCalledWith(
+        "quest-1",
+        expect.objectContaining({
+          hidden_backup_offer_ids: [offer._id],
+          tasks: [],
+        }),
+      ),
+    );
+  });
+
   it("shows stored versus effective legacy tasks with provenance instead of false Offers guidance", async () => {
     const tasklessLegacyQuest = {
       ...quest,
@@ -2656,20 +2827,35 @@ describe("QuestTable management tabs", () => {
     });
     renderQuestTable();
 
-    expect(await screen.findByText("Stored: 0")).toBeVisible();
-    expect(screen.getByText("Effective: 2")).toBeVisible();
-    expect(screen.getAllByTestId("effective-quest-task")).toHaveLength(2);
-    expect(screen.getByText("Legacy Offer fallback")).toBeVisible();
-    expect(screen.getByText("Legacy system rule")).toBeVisible();
-    expect(screen.getByText("Reach 300 quest points")).toBeVisible();
+    // One list (2 Sep 2026). Backup rows are drawn in the task frame, in the
+    // same list as the operator's own tasks, because two panels of different
+    // shapes left the operator unable to say how the sets related. The
+    // provenance the old "Legacy Offer fallback" / "Legacy system rule" chips
+    // carried is still stated — in plain words on each row, and now saying
+    // what to DO about it rather than naming a subsystem.
+    expect(await screen.findByText("Yours: 0")).toBeVisible();
+    expect(screen.getByText("Customers see: 2")).toBeVisible();
+    const backupRows = screen.getAllByTestId("quest-backup-task");
+    expect(backupRows).toHaveLength(2);
+    const notes = screen
+      .getAllByTestId("quest-backup-task-note")
+      .map((note) => note.textContent ?? "");
+    expect(notes[0]).toMatch(/Klook Travel/);
+    expect(notes[0]).toMatch(/own task/i);
+    expect(notes[1]).toMatch(/automatic|system|rule/i);
+    // The bonus rule may not be removed: it is paid by code this screen does
+    // not reach, so hiding its row would leave it paying unannounced.
+    expect(
+      within(backupRows[1]).getByRole("button", { name: "Remove" }),
+    ).toBeDisabled();
+    expect(
+      within(backupRows[0]).getByRole("button", { name: "Remove" }),
+    ).toBeEnabled();
     expect(
       screen.queryByText(
         /brand tasks are managed per-offer in the Offers module/i,
       ),
     ).not.toBeInTheDocument();
-    expect(
-      screen.getByText(/are not managed in the Offers module/i),
-    ).toBeVisible();
 
     await userEvent.click(screen.getByRole("button", { name: "Preview" }));
     const previewHeading = screen.getByRole("heading", {

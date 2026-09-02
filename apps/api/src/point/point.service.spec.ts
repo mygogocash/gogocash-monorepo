@@ -1088,6 +1088,87 @@ describe('PointService', () => {
       });
     });
 
+    /**
+     * Switching a BACKUP brand off is the operator saying "this brand is not
+     * part of my quest". It has to survive the save, because the catalogue and
+     * the scorer both read it back — a list dropped here leaves the brand
+     * showing on the customer's screen and paying into their score after the
+     * operator removed it.
+     */
+    it('updateQuestTasks > given a backup brand switched off > then the list is saved', async () => {
+      const hidden = '68e360b9d1a55e0e7f455bb9';
+      const storedBrandTask = {
+        task_key: 'task_existing_brand',
+        task_type: 'brand_purchase',
+        offer: offerObjectId,
+        offer_id: 101,
+        merchant_id: 1001,
+        points: 50,
+        extra_point: 50,
+        enabled: true,
+        sort_order: 0,
+        wording_en: 'Buy something',
+        wording_th: 'ซื้อของ',
+      };
+      questModel.findById.mockReturnValue(
+        makeQuery(
+          futureQuest({
+            reward_model: 'legacy_v1',
+            start_date: new Date('2020-01-01T00:00:00.000Z'),
+            end_date: new Date('2099-12-31T00:00:00.000Z'),
+            reward_caps: {
+              max_awards_per_user: null,
+              max_referrals_per_user: null,
+            },
+            tasks: [storedBrandTask],
+          }),
+        ),
+      );
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: offerObjectId,
+            offer_id: 101,
+            merchant_id: 1001,
+            extra_point: 50,
+            status: 'approved',
+            disabled: false,
+          },
+        ]),
+      );
+      questModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: new Types.ObjectId(questId), tasks: [] }),
+      );
+
+      await service.updateQuestTasks(questId, {
+        ...config([
+          {
+            task_key: 'task_existing_brand',
+            task_type: 'brand_purchase',
+            offer: offerObjectId.toHexString(),
+            points: 50,
+            enabled: true,
+            sort_order: 0,
+            wording_en: 'Buy something',
+            wording_th: 'ซื้อของ',
+            notes: '',
+          },
+        ]),
+        reward_model: 'legacy_v1',
+        reward_caps: {
+          max_awards_per_user: null,
+          max_referrals_per_user: null,
+        },
+        hidden_backup_offer_ids: [hidden],
+      } as never);
+
+      const writes = questModel.findOneAndUpdate.mock.calls;
+      const write = writes[writes.length - 1];
+      expect(write?.[1]?.$set).toEqual(
+        expect.objectContaining({ hidden_backup_offer_ids: [hidden] }),
+      );
+    });
+
     it('rejects an enabled positive-point brand task while GoGoPass is enabled', async () => {
       const previous = process.env.REVENUECAT_ENTITLEMENTS_ENABLED;
       process.env.REVENUECAT_ENTITLEMENTS_ENABLED = '  YES  ';
@@ -2378,6 +2459,47 @@ describe('PointService', () => {
         }
       ).getQuestExtraPointTasksForRange('2026-07-01', '2026-07-31');
 
+    /**
+     * The same suppression list the customer catalogue reads. This list feeds
+     * frozen payout manifests, so a brand hidden on screen but still priced
+     * here would pay real money for a row nobody was shown.
+     */
+    it('given a hidden backup brand > then it is not priced', async () => {
+      const hidden = '68e360b9d1a55e0e7f455bb9';
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          tasks: [],
+          hidden_backup_offer_ids: [hidden],
+        }),
+      );
+      offerModel.find.mockImplementation((filter: Record<string, any>) => {
+        const excluded = new Set(
+          (filter?._id?.$nin ?? []).map((id: unknown) => String(id)),
+        );
+        return makeQuery(
+          [
+            { _id: hidden, merchant_id: 1, extra_point: 50 },
+            {
+              _id: '68e360b9d1a55e0e7f455bba',
+              merchant_id: 2,
+              extra_point: 50,
+            },
+          ]
+            .filter((row) => !excluded.has(String(row._id)))
+            .map(({ merchant_id, extra_point }) => ({
+              merchant_id,
+              extra_point,
+            })),
+        );
+      });
+
+      await expect(extraPointTasksForRange()).resolves.toEqual([
+        { merchant_id: 2, extra_point: 50 },
+      ]);
+    });
+
     it('given a legacy quest storing no tasks > then the live offer catalogue passes through unchanged', async () => {
       questModel.findOne.mockReturnValue(
         makeQuery({ _id: questId, reward_model: 'legacy_v1', tasks: [] }),
@@ -2475,6 +2597,107 @@ describe('PointService', () => {
   });
 
   describe('updateQuestRewards', () => {
+    /**
+     * A prize that is already saved is fixed once the quest runs (2 Sep 2026).
+     * The previous rule let it move behind a confirmation, which asks whether
+     * the operator meant to break the promise rather than stopping them — and
+     * the member whose prize changed never saw the dialog.
+     */
+    it('given a running quest > then an existing prize cannot be repriced', async () => {
+      const questId = new Types.ObjectId();
+      const running = {
+        _id: questId,
+        config_revision: 0,
+        reward_model: 'legacy_v1',
+        start_date: new Date(Date.now() - 86_400_000),
+        end_date: new Date(Date.now() + 86_400_000),
+        rewards: [
+          { rank: 1, reward: 3000, currency: 'THB' },
+          { rank: 2, reward: 2000, currency: 'THB' },
+        ],
+      };
+      questModel.findById.mockReturnValue(makeQuery(running));
+
+      await expect(
+        service.updateQuestRewards(String(questId), {
+          expected_config_revision: 0,
+          rewards: [
+            { rank: 1, reward: 3000, currency: 'THB' },
+            { rank: 2, reward: 500, currency: 'THB' },
+          ],
+          reward_distribution_mode: 'campaign_end',
+          reward_distribution_delay_days: 0,
+          acknowledge_live_reward_change: true,
+        } as never),
+      ).rejects.toThrow(/rank 2 cannot be changed/i);
+    });
+
+    it('given a running quest > then adding a prize is still allowed', async () => {
+      // Sponsor money arriving mid-quest is a real reason to extend the table,
+      // and a new rank takes nothing from anyone already competing.
+      const questId = new Types.ObjectId();
+      const running = {
+        _id: questId,
+        config_revision: 0,
+        reward_model: 'legacy_v1',
+        start_date: new Date(Date.now() - 86_400_000),
+        end_date: new Date(Date.now() + 86_400_000),
+        rewards: [{ rank: 1, reward: 3000, currency: 'THB' }],
+      };
+      questModel.findById.mockReturnValue(makeQuery(running));
+      questModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({
+          ...running,
+          rewards: [
+            { rank: 1, reward: 3000, currency: 'THB' },
+            { rank: 2, reward: 1000, currency: 'THB' },
+          ],
+        }),
+      );
+
+      await expect(
+        service.updateQuestRewards(String(questId), {
+          expected_config_revision: 0,
+          rewards: [
+            { rank: 1, reward: 3000, currency: 'THB' },
+            { rank: 2, reward: 1000, currency: 'THB' },
+          ],
+          reward_distribution_mode: 'campaign_end',
+          reward_distribution_delay_days: 0,
+          acknowledge_live_reward_change: true,
+        } as never),
+      ).resolves.toBeDefined();
+    });
+
+    it('given a quest that has not started > then prizes stay fully editable', async () => {
+      // The lock exists because entrants are competing. Before launch nobody is.
+      const questId = new Types.ObjectId();
+      const scheduled = {
+        _id: questId,
+        config_revision: 0,
+        reward_model: 'legacy_v1',
+        start_date: new Date(Date.now() + 86_400_000),
+        end_date: new Date(Date.now() + 172_800_000),
+        rewards: [{ rank: 1, reward: 3000, currency: 'THB' }],
+      };
+      questModel.findById.mockReturnValue(makeQuery(scheduled));
+      questModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({
+          ...scheduled,
+          rewards: [{ rank: 1, reward: 9999, currency: 'THB' }],
+        }),
+      );
+
+      await expect(
+        service.updateQuestRewards(String(questId), {
+          expected_config_revision: 0,
+          rewards: [{ rank: 1, reward: 9999, currency: 'THB' }],
+          reward_distribution_mode: 'campaign_end',
+          reward_distribution_delay_days: 0,
+        } as never),
+      ).resolves.toBeDefined();
+    });
+
     const questId = new Types.ObjectId().toHexString();
 
     /**
@@ -2826,24 +3049,24 @@ describe('PointService', () => {
         }),
       );
 
-      // Still refused, but as a PROMPT rather than a wall: the campaign is
-      // running, so the caller has to acknowledge what the change means.
+      // Refused outright since 2 Sep 2026. This used to be a confirmation
+      // prompt, which asked whether the operator MEANT to reprice a prize
+      // people were already competing for rather than stopping them.
       await expect(
         service.updateQuestRewards(questId, {
           expected_config_revision: 4,
           rewards: [{ rank: 1, reward: 9999, currency: 'THB' }],
         }),
       ).rejects.toMatchObject({
-        status: 409,
+        status: 400,
         response: expect.objectContaining({
-          code: 'QUEST_REWARD_LIVE_CHANGE_UNCONFIRMED',
-          freeze_reason: 'QUEST_ALREADY_STARTED',
+          message: expect.stringMatching(/rank 1 cannot be changed/i),
         }),
       });
       expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
-    it('given an acknowledged reward change on a running legacy quest > then the write is attempted', async () => {
+    it('given an acknowledged ADDED prize on a running legacy quest > then the write is attempted', async () => {
       const endDate = new Date('2099-06-30T00:00:00.000Z');
       questModel.findById.mockReturnValue(
         makeQuery({
@@ -2859,10 +3082,16 @@ describe('PointService', () => {
         }),
       );
 
+      // Rank 1 is left exactly as saved; rank 2 is new. Adding takes nothing
+      // from anyone already competing, so it is the one live change allowed —
+      // and it still carries the acknowledgement.
       await service
         .updateQuestRewards(questId, {
           expected_config_revision: 4,
-          rewards: [{ rank: 1, reward: 9999, currency: 'THB' }],
+          rewards: [
+            { rank: 1, reward: 1200, currency: 'THB' },
+            { rank: 2, reward: 500, currency: 'THB' },
+          ],
           acknowledge_live_reward_change: true,
         })
         .catch(() => undefined);
@@ -2884,10 +3113,16 @@ describe('PointService', () => {
         }),
       );
 
+      // An ADD, so the prize lock is satisfied and the settlement fence is
+      // what has to refuse it. Changing rank 1 would be caught earlier and
+      // would no longer prove anything about the closed window.
       await expect(
         service.updateQuestRewards(questId, {
           expected_config_revision: 4,
-          rewards: [{ rank: 1, reward: 9999, currency: 'THB' }],
+          rewards: [
+            { rank: 1, reward: 1200, currency: 'THB' },
+            { rank: 2, reward: 500, currency: 'THB' },
+          ],
           acknowledge_live_reward_change: true,
         }),
       ).rejects.toMatchObject({

@@ -182,6 +182,162 @@ describe('QuestTaskCatalogService', () => {
     );
   });
 
+  /**
+   * The operator can switch a BACKUP brand off. Those rows are computed from
+   * the Offer catalogue rather than stored on the Quest, so "remove" is a
+   * per-Quest suppression list rather than a delete.
+   *
+   * These three cases pin the boundary of what the list may do: it hides
+   * backup rows, it never touches a task the operator wrote, and it never
+   * reaches the system bonus rule.
+   */
+  it('given a hidden backup brand > then it is not rendered to customers', async () => {
+    const hiddenOfferId = new Types.ObjectId();
+    const shownOfferId = new Types.ObjectId();
+    questModel.findOne.mockReturnValue(
+      query({
+        _id: new Types.ObjectId(),
+        status: 'open',
+        reward_model: 'legacy_v1',
+        config_revision: 3,
+        start_date: new Date('2026-07-01T00:00:00.000Z'),
+        end_date: new Date('2099-07-31T23:59:59.999Z'),
+        tasks: [],
+        hidden_backup_offer_ids: [hiddenOfferId.toHexString()],
+      }),
+    );
+    offerModel.find.mockReturnValue(
+      projectingQuery([
+        {
+          _id: hiddenOfferId,
+          offer_name_display: 'Dropped',
+          merchant_id: 10,
+          extra_point: 50,
+        },
+        {
+          _id: shownOfferId,
+          offer_name_display: 'Kept',
+          merchant_id: 20,
+          extra_point: 50,
+        },
+      ]),
+    );
+
+    const result = await service.getPublicCatalog();
+
+    expect(result.tasks.map((task) => task.task_key)).toEqual([
+      `legacy:offer:${shownOfferId}`,
+      'legacy:points-threshold:300',
+    ]);
+    // The seam still has to renumber, or the app renders two rows at index 1.
+    expect(result.tasks.map((task) => task.sort_order)).toEqual([0, 1]);
+  });
+
+  it('given a hidden backup brand on a quest that also stores tasks > then only the backup row goes', async () => {
+    const storedOfferId = new Types.ObjectId();
+    const hiddenOfferId = new Types.ObjectId();
+    const shownOfferId = new Types.ObjectId();
+    questModel.findOne.mockReturnValue(
+      query({
+        _id: new Types.ObjectId(),
+        status: 'open',
+        reward_model: 'legacy_v1',
+        config_revision: 3,
+        start_date: new Date('2026-07-01T00:00:00.000Z'),
+        end_date: new Date('2099-07-31T23:59:59.999Z'),
+        tasks: [
+          {
+            task_key: 'task_brand_1',
+            task_type: 'brand_purchase',
+            offer: storedOfferId,
+            offer_id: 1,
+            merchant_id: 10,
+            points: 70,
+            sort_order: 0,
+            enabled: true,
+          },
+        ],
+        hidden_backup_offer_ids: [hiddenOfferId.toHexString()],
+      }),
+    );
+    offerModel.find.mockReturnValue(
+      projectingQuery([
+        {
+          _id: storedOfferId,
+          offer_name_display: 'Mine',
+          merchant_id: 10,
+          extra_point: 50,
+        },
+        {
+          _id: hiddenOfferId,
+          offer_name_display: 'Dropped',
+          merchant_id: 20,
+          extra_point: 50,
+        },
+        {
+          _id: shownOfferId,
+          offer_name_display: 'Kept',
+          merchant_id: 30,
+          extra_point: 50,
+        },
+      ]),
+    );
+
+    const result = await service.getPublicCatalog();
+
+    expect(result.tasks.map((task) => task.task_key)).toEqual([
+      'task_brand_1',
+      `legacy:offer:${shownOfferId}`,
+      'legacy:points-threshold:300',
+    ]);
+  });
+
+  it("given a hidden id that matches a stored task offer > then the operator's own task still renders", async () => {
+    // Hiding is a statement about the BACKUP set. A stale entry left behind
+    // after the operator adopted that brand must not delete their own work.
+    const storedOfferId = new Types.ObjectId();
+    questModel.findOne.mockReturnValue(
+      query({
+        _id: new Types.ObjectId(),
+        status: 'open',
+        reward_model: 'legacy_v1',
+        config_revision: 3,
+        start_date: new Date('2026-07-01T00:00:00.000Z'),
+        end_date: new Date('2099-07-31T23:59:59.999Z'),
+        tasks: [
+          {
+            task_key: 'task_brand_1',
+            task_type: 'brand_purchase',
+            offer: storedOfferId,
+            offer_id: 1,
+            merchant_id: 10,
+            points: 70,
+            sort_order: 0,
+            enabled: true,
+          },
+        ],
+        hidden_backup_offer_ids: [storedOfferId.toHexString()],
+      }),
+    );
+    offerModel.find.mockReturnValue(
+      projectingQuery([
+        {
+          _id: storedOfferId,
+          offer_name_display: 'Mine',
+          merchant_id: 10,
+          extra_point: 50,
+        },
+      ]),
+    );
+
+    const result = await service.getPublicCatalog();
+
+    expect(result.tasks.map((task) => task.task_key)).toEqual([
+      'task_brand_1',
+      'legacy:points-threshold:300',
+    ]);
+  });
+
   it('does not fall back to offers for an empty task-v2 quest', async () => {
     questModel.findOne.mockReturnValue(
       query({

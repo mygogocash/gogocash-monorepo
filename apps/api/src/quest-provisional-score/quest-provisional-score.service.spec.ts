@@ -472,6 +472,59 @@ describe('QuestProvisionalScoreService merchant bonuses', () => {
       }
     ).merchantBonuses({ tasks }, merchantIds, undefined);
 
+  /**
+   * A mock that actually honours `_id: { $nin }`, so the assertion is about
+   * points paid rather than about the shape of a query object. A filter the
+   * service forgets simply pays the hidden brand, which is the failure this
+   * exists to catch.
+   */
+  const filteringQuery = (rows: Record<string, unknown>[]) =>
+    jest.fn((filter: Record<string, any>) => {
+      const excluded = new Set(
+        (filter?._id?.$nin ?? []).map((id: unknown) => String(id)),
+      );
+      return query(rows.filter((row) => !excluded.has(String(row._id))));
+    });
+
+  /**
+   * The operator switched this brand off in the Quest editor. Removing it from
+   * the customer's screen without removing it from their score would pay
+   * points for a row nobody can see.
+   */
+  it('given a hidden backup brand > then it pays nothing', async () => {
+    const hidden = '68e360b9d1a55e0e7f455bb9';
+    const offerFind = filteringQuery([
+      { _id: hidden, merchant_id: 1, extra_point: 50 },
+      { _id: '68e360b9d1a55e0e7f455bba', merchant_id: 3, extra_point: 50 },
+    ]);
+
+    await expect(
+      (
+        buildService(offerFind) as unknown as {
+          merchantBonuses: (
+            quest: unknown,
+            merchantIds: number[],
+            session: unknown,
+          ) => Promise<number>;
+        }
+      ).merchantBonuses(
+        { tasks: [], hidden_backup_offer_ids: [hidden] },
+        [1, 3],
+        undefined,
+      ),
+    ).resolves.toBe(50);
+  });
+
+  it('given nothing hidden > then every qualifying brand still pays', async () => {
+    // The production state today. Hiding must be opt-in per quest.
+    const offerFind = filteringQuery([
+      { _id: '68e360b9d1a55e0e7f455bb9', merchant_id: 1, extra_point: 50 },
+      { _id: '68e360b9d1a55e0e7f455bba', merchant_id: 3, extra_point: 50 },
+    ]);
+
+    await expect(bonusesFor(offerFind, [], [1, 3])).resolves.toBe(100);
+  });
+
   it('given no stored tasks > then every merchant prices from the live offer catalogue', async () => {
     const offerFind = jest.fn().mockReturnValue(
       query([

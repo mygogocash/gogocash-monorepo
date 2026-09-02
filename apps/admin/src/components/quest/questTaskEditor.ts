@@ -2,8 +2,35 @@ import { type OfferLike } from "@/lib/offerDisplay";
 import { defaultQuestTaskWording } from "@/lib/questTaskWording";
 import type { QuestTask, QuestTaskPayload, QuestTaskType } from "@/types/quest";
 
+/**
+ * What makes a draft a BACKUP row rather than one of the operator's own.
+ *
+ * A backup row is a brand the customer sees because this quest stores no task
+ * of its own for it — computed by the server from the live shop catalogue, not
+ * saved on the quest. The behaviour lives in `questBackupTasks.ts`; the type
+ * lives here, beside `TaskDraft`, so the two modules stay one-directional.
+ */
+export type BackupTaskOrigin = {
+  /** The catalogue's key for this row. Stable across reloads. */
+  task_key: string;
+  /** The Offer behind it. Absent on the system bonus rule. */
+  offer?: string;
+  /**
+   * The points-threshold bonus. It cannot be removed: that bonus is paid by
+   * separate hard-coded code nothing on this screen reaches, so hiding the row
+   * would leave it paying with nothing on the customer's page to explain it.
+   */
+  system_rule: boolean;
+};
+
 export type TaskDraft = {
   clientId: string;
+  /**
+   * Set only on a BACKUP row. A draft carrying this is drawn differently and
+   * is NOT saved as one of the operator's tasks; editing it clears the mark
+   * and makes the row theirs.
+   */
+  backup?: BackupTaskOrigin;
   task_key?: string;
   task_type: QuestTaskType | null;
   points: number;

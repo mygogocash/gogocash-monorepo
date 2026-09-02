@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResponseQuestDate } from "@/types/quest";
 
@@ -115,8 +115,23 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+/**
+ * Each warning now lives in the STEP IT IS ABOUT, not in one combined box at
+ * the top. The operator's reason: a prize problem announced above the General
+ * fields is a problem announced in the wrong room — they read it, then have to
+ * work out which step to go and fix.
+ *
+ * The signal is not lost from elsewhere: the step rail already turns the
+ * Rewards and Tasks steps amber, so the combined box was repeating what the
+ * rail says while burying WHERE to act.
+ */
+async function openStep(name: RegExp) {
+  const step = await screen.findByRole("button", { name });
+  fireEvent.click(step);
+}
+
 describe("QuestTable config warnings", () => {
-  it("given a live quest with no tasks > then the operator is told what customers see", async () => {
+  it("given a live quest with no tasks > then the warning is inside the Tasks step", async () => {
     renderEditor(
       liveQuest({
         config_warnings: [
@@ -125,13 +140,30 @@ describe("QuestTable config warnings", () => {
       }),
     );
 
-    expect(await screen.findByText(NO_TASKS)).toBeTruthy();
-    // The same heading the negative tests assert is absent, so the two halves
-    // of the contract are pinned against each other rather than in isolation.
-    expect(screen.getByText(/This live quest needs attention/i)).toBeTruthy();
+    await openStep(/Step 3, Tasks/i);
+    const panel = document.getElementById("quest-detail-panel-tasks");
+    expect(panel).toBeTruthy();
+    expect(panel?.textContent).toContain(NO_TASKS);
   });
 
-  it("given two warnings > then both are shown rather than only the first", async () => {
+  it("given a live quest with no prizes > then the warning is inside the Rewards step", async () => {
+    renderEditor(
+      liveQuest({
+        config_warnings: [
+          { code: "QUEST_LIVE_WITHOUT_REWARDS", message: NO_PRIZES },
+        ],
+      }),
+    );
+
+    await openStep(/Step 2, Rewards/i);
+    const panel = document.getElementById("quest-detail-panel-rewards");
+    expect(panel).toBeTruthy();
+    expect(panel?.textContent).toContain(NO_PRIZES);
+  });
+
+  it("given both problems > then neither is announced above the steps", async () => {
+    // The combined box is gone. Its job is now done by the rail plus the two
+    // in-place warnings, so repeating it here would be a third copy.
     renderEditor(
       liveQuest({
         config_warnings: [
@@ -141,19 +173,17 @@ describe("QuestTable config warnings", () => {
       }),
     );
 
-    expect(await screen.findByText(NO_TASKS)).toBeTruthy();
-    expect(screen.getByText(NO_PRIZES)).toBeTruthy();
+    await screen.findByRole("link", { name: /Back to quest list/i });
+    expect(screen.queryByText(/This live quest needs attention/i)).toBeNull();
   });
 
-  it("given a healthy quest > then no warning strip is rendered at all", async () => {
+  it("given a healthy quest > then neither step carries a warning", async () => {
     renderEditor(liveQuest({ config_warnings: [] }));
 
+    await openStep(/Step 3, Tasks/i);
     expect(
-      await screen.findByRole("link", { name: /Back to quest list/i }),
-    ).toBeTruthy();
-    // Scoped to this strip's own heading: the editor already carries other
-    // role="status" text, so a bare role query would pass for the wrong reason.
-    expect(screen.queryByText(/This live quest needs attention/i)).toBeNull();
+      document.getElementById("quest-detail-panel-tasks")?.textContent,
+    ).not.toContain(NO_TASKS);
   });
 
   /**
@@ -163,11 +193,9 @@ describe("QuestTable config warnings", () => {
   it("given a server that does not send the field > then nothing is rendered", async () => {
     renderEditor(liveQuest());
 
+    await openStep(/Step 3, Tasks/i);
     expect(
-      await screen.findByRole("link", { name: /Back to quest list/i }),
-    ).toBeTruthy();
-    // Scoped to this strip's own heading: the editor already carries other
-    // role="status" text, so a bare role query would pass for the wrong reason.
-    expect(screen.queryByText(/This live quest needs attention/i)).toBeNull();
+      document.getElementById("quest-detail-panel-tasks")?.textContent,
+    ).not.toContain(NO_TASKS);
   });
 });
