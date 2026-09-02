@@ -38,6 +38,7 @@ export const STORE_GOTOTRACK_PROFILES = [
   "production",
   "production-closed",
   "production-gogopass",
+  "production-push-internal",
   "closedtest",
   "beta",
   "staging-gogopass",
