@@ -377,6 +377,9 @@ railway variables --set 'EXPO_PUBLIC_EAS_PROJECT_ID=0039c25f-f88e-491d-8da9-85b8
 # GoGoPass customer visibility (BUILD-TIME). Pin 0 until gogopass-launch §6 sign-off.
 # Fail-open: unset ≠ "0" reveals membership UI — always set explicitly.
 railway variables --set 'EXPO_PUBLIC_ENABLE_GOGOPASS=0' --service app-web
+# Rewarded video ads (BUILD-TIME, #2311). Fail-open: unset ≠ "0" reveals the
+# JS surface. AdMob has no web SDK — pin 0 on app-web until a dogfood profile.
+railway variables --set 'EXPO_PUBLIC_ENABLE_REWARDED_ADS=0' --service app-web
 # GoGoSpend (`/spend`). Launched fail-open. Chrome `feature.spend` is the
 # country gate. Pin 0 on app-web only to hide the JS surface.
 # railway variables --set 'EXPO_PUBLIC_ENABLE_SPEND=1' --service app-web
