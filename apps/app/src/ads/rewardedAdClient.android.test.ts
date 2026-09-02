@@ -39,13 +39,13 @@ function setupAdapter(showResult: "earned" | "dismissed" = "earned") {
 }
 
 describe("Android rewarded-ad client", () => {
-  it("does not import the AdMob package until Play Contains ads is Yes", () => {
+  it("loads the AdMob package only from the Android client", () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const source = readFileSync(
       resolve(here, "rewardedAdClient.android.ts"),
       "utf8",
     );
-    expect(source).not.toContain("react-native-google-mobile-ads");
+    expect(source).toContain("react-native-google-mobile-ads");
   });
 
   it("reports rewarded ads as supported", () => {
@@ -53,28 +53,36 @@ describe("Android rewarded-ad client", () => {
     expect(client.supportsRewardedAd).toBe(true);
   });
 
-  it("refuses the default loader until the AdMob SDK is installed", async () => {
-    const client = createRewardedAdPlatformClient();
-    await expect(client.configure(CONFIG)).rejects.toMatchObject({
-      code: "not_configured",
-    });
-  });
-
   it("returns rewarded as a grant hint after a completed show", async () => {
     const { client, adapter } = setupAdapter("earned");
     await client.configure(CONFIG);
-    await client.load();
+    await client.load({ permitId: GUARD.permitId });
     await expect(client.show(GUARD)).resolves.toEqual({
       outcome: "rewarded",
       grantId: "permit-1",
     });
     expect(adapter.initialize).toHaveBeenCalledWith({ nonPersonalised: true });
+    expect(adapter.createSession).toHaveBeenCalledWith({
+      adUnitId: CONFIG.adUnitId,
+      userId: CONFIG.userId,
+      permitId: GUARD.permitId,
+      nonPersonalised: true,
+    });
+  });
+
+  it("rejects show when the guard permit is not the loaded permit", async () => {
+    const { client } = setupAdapter("earned");
+    await client.configure(CONFIG);
+    await client.load({ permitId: GUARD.permitId });
+    await expect(
+      client.show({ ...GUARD, permitId: "other-permit" }),
+    ).rejects.toMatchObject({ code: "not_configured" });
   });
 
   it("maps an early close to dismissed_early", async () => {
     const { client } = setupAdapter("dismissed");
     await client.configure(CONFIG);
-    await client.load();
+    await client.load({ permitId: GUARD.permitId });
     await expect(client.show(GUARD)).resolves.toEqual({
       outcome: "dismissed_early",
     });
@@ -86,14 +94,18 @@ describe("Android rewarded-ad client", () => {
       new RewardedAdError("no_fill", "No ad returned."),
     );
     await client.configure(CONFIG);
-    await expect(client.load()).rejects.toMatchObject({ code: "no_fill" });
+    await expect(client.load({ permitId: GUARD.permitId })).rejects.toMatchObject({
+      code: "no_fill",
+    });
   });
 
   it("maps an unknown load error to load_failed", async () => {
     const { client, session } = setupAdapter();
     session.load.mockRejectedValueOnce(new Error("network"));
     await client.configure(CONFIG);
-    await expect(client.load()).rejects.toMatchObject({ code: "load_failed" });
+    await expect(
+      client.load({ permitId: GUARD.permitId }),
+    ).rejects.toMatchObject({ code: "load_failed" });
   });
 
   it("rejects a concurrent show", async () => {
@@ -102,7 +114,7 @@ describe("Android rewarded-ad client", () => {
       () => new Promise((resolve) => setTimeout(() => resolve("earned"), 30)),
     );
     await client.configure(CONFIG);
-    await client.load();
+    await client.load({ permitId: GUARD.permitId });
     const first = client.show(GUARD);
     await expect(client.show(GUARD)).rejects.toMatchObject({
       code: "operation_in_progress",

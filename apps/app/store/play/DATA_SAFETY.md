@@ -79,7 +79,7 @@ brokers). Purpose notes below match shipped behavior.
 
 | Type | Collected | Purpose | Notes |
 | --- | --- | --- | --- |
-| Device or other IDs | Yes | Analytics, Fraud prevention / security | PostHog distinct id / device identifiers only under consent; auth device checks as required by Firebase |
+| Device or other IDs | Yes | Analytics, Fraud prevention / security, Advertising | PostHog distinct id / device identifiers under consent; Firebase auth device checks; Android advertising ID used by AdMob for non-personalised rewarded ads and **shared with Google** for ad serving |
 
 ### Crash / diagnostics
 
@@ -93,14 +93,16 @@ brokers). Purpose notes below match shipped behavior.
 
 ## Data sharing
 
-For every type marked Collected: **Data is not shared with third parties** in
-the Play sense of “sold / transferred for advertising / data brokerage.”
+For every type marked Collected except **Device or other IDs**: **Data is not
+shared with third parties** in the Play sense of “sold / transferred for
+advertising / data brokerage.”
+
+**Device or other IDs (Android advertising ID):** mark **Shared = Yes**,
+recipient **Google** (AdMob), purpose **Advertising**. Non-personalised
+rewarded ads still transmit the advertising ID to Google.
 
 Operational processors (Firebase Auth, Railway API host, PostHog under consent,
-payment/payout rails) are service providers under our privacy notice — do not
-mark “Shared” unless Play’s current form wording forces a processor disclosure
-for a specific type; then mark shared only for that type and point to the
-privacy notice.
+payment/payout rails) stay service providers under our privacy notice.
 
 ---
 

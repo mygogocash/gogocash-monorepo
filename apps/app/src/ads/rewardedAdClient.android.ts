@@ -1,6 +1,8 @@
+import { createGoogleMobileAdsAdapter } from "./rewardedAdGoogleAdapter.android";
 import {
   RewardedAdError,
   type RewardedAdConfiguration,
+  type RewardedAdLoadRequest,
   type RewardedAdOutcome,
   type RewardedAdPlatformClient,
   type RewardedAdShowGuard,
@@ -13,19 +15,19 @@ export type RewardedAdSession = {
 
 export type RewardedAdSdkAdapter = {
   initialize(options: { nonPersonalised: boolean }): Promise<void>;
-  createSession(adUnitId: string): RewardedAdSession;
+  createSession(input: {
+    adUnitId: string;
+    userId: string;
+    permitId: string;
+    nonPersonalised: boolean;
+  }): RewardedAdSession;
 };
 
 export type LoadRewardedAdSdk = () => Promise<RewardedAdSdkAdapter>;
 
 async function defaultLoadRewardedAdSdk(): Promise<RewardedAdSdkAdapter> {
-  // The AdMob native module is added only after Play "Contains ads: Yes"
-  // (#2308) and the AD_ID strip (#2309). Until then Android reports capable
-  // but refuses to configure, so a flipped JS flag cannot play an ad.
-  throw new RewardedAdError(
-    "not_configured",
-    "The rewarded-ad SDK is not installed on this Android build.",
-  );
+  const module = await import("react-native-google-mobile-ads");
+  return createGoogleMobileAdsAdapter(module);
 }
 
 export function createRewardedAdPlatformClient(
@@ -34,6 +36,7 @@ export function createRewardedAdPlatformClient(
   let adapter: RewardedAdSdkAdapter | null = null;
   let session: RewardedAdSession | null = null;
   let loaded = false;
+  let loadedPermitId: string | null = null;
   let adUnitId: string | null = null;
   let userId: string | null = null;
   let nonPersonalised = true;
@@ -41,14 +44,18 @@ export function createRewardedAdPlatformClient(
   let pendingConfigurations = 0;
   let operation: Promise<unknown> | null = null;
 
-  const requireConfigured = (): RewardedAdSdkAdapter => {
+  const requireConfigured = () => {
     if (!adapter || !adUnitId || !userId) {
       throw new RewardedAdError(
         "not_configured",
         "Rewarded ads must be configured before load or show.",
       );
     }
-    return adapter;
+    return {
+      adapter,
+      adUnitId,
+      userId,
+    };
   };
 
   const runOperation = <T>(work: () => Promise<T>): Promise<T> => {
@@ -83,15 +90,16 @@ export function createRewardedAdPlatformClient(
       );
     }
     if (!adapter) {
-      adapter = await loadSdk();
-      await adapter.initialize({ nonPersonalised: config.nonPersonalised });
+      const next = await loadSdk();
+      await next.initialize({ nonPersonalised: config.nonPersonalised });
+      adapter = next;
     }
     adUnitId = unitId;
     userId = nextUserId;
     nonPersonalised = config.nonPersonalised;
     session = null;
     loaded = false;
-    void nonPersonalised;
+    loadedPermitId = null;
   };
 
   return {
@@ -120,10 +128,22 @@ export function createRewardedAdPlatformClient(
       return settled;
     },
 
-    load() {
+    load(request: RewardedAdLoadRequest) {
       return runOperation(async () => {
         const configured = requireConfigured();
-        const next = configured.createSession(adUnitId!);
+        const permitId = request.permitId.trim();
+        if (!permitId) {
+          throw new RewardedAdError(
+            "not_configured",
+            "Rewarded ads require a server permit before load.",
+          );
+        }
+        const next = configured.adapter.createSession({
+          adUnitId: configured.adUnitId,
+          userId: configured.userId,
+          permitId,
+          nonPersonalised,
+        });
         try {
           await next.load();
         } catch (error) {
@@ -136,6 +156,7 @@ export function createRewardedAdPlatformClient(
         }
         session = next;
         loaded = true;
+        loadedPermitId = permitId;
       });
     },
 
@@ -154,10 +175,11 @@ export function createRewardedAdPlatformClient(
             "Rewarded-ad user changed before show.",
           );
         }
-        if (!guard.permitId.trim()) {
+        const showPermitId = guard.permitId.trim();
+        if (!showPermitId || showPermitId !== loadedPermitId) {
           throw new RewardedAdError(
             "not_configured",
-            "Rewarded ads require a server permit before show.",
+            "Rewarded ads require the loaded server permit before show.",
           );
         }
         let result: "earned" | "dismissed";
@@ -170,9 +192,11 @@ export function createRewardedAdPlatformClient(
             "The rewarded ad failed to show.",
             { cause: error },
           );
+        } finally {
+          loaded = false;
+          loadedPermitId = null;
+          session = null;
         }
-        loaded = false;
-        session = null;
         if (result === "dismissed") {
           return { outcome: "dismissed_early" } satisfies RewardedAdOutcome;
         }

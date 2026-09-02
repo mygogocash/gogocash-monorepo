@@ -39,11 +39,19 @@ read Point rows — so ad coins cannot become withdrawable GGC.
 ## Client fork (#2310)
 
 Android / iOS / web are separate files, same as RevenueCat. iOS and web
-`supportsRewardedAd: false` and never import an ad SDK. Android reports
-capable but the default loader is `not_configured` until Play Contains ads
-(#2308) and the AD_ID strip (#2309). `{ outcome: "rewarded" }` is a refresh
-hint; `playRewardedAd` only reports minted when `GET /ads/rewarded/status`
-shows a new grant.
+`supportsRewardedAd: false` and never import an ad SDK. Android loads
+`react-native-google-mobile-ads` dynamically; iOS autolinking excludes it.
+`load({ permitId })` puts the permit on SSV `customData`. Requests are
+non-personalised. `{ outcome: "rewarded" }` is a refresh hint;
+`playRewardedAd` only reports minted when `GET /ads/rewarded/status` shows a
+new grant.
+
+`withFacebookStorePrivacy` still strips Privacy Sandbox `ACCESS_ADSERVICES_*`
+permissions and the Facebook process-start initializer. It must not strip
+`com.google.android.gms.permission.AD_ID` (#2309). `withRewardedAdsAndroid`
+declares that permission and sets `DELAY_APP_MEASUREMENT_INIT=true` so
+AdMob does not measure at process start. The vendor Expo plugin is not
+registered — Path B keeps iOS out of ATT.
 
 ## Kill switch
 

@@ -90,6 +90,7 @@
     "react-intl": "^10.1.22",
     "react-native": "0.86.0",
     "react-native-fbsdk-next": "13.4.3",
+    "react-native-google-mobile-ads": "16.5.0",
     "react-native-purchases": "10.7.1",
     "react-native-purchases-ui": "10.7.1",
     "react-native-reanimated": "4.5.3",
@@ -120,7 +121,8 @@
         "exclude": [
           "react-native-fbsdk-next",
           "@xmartlabs/react-native-line",
-          "expo-age-range"
+          "expo-age-range",
+          "react-native-google-mobile-ads"
         ]
       }
     },

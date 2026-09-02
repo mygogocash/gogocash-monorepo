@@ -48,6 +48,7 @@ describe("playRewardedAd", () => {
     expect(api.requestPermit).toHaveBeenCalledWith({
       placementId: "daily_bonus",
     });
+    expect(platform.load).toHaveBeenCalledWith({ permitId: "permit-1" });
     expect(platform.show).toHaveBeenCalledWith({
       expectedUserId: "user-1",
       placementId: "daily_bonus",

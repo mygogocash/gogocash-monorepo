@@ -77,6 +77,15 @@ describe("Play Data safety declarations kit (#1124)", () => {
     expect(dataSafety).toMatch(/production-closed|closed test|alpha/i);
   });
 
+  it("store kit > given AdMob in the Android binary > then the kit says Contains ads Yes and shares the advertising ID with Google", () => {
+    expect(declarations).toMatch(/Contains ads:\s*\*\*Yes\*\*/);
+    expect(declarations).not.toMatch(/Contains ads:\s*\*\*No\*\*/);
+    expect(listing).not.toMatch(/Contains no ads/);
+    expect(listing).toMatch(/Contains ads/);
+    expect(dataSafety).toMatch(/AdMob/);
+    expect(dataSafety).toMatch(/Shared = Yes/i);
+  });
+
   it("store kit > given listing identity > then the title is GoGoCash: Cashback Shopping and the short description is the Cashback tagline", () => {
     expect(listing).toMatch(
       /\*\*App name \/ title \(≤30\):\*\* GoGoCash: Cashback Shopping\n/,

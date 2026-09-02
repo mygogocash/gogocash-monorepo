@@ -26,7 +26,7 @@ describe("web rewarded-ad client", () => {
     await expect(client.configure(config)).rejects.toMatchObject({
       code: "unsupported_platform",
     });
-    await expect(client.load()).rejects.toMatchObject({
+    await expect(client.load({ permitId: "permit-1" })).rejects.toMatchObject({
       code: "unsupported_platform",
     });
     await expect(

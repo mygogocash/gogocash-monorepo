@@ -34,10 +34,14 @@ export type RewardedAdShowGuard = {
   permitId: string;
 };
 
+export type RewardedAdLoadRequest = {
+  permitId: string;
+};
+
 export type RewardedAdPlatformClient = {
   supportsRewardedAd: boolean;
   configure(config: RewardedAdConfiguration): Promise<void>;
-  load(): Promise<void>;
+  load(request: RewardedAdLoadRequest): Promise<void>;
   show(guard: RewardedAdShowGuard): Promise<RewardedAdOutcome>;
 };
 

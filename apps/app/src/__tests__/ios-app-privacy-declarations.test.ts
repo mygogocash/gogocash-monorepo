@@ -82,6 +82,18 @@ describe("iOS App Privacy declarations kit (#1124)", () => {
     expect(appConfig).not.toMatch(/NSUserTrackingUsageDescription/);
     expect(appConfig).not.toMatch(/NSPrivacyTrackingDomains/);
     expect(appConfig).not.toMatch(/SKAdNetworkItems/);
+    expect(appConfig).not.toMatch(/react-native-google-mobile-ads/);
+    const pkgFull = JSON.parse(
+      fs.readFileSync(path.join(mobileRoot, "package.json"), "utf8"),
+    ) as {
+      dependencies?: Record<string, string>;
+      expo?: { autolinking?: { ios?: { exclude?: string[] } } };
+    };
+    if (pkgFull.dependencies?.["react-native-google-mobile-ads"]) {
+      expect(pkgFull.expo?.autolinking?.ios?.exclude).toContain(
+        "react-native-google-mobile-ads",
+      );
+    }
     // The declaration the reply rests on must stay "No".
     expect(appPrivacy).toMatch(/tracking[^\n]*\bNo\b/i);
 

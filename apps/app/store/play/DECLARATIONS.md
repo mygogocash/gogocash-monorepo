@@ -31,9 +31,14 @@ itself does not process card checkout for merchants.
 
 ## Ads
 
-- Contains ads: **No**
-- No third-party ad SDKs
-- Affiliate / offer listings are product content, not ad mediation
+- Contains ads: **Yes** (Android AdMob rewarded video in the 1.0.6+ binary.
+  The JS flag `EXPO_PUBLIC_ENABLE_REWARDED_ADS` may still be `"0"` — Play
+  cares about the SDK in the AAB, not the flag.)
+- iOS still excludes the ad SDK (Path B). Do not paste this Ads answer into
+  App Store Connect.
+- Ads to children: **No** — 18+ only, Restrict Minor Access, not
+  child-directed.
+- Affiliate / offer listings are product content, not a second ad network.
 
 ---
 
@@ -59,7 +64,7 @@ Play Console → **Policy** → **App content** → **Target audience and conten
 1. **Target age:** select **18 and over** only. Uncheck every younger group
    (5 and under, 6–8, 9–12, 13–15, 16–17).
 2. Enable **Restrict Minor Access** (shown after 18+ is the only group).
-3. Ads to children: **No** (the app contains no ads).
+3. Ads to children: **No** (18+ only; rewarded ads are not child-directed).
 4. Designed primarily for children: **No**.
 5. Save. Reply on the Policy issue that this is a cashback/withdraw app for
    adults (Thai majority 20), not designed for children, and that target

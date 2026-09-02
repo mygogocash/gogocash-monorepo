@@ -33,16 +33,35 @@ describe("Facebook Android store privacy", () => {
     ).toHaveLength(1);
   });
 
-  it("force-removes every advertising and Privacy Sandbox permission", () => {
+  it("force-removes Privacy Sandbox permissions and the Facebook initializer, not AD_ID", () => {
     const manifest = createManifest();
 
     plugin.applyFacebookStorePrivacyManifest(manifest);
+
+    expect(plugin.FACEBOOK_AD_ID_PERMISSION).toBe(
+      "com.google.android.gms.permission.AD_ID",
+    );
+    expect(plugin.FACEBOOK_AD_PERMISSIONS).not.toContain(
+      plugin.FACEBOOK_AD_ID_PERMISSION,
+    );
+    expect(plugin.FACEBOOK_AD_PERMISSIONS).toEqual([
+      "android.permission.ACCESS_ADSERVICES_AD_ID",
+      "android.permission.ACCESS_ADSERVICES_ATTRIBUTION",
+      "android.permission.ACCESS_ADSERVICES_CUSTOM_AUDIENCE",
+      "android.permission.ACCESS_ADSERVICES_TOPICS",
+    ]);
 
     for (const name of plugin.FACEBOOK_AD_PERMISSIONS as string[]) {
       expect(manifest["uses-permission"]).toContainEqual({
         $: { "android:name": name, "tools:node": "remove" },
       });
     }
+    expect(manifest["uses-permission"]).not.toContainEqual({
+      $: {
+        "android:name": plugin.FACEBOOK_AD_ID_PERMISSION,
+        "tools:node": "remove",
+      },
+    });
     expect(manifest.$?.["xmlns:tools"]).toBe(
       "http://schemas.android.com/tools",
     );
@@ -61,8 +80,25 @@ describe("Facebook Android store privacy", () => {
     });
   });
 
-  it("overrides an existing dependency permission without duplicates", () => {
+  it("leaves an existing AD_ID permission in place so AdMob can merge it", () => {
     const name = "com.google.android.gms.permission.AD_ID";
+    const manifest: Manifest = {
+      ...createManifest(),
+      "uses-permission": [{ $: { "android:name": name } }],
+    };
+
+    plugin.applyFacebookStorePrivacyManifest(manifest);
+    plugin.applyFacebookStorePrivacyManifest(manifest);
+
+    expect(
+      manifest["uses-permission"]?.filter(
+        (permission) => permission.$["android:name"] === name,
+      ),
+    ).toEqual([{ $: { "android:name": name } }]);
+  });
+
+  it("overrides an existing Privacy Sandbox permission without duplicates", () => {
+    const name = "android.permission.ACCESS_ADSERVICES_TOPICS";
     const manifest: Manifest = {
       ...createManifest(),
       "uses-permission": [{ $: { "android:name": name } }],

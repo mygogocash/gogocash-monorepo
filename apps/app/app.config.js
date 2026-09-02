@@ -155,6 +155,8 @@ const lineChannelId = process.env.EXPO_PUBLIC_LINE_CHANNEL_ID?.trim() ?? "";
 const lineNativeConfigured = Boolean(
   nativeOAuthProviders.has("line") && lineChannelId,
 );
+const admobAndroidAppId =
+  process.env.EXPO_PUBLIC_ADMOB_ANDROID_APP_ID?.trim() ?? "";
 
 const facebookSignInPlugin = [
   "./plugins/withFacebookAndroidLogin",
@@ -181,6 +183,14 @@ const isProductionBuildProfile = [
   "production",
   "production-closed",
   "production-gogopass",
+].includes(process.env.EAS_BUILD_PROFILE ?? "");
+const isStoreAdsBuildProfile = [
+  "closedtest",
+  "beta",
+  "production",
+  "production-closed",
+  "production-gogopass",
+  "staging-gogopass",
 ].includes(process.env.EAS_BUILD_PROFILE ?? "");
 const isGoGoPassNativeOnlyBuildProfile =
   process.env.EAS_BUILD_PROFILE === "production-gogopass";
@@ -253,6 +263,10 @@ const mobileExpoConfig = ({ config }) => ({
   // receive this JS — they have no Apple module to call, so the button would
   // render and then fault. runtimeVersion follows appVersion, which is what
   // keeps that from happening.
+  // 1.0.6: Android AdMob rewarded SDK + stop stripping AD_ID (#2309/#2310).
+  // Path B excludes the module from iOS autolinking. 1.0.5 binaries do not
+  // contain play-services-ads; runtimeVersion follows appVersion so this JS
+  // never OTAs onto them.
   // 1.0.5: adds the expo-notifications native module. 1.0.4 binaries do not
   // contain it; runtimeVersion follows appVersion so this JS never OTAs onto
   // them. A native EAS rebuild is required before publishing this runtime.
@@ -268,7 +282,7 @@ const mobileExpoConfig = ({ config }) => ({
   // ASC already has 1.0.2 Prepare for Submission; 0.9.0 (26) was rejected
   // (Apple 90062 / 90186). runtimeVersion follows appVersion, so this also
   // isolates OTA from 0.9.0 binaries.
-  version: "1.0.5",
+  version: "1.0.6",
   // OTA: native builds with the same app version receive eas update bundles.
   // `production-gogopass` is the exact exception: native release only until
   // its dedicated channel has guarded branch + RevenueCat environment tooling.
@@ -524,11 +538,27 @@ const mobileExpoConfig = ({ config }) => ({
     // while iOS autolinking excludes the module. Channel ID is passed to
     // Line.setup() at runtime, not compiled into the manifest.
     ...(lineNativeConfigured ? ["./plugins/withLineAndroidLogin"] : []),
-    // Facebook's Android libraries declare ad-ID and Privacy Sandbox
+    // Facebook's Android libraries declare Privacy Sandbox audience
     // permissions and a process-start initializer even when collection is
-    // disabled. Force-remove them from every merged Android manifest; Login
-    // needs neither ads nor audience APIs, and initialization is user-driven.
+    // disabled. Force-remove those from every merged Android manifest. Do not
+    // strip com.google.android.gms.permission.AD_ID — AdMob needs it, and an
+    // app-level tools:node="remove" is app-wide (#2309 / #2215).
     "./plugins/withFacebookStorePrivacy",
+    // Android-only AdMob APPLICATION_ID. Do not register the vendor Expo
+    // plugin — Path B keeps iOS out of ATT and Apple conversion attribution
+    // (#2307). Production EAS fails closed without
+    // EXPO_PUBLIC_ADMOB_ANDROID_APP_ID.
+    [
+      "./plugins/withRewardedAdsAndroid",
+      {
+        androidAppId: admobAndroidAppId,
+        requireAppId:
+          isStoreAdsBuildProfile ||
+          isProductionBuildProfile ||
+          (process.env.EXPO_PUBLIC_APP_ENV ?? envDefaults.appEnv) ===
+            "production",
+      },
+    ],
     // Play Console 81 (0.9.0): edge-to-edge on pre-15 Android, androidx
     // EdgeToEdge.enable, and no portrait/resize locks on large screens.
     // Native prebuild only — cannot OTA. iPhone stays portrait via

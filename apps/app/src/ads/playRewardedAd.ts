@@ -60,10 +60,10 @@ export async function playRewardedAd(input: {
   const permit = await input.api.requestPermit({ placementId });
   await input.client.configure({
     adUnitId,
-    nonPersonalised: input.nonPersonalised !== false,
+    nonPersonalised: true,
     userId,
   });
-  await input.client.load();
+  await input.client.load({ permitId: permit.permitId });
   const outcome = await input.client.show({
     expectedUserId: userId,
     placementId,
