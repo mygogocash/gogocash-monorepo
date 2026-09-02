@@ -122,3 +122,102 @@ describe('importableSaltEdgeTransaction', () => {
     ).toBe(false);
   });
 });
+
+/**
+ * PDPA s.33 erasure (#2232 gap 1): account deletion must revoke the Salt Edge
+ * customer, not just our local copy of the imported rows.
+ */
+describe('SaltEdgeClient.deleteCustomer', () => {
+  const previousId = process.env.SALT_EDGE_APP_ID;
+  const previousSecret = process.env.SALT_EDGE_SECRET;
+  let previousFetch: typeof globalThis.fetch;
+
+  beforeEach(() => {
+    process.env.SALT_EDGE_APP_ID = 'app';
+    process.env.SALT_EDGE_SECRET = 'secret';
+    previousFetch = globalThis.fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = previousFetch;
+    if (previousId === undefined) delete process.env.SALT_EDGE_APP_ID;
+    else process.env.SALT_EDGE_APP_ID = previousId;
+    if (previousSecret === undefined) delete process.env.SALT_EDGE_SECRET;
+    else process.env.SALT_EDGE_SECRET = previousSecret;
+  });
+
+  it('sends DELETE /customers/{id} with no body and reports the deletion', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: { customer_id: 'cus-1', deleted: true } }),
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(new SaltEdgeClient().deleteCustomer('cus-1')).resolves.toBe(
+      true,
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://www.saltedge.com/api/v6/customers/cus-1');
+    expect(init.method).toBe('DELETE');
+    expect(init.body).toBeUndefined();
+  });
+
+  it('percent-encodes the customer id into the path', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: { customer_id: 'a/b', deleted: true } }),
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await new SaltEdgeClient().deleteCustomer('a/b');
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://www.saltedge.com/api/v6/customers/a%2Fb',
+    );
+  });
+
+  /**
+   * CustomerNotFound means the erasure outcome we wanted already holds, so a
+   * retry of a partially-completed purge must not be turned into a failure.
+   */
+  it('treats 404 CustomerNotFound as already erased', async () => {
+    globalThis.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 404,
+      json: async () => ({}),
+    }) as unknown as typeof fetch;
+
+    await expect(new SaltEdgeClient().deleteCustomer('gone')).resolves.toBe(
+      false,
+    );
+  });
+
+  /** 406 CustomerLocked needs a human in the Salt Edge dashboard — surface it. */
+  it('throws on 406 CustomerLocked', async () => {
+    globalThis.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 406,
+      json: async () => ({}),
+    }) as unknown as typeof fetch;
+
+    await expect(new SaltEdgeClient().deleteCustomer('locked')).rejects.toThrow(
+      'saltedge_406',
+    );
+  });
+
+  it('does not call Salt Edge at all when credentials are absent', async () => {
+    delete process.env.SALT_EDGE_APP_ID;
+    delete process.env.SALT_EDGE_SECRET;
+    const fetchMock = jest.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(new SaltEdgeClient().deleteCustomer('cus-1')).resolves.toBe(
+      false,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

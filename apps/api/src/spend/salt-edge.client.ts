@@ -56,6 +56,40 @@ export class SaltEdgeClient {
     return String(body.data.id);
   }
 
+  /**
+   * Revoke the Salt Edge customer and every consent attached to it
+   * (`DELETE /customers/{id}`), so an account deletion erases the aggregator's
+   * copy of the member's bank data and not just ours (#2232).
+   *
+   * Returns whether this call is what removed the customer. Two non-deletions
+   * are deliberately not thrown:
+   *
+   *  - **unconfigured** — Salt Edge was never wired up in this environment, so
+   *    there is no remote customer to erase. Callers on the deletion path must
+   *    not fail because an optional integration is absent.
+   *  - **404 CustomerNotFound** — the customer is already gone, which is the
+   *    outcome the caller wanted. Throwing here would make a retry of a
+   *    half-completed purge permanently red.
+   *
+   * Every other status still throws, `406 CustomerLocked` above all: that one
+   * means a human locked the customer in the Salt Edge dashboard and the
+   * erasure genuinely did not happen.
+   */
+  async deleteCustomer(customerId: string): Promise<boolean> {
+    if (!this.isConfigured() || !customerId.trim()) return false;
+    try {
+      const body = await this.request<{
+        data?: { deleted?: boolean };
+      }>('DELETE', `/customers/${encodeURIComponent(customerId)}`);
+      return body.data?.deleted !== false;
+    } catch (error) {
+      if (error instanceof Error && error.message === 'saltedge_404') {
+        return false;
+      }
+      throw error;
+    }
+  }
+
   async createConnectSession(input: {
     customerId: string;
     userId: string;
@@ -141,7 +175,7 @@ export class SaltEdgeClient {
   }
 
   private async request<T>(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     path: string,
     payload?: unknown,
   ): Promise<T> {
