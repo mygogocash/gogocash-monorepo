@@ -498,11 +498,36 @@ export class PointController {
     return this.pointService.getQuestOpen();
   }
 
+  /**
+   * Every quest running right now. `get-quest-open` answers "THE quest", which
+   * only had one right answer while a single campaign could be live; this is
+   * what the customer's quest list reads.
+   */
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
+  @Get('quests-live')
+  getLiveQuests() {
+    return this.pointService.getLiveQuests();
+  }
+
   @UseGuards(RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 60 })
   @Get('quest-task-catalog')
   getQuestTaskCatalog() {
     return this.questTaskCatalog.getPublicCatalog();
+  }
+
+  /**
+   * The catalogue for one named quest. Declared AFTER the bare route so
+   * `quest-task-catalog` is never captured as a quest id. The service resolves
+   * only quests that are live right now — a draft or a closed quest is not the
+   * customer's business.
+   */
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
+  @Get('quest-task-catalog/:questId')
+  getQuestTaskCatalogForQuest(@Param('questId') questId: string) {
+    return this.questTaskCatalog.getPublicCatalogForQuest(questId);
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)

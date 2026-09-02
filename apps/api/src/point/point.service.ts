@@ -132,6 +132,7 @@ import { sanitizeAdminQuestRecord } from './quest-admin-record';
 import { QuestProvisionalScoreReadService } from 'src/quest-provisional-score/quest-provisional-score.read.service';
 import { QuestProvisionalScoreService } from 'src/quest-provisional-score/quest-provisional-score.service';
 import { PUBLIC_QUEST_FIELDS } from './quest-public-fields';
+import { orderLiveQuests } from './quest-live-list';
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
 import { assertGoGoPassQuestCompatible } from 'src/customer-billing/gogopass-quest-compatibility';
@@ -3435,6 +3436,31 @@ export class PointService {
         this.withCanonicalQuestTasks(updated as any),
       ),
     );
+  }
+
+  /**
+   * Every quest running right now, GGQ and sponsor quests together.
+   *
+   * `getQuestOpen` answers "THE quest", which only had one right answer while
+   * a single campaign could be live. This is the list the customer's quest
+   * index renders; tapping a card opens that quest by id.
+   *
+   * Deliberately unpinned — this is the one read that WANTS every kind. Tasks
+   * are dropped from each row: a list of cards does not need them, and
+   * carrying every task of every live quest makes the payload grow with the
+   * catalogue.
+   */
+  async getLiveQuests() {
+    const quests = await this.questModel
+      .find(activeQuestFilter())
+      .sort({ start_date: -1, _id: -1 })
+      .lean();
+    return orderLiveQuests(quests as Record<string, any>[]).map((quest) => {
+      const { tasks: _tasks, ...withoutTasks } = this.publicQuestRecord(
+        quest as any,
+      ) as Record<string, unknown>;
+      return withoutTasks;
+    });
   }
 
   async getQuestOpen() {

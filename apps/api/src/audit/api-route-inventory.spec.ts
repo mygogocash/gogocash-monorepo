@@ -324,11 +324,18 @@ describe('API route inventory', () => {
     // GET /admin/affiliate/catalog-coverage (viewer) and POST
     // /admin/affiliate/sync-offers (superadmin). Catalogue sync runs on the
     // API process so publisher credentials on gogocash-api actually fire.
+    // +2 paths / +2 total / +2 public 2026-09-02: sponsor quests.
+    // GET /point/quests-live and GET /point/quest-task-catalog/:questId.
+    // Both are rate-limited and read-only. Until now the customer surface
+    // asked for THE active quest and the server picked the only one; a
+    // sponsor quest runs alongside the monthly campaign and can only be
+    // opened by id. The by-id catalogue resolves LIVE quests only, so a
+    // draft or a closed quest cannot be read through it.
     expect(inventory.counts).toEqual({
-      total: 489,
+      total: 491,
       controllers: 76,
-      paths: 421,
-      public: 75,
+      paths: 423,
+      public: 77,
       authenticated: 115,
       role_gated: 292,
       partner_scoped: 1,
