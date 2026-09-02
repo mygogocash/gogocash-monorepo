@@ -1,0 +1,43 @@
+---
+type: Policy
+title: Rewarded ads SSV mint
+description: AdMob server-side verification is the only authority for ad_reward points; they are not withdrawable GGC.
+tags: [audience:internal, rewards, money-path]
+timestamp: 2026-09-02T00:00:00Z
+---
+
+# Rewarded ads SSV mint
+
+Parent epic #2306. API contract #2312. Client `{ outcome: "rewarded" }` is a
+refresh hint only.
+
+## Authority
+
+Google SSV (`GET|POST /ads/rewarded/ssv`) is the mint. Verify ECDSA P-256
+SHA256 DER over the raw query string before `&signature=`, using keys from
+https://www.gstatic.com/admob/reward/verifier-keys.json (cache ≤ 24h).
+`custom_data` is the permit id; `user_id` must match the permit; ledger
+`idempotency_key` is `ssv:{transaction_id}`.
+
+A session JWT mints nothing. Invalid signatures are 400. Quota / already
+consumed / kill-switch-off return **200 with no mint** so Google does not
+retry-storm (five retries at one-second intervals).
+
+## Permit
+
+`POST /ads/rewarded/permit` body `{ placementId: "daily_bonus" }` — session JWT,
+auth before rate limit, terms-classified `essential`. One outstanding issued
+permit per user. Daily cap default 5, Asia/Bangkok. `GET /ads/rewarded/status`
+reports remaining slots.
+
+## Ledger
+
+Point row `{ type: "add", action: "ad_reward", idempotency_key: "ssv:…" }`.
+`checkWithdraw` sums approved conversions and wallet adjustments — it does not
+read Point rows — so ad coins cannot become withdrawable GGC.
+
+## Kill switch
+
+`REWARDED_ADS_ENABLED` is fail-closed exact `"1"`, same idiom as
+`COMPARE_ENABLED`. Leave unset until Play "Contains ads: Yes" (#2308). Customer
+`EXPO_PUBLIC_ENABLE_REWARDED_ADS` is a separate fail-open pin (#2311).

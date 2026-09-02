@@ -35,6 +35,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Mongo operations** — The kernel 6.19+ glibc trap, and why rseq=0 makes it worse. `knowledge/platform/mongo-ops.md`
 - **Accuracy and safe migrations** — Pillar 4 — contract-first types, backward-compatible migrations, real receipts. `knowledge/practice/accuracy-and-migrations.md`
 - **Security baseline** — Pillar 1 — zero-trust input, zero secret leaks, auditable money operations. `knowledge/practice/security-baseline.md`
+- **Rewarded ads SSV mint** — AdMob server-side verification is the only authority for ad_reward points; they are not withdrawable GGC. `knowledge/rewards/rewarded-ads.md`
 - **Quest task engine** — The v2 task engine, its rollout, and the reconciliations it required. `knowledge/rewards/task-engine.md`
 
 ## admin
@@ -158,6 +159,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 - **Membership tiers** — The GoGoPass badge renders only for paid tiers. `knowledge/rewards/membership.md`
 - **Quest media** — Quest hero and how-to art follows admin uploads, never bundled PNGs. `knowledge/rewards/quest-media.md`
+- **Rewarded ads SSV mint** — AdMob server-side verification is the only authority for ad_reward points; they are not withdrawable GGC. `knowledge/rewards/rewarded-ads.md`
 - **Quest task engine** — The v2 task engine, its rollout, and the reconciliations it required. `knowledge/rewards/task-engine.md`
 
 ## surfaces

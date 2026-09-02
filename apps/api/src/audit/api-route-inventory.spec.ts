@@ -337,12 +337,18 @@ describe('API route inventory', () => {
     // dated siblings answer "the quest covering these dates" and are pinned to
     // GGQ, which stopped being a single answer once a sponsor quest could run
     // alongside the monthly campaign. Both resolve LIVE quests only.
+    // +1 controller / +3 paths / +4 total / +2 authenticated / +2 public
+    // 2026-09-02: rewarded-ad SSV (#2312). POST /ads/rewarded/permit and
+    // GET /ads/rewarded/status are Firebase + terms + rate-limit.
+    // GET+POST /ads/rewarded/ssv are public (RateLimit only); ECDSA SSV
+    // verification is the authority, not a client JWT. Kill switch
+    // REWARDED_ADS_ENABLED is fail-closed exact "1".
     expect(inventory.counts).toEqual({
-      total: 493,
-      controllers: 76,
-      paths: 425,
-      public: 78,
-      authenticated: 116,
+      total: 497,
+      controllers: 77,
+      paths: 428,
+      public: 80,
+      authenticated: 118,
       role_gated: 292,
       partner_scoped: 1,
       internal: 6,
@@ -626,6 +632,26 @@ describe('API route inventory', () => {
     ).toMatchObject({
       classification: 'authenticated',
       guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
+      roles: [],
+    });
+    expect(findRoute(inventory, 'POST', '/ads/rewarded/permit')).toMatchObject({
+      classification: 'authenticated',
+      guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
+      roles: [],
+    });
+    expect(findRoute(inventory, 'GET', '/ads/rewarded/status')).toMatchObject({
+      classification: 'authenticated',
+      guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
+      roles: [],
+    });
+    expect(findRoute(inventory, 'GET', '/ads/rewarded/ssv')).toMatchObject({
+      classification: 'public',
+      guards: ['RateLimitGuard'],
+      roles: [],
+    });
+    expect(findRoute(inventory, 'POST', '/ads/rewarded/ssv')).toMatchObject({
+      classification: 'public',
+      guards: ['RateLimitGuard'],
       roles: [],
     });
     expect(
