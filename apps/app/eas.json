@@ -168,8 +168,13 @@
     "production-push-internal": {
       "extends": "production",
       "channel": "production-push-internal",
-      "distribution": "internal",
       "environment": "production",
+      "android": {
+        "distribution": "internal"
+      },
+      "ios": {
+        "distribution": "store"
+      },
       "env": {
         "EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS": "1"
       }
@@ -246,6 +251,11 @@
       "android": {
         "track": "internal",
         "releaseStatus": "completed"
+      }
+    },
+    "production-push-internal": {
+      "ios": {
+        "ascAppId": "6795988412"
       }
     },
     "staging-gogopass": {

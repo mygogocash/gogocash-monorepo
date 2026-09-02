@@ -61,6 +61,8 @@ type EasProfile = {
   environment?: string;
   env?: Record<string, string>;
   extends?: string;
+  android?: { distribution?: string };
+  ios?: { distribution?: string };
 };
 
 type EasConfig = {
@@ -443,12 +445,13 @@ describe("store launch configuration contract", () => {
     });
   });
 
-  it("push dogfood > production-push-internal hits production API with isolated OTA and no store submit", () => {
+  it("push dogfood > production-push-internal hits production API with isolated OTA, Android internal, iOS TestFlight", () => {
     expect(eas.build["production-push-internal"]).toEqual({
       extends: "production",
       channel: "production-push-internal",
-      distribution: "internal",
       environment: "production",
+      android: { distribution: "internal" },
+      ios: { distribution: "store" },
       env: {
         EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS: "1",
       },
@@ -459,6 +462,8 @@ describe("store launch configuration contract", () => {
       ...parent,
       ...profile,
       env: { ...parent?.env, ...profile.env },
+      android: { ...parent?.android, ...profile.android },
+      ios: { ...parent?.ios, ...profile.ios },
     };
     expect(resolved.env?.EXPO_PUBLIC_API_URL).toBe("https://api.gogocash.co");
     expect(resolved.env?.EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS).toBe("1");
@@ -467,7 +472,12 @@ describe("store launch configuration contract", () => {
     );
     expect(resolved.channel).toBe("production-push-internal");
     expect(resolved.channel).not.toBe(eas.build.production.channel);
-    expect(eas.submit["production-push-internal"]).toBeUndefined();
+    expect(resolved.android?.distribution).toBe("internal");
+    expect(resolved.ios?.distribution).toBe("store");
+    expect(eas.submit["production-push-internal"]).toEqual({
+      ios: { ascAppId: "6795988412" },
+    });
+    expect(eas.submit["production-push-internal"]?.android).toBeUndefined();
   });
 
   it("GoGoPass sandbox > staging-gogopass is Play internal on the staging API", () => {

@@ -77,27 +77,31 @@ describe("push flag wiring (source-pinned, fail-closed)", () => {
           extends?: string;
           channel?: string;
           distribution?: string;
+          android?: { distribution?: string };
+          ios?: { distribution?: string };
           env?: Record<string, string>;
         }
       >;
-      submit?: Record<string, unknown>;
+      submit?: Record<
+        string,
+        { ios?: { ascAppId?: string }; android?: unknown }
+      >;
     };
-    expect(eas.build["production-push-internal"]?.extends).toBe("production");
-    expect(eas.build["production-push-internal"]?.channel).toBe(
-      "production-push-internal",
-    );
-    expect(eas.build["production-push-internal"]?.channel).not.toBe(
-      "production",
-    );
-    expect(eas.build["production-push-internal"]?.distribution).toBe("internal");
-    expect(
-      eas.build["production-push-internal"]?.env
-        ?.EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS,
-    ).toBe("1");
+    const profile = eas.build["production-push-internal"];
+    expect(profile?.extends).toBe("production");
+    expect(profile?.channel).toBe("production-push-internal");
+    expect(profile?.channel).not.toBe("production");
+    expect(profile?.distribution).toBeUndefined();
+    expect(profile?.android?.distribution).toBe("internal");
+    expect(profile?.ios?.distribution).toBe("store");
+    expect(profile?.env?.EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS).toBe("1");
     expect(
       eas.build.production.env?.EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS,
     ).toBe("0");
-    expect(eas.submit?.["production-push-internal"]).toBeUndefined();
+    expect(eas.submit?.["production-push-internal"]).toEqual({
+      ios: { ascAppId: "6795988412" },
+    });
+    expect(eas.submit?.["production-push-internal"]?.android).toBeUndefined();
   });
 
   it("env example documents the flag as fail-closed", () => {
