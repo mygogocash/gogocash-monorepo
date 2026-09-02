@@ -43,9 +43,11 @@ describe("Quest desktop two-column layout parity", () => {
     expect(normalized).toContain(
       '<View style={[styles.questColumn, styles.questColumnPrimary]}> <Image alt={tc("GoGoQuest how to earn illustration")}',
     );
-    expect(normalized).toContain("<QuestTaskPanel /> </View>");
     expect(normalized).toContain(
-      "<QuestLeaderboardPanel liveRefreshActive={liveRefreshActive} mediaColumnWidth={columnWidth} promoSource={questMedia.promo} scrollable />",
+      "<QuestTaskPanel questId={questId} /> </View>",
+    );
+    expect(normalized).toContain(
+      "<QuestLeaderboardPanel liveRefreshActive={liveRefreshActive} mediaColumnWidth={columnWidth} promoSource={questMedia.promo} questId={questId} scrollable />",
     );
     expect(questScreen).toContain("resolveQuestMediaSources");
     expect(questScreen).toContain("HOME_TOP_BRANDS_HREF");
@@ -104,10 +106,10 @@ describe("Quest desktop two-column layout parity", () => {
       /\{activeTab === "how-to-win" \? \( <View style=\{styles\.questColumn\}> <Image alt=\{tc\("GoGoQuest how to earn illustration"\)\}[\s\S]{0,240}source=\{questMedia\.howToEarn\} style=\{\[styles\.howToEarnImage, \{ height: howToEarnHeight \}\]\} \/> <\/View> \) : null\}/,
     );
     expect(normalized).toContain(
-      '{activeTab === "tasks" ? ( <View style={styles.questColumn}> <QuestTaskPanel />',
+      '{activeTab === "tasks" ? ( <View style={styles.questColumn}> <QuestTaskPanel questId={questId} />',
     );
     expect(normalized).toContain(
-      '{activeTab === "leaderboard" ? ( <QuestLeaderboardPanel liveRefreshActive={liveRefreshActive} mediaColumnWidth={contentWidth} promoSource={questMedia.promo} scrollable />',
+      '{activeTab === "leaderboard" ? ( <QuestLeaderboardPanel liveRefreshActive={liveRefreshActive} mediaColumnWidth={contentWidth} promoSource={questMedia.promo} questId={questId} scrollable />',
     );
     expect(designFile).toContain('label: "How to score!"');
     expect(designFile).toContain('label: "Task"');

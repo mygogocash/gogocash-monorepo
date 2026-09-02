@@ -1154,5 +1154,13 @@
   "linkEmailResendCode": "ส่งรหัสอีกครั้ง",
   "linkEmailSpamFolderHint": "ยังไม่ได้รับรหัส? ตรวจสอบในโฟลเดอร์สแปม แล้วส่งอีกครั้ง — รหัสล่าสุดเท่านั้นที่ใช้ได้",
   "referralStatusWaitingForPhone": "รอยืนยันเบอร์โทร",
-  "authBreakoutOpeningSafari": "กำลังเปิด Safari เพื่อดำเนินการต่อด้วย {provider}"
+  "authBreakoutOpeningSafari": "กำลังเปิด Safari เพื่อดำเนินการต่อด้วย {provider}",
+  "questListTotalPrize": "รางวัลรวม",
+  "questListPlay": "เล่น",
+  "questListYourPlace": "คุณอยู่อันดับ {rank}",
+  "questListBannerSponsor": "แบนเนอร์เควสต์สปอนเซอร์",
+  "questListBannerGoGoQuest": "แบนเนอร์ GoGoQuest",
+  "questListRunningNow": "มี {count} เควสต์ที่กำลังเปิดอยู่",
+  "questListEmptyTitle": "ตอนนี้ยังไม่มีเควสต์ที่เปิดอยู่",
+  "questListEmptyBody": "รอบถัดไปกำลังจะเริ่ม กลับมาดูใหม่ในอีกไม่กี่วัน"
 }

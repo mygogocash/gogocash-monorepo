@@ -106,20 +106,90 @@ describe("mapQuestListCards", () => {
     expect(card.prizeTotal).toBe(0);
   });
 
-  it("given a quest ending in a week > then the card says how long is left", () => {
+  /**
+   * The card draws a bar with a dot for today and prints the window under it.
+   * Both come from the quest's own start and end — NOT from a days-left count,
+   * which the design never shows.
+   */
+  it("given a window inside one month > then the label is the compact range", () => {
     const [card] = mapQuestListCards([sponsor], "en", NOW);
 
-    expect(card.daysLeft).toBe(7);
+    expect(card.windowLabel).toBe("2\u201312 Sep");
   });
 
-  it("given a quest ending today > then no days are left rather than a negative count", () => {
+  it("given a window across two months > then both months are named", () => {
     const [card] = mapQuestListCards(
-      [{ ...ggq, end_date: "2026-09-05T00:00:00.000Z" }],
+      [{ ...ggq, start_date: "2026-08-16T00:00:00.000Z", end_date: "2026-09-15T00:00:00.000Z" }],
       "en",
       NOW,
     );
 
-    expect(card.daysLeft).toBe(0);
+    expect(card.windowLabel).toBe("16 Aug \u2013 15 Sep");
+  });
+
+  it("given a window across two years > then both years are named", () => {
+    const [card] = mapQuestListCards(
+      [{ ...ggq, start_date: "2025-12-28T00:00:00.000Z", end_date: "2026-01-03T00:00:00.000Z" }],
+      "en",
+      NOW,
+    );
+
+    expect(card.windowLabel).toBe("28 Dec 2025 \u2013 3 Jan 2026");
+  });
+
+  it("given a half-run quest > then the bar is half full", () => {
+    const [card] = mapQuestListCards(
+      [{ ...ggq, start_date: "2026-09-01T00:00:00.000Z", end_date: "2026-09-09T00:00:00.000Z" }],
+      "en",
+      NOW,
+    );
+
+    expect(card.windowProgress).toBe(0.5);
+  });
+
+  it("given a quest that has not started > then the bar is empty rather than negative", () => {
+    const [card] = mapQuestListCards(
+      [{ ...ggq, start_date: "2026-09-10T00:00:00.000Z", end_date: "2026-09-20T00:00:00.000Z" }],
+      "en",
+      NOW,
+    );
+
+    expect(card.windowProgress).toBe(0);
+  });
+
+  it("given a quest past its end > then the bar is full rather than overflowing", () => {
+    // The server can still call a quest live for a beat after its end instant.
+    // A bar drawn past 100% escapes its own track.
+    const [card] = mapQuestListCards(
+      [{ ...ggq, start_date: "2026-08-01T00:00:00.000Z", end_date: "2026-09-01T00:00:00.000Z" }],
+      "en",
+      NOW,
+    );
+
+    expect(card.windowProgress).toBe(1);
+  });
+
+  it("given dates that do not parse > then no range is printed and the bar is empty", () => {
+    // Half a range is worse than none: "16 Aug – Invalid Date" is a bug on
+    // screen. Same rule the history period picker already follows.
+    const [card] = mapQuestListCards(
+      [{ ...ggq, start_date: "not-a-date", end_date: undefined }],
+      "en",
+      NOW,
+    );
+
+    expect(card.windowLabel).toBe("");
+    expect(card.windowProgress).toBe(0);
+  });
+
+  it("given a window with no length > then the bar is full rather than dividing by zero", () => {
+    const [card] = mapQuestListCards(
+      [{ ...ggq, start_date: "2026-09-01T00:00:00.000Z", end_date: "2026-09-01T00:00:00.000Z" }],
+      "en",
+      NOW,
+    );
+
+    expect(card.windowProgress).toBe(1);
   });
 
   it("given a quest with no description > then the field is simply absent", () => {

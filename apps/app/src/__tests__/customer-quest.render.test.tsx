@@ -485,7 +485,11 @@ describe("CustomerQuestScreen — Wave B (B5) foundations adopted (source signal
     // the static webQuestLeaderboardRows directly. On beta (accountDataSource==="backend")
     // this is what surfaces the real GoGoQuest ranking.
     expect(questSource).toContain('from "@mobile/quest/questRankResource"');
-    expect(questSource).toContain("useQuestWindow()");
+    // Named, not bare: the page reads the quest it was opened with. A bare
+    // `useQuestWindow()` asks for "the quest that is open", which the server
+    // pins to GoGoQuest, so a sponsor quest would render the monthly
+    // campaign's window under its own banner.
+    expect(questSource).toContain("useQuestWindow({ questId })");
     expect(questSource).toContain("useQuestLeaderboard(questWindow,");
     expect(questSource).toContain("useMyQuestRank(questWindow,");
     expect(questSource).toContain("leaderboard.rows");
@@ -493,7 +497,7 @@ describe("CustomerQuestScreen — Wave B (B5) foundations adopted (source signal
   });
 
   it("wires the server-owned catalog and merges authenticated progress by identity", () => {
-    expect(questSource).toContain("useQuestTaskCatalog()");
+    expect(questSource).toContain("useQuestTaskCatalog(questId)");
     expect(questSource).toContain("mergeQuestTaskCatalogProgress(");
     expect(questSource).not.toContain("useQuestBrandTasks");
     expect(questSource).not.toContain("/offer/extra-point");

@@ -183,14 +183,30 @@ function sameQuestWindow(
 
 export function CustomerQuestScreen({
   history = false,
+  questId,
 }: {
   history?: boolean;
+  /**
+   * Which quest this page is showing.
+   *
+   * Absent keeps the page asking for "the quest that is open", which the server
+   * pins to GoGoQuest — the behaviour every existing entry point wants. The
+   * quest chooser opens a NAMED quest, and without this the page would render
+   * the monthly campaign's window, tasks and board under whichever card was
+   * tapped, convincingly and wrongly.
+   */
+  questId?: string;
 }) {
   const liveRefreshActive = useQuestRouteRefreshActive();
   if (history) {
     return <CustomerQuestHistoryScreen />;
   }
-  return <CustomerQuestMainScreen liveRefreshActive={liveRefreshActive} />;
+  return (
+    <CustomerQuestMainScreen
+      liveRefreshActive={liveRefreshActive}
+      questId={questId}
+    />
+  );
 }
 
 function CustomerQuestHistoryScreen() {
@@ -238,8 +254,10 @@ function CustomerQuestHistoryScreen() {
 
 function CustomerQuestMainScreen({
   liveRefreshActive,
+  questId,
 }: {
   liveRefreshActive: boolean;
+  questId?: string;
 }) {
   const styles = useThemedStyles(createQuestScreenStyles);
   const { colors } = useTheme();
@@ -275,6 +293,7 @@ function CustomerQuestMainScreen({
   // fallbacks when the window is missing or a role has no upload yet.
   const { window: questWindow } = useQuestWindow({
     active: liveRefreshActive,
+    questId,
   });
   const apiUrl = useMemo(() => getMobileEnv().apiUrl, []);
   const questMedia = useMemo(
@@ -395,13 +414,14 @@ function CustomerQuestMainScreen({
               source={questMedia.howToEarn}
               style={[styles.howToEarnImage, { height: howToEarnHeight }]}
             />
-            <QuestTaskPanel />
+            <QuestTaskPanel questId={questId} />
           </View>
           <View style={[styles.questColumn, styles.questColumnRail]}>
             <QuestLeaderboardPanel
               liveRefreshActive={liveRefreshActive}
               mediaColumnWidth={columnWidth}
               promoSource={questMedia.promo}
+              questId={questId}
               scrollable
             />
           </View>
@@ -426,7 +446,7 @@ function CustomerQuestMainScreen({
           ) : null}
           {activeTab === "tasks" ? (
             <View style={styles.questColumn}>
-              <QuestTaskPanel />
+              <QuestTaskPanel questId={questId} />
             </View>
           ) : null}
           {activeTab === "leaderboard" ? (
@@ -434,6 +454,7 @@ function CustomerQuestMainScreen({
               liveRefreshActive={liveRefreshActive}
               mediaColumnWidth={contentWidth}
               promoSource={questMedia.promo}
+              questId={questId}
               scrollable
             />
           ) : null}
@@ -447,11 +468,11 @@ function CustomerQuestMainScreen({
 // The public catalog owns task identity and presentation. Authenticated progress is merged onto
 // those definitions by quest_id + task_key, so a signed-in shopper sees the same rows with live
 // progress instead of a second, potentially duplicated task list.
-function QuestTaskPanel() {
+function QuestTaskPanel({ questId }: { questId?: string }) {
   const styles = useThemedStyles(createQuestScreenStyles);
   const tc = useCopy();
   const { width } = useWindowDimensions();
-  const catalog = useQuestTaskCatalog();
+  const catalog = useQuestTaskCatalog(questId);
   const progress = useQuestTaskRows();
   const rows = mergeQuestTaskCatalogProgress(catalog.rows, progress.rows);
   const catalogReady = catalog.status === "ready";
@@ -1096,12 +1117,14 @@ function QuestLeaderboardPanel({
   mediaColumnWidth,
   // Admin Sub banner (or fixture fallback) resolved by the parent screen.
   promoSource = questPromoImage,
+  questId,
   // Keep the header sticky and scroll the rank list (~20 participants, ~10 visible).
   scrollable = false,
 }: {
   liveRefreshActive: boolean;
   mediaColumnWidth: number;
   promoSource?: ImageSourcePropType;
+  questId?: string;
   scrollable?: boolean;
 }) {
   const styles = useThemedStyles(createQuestScreenStyles);
@@ -1109,14 +1132,16 @@ function QuestLeaderboardPanel({
   // Real quest data from the shared /point/* API. In non-backend (design/preview) builds
   // these fall back to the designed fixtures; on a backend error the leaderboard shows an
   // honest empty state and My Rank shows zeros rather than fabricated numbers.
-  const { window: questWindow } = useQuestWindow();
+  const { window: questWindow } = useQuestWindow({ questId });
   const myRank = useMyQuestRank(questWindow, {
     active: liveRefreshActive,
+    questId,
     scoring: questWindow?.scoring,
   });
   const scoring = questWindow?.scoring ?? myRank.scoring;
   const leaderboard = useQuestLeaderboard(questWindow, {
     active: liveRefreshActive,
+    questId,
     scoring,
   });
   const leaderboardPeriod =

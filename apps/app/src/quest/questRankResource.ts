@@ -16,6 +16,7 @@ import {
   webQuestLeaderboardRows,
   webQuestMyRank,
 } from "@mobile/design/webDesignParity";
+import { questListEndpoint } from "@mobile/quest/questListMapper";
 
 import {
   QUEST_LEADERBOARD_TOP_N,
@@ -26,10 +27,13 @@ import {
   mapQuestWindow,
   questLiveRankLeaderboardPayload,
   questLiveRankMyRankPayload,
+  questLeaderboardByQuestPath,
   questLeaderboardEndpoint,
   questMyPointSumEndpoint,
   questMyRankEndpoint,
+  questRankByQuestPath,
   questWindowEndpoint,
+  questWindowForQuestId,
   type QuestLeaderboardRow,
   type QuestMyRankValues,
   type QuestPointSumMonth,
@@ -94,6 +98,15 @@ export type QuestResourceStatus =
 export type QuestLiveQueryOptions = {
   active?: boolean;
   scoring?: QuestScoring | null;
+  /**
+   * Read this NAMED quest rather than "the quest covering these dates".
+   *
+   * The dated routes are pinned to GoGoQuest on the server, so a page showing a
+   * sponsor quest must name it or be handed the monthly campaign's numbers.
+   * Absent keeps the dated behaviour byte for byte, which is what every screen
+   * that predates sponsor quests still wants.
+   */
+  questId?: string;
 };
 
 type QuestRefreshState = {
@@ -214,6 +227,23 @@ export async function fetchMyQuestRankPayload(
   });
 }
 
+export async function fetchQuestBundleForQuest(
+  client: QuestBaseClient,
+  questId: string,
+  requestIdentity: MobileSessionIdentity,
+): Promise<unknown> {
+  return client.get(questRankByQuestPath(questId), {
+    expectedSessionIdentity: requestIdentity,
+  });
+}
+
+export async function fetchQuestLeaderboardForQuest(
+  client: QuestBaseClient,
+  questId: string,
+): Promise<unknown> {
+  return client.get(questLeaderboardByQuestPath(questId));
+}
+
 export async function fetchQuestLiveRankPayload(
   client: QuestBaseClient,
   window: QuestWindow,
@@ -243,18 +273,27 @@ export type QuestWindowResult = {
 };
 
 export function useQuestWindow(
-  options: Pick<QuestLiveQueryOptions, "active"> = {},
+  options: Pick<QuestLiveQueryOptions, "active" | "questId"> = {},
 ): QuestWindowResult {
   const env = useMemo(() => getMobileEnv(), []);
   const backend = env.accountDataSource === "backend";
+  const questId = options.questId;
+  // Naming a quest switches the SOURCE, not just a filter: `get-quest-open`
+  // returns one quest and the server chooses it, so there is nothing to select
+  // from. The live list carries every running quest, which is the only place a
+  // named one can be found.
   const query = useQuery<unknown, Error>({
     enabled: backend,
     queryFn: async () => {
       const client = await getSharedMobileApiClient(env.apiUrl);
       if (!client) throw new Error("Quest session store is unavailable.");
-      return fetchQuestWindowPayload(client);
+      return questId
+        ? client.get(questListEndpoint)
+        : fetchQuestWindowPayload(client);
     },
-    queryKey: ["quest-window", env.apiUrl, questWindowEndpoint],
+    queryKey: questId
+      ? ["quest-window-by-id", env.apiUrl, questListEndpoint, questId]
+      : ["quest-window", env.apiUrl, questWindowEndpoint],
     refetchOnMount: options.active ? "always" : undefined,
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
@@ -265,7 +304,12 @@ export function useQuestWindow(
   if (!backend) return { status: "fixtures", window: null };
   if (query.isPending) return { status: "loading", window: null };
   if (query.isError) return { status: "error", window: null };
-  return { status: "ready", window: mapQuestWindow(query.data) };
+  return {
+    status: "ready",
+    window: questId
+      ? questWindowForQuestId(query.data, questId)
+      : mapQuestWindow(query.data),
+  };
 }
 
 export type QuestLeaderboardResult = {
@@ -307,15 +351,24 @@ export function useQuestLeaderboard(
     auth.isAuthed &&
     sessionScope !== null &&
     requestIdentity !== null;
+  // Naming a quest replaces the date pair as the address. The by-id read is
+  // already a bundle for a signed-in customer, so it slots straight into the
+  // same live-bundle branch; signed out it is the public board.
+  const questId = options.questId;
   const query = useQuery<unknown, Error>({
     enabled:
       backend &&
-      !!window &&
+      (questId ? true : !!window) &&
       (!liveBundlePolicy || auth.ready) &&
       !waitingForAuthenticatedSession,
     queryFn: async () => {
       const client = await getSharedMobileApiClient(env.apiUrl);
       if (!client) throw new Error("Quest session store is unavailable.");
+      if (questId) {
+        return useLiveBundle
+          ? fetchQuestBundleForQuest(client, questId, requestIdentity!)
+          : fetchQuestLeaderboardForQuest(client, questId);
+      }
       return useLiveBundle
         ? fetchQuestLiveRankPayload(
             client,
@@ -324,18 +377,25 @@ export function useQuestLeaderboard(
           )
         : fetchQuestLeaderboardPayload(client, window as QuestWindow);
     },
-    queryKey: useLiveBundle
-      ? questLiveRankQueryKey(
+    queryKey: questId
+      ? [
+          "quest-leaderboard-by-id",
           env.apiUrl,
-          window,
-          sessionScope ?? "session-pending",
-        )
-      : [
-          "quest-leaderboard",
-          env.apiUrl,
-          window?.startPath ?? null,
-          window?.endPath ?? null,
-        ],
+          questId,
+          useLiveBundle ? (sessionScope ?? "session-pending") : "public",
+        ]
+      : useLiveBundle
+        ? questLiveRankQueryKey(
+            env.apiUrl,
+            window,
+            sessionScope ?? "session-pending",
+          )
+        : [
+            "quest-leaderboard",
+            env.apiUrl,
+            window?.startPath ?? null,
+            window?.endPath ?? null,
+          ],
     refetchInterval: liveInterval,
     refetchIntervalInBackground: false,
     refetchOnMount: liveInterval ? false : undefined,
@@ -347,7 +407,7 @@ export function useQuestLeaderboard(
   useRefetchOnLiveResume(
     query,
     backend &&
-      Boolean(window) &&
+      Boolean(questId || window) &&
       auth.ready &&
       !waitingForAuthenticatedSession &&
       Boolean(liveInterval),
@@ -371,7 +431,9 @@ export function useQuestLeaderboard(
     };
   }
   const refresh = refreshState(query);
-  if (!window || (query.isPending && query.data === undefined)) {
+  // With a named quest the window is not the address, so its absence is not a
+  // reason to sit in "loading" forever.
+  if ((!questId && !window) || (query.isPending && query.data === undefined)) {
     return {
       ...refresh,
       rows: [],
@@ -389,6 +451,8 @@ export function useQuestLeaderboard(
   }
   return {
     ...refresh,
+    // Same branch for both addresses: the live bundle wraps the board in
+    // `leaderboard`, the public read returns it bare.
     rows: mapQuestLeaderboardRows(
       useLiveBundle ? questLiveRankLeaderboardPayload(query.data) : query.data,
     ),
@@ -431,16 +495,22 @@ export function useMyQuestRank(
     auth.isAuthed &&
     sessionScope !== null &&
     requestIdentity !== null;
+  // A named quest answers with the same bundle shape either way, so the by-id
+  // read serves both branches below.
+  const questId = options.questId;
   const query = useQuery<unknown, Error>({
     enabled:
       backend &&
-      !!window &&
+      (questId ? true : !!window) &&
       auth.ready &&
       auth.isAuthed &&
       !waitingForAuthenticatedSession,
     queryFn: async () => {
       const client = await getSharedMobileApiClient(env.apiUrl);
       if (!client) throw new Error("Quest session store is unavailable.");
+      if (questId) {
+        return fetchQuestBundleForQuest(client, questId, requestIdentity!);
+      }
       return useLiveBundle
         ? fetchQuestLiveRankPayload(
             client,
@@ -453,19 +523,26 @@ export function useMyQuestRank(
             requestIdentity!,
           );
     },
-    queryKey: useLiveBundle
-      ? questLiveRankQueryKey(
+    queryKey: questId
+      ? [
+          "quest-my-rank-by-id",
           env.apiUrl,
-          window,
+          questId,
           sessionScope ?? "session-pending",
-        )
-      : [
-          "quest-my-rank",
-          env.apiUrl,
-          window?.startPath ?? null,
-          window?.endPath ?? null,
-          sessionScope ?? "session-pending",
-        ],
+        ]
+      : useLiveBundle
+        ? questLiveRankQueryKey(
+            env.apiUrl,
+            window,
+            sessionScope ?? "session-pending",
+          )
+        : [
+            "quest-my-rank",
+            env.apiUrl,
+            window?.startPath ?? null,
+            window?.endPath ?? null,
+            sessionScope ?? "session-pending",
+          ],
     refetchInterval: (queryState) =>
       useLiveBundle
         ? false
@@ -489,7 +566,7 @@ export function useMyQuestRank(
     query,
     !useLiveBundle &&
       backend &&
-      Boolean(window) &&
+      Boolean(questId || window) &&
       auth.ready &&
       auth.isAuthed &&
       !waitingForAuthenticatedSession &&
@@ -530,7 +607,7 @@ export function useMyQuestRank(
       status: "error",
     };
   }
-  if (!window || (query.isPending && query.data === undefined)) {
+  if ((!questId && !window) || (query.isPending && query.data === undefined)) {
     return {
       ...refresh,
       data: signedOutMyQuestRank,
@@ -550,7 +627,9 @@ export function useMyQuestRank(
     ...refresh,
     data:
       mapMyQuestRank(
-        useLiveBundle ? questLiveRankMyRankPayload(query.data) : query.data,
+        questId || useLiveBundle
+          ? questLiveRankMyRankPayload(query.data)
+          : query.data,
       ) ?? signedOutMyQuestRank,
     scoring,
     status: "ready",

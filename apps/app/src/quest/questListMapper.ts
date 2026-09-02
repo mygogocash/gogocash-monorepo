@@ -23,11 +23,24 @@ export type QuestListCard = {
   /** Every prize added up, in whole baht. Zero when the table is empty. */
   prizeTotal: number;
   currency: string;
-  /** Whole days remaining, floored at zero. */
-  daysLeft: number;
+  /** The quest window in words, e.g. "16 Aug \u2013 15 Sep". Empty when unparseable. */
+  windowLabel: string;
+  /** How far through the window we are, 0 to 1. Drives the bar and its dot. */
+  windowProgress: number;
 };
 
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
+/**
+ * Month names are en-US on both locales, the same limitation the quest history
+ * picker already carries and documents: `tc()` translates from a static English
+ * catalog and cannot key on a value computed at runtime, so a Thai month name
+ * here would fall through untranslated anyway.
+ */
+const MONTH_SHORT = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  timeZone: "UTC",
+});
+
+const EN_DASH = "\u2013";
 
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -65,12 +78,55 @@ function prizeTotal(rewards: unknown): { total: number; currency: string } {
   return { total, currency };
 }
 
-function daysLeft(endDate: unknown, now: Date): number {
-  const end = new Date(String(endDate ?? ""));
-  if (Number.isNaN(end.getTime())) return 0;
-  // Floored at zero: a quest whose end has passed but which the server still
-  // calls live is a seam, and "-2 days left" is worse than "ends today".
-  return Math.max(0, Math.ceil((end.getTime() - now.getTime()) / MS_PER_DAY));
+function parseDate(value: unknown): Date | null {
+  const date = new Date(String(value ?? ""));
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * "2\u201312 Sep" inside one month, "16 Aug \u2013 15 Sep" across two, and
+ * "28 Dec 2025 \u2013 3 Jan 2026" across two years.
+ *
+ * Empty string when either side is unparseable. Half a range is worse than
+ * none \u2014 "16 Aug \u2013 Invalid Date" is a bug printed on the card.
+ */
+function windowLabel(start: Date | null, end: Date | null): string {
+  if (!start || !end) return "";
+
+  const startDay = start.getUTCDate();
+  const endDay = end.getUTCDate();
+  const startMonth = MONTH_SHORT.format(start);
+  const endMonth = MONTH_SHORT.format(end);
+  const startYear = start.getUTCFullYear();
+  const endYear = end.getUTCFullYear();
+
+  if (startYear !== endYear) {
+    return `${startDay} ${startMonth} ${startYear} ${EN_DASH} ${endDay} ${endMonth} ${endYear}`;
+  }
+  if (startMonth === endMonth) {
+    return `${startDay}${EN_DASH}${endDay} ${startMonth}`;
+  }
+  return `${startDay} ${startMonth} ${EN_DASH} ${endDay} ${endMonth}`;
+}
+
+/**
+ * How far through its own window a quest is, clamped to 0..1.
+ *
+ * Clamped at both ends deliberately. A quest the server still calls live a beat
+ * after its end instant would otherwise draw a bar past the end of its own
+ * track, and one that has not opened yet would draw a negative one.
+ */
+function windowProgress(
+  start: Date | null,
+  end: Date | null,
+  now: Date,
+): number {
+  if (!start || !end) return 0;
+  const span = end.getTime() - start.getTime();
+  // A zero-length window is over the instant it opens; dividing by it is not.
+  if (span <= 0) return 1;
+  const ratio = (now.getTime() - start.getTime()) / span;
+  return Math.min(1, Math.max(0, ratio));
 }
 
 /**
@@ -94,6 +150,8 @@ export function mapQuestListCards(
     // A card with no quest to open is a tap that goes nowhere.
     if (!questId) return [];
     const { total, currency } = prizeTotal(row.rewards);
+    const start = parseDate(row.start_date);
+    const end = parseDate(row.end_date);
     const bannerUri =
       localized(row, "card_banner", locale) ?? localized(row, "banner", locale);
     const description = localized(row, "description", locale);
@@ -108,7 +166,8 @@ export function mapQuestListCards(
         ...(description ? { description } : {}),
         prizeTotal: total,
         currency,
-        daysLeft: daysLeft(row.end_date, now),
+        windowLabel: windowLabel(start, end),
+        windowProgress: windowProgress(start, end, now),
       },
     ];
   });

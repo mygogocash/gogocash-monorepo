@@ -1077,5 +1077,13 @@
   "linkEmailResendCode": "Gửi lại mã",
   "linkEmailSpamFolderHint": "Chưa nhận được mã? Hãy kiểm tra thư mục spam rồi gửi lại — chỉ mã mới nhất mới dùng được.",
   "referralStatusWaitingForPhone": "Đang chờ xác minh số điện thoại",
-  "authBreakoutOpeningSafari": "Đang mở Safari để hoàn tất với {provider}"
+  "authBreakoutOpeningSafari": "Đang mở Safari để hoàn tất với {provider}",
+  "questListTotalPrize": "Tổng giải thưởng",
+  "questListPlay": "Chơi",
+  "questListYourPlace": "Bạn đang ở hạng {rank}",
+  "questListBannerSponsor": "Ảnh bìa nhiệm vụ tài trợ",
+  "questListBannerGoGoQuest": "Ảnh bìa GoGoQuest",
+  "questListRunningNow": "{count} nhiệm vụ đang diễn ra",
+  "questListEmptyTitle": "Hiện chưa có nhiệm vụ nào đang diễn ra",
+  "questListEmptyBody": "Vòng tiếp theo sắp mở. Hãy quay lại sau vài ngày."
 }

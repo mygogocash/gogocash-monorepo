@@ -12,6 +12,17 @@ import type {
 
 export const questTaskCatalogEndpoint = "/point/quest-task-catalog";
 
+/**
+ * The catalogue for ONE named quest.
+ *
+ * The bare route answers "the quest that is open", which the server pins to
+ * GoGoQuest. A page showing a sponsor quest has to name it or it lists the
+ * monthly campaign's tasks under the sponsor's banner.
+ */
+export function questTaskCatalogByQuestPath(questId: string): string {
+  return `${questTaskCatalogEndpoint}/${encodeURIComponent(questId)}`;
+}
+
 export type QuestTaskCatalogSource =
   "canonical" | "legacy_compatibility" | "none";
 
@@ -231,8 +242,7 @@ function parseQuestTaskCatalog(payload: unknown): QuestTaskCatalogV1 | null {
       (payload.catalog_source !== "none" ||
         payload.config_revision !== null ||
         payload.tasks.length > 0)) ||
-    (payload.quest_id !== null &&
-      payload.config_revision === null) ||
+    (payload.quest_id !== null && payload.config_revision === null) ||
     (payload.catalog_source === "none" && payload.tasks.length > 0)
   ) {
     return null;

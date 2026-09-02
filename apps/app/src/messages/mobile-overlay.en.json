@@ -1154,5 +1154,13 @@
   "linkEmailResendCode": "Send the code again",
   "linkEmailSpamFolderHint": "No code yet? Check your spam folder, then send it again — the newest code is the one that works.",
   "referralStatusWaitingForPhone": "Waiting for phone",
-  "authBreakoutOpeningSafari": "Opening Safari to finish with {provider}"
+  "authBreakoutOpeningSafari": "Opening Safari to finish with {provider}",
+  "questListTotalPrize": "Total prize",
+  "questListPlay": "Play",
+  "questListYourPlace": "You're {rank}",
+  "questListBannerSponsor": "Sponsor quest banner",
+  "questListBannerGoGoQuest": "GoGoQuest banner",
+  "questListRunningNow": "{count} quests running now",
+  "questListEmptyTitle": "No quest is running right now",
+  "questListEmptyBody": "The next one opens soon. Check back in a few days."
 }
