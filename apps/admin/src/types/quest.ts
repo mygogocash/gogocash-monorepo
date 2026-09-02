@@ -368,6 +368,9 @@ export interface ResponseQuestDate {
    * predates the field is one.
    */
   quest_type?: "ggq" | "sponsor";
+  /** One line for the customer's quest card, per language. */
+  description_en?: string;
+  description_th?: string;
   timezone?: "Asia/Bangkok";
   audience?: QuestAudience;
   reward_caps?: QuestRewardCaps;

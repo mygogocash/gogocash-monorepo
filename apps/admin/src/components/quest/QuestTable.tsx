@@ -168,6 +168,9 @@ type CampaignDraft = {
    * only editable while creating — see `quest-type.ts` in the API.
    */
   questType: "ggq" | "sponsor";
+  /** One line for the customer's quest card, per language. */
+  descriptionEn: string;
+  descriptionTh: string;
   startDate: string;
   endDate: string;
   facebookPage: string;
@@ -352,6 +355,8 @@ function makeCampaignDraft(quest?: ResponseQuestDate | null): CampaignDraft {
   return {
     name: quest?.name ?? "",
     questType: quest?.quest_type === "sponsor" ? "sponsor" : "ggq",
+    descriptionEn: quest?.description_en ?? "",
+    descriptionTh: quest?.description_th ?? "",
     startDate: toBangkokDateTimeInput(quest?.start_date),
     endDate: toBangkokDateTimeInput(quest?.end_date),
     facebookPage: sanitizeQuestCampaignText(quest?.facebook_page),
@@ -1259,6 +1264,8 @@ export default function QuestTable({
         startDate: bangkokDateTimeInputToISOString(campaignDraft.startDate),
         endDate: bangkokDateTimeInputToISOString(campaignDraft.endDate),
         questType: campaignDraft.questType,
+        descriptionEn: campaignDraft.descriptionEn,
+        descriptionTh: campaignDraft.descriptionTh,
         facebookPage: campaignDraft.facebookPage,
         facebookPost: campaignDraft.facebookPost,
         line: campaignDraft.line,
@@ -2433,6 +2440,70 @@ export default function QuestTable({
                   {creatingNew
                     ? "Only one GoGoQuest can run at a time. Sponsor quests can run alongside it, and alongside each other."
                     : "Set when the quest was created and cannot be changed."}
+                </p>
+              </section>
+
+              {/*
+                The line the customer reads on the quest card.
+                Unlike Quest name, which never leaves this screen, this is
+                customer copy — with two quests live at once, "GoGoQuest" and
+                "Sponsor quest" is not enough to choose between them.
+
+                Not gated on canEditCampaignEconomics: this is presentation,
+                like the social links, so a running quest can still fix a typo
+                its customers are reading.
+              */}
+              <section className="mb-6">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="quest-campaign-description-th"
+                      className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                    >
+                      Card line (Thai)
+                    </label>
+                    <Input
+                      id="quest-campaign-description-th"
+                      name="quest-campaign-description-th"
+                      type="text"
+                      maxLength={160}
+                      value={campaignDraft.descriptionTh}
+                      placeholder="ช้อปที่โลตัสแล้วลุ้นรางวัล"
+                      onChange={(event) =>
+                        setCampaignDraft((draft) => ({
+                          ...draft,
+                          descriptionTh: event.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="quest-campaign-description-en"
+                      className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                    >
+                      Card line (English)
+                    </label>
+                    <Input
+                      id="quest-campaign-description-en"
+                      name="quest-campaign-description-en"
+                      type="text"
+                      maxLength={160}
+                      value={campaignDraft.descriptionEn}
+                      placeholder="Shop at Lotus's and win"
+                      onChange={(event) =>
+                        setCampaignDraft((draft) => ({
+                          ...draft,
+                          descriptionEn: event.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  One line customers read on the quest card, so they can tell
+                  this quest from the others running at the same time. Up to 160
+                  characters each.
                 </p>
               </section>
 

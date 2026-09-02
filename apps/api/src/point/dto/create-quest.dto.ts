@@ -40,6 +40,22 @@ export class CreateQuestDto {
   @IsIn(['ggq', 'sponsor'])
   quest_type?: 'ggq' | 'sponsor';
 
+  /**
+   * One line for the customer's quest card, per language. Absent leaves what
+   * is stored alone; an empty string is the operator clearing the box.
+   */
+  @ApiProperty({ required: false, maxLength: 160 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  description_en?: string;
+
+  @ApiProperty({ required: false, maxLength: 160 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  description_th?: string;
+
   @ApiProperty({ example: 'quest-media:8c296a30-53c0-4de6-87df-b99d984d791a' })
   @IsString()
   @Matches(/^[A-Za-z0-9][A-Za-z0-9:._/-]{7,255}$/)
@@ -137,6 +153,17 @@ export class UpdateQuestCampaignDto extends PickType(CreateQuestDto, [
   // rejected every edit of a NAMED quest with "property name should not
   // exist", so a campaign could be created but never edited again.
   'name',
+  // Same trap as `name`, twice over. The admin form sends `quest_type` for a
+  // sponsor quest and the card lines whenever those boxes have content, and
+  // the global pipe runs forbidNonWhitelisted — so omitting either here
+  // refuses every edit of a sponsor quest and every edit of the card copy.
+  //
+  // `quest_type` is accepted and then IGNORED on an edit: the kind is fixed at
+  // creation (see PointService). Tolerating the field beats refusing it — an
+  // admin build that sends what it was given must still be able to save.
+  'quest_type',
+  'description_en',
+  'description_th',
   'start_date',
   'end_date',
   'facebook_post',

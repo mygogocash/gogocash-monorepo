@@ -11,6 +11,9 @@ export const PUBLIC_QUEST_FIELDS = [
   // to tell them apart. `name` deliberately stays out — it is the operator's
   // internal label and customers never see it.
   'quest_type',
+  // The card's own line, per language. `name` still stays out.
+  'description_en',
+  'description_th',
   'campaign_revision',
   'config_revision',
   'reward_model',

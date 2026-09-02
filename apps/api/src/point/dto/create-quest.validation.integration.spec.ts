@@ -419,4 +419,55 @@ describe('UpdateQuestTasksDto discriminated validation (integration)', () => {
       name: 'GGQ September 2026',
     });
   });
+
+  /**
+   * The same trap as `name`, twice over.
+   *
+   * The admin form sends `quest_type` for a sponsor quest and the card lines
+   * whenever the boxes have content, so with either omitted from the PickType
+   * list `forbidNonWhitelisted` refuses every edit of a sponsor quest and
+   * every edit that touches the card copy.
+   *
+   * `quest_type` is accepted here and then IGNORED by the service on an edit —
+   * the kind is fixed at creation. Tolerating it beats refusing it: an admin
+   * build that sends the field it was given must not be unable to save.
+   */
+  it('given an edit body carrying the quest kind and card lines > then it is accepted', async () => {
+    const response = await request(app.getHttpServer())
+      .patch('/quest-validation-test/campaign')
+      .field('request_key', 'quest-media:update-sponsor')
+      .field('campaign_revision', '3')
+      .field('expected_config_revision', '7')
+      .field('quest_type', 'sponsor')
+      .field('description_en', "Shop at Lotus's and win")
+      .field('description_th', 'ช้อปที่โลตัสแล้วลุ้นรางวัล')
+      .field('start_date', '2026-09-01T00:00:00.000Z')
+      .field('end_date', '2026-09-30T16:59:59.999Z')
+      .field('facebook_post', '')
+      .field('facebook_page', '')
+      .field('line', '');
+
+    expect(response.body.message ?? []).toEqual([]);
+    expect(response.status).toBe(200);
+    expect(response.body.body).toMatchObject({
+      quest_type: 'sponsor',
+      description_en: "Shop at Lotus's and win",
+    });
+  });
+
+  it('given a card line over 160 characters > then it is refused', async () => {
+    const response = await request(app.getHttpServer())
+      .patch('/quest-validation-test/campaign')
+      .field('request_key', 'quest-media:update-long')
+      .field('campaign_revision', '3')
+      .field('expected_config_revision', '7')
+      .field('description_en', 'x'.repeat(161))
+      .field('start_date', '2026-09-01T00:00:00.000Z')
+      .field('end_date', '2026-09-30T16:59:59.999Z')
+      .field('facebook_post', '')
+      .field('facebook_page', '')
+      .field('line', '');
+
+    expect(response.status).toBe(400);
+  });
 });

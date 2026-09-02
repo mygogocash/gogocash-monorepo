@@ -3264,6 +3264,22 @@ export class PointService {
     if (createQuestDto.name !== undefined) {
       questPatch.name = createQuestDto.name;
     }
+    /*
+      The customer-facing card line, per language. Appended AFTER the existing
+      keys rather than joined to `socialLinkPatch`: `questMediaPayloadHash`
+      hashes `JSON.stringify(questPatch)`, so slotting these in beside the
+      social links would move every existing payload's replay identity. An
+      admin build that does not send them adds no key and hashes exactly as
+      before.
+
+      Same `!== undefined` rule as the social links — absent leaves the stored
+      value alone, empty string is the operator clearing the box.
+    */
+    for (const field of ['description_en', 'description_th'] as const) {
+      if (createQuestDto[field] !== undefined) {
+        questPatch[field] = createQuestDto[field];
+      }
+    }
     if (isCreateRequest) {
       questPatch.status = deriveQuestStatus(
         createQuestDto.start_date,

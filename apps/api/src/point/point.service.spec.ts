@@ -4341,6 +4341,55 @@ describe('PointService', () => {
     });
 
     /**
+     * The quest card in the app has to explain what each quest IS — with two
+     * running at once, "GoGoQuest" and "Sponsor quest" is not enough to choose
+     * between them. Thai and English, because the card renders in whichever
+     * language the customer reads.
+     */
+    it('given a description > then both languages are saved', async () => {
+      questModel.findOne.mockReturnValue(makeQuery(null));
+
+      await service
+        .createQuest(
+          dto({
+            description_en: 'Shop at Lotus and win',
+            description_th: 'ช้อปที่โลตัสแล้วลุ้นรางวัล',
+          }),
+          allFiles(),
+        )
+        .catch(() => undefined);
+
+      const written = JSON.stringify(questMediaWrite.execute.mock.calls);
+      expect(written).toContain('Shop at Lotus and win');
+      expect(written).toContain('ช้อปที่โลตัสแล้วลุ้นรางวัล');
+    });
+
+    it('given no description > then no key is written, so replay identity is untouched', async () => {
+      // `questMediaPayloadHash` hashes the whole patch. An older admin build
+      // that does not send the field must produce the same hash it always did,
+      // and must not blank a stored description either.
+      questModel.findOne.mockReturnValue(makeQuery(null));
+
+      await service.createQuest(dto(), allFiles()).catch(() => undefined);
+
+      expect(JSON.stringify(questMediaWrite.execute.mock.calls)).not.toContain(
+        'description_en',
+      );
+    });
+
+    it('given an empty description > then it is written, because that is the operator clearing the box', async () => {
+      questModel.findOne.mockReturnValue(makeQuery(null));
+
+      await service
+        .createQuest(dto({ description_en: '' }), allFiles())
+        .catch(() => undefined);
+
+      expect(JSON.stringify(questMediaWrite.execute.mock.calls)).toContain(
+        'description_en',
+      );
+    });
+
+    /**
      * The kind is fixed at creation. Letting an edit change it would let a
      * live GGQ be relabelled "sponsor", which exempts it from the window rule
      * — and two GGQs live at once is the silent failure the rule exists to

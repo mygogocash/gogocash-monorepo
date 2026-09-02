@@ -286,6 +286,20 @@ export class Quest {
   quest_type?: 'ggq' | 'sponsor';
 
   /**
+   * One line explaining what this quest is, shown on the customer's quest
+   * card. Distinct from `name`, which is the operator's internal label and
+   * never leaves the admin.
+   *
+   * With two quests live at once the card has to say more than "GoGoQuest" or
+   * "Sponsor quest" for anyone to choose between them.
+   */
+  @Prop({ required: false, maxlength: 160 })
+  description_en?: string;
+
+  @Prop({ required: false, maxlength: 160 })
+  description_th?: string;
+
+  /**
    * Offers whose BACKUP row this Quest switches off.
    *
    * Backup rows are computed from the live Offer catalogue rather than stored
