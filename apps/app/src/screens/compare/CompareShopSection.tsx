@@ -51,7 +51,9 @@ export function CompareShopSection({
       <View style={styles.table}>
         <View style={styles.row}>
           <Text style={styles.name}>{tc(compareCopy.gogoCashLabel)}</Text>
-          <Text style={styles.rate}>{gogoCashRate}</Text>
+          <Text style={styles.ourRate} testID="shop-compare-our-rate">
+            {gogoCashRate}
+          </Text>
         </View>
         <View style={styles.row}>
           {platformRevealed ? (
@@ -92,15 +94,27 @@ export function CompareShopSection({
               />
             </Pressable>
           )}
-          <Text style={styles.rate}>{shopback.rate}</Text>
+          <Text style={styles.theirRate} testID="shop-compare-their-rate">
+            {shopback.rate}
+          </Text>
         </View>
       </View>
-      {meta ? <Text style={styles.meta}>{meta}</Text> : null}
+      {meta ? (
+        <Text style={styles.meta} testID="shop-compare-as-of">
+          {meta}
+        </Text>
+      ) : null}
     </View>
   );
 }
 
 function createCompareSectionStyles(colors: ThemeColors) {
+  const tableText = {
+    fontFamily: typography.family,
+    fontSize: 15,
+    fontWeight: "600" as const,
+    lineHeight: 20,
+  };
   return StyleSheet.create({
     // Matches the tracking section's rhythm — this reads as its sibling.
     section: {
@@ -129,18 +143,16 @@ function createCompareSectionStyles(colors: ThemeColors) {
       gap: 6,
     },
     name: {
+      ...tableText,
       color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: 15,
-      fontWeight: "600",
-      lineHeight: 20,
     },
-    rate: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: 15,
-      fontWeight: "600",
-      lineHeight: 20,
+    ourRate: {
+      ...tableText,
+      color: colors.primary,
+    },
+    theirRate: {
+      ...tableText,
+      color: colors.muted,
     },
     meta: {
       color: colors.muted,

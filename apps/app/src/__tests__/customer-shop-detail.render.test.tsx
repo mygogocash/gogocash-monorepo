@@ -225,6 +225,7 @@ import {
   _resetConsentCacheForTesting,
 } from "@mobile/pdpa/cookieConsentStorage";
 import { CustomerShopDetailScreen } from "@mobile/screens/CustomerShopDetailScreen";
+import { lightColors } from "@mobile/theme/colorPalettes";
 import {
   getWebMcpSession,
   resetWebMcpSessionForTests,
@@ -2791,6 +2792,20 @@ describe("GoGoCompare placement on the shop page", () => {
     expect(section.textContent).toContain("GoGoCash");
     expect(section.textContent).toContain("0.29%");
     expect(section.textContent).toContain("10%");
+    const rgb = (el: Element) =>
+      (getComputedStyle(el).color.match(/[\d.]+/g) ?? []).slice(0, 3).join(",");
+    const hexRgb = (hex: string) =>
+      [0, 2, 4]
+        .map((i) => parseInt(hex.replace("#", "").slice(i, i + 2), 16))
+        .join(",");
+    const ourRate = screen.getByTestId("shop-compare-our-rate");
+    const theirRate = screen.getByTestId("shop-compare-their-rate");
+    const asOf = screen.getByTestId("shop-compare-as-of");
+    expect(ourRate.textContent).toBe("0.29%");
+    expect(theirRate.textContent).toBe("10%");
+    // Brand CI on our rate; the competitor rate shares the as-of caption colour.
+    expect(rgb(ourRate)).toBe(hexRgb(lightColors.primary));
+    expect(rgb(theirRate)).toBe(rgb(asOf));
     // ...but the competitor is unnamed until the member asks.
     expect(section.textContent).toContain("Other");
     expect(section.textContent).not.toContain("Shopback");
