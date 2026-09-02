@@ -40,7 +40,28 @@ const TRACK_HEIGHT = scaled(6);
 const TRACK_NOW_SIZE = scaled(11);
 const TRACK_FLAG_SIZE = scaled(9);
 
-const CARD_ASPECT_RATIO = questMediaAspectRatio("card");
+/**
+ * The card's shape, taken from the shared media registry.
+ *
+ * Resolved once when the module loads, which is why it must not be allowed to
+ * throw: `questMediaAspectRatio` raises for an unregistered surface, and this
+ * card renders inside the navigator — so the throw does not break one card, it
+ * unmounts every screen in the app. That was seen happening when a stale
+ * bundle held a contracts copy without the card slot.
+ *
+ * The fallback is the shape the slot itself declares, so a mismatch costs
+ * nothing visually. `quest-card-aspect-ratio.test.ts` asserts the two agree, so
+ * the duplicate cannot drift unnoticed.
+ */
+function resolveCardAspectRatio(): number {
+  try {
+    return questMediaAspectRatio("card");
+  } catch {
+    return 851 / 315;
+  }
+}
+
+export const QUEST_CARD_ASPECT_RATIO = resolveCardAspectRatio();
 
 /**
  * Prizes are whole baht in the quest payload, not minor units.
@@ -154,7 +175,7 @@ const createStyles = (colors: ThemeColors) =>
       overflow: "hidden",
     },
     cover: {
-      aspectRatio: CARD_ASPECT_RATIO,
+      aspectRatio: QUEST_CARD_ASPECT_RATIO,
       // The drawing's cover sits on a deep green, so art that has not loaded
       // reads as a placeholder rather than a hole in the card.
       backgroundColor: "#0C3A2C",
