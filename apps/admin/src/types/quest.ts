@@ -396,6 +396,9 @@ export interface ResponseQuestDate {
   sub_banner_th: string;
   sub_banner_right_en?: string;
   sub_banner_right_th?: string;
+  /** The quest card on the list screen. Absent falls back to the hero banner. */
+  card_banner_en?: string;
+  card_banner_th?: string;
   banner_asset_provenance?: QuestBannerAssetProvenance;
   tasks?: QuestTask[];
   /**

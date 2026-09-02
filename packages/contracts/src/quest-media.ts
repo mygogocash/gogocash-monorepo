@@ -17,7 +17,7 @@
  * worker deletes an object a live quest still references. `QUEST_MEDIA_SLOTS` is
  * the single list those must all be checked against.
  */
-export type QuestMediaSurface = "hero" | "howToEarn" | "promo";
+export type QuestMediaSurface = "hero" | "howToEarn" | "promo" | "card";
 
 export type QuestMediaLocale = "en" | "th";
 
@@ -132,6 +132,37 @@ export const QUEST_MEDIA_SLOTS = [
     width: 484,
     height: 320,
     heightFlexible: true,
+  },
+  {
+    // The quest CARD, on the list screen that appears once more than one quest
+    // can run at a time. Facebook cover ratio, chosen by the operator on
+    // 2 Sep 2026 because it is the shape their artwork is already produced in.
+    //
+    // Not height-flexible: the card is a fixed frame in a grid of cards, so a
+    // taller export is not a design, it is a card that pushes its neighbours
+    // out of line. Bigger at the SAME ratio is fine, which is what the width
+    // floor plus the ratio check already allow.
+    //
+    // Optional, because every quest that exists predates it. A quest with no
+    // card art falls back to its hero banner, which is 16:9 and crops.
+    key: "card_banner_en",
+    label: "Card banner EN",
+    required: false,
+    locale: "en",
+    surface: "card",
+    width: 851,
+    height: 315,
+    heightFlexible: false,
+  },
+  {
+    key: "card_banner_th",
+    label: "Card banner TH",
+    required: false,
+    locale: "th",
+    surface: "card",
+    width: 851,
+    height: 315,
+    heightFlexible: false,
   },
 ] as const satisfies readonly QuestMediaSlot[];
 

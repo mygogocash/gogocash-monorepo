@@ -39,7 +39,7 @@ export type QuestBannerField = {
   draftKey: CampaignBannerDraftKey;
   label: string;
   required: boolean;
-  /** Where the image renders for the customer: hero, howToEarn, promo. */
+  /** Where the image renders for the customer: hero, howToEarn, promo, card. */
   surface: QuestMediaSurface;
   /** Target pixel size, and the minimum width the API accepts. */
   width: number;
@@ -58,6 +58,7 @@ export const QUEST_BANNER_SURFACE_LABEL: Record<QuestMediaSurface, string> = {
   hero: "Main banner",
   howToEarn: "Sub banner · left",
   promo: "Sub banner · right",
+  card: "Quest card",
 };
 
 /** `sub_banner_right_en` -> `subBannerRightEn`. */

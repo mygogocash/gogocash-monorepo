@@ -30,6 +30,8 @@ describe("QUEST_BANNER_FIELDS", () => {
       sub_banner_th: "subBannerTh",
       sub_banner_right_en: "subBannerRightEn",
       sub_banner_right_th: "subBannerRightTh",
+      card_banner_en: "cardBannerEn",
+      card_banner_th: "cardBannerTh",
     });
   });
 
@@ -47,7 +49,14 @@ describe("QUEST_BANNER_FIELDS", () => {
       QUEST_BANNER_FIELDS.filter((field) => !field.required).map(
         (field) => field.slotKey,
       ),
-    ).toEqual(["sub_banner_right_en", "sub_banner_right_th"]);
+    ).toEqual([
+      "sub_banner_right_en",
+      "sub_banner_right_th",
+      // The quest card. Optional for the same reason: every quest that exists
+      // predates the slot and falls back to its hero banner.
+      "card_banner_en",
+      "card_banner_th",
+    ]);
   });
 
   it("given a surface > then it groups the pair that renders there", () => {
@@ -62,10 +71,14 @@ describe("QUEST_BANNER_FIELDS", () => {
       "sub_banner_right_en",
       "sub_banner_right_th",
     ]);
+    expect(questBannerFieldsForSurface("card").map((f) => f.slotKey)).toEqual([
+      "card_banner_en",
+      "card_banner_th",
+    ]);
   });
 
   it("given every field > then each surface pair is complete, so no slot is orphaned", () => {
-    const grouped = (["hero", "howToEarn", "promo"] as const).flatMap(
+    const grouped = (["hero", "howToEarn", "promo", "card"] as const).flatMap(
       (surface) => questBannerFieldsForSurface(surface),
     );
     expect(grouped).toHaveLength(QUEST_BANNER_FIELDS.length);

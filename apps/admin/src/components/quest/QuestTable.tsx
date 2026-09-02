@@ -182,6 +182,9 @@ type CampaignDraft = {
   subBannerTh: File | null;
   subBannerRightEn: File | null;
   subBannerRightTh: File | null;
+  /** The quest card on the list screen. Facebook cover ratio. */
+  cardBannerEn: File | null;
+  cardBannerTh: File | null;
 };
 
 type TaskConfigDraft = {
@@ -368,6 +371,8 @@ function makeCampaignDraft(quest?: ResponseQuestDate | null): CampaignDraft {
     subBannerTh: null,
     subBannerRightEn: null,
     subBannerRightTh: null,
+    cardBannerEn: null,
+    cardBannerTh: null,
   };
 }
 
@@ -1275,6 +1280,8 @@ export default function QuestTable({
         subBannerTh: campaignDraft.subBannerTh,
         subBannerRightEn: campaignDraft.subBannerRightEn,
         subBannerRightTh: campaignDraft.subBannerRightTh,
+        cardBannerEn: campaignDraft.cardBannerEn,
+        cardBannerTh: campaignDraft.cardBannerTh,
       };
       const draftFingerprint = questCampaignFingerprint({
         ...campaignInput,

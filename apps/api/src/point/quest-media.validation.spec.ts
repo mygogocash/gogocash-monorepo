@@ -112,6 +112,8 @@ describe('validateQuestBannerFiles', () => {
       'sub_banner_th',
       'sub_banner_right_en',
       'sub_banner_right_th',
+      'card_banner_en',
+      'card_banner_th',
     ]);
     expect(selected.get('banner_en')).toBe(files.banner_en[0]);
   });

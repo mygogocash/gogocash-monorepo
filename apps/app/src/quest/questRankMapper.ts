@@ -41,6 +41,13 @@ export type QuestWindow = {
   subBannerTh?: string;
   subBannerRightEn?: string;
   subBannerRightTh?: string;
+  /**
+   * The quest card on the list screen. Absent on every quest that predates the
+   * slot — the card falls back to the hero banner, which is 16:9 and crops
+   * into the card's cover frame.
+   */
+  cardBannerEn?: string;
+  cardBannerTh?: string;
   scoring?: QuestScoring | null;
 };
 
@@ -209,6 +216,8 @@ export function mapQuestWindow(payload: unknown): QuestWindow | null {
     ...optional("subBannerTh", firstText(row.sub_banner_th)),
     ...optional("subBannerRightEn", firstText(row.sub_banner_right_en)),
     ...optional("subBannerRightTh", firstText(row.sub_banner_right_th)),
+    ...optional("cardBannerEn", firstText(row.card_banner_en)),
+    ...optional("cardBannerTh", firstText(row.card_banner_th)),
     scoring,
   };
 }

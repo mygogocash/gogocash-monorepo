@@ -65,6 +65,25 @@ export const QUEST_BANNER_FIELDS = [
     height: 320,
     heightFlexible: true,
   },
+  {
+    // The quest card, on the list screen. Facebook cover ratio. NOT flexible:
+    // a card in a grid holds its frame, so bigger is fine only at the same
+    // shape. Optional because every quest that exists predates it.
+    key: 'card_banner_en',
+    label: 'Card banner EN',
+    required: false,
+    width: 851,
+    height: 315,
+    heightFlexible: false,
+  },
+  {
+    key: 'card_banner_th',
+    label: 'Card banner TH',
+    required: false,
+    width: 851,
+    height: 315,
+    heightFlexible: false,
+  },
 ] as const;
 
 /**

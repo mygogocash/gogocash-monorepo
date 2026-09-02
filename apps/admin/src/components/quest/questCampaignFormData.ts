@@ -81,6 +81,8 @@ export function bannerOnlyCampaignInput(
     subBannerTh: draft.subBannerTh,
     subBannerRightEn: draft.subBannerRightEn,
     subBannerRightTh: draft.subBannerRightTh,
+    cardBannerEn: draft.cardBannerEn,
+    cardBannerTh: draft.cardBannerTh,
   };
 }
 

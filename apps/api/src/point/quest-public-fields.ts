@@ -36,6 +36,9 @@ export const PUBLIC_QUEST_FIELDS = [
   'sub_banner_th',
   'sub_banner_right_en',
   'sub_banner_right_th',
+  // The quest card's own art, for the list screen.
+  'card_banner_en',
+  'card_banner_th',
   'tasks',
   'rewards',
 ] as const;

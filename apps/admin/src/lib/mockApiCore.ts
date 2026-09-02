@@ -716,6 +716,8 @@ type MockQuest = {
   banner_th: string;
   sub_banner_en: string;
   sub_banner_th: string;
+  card_banner_en?: string;
+  card_banner_th?: string;
   sub_banner_right_en?: string;
   sub_banner_right_th?: string;
   tasks: MockQuestTask[];

@@ -27,6 +27,8 @@ const REQUIRED_ONLY = {
   subBannerTh: file("sub-banner-th"),
   subBannerRightEn: null,
   subBannerRightTh: null,
+  cardBannerEn: null,
+  cardBannerTh: null,
 };
 
 describe("right sub banner slot", () => {
@@ -45,6 +47,8 @@ describe("right sub banner slot", () => {
       ...REQUIRED_ONLY,
       subBannerRightEn: file("sub-banner-right-en"),
       subBannerRightTh: file("sub-banner-right-th"),
+      cardBannerEn: null,
+      cardBannerTh: null,
       requestKey: "quest-media:right-banner",
       campaignRevision: 1,
       configRevision: 1,
@@ -142,6 +146,8 @@ describe("questCampaignFormData", () => {
       subBannerTh: file("sub-banner-th"),
       subBannerRightEn: null,
       subBannerRightTh: null,
+      cardBannerEn: null,
+      cardBannerTh: null,
     };
 
     const form = buildQuestCampaignFormData({
@@ -193,6 +199,8 @@ describe("questCampaignFormData", () => {
       subBannerTh: null,
       subBannerRightEn: null,
       subBannerRightTh: null,
+      cardBannerEn: null,
+      cardBannerTh: null,
     });
 
     expect(form.get("facebook_page")).toBe("");
@@ -216,6 +224,8 @@ describe("questCampaignFormData", () => {
       subBannerTh: null,
       subBannerRightEn: null,
       subBannerRightTh: null,
+      cardBannerEn: null,
+      cardBannerTh: null,
     });
 
     expect(form.get("facebook_page")).toBe("GoGoCashTH");
@@ -249,6 +259,8 @@ describe("questCampaignFormData", () => {
         subBannerTh: null,
         subBannerRightEn: null,
         subBannerRightTh: null,
+        cardBannerEn: null,
+        cardBannerTh: null,
       }),
     ).toThrow("Banner EN must be a newly selected image file.");
   });
@@ -326,6 +338,8 @@ describe("bannerOnlyCampaignInput", () => {
     subBannerTh: null,
     subBannerRightEn: null,
     subBannerRightTh: null,
+    cardBannerEn: null,
+    cardBannerTh: null,
   };
 
   const editedDraft = {
@@ -340,6 +354,8 @@ describe("bannerOnlyCampaignInput", () => {
     subBannerTh: null,
     subBannerRightEn: null,
     subBannerRightTh: null,
+    cardBannerEn: null,
+    cardBannerTh: null,
   };
 
   // The whole point of the separate submit. `questPatch` unconditionally
@@ -392,6 +408,8 @@ describe("hasPendingQuestBanner", () => {
         subBannerTh: null,
         subBannerRightEn: null,
         subBannerRightTh: null,
+        cardBannerEn: null,
+        cardBannerTh: null,
       }),
     ).toBe(false);
   });
@@ -412,6 +430,8 @@ describe("hasPendingQuestBanner", () => {
         subBannerTh: null,
         subBannerRightEn: null,
         subBannerRightTh: null,
+        cardBannerEn: null,
+        cardBannerTh: null,
         [slot]: file(slot),
       }),
     ).toBe(true);
@@ -594,6 +614,8 @@ describe("questRequiredBannerPresence", () => {
     subBannerTh: null,
     subBannerRightEn: null,
     subBannerRightTh: null,
+    cardBannerEn: null,
+    cardBannerTh: null,
   };
 
   const ALL_SAVED = {
