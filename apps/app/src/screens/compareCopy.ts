@@ -47,4 +47,6 @@ export const compareCopy = {
     "Shopback lists a higher rate; it often pays only in their app. Shop Now still tracks GoGoCash.",
   guestVsShopback: "Sign in to see cashback vs Shopback",
   bestRateNow: "Best rate now",
+  otherPlatform: "Other",
+  otherPlatformHint: "Tap to see the platform",
 } as const;

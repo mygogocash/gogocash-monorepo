@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View } from "react-native";
+import { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import {
   formatCompareAsOf,
@@ -8,16 +9,22 @@ import { caveatCopy } from "@mobile/screens/compare/CompareVsCard";
 import { compareCopy } from "@mobile/screens/compareCopy";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
+import { Info as InfoIcon } from "@mobile/theme/icons";
+import { useTheme } from "@mobile/theme/ThemeProvider";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
+import { TAP_TARGET_HIT_SLOP } from "@mobile/theme/tapTarget";
 import { typography } from "@mobile/theme/tokens";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
 /**
- * GoGoCompare on a shop where Shopback lists the higher rate: a named section
- * carrying both rates and nothing else. It deliberately offers no call to
- * action — the link used to land on the paste-and-rank form, which is a dead
- * end from a shop page. Shops we match or beat keep the hero card and its
- * "Rank this shop" button instead.
+ * GoGoCompare on a shop where the other platform lists the higher rate: a
+ * named section with both rates side by side and no call to action — the
+ * paste-and-rank form is a dead end from a shop page. Shops we match or beat
+ * keep the hero card and its "Rank this shop" button instead.
+ *
+ * The competitor is "Other" until the member asks who it is. The rate is the
+ * comparison, so it is never withheld; only the brand is, and one tap reveals
+ * it for good.
  */
 export function CompareShopSection({
   gogoCashRate,
@@ -27,10 +34,10 @@ export function CompareShopSection({
   shopback: { rate: string; asOf: string; caveat: CompareCompetitorCaveat };
 }) {
   const styles = useThemedStyles(createCompareSectionStyles);
+  const { colors } = useTheme();
   const tc = useCopy();
-  const line = [
-    `${tc(compareCopy.gogoCashLabel)} ${gogoCashRate}`,
-    `${tc(compareCopy.shopbackLabel)} ${shopback.rate}`,
+  const [platformRevealed, setPlatformRevealed] = useState(false);
+  const meta = [
     `${tc(compareCopy.asOf)} ${formatCompareAsOf(shopback.asOf)}`,
     caveatCopy(shopback.caveat, tc),
   ]
@@ -41,7 +48,54 @@ export function CompareShopSection({
     <View style={styles.section} testID="shop-compare-section">
       {/* The product name reads "GoGoCompare" in every locale (compareCopy.title). */}
       <Text style={styles.title}>{tc(compareCopy.title)}</Text>
-      <Text style={styles.line}>{line}</Text>
+      <View style={styles.table}>
+        <View style={styles.row}>
+          <Text style={styles.name}>{tc(compareCopy.gogoCashLabel)}</Text>
+          <Text style={styles.rate}>{gogoCashRate}</Text>
+        </View>
+        <View style={styles.row}>
+          {platformRevealed ? (
+            <Text style={styles.name} testID="shop-compare-other-revealed">
+              {tc(compareCopy.shopbackLabel)}
+            </Text>
+          ) : (
+            <Pressable
+              /*
+               * The hint rides the accessible NAME rather than
+               * accessibilityHint: react-native-web does not forward
+               * accessibilityHint at all, and this app IS the web build, so a
+               * hint-only affordance would reach nobody on the site.
+               * CustomerAuthScreen documents the same native-only gap.
+               */
+              accessibilityLabel={[
+                tc(compareCopy.otherPlatform),
+                tc(compareCopy.otherPlatformHint),
+              ].join(" · ")}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: false }}
+              /*
+               * `accessibilityState` alone leaves aria-expanded UNSET on web —
+               * the same gap CustomerFaqAccordion documents. Native reads the
+               * state; the web build needs the attribute spelled out.
+               */
+              aria-expanded={false}
+              hitSlop={TAP_TARGET_HIT_SLOP}
+              onPress={() => setPlatformRevealed(true)}
+              style={styles.otherControl}
+              testID="shop-compare-other-toggle"
+            >
+              <Text style={styles.name}>{tc(compareCopy.otherPlatform)}</Text>
+              <InfoIcon
+                color={colors.muted}
+                size={16}
+                strokeWidth={typography.iconStrokeWidth}
+              />
+            </Pressable>
+          )}
+          <Text style={styles.rate}>{shopback.rate}</Text>
+        </View>
+      </View>
+      {meta ? <Text style={styles.meta}>{meta}</Text> : null}
     </View>
   );
 }
@@ -53,7 +107,42 @@ function createCompareSectionStyles(colors: ThemeColors) {
       gap: 24,
     },
     title: sectionHeaderStyle(colors),
-    line: {
+    table: {
+      borderTopColor: colors.border,
+      borderTopWidth: 1,
+    },
+    row: {
+      alignItems: "center",
+      borderBottomColor: colors.border,
+      borderBottomWidth: 1,
+      flexDirection: "row",
+      gap: 12,
+      justifyContent: "space-between",
+      // 20px line-height + 12 either side clears the 44pt floor on web, where
+      // hitSlop does nothing and the painted box IS the tap target.
+      paddingVertical: 12,
+    },
+    otherControl: {
+      alignItems: "center",
+      flexDirection: "row",
+      flexShrink: 1,
+      gap: 6,
+    },
+    name: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 15,
+      fontWeight: "600",
+      lineHeight: 20,
+    },
+    rate: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 15,
+      fontWeight: "600",
+      lineHeight: 20,
+    },
+    meta: {
       color: colors.muted,
       fontFamily: typography.family,
       fontSize: 14,

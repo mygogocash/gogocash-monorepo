@@ -2787,8 +2787,13 @@ describe("GoGoCompare placement on the shop page", () => {
 
     const section = screen.getByTestId("shop-compare-section");
     expect(section.textContent).toContain("GoGoCompare");
-    expect(section.textContent).toContain("GoGoCash 0.29%");
-    expect(section.textContent).toContain("Shopback 10%");
+    // Both rates are the comparison, so both are visible from the start...
+    expect(section.textContent).toContain("GoGoCash");
+    expect(section.textContent).toContain("0.29%");
+    expect(section.textContent).toContain("10%");
+    // ...but the competitor is unnamed until the member asks.
+    expect(section.textContent).toContain("Other");
+    expect(section.textContent).not.toContain("Shopback");
     expect(section.textContent).toContain("as of date 1/9");
     expect(section.textContent).toContain("in-app only");
     // No call to action: the paste-and-rank form is a dead end from here.
@@ -2802,12 +2807,48 @@ describe("GoGoCompare placement on the shop page", () => {
     expect(precedes(section, screen.getByText("10% Cashback Bonus"))).toBe(true);
   });
 
+  it("lose > tapping Other names the platform and keeps both rates", () => {
+    liveCompareOffer({ ours: "0.29%", shopback: { rate: 10 } });
+    renderScreen();
+
+    const toggle = screen.getByTestId("shop-compare-other-toggle");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.textContent).toContain("Other");
+
+    fireEvent.click(toggle);
+
+    const section = screen.getByTestId("shop-compare-section");
+    expect(screen.getByTestId("shop-compare-other-revealed").textContent).toBe(
+      "Shopback",
+    );
+    expect(section.textContent).not.toContain("Other");
+    // The reveal is one-way and never touches the rates.
+    expect(screen.queryByTestId("shop-compare-other-toggle")).toBeNull();
+    expect(section.textContent).toContain("0.29%");
+    expect(section.textContent).toContain("10%");
+  });
+
+  // react-native-web drops accessibilityHint entirely, so the tap affordance
+  // has to reach a screen reader through the accessible NAME or not at all.
+  it("lose > the Other control announces what the tap does", () => {
+    liveCompareOffer({ ours: "0.29%", shopback: { rate: 10 } });
+    renderScreen();
+
+    expect(
+      screen
+        .getByTestId("shop-compare-other-toggle")
+        .getAttribute("aria-label"),
+    ).toBe("Other · Tap to see the platform");
+  });
+
   it("win > our listed rate beats Shopback > card stays in the hero and the rail carries the Best rate tag", () => {
     liveCompareOffer({ ours: "12%", shopback: { rate: 10 } });
     renderScreen();
 
     const heading = screen.getByText("Compare prices across apps");
+    // The hero card names the platform outright; only the demoted section hides it.
     expect(screen.getByText("Shopback")).toBeTruthy();
+    expect(screen.queryByTestId("shop-compare-other-toggle")).toBeNull();
     expect(
       screen.getByRole("link", { name: "Rank this shop" }).getAttribute("href"),
     ).toBe(RANK_HREF);
@@ -2858,9 +2899,9 @@ describe("GoGoCompare placement on the shop page", () => {
 
     expect(screen.queryByText("Compare prices across apps")).toBeNull();
     expect(screen.queryByTestId("shop-detail-best-rate-tag")).toBeNull();
-    expect(screen.getByTestId("shop-compare-section").textContent).toContain(
-      "Shopback 10%",
-    );
+    const section = screen.getByTestId("shop-compare-section");
+    expect(section.textContent).toContain("Other");
+    expect(section.textContent).toContain("10%");
   });
 
   it("caveat 'none' > the line ends after the as-of date", () => {
