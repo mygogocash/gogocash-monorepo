@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Linking } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -169,6 +169,18 @@ const renderScreen = () =>
       ),
     ),
   );
+
+// #2219 — mount, then let the server-preference read settle INSIDE act(). The
+// push button is a react-native-web Pressable, which commits its `disabled` and
+// `onPress` into the press responder from a passive effect. A findByRole(...)
+// resolves the moment the DOM commits and RTL then waits only one setTimeout(0);
+// under a busy event loop (CI, coverage) that timer fires before React's deferred
+// effect flush, so a click landing there is dropped as still-disabled. Settling
+// inside act() flushes render + effects first, so the click always reaches onPress.
+const renderScreenSettled = async () => {
+  renderScreen();
+  await act(async () => {});
+};
 
 beforeEach(() => {
   sessionState.current = activeSession;
@@ -420,11 +432,14 @@ describe("CustomerAccountSettingsScreen (render)", () => {
           resolveRegistration = resolve;
         }),
     );
-    renderScreen();
+    await renderScreenSettled();
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Turn on notifications" }),
+      screen.getByRole("button", { name: "Turn on notifications" }),
     );
+    // A dropped click used to surface only as a truncated DOM dump; assert the
+    // handler ran so the next failure, if any, names the real cause.
+    expect(requestPushRegistration).toHaveBeenCalledTimes(1);
 
     const pending = await screen.findByRole("button", {
       name: "Turning on notifications…",
@@ -442,10 +457,10 @@ describe("CustomerAccountSettingsScreen (render)", () => {
 
   it("push opt-in > permission denial remains opted out and offers retry", async () => {
     requestPushRegistration.mockResolvedValue("denied");
-    renderScreen();
+    await renderScreenSettled();
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Turn on notifications" }),
+      screen.getByRole("button", { name: "Turn on notifications" }),
     );
 
     expect(
@@ -466,10 +481,10 @@ describe("CustomerAccountSettingsScreen (render)", () => {
 
   it("push opt-in > registration failure remains opted out with a useful retry state", async () => {
     requestPushRegistration.mockResolvedValue("failed");
-    renderScreen();
+    await renderScreenSettled();
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Turn on notifications" }),
+      screen.getByRole("button", { name: "Turn on notifications" }),
     );
 
     expect(
@@ -484,10 +499,10 @@ describe("CustomerAccountSettingsScreen (render)", () => {
 
   it("push opt-in > unsupported browsers get an explicit unsupported state", async () => {
     requestPushRegistration.mockResolvedValue("unsupported");
-    renderScreen();
+    await renderScreenSettled();
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Turn on notifications" }),
+      screen.getByRole("button", { name: "Turn on notifications" }),
     );
 
     expect(
@@ -502,10 +517,10 @@ describe("CustomerAccountSettingsScreen (render)", () => {
       ...emailOffState,
       push: { enabled: true, available: true, comingSoon: false },
     });
-    renderScreen();
+    await renderScreenSettled();
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Turn on notifications" }),
+      screen.getByRole("button", { name: "Turn on notifications" }),
     );
 
     await waitFor(() => {
@@ -528,10 +543,10 @@ describe("CustomerAccountSettingsScreen (render)", () => {
 
   it("push opt-in > preference failure remains opted out after registration", async () => {
     clientPatch.mockRejectedValue(new Error("backend down"));
-    renderScreen();
+    await renderScreenSettled();
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Turn on notifications" }),
+      screen.getByRole("button", { name: "Turn on notifications" }),
     );
 
     expect(
@@ -562,10 +577,10 @@ describe("CustomerAccountSettingsScreen (render)", () => {
       push: { enabled: true, available: true, comingSoon: false },
     });
     clientPatch.mockResolvedValue(emailOffState);
-    renderScreen();
+    await renderScreenSettled();
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Turn off notifications" }),
+      screen.getByRole("button", { name: "Turn off notifications" }),
     );
 
     await waitFor(() =>
