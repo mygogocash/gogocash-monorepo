@@ -1429,7 +1429,23 @@ export function buildLegacyRewardReconciliationPlan(
     }
   }
 
-  for (const quest of legacyQuests) {
+  /*
+    Quests this reconciliation reaches a verdict about.
+
+    task_v2 quests are included because their RANK prize is paid through this
+    same machinery, from their own frozen winner list (founder call
+    2026-09-02) — and `ready` is what the payout requires, so without a verdict
+    they could never be paid at all.
+
+    Deliberately NOT used by the overlapping-window check above. That one
+    quarantines legacy quests sharing a range because legacy points carry no
+    quest and the attribution really is ambiguous. A task_v2 award names its
+    quest, so overlap is not ambiguous for it — and sponsor quests overlap the
+    monthly campaign on purpose.
+  */
+  const payableQuests = [...legacyQuests, ...taskV2Quests];
+
+  for (const quest of payableQuests) {
     const questId = stringId(quest._id);
     const hasRankRows = rankGroups.has(questId);
     const hasRankManifest = validManifests.has(
@@ -1447,7 +1463,7 @@ export function buildLegacyRewardReconciliationPlan(
     }
   }
 
-  for (const quest of legacyQuests) {
+  for (const quest of payableQuests) {
     const questId = stringId(quest._id);
     const nextStatus = quarantinedQuestIds.has(questId)
       ? 'quarantined'
