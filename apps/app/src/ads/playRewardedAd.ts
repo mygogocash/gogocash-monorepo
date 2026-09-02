@@ -1,0 +1,99 @@
+import {
+  RewardedAdError,
+  type RewardedAdPlatformClient,
+} from "./rewardedAdClient.types";
+import {
+  REWARDED_ADS_DAILY_BONUS_PLACEMENT,
+  type RewardedAdsPermitResponse,
+  type RewardedAdsStatusResponse,
+} from "./rewardedAdsApi";
+
+export type RewardedAdPlayResult =
+  | { minted: true; remainingToday: number; permitId: string }
+  | {
+      minted: false;
+      reason: "dismissed_early" | "no_fill" | "reconciliation_pending";
+      permitId: string;
+    };
+
+type RewardedAdsSessionApi = {
+  requestPermit(request: {
+    placementId: string;
+  }): Promise<RewardedAdsPermitResponse>;
+  getStatus(): Promise<RewardedAdsStatusResponse>;
+};
+
+function grantLooksNew(
+  status: RewardedAdsStatusResponse,
+  startedAtMs: number,
+): boolean {
+  if (!status.lastGrantAt) return false;
+  const grantedAt = Date.parse(status.lastGrantAt);
+  if (!Number.isFinite(grantedAt)) return false;
+  return grantedAt >= startedAtMs - 5_000;
+}
+
+export async function playRewardedAd(input: {
+  api: RewardedAdsSessionApi;
+  client: RewardedAdPlatformClient;
+  userId: string;
+  adUnitId: string;
+  placementId?: string;
+  nonPersonalised?: boolean;
+}): Promise<RewardedAdPlayResult> {
+  if (!input.client.supportsRewardedAd) {
+    throw new RewardedAdError(
+      "unsupported_platform",
+      "Rewarded ads are unavailable on this platform.",
+    );
+  }
+  const userId = input.userId.trim();
+  const adUnitId = input.adUnitId.trim();
+  if (!userId || !adUnitId) {
+    throw new RewardedAdError(
+      "not_configured",
+      "Rewarded ads need a signed-in user and an ad unit.",
+    );
+  }
+  const placementId = input.placementId ?? REWARDED_ADS_DAILY_BONUS_PLACEMENT;
+  const startedAtMs = Date.now();
+  const permit = await input.api.requestPermit({ placementId });
+  await input.client.configure({
+    adUnitId,
+    nonPersonalised: input.nonPersonalised !== false,
+    userId,
+  });
+  await input.client.load();
+  const outcome = await input.client.show({
+    expectedUserId: userId,
+    placementId,
+    permitId: permit.permitId,
+  });
+  const status = await input.api.getStatus();
+  if (grantLooksNew(status, startedAtMs)) {
+    return {
+      minted: true,
+      remainingToday: status.remainingToday,
+      permitId: permit.permitId,
+    };
+  }
+  if (outcome.outcome === "rewarded") {
+    return {
+      minted: false,
+      reason: "reconciliation_pending",
+      permitId: permit.permitId,
+    };
+  }
+  if (outcome.outcome === "no_fill") {
+    return {
+      minted: false,
+      reason: "no_fill",
+      permitId: permit.permitId,
+    };
+  }
+  return {
+    minted: false,
+    reason: "dismissed_early",
+    permitId: permit.permitId,
+  };
+}

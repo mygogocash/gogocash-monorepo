@@ -36,6 +36,15 @@ Point row `{ type: "add", action: "ad_reward", idempotency_key: "ssv:…" }`.
 `checkWithdraw` sums approved conversions and wallet adjustments — it does not
 read Point rows — so ad coins cannot become withdrawable GGC.
 
+## Client fork (#2310)
+
+Android / iOS / web are separate files, same as RevenueCat. iOS and web
+`supportsRewardedAd: false` and never import an ad SDK. Android reports
+capable but the default loader is `not_configured` until Play Contains ads
+(#2308) and the AD_ID strip (#2309). `{ outcome: "rewarded" }` is a refresh
+hint; `playRewardedAd` only reports minted when `GET /ads/rewarded/status`
+shows a new grant.
+
 ## Kill switch
 
 `REWARDED_ADS_ENABLED` is fail-closed exact `"1"`, same idiom as
