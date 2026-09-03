@@ -63,6 +63,40 @@ declares that permission and sets `DELAY_APP_MEASUREMENT_INIT=true` so
 AdMob does not measure at process start. The vendor Expo plugin is not
 registered — Path B keeps iOS out of ATT.
 
+## iOS stays out (decision, 2026-09-03)
+
+Android only. There is no `EXPO_PUBLIC_ADMOB_ADMOB_IOS_*` variable to fill and
+no iOS AdMob app, by choice — not backlog.
+
+Recorded so it is not re-litigated per-sprint. Shipping the ads SDK on iOS
+costs, in order of severity:
+
+- An **ATT prompt** on first launch, paid by every iOS user to monetise the
+  fraction who opt in.
+- `NSPrivacyTracking` flips true plus tracking-domain declarations;
+  `ios-app-privacy-declarations.test.ts` guards that surface today.
+- `SKAdNetworkItems` and Apple conversion attribution — the whole surface
+  #2307 chose Path B to avoid.
+- App Store review risk on tracking-declaration mismatches, already a sore
+  point (#1897).
+- A second undisclosed processing purpose while AdMob is an open waiver in the
+  processor registry (#2231, #2319).
+
+Against that, as of this decision Android rewarded ads earn nothing:
+`EXPO_PUBLIC_ENABLE_REWARDED_ADS` is pinned `0` in every store profile and
+`REWARDED_ADS_ENABLED` is unset. Paying an ATT prompt for unproven revenue is
+backwards.
+
+**Revisit only when** Android rewarded ads are live, have run long enough to
+give a real ARPDAU, and that number times plausible iOS opt-in beats the
+conversion cost of the prompt. Until that arithmetic exists the answer is no,
+and "competitors do it" is not the arithmetic.
+
+Reversing means: create the iOS AdMob app, add `_IOS_` variables, replace the
+`createUnsupportedRewardedAdClient("iOS")` stub, register the vendor Expo
+plugin, flip the privacy manifest, add `SKAdNetworkItems`, build the ATT
+permission flow, and disclose it. Tracked in #2363.
+
 ## Kill switch
 
 `REWARDED_ADS_ENABLED` is fail-closed exact `"1"`, same idiom as
