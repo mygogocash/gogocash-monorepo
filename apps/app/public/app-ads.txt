@@ -1,0 +1,10 @@
+# app-ads.txt — IAB Tech Lab authorized sellers for apps
+# https://iabtechlab.com/ads-txt/
+#
+# Served from https://gogocash.co/app-ads.txt, which is the developer website
+# on the Google Play listing for co.gogocash.app. AdMob crawls that URL and
+# will not fully serve ads until it finds the publisher line below (the app
+# sits in "Limited ad serving" until then).
+#
+# Fields: <ad system domain>, <publisher id>, <relationship>, <certification authority id>
+google.com, pub-5764948750549562, DIRECT, f08c47fec0942fa0
