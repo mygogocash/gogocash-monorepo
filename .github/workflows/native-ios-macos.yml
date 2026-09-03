@@ -76,6 +76,14 @@ jobs:
           npm install --global eas-cli@21.2.0
           eas --version | grep -q '^eas-cli/21\.2\.0 '
 
+      - name: Restore CocoaPods cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: pods-${{ runner.os }}-${{ hashFiles('package-lock.json', 'apps/app/package.json') }}
+          restore-keys: |
+            pods-${{ runner.os }}-
+
       - name: EAS build --local (iOS)
         working-directory: apps/app
         env:
