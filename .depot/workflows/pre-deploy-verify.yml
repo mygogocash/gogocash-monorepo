@@ -52,6 +52,26 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history, because the `base` below is resolved as a COMMIT and
+          # must already be in the clone.
+          #
+          # Depot CI does not `git clone`; it downloads a depth-1 graft pack
+          # from code.depot.dev, index-packs it, and sets refs by hand — so
+          # there is no `origin` remote at all. paths-filter's
+          # "Ensuring <sha> is fetched from origin" fallback therefore cannot
+          # work here, and failed with:
+          #
+          #   fatal: Not a valid object name <base-sha>^{commit}
+          #   fatal: 'origin' does not appear to be a git repository
+          #
+          # ci.yml gets away with `fetch-depth: 2` because a push to main is a
+          # single squash commit, so the parent is always the base. This lane
+          # cannot assume that: a promotion fast-forward covers every commit
+          # since the last promotion, which is one on a normal day and several
+          # whenever auto-promote is held. Depth 0 removes the class instead of
+          # raising the number until it stops hurting.
+          fetch-depth: 0
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
@@ -62,6 +82,10 @@ jobs:
         id: filter
         uses: dorny/paths-filter@7b450fff21473bca461d4b92ce414b9d0420d706 # v4.0.2
         with:
+          # Empty token = git diff, not the GitHub files REST API. Same reason
+          # ci.yml sets it: the REST route is not available for these events and
+          # falling back to it 403s as "Resource not accessible by integration".
+          token: ""
           # preview/production are long-lived promotion branches. Without an
           # explicit base, paths-filter compares them to the default branch;
           # after a fast-forward promotion both refs are identical and every
@@ -164,6 +188,30 @@ jobs:
             echo "app_image_ref=$app_image_ref"
             echo "manual_image=$manual_image"
           } >> "$GITHUB_OUTPUT"
+
+      # A blank output here is indistinguishable from a real failure further
+      # down, because every `if:` below silently treats empty as a value. Fail
+      # here, loudly, rather than letting a skipped resolve masquerade as an
+      # unhealthy deployment. `always()` so this still reports when an earlier
+      # step is what broke.
+      - name: Assert the lane resolved
+        if: ${{ always() }}
+        env:
+          LANE: ${{ steps.env.outputs.lane }}
+          API_URL: ${{ steps.env.outputs.api_url }}
+          EXPECTED_SHA: ${{ steps.env.outputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          missing=
+          [ -n "$LANE" ] || missing="$missing lane"
+          [ -n "$API_URL" ] || missing="$missing api_url"
+          [ -n "$EXPECTED_SHA" ] || missing="$missing expected_sha"
+          if [ -n "$missing" ]; then
+            echo "::error::Target environment did not resolve; blank:${missing}."
+            echo "::error::Nothing below this point is a deployment signal. Check whether 'Detect services this push redeploys' failed — on Depot there is no 'origin' remote, so paths-filter cannot fetch a base commit that is missing from the clone."
+            exit 1
+          fi
+          echo "lane=$LANE api_url=$API_URL expected_sha=$EXPECTED_SHA"
 
       - name: Wait for exact Railway deployment identity
         id: deployments
@@ -368,7 +416,14 @@ jobs:
           exit 1
 
       - name: Wait for /health (production lane)
-        if: steps.env.outputs.proof == '0'
+        # Compare the LANE by name, never `proof == '0'`. GitHub Actions `==`
+        # casts operands to numbers, so an EMPTY output equals '0' — when the
+        # paths-filter step above died and skipped `Resolve target environment`,
+        # this production-lane probe ran on the PREVIEW lane with a blank
+        # API_URL and spent 15 minutes reporting `/health=000000`. That read as
+        # a preview outage and blocked promotion for days; the lane was never
+        # even resolved.
+        if: steps.env.outputs.lane == 'production'
         env:
           API_URL: ${{ steps.env.outputs.api_url }}
         run: |
