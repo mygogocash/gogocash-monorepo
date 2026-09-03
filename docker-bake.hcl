@@ -46,7 +46,7 @@ group "production" {
   # preview-built candidate-${COMMIT_SHA} digest and fails closed if it is
   # absent. Admin + Expo web inline public env values, so they must remain
   # environment-specific candidates.
-  targets = ["admin-production", "app-web-production"]
+  targets = ["api-production", "admin-production", "app-web-production"]
 }
 
 # --- cache-warm (Depot Registry bare tags; no GHCR push required) ---
@@ -218,6 +218,13 @@ target "backup-preview" {
 }
 
 # --- production deploy (GHCR) ---
+
+target "api-production" {
+  inherits = ["api"]
+  tags = [
+    "${GHCR_PREFIX}/gogocash-api:candidate-${COMMIT_SHA}",
+  ]
+}
 
 target "admin-production" {
   inherits = ["admin"]

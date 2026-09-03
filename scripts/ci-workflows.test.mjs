@@ -1383,10 +1383,10 @@ test('image publication cannot bypass the fast-forward promotion chain', () => {
     /COMMIT_SHA.*source_sha/s,
     'lane image publication must compare the exact commit to its source branch',
   );
-  assert.match(w, /images=\(gogocash-app-web\)/, 'issue #1112 exact-image evidence must include app-web');
+  assert.match(w, /images=\(gogocash-app-web gogocash-api\)/, 'exact-image evidence must include app-web and api');
   assert.doesNotMatch(
     w.match(/Resolve and scan immutable candidate digests[\s\S]*?Promote exact scanned digests/)?.[0] ?? '',
-    /images=\([^)]*(?:gogocash-api|gogocash-admin|gogocash-mongo-backup)/,
+    /images=\([^)]*(?:gogocash-admin|gogocash-mongo-backup)/,
     'unaccepted service candidates must not enter exact-image release evidence',
   );
 });

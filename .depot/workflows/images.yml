@@ -54,6 +54,7 @@ jobs:
       lane: ${{ steps.lane.outputs.group }}
       app_image_ref: ${{ steps.evidence.outputs.app_image_ref }}
       rollback_ref: ${{ steps.evidence.outputs.rollback_ref }}
+      api_image_ref: ${{ steps.evidence.outputs.api_image_ref }}
     env:
       COMMIT_SHA: ${{ github.sha }}
       GHCR_PREFIX: ghcr.io/mygogocash
@@ -256,11 +257,8 @@ jobs:
                 '
           }
           : > release-evidence/candidate-digests.tsv
-          # Issue #1112 cuts over app-web only. The bake may warm/build other
-          # candidates, but they must not enter exact-image evidence or lane
-          # tags until their own runtime-image findings and acceptance plans
-          # are closed. A built candidate is not release evidence.
-          images=(gogocash-app-web)
+          # Issue #1112 and Option 2 cut over app-web and api.
+          images=(gogocash-app-web gogocash-api)
           for image in "${images[@]}"; do
             case "$image" in
               gogocash-api|gogocash-mongo-backup)
@@ -344,12 +342,14 @@ jobs:
           tsv="release-evidence/${LANE}-exact-image-refs.tsv"
           app_image_ref="$(awk -F'\t' '$1 == "gogocash-app-web" { print $2; exit }' "$tsv")"
           rollback_ref="$(awk -F'\t' '$1 == "gogocash-app-web" { print $3; exit }' "$tsv")"
+          api_image_ref="$(awk -F'\t' '$1 == "gogocash-api" { print $2; exit }' "$tsv")"
           if [ -z "$app_image_ref" ]; then
             echo "::error::no gogocash-app-web row in exact-image evidence"
             exit 1
           fi
           echo "app_image_ref=$app_image_ref" >> "$GITHUB_OUTPUT"
           echo "rollback_ref=$rollback_ref" >> "$GITHUB_OUTPUT"
+          echo "api_image_ref=$api_image_ref" >> "$GITHUB_OUTPUT"
 
       - name: Upload release evidence
         if: ${{ always() }}
