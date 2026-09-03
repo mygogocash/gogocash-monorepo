@@ -49,8 +49,15 @@ describe("useNativeAppleSignInAvailable / entitlement gate", () => {
   });
 });
 
-describe("app.config Option B entitlement", () => {
-  it("ships usesAppleSignIn false and mirrors it in extra (Option B)", async () => {
+describe("app.config Option A entitlement", () => {
+  // Option A: Identifiers has Sign In with Apple on `co.gogocash.app`, so the
+  // App Store profile carries `com.apple.developer.applesignin` and the binary
+  // may claim it. All four sites move together — `ios.usesAppleSignIn` drives
+  // signing, the vendor plugin writes the entitlement, the trailing
+  // withOptionalAppleSignInEntitlement stops stripping it, and `extra` is what
+  // JS reads to decide whether to advertise the button. A build with any one of
+  // them out of step either fails to sign or ships a button that faults.
+  it("ships usesAppleSignIn true and mirrors it in extra (Option A)", async () => {
     const { createRequire } = await import("node:module");
     const path = await import("node:path");
     const { fileURLToPath } = await import("node:url");
@@ -68,14 +75,14 @@ describe("app.config Option B entitlement", () => {
       plugins?: unknown[];
     };
     const config = loadConfig({ config: {} });
-    expect(config.ios?.usesAppleSignIn).toBe(false);
-    expect(config.extra?.appleSignInEntitlementEnabled).toBe(false);
-    expect(config.plugins).not.toContain("expo-apple-authentication");
+    expect(config.ios?.usesAppleSignIn).toBe(true);
+    expect(config.extra?.appleSignInEntitlementEnabled).toBe(true);
+    expect(config.plugins).toContain("expo-apple-authentication");
     expect(config.plugins).toEqual(
       expect.arrayContaining([
         [
           "./plugins/withOptionalAppleSignInEntitlement",
-          { enabled: false },
+          { enabled: true },
         ],
       ]),
     );

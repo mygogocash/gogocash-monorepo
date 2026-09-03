@@ -20,14 +20,15 @@ const appIdentity = {
 };
 
 // Sign In with Apple entitlement for the App Store profile.
-// false = Option B store IPA (matches public 1.0: phone + email only). Required
-// while GOGO HOLDING org enrollment is still processing and Identifiers cannot
-// enable Sign In with Apple — `usesAppleSignIn: true` fails signing
-// (`com.apple.developer.applesignin` missing from the App Store profile).
-// Flip to true only after Apple Developer → Identifiers → co.gogocash.app →
-// Sign In with Apple is enabled and `eas credentials -p ios` has refreshed the
-// profile (Option A).
-const appleSignInEntitlementEnabled = false;
+// true = Option A store IPA. GOGO HOLDING org enrollment completed and Apple
+// Developer → Identifiers → co.gogocash.app now has Sign In with Apple enabled
+// (founder, 2026-09-03), so the entitlement matches the App Store profile.
+// `eas credentials -p ios` must have refreshed that profile before a build —
+// the capability is not applied retroactively to an existing profile, and a
+// stale one fails to SIGN rather than reporting a missing capability.
+// Setting this back to false is the Option B fallback: it strips the
+// entitlement so an IPA can still be signed against a profile without it.
+const appleSignInEntitlementEnabled = true;
 
 const workspaceRoot =
   process.env.GITHUB_WORKSPACE || process.cwd().replace(/\/apps\/app$/, "");
@@ -263,6 +264,16 @@ const mobileExpoConfig = ({ config }) => ({
   // receive this JS — they have no Apple module to call, so the button would
   // render and then fault. runtimeVersion follows appVersion, which is what
   // keeps that from happening.
+  // 1.0.7: turns the Sign in with Apple entitlement on (Option A → the App
+  // Store profile now carries `com.apple.developer.applesignin`). No new native
+  // module — expo-apple-authentication has shipped in every binary since 0.8.0 —
+  // but `extra.appleSignInEntitlementEnabled` rides along in the OTA payload,
+  // and a 1.0.6 binary was signed WITHOUT the entitlement. OTA-ing this JS onto
+  // one would advertise the Apple button and then fault inside `signInAsync`;
+  // `isAvailableAsync()` cannot catch it because it answers "does this OS
+  // support Apple Sign In", not "does this IPA hold the entitlement". Bumping
+  // the version is what keeps the two signing lineages apart. Restoring Apple
+  // also restores Google on iOS — they are coupled by Guideline 4.8.
   // 1.0.6: Android AdMob rewarded SDK + stop stripping AD_ID (#2309/#2310).
   // Path B excludes the module from iOS autolinking. 1.0.5 binaries do not
   // contain play-services-ads; runtimeVersion follows appVersion so this JS
@@ -282,7 +293,7 @@ const mobileExpoConfig = ({ config }) => ({
   // ASC already has 1.0.2 Prepare for Submission; 0.9.0 (26) was rejected
   // (Apple 90062 / 90186). runtimeVersion follows appVersion, so this also
   // isolates OTA from 0.9.0 binaries.
-  version: "1.0.6",
+  version: "1.0.7",
   // OTA: native builds with the same app version receive eas update bundles.
   // `production-gogopass` is the exact exception: native release only until
   // its dedicated channel has guarded branch + RevenueCat environment tooling.

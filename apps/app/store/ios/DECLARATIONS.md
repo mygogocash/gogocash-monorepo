@@ -43,7 +43,11 @@ ASC → App Review Information → Sign-in required → provide credentials + no
 Never put the demo password in this file, git, chat, or EAS JSON. It lives
 only in App Store Connect.
 
-### This resubmit: 0.7.0 (20)
+### Historical: 0.7.0 (20)
+
+Kept for the review history. This binary predates Sign in with Apple; for the
+1.0.7 IPA use **Active: 1.0.7 (Sign in with Apple)** below instead.
+
 
 Submission `64251591-0394-46a3-a9d5-10d3111b83bd` was rejected again on
 2026-08-16 under **Guideline 2.1(a)** (could not sign in) and **Guideline
@@ -57,7 +61,8 @@ form with both legal boxes unchecked and Sign in disabled.
    login. Confirm Home, Wallet, Quest, and Profile load.
 3. Paste username + password into ASC App Review Information only.
 4. Replace Review Notes with the block below. Do **not** tell the reviewer to
-   tap Apple or Google on this IPA — third-party social is hidden (4.8 rail).
+   tap Apple or Google on *this* IPA — third-party social is hidden (4.8 rail).
+   For 1.0.7 and later see **Active: 1.0.7** below, where both are restored.
 
 ```text
 SIGN-IN (required — Guideline 2.1)
@@ -89,14 +94,24 @@ Third-party social login is not offered on this iOS build.
 ```
 
 The 13 Aug 2026 4.8 / 5.1.2(i) notes still matter historically. This IPA hid
-Google rather than adding Sign in with Apple. A later IPA that restores
-Google **must** ship Apple first; until then do not paste the Apple/Google
-paragraph into Review Notes for 0.7.0 (20).
+Google rather than adding Sign in with Apple. Never paste the Apple/Google
+paragraph into Review Notes for 0.7.0 (20) — that binary cannot honour it.
 
-### Next IPA only (Sign in with Apple)
+### Active: 1.0.7 (Sign in with Apple)
 
-Use this block **after** a binary that actually shows Apple above Google
-(Phase B). Not for the 0.7.0 (20) resubmit.
+Use this block for the 1.0.7 IPA and anything after it. `app.config.js` sets
+`appleSignInEntitlementEnabled = true`, so `resolveAuthSocialProviders` returns
+`["apple", "google"]` on iOS with Apple first — Apple and Google are coupled by
+Guideline 4.8 and come back in the same release.
+
+Paste this **in addition to** the SIGN-IN block above (which still describes the
+email path the reviewer should use), replacing only its last two lines:
+
+> Sign-in options on this binary: email+password and phone OTP.
+> Third-party social login is not offered on this iOS build.
+
+Do not paste it against a binary built with the entitlement off — verify the
+IPA actually shows the Apple button above Google before submitting.
 
 ```text
 Sign-in options on iOS are Sign in with Apple, Google, phone number with SMS

@@ -160,7 +160,7 @@ describe("native runtime roster", () => {
   // previously approved 0.9.0 train, which is closed. 1.0.3 is the Android
   // LINE SDK runtime and remains higher than that closed train.
   it("version > given App Store Connect closed 0.9.0 > then CFBundleShortVersionString stays above it", () => {
-    expect(configVersion).toBe("1.0.6");
+    expect(configVersion).toBe("1.0.7");
     expect(gte(configVersion, "0.9.1")).toBe(true);
   });
 });

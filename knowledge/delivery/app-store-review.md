@@ -1,9 +1,9 @@
 ---
 type: Runbook
 title: App Store review
-description: GoGoCash iOS is public on the App Store; retain 2.1/4.1 review history and the Identifiers signing blocker (Sign in with Apple and Push Notifications) for the next IPA.
+description: GoGoCash iOS is public on the App Store; retain 2.1/4.1 review history, and Sign in with Apple is now enabled for the 1.0.7 IPA while Push Notifications stays parked.
 tags: [audience:internal, delivery, ios, app-store]
-timestamp: 2026-08-27T08:45:00+07:00
+timestamp: 2026-09-03T10:20:00+07:00
 ---
 
 # App Store review
@@ -35,27 +35,30 @@ The public 1.0 binary does **not** show Sign in with Apple or Google. Keep revie
 
 ## Next IPA
 
-**Option B still required (live check 2026-08-26/27):** keep
-`appleSignInEntitlementEnabled = false` in `apps/app/app.config.js`. Auth
-surface matches public 1.0 — phone + email only; Apple and Google stay
-coupled-off. Do **not** flip the flag or cut a SIWA IPA until Identifiers
-can enable Sign In with Apple on `co.gogocash.app`.
+**Option A is live as of 2026-09-03.** Apple accepted the company entity, the
+Identifiers page loads, and the founder enabled **Sign In with Apple** on
+`co.gogocash.app`. `appleSignInEntitlementEnabled = true` in
+`apps/app/app.config.js`, app version bumped to **1.0.7** — the entitlement is
+compiled into the binary while `extra.appleSignInEntitlementEnabled` rides the
+OTA payload, so the two must not share a runtime with a 1.0.6 binary signed
+without it. Restoring Apple restores Google on iOS; they are coupled by
+Guideline 4.8.
 
-**Apple org enrollment is the blocker, not the app.** Checked Apple
-Developer as Kunanon Jarat:
+**Push Notifications stays parked.** Same Identifiers page, deliberately not
+enabled — see [push-notifications-rollout](../../docs/push-notifications-rollout.md).
+Build plain `production`, never `production-push-internal`, until that is
+unparked; the latter is what failed on the missing `aps-environment`.
 
-- Team **GOGO HOLDING (THAILAND) LIMITED PARTNERSHIP (Pending)** —
-  enrollment ID `4J79CNBTJZ` — *Your enrollment is being processed.*
-- Individual team **Kunanon Jarat** (`N66J8AA6TA`) — *We're processing
-  your membership migration from an individual to an organization.
-  Membership benefits are temporarily disabled.*
-- Certificates, Identifiers & Profiles: *Unable to find a team* for both
-  `4J79CNBTJZ` and `N66J8AA6TA`. The SIWA checkbox is unreachable.
+**`eas credentials -p ios` is not optional.** Enabling the capability does not
+update an existing provisioning profile. A stale profile fails to SIGN and
+reports a missing entitlement rather than a missing console setting.
 
-Firebase prod `gogocash-7518f` already has Apple IdP **Enabled** (inert until
-the IPA carries the entitlement). Staging does not.
+Firebase prod `gogocash-7518f` already has Apple IdP **Enabled**. Staging
+`gogocash-staging` does not — enable it only if SIWA is wanted on
+`preview` / `closedtest`. The Services ID field stays blank; no Services ID,
+Key ID, .p8, or Team ID is needed for the native iOS flow.
 
-**Option A still fails to sign** while Identifiers are down. Historical:
+Historical, while Identifiers were down:
 
 - iOS **0.9.0 (22)** / **(23)** ERRORED: App Store profile
   `*[expo] co.gogocash.app AppStore 2026-07-30T16:31:53.666Z` missing
@@ -68,16 +71,17 @@ the IPA carries the entitlement). Staging does not.
   company verification finishes. Park iOS APNs. Android-internal dogfood
   does not need this Apple capability.
 
-When Identifiers loads:
+Remaining sequence for the 1.0.7 SIWA IPA:
 
-1. Apple Developer → Identifiers → `co.gogocash.app` → enable **Sign In with Apple** and, separately, **Push Notifications** (only when iOS push is unparked)
-2. `eas credentials -p ios` so the App Store profile includes those capabilities
-3. Flip `appleSignInEntitlementEnabled` to `true` (Apple+Google coupled, Guideline 4.8)
-4. New `eas build --platform ios --profile production` that **FINISHED**
-5. Review notes switch to the “Next IPA” Apple-first-then-Google block in `DECLARATIONS.md`
+1. ~~Apple Developer → Identifiers → `co.gogocash.app` → enable **Sign In with Apple**~~ — done 2026-09-03
+2. ~~Flip `appleSignInEntitlementEnabled` to `true` and bump `version` to 1.0.7~~ — done
+3. ~~Review notes switch to the Apple-first-then-Google block in `DECLARATIONS.md`~~ — done
+4. `eas credentials -p ios` so the App Store profile picks up the capability
+5. New `eas build --platform ios --profile production` that **FINISHED** (not `production-push-internal` — Push is still parked)
+6. Device-verify Sign in with Apple, including **Hide My Email**, per [APPSTORE_LAUNCH](../../docs/APPSTORE_LAUNCH.md)
+7. Check for an unaccepted **Apple Developer Program License Agreement** banner — it silently blocks submission
 
-Do not email Apple Support unless enrollment was submitted 2+ weeks ago.
-Typical remaining wait is 1–4 weeks. Tickets: GitHub #2027 / Linear GGC-277.
+Tickets: GitHub #2027 / Linear GGC-277.
 
 See [auth-providers](../identity/auth-providers.md).
 
