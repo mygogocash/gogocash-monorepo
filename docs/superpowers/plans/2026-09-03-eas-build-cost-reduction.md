@@ -706,6 +706,26 @@ events (drops to 100K).
   **Decision required before Task 7 Step 3 can mean anything.** Options in the
   handoff; do not close this step by deleting or weakening the guard.
 
+  **(d) The gap is both platforms, and the guard's proxy is weaker than it
+  looks.** A build record says a binary was produced; it does not say anyone can
+  install it. Read from the stores on 2026-09-03, with no credential needed:
+
+  | | Store serves | An OTA at runtime 1.0.7 reaches |
+  | --- | --- | --- |
+  | iOS | **1.0.4** | nobody |
+  | Android | **1.0.5** | nobody |
+
+  The guard passes iOS at 1.0.7 purely on the TestFlight build record, while the
+  App Store is still serving 1.0.4. `npm run store:live-version` reports this.
+  It is a **reporter, not a gate**, pending the Option A/B/C decision — wiring a
+  scraped Android read into the lane that blocks hotfixes would trade one
+  failure mode for another.
+
+  This also settles Option C's feasibility: Apple publishes an official
+  credential-free lookup returning the live `version`; Play has no equivalent
+  API, so Android is a brittle page match that returns null rather than
+  guessing.
+
   **(b) There is a real Android audience gap at 1.0.7.** With the guard working,
   the live answer is:
 
