@@ -1,6 +1,6 @@
 import { Link } from "expo-router";
 import { useMemo } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Image, Platform, StyleSheet, Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
 import {
@@ -120,6 +120,8 @@ export function CustomerDesktopFooter({
           </View>
         </View>
 
+        <FooterProductHuntBadge />
+
         <Text style={styles.disclaimer}>{tc(webDesktopFooter.disclaimer)}</Text>
       </View>
     </View>
@@ -183,6 +185,74 @@ function FooterCloudflareTrust() {
         </MotionPressable>
       </Link>
     </View>
+  );
+}
+
+/*
+ * Product Hunt "featured" badge.
+ *
+ * WEB ONLY, on purpose. Inside a store binary this is off-platform marketing
+ * with no member value, and App Review has an open thread on this app.
+ *
+ * SELF-HOSTED, also on purpose. The badge Product Hunt hands you points at
+ * `api.producthunt.com/widgets/embed-image/...`, and two things make that the
+ * wrong shape here:
+ *
+ *   1. `nginx.conf.template`'s CSP `img-src` is an explicit allowlist and does
+ *      not include api.producthunt.com. The embed URL renders as a broken image
+ *      and reports it only to the browser console.
+ *   2. It is a third-party request on every footer render, so Product Hunt
+ *      would receive every visitor's IP, user-agent and referrer. The PDPA
+ *      consent copy states GoGoCash "does not track you across other companies'
+ *      apps or websites", and Apple rejected 2026-08-13 under Guideline
+ *      5.1.2(i) over exactly this claim-vs-behaviour gap.
+ *
+ * The asset is a 2 KB static SVG in `public/`, served same-origin, so it
+ * satisfies `img-src 'self'` with no CSP edit and no outbound call. It carries
+ * no script, no event handler and no external reference — checked before
+ * committing. Trade-off: the badge is frozen at fetch time, which costs nothing
+ * while the listing has single-digit points. A live counter would need both
+ * problems above reopened deliberately.
+ *
+ * The `talent-wizard` slug is NOT a typo. The Product Hunt listing was
+ * repurposed from an earlier product and its own nav, gallery alt text and
+ * forum links all still carry that slug; the page itself is GoGoCash and
+ * returns 200. If Product Hunt ever corrects the slug this link 404s, which is
+ * what `producthunt-badge.test.ts` exists to make loud.
+ */
+const PRODUCT_HUNT_BADGE_URI = "/producthunt-featured.svg";
+
+function FooterProductHuntBadge() {
+  const styles = useFooterStyles();
+  const tc = useCopy();
+
+  if (Platform.OS !== "web") {
+    return null;
+  }
+
+  return (
+    <Link
+      asChild
+      href={webDesktopFooter.productHunt.href as never}
+      rel="noopener noreferrer"
+      target="_blank"
+    >
+      <MotionPressable
+        accessibilityLabel={tc(webDesktopFooter.productHunt.label)}
+        accessibilityRole="link"
+        hoverLift={false}
+        pressScale={motion.scale.subtlePress}
+        style={styles.productHuntLink}
+      >
+        <Image
+          alt=""
+          accessibilityIgnoresInvertColors
+          resizeMode="contain"
+          source={{ uri: PRODUCT_HUNT_BADGE_URI }}
+          style={styles.productHuntBadge}
+        />
+      </MotionPressable>
+    </Link>
   );
 }
 
@@ -258,6 +328,13 @@ function createFooterStyles(colors: ThemeColors, surfaces: ThemeSurfaces) {
     fontSize: 14,
     fontWeight: typography.bodyWeight,
     lineHeight: 22,
+  },
+  productHuntLink: {
+    alignSelf: "flex-start",
+  },
+  productHuntBadge: {
+    height: 54,
+    width: 250,
   },
   cloudflareBlock: {
     alignItems: "flex-start",

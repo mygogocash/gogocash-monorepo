@@ -1181,5 +1181,6 @@
   "mobileHomeSearchNoMatch": "No shops match “{query}” yet.",
   "mobileHomeSearchFailed": "We could not load search results. Check your connection and try again.",
   "mobileHomeSearchPopularBelow": "Popular shops instead",
-  "mobileGoLinkBrandNamePasted": "GoGoLink needs a product or shop link. To find a shop by name, use search at the top of Home."
+  "mobileGoLinkBrandNamePasted": "GoGoLink needs a product or shop link. To find a shop by name, use search at the top of Home.",
+  "mobileFooterProductHunt": "Find GoGoCash on Product Hunt"
 }

@@ -1684,6 +1684,21 @@ export const webDesktopFooter = {
   copyrightTemplate: webBrandShell.footer.copyrightTemplate,
   disclaimer: webBrandShell.footer.disclaimer,
   cloudflare: webBrandShell.footer.cloudflare,
+  /*
+   * Deliberately local rather than in `@gogocash/brand-shell`: the badge is a
+   * mobile-web-only marketing placement, and brand-shell is shared with admin
+   * and the legacy web surface, which have no use for it.
+   *
+   * The `talent-wizard` slug is not a typo — the Product Hunt listing was
+   * repurposed from an earlier product and its own nav and forum links still
+   * carry that slug, while the page itself is GoGoCash. Pinned by
+   * `producthunt-badge.test.ts` so a future slug correction fails loudly
+   * instead of silently 404ing.
+   */
+  productHunt: {
+    href: "https://www.producthunt.com/products/talent-wizard?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-gogocash",
+    label: "Find GoGoCash on Product Hunt",
+  },
   sections: webBrandShell.footer.sections.map((section) => ({
     title: section.title,
     items: section.items.map((item) => ({

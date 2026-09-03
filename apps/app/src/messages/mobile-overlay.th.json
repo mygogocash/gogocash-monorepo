@@ -1181,5 +1181,6 @@
   "mobileHomeSearchNoMatch": "ยังไม่มีร้านค้าที่ตรงกับ “{query}”",
   "mobileHomeSearchFailed": "เราไม่สามารถโหลดผลการค้นหาได้ โปรดตรวจสอบการเชื่อมต่อแล้วลองใหม่",
   "mobileHomeSearchPopularBelow": "ร้านค้ายอดนิยมแทน",
-  "mobileGoLinkBrandNamePasted": "GoGoLink ต้องใช้ลิงก์สินค้าหรือร้านค้า หากต้องการค้นหาร้านด้วยชื่อ ให้ใช้ช่องค้นหาด้านบนของหน้าแรก"
+  "mobileGoLinkBrandNamePasted": "GoGoLink ต้องใช้ลิงก์สินค้าหรือร้านค้า หากต้องการค้นหาร้านด้วยชื่อ ให้ใช้ช่องค้นหาด้านบนของหน้าแรก",
+  "mobileFooterProductHunt": "ค้นหา GoGoCash บน Product Hunt"
 }
