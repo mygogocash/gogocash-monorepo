@@ -41,6 +41,31 @@ const BUCKET_LIMIT = 50;
  * staleness this derived inbox exists to make impossible.
  */
 const OPEN_CLAIM_STATUSES = ['pending', 'under_review'] as const;
+
+/**
+ * Kinds only a super admin may see.
+ *
+ * Operator's setup, 2026-09-03: they handle payouts personally, so the
+ * withdrawal queue does not appear for the Admin (approver) tier. Everything
+ * else is shared work.
+ *
+ * Filtered SERVER-SIDE, not in the dropdown. A section hidden only in the UI
+ * still travels over the wire, and the unread count would still include it —
+ * so the badge would promise work the reader cannot find.
+ */
+const SUPERADMIN_ONLY_KINDS = new Set<string>(['withdrawal_pending']);
+
+/** Both spellings of the top tier; see `user-admin.schema.ts`. */
+const SUPERADMIN_ROLE_SPELLINGS = new Set(['superadmin', 'super_admin']);
+
+/**
+ * Fails CLOSED. An absent or unrecognised role gets the restricted view, never
+ * the wider one — failing open would leak the withdrawal queue to whoever
+ * arrived with a claim we could not read.
+ */
+function seesSuperadminOnlyKinds(actor?: { role?: string }): boolean {
+  return SUPERADMIN_ROLE_SPELLINGS.has(String(actor?.role ?? ''));
+}
 const DEFAULT_LIMIT = 50;
 
 interface WithdrawRow {
@@ -133,6 +158,7 @@ export class AdminNotificationService {
     },
     adminId: string,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: { role?: string },
   ): Promise<AdminNotificationInboxResponse> {
     const filter = query.filter ?? 'unread';
     const limit = query.limit ?? DEFAULT_LIMIT;
@@ -221,7 +247,13 @@ export class AdminNotificationService {
       ...claimRows.map((row) => this.toMissingOrderClaimItem(row)),
       // One list across every kind, not blocks per kind: a member frozen for
       // three days outranks a brand added this morning.
-    ].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+    ]
+      .filter(
+        (item) =>
+          !SUPERADMIN_ONLY_KINDS.has(item.kind) ||
+          seesSuperadminOnlyKinds(actor),
+      )
+      .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
 
     const readKeys = await this.readKeysAmong(
       items.map((item) => item.key),
@@ -251,11 +283,13 @@ export class AdminNotificationService {
   async unreadCount(
     adminId: string,
     access: AdminGeoAccess = HQ_ACCESS,
+    actor?: { role?: string },
   ): Promise<AdminNotificationUnreadCountResponse> {
     const { unreadCount, hasMore } = await this.list(
       { filter: 'unread', limit: DEFAULT_LIMIT },
       adminId,
       access,
+      actor,
     );
     return { unreadCount, hasMore };
   }
@@ -300,6 +334,10 @@ export class AdminNotificationService {
   async markAllRead(
     adminId: string,
     access: AdminGeoAccess = HQ_ACCESS,
+    // Same actor as `list`, so "read all" marks exactly what this reader can
+    // SEE. Without it the call fails closed and a super admin's read-all would
+    // silently skip the withdrawal queue.
+    actor?: { role?: string },
   ): Promise<{ marked: number }> {
     // Deliberately the derived unread set rather than a timestamp watermark: a
     // watermark is one document cheaper but cannot support the per-row "Read"
@@ -308,6 +346,7 @@ export class AdminNotificationService {
       { filter: 'unread', limit: 200 },
       adminId,
       access,
+      actor,
     );
     return this.markRead(
       items.map((item) => item.key),
