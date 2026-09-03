@@ -546,7 +546,21 @@ events (drops to 100K).
   Fixing `cancel-in-progress` (now `true`) removed a real latent hazard — stuck
   runs used to block all later dispatches unrecoverably — but did **not** cure
   this: the next dispatch still queued with `jobs: 0` and the zombies were not
-  superseded. **Escalate to Depot: macOS runners are not being assigned.**
+  superseded.
+
+  **The concurrency group is ruled out.** The remaining theory was that every
+  dispatch landed in `native-ios-<ref>-preview` behind the zombies, so run
+  `33781076910` was dispatched with `profile=beta` to land in a *different*
+  group, `native-ios-<ref>-beta`, sharing nothing with the stuck runs. It queued
+  with `jobs: 0` for nine minutes exactly like the others. Two independent
+  concurrency groups stalling identically, while `GET /actions/runners` reports
+  `total_count: 0`, means the group was never the mechanism.
+
+  **Escalate to Depot: macOS runners are not being assigned.** The evidence to
+  send is: five dispatches across two concurrency groups, all `queued` with
+  `jobs: 0`, zero registered runners, starting `33743985448` at 10:22 on
+  2026-09-03. This is not fixable from this repository — do not spend another
+  commit on it.
   Local builds should be unaffected — but "should" is not a receipt, and the
   credential download path is the one thing that talks to Expo. Re-run
   `native-android.yml` and `native-ios-macos.yml` on `preview`/`beta` and
