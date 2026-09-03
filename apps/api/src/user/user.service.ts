@@ -43,6 +43,14 @@ import {
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
+import {
+  QuestOutbox,
+  QuestOutboxDocument,
+} from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import {
+  buildReferralPhoneVerifiedOutboxDoc,
+  parseReferredBy,
+} from 'src/quest-task-engine/referral-phone-verified-recovery';
 
 /**
  * Coerce any `country` field on an arbitrary DTO to canonical ISO-2 in place
@@ -249,6 +257,9 @@ export class UserService {
     private withdrawMethodModel: Model<WithdrawMethod>,
     private readonly storedMediaService: StoredMediaService,
     private readonly goGoPassAccountLifecycle: GoGoPassAccountLifecycleService,
+    @Optional()
+    @InjectModel(QuestOutbox.name)
+    private readonly questOutboxModel: Model<QuestOutboxDocument> | null = null,
     @Optional() private readonly spendImport?: SpendImportService,
     @Optional()
     private readonly pdpaExportRetention?: PdpaExportRetentionService,
@@ -430,10 +441,14 @@ export class UserService {
    * database therefore arbitrates concurrent claims across app instances;
    * the legacy `mobile` field is written in the same document operation for
    * existing readers and display surfaces.
+   *
+   * #2345 — after the claim lands, enqueue a deferred referral recovery
+   * outbox when this member was referred. Best-effort: a queue hiccup must
+   * never fail the phone link (the identity write is the stronger invariant).
    */
   async claimVerifiedPhone(id: Types.ObjectId | string, phoneE164: string) {
     try {
-      return await this.userModel.findByIdAndUpdate(
+      const updated = await this.userModel.findByIdAndUpdate(
         id,
         {
           $set: {
@@ -443,6 +458,10 @@ export class UserService {
         },
         { returnDocument: 'after', runValidators: true },
       );
+      if (updated) {
+        await this.enqueueReferralPhoneVerifiedRecovery(updated);
+      }
+      return updated;
     } catch (error) {
       if ((error as { code?: number })?.code === 11000) {
         throw new ConflictException(
@@ -450,6 +469,44 @@ export class UserService {
         );
       }
       throw error;
+    }
+  }
+
+  /**
+   * #2345 — when a referred member later verifies a phone, mint a fresh
+   * `account_registration` outbox so base referral + friend_referral quest
+   * can settle. Idempotent on `source_event_id`.
+   */
+  private async enqueueReferralPhoneVerifiedRecovery(user: {
+    _id?: Types.ObjectId | string;
+    referred_by?: unknown;
+  }): Promise<void> {
+    if (!this.questOutboxModel) return;
+    const userId =
+      user._id instanceof Types.ObjectId
+        ? user._id
+        : typeof user._id === 'string' && Types.ObjectId.isValid(user._id)
+          ? new Types.ObjectId(user._id)
+          : null;
+    const referrerId = parseReferredBy(user.referred_by);
+    if (!userId || !referrerId || referrerId.equals(userId)) return;
+
+    const doc = buildReferralPhoneVerifiedOutboxDoc({ userId, referrerId });
+    try {
+      await this.questOutboxModel.updateOne(
+        {
+          source_type: doc.source_type,
+          source_event_id: doc.source_event_id,
+        },
+        { $setOnInsert: doc },
+        { upsert: true },
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Referral phone-verified recovery outbox failed for user=${userId.toHexString()}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
     }
   }
 

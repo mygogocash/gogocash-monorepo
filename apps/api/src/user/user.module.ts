@@ -45,6 +45,10 @@ import {
   WithdrawMethodSchema,
 } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
+import {
+  QuestOutbox,
+  QuestOutboxSchema,
+} from 'src/quest-task-engine/schemas/quest-outbox.schema';
 
 @Module({
   imports: [
@@ -60,6 +64,10 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
         schema: GoGoPassEnrollmentPermitSchema,
       },
       { name: WithdrawMethod.name, schema: WithdrawMethodSchema },
+      // #2345 — claimVerifiedPhone enqueues a recovery QuestOutbox without
+      // importing QuestTaskEngineModule (avoids a user↔quest cycle). Same
+      // shallow pattern PartnerModule uses for identity reattribution.
+      { name: QuestOutbox.name, schema: QuestOutboxSchema },
     ]),
     MediaModule,
     EmailModule,

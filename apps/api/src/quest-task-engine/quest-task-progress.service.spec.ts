@@ -797,4 +797,33 @@ describe('friend_referral sybil gate on account_created (#2246)', () => {
 
     expect(progressModel.findOne).toHaveBeenCalled();
   });
+
+  it('#2345 phone_verified recovery outbox reaches the award path after later verify', async () => {
+    const referrerId = new Types.ObjectId();
+    const refereeId = new Types.ObjectId();
+    const { service, progressModel } = harness({
+      _id: refereeId,
+      verified_phone_e164: '+66812345678',
+    });
+
+    await service
+      .applyOutboxInSession(
+        {
+          source_type: 'account_registration',
+          source_event_id: `account:${refereeId.toHexString()}:phone_verified:v1`,
+          aggregate_id: refereeId.toHexString(),
+          event_type: 'phone_verified',
+          transition_version: 2,
+          occurred_at: occurredAt,
+          payload: {
+            user_id: refereeId.toHexString(),
+            referrer_id: referrerId.toHexString(),
+          },
+        },
+        undefined as never,
+      )
+      .catch(() => undefined);
+
+    expect(progressModel.findOne).toHaveBeenCalled();
+  });
 });

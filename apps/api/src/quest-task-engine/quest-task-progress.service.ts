@@ -583,11 +583,13 @@ export class QuestTaskProgressService {
         'Base referral reconciliation marker has invalid referral identities.',
       );
     }
-    // #1060 Phase 5 sybil gate. The outbox marker gets drained repeatedly
-    // (that's how the reconciler works), so a MiniPay-only referee will
-    // eventually claim the bonus IF this path doesn't gate on phone. Reload
-    // the referee inside the session and refuse until Firebase phone
-    // verification is on file — the marker stays queued for the next drain.
+    // #1060 Phase 5 sybil gate. Reload the referee inside the session and
+    // refuse until Firebase phone verification is on file. The *first*
+    // account_registration drain used to stamp the outbox `completed` even
+    // when this returned early (#2345) — recovery is a *new* outbox row
+    // enqueued from `UserService.claimVerifiedPhone`
+    // (`account:<id>:phone_verified:v1`), not a re-drain of the completed
+    // registration row.
     const referee = await this.userModel.findById(refereeId, null, { session });
     if (!refereeQualifiesForReferralBonus(referee)) {
       return;
@@ -684,17 +686,11 @@ export class QuestTaskProgressService {
       if (!beneficiaryId || !refereeId || beneficiaryId.equals(refereeId)) {
         return null;
       }
-      // #2246 sybil gate. `account_created` awards on the registration event
-      // alone, so without this the cheap reward is the unguarded one: a
-      // LINE-only account with no phone number earns its referrer zero base
-      // points (`reconcileBaseReferralInSession` above refuses) and full quest
-      // points. Same gate, same reload-inside-the-session shape.
-      //
-      // This refuses rather than defers: the ingestion row settles `ignored`
-      // and never re-drains, so a referee who verifies a phone later does not
-      // retro-earn this task. That matches `account_created` literally — the
-      // rule asks what was true at account creation. `first_earning_conversion`
-      // remains the rule for founders who want the later signal.
+      // #2246 / #2345 sybil gate. Same phone proof as base referral. The first
+      // registration drain settles `ignored` when the gate is closed; a later
+      // phone verify enqueues `account:<id>:phone_verified:v1` so this path
+      // re-runs against a fresh ingestion id (transition_version 2). Ledger
+      // idempotency + previouslyAwarded keep a second success from double-paying.
       const referee = await this.userModel.findById(refereeId, null, {
         session,
       });

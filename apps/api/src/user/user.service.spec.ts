@@ -15,6 +15,7 @@ import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { User } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
+import { QuestOutbox } from 'src/quest-task-engine/schemas/quest-outbox.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
@@ -26,6 +27,7 @@ describe('UserService', () => {
   let findById: jest.Mock;
   let find: jest.Mock;
   let countDocuments: jest.Mock;
+  let outboxUpdateOne: jest.Mock;
   let storedMediaService: {
     replace: jest.Mock;
     getReadableStream: jest.Mock;
@@ -48,6 +50,7 @@ describe('UserService', () => {
     countDocuments = jest.fn().mockReturnValue({
       exec: jest.fn().mockResolvedValue(0),
     });
+    outboxUpdateOne = jest.fn().mockResolvedValue({ upsertedCount: 1 });
     storedMediaService = {
       replace: jest.fn().mockResolvedValue('local-media:avatar.jpg'),
       getReadableStream: jest.fn().mockResolvedValue({
@@ -77,6 +80,10 @@ describe('UserService', () => {
           useValue: {
             deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }),
           },
+        },
+        {
+          provide: getModelToken(QuestOutbox.name),
+          useValue: { updateOne: outboxUpdateOne },
         },
         { provide: StoredMediaService, useValue: storedMediaService },
         {
@@ -204,6 +211,60 @@ describe('UserService', () => {
         },
         { returnDocument: 'after', runValidators: true },
       );
+      expect(outboxUpdateOne).not.toHaveBeenCalled();
+    });
+
+    it('claimVerifiedPhone > given a referred member > then enqueues phone_verified referral recovery outbox (#2345)', async () => {
+      const referrerId = new Types.ObjectId();
+      const updated = {
+        _id: id,
+        mobile: phoneE164,
+        verified_phone_e164: phoneE164,
+        referred_by: referrerId.toHexString(),
+      };
+      findByIdAndUpdate.mockResolvedValue(updated);
+
+      await expect(service.claimVerifiedPhone(id, phoneE164)).resolves.toEqual(
+        updated,
+      );
+
+      expect(outboxUpdateOne).toHaveBeenCalledWith(
+        {
+          source_type: 'account_registration',
+          source_event_id: `account:${id.toHexString()}:phone_verified:v1`,
+        },
+        {
+          $setOnInsert: expect.objectContaining({
+            source_type: 'account_registration',
+            source_event_id: `account:${id.toHexString()}:phone_verified:v1`,
+            event_type: 'phone_verified',
+            transition_version: 2,
+            payload: {
+              user_id: id.toHexString(),
+              referrer_id: referrerId.toHexString(),
+              base_referral_reconciliation_required: true,
+            },
+            status: 'pending',
+          }),
+        },
+        { upsert: true },
+      );
+    });
+
+    it('claimVerifiedPhone > given recovery outbox upsert fails > then still returns the claimed user (#2345)', async () => {
+      const referrerId = new Types.ObjectId();
+      const updated = {
+        _id: id,
+        mobile: phoneE164,
+        verified_phone_e164: phoneE164,
+        referred_by: referrerId.toHexString(),
+      };
+      findByIdAndUpdate.mockResolvedValue(updated);
+      outboxUpdateOne.mockRejectedValue(new Error('mongo unavailable'));
+
+      await expect(service.claimVerifiedPhone(id, phoneE164)).resolves.toEqual(
+        updated,
+      );
     });
 
     it('claimVerifiedPhone > given another account owns the canonical phone > then returns a safe conflict', async () => {
@@ -221,6 +282,7 @@ describe('UserService', () => {
             'This phone number is already linked to another account. Sign in with that account or use a different phone number.',
         }),
       );
+      expect(outboxUpdateOne).not.toHaveBeenCalled();
     });
 
     it('claimVerifiedPhone > given an unrelated persistence failure > then preserves the original failure', async () => {
