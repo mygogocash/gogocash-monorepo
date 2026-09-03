@@ -257,11 +257,17 @@ jobs:
                 '
           }
           : > release-evidence/candidate-digests.tsv
-          # Issue #1112 cuts over app-web only. The bake may warm/build other
-          # candidates, but they must not enter exact-image evidence or lane
-          # tags until their own runtime-image findings and acceptance plans
-          # are closed. A built candidate is not release evidence.
-          images=(gogocash-app-web)
+          # Issue #1112 cut over app-web; Option 2 adds api so Railway pulls a
+          # pre-baked digest instead of burning Railway CPU building from
+          # source. The rule that gated this is unchanged and was the right
+          # one: a candidate may not enter exact-image evidence or lane tags
+          # until its own runtime-image findings are closed. api's finding is
+          # now closed — its Dockerfile upgrades libcrypto3/libssl3 past
+          # CVE-2026-14456, pinned by ci-workflows.test.mjs, and the npm
+          # findings (tar/undici/brace-expansion/ip-address) resolved through
+          # ordinary lockfile bumps. Do not add a third image here without
+          # doing the same for it.
+          images=(gogocash-app-web gogocash-api)
           for image in "${images[@]}"; do
             case "$image" in
               gogocash-api|gogocash-mongo-backup)
@@ -345,9 +351,16 @@ jobs:
           tsv="release-evidence/${LANE}-exact-image-refs.tsv"
           app_image_ref="$(awk -F'\t' '$1 == "gogocash-app-web" { print $2; exit }' "$tsv")"
           rollback_ref="$(awk -F'\t' '$1 == "gogocash-app-web" { print $3; exit }' "$tsv")"
-          api_image_ref="$(awk -F'\t' '$1 == "gogocash-api" { print $2; exit }' "$tsv" 2>/dev/null || echo "")"
+          api_image_ref="$(awk -F'\t' '$1 == "gogocash-api" { print $2; exit }' "$tsv")"
           if [ -z "$app_image_ref" ]; then
             echo "::error::no gogocash-app-web row in exact-image evidence"
+            exit 1
+          fi
+          # api is back in the scan scope, so a missing row is a real failure.
+          # While api was out of scope this swallowed errors and emitted an
+          # empty ref, which is the shape that lets a lane tag point at nothing.
+          if [ -z "$api_image_ref" ]; then
+            echo "::error::no gogocash-api row in exact-image evidence"
             exit 1
           fi
           echo "app_image_ref=$app_image_ref" >> "$GITHUB_OUTPUT"

@@ -50,6 +50,16 @@ FROM node:26.5.1-alpine@sha256:233761595746769ebfdb6090f44fc7cdf818ae0ce62d2b37e
 WORKDIR /app
 ENV NODE_ENV=production
 
+# node:26.5.1-alpine still ships libcrypto3/libssl3 3.5.7-r0; Alpine v3.24
+# published 3.5.8-r0 on 2026-08-25 fixing CVE-2026-14456 (OpenSSL DoS via
+# unbounded memory). Same upgrade apps/app/Dockerfile.web already performs on
+# its nginx:alpine runtime — the api image simply was not being scanned, so it
+# never had to. Trivy flagged exactly this the first time gogocash-api entered
+# the exact-image scan scope (#2357), which is why that scope was reverted.
+#
+# Must run as root and therefore before the `USER node` drop below.
+RUN apk add --no-cache --upgrade libcrypto3 libssl3
+
 # Carry over the build stage's fully-resolved workspace node_modules (hoisted
 # to the monorepo root). A production `npm ci --omit=dev` here with only
 # apps/api/package.json present — not the sibling workspaces (admin/app) the

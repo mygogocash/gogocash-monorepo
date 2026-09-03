@@ -211,6 +211,34 @@ test('Node Docker builders pin the patched 26.5.1 images by multi-arch digest', 
   }
 });
 
+test('api node:alpine runtime upgrades Alpine openssl past CVE-2026-14456', () => {
+  // gogocash-api enters the exact-image Trivy scan scope alongside app-web, so
+  // its runtime must clear the same finding. node:26.5.1-alpine ships
+  // libcrypto3/libssl3 3.5.7-r0; Alpine v3.24 published 3.5.8-r0 on 2026-08-25.
+  //
+  // This is the finding that reverted the api scan scope in #2357: the image
+  // had always carried it, but nothing scanned the api image so nothing said
+  // so. Restoring the scope without this upgrade just re-reverts.
+  const source = read('apps/api/Dockerfile');
+  const runtimeStart = source.lastIndexOf('\nFROM node:26.5.1-alpine');
+  assert.notEqual(runtimeStart, -1, 'apps/api/Dockerfile must declare a node:alpine runtime stage');
+  const runtime = source.slice(runtimeStart);
+
+  const upgrade = runtime.search(/apk add --no-cache --upgrade libcrypto3 libssl3/);
+  assert.notEqual(
+    upgrade,
+    -1,
+    'apps/api/Dockerfile runtime must upgrade libcrypto3/libssl3 to 3.5.8-r0 (CVE-2026-14456)',
+  );
+
+  // apk needs root. Dropping first makes the upgrade fail the build rather than
+  // silently skip, but assert it so the ordering is not rediscovered in CI.
+  const userNode = runtime.search(/^USER node\s*$/m);
+  if (userNode !== -1) {
+    assert.ok(upgrade < userNode, 'apps/api/Dockerfile must upgrade openssl before dropping to USER node');
+  }
+});
+
 test('app-web nginx runtime upgrades Alpine openssl past CVE-2026-14456', () => {
   // Images.yml Trivy-scans only gogocash-app-web. nginx:alpine still ships
   // libcrypto3/libssl3 3.5.7-r0; Alpine v3.24 published 3.5.8-r0 on 2026-08-25.
@@ -1383,7 +1411,11 @@ test('image publication cannot bypass the fast-forward promotion chain', () => {
     /COMMIT_SHA.*source_sha/s,
     'lane image publication must compare the exact commit to its source branch',
   );
-  assert.match(w, /images=\(gogocash-app-web\)/, 'exact-image evidence must include app-web');
+  assert.match(
+    w,
+    /images=\(gogocash-app-web gogocash-api\)/,
+    'exact-image evidence must include app-web and api',
+  );
   assert.doesNotMatch(
     w.match(/Resolve and scan immutable candidate digests[\s\S]*?Promote exact scanned digests/)?.[0] ?? '',
     /images=\([^)]*(?:gogocash-admin|gogocash-mongo-backup)/,
