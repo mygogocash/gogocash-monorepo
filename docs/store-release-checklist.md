@@ -9,22 +9,46 @@ Before dispatching ANY native build:
 **Does this diff touch native code (`android/`, `ios/`), a native dependency, an `EXPO_PUBLIC_*` variable read by a config plugin, an Expo SDK version, or a native build setting in `eas.json`?**
 
 - **If NO:** Stop. Do NOT rebuild native binaries. Publish via Expo OTA update (`eas update`) instead. See [`knowledge/delivery/ota-vs-native.md`](../knowledge/delivery/ota-vs-native.md).
+
+  **First confirm the OTA would reach anyone.** `runtimeVersion` follows
+  `appVersion`, so an update only reaches installs already on that version. Bump
+  `version` for a native build and the OTA lane silently loses its audience
+  until both stores ship it — the publish prints `Published!` and exits 0
+  regardless.
+
+  ```sh
+  npm run store:live-version
+  ```
+
+  If a platform reports `OTA reaches nobody`, publishing is a no-op there. Ship
+  the native release first, or publish from the version the stores serve. This
+  was the live state on 2026-09-03: stores served iOS 1.0.4 / Android 1.0.5
+  against source 1.0.7.
 - **If YES:** Proceed with native build lanes below.
 
 ## Expo Free cliff check (do this in the same breath)
 
 Free has **no overage pricing** — crossing a limit is an outage, not an invoice.
-Neither counter can be alerted on automatically today (no billing data source;
-see [cost-budget](../knowledge/practice/cost-budget.md)), so read them at
-https://expo.dev/accounts/gogocash/settings/billing before spending a build:
+The two counters have **different data sources**, so they are checked
+differently (see [cost-budget](../knowledge/practice/cost-budget.md)):
+
+- [ ] **EAS cloud builds under 9 this month, either platform?** Free allows
+      15 iOS + 15 Android. **This one is automated** — it needs a build *count*,
+      not a billing endpoint:
+
+      ```sh
+      npm run cost:eas-build-quota      # exits non-zero on over-quota or unknown
+      ```
+
+      These are only consumed when a **Depot lane failed and someone fell back
+      to cloud** — so a rising count means the Depot lane is broken, not that
+      usage grew. Fix the lane rather than spending quota.
 
 - [ ] **EAS Update MAU under 600?** Ceiling is 1,000, at which OTA delivery
       stops silently — no error, updates just stop reaching phones. Crossing it
       is a growth milestone, so this fires on success, not on failure.
-- [ ] **EAS cloud builds under 9 this month, either platform?** Free allows
-      15 iOS + 15 Android. These are only consumed when a **Depot lane failed
-      and someone fell back to cloud** — so a rising count means the Depot lane
-      is broken, not that usage grew. Fix the lane rather than spending quota.
+      **Still manual** — MAU has no reachable data source. Read it at
+      https://expo.dev/accounts/gogocash/settings/billing
 
 If either is over its warn line, re-upgrade the Expo plan **before** the lane
 dies, not after.
