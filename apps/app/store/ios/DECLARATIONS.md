@@ -104,16 +104,43 @@ Use this block for the 1.0.7 IPA and anything after it. `app.config.js` sets
 `["apple", "google"]` on iOS with Apple first — Apple and Google are coupled by
 Guideline 4.8 and come back in the same release.
 
-Paste this **in addition to** the SIGN-IN block above (which still describes the
-email path the reviewer should use), replacing only its last two lines:
+**Paste the whole block. Do not assemble it from the 0.7.0 one.** An earlier
+revision said to reuse the block above and swap its last two lines, which
+silently kept `This is version 0.7.0 (20)` on a 1.0.7 submission. Telling the
+reviewer the wrong binary is what Guideline 2.1 rejections are made of.
 
-> Sign-in options on this binary: email+password and phone OTP.
-> Third-party social login is not offered on this iOS build.
+**Update the version line every submission.** The text below says
+`1.0.7 (31)` — EAS auto-increments the build number, so vc32 needs an edit here.
+Confirm against `eas build:list --platform ios --limit 1`.
 
 Do not paste it against a binary built with the entitlement off — verify the
 IPA actually shows the Apple button above Google before submitting.
 
 ```text
+SIGN-IN (required — Guideline 2.1)
+
+1. First launch may show an analytics consent sheet. Either choice continues.
+   This is Thailand PDPA analytics consent. The iOS app has no WebView and
+   sets no cookies. We do not track users. App Tracking Transparency does
+   not apply.
+2. You will land on Sign in. Tick BOTH checkboxes:
+   - Privacy Notice and Terms of Service
+   - Age 20+ / legal capacity under Thai law
+   Sign in stays disabled until both are ticked. That is expected.
+3. If the screen shows a phone field, tap "Use email instead".
+4. Use the Email and Password in App Review Information (not phone OTP).
+5. After sign-in, Home shows live cashback offers. Wallet, GoGoLink, Quest,
+   and Profile are in the tab bar.
+
+This is version 1.0.7 (31), bundle co.gogocash.app, the official GoGoCash
+iOS app operated with https://gogocash.co. See the Resolution Center reply
+for company authorization (Guideline 4.1).
+
+Do not complete a real withdrawal. Payout methods are PromptPay / Thai bank.
+
+Account deletion: Profile → Account Settings → delete, or
+https://app.gogocash.co/account-deletion
+
 Sign-in options on iOS are Sign in with Apple, Google, phone number with SMS
 one-time code, and email with password. Sign in with Apple is presented first,
 above Google. It requests only name and email, fully supports Hide My Email —
@@ -125,6 +152,11 @@ complete the system sheet. To see the first-run path again afterwards, revoke vi
 Settings > Apple ID > Sign-In & Security > Sign in with Apple > GoGoCash > Stop
 Using Apple ID.
 ```
+
+The reviewer is still steered to the **email** path in step 4. That is
+deliberate: Apple's 2026-08-16 rejection was "could not sign in", and email with
+a known credential is the path that cannot fail on their device. Apple sign-in
+is described so they can verify 4.8 compliance, not so they have to use it.
 
 ### Guideline 4.1 — Resolution Center reply
 
