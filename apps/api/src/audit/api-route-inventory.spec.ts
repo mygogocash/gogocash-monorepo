@@ -342,14 +342,16 @@ describe('API route inventory', () => {
     // GET /ads/rewarded/status are Firebase + terms + rate-limit.
     // GET+POST /ads/rewarded/ssv are public (RateLimit only); ECDSA SSV
     // verification is the authority, not a client JWT. Kill switch
-    // REWARDED_ADS_ENABLED is fail-closed exact "1".
+    // 2026-09-03: Involve conversion reconciliation backstop (#2092).
+    // GET /tasks/reconcile-conversions/:id is role-gated (superadmin) / internal key.
+    // +1 path / +1 total / +1 role_gated
     expect(inventory.counts).toEqual({
-      total: 497,
+      total: 498,
       controllers: 77,
-      paths: 428,
+      paths: 429,
       public: 80,
       authenticated: 118,
-      role_gated: 292,
+      role_gated: 293,
       partner_scoped: 1,
       internal: 6,
     });
