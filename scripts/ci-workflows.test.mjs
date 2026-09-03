@@ -239,6 +239,43 @@ test('api node:alpine runtime upgrades Alpine openssl past CVE-2026-14456', () =
   }
 });
 
+test('api runtime image ships no TypeScript compiler (its Go binary carries stdlib CVEs)', () => {
+  /*
+   * TypeScript 7 is written in Go, so `tsc` is a native binary and Trivy scans
+   * it as a gobinary. It reported 10 HIGH against Go stdlib + golang.org/x/text
+   * on this image, all under app/node_modules/@typescript/typescript-linux-x64.
+   * They track the Go toolchain TypeScript was built with — unpatchable from
+   * here and unreachable by any lockfile bump.
+   *
+   * Safe to delete because the runtime never compiles TypeScript: the build
+   * stage uses `swc src -d dist`, and register-swc-runtime.cjs requires only
+   * @swc/core. Do NOT generalise this into a devDependency prune — the
+   * wholesale node_modules copy is what keeps @swc present for in-container
+   * migrations, which is the whole reason apps/api/scripts ships at all.
+   */
+  const source = read('apps/api/Dockerfile');
+  const runtimeStart = source.lastIndexOf('\nFROM node:26.5.1-alpine');
+  const runtime = source.slice(runtimeStart);
+
+  assert.match(
+    runtime,
+    /rm -rf[^\n]*\.\/node_modules\/@typescript/,
+    'apps/api runtime must delete node_modules/@typescript (Go binary, 10 HIGH)',
+  );
+  assert.match(
+    runtime,
+    /apps\/api\/node_modules\/@typescript/,
+    'the nested apps/api copy must go too, not just the hoisted one',
+  );
+
+  // @swc must survive — it is what runs the .ts operational scripts in-container.
+  assert.doesNotMatch(
+    runtime,
+    /rm -rf[^\n]*@swc/,
+    'must not remove @swc: register-swc-runtime.cjs depends on it',
+  );
+});
+
 test('api runtime image ships no npm (its vendored deps are unreachable by our lockfile)', () => {
   /*
    * The base image's npm carries its OWN bundled tar/brace-expansion/
