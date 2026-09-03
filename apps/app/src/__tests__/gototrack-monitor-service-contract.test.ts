@@ -96,6 +96,15 @@ describe("GoGoTrack monitor service contract", () => {
     // pipeline as the "Dismiss" action.
     expect(monitorSource).toContain(".setDeleteIntent(");
   });
+
+  it("uses direct PendingIntent.getActivity and setContentIntent to prevent BAL trampoline blocking (#2379)", () => {
+    // #2379 — Accept action cannot route through a BroadcastReceiver trampoline
+    // because Android 12+ / 16 blocks background activity starts (BAL_BLOCK).
+    // It must use PendingIntent.getActivity directly and wire setContentIntent.
+    expect(monitorSource).toContain("PendingIntent.getActivity(");
+    expect(monitorSource).toContain(".setContentIntent(acceptPending)");
+    expect(monitorSource).toContain("FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP");
+  });
 });
 
 describe("GototrackPromptPreferences contract", () => {

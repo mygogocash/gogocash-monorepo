@@ -189,11 +189,13 @@ class GototrackMonitorService : Service() {
         detectionEventId,
       )
 
+    // Android 12+ / 16 (targetSdk 36) notification trampoline BAL fix (#2379):
+    // Use an Activity Intent directly with PendingIntent.getActivity so tapping Accept
+    // (or tapping the notification body) carries foreground launch privilege without a receiver hop.
     val acceptIntent =
-      Intent(this, GototrackPromptReceiver::class.java).apply {
-        action = GototrackPromptReceiver.ACTION_ACCEPT
-        putExtra(GototrackPromptReceiver.EXTRA_DEEPLINK, deepLink)
-        putExtra(GototrackPromptReceiver.EXTRA_MERCHANT_ID, merchantId)
+      Intent(Intent.ACTION_VIEW, Uri.parse(deepLink)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        setPackage(this@GototrackMonitorService.packageName)
       }
     val dismissIntent =
       Intent(this, GototrackPromptReceiver::class.java).apply {
@@ -212,7 +214,7 @@ class GototrackMonitorService : Service() {
       }
 
     val acceptPending =
-      PendingIntent.getBroadcast(
+      PendingIntent.getActivity(
         this,
         1,
         acceptIntent,
@@ -242,6 +244,7 @@ class GototrackMonitorService : Service() {
         )
         .setOngoing(false)
         .setAutoCancel(true)
+        .setContentIntent(acceptPending)
         // F2 — re-posting the same (id, tag) notification without
         // setOnlyAlertOnce re-buzzes the user. The cooldown is the calm
         // period; setOnlyAlertOnce keeps that calm period actually calm.
