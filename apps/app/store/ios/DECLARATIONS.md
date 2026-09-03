@@ -256,7 +256,23 @@ this as "sign out everywhere", "revoke access", or "securely erase".
 
 ## Universal Links
 
-Committed `public/.well-known/apple-app-site-association` is fail-closed
-(`details: []`) until a real Apple Team ID is known. Do **not** invent a Team ID.
-After ASC / Apple Developer Team ID exists, fill `appID` as
-`<TeamID>.co.gogocash.app` and redeploy app-web.
+`public/.well-known/apple-app-site-association` now carries the real grant:
+`N66J8AA6TA.co.gogocash.app`, all paths, matching the `handle_all_urls`
+delegation already in `assetlinks.json`. It was fail-closed (`details: []`)
+only because no Apple Team ID existed; the organization migration completed
+2026-09-03 and Membership details shows Team ID `N66J8AA6TA`.
+
+**Deploying app-web is what switches this on, and it is immediate for everyone.**
+`ios.associatedDomains` has been compiled into the binary since **0.3.2**
+(`f6d4547d`, 2026-08-06), so the live 1.0.4 install base already claims
+`app.gogocash.co`, `app-staging.gogocash.co` and `gogocash.co`. The only thing
+that was refusing the claim was this file. The moment it ships, every one of
+those links tapped on an iPhone with GoGoCash installed opens the app instead of
+Safari — no app update, no store review.
+
+Rollback is the same lever: restore `details: []` and redeploy.
+
+A wrong Team ID fails **silently** — iOS fetches the file, finds no matching
+appID, and quietly does not open the app, which looks exactly like the
+fail-closed state. `store-launch-config-contract.test.ts` pins the exact value
+for that reason.

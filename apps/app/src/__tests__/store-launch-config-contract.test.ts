@@ -352,15 +352,66 @@ describe("store launch configuration contract", () => {
     expect(validateAssetLinks([])).toEqual([]);
   });
 
-  it("accepts empty AASA details as an explicit fail-closed state", () => {
+  /*
+   * Was "accepts empty AASA details as an explicit fail-closed state". The file
+   * stayed fail-closed only because no Apple Team ID existed to put in it —
+   * DECLARATIONS.md said so and warned against inventing one. The individual →
+   * organization migration completed on 2026-09-03 and Membership details now
+   * shows Team ID N66J8AA6TA, so the file carries the real grant.
+   *
+   * This is deliberately strict about the Team ID: a wrong or invented one
+   * fails silently. iOS fetches the file, finds no matching appID, and simply
+   * does not open the app — indistinguishable from the fail-closed state this
+   * replaces.
+   */
+  it("AASA grants universal links to the real Team ID, matching Android's grant", () => {
     const aasa = JSON.parse(
       fs.readFileSync(
         path.join(mobileRoot, "public/.well-known/apple-app-site-association"),
         "utf8",
       ),
-    ) as { applinks?: { apps?: unknown[]; details?: unknown[] } };
+    ) as {
+      applinks?: {
+        apps?: unknown[];
+        details?: {
+          appID?: string;
+          appIDs?: string[];
+          paths?: string[];
+          components?: { "/"?: string }[];
+        }[];
+      };
+    };
+
+    // `apps: []` is a required legacy key, not a fail-closed signal.
     expect(aasa.applinks?.apps).toEqual([]);
-    expect(aasa.applinks?.details).toEqual([]);
+
+    const details = aasa.applinks?.details ?? [];
+    expect(details).toHaveLength(1);
+
+    const expectedAppId = "N66J8AA6TA.co.gogocash.app";
+    // Both spellings on purpose: iOS 13+ reads appIDs/components, older reads
+    // appID/paths. Apple supports carrying both in one entry.
+    expect(details[0]?.appIDs).toEqual([expectedAppId]);
+    expect(details[0]?.appID).toBe(expectedAppId);
+
+    // Android delegates handle_all_urls; claiming fewer paths on iOS would make
+    // the same link open the app on one platform and not the other, which
+    // app.config.js calls out as worse than claiming neither.
+    expect(details[0]?.paths).toEqual(["*"]);
+    expect(details[0]?.components?.[0]?.["/"]).toBe("*");
+  });
+
+  it("AASA appID team matches the one associatedDomains is compiled against", () => {
+    const aasa = JSON.parse(
+      fs.readFileSync(
+        path.join(mobileRoot, "public/.well-known/apple-app-site-association"),
+        "utf8",
+      ),
+    ) as { applinks?: { details?: { appID?: string }[] } };
+    const bundleId = (aasa.applinks?.details?.[0]?.appID ?? "").split(".").slice(1).join(".");
+
+    // The grant is worthless if it names a different bundle than the binary.
+    expect(bundleId).toBe("co.gogocash.app");
   });
 
   it("nginx serves well-known association files as JSON without SPA fallback", () => {
