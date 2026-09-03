@@ -128,6 +128,27 @@ the subscription, Option 2 still works but iOS goes back to a local Mac.
   inside Free's 15+15 cloud quota **if** any lane ever falls back to cloud.
   `--limit` max is 50.
 
+  **Re-verified 2026-09-03.** The lane table reproduces exactly, and the
+  arithmetic holds: 50 builds / 34 days x 30 = 44.1; iOS 19 -> 16.8; Android
+  31 -> 27.4.
+
+  **What the rate actually measures**, because the page limit defines the
+  window: a full 50-record page always yields "50 builds over however many days
+  that took", so this is cadence across the **most recent 50 builds**, not a
+  census of a fixed calendar month. Truncation shortens the window in
+  proportion, so it cannot understate the rate — but do not read 44.1 as "August
+  had 44 builds".
+
+  **A discrepancy worth not re-investigating:** `build:list --profile production`
+  returns **38** records while only **31** production-profile builds appear in
+  the unfiltered 50. Both are correct. The filtered query spends its own
+  50-record budget on one profile, so it reaches back to 2026-07-26 while the
+  unfiltered page stops at 07-31; the 7 extras are genuine `production` builds
+  from those 5 earlier days. EAS is **not** relabelling profiles that
+  `extends: production`, which matters because
+  `scripts/check-ota-runtime-has-build.mjs` resolves a build's channel from
+  `buildProfile`.
+
 - [x] **Step 4: Record and commit**
 
   The credit terms and the lane attribution table are recorded in this file
