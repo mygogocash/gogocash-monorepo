@@ -1,0 +1,103 @@
+name: Native iOS (EAS local on Depot macOS)
+
+# WHY THIS LIVES IN .github/workflows/ WHILE EVERYTHING ELSE USES .depot/workflows/
+#
+# Depot CI (.depot/workflows/*) provides Linux compute sandboxes only ("Depot CI doesn't
+# provide sandboxes macOS or Windows"). Depot's macOS runner product (depot-macos-26) is
+# delivered exclusively as a GitHub Actions runner.
+#
+# Because GitHub bills $0 for external/self-hosted runners, this single workflow runs in
+# GitHub Actions without burning GitHub-hosted Actions minutes.
+#
+# Contract: scripts/ci-workflows.test.mjs permits this file as the sole exception in
+# .github/workflows/. It must remain workflow_dispatch only, runs-on: depot-macos-26,
+# and eas build --local.
+#
+# Secrets (GitHub repo): EXPO_TOKEN. Never EXPO_PUBLIC_* — that prefix ships to clients.
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: EAS build profile
+        required: true
+        default: preview
+        type: choice
+        options:
+          - preview
+          - closedtest
+          - beta
+          - production
+      submit:
+        description: >-
+          Submit the finished build to App Store Connect. Default OFF: this is a
+          public release of a money-handling app and must be a deliberate choice,
+          never a leftover from a previous run.
+        required: true
+        default: false
+        type: boolean
+
+concurrency:
+  group: native-ios-${{ github.ref }}-${{ inputs.profile }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    name: EAS local iOS (${{ inputs.profile }})
+    runs-on: depot-macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node monorepo
+        uses: ./.depot/actions/setup-node-monorepo
+
+      - name: Select Xcode 26.6
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_26.6.app
+          xcodebuild -version
+
+      - name: Install EAS CLI
+        run: |
+          set -euo pipefail
+          npm install --global eas-cli@21.2.0
+          eas --version | grep -q '^eas-cli/21\.2\.0 '
+
+      - name: EAS build --local (iOS)
+        working-directory: apps/app
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EAS_LOCAL_BUILD_ARTIFACTS_DIR: ${{ github.workspace }}/artifacts
+        run: |
+          set -euo pipefail
+          if [ -z "${EXPO_TOKEN:-}" ]; then
+            echo "::error::EXPO_TOKEN secret is required for eas build --local"
+            exit 1
+          fi
+          eas build --local --non-interactive --platform ios --profile "${{ inputs.profile }}"
+
+      - name: Upload the IPA
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ios-ipa-${{ inputs.profile }}
+          path: artifacts/*.ipa
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Submit to App Store Connect
+        if: ${{ inputs.submit }}
+        working-directory: apps/app
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          IPA="$(ls -1 "${{ github.workspace }}/artifacts"/*.ipa 2>/dev/null | head -n 1 || true)"
+          if [ -z "$IPA" ] || [ ! -f "$IPA" ]; then
+            echo "::error::No IPA artifact found to submit"
+            exit 1
+          fi
+          eas submit --non-interactive --platform ios --profile "${{ inputs.profile }}" --path "$IPA"

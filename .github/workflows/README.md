@@ -1,8 +1,19 @@
 # GitHub Actions — retired (native Depot CI)
 
-The private monorepo no longer schedules GitHub Actions workflows. **Canonical
-CI/CD lives in [`.depot/workflows/`](../../.depot/workflows/)** and runs on the
-Depot CI engine (project `8jr212srbj`). See [`docs/depot.md`](../../docs/depot.md).
+The private monorepo no longer schedules GitHub Actions workflows for normal CI/CD.
+**Canonical CI/CD lives in [`.depot/workflows/`](../../.depot/workflows/)** and runs
+on the Depot CI engine (project `8jr212srbj`). See [`docs/depot.md`](../../docs/depot.md).
+
+## Sole exception: Native iOS release builds
+
+`native-ios-macos.yml` is the only active workflow permitted here. It exists solely
+because Depot CI is Linux-only and cannot provide macOS compute, whereas Depot's
+`depot-macos-26` runner is provided via GitHub Actions.
+
+This exception is strictly bound:
+- It is `workflow_dispatch` only (manual releases, never PR or schedule triggers).
+- It runs exclusively on `depot-macos-26` (external runners, billed at $0 by GitHub).
+- It performs `eas build --local` so compute is entirely on Depot.
 
 ## Why
 
@@ -22,5 +33,6 @@ Depot CI + `.githooks/pre-push`.
 
 ## Contract
 
-`scripts/ci-workflows.test.mjs` asserts there are **zero** active
-`.github/workflows/*.yml` files at the top level of this directory.
+`scripts/ci-workflows.test.mjs` asserts that `native-ios-macos.yml` is the **only**
+active `.github/workflows/*.yml` file at the top level of this directory, that it
+runs on `depot-macos-26`, and that it never triggers on PR or schedule.

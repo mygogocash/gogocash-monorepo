@@ -154,6 +154,7 @@ const PROMOTE = '.depot/workflows/promote.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
 const GH_WORKFLOWS_DIR = '.github/workflows';
+const GH_MACOS_IOS = '.github/workflows/native-ios-macos.yml';
 const PRE_PUSH = '.githooks/pre-push';
 const E2E_COMPOSE = 'docker-compose.e2e.yml';
 const NODE_ALPINE_DIGEST = 'sha256:233761595746769ebfdb6090f44fc7cdf818ae0ce62d2b37e0367723b9823e36';
@@ -417,14 +418,21 @@ test('ci.yml secret scan invokes gitleaks without npm', () => {
   );
 });
 
-test('GitHub Actions workflows are retired — no active pull_request/push/schedule', () => {
+test('the only GitHub Actions workflow is the Depot macOS iOS lane', () => {
   assert.ok(exists(`${GH_WORKFLOWS_DIR}/README.md`), 'GH workflows README must explain the cutover');
   const yml = readdirSync(resolve(repoRoot, GH_WORKFLOWS_DIR)).filter((f) => f.endsWith('.yml'));
-  assert.equal(
-    yml.length,
-    0,
-    `active .github/workflows/*.yml must be removed (found: ${yml.join(', ') || 'none'}); use .depot/workflows`,
+  assert.deepEqual(
+    yml,
+    ['native-ios-macos.yml'],
+    `only the Depot macOS iOS lane may live here (found: ${yml.join(', ') || 'none'}); everything else uses .depot/workflows`,
   );
+  const body = stripComments(read(GH_MACOS_IOS));
+  assert.match(body, /runs-on:\s*depot-macos-26\b/, 'iOS lane must run on Depot macOS, not a GitHub-hosted mac');
+  assert.doesNotMatch(body, /runs-on:\s*macos/i, 'a GitHub-hosted macOS runner bills at a 10x multiplier');
+  assert.match(body, /workflow_dispatch:/, 'release-only lane: manual dispatch');
+  assert.doesNotMatch(body, /^\s*(pull_request|schedule):/m, 'this lane must never gate PRs or run on a timer');
+  assert.match(body, /eas build --local/, 'compute must be ours; EAS supplies credentials only');
+  assert.doesNotMatch(body, /EXPO_PUBLIC_/, 'never expose a token through the client-inlined prefix');
 });
 
 test('ci.yml gates pull requests into main', () => {
