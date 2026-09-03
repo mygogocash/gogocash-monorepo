@@ -80,17 +80,29 @@ the subscription, Option 2 still works but iOS goes back to a local Mac.
   | **Expiry date** | **ANSWERED — there is none** |
   | Month-to-date minutes and cache storage | **MISSING** |
 
-  **The grant has no calendar expiry.** Depot billing shows only
+  **The grant expires one year after redeem** (founder, 2026-09-03). The billing
+  page does not show that date — it shows only
   `Remaining Committed Usage Credit: $4,591.37` and `Next Invoice: Oct 1, 2026
-  ($0.00)` — a balance that depletes with usage, not a date that lapses
-  (founder read, 2026-09-03). $408.63 of the $5,000 is consumed.
+  ($0.00)`, which is a balance, not the deadline behind it. $408.63 of the
+  $5,000 is consumed. **Record the exact redeem date here**; the Depot GitHub
+  apps were installed 2026-07-28, so the deadline is on the order of 2027-07,
+  but that is inferred and not a fact.
 
-  That voids the premise of Task 7 Step 5, which was written to record "the
-  credit expiry date, because that date is when this plan needs revisiting".
-  **There is no such date, so the revisit trigger has to be a balance
-  threshold.** At the $200/mo Startup subscription alone the balance covers
-  ~23 months, but metered usage draws it down too, so a date derived from
-  $200/mo would be an overestimate. Watch the balance, not the calendar.
+  **This inverts the cost strategy, and the plan was written the wrong way
+  round.** A credit that expires unspent is forfeited, so the risk is
+  *underspending*, not overspending:
+
+  | | |
+  | --- | --- |
+  | Remaining | **$4,591.37** |
+  | Runway to expiry | ~11 months |
+  | Startup subscription over that window | ~$2,200 |
+  | **Forfeited if nothing else is spent** | **~$2,391** |
+
+  So roughly **$425/month of Depot spend is free** until expiry — $200 of it the
+  subscription, the rest metered headroom. Maximising builder size, cache, and
+  concurrency is the *correct* use of this grant, not a cost risk. Revisit on
+  the **redeem-date deadline**, not on the balance, and not on `Next Invoice`.
 
   **The expiry date is a hard dependency of Task 7 Step 5**, which writes the new
   monthly cost into `knowledge/practice/cost-budget.md` "with the credit expiry

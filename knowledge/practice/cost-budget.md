@@ -92,13 +92,28 @@ manual check, so that one stays in
 OTA-first gate. Automating it needs an EAS GraphQL credential with usage scope
 wired to a cron in `apps/api/src/ops-alert`.
 
-**Depot grant has no expiry date — watch the balance.** Depot billing exposes
-`Remaining Committed Usage Credit`, read **$4,591.37** of the $5,000 grant on
-2026-09-03, and `Next Invoice: Oct 1, 2026 ($0.00)`. There is no calendar date
-on which it lapses; it depletes with usage. The Startup subscription is
-$200/mo, so the balance alone covers roughly 23 months, but metered usage draws
-it down too — treat a $200/mo projection as an upper bound and revisit on the
-balance rather than on a date.
+**The Depot grant expires one year after redeem — spend it, do not conserve
+it.** Billing exposes `Remaining Committed Usage Credit`, read **$4,591.37** of
+the $5,000 grant on 2026-09-03, plus `Next Invoice: Oct 1, 2026 ($0.00)`. That
+is a balance, not the deadline; the expiry is one year from redeem and is not
+shown on that page.
+
+A credit that expires unspent is forfeited, so the risk here is
+**underspending**. Against roughly 11 months of runway the $200/mo subscription
+consumes ~$2,200, leaving **~$2,391 that would be lost**. Treat about
+**$425/month of Depot spend as free** until the deadline. Maximising builder
+size, cache storage, and concurrency is the correct use of this grant.
+
+Project `default` (`8jr212srbj`) is provisioned accordingly: **Extra Large,
+64 CPU / 128 GB at $0.16/min**, 1000 GB cache storage, 30-day cache retention,
+horizontal autoscaling at 16 builds per instance. Cache clones on autoscaled
+instances are not persisted and are not billed, so concurrency does not multiply
+storage cost.
+
+**`Build Timeout` is unset on that project, which is the one real hazard in the
+configuration.** A hung container build on a $0.16/min builder burns about
+$9.60/hour with nothing to stop it, and it occupies the lane while doing so.
+Set a cap even though the money is use-it-or-lose-it.
 
 **Expo is on Starter until 2026-09-05, then Free.** The subscription reads
 `Canceled - active until September 5, 2026` with the Free plan change scheduled
