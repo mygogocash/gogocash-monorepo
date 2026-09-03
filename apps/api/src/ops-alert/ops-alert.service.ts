@@ -151,6 +151,8 @@ export class OpsAlertService {
         tag: definition.tag,
         rows: rendered.rows,
         items: rendered.items,
+        footerRows: rendered.footerRows,
+        closingLines: rendered.closingLines,
         cta: rendered.cta,
       });
       const { providerMessageId } = await this.emailService.sendEmail({

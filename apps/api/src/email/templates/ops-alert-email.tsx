@@ -16,6 +16,10 @@ type Props = {
   tag: string;
   /** Labelled facts. Omitted by alerts that have not been restructured. */
   rows?: readonly { label: string; value: string; group?: number }[];
+  /** Closing provenance rows, rendered after the bullet list. */
+  footerRows?: readonly { label: string; value: string; group?: number }[];
+  /** Prose after the detail rows: what to do, once the facts are in. */
+  closingLines?: readonly string[];
   /** Batch names, one per line. */
   items?: readonly string[];
   /** The single action for the reader. Omitted when there is nowhere to send them. */
@@ -43,6 +47,8 @@ export function OpsAlertEmail({
   tag,
   rows,
   items,
+  footerRows,
+  closingLines,
   cta,
 }: Props) {
   return (
@@ -59,6 +65,12 @@ export function OpsAlertEmail({
       ))}
       {rows && rows.length > 0 ? <DetailRows rows={[...rows]} /> : null}
       {items && items.length > 0 ? <BulletList items={items} /> : null}
+      {footerRows && footerRows.length > 0 ? (
+        <DetailRows rows={[...footerRows]} />
+      ) : null}
+      {closingLines?.map((line, i) => (
+        <BodyText key={`closing-${i}`}>{line}</BodyText>
+      ))}
       {cta ? <CtaButton href={cta.href}>{cta.label}</CtaButton> : null}
       <FineText>
         This is an automated internal GoGoCash operations alert. Do not reply.

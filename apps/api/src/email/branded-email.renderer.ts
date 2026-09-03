@@ -105,6 +105,8 @@ export class BrandedEmailRenderer {
     tag: string;
     rows?: readonly { label: string; value: string; group?: number }[];
     items?: readonly string[];
+    footerRows?: readonly { label: string; value: string; group?: number }[];
+    closingLines?: readonly string[];
     cta?: { label: string; href: string };
   }): Promise<string> {
     return renderEmailHtml(

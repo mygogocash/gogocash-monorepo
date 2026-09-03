@@ -429,12 +429,158 @@ describe('ops alert catalog', () => {
     );
   });
 
+  /**
+   * Email 6's twin: 6 is nobody doing the scheduled work, this is TWO machines
+   * doing it at once. The reassurance comes second because it is the reader's
+   * first question, and the cost comes third because it is what is actually
+   * being spent while nobody looks.
+   */
+  it('renders the two-machines alert in plain words', () => {
+    const rendered = renderOpsAlertEvent('ops.scheduler.heartbeat_conflict', {
+      count: '2',
+      items: 'gogocash-api, gogocash-worker',
+      occurredAt: '2026-09-03T03:15:00.000Z',
+      reference: 'a1b2…f9c3 vs 7d4e…22a1',
+    });
+
+    expect(rendered.subject).toBe(
+      'Two machines is running — both think they own the scheduled work.',
+    );
+    expect(rendered.text).toContain(
+      'Customer money is safe. — The system physically refuses to pay the same reward twice, and refuses to pay at all if that protection is not switched on.',
+    );
+    expect(rendered.text).toContain(
+      'The cost is with our partners. — Every purchase pull and every link request is being made twice, which burns through the monthly limits they give us.',
+    );
+    expect(rendered.rows).toEqual([
+      { label: 'Machines', value: 'gogocash-api, gogocash-worker' },
+      { label: 'Found at', value: '03-09-2026 (10:15)' },
+    ]);
+    // The instruction closes the note, AFTER the facts it refers to.
+    expect(rendered.closingLines).toEqual([
+      'This is a settings problem, not a code problem. Send this email to a developer — only one machine should be doing this work.',
+    ]);
+  });
+
+  /**
+   * `owner_token` is the credential a service presents to CLAIM cron ownership.
+   * It identifies nothing the reader can act on and belongs in no inbox — the
+   * old copy printed both of them side by side.
+   */
+  it('keeps the owner tokens out of the two-machines alert', () => {
+    const rendered = renderOpsAlertEvent('ops.scheduler.heartbeat_conflict', {
+      count: '2',
+      items: 'gogocash-api, gogocash-worker',
+      reference: 'a1b2…f9c3 vs 7d4e…22a1',
+    });
+
+    const whole = `${rendered.subject}\n${rendered.text}`;
+    expect(whole).not.toContain('a1b2…f9c3');
+    expect(whole).not.toMatch(/owner token/i);
+    expect(whole).not.toMatch(/CRON_ENABLED|invariant|multi-firing/i);
+  });
+
+  /**
+   * The catalogue guard. It is not a fault report — the system caught a dead
+   * shopping link and hid the brand BEFORE customers could lose money on it.
+   * The old copy read like a failure ("a catalog hop probe hid 4 Involve
+   * shop(s) because the tracking hop is a pause interstitial").
+   */
+  it('renders the hidden-brands alert in plain words', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.tracking_hop_hidden_batch',
+      {
+        count: '2',
+        items: 'Shopee TH, Lazada TH',
+        reference: 'hop-2026-09-02',
+      },
+    );
+
+    expect(rendered.subject).toBe(
+      'Fail tracking link respond — 2 shop(s) was paused currently.',
+    );
+    expect(rendered.lines).toEqual([
+      'For these, the link no longer reaches the shop, so the shop(s) are hidden, so nobody taps a brand that would pay them nothing.',
+    ]);
+    expect(rendered.items).toEqual(['Shopee TH', 'Lazada TH']);
+    expect(rendered.footerRows).toEqual([
+      { label: 'Batch ref', value: 'hop-2026-09-02' },
+    ]);
+    expect(rendered.cta).toEqual({
+      label: 'Review now',
+      href: 'https://admin.gogocash.co/brands/tracking-liveness',
+    });
+    // The warning is the most important sentence and it closes the note.
+    expect(rendered.closingLines?.join(' ')).toContain(
+      'Do not put a brand back',
+    );
+  });
+
+  it('keeps the partner name and the probe jargon out of the hidden-brands alert', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.tracking_hop_hidden_batch',
+      { count: '2', items: 'Shopee TH' },
+    );
+
+    const whole = `${rendered.subject}\n${rendered.text}`;
+    expect(whole).not.toMatch(/interstitial|hop probe|tracking hop/i);
+    // "Involve" is one supplier's name; naming it implies other suppliers'
+    // brands are not covered by the same check.
+    expect(whole).not.toMatch(/involve/i);
+  });
+
+  /**
+   * Email 7's twin, and it must read as its twin: 7 is two machines doing the
+   * scheduled work, this is none. The healthy note names the same four flows in
+   * the same words, so the pair can be read against each other at a glance.
+   */
+  it('renders the machine-stopped alert in plain words', () => {
+    const rendered = renderOpsAlertEvent('ops.scheduler.heartbeat_stale', {
+      occurredAt: '2026-09-03T01:14:00.000Z',
+      items: 'gogocash-worker',
+      reference: 'a1b2…f9c3',
+    });
+
+    expect(rendered.subject).toBe(
+      'Operation update — the machine stopped, nothing on a timer is running.',
+    );
+    expect(rendered.items).toEqual([
+      'Monthly ranking payouts',
+      'Daily points',
+      'Pulling new purchases in from the shops',
+      'These alert emails',
+    ]);
+    expect(rendered.footerRows).toEqual([
+      { label: 'Last check-in', value: '03-09-2026 (08:14)' },
+      { label: 'Machine', value: 'gogocash-worker' },
+    ]);
+    // The 7th is the whole reason this alert is urgent rather than annoying.
+    expect(rendered.text).toContain('7th');
+    expect(rendered.closingLines?.join(' ')).toContain('developer');
+  });
+
+  it('keeps the heartbeat vocabulary and the shell commands out of it', () => {
+    const rendered = renderOpsAlertEvent('ops.scheduler.heartbeat_stale', {
+      occurredAt: '2026-09-03T01:14:00.000Z',
+      items: 'gogocash-worker',
+      reference: 'a1b2…f9c3',
+    });
+
+    const whole = `${rendered.subject}\n${rendered.text}`;
+    expect(whole).not.toMatch(/heartbeat|legacy-cron|liveness|railway logs/i);
+    // The owner token identifies nothing the reader can act on.
+    expect(whole).not.toContain('a1b2…f9c3');
+  });
+
   it('leaves the alerts we have not restructured yet without rows or a CTA', () => {
     for (const key of OPS_ALERT_EVENT_KEYS) {
       if (
         key === 'ops.withdrawal.requested' ||
         key === 'ops.offers.pending_review_batch' ||
-        key === 'ops.affiliate.stuck_mint_reservations'
+        key === 'ops.affiliate.stuck_mint_reservations' ||
+        key === 'ops.scheduler.heartbeat_conflict' ||
+        key === 'ops.scheduler.heartbeat_stale' ||
+        key === 'ops.affiliate.tracking_hop_hidden_batch'
       ) {
         continue;
       }
