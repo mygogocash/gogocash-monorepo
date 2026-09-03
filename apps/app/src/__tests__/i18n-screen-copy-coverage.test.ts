@@ -737,6 +737,26 @@ function expectAllTranslatedToThaiAndVietnamese(
   expect(strings.filter((s) => translateCopy(s, "vi") === s)).toEqual([]);
 }
 
+describe("i18n screen copy coverage — Daily Bonus card", () => {
+  it("translates Daily Bonus prose to Thai and Vietnamese", () => {
+    expectAllTranslatedToThaiAndVietnamese([
+      "Daily Bonus",
+      "Watch a short video for bonus coins. Up to {count} a day.",
+      "Watch now",
+      "{remaining} left today",
+      "Come back tomorrow",
+      "Loading ad…",
+      "Sign in to watch",
+      "No ad right now. Try again in a moment.",
+      "Watch the whole video to get coins.",
+      "We're confirming your coins. They'll show up shortly.",
+      "You earned bonus coins.",
+      "Could not play the ad. Please try again.",
+      "Bonus ads are not available on this build.",
+    ]);
+  });
+});
+
 describe("i18n screen copy coverage — referral invite and email sign-up codes", () => {
   it("translates the invite card, resend controls and breakout toast", () => {
     expectAllTranslatedToThaiAndVietnamese([

@@ -8,8 +8,9 @@
  *
  * An empty collection is today's Thailand home order of the closed library.
  * Desktop GoLink and mobile BrowseShortcuts are chrome, not composer modules.
- * `quest_promo` is in the catalog so a later binary can render it; this
- * binary draws nothing extra when that slot is live.
+ * `quest_promo` is the Daily Bonus rewarded-ad card. Android mounts it when
+ * `EXPO_PUBLIC_ENABLE_REWARDED_ADS` is on; web and iOS unmount. Hide the slot
+ * to keep home unchanged.
  */
 
 export const HOME_LAYOUT_MODULE_IDS = [
@@ -38,8 +39,9 @@ export type HomeLayoutModuleLike = {
  * Today's Thailand home order of the closed library.
  *
  * HomeHeroBanners → TopBrandSection → BrandCategorySection → PromoSection
- * (landing rails). `quest_promo` has no widget in this binary; live still
- * means "the slot is on" so a later build can draw it without a new save.
+ * (landing rails). `quest_promo` is live in the compiled default so the Daily
+ * Bonus card can appear without a new admin save; hide it per market to drop
+ * the card.
  */
 export const COMPILED_DEFAULT_HOME_LAYOUT: readonly HomeLayoutModule[] = [
   { id: "hero_banners", state: "live" },
