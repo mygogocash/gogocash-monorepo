@@ -60,6 +60,7 @@
     "store-release:eas-capability": "node scripts/eas-agent-capability.mjs",
     "test:eas-agent-capability": "node --test scripts/eas-agent-capability.test.mjs",
     "cost:eas-build-quota": "node scripts/eas-build-quota-check.mjs",
+    "cost:eas-build-quota:reconcile": "node scripts/eas-build-quota-check.mjs --baseline scripts/eas-build-quota-baseline.json",
     "test:eas-build-quota": "node --test scripts/eas-build-quota-check.test.mjs",
     "store-release:play-production-gate": "node scripts/check-play-production-access.mjs",
     "test:play-production-gate": "node --test scripts/check-play-production-access.test.mjs",

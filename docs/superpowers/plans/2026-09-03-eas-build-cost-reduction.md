@@ -169,8 +169,33 @@ does a local build add to the **dollar** total, and does it consume one of the
   (`IOS/production`) — which **predates the local build**. The local run created
   no record at all, rather than a record that has yet to be counted.
 
-  **Deadline: re-read after 2026-09-04T17:37Z.** The count half is the command
-  in Step 1 and needs nobody. The dollar half needs a founder dashboard read.
+  **Deadline: re-read after 2026-09-04T17:37Z.**
+
+  **Use the reconciliation, not the before/after.** The original branches below
+  ask whether the count "incremented", which any cloud build in the interval
+  would confound. There is a sharper test, and it comes from the same fact that
+  makes this measurable at all: local builds create no build record, so
+  `build:list` counts **cloud builds and nothing else**. A local build can never
+  move that number.
+
+  So the record count is the exact number of builds Expo has a record for, and
+  the dashboard counter is what governs quota. Compare *those two*:
+
+  ```sh
+  npm run cost:eas-build-quota:reconcile
+  ```
+
+  | Billing → Usage vs record count | Meaning |
+  | --- | --- |
+  | **equal** | local builds do **not** draw quota — proceed with the plan |
+  | **dashboard higher** | the excess **is** local builds drawing quota |
+  | **dashboard lower** | usage lag; re-read after the 24h window |
+
+  Nothing but local builds can explain a dashboard number above the record
+  count, which is why this survives an interval that was not quiet. The command
+  reports drift against the committed baseline
+  (`scripts/eas-build-quota-baseline.json`, iOS 2 / Android 5 at
+  2026-09-03T19:03Z) and states which branch applies.
 
   Expo states Usage may be "delayed by up to 24 hours (one day)". A same-day
   read proves nothing.

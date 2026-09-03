@@ -1,0 +1,16 @@
+{
+  "capturedAt": "2026-09-03T19:03:00Z",
+  "monthStart": "2026-09-01T00:00:00.000Z",
+  "platforms": {
+    "IOS": 2,
+    "ANDROID": 5
+  },
+  "note": "Cloud-build record count at the time the eas build --local experiment was evaluated. Local builds create no build record, so this counts cloud builds only. Compare against Expo Billing to Usage for the same month: any excess on the dashboard side is local builds drawing quota. See Task 1 Step 3 of docs/superpowers/plans/2026-09-03-eas-build-cost-reduction.md.",
+  "localBuildUnderTest": {
+    "depotRun": "skvmdc0qx6",
+    "platform": "ANDROID",
+    "profile": "preview",
+    "versionCode": "99 -> 100",
+    "producedBuildRecord": false
+  }
+}

@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import {
   EAS_LIST_LIMIT_MAX,
   FREE_MONTHLY_LIMITS,
+  compareToBaseline,
+  formatReconciliation,
   formatReport,
   monthStartUtc,
   pageCoversMonth,
@@ -126,4 +128,65 @@ test('an empty list is covered and ok', () => {
   const s = summarizeBuildQuota([], { now: NOW });
   assert.equal(s.covered, true);
   assert.equal(s.status, 'ok');
+});
+
+const BASELINE = {
+  capturedAt: '2026-09-03T19:03:00Z',
+  monthStart: '2026-09-01T00:00:00.000Z',
+  platforms: { IOS: 2, ANDROID: 5 },
+};
+
+function liveWith(ios, android) {
+  return summarizeBuildQuota(
+    [
+      ...builds('IOS', ios, '2026-09-02T00:00:00Z'),
+      ...builds('ANDROID', android, '2026-09-01T06:00:00Z'),
+    ],
+    { now: NOW },
+  );
+}
+
+test('a quiet interval reports zero drift on every platform', () => {
+  const c = compareToBaseline(liveWith(2, 5), BASELINE);
+  assert.equal(c.comparable, true);
+  assert.equal(c.quiet, true);
+  assert.deepEqual(c.drift.map((d) => d.delta), [0, 0]);
+  assert.deepEqual(c.recordCount, { IOS: 2, ANDROID: 5 });
+});
+
+test('new cloud builds show as drift and are explicitly NOT blamed on local builds', () => {
+  const c = compareToBaseline(liveWith(4, 5), BASELINE);
+  assert.equal(c.quiet, false);
+  assert.equal(c.drift.find((d) => d.platform === 'IOS').delta, 2);
+  const text = formatReconciliation(liveWith(4, 5), c, BASELINE);
+  assert.match(text, /does NOT/);
+  assert.match(text, /local builds never appear here/);
+});
+
+test('reconciliation states the discriminator against the dashboard', () => {
+  const summary = liveWith(2, 5);
+  const text = formatReconciliation(summary, compareToBaseline(summary, BASELINE), BASELINE);
+  // The whole point: the comparison is dashboard-vs-record-count, not before-vs-after.
+  assert.match(text, /dashboard >  record count  → the excess IS local builds drawing quota/);
+  assert.match(text, /dashboard == record count  → local builds do NOT draw quota/);
+  assert.match(text, /IOS      record count = 2/);
+  assert.match(text, /ANDROID  record count = 5/);
+});
+
+test('a baseline from a different month refuses to compare', () => {
+  const c = compareToBaseline(liveWith(2, 5), { ...BASELINE, monthStart: '2026-08-01T00:00:00.000Z' });
+  assert.equal(c.comparable, false);
+  assert.match(c.reason, /2026-08-01/);
+  assert.match(formatReconciliation(liveWith(2, 5), c, BASELINE), /Cannot reconcile/);
+});
+
+test('the committed baseline matches what the checked-in file claims', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const dir = fileURLToPath(new URL('.', import.meta.url));
+  const onDisk = JSON.parse(readFileSync(`${dir}eas-build-quota-baseline.json`, 'utf8'));
+  assert.equal(onDisk.monthStart, '2026-09-01T00:00:00.000Z');
+  assert.deepEqual(onDisk.platforms, { IOS: 2, ANDROID: 5 });
+  // The experiment this baseline exists to settle produced no build record.
+  assert.equal(onDisk.localBuildUnderTest.producedBuildRecord, false);
 });
