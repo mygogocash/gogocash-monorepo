@@ -57,6 +57,14 @@ export function goLinkFailureRemedy(
   if (outcome?.attributed) return "none";
   if (outcome?.reason === "terms_required") return "consent";
   if (outcome?.reason === "product_not_covered") return "coverage";
+  // #2254 — the server backstop for the same fact (`destination_mismatch` from
+  // AFFILIATE_DESTINATION_UNVERIFIED on UNVERIFIED_PRODUCT_DEEPLINK_CAMPAIGNS).
+  // #2269 carved it out of `offer_unavailable` so it could be counted
+  // separately and gave it the same `mintFailureKind` / frozen-shop treatment,
+  // but this third switch was missed: it fell through to the generic "Please
+  // try again" notice, which is false for a static allowlist — retrying
+  // reproduces it exactly. Same coverage explanation, no new copy.
+  if (outcome?.reason === "destination_mismatch") return "coverage";
   // Includes `outcome == null` — a thrown or aborted click-out. The member was
   // never shown a consent gate, so naming one would invent a cause.
   return "notice";
