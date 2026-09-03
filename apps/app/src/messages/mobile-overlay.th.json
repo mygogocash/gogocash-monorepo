@@ -1175,5 +1175,11 @@
   "dailyBonusPending": "กำลังยืนยันเหรียญของคุณ จะแสดงในอีกสักครู่",
   "dailyBonusMinted": "คุณได้รับเหรียญโบนัสแล้ว",
   "dailyBonusError": "เล่นโฆษณาไม่สำเร็จ ลองใหม่อีกครั้ง",
-  "dailyBonusUnavailable": "โบนัสโฆษณายังใช้ไม่ได้ในเวอร์ชันนี้"
+  "dailyBonusUnavailable": "โบนัสโฆษณายังใช้ไม่ได้ในเวอร์ชันนี้",
+  "mobileGoLinkClipboardBlocked": "เราไม่สามารถอ่านคลิปบอร์ดของคุณได้ โปรดคัดลอกลิงก์อีกครั้ง แล้วอนุญาตให้วางเมื่อระบบถาม",
+  "mobileGoLinkTapToPaste": "แตะเพื่อวางลิงก์ที่คัดลอกไว้",
+  "mobileHomeSearchNoMatch": "ยังไม่มีร้านค้าที่ตรงกับ “{query}”",
+  "mobileHomeSearchFailed": "เราไม่สามารถโหลดผลการค้นหาได้ โปรดตรวจสอบการเชื่อมต่อแล้วลองใหม่",
+  "mobileHomeSearchPopularBelow": "ร้านค้ายอดนิยมแทน",
+  "mobileGoLinkBrandNamePasted": "GoGoLink ต้องใช้ลิงก์สินค้าหรือร้านค้า หากต้องการค้นหาร้านด้วยชื่อ ให้ใช้ช่องค้นหาด้านบนของหน้าแรก"
 }

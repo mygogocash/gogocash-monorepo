@@ -40,7 +40,15 @@ export function useOfferSearch(query: string) {
       );
     },
     queryKey: ["offer-search", trimmed, env.apiUrl, catalogCountry],
-    retry: false,
+    /*
+     * 2026-09-03 — was `retry: false`, which made ONE transient failure
+     * terminal for that query string: react-query caches the error against the
+     * key, so retyping the same word returned the cached failure and the member
+     * saw a dead search that "never worked for that brand". A single retry
+     * covers the common flaky-network case; more would delay the error state
+     * long enough to read as a hang.
+     */
+    retry: 1,
   });
 
   if (env.accountDataSource === "backend" && trimmed.length > 0 && !sessionHydrated) {

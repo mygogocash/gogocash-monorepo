@@ -40,8 +40,12 @@ import {
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { haptics } from "@mobile/lib/haptics";
-import { readFromClipboard } from "@mobile/lib/clipboard";
-import { getGoLinkSourceHost, isValidGoLinkUrl } from "@mobile/features/golink";
+import { readClipboardResult } from "@mobile/lib/clipboard";
+import {
+  getGoLinkSourceHost,
+  isValidGoLinkUrl,
+  looksLikeGoLinkBrandName,
+} from "@mobile/features/golink";
 import { type GoLinkOfferLike } from "@mobile/features/golinkResolve";
 import {
   openGoLinkTracked,
@@ -322,25 +326,46 @@ export function CustomerGoLinkScreen({
    * had to stay editable, which raised a keyboard that covers this sheet and
    * cannot be dismissed. Reading the clipboard here is what lets the field
    * become display-only, removing the trap rather than adding an escape from
-   * it. Falls back to whatever is already in the box so a link put there by a
-   * previous read (or by the OS paste menu on web) still works.
+   * it.
+   *
+   * 2026-09-03 — two corrections from a member report:
+   *
+   * 1. The `?? goLinkInput` fallback is gone. It was justified as preserving
+   *    "the OS paste menu on web", but that path cannot exist: the field is
+   *    `editable={false}` (readOnly under react-native-web) and has no
+   *    `onChangeText`, so nothing the member does can populate that state. All
+   *    it could still hold was the PREVIOUS successful paste — so a failed read
+   *    silently re-minted a tracking link for the last merchant. On a money
+   *    path, re-submitting a stale link is worse than reporting the failure.
+   *
+   * 2. A blocked clipboard no longer reads as an empty one. `readClipboardResult`
+   *    reports why, so the member is not told to "paste a link first" after
+   *    doing exactly that.
    */
   const handlePasteAndGo = async () => {
-    const clipboardText = await readFromClipboard();
-    const nextGoLinkInput = (clipboardText ?? goLinkInput).trim();
+    const clipboard = await readClipboardResult();
+    const nextGoLinkInput = (clipboard.text ?? "").trim();
 
     setGoLinkResultOpen(false);
     setGoLinkError("");
 
     if (!nextGoLinkInput) {
-      setGoLinkError(webGoLinkFeature.emptyError);
+      setGoLinkError(
+        clipboard.status === "unavailable"
+          ? webGoLinkFeature.clipboardBlockedError
+          : webGoLinkFeature.emptyError,
+      );
       return;
     }
 
     setGoLinkInput(nextGoLinkInput);
 
     if (!isValidGoLinkUrl(nextGoLinkInput)) {
-      setGoLinkError(webGoLinkFeature.invalidUrlError);
+      setGoLinkError(
+        looksLikeGoLinkBrandName(nextGoLinkInput)
+          ? webGoLinkFeature.brandNameError
+          : webGoLinkFeature.invalidUrlError,
+      );
       return;
     }
 
@@ -436,7 +461,20 @@ export function CustomerGoLinkScreen({
                     <Text numberOfLines={3} style={styles.title}>
                       {tc(webGoLinkFeature.title)}
                     </Text>
-                    <View
+                    {/*
+                      2026-09-03 — tapping the field runs Paste and Go. See the
+                      same change on DesktopGoLinkBanner: the field is read-only
+                      by design (#1413), but nothing was listening to the shell
+                      either, so the member reported a dead zone under copy that
+                      tells them to paste here. Kept read-only deliberately —
+                      editable is what raised the undismissable keyboard.
+                    */}
+                    <MotionPressable
+                      accessibilityHint={tc("Tap to paste your copied link")}
+                      accessibilityLabel={tc(webGoLinkFeature.ctaLabel)}
+                      accessibilityRole="button"
+                      onPress={handlePasteAndGo}
+                      pressScale={motion.scale.subtlePress}
                       style={[
                         styles.inputShell,
                         isInputFocused ? styles.inputShellFocused : null,
@@ -460,6 +498,10 @@ export function CustomerGoLinkScreen({
                           key, no tap-outside dismiss and no swipe-down — the
                           member's only way out was leaving the tab.
                         */
+                        // Read-only is a real state, not a styling choice — say so to
+                        // assistive tech instead of announcing an editable field that
+                        // silently refuses input. The wrapper above carries the action.
+                        accessibilityState={{ disabled: true }}
                         editable={false}
                         inputMode="url"
                         placeholder={tc(webGoLinkFeature.inputPlaceholder)}
@@ -468,7 +510,7 @@ export function CustomerGoLinkScreen({
                         style={styles.input}
                         value={goLinkInput}
                       />
-                    </View>
+                    </MotionPressable>
                     {goLinkError ? <Text style={styles.errorText}>{tc(goLinkError)}</Text> : null}
                     <MotionPressable
                       accessibilityRole="button"

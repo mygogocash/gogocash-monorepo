@@ -199,7 +199,9 @@ export function HomeSearchPopularPopover({
                 ) : null}
                 {searchStatus === "error" ? (
                   <Text style={styles.searchNoMatchCard}>
-                    {tc("Search is temporarily unavailable. Try again in a moment.")}
+                    {tc(
+                      "We could not load search results. Check your connection and try again.",
+                    )}
                   </Text>
                 ) : null}
                 {searchStatus === "ready" && searchMatches.length > 0 ? (
@@ -232,12 +234,33 @@ export function HomeSearchPopularPopover({
                     <View style={styles.searchDivider} />
                   </>
                 ) : null}
+                {/*
+                  2026-09-03 — a member typed a brand, saw one small grey line
+                  and then a list of OTHER brands, read it as "nothing
+                  happened", and scrolled down to tap a brand from that list
+                  instead. The list below is `popularItems`, a different data
+                  source from `searchMatches`; nothing said so, so it looked
+                  like a wrong answer rather than a fallback.
+
+                  Two changes: the no-match line now repeats the query back so
+                  it is unmistakably a response to what they typed, and the
+                  popular list carries its own heading so it reads as an
+                  alternative rather than as results.
+                */}
                 {searchStatus === "ready" && searchMatches.length === 0 ? (
                   <Text style={styles.searchNoMatchCard}>
-                    {tc(webHomeSearchPopularPanel.noMatches)}
+                    {tc("No shops match “{query}” yet.").replace(
+                      "{query}",
+                      trimmedQuery,
+                    )}
                   </Text>
                 ) : null}
                 <HomeSearchIntro variant="compact" />
+                {searchStatus !== "ready" || searchMatches.length === 0 ? (
+                  <Text style={styles.searchResultsSubtitle}>
+                    {tc("Popular shops instead")}
+                  </Text>
+                ) : null}
                 <View style={styles.searchResultListCompact}>
                   {popularItems.map((item) => (
                     <HomeSearchResultRow item={item} key={`${item.brand}-${item.cashback}`} variant="compact" />

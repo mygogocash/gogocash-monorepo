@@ -67,31 +67,81 @@ function usableClipboardText(value: unknown): string | null {
 export async function readFromClipboard(
   options: ReadFromClipboardOptions = {},
 ): Promise<string | null> {
+  return (await readClipboardResult(options)).text;
+}
+
+/**
+ * Why a clipboard read produced no text — `readFromClipboard` collapses all
+ * three into `null`, and callers that show a message need to tell them apart.
+ *
+ * - `ok`          — text was read.
+ * - `empty`       — the clipboard was readable and held nothing usable.
+ * - `unavailable` — permission denied, no secure context, no clipboard API, or
+ *                   the native module threw. The member did nothing wrong.
+ *
+ * Reported 2026-09-03: a member copied a link, pressed Paste and Go, and was
+ * told "Paste a product or shop link first." On iOS a dismissed "Allow Paste"
+ * alert returns an empty string from `UIPasteboard.general.string ?? ""`
+ * (expo-clipboard ios/ClipboardModule.swift), which is indistinguishable from
+ * an empty pasteboard once it reaches JS — so `unavailable` cannot be detected
+ * on that path and is inferred from a thrown/absent reader only. Web denial
+ * DOES reject, and that is the case this exists to name.
+ */
+export type ClipboardReadStatus = "ok" | "empty" | "unavailable";
+
+export type ClipboardReadResult = {
+  status: ClipboardReadStatus;
+  text: string | null;
+};
+
+/**
+ * Read the clipboard and report WHY there is no text. Never rejects.
+ *
+ * Ordering is unchanged from `readFromClipboard` and is load-bearing: web
+ * Clipboard API first, then the lazy native reader. `clipboard-read.test.ts`
+ * pins both the order and the "an empty web clipboard is an answer, not a
+ * failure" short-circuit.
+ */
+export async function readClipboardResult(
+  options: ReadFromClipboardOptions = {},
+): Promise<ClipboardReadResult> {
   const webClipboard =
     "webClipboard" in options ? options.webClipboard : resolveWebClipboardReader();
+  // Only a REJECTED read is evidence of denial. An absent web clipboard just
+  // means we are on native, where the native reader is the real answer.
+  let webDenied = false;
 
   if (webClipboard?.readText) {
     try {
       const text = usableClipboardText(await webClipboard.readText());
       if (text) {
-        return text;
+        return { status: "ok", text };
       }
       // An empty web clipboard is an answer, not a failure — do not fall
       // through and read a stale native value on top of it.
       if (!("nativeReader" in options)) {
-        return null;
+        return { status: "empty", text: null };
       }
     } catch {
-      // fall through to the native reader
+      // Denied, insecure context, or unsupported. Fall through to the native
+      // reader, but remember that this surface refused us.
+      webDenied = true;
     }
   }
 
   const nativeReader = options.nativeReader ?? defaultNativeReader;
 
   try {
-    return usableClipboardText(await nativeReader());
+    const text = usableClipboardText(await nativeReader());
+    if (text) {
+      return { status: "ok", text };
+    }
+    // On web the native reader is expo-clipboard's web shim, which throws
+    // rather than answering — so reaching here with a prior rejection means
+    // the read was refused, not that the clipboard is empty.
+    return { status: webDenied ? "unavailable" : "empty", text: null };
   } catch {
-    return null;
+    return { status: "unavailable", text: null };
   }
 }
 

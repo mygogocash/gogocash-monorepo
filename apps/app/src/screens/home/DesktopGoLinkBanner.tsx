@@ -7,11 +7,11 @@ import {
   Link2 as LinkIcon,
   ShoppingBag as ShoppingBagIcon,
 } from "@mobile/theme/icons";
-import { readFromClipboard } from "@mobile/lib/clipboard";
+import { readClipboardResult } from "@mobile/lib/clipboard";
 import { webGoLinkFeature } from "@mobile/design/webDesignParity";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
-import { isValidGoLinkUrl } from "@mobile/features/golink";
+import { isValidGoLinkUrl, looksLikeGoLinkBrandName } from "@mobile/features/golink";
 import { LinearGradientFill } from "@mobile/components/GradientFill";
 import { pickThemed } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
@@ -46,19 +46,31 @@ export function DesktopGoLinkBanner({
     // clipboard, so this field can be display-only too. Leaving one of the two
     // inputs editable would give the member a keyboard on the home banner and
     // not in the sheet, for the same task.
-    const clipboardText = await readFromClipboard();
-    const nextGoLinkInput = (clipboardText ?? goLinkInput).trim();
+    //
+    // 2026-09-03 — kept in lockstep with the sheet: no `?? goLinkInput` stale
+    // fallback (it could only re-mint the PREVIOUS link on a failed read), and
+    // a blocked clipboard is reported as blocked rather than as empty.
+    const clipboard = await readClipboardResult();
+    const nextGoLinkInput = (clipboard.text ?? "").trim();
 
     setGoLinkError("");
     setGoLinkInput(nextGoLinkInput);
 
     if (!nextGoLinkInput) {
-      setGoLinkError(webGoLinkFeature.emptyError);
+      setGoLinkError(
+        clipboard.status === "unavailable"
+          ? webGoLinkFeature.clipboardBlockedError
+          : webGoLinkFeature.emptyError,
+      );
       return;
     }
 
     if (!isValidGoLinkUrl(nextGoLinkInput)) {
-      setGoLinkError(webGoLinkFeature.invalidUrlError);
+      setGoLinkError(
+        looksLikeGoLinkBrandName(nextGoLinkInput)
+          ? webGoLinkFeature.brandNameError
+          : webGoLinkFeature.invalidUrlError,
+      );
       return;
     }
 
@@ -191,7 +203,28 @@ export function DesktopGoLinkBanner({
           ]}
         >
           <View style={styles.desktopGoLinkInputField}>
-            <View
+            {/*
+              2026-09-03 — the shell is the press target, not just a border.
+              A member reported tapping this box on a phone and getting nothing:
+              it is `editable={false}` (#1413) so no keyboard opens, and until
+              now nothing was listening either, which made the field a dead zone
+              directly under copy that says "Paste your product or shop link
+              here". Tapping now runs the same Paste and Go the CTA runs.
+
+              The field stays read-only on purpose — making it editable would
+              reopen #1413's keyboard trap, which
+              `golink-coming-soon.render.test.tsx` still guards. Prior art is
+              the Home search pill in CustomerHomeScreen: a TextInput you tap
+              but never type into.
+            */}
+            <MotionPressable
+              accessibilityHint={tc("Tap to paste your copied link")}
+              accessibilityLabel={tc(webGoLinkFeature.ctaLabel)}
+              accessibilityRole="button"
+              accessibilityState={comingSoon ? { disabled: true } : undefined}
+              disabled={comingSoon}
+              onPress={handlePasteAndGo}
+              pressScale={motion.scale.subtlePress}
               style={[
                 styles.desktopGoLinkInputShell,
                 goLinkError ? styles.desktopGoLinkInputShellError : null,
@@ -207,6 +240,9 @@ export function DesktopGoLinkBanner({
                 autoCapitalize="none"
                 autoCorrect={false}
                 // #1413 — display-only; the link arrives via Paste and Go.
+                // Read-only is a real state — announce it rather than offering an
+                // editable field that refuses input. The wrapper carries the action.
+                accessibilityState={{ disabled: true }}
                 editable={false}
                 inputMode="url"
                 placeholder={tc(webGoLinkFeature.inputPlaceholder)}
@@ -215,7 +251,7 @@ export function DesktopGoLinkBanner({
                 style={[styles.desktopGoLinkInput, webSearchInputFocusReset]}
                 value={goLinkInput}
               />
-            </View>
+            </MotionPressable>
             {goLinkError ? <Text style={styles.desktopGoLinkError}>{tc(goLinkError)}</Text> : null}
           </View>
           <MotionPressable

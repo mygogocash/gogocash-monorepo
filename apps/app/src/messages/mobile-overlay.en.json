@@ -1175,5 +1175,11 @@
   "dailyBonusPending": "We're confirming your coins. They'll show up shortly.",
   "dailyBonusMinted": "You earned bonus coins.",
   "dailyBonusError": "Could not play the ad. Please try again.",
-  "dailyBonusUnavailable": "Bonus ads are not available on this build."
+  "dailyBonusUnavailable": "Bonus ads are not available on this build.",
+  "mobileGoLinkClipboardBlocked": "We could not read your clipboard. Copy the link again, then allow paste when asked.",
+  "mobileGoLinkTapToPaste": "Tap to paste your copied link",
+  "mobileHomeSearchNoMatch": "No shops match “{query}” yet.",
+  "mobileHomeSearchFailed": "We could not load search results. Check your connection and try again.",
+  "mobileHomeSearchPopularBelow": "Popular shops instead",
+  "mobileGoLinkBrandNamePasted": "GoGoLink needs a product or shop link. To find a shop by name, use search at the top of Home."
 }

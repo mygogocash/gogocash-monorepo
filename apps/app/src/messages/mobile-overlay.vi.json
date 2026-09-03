@@ -1098,5 +1098,11 @@
   "dailyBonusPending": "Chúng tôi đang xác nhận xu của bạn. Sẽ xuất hiện trong giây lát.",
   "dailyBonusMinted": "Bạn đã nhận xu thưởng.",
   "dailyBonusError": "Không phát được quảng cáo. Hãy thử lại.",
-  "dailyBonusUnavailable": "Quảng cáo thưởng chưa dùng được trên bản này."
+  "dailyBonusUnavailable": "Quảng cáo thưởng chưa dùng được trên bản này.",
+  "mobileGoLinkClipboardBlocked": "Chúng tôi không đọc được bộ nhớ tạm. Vui lòng sao chép lại liên kết, sau đó cho phép dán khi được hỏi.",
+  "mobileGoLinkTapToPaste": "Chạm để dán liên kết đã sao chép",
+  "mobileHomeSearchNoMatch": "Chưa có cửa hàng nào khớp với “{query}”.",
+  "mobileHomeSearchFailed": "Chúng tôi không tải được kết quả tìm kiếm. Vui lòng kiểm tra kết nối và thử lại.",
+  "mobileHomeSearchPopularBelow": "Cửa hàng phổ biến thay thế",
+  "mobileGoLinkBrandNamePasted": "GoGoLink cần một liên kết sản phẩm hoặc cửa hàng. Để tìm cửa hàng theo tên, hãy dùng ô tìm kiếm ở đầu Trang chủ."
 }

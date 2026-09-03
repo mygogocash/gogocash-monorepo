@@ -693,6 +693,27 @@ export const webGoLinkFeature = {
   ctaLabel: "Paste and Go",
   emptyError: "Paste a product or shop link first.",
   invalidUrlError: "Please paste a valid product or shop link.",
+  /*
+   * A blocked clipboard is not an empty one. Reported 2026-09-03: a member
+   * copied a link, pressed Paste and Go, and read `emptyError` — the app
+   * blaming them for the step it had just failed. `readClipboardResult`
+   * distinguishes the two; this is the honest half.
+   *
+   * Deliberately does NOT say "paste into the field manually" (the wording of
+   * the never-wired `golinkBannerClipboardDenied` in packages/i18n): the field
+   * is read-only, so that instruction cannot be followed. Retrying is the real
+   * recovery — on iOS the "Allow Paste" alert is re-offered on the next press.
+   */
+  clipboardBlockedError:
+    "We could not read your clipboard. Copy the link again, then allow paste when asked.",
+  /*
+   * A brand NAME is not a broken link. Reported 2026-09-03: typing "agoda"
+   * produced "Please paste a valid product or shop link", which reads as "your
+   * link is malformed" to someone who never had a link. GoGoLink stays URL-only
+   * — this just names the right tool instead of dead-ending.
+   */
+  brandNameError:
+    "GoGoLink needs a product or shop link. To find a shop by name, use search at the top of Home.",
   resultSuccess: "Link pasted successfully!",
   demoCashbackAmount: "5.80",
   demoCashbackPercent: "(2%)",
