@@ -44,7 +44,12 @@ export class EmailService {
    * provider details never enter the HTTP response.
    */
   async sendEmail(opts: {
-    to: string;
+    /**
+     * One address, or several for an internal alert copied to a role. The
+     * provider accepts both; recipients see each other, which is correct for
+     * an ops team and is why this is never used for member mail.
+     */
+    to: string | readonly string[];
     subject: string;
     html?: string;
     text?: string;
@@ -58,7 +63,7 @@ export class EmailService {
     try {
       result = await this.resend.emails.send({
         from: this.from,
-        to: opts.to,
+        to: typeof opts.to === 'string' ? opts.to : [...opts.to],
         subject: opts.subject,
         html: opts.html,
         text: opts.text,

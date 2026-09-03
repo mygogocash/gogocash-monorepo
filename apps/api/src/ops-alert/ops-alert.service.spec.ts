@@ -4,6 +4,8 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { Types } from 'mongoose';
 
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
+import { OpsAlertRecipientsService } from './ops-alert-recipients.service';
+import { OPS_ALERT_EVENT_KEYS } from './ops-alert-event.catalog';
 import { EmailService } from 'src/email/email.service';
 import { OpsAlertService } from './ops-alert.service';
 import { OpsAlertDelivery } from './schemas/ops-alert-delivery.schema';
@@ -45,6 +47,15 @@ async function buildHarness(opts?: {
         } as never),
       },
       {
+        // The real resolver with an empty admin collection, so every existing
+        // assertion still describes "shared mailbox only" — the behaviour these
+        // tests were written against.
+        provide: OpsAlertRecipientsService,
+        useValue: new OpsAlertRecipientsService({
+          find: () => ({ select: () => ({ lean: async () => [] }) }),
+        } as never),
+      },
+      {
         provide: ConfigService,
         useValue: {
           get: (key: string) =>
@@ -74,7 +85,9 @@ describe('OpsAlertService', () => {
     expect(result.status).toBe('sent');
     expect(emailService.sendEmail).toHaveBeenCalledTimes(1);
     const payload = emailService.sendEmail.mock.calls[0][0];
-    expect(payload.to).toBe(OPS_MAILBOX);
+    // An array now: the shared mailbox is always first, with any role holders
+    // copied after it.
+    expect(payload.to).toEqual([OPS_MAILBOX]);
     expect(payload.subject).toContain('1,500.00 THB');
     expect(payload.html).toContain('New withdrawal request');
     expect(deliveryModel.updateOne).toHaveBeenCalledWith(
@@ -267,9 +280,12 @@ describe('OpsAlertService', () => {
     }
 
     const recipients = emailService.sendEmail.mock.calls.map(
-      (call: [{ to: string }]) => call[0].to,
+      (call: [{ to: string[] }]) => call[0].to,
     );
-    expect(recipients).toEqual([OPS_MAILBOX, OPS_MAILBOX]);
+    // Role holders may be COPIED (resolved from the admin collection), but the
+    // list is never influenced by the dispatch input. With no admins wired in
+    // this harness, the shared mailbox is the whole list.
+    expect(recipients).toEqual([[OPS_MAILBOX], [OPS_MAILBOX]]);
   });
 
   it('renders no member opt-out instruction into an internal alert', async () => {
@@ -286,5 +302,126 @@ describe('OpsAlertService', () => {
       expect(body).not.toMatch(/turn them off/i);
     }
     expect(text).toContain('automated internal GoGoCash operations alert');
+  });
+});
+
+/**
+ * The routing decision, proved end to end rather than only in the rule table.
+ *
+ * Operator's setup, 2026-09-03: `info@gogocash.co` on everything, withdrawals
+ * and the two scheduler faults to super admins alone, the rest shared with the
+ * Admin (approver) tier.
+ */
+describe('OpsAlertService role routing', () => {
+  const ADMINS = [
+    { email: 'boss@gogocash.co', role: 'super_admin' },
+    { email: 'ops@gogocash.co', role: 'admin' },
+    { email: 'editor@gogocash.co', role: 'editor' },
+    { email: 'viewer@gogocash.co', role: 'viewer' },
+  ];
+
+  async function harnessWithAdmins() {
+    const emailService = {
+      sendEmail: jest.fn().mockResolvedValue({ providerMessageId: 'pm-1' }),
+    };
+    const deliveryModel = {
+      create: jest.fn().mockResolvedValue({}),
+      updateOne: jest.fn().mockResolvedValue({}),
+    };
+    const adminModel = {
+      find: (filter: { role?: { $in?: string[] } }) => ({
+        select: () => ({
+          lean: async () =>
+            ADMINS.filter((a) => (filter?.role?.$in ?? []).includes(a.role)),
+        }),
+      }),
+    };
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        OpsAlertService,
+        {
+          provide: getModelToken(OpsAlertDelivery.name),
+          useValue: deliveryModel,
+        },
+        { provide: EmailService, useValue: emailService },
+        {
+          provide: BrandedEmailRenderer,
+          useValue: new BrandedEmailRenderer({
+            get: () => 'https://logo.test/l.png',
+          } as never),
+        },
+        {
+          provide: OpsAlertRecipientsService,
+          useValue: new OpsAlertRecipientsService(adminModel as never),
+        },
+        {
+          provide: ConfigService,
+          useValue: {
+            get: (key: string) =>
+              key === 'env.OPS_ALERT_EMAIL' ? OPS_MAILBOX : undefined,
+          },
+        },
+      ],
+    }).compile();
+    return { service: moduleRef.get(OpsAlertService), emailService };
+  }
+
+  it('copies super admins alone on a withdrawal', async () => {
+    const { service, emailService } = await harnessWithAdmins();
+
+    await service.dispatch({
+      event: 'ops.withdrawal.requested',
+      occurrenceId: 'route-1',
+      vars: { amount: '1', currency: 'THB' },
+    });
+
+    expect(emailService.sendEmail.mock.calls[0][0].to).toEqual([
+      OPS_MAILBOX,
+      'boss@gogocash.co',
+    ]);
+  });
+
+  it('copies super admins and admins on shared operational work', async () => {
+    const { service, emailService } = await harnessWithAdmins();
+
+    await service.dispatch({
+      event: 'ops.offers.pending_review_batch',
+      occurrenceId: 'route-2',
+      vars: { count: '3' },
+    });
+
+    expect(emailService.sendEmail.mock.calls[0][0].to).toEqual([
+      OPS_MAILBOX,
+      'boss@gogocash.co',
+      'ops@gogocash.co',
+    ]);
+  });
+
+  /** Editors and viewers can action none of these, so they receive none. */
+  it('never copies an editor or a viewer', async () => {
+    const { service, emailService } = await harnessWithAdmins();
+
+    for (const event of OPS_ALERT_EVENT_KEYS) {
+      await service.dispatch({ event, occurrenceId: `route-${event}` });
+    }
+
+    const everyone = emailService.sendEmail.mock.calls
+      .flatMap((c: [{ to: string[] }]) => c[0].to)
+      .join(' ');
+    expect(everyone).not.toContain('editor@');
+    expect(everyone).not.toContain('viewer@');
+  });
+
+  /** The shared mailbox is a floor: it appears on every alert without exception. */
+  it('copies the shared mailbox on every declared alert', async () => {
+    const { service, emailService } = await harnessWithAdmins();
+
+    for (const event of OPS_ALERT_EVENT_KEYS) {
+      await service.dispatch({ event, occurrenceId: `floor-${event}` });
+    }
+
+    for (const call of emailService.sendEmail.mock.calls) {
+      expect(call[0].to[0]).toBe(OPS_MAILBOX);
+    }
   });
 });

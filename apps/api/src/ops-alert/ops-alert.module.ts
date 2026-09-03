@@ -4,6 +4,10 @@ import { MongooseModule } from '@nestjs/mongoose';
 
 import { EmailModule } from 'src/email/email.module';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
+import {
+  UserAdmin,
+  UserAdminSchema,
+} from 'src/admin/user-admin/schemas/user-admin.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import {
   Conversion,
@@ -12,6 +16,7 @@ import {
 import { OfferPendingReviewAlertService } from './offer-pending-review-alert.service';
 import { OnHoldConversionDigestCron } from './on-hold-conversion-digest.cron';
 import { OnHoldConversionDigestService } from './on-hold-conversion-digest.service';
+import { OpsAlertRecipientsService } from './ops-alert-recipients.service';
 import { OpsAlertService } from './ops-alert.service';
 import {
   OpsAlertDelivery,
@@ -74,6 +79,8 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
       // reaches the native collection via `deeplinkModel.db.collection(...)`,
       // the same route `InvolveService.mintReservationCollection()` uses.
       { name: Deeplink.name, schema: DeeplinkSchema },
+      // Read-only: who holds which admin role, resolved live per alert.
+      { name: UserAdmin.name, schema: UserAdminSchema },
       // Read-only for the daily on-hold digest: it lists frozen conversions
       // and never writes one. Registering the schema here rather than
       // importing WithdrawModule keeps this module's surface to schemas.
@@ -82,6 +89,7 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
   ],
   providers: [
     OpsAlertService,
+    OpsAlertRecipientsService,
     OfferPendingReviewAlertService,
     StuckMintReservationAlertService,
     StuckMintReservationCron,

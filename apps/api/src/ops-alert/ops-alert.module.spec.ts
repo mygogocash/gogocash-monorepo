@@ -1,6 +1,7 @@
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 
+import { UserAdmin } from 'src/admin/user-admin/schemas/user-admin.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { ScheduledFlowHealth } from './schemas/scheduled-flow-health.schema';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -39,6 +40,8 @@ describe('OpsAlertModule wiring', () => {
       .useValue({ create: jest.fn(), updateOne: jest.fn() })
       .overrideProvider(getModelToken(Offer.name))
       .useValue({ find: jest.fn(), updateMany: jest.fn() })
+      .overrideProvider(getModelToken(UserAdmin.name))
+      .useValue({})
       .overrideProvider(getModelToken(ScheduledFlowHealth.name))
       .useValue({})
       .overrideProvider(getModelToken(Conversion.name))
@@ -73,6 +76,8 @@ describe('OpsAlertModule wiring', () => {
         .useValue({ create: jest.fn(), updateOne: jest.fn() })
         .overrideProvider(getModelToken(Offer.name))
         .useValue({ find: jest.fn(), updateMany: jest.fn() })
+        .overrideProvider(getModelToken(UserAdmin.name))
+        .useValue({})
         .overrideProvider(getModelToken(ScheduledFlowHealth.name))
         .useValue({})
         .overrideProvider(getModelToken(Conversion.name))

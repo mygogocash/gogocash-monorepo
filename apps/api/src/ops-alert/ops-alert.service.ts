@@ -4,6 +4,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
+import { OpsAlertRecipientsService } from './ops-alert-recipients.service';
 import { EmailService } from 'src/email/email.service';
 import {
   OPS_ALERT_EVENT_CATALOG,
@@ -82,6 +83,7 @@ export class OpsAlertService {
     private readonly deliveryModel: Model<OpsAlertDelivery>,
     private readonly emailService: EmailService,
     private readonly branded: BrandedEmailRenderer,
+    private readonly recipients: OpsAlertRecipientsService,
     config: ConfigService,
   ) {
     this.recipient = (config.get<string>('env.OPS_ALERT_EMAIL') ?? '').trim();
@@ -167,8 +169,15 @@ export class OpsAlertService {
         closingLines: rendered.closingLines,
         cta: rendered.cta,
       });
+      // The shared mailbox plus whoever holds the roles this alert is addressed
+      // to. Resolved per send rather than cached: promoting or removing an
+      // admin changes who is paged, with no second place to edit.
+      const to = await this.recipients.recipientsFor(
+        input.event,
+        this.recipient,
+      );
       const { providerMessageId } = await this.emailService.sendEmail({
-        to: this.recipient,
+        to,
         subject: rendered.subject,
         html,
         text: rendered.text,
