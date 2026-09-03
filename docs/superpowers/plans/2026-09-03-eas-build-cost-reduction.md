@@ -152,7 +152,30 @@ does a local build add to the **dollar** total, and does it consume one of the
     Depot lanes lose their rationale and only cadence and worker-size levers
     remain.
 
-- [ ] **Step 4: Record the verdict and commit**
+- [ ] **Step 4: Record the verdict and commit** — mechanism proven, billing read still pending
+
+  **`eas build --local` creates no EAS build record.** Measured 2026-09-03
+  around the Depot CI run `skvmdc0qx6` (Android, profile `preview`):
+
+  | Counter | Before | After |
+  | --- | --- | --- |
+  | September iOS builds | 2 | 2 |
+  | September Android builds | 5 | 5 |
+  | Builds created in the surrounding 2h | — | 0 |
+
+  The run incremented the remote `versionCode` 99 → 100 and produced a signed
+  146 MB APK, so it *did* talk to EAS — for the version counter and credentials
+  only. Nothing appeared in `eas build:list`.
+
+  A build that is never recorded cannot be counted against a 15+15 allowance, so
+  the mechanism points at **local builds not drawing quota**. Still open: the
+  Expo Billing → Usage dollars/counts read at +24h, which is the only thing that
+  can confirm the *dollar* half. Do not close this step on the mechanism alone.
+
+  Weight of the answer, per Task 0 Step 3: real cadence is **44.1 builds/month**
+  (iOS 16.8, Android 27.4) against Free's 15+15. If the billing read contradicts
+  the above, Free is not viable and the downgrade must be reversed.
+
   ```bash
   git add docs/eas-build-cost-reduction.md
   git commit -m "docs(cost): record whether eas build --local bills money or quota"
@@ -445,7 +468,28 @@ delete credentials — but do this before the plan change, not after.
   ```
   Save to encrypted storage. **Never** attach it to an issue, a commit, or chat.
 
-- [ ] **Step 2: Record the iOS credential inventory (names only)**
+- [x] **Step 2: Record the iOS credential inventory (names only)**
+
+  Captured 2026-09-03 during the Sign in with Apple work. Identifiers and expiry
+  only — private keys stay on EAS and in the keychain.
+
+  | Item | Value | Expires |
+  | --- | --- | --- |
+  | Apple Team | `N66J8AA6TA` — GOGO HOLDING (THAILAND) LIMITED PARTNERSHIP | — |
+  | Distribution certificate | serial `3940BB9DBDAE41E6F6B87E3AC28BC19A` | **2027-09-03** |
+  | Provisioning profile | portal id `8492KD9224` (active, App Store) | **2027-09-03** |
+  | ASC API key | `8WYTZ7U68N` "Expo EAS Key", issuer `f0cdc54e-0ede-45cc-9b0e-76879e278b24` | — |
+
+  Both the certificate and profile were **reissued on 2026-09-03**: the
+  individual → organization migration invalidated the previous pair
+  (`39176EA7…` / `962DLPWUT7`) while still displaying a 2027 expiry. The
+  diagnostic is `0/1 Distribution Certificates are currently valid`, visible
+  only under `eas credentials -p ios` → *Use an existing one*.
+
+  **Membership auto-renew is OFF and renews 2027-07-30** — earlier than both
+  expiries above, so that is the real deadline. A lapse invalidates every
+  certificate and profile and delists the apps.
+
   ```bash
   npx eas-cli credentials -p ios
   ```
