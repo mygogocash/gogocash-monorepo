@@ -2,10 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError } from "@mobile/api/client";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
-import {
-  resolveMobileSessionIdentity,
-  type MobileSessionIdentity,
-} from "@mobile/auth/session";
+import { resolveMobileSessionIdentity } from "@mobile/auth/session";
+import type { MobileSessionIdentity } from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv, isProductionMobileEnv } from "@mobile/config/env";
 import { isRewardedAdsEnabled } from "@mobile/config/featureFlags";
@@ -15,6 +13,10 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { DailyBonusCard } from "./DailyBonusCard";
 import { DAILY_BONUS_COPY } from "./dailyBonusCopy";
 import { dailyBonusToastForPlay } from "./dailyBonusPlay";
+import {
+  isDailyBonusIdentityCurrent,
+  isDailyBonusPlayable,
+} from "./dailyBonusSession";
 import { playRewardedAd } from "./playRewardedAd";
 import { RewardedAdsSurface } from "./RewardedAdsSurface";
 import { rewardedAdPlatformClient } from "./rewardedAdClient";
@@ -27,6 +29,10 @@ export type DailyBonusSectionProps = {
   client?: RewardedAdPlatformClient;
   enabled?: boolean;
 };
+
+function isAdsOffError(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404;
+}
 
 export function DailyBonusSection({
   client = rewardedAdPlatformClient,
@@ -47,47 +53,56 @@ function DailyBonusHost({ client }: { client: RewardedAdPlatformClient }) {
     () => resolveMobileSessionIdentity(session),
     [session?._id, session?.access_token],
   );
-  const userId = identity?.accountId?.trim() ?? "";
-  const signedIn = Boolean(identity);
+  const playable = isDailyBonusPlayable(identity);
+  const userId = playable ? identity.accountId.trim() : "";
+  const identityRef = useRef(identity);
+  identityRef.current = identity;
+  const loadGen = useRef(0);
   const [remainingToday, setRemainingToday] = useState<number | null>(null);
   const [dailyCap, setDailyCap] = useState(5);
   const [unavailable, setUnavailable] = useState(false);
   const [playing, setPlaying] = useState(false);
   const inFlight = useRef(false);
 
-  const loadStatus = useCallback(async (requestIdentity: MobileSessionIdentity) => {
-    try {
-      const apiClient = await getSharedMobileApiClient(getMobileEnv().apiUrl);
-      if (!apiClient) return;
-      const next = await createRewardedAdsApi(
-        apiClient,
-        requestIdentity,
-      ).getStatus();
-      setRemainingToday(next.remainingToday);
-      setDailyCap(next.dailyCap);
-      setUnavailable(false);
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 404) {
-        setUnavailable(true);
+  const loadStatus = useCallback(
+    async (requestIdentity: MobileSessionIdentity, gen: number) => {
+      try {
+        const apiClient = await getSharedMobileApiClient(getMobileEnv().apiUrl);
+        if (!apiClient || gen !== loadGen.current) return;
+        const next = await createRewardedAdsApi(
+          apiClient,
+          requestIdentity,
+        ).getStatus();
+        if (gen !== loadGen.current) return;
+        setRemainingToday(next.remainingToday);
+        setDailyCap(next.dailyCap);
+        setUnavailable(false);
+      } catch (error) {
+        if (gen !== loadGen.current) return;
+        if (isAdsOffError(error)) {
+          setUnavailable(true);
+          return;
+        }
+        show(tc(DAILY_BONUS_COPY.error), { variant: "error" });
       }
-    }
-  }, []);
+    },
+    [show, tc],
+  );
 
   useEffect(() => {
-    if (!identity) {
+    const gen = ++loadGen.current;
+    if (!playable) {
       setRemainingToday(null);
       setUnavailable(false);
+      setPlaying(false);
       return;
     }
-    void loadStatus(identity);
-  }, [identity, loadStatus]);
+    void loadStatus(identity, gen);
+  }, [identity, loadStatus, playable]);
 
   const onWatch = useCallback(async () => {
-    if (inFlight.current || !identity) return;
-    if (!userId) {
-      show(tc(DAILY_BONUS_COPY.error), { variant: "error" });
-      return;
-    }
+    if (inFlight.current || !playable) return;
+    const started = identity;
     const env = getMobileEnv();
     const adUnitId = resolveRewardedAdUnitId({
       appEnv: env.appEnv,
@@ -100,26 +115,35 @@ function DailyBonusHost({ client }: { client: RewardedAdPlatformClient }) {
     }
     inFlight.current = true;
     setPlaying(true);
+    const stillOwner = () =>
+      isDailyBonusIdentityCurrent(identityRef.current, started);
     try {
       const apiClient = await getSharedMobileApiClient(env.apiUrl);
       if (!apiClient) {
-        show(tc(DAILY_BONUS_COPY.error), { variant: "error" });
+        if (stillOwner()) show(tc(DAILY_BONUS_COPY.error), { variant: "error" });
         return;
       }
       const result = await playRewardedAd({
-        api: createRewardedAdsApi(apiClient, identity),
+        api: createRewardedAdsApi(apiClient, started),
         adUnitId,
         client,
         userId,
       });
-      await loadStatus(identity);
+      if (!stillOwner()) return;
+      await loadStatus(started, loadGen.current);
+      if (!stillOwner()) return;
       show(tc(dailyBonusToastForPlay(result)), {
         variant: result.minted ? "success" : "info",
       });
     } catch (error) {
+      if (!stillOwner()) return;
+      if (isAdsOffError(error)) {
+        setUnavailable(true);
+        return;
+      }
       if (error instanceof ApiError && error.code === "REWARDED_ADS_DAILY_CAP") {
-        await loadStatus(identity);
-        show(tc(DAILY_BONUS_COPY.cap), { variant: "info" });
+        await loadStatus(started, loadGen.current);
+        if (stillOwner()) show(tc(DAILY_BONUS_COPY.cap), { variant: "info" });
       } else if (error instanceof RewardedAdError && error.code === "no_fill") {
         show(tc(DAILY_BONUS_COPY.noFill), { variant: "info" });
       } else {
@@ -127,9 +151,9 @@ function DailyBonusHost({ client }: { client: RewardedAdPlatformClient }) {
       }
     } finally {
       inFlight.current = false;
-      setPlaying(false);
+      if (stillOwner()) setPlaying(false);
     }
-  }, [client, identity, loadStatus, show, tc, userId]);
+  }, [client, identity, loadStatus, playable, show, tc, userId]);
 
   return (
     <DailyBonusCard
@@ -138,8 +162,9 @@ function DailyBonusHost({ client }: { client: RewardedAdPlatformClient }) {
         void onWatch();
       }}
       phase={playing ? "playing" : "ready"}
+      playable={playable}
       remainingToday={remainingToday}
-      signedIn={signedIn}
+      signedIn={Boolean(identity)}
       unavailable={unavailable}
     />
   );

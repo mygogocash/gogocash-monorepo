@@ -11,6 +11,9 @@ export function resolveRewardedAdUnitId(input: {
   const production =
     input.appEnv?.trim().toLowerCase() === "production" ||
     input.isProductionDestination === true;
+  if (production && configured === GOOGLE_SAMPLE_ANDROID_REWARDED_UNIT_ID) {
+    return null;
+  }
   if (configured) return configured;
   return production ? null : GOOGLE_SAMPLE_ANDROID_REWARDED_UNIT_ID;
 }

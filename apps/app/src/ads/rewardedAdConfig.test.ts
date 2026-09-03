@@ -39,4 +39,19 @@ describe("resolveRewardedAdUnitId", () => {
       }),
     ).toBeNull();
   });
+
+  it("rejects Google's sample unit on a production host", () => {
+    expect(
+      resolveRewardedAdUnitId({
+        configured: GOOGLE_SAMPLE_ANDROID_REWARDED_UNIT_ID,
+        appEnv: "production",
+      }),
+    ).toBeNull();
+    expect(
+      resolveRewardedAdUnitId({
+        configured: ` ${GOOGLE_SAMPLE_ANDROID_REWARDED_UNIT_ID} `,
+        isProductionDestination: true,
+      }),
+    ).toBeNull();
+  });
 });

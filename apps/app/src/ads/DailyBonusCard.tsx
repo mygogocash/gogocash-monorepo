@@ -10,6 +10,7 @@ import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
 import { DAILY_BONUS_COPY } from "./dailyBonusCopy";
+import { isDailyBonusWatchable } from "./dailyBonusSession";
 import { dailyBonusFilledSlotCount } from "./dailyBonusSlots";
 
 export type DailyBonusCardPhase = "ready" | "playing";
@@ -18,6 +19,7 @@ export function DailyBonusCard({
   dailyCap,
   remainingToday,
   signedIn,
+  playable = signedIn,
   phase = "ready",
   unavailable = false,
   onWatch,
@@ -25,6 +27,7 @@ export function DailyBonusCard({
   dailyCap: number;
   remainingToday: number | null;
   signedIn: boolean;
+  playable?: boolean;
   phase?: DailyBonusCardPhase;
   unavailable?: boolean;
   onWatch?: () => void;
@@ -42,7 +45,13 @@ export function DailyBonusCard({
       )
     : 0;
   const watchLabel = playing ? DAILY_BONUS_COPY.loading : DAILY_BONUS_COPY.watch;
-  const showWatch = signedIn && !unavailable && !atCap;
+  const showWatch =
+    Boolean(onWatch) &&
+    isDailyBonusWatchable({
+      playable,
+      remainingToday,
+      unavailable,
+    });
 
   return (
     <View style={styles.card} testID="daily-bonus-card">
@@ -55,7 +64,7 @@ export function DailyBonusCard({
       <Text style={styles.body}>
         {tc(DAILY_BONUS_COPY.body, { count: dailyCap })}
       </Text>
-      {remainingKnown && signedIn && !unavailable ? (
+      {remainingKnown && playable && !unavailable ? (
         <View
           accessibilityLabel={
             atCap
@@ -73,7 +82,7 @@ export function DailyBonusCard({
           ))}
         </View>
       ) : null}
-      {signedIn && remainingKnown && !unavailable ? (
+      {playable && remainingKnown && !unavailable ? (
         <Text style={styles.remaining}>
           {atCap
             ? tc(DAILY_BONUS_COPY.cap)
@@ -89,7 +98,7 @@ export function DailyBonusCard({
           accessibilityRole="button"
           disabled={playing}
           hoverLift={!playing}
-          onPress={playing ? undefined : onWatch}
+          {...(playing ? {} : { onPress: onWatch })}
           pressScale={playing ? 1 : motion.scale.press}
           style={styles.primaryAction}
         >

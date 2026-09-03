@@ -22,6 +22,20 @@ describe("DailyBonusCard", () => {
     expect(onWatch).toHaveBeenCalledTimes(1);
   });
 
+  it("hides Watch now while remaining is still unknown", () => {
+    render(
+      createElement(DailyBonusCard, {
+        dailyCap: 5,
+        onWatch: vi.fn(),
+        remainingToday: null,
+        signedIn: true,
+      }),
+    );
+    expect(
+      screen.queryByRole("button", { name: DAILY_BONUS_COPY.watch }),
+    ).toBeNull();
+  });
+
   it("hides Watch now at the daily cap", () => {
     render(
       createElement(DailyBonusCard, {
