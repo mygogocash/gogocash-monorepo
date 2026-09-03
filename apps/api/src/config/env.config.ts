@@ -35,6 +35,13 @@ export default registerAs('env', () => {
 
   return {
     PORT: process.env.PORT || 8080,
+    /**
+     * Outside heartbeat monitor pinged after the daily "everything is running
+     * fine" note is sent. Unset means no ping, which is the default everywhere
+     * except production — a ping from a laptop would tell the monitor
+     * production is alive when it is not.
+     */
+    OPS_HEARTBEAT_PING_URL: process.env.OPS_HEARTBEAT_PING_URL,
     MONGO_URI: process.env.MONGO_URI,
     JWT_SECRET: process.env.JWT_SECRET,
     JWT_ADMIN_SECRET: process.env.JWT_ADMIN_SECRET,

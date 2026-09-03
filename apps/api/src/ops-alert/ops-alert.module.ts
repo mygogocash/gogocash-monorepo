@@ -31,6 +31,7 @@ import {
   ScheduledFlowHealth,
   ScheduledFlowHealthSchema,
 } from './schemas/scheduled-flow-health.schema';
+import { ExternalHeartbeatService } from './external-heartbeat.service';
 import { SchedulerHealthyDigestCron } from './scheduler-healthy-digest.cron';
 import { SchedulerHealthyDigestService } from './scheduler-healthy-digest.service';
 import { SchedulerHeartbeatWatchdogCron } from './scheduler-heartbeat-watchdog.cron';
@@ -100,6 +101,7 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
     SchedulerHeartbeatWatchdogCron,
     SchedulerHealthyDigestService,
     SchedulerHealthyDigestCron,
+    ExternalHeartbeatService,
     ScheduledFlowHealthService,
   ],
   exports: [
