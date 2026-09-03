@@ -31,6 +31,12 @@ export interface OpsAlertInput {
   readonly vars?: OpsAlertVars;
   /** Subject-record count, for batched alerts. Recorded on the ledger row. */
   readonly batchSize?: number;
+  /**
+   * One string per cell, per record, for an alert whose catalog entry declares
+   * a `tableHeader`. Separate from `vars` because it is a LIST — vars are the
+   * single facts of one occurrence.
+   */
+  readonly table?: readonly (readonly string[])[];
 }
 
 /** Cheap structural check. Real deliverability is Resend's job, not ours. */
@@ -141,7 +147,11 @@ export class OpsAlertService {
       throw err;
     }
 
-    const rendered = renderOpsAlertEvent(input.event, input.vars ?? {});
+    const rendered = renderOpsAlertEvent(
+      input.event,
+      input.vars ?? {},
+      input.table,
+    );
     try {
       // Rendered after the ledger claim and inside this try, so a render failure
       // resolves to `failed` (claim retained) exactly like a transport failure.
@@ -151,6 +161,8 @@ export class OpsAlertService {
         tag: definition.tag,
         rows: rendered.rows,
         items: rendered.items,
+        tableHeader: rendered.tableHeader,
+        table: rendered.table,
         footerRows: rendered.footerRows,
         closingLines: rendered.closingLines,
         cta: rendered.cta,

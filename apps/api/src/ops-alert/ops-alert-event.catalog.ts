@@ -56,6 +56,8 @@ export interface OpsAlertVars {
    */
   readonly brands?: string;
   /** Pre-truncated, comma-joined names for a batch alert. */
+  /** How many records a capped digest could not list. Only when truly trimmed. */
+  readonly overflowCount?: string;
   readonly items?: string;
   readonly occurredAt?: string;
 }
@@ -98,6 +100,10 @@ export interface RenderedOpsAlert {
    * printed before its own evidence reads as a preface nobody follows.
    */
   readonly closingLines?: readonly string[];
+  /** Column names for a digest table. Present only with `table`. */
+  readonly tableHeader?: readonly string[];
+  /** One string per cell, per record. The renderer numbers the rows. */
+  readonly table?: readonly (readonly string[])[];
   /**
    * Detail rows rendered BELOW the bullet list, as a closing footer.
    *
@@ -130,6 +136,11 @@ export interface OpsAlertEventDefinition {
    * stuck-shopping alert lists brands the reader recognises and says so.
    */
   readonly itemsLabel?: string;
+  /**
+   * Column names for an alert that lists records rather than facts. The leading
+   * number column is added by the renderer, so it is not declared here.
+   */
+  readonly tableHeader?: readonly string[];
   /** Prose rendered after the detail rows — what to do, once the facts are in. */
   readonly closingLines?: (vars: OpsAlertVars) => readonly string[];
   /** Closing provenance rows, rendered after the bullet list. */
@@ -348,30 +359,34 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
   },
   'ops.conversion.attributed_quarantine': {
     key: 'ops.conversion.attributed_quarantine',
-    label: 'Attributed conversion quarantined (ops)',
+    label: 'Conversions on hold (ops)',
     tag: 'Conversions',
-    // #1874: a quarantined ATTRIBUTED conversion is a real member's money
-    // stuck in a state the wallet shows as Pending forever. The unattributed
-    // buckets (hand-pasted links, guest clicks) are expected volume and never
-    // reach this alert — burying this signal under them is how the last
-    // backlog sat unnoticed for months.
-    subject: (vars) => {
-      const offer = vars.items?.trim();
-      return offer
-        ? `Attributed conversion quarantined — ${offer}`
-        : 'Attributed conversion quarantined';
-    },
+    // #1874: an on-hold conversion is a real member's money frozen. The shop
+    // recorded the sale and still pays US; only the member's share is stopped,
+    // and nothing releases it but a person. Sent as ONE daily digest rather
+    // than one email per record, so a growing backlog is visible as a list
+    // instead of arriving as noise and being filtered.
+    subject: (vars) =>
+      `${vars.count?.trim() || 'Some'} conversion(s) was "On hold" and frozen.`,
     lines: (vars) => [
-      'A conversion attributed to a real member was quarantined at ingest ' +
-        '(no matching click-mint record).',
-      ...optionalLine('Offer', vars.items),
-      ...optionalLine('Conversion id', vars.reference),
-      ...optionalLine('Member ref', vars.userRef),
-      ...optionalLine('Source', vars.method),
-      ...optionalLine('Quarantined at', vars.occurredAt),
-      'While quarantined it can never pay out. Review it with the release ' +
-        'flow in Conversion Management (#1874).',
+      'The shop told us about it and will pay us, but we have no record of sending the user there, so we put their share on hold.',
+      '"On hold" needs one click from an admin.',
+      '1. Open Conversion Management',
+      '2. Find this conversion',
+      '3. Re-check this conversion status on Partner system',
+      '4. If the conversion was fine — come back to our system and press "Release"',
+      // A trimmed table has to say so. Fifty rows under a subject claiming
+      // three hundred reads as a broken email, not a capped one.
+      ...(vars.overflowCount?.trim()
+        ? [
+            `Showing the newest 50. ${vars.overflowCount.trim()} more are not listed.`,
+          ]
+        : []),
     ],
+    // Records, not facts: one column heading rather than the same five labels
+    // repeated on every row.
+    tableHeader: ['Partner', 'Shop', 'Conversion ID', 'User ID', 'Date'],
+    cta: () => ({ label: 'Review now', href: adminUrl('/conversion') }),
   },
   'ops.scheduler.heartbeat_stale': {
     key: 'ops.scheduler.heartbeat_stale',
@@ -469,6 +484,7 @@ export const OPS_ALERT_EVENT_CATALOG: Readonly<
 export function renderOpsAlertEvent(
   key: OpsAlertEventKey,
   vars: OpsAlertVars,
+  table?: readonly (readonly string[])[],
 ): RenderedOpsAlert {
   const definition = OPS_ALERT_EVENT_CATALOG[key];
   const lines = definition.lines(vars).filter((line) => line.trim().length > 0);
@@ -478,6 +494,8 @@ export function renderOpsAlertEvent(
   const closingLines = definition
     .closingLines?.(vars)
     .filter((line) => line.trim().length > 0);
+  const tableHeader = definition.tableHeader;
+  const tableRows = tableHeader && table?.length ? table : undefined;
   const footerRows = definition
     .footerRows?.(vars)
     .filter((row) => row.value.trim() !== '');
@@ -508,6 +526,14 @@ export function renderOpsAlertEvent(
       ...items.map((name) => `• ${name}`),
     );
   }
+  if (tableRows) {
+    // The operator's own one-line record shape, numbered to match the leading
+    // column of the HTML table so the two parts read against each other.
+    textBlocks.push(
+      '',
+      ...tableRows.map((row, i) => `${i + 1}. ${row.join(' — ')}`),
+    );
+  }
   pushRowBlock(footerRows);
   if (closingLines?.length) {
     textBlocks.push('', ...closingLines);
@@ -521,6 +547,7 @@ export function renderOpsAlertEvent(
     lines,
     ...(rows?.length ? { rows } : {}),
     ...(items?.length ? { items } : {}),
+    ...(tableRows ? { tableHeader, table: tableRows } : {}),
     ...(footerRows?.length ? { footerRows } : {}),
     ...(closingLines?.length ? { closingLines } : {}),
     ...(cta ? { cta } : {}),

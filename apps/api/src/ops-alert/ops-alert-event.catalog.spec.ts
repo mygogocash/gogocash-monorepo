@@ -572,6 +572,105 @@ describe('ops alert catalog', () => {
     expect(whole).not.toContain('a1b2…f9c3');
   });
 
+  /**
+   * A daily digest of every conversion still frozen. The operator asked for the
+   * records as a TABLE rather than labelled rows: a label:value block repeats
+   * every label once per record, which is unreadable past about three.
+   */
+  it('renders the on-hold digest with the numbered record table', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.attributed_quarantine',
+      { count: '2' },
+      [
+        [
+          'Involve Asia',
+          'Shopee TH',
+          '8842119',
+          '...135cc',
+          '02-09-2026 (14:22)',
+        ],
+        [
+          'Involve Asia',
+          'Lazada TH',
+          '8842120',
+          '...9a71b',
+          '02-09-2026 (09:05)',
+        ],
+      ],
+    );
+
+    expect(rendered.subject).toBe('2 conversion(s) was "On hold" and frozen.');
+    expect(rendered.tableHeader).toEqual([
+      'Partner',
+      'Shop',
+      'Conversion ID',
+      'User ID',
+      'Date',
+    ]);
+    expect(rendered.text).toContain(
+      'The shop told us about it and will pay us, but we have no record of sending the user there, so we put their share on hold.',
+    );
+    expect(rendered.text).toContain('"On hold" needs one click from an admin.');
+    expect(rendered.text).toContain('1. Open Conversion Management');
+    expect(rendered.text).toContain(
+      '4. If the conversion was fine — come back to our system and press "Release"',
+    );
+    // The operator's own one-line record shape, numbered to match the table.
+    expect(rendered.text).toContain(
+      '1. Involve Asia — Shopee TH — 8842119 — ...135cc — 02-09-2026 (14:22)',
+    );
+    expect(rendered.text).toContain(
+      '2. Involve Asia — Lazada TH — 8842120 — ...9a71b — 02-09-2026 (09:05)',
+    );
+    expect(rendered.cta).toEqual({
+      label: 'Review now',
+      href: 'https://admin.gogocash.co/conversion',
+    });
+  });
+
+  /**
+   * A trimmed table must say so. Without this the reader sees fifty rows under
+   * a subject claiming three hundred and cannot tell which is wrong.
+   */
+  it('says how many are not listed when the table is trimmed', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.attributed_quarantine',
+      { count: '300', overflowCount: '250' },
+      [['Involve Asia', 'Shopee TH', 'cv_1', '...1', '02-09-2026 (14:22)']],
+    );
+
+    expect(rendered.subject).toBe(
+      '300 conversion(s) was "On hold" and frozen.',
+    );
+    expect(rendered.text).toContain(
+      'Showing the newest 50. 250 more are not listed.',
+    );
+  });
+
+  it('says nothing about a trim when the whole list fits', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.attributed_quarantine',
+      { count: '1' },
+      [['Involve Asia', 'Shopee TH', 'cv_1', '...1', '02-09-2026 (14:22)']],
+    );
+
+    expect(rendered.text).not.toContain('not listed');
+  });
+
+  /** No ticket numbers, no ingest vocabulary, no raw machine timestamps. */
+  it('keeps the internals out of the on-hold digest', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.conversion.attributed_quarantine',
+      { count: '1' },
+      [['Involve Asia', 'Shopee TH', 'cv_1', '...1', '02-09-2026 (14:22)']],
+    );
+
+    const whole = `${rendered.subject}\n${rendered.text}`;
+    expect(whole).not.toContain('#1874');
+    expect(whole).not.toMatch(/quarantin/i);
+    expect(whole).not.toMatch(/click-mint|at ingest/i);
+  });
+
   it('leaves the alerts we have not restructured yet without rows or a CTA', () => {
     for (const key of OPS_ALERT_EVENT_KEYS) {
       if (
@@ -580,7 +679,8 @@ describe('ops alert catalog', () => {
         key === 'ops.affiliate.stuck_mint_reservations' ||
         key === 'ops.scheduler.heartbeat_conflict' ||
         key === 'ops.scheduler.heartbeat_stale' ||
-        key === 'ops.affiliate.tracking_hop_hidden_batch'
+        key === 'ops.affiliate.tracking_hop_hidden_batch' ||
+        key === 'ops.conversion.attributed_quarantine'
       ) {
         continue;
       }
