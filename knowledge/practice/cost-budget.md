@@ -92,6 +92,19 @@ manual check, so that one stays in
 OTA-first gate. Automating it needs an EAS GraphQL credential with usage scope
 wired to a cron in `apps/api/src/ops-alert`.
 
+**Depot grant has no expiry date — watch the balance.** Depot billing exposes
+`Remaining Committed Usage Credit`, read **$4,591.37** of the $5,000 grant on
+2026-09-03, and `Next Invoice: Oct 1, 2026 ($0.00)`. There is no calendar date
+on which it lapses; it depletes with usage. The Startup subscription is
+$200/mo, so the balance alone covers roughly 23 months, but metered usage draws
+it down too — treat a $200/mo projection as an upper bound and revisit on the
+balance rather than on a date.
+
+**Expo is on Starter until 2026-09-05, then Free.** The subscription reads
+`Canceled - active until September 5, 2026` with the Free plan change scheduled
+for that date. The final Starter invoice is **$47.00**, entirely `Builds`
+additional usage on top of the $45 build credit Starter includes.
+
 **Depot is subscribed** — the private repo runs **native Depot CI only**
 (`.depot/workflows/*`) plus the single Depot macOS runner exception in GitHub
 Actions; active GitHub Actions CI workflows remain retired so we do not burn

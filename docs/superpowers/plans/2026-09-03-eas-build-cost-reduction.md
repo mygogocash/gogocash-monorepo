@@ -77,8 +77,20 @@ the subscription, Option 2 still works but iOS goes back to a local Mac.
   | --- | --- |
   | Credit applies to the Startup subscription, not only metered usage | **Recorded** — $200/mo deducts from the grant, $0 cash out of pocket |
   | Current plan tier | **Recorded** — Startup (see Step 2) |
-  | **Expiry date** | **MISSING** |
+  | **Expiry date** | **ANSWERED — there is none** |
   | Month-to-date minutes and cache storage | **MISSING** |
+
+  **The grant has no calendar expiry.** Depot billing shows only
+  `Remaining Committed Usage Credit: $4,591.37` and `Next Invoice: Oct 1, 2026
+  ($0.00)` — a balance that depletes with usage, not a date that lapses
+  (founder read, 2026-09-03). $408.63 of the $5,000 is consumed.
+
+  That voids the premise of Task 7 Step 5, which was written to record "the
+  credit expiry date, because that date is when this plan needs revisiting".
+  **There is no such date, so the revisit trigger has to be a balance
+  threshold.** At the $200/mo Startup subscription alone the balance covers
+  ~23 months, but metered usage draws it down too, so a date derived from
+  $200/mo would be an overestimate. Watch the balance, not the calendar.
 
   **The expiry date is a hard dependency of Task 7 Step 5**, which writes the new
   monthly cost into `knowledge/practice/cost-budget.md` "with the credit expiry
@@ -693,12 +705,27 @@ What Free gives up: the $45 credit, high-priority queue, the 2-hour timeout
 Navigation dashboards, 90-day log retention (drops to 30), and 500K Observe
 events (drops to 100K).
 
-- [ ] **Step 1: Downgrade the `gogocash` Expo org to Free**
+- [x] **Step 1: Downgrade the `gogocash` Expo org to Free** — actioned, lands 2026-09-05
 
-  Confirm the plan level from the Expo dashboard when doing this, and record the
-  date here. **No CLI exposes it** — `eas account:view` returns only the
-  username, and there is no billing or usage command — so the plan level is a
-  dashboard read or it is not a fact.
+  Read from Expo billing 2026-09-03: **Starter, `Canceled - active until
+  September 5, 2026`**, with `Upcoming plan: Free` and `Plan change will happen
+  on September 5, 2026`. The cancellation is already submitted, so this
+  completes on its own — no further action, and nothing to do on the day.
+
+  **We are therefore on Starter right now, not Free.** That settles two
+  contradictions this plan was carrying: Task 7 Step 2's "Android PASS on Free"
+  was wrong (see that step), and the closed-issue comment on #2131 saying
+  "Expo is now on Free" is wrong (see Task 10 Step 4).
+
+  **No CLI exposes plan level** — `eas account:view` returns only the username
+  and there is no billing or usage command — so this stays a dashboard read.
+
+  > **Unverified detail, do not propagate.** The Free tier card lists
+  > "60 min. on CI/CD Workflows". This plan states elsewhere that Free drops the
+  > build timeout to 45 minutes. Those may be different limits — EAS Workflows
+  > is a separate product from EAS Build — so neither number is confirmed
+  > against the other. Check the build timeout specifically before relying on
+  > it.
 
 - [ ] **Step 2: Re-run both Depot lanes on the Free plan** — NOT yet satisfied
 
@@ -910,10 +937,21 @@ events (drops to 100K).
   One `eas submit --path` to a non-production track (Play `internal`) using an
   artifact from Task 3.
 
-- [ ] **Step 5: Record the new monthly cost**
+- [ ] **Step 5: Record the new monthly cost** — retarget: balance, not expiry date
+
   Expected: **$0 Expo**, Depot Startup against credit. Write it into
-  `knowledge/practice/cost-budget.md` with the credit expiry date, because that
-  date is when this plan needs revisiting.
+  `knowledge/practice/cost-budget.md`.
+
+  **Do not look for a credit expiry date — there is none** (Task 0 Step 1). The
+  revisit trigger is a **balance threshold** on
+  `Remaining Committed Usage Credit`, which read **$4,591.37** on 2026-09-03
+  against a $5,000 grant.
+
+  **Also record the final Starter bill, which this plan did not anticipate.**
+  The upcoming Expo invoice for the period ending 2026-09-05 is **$47.00**, all
+  of it `Builds` additional usage on top of Starter's included $45 build credit
+  — so roughly $92 of build spend in one cycle. The plan's framing that being
+  wrong on Starter "costs $2" was about a single probe build, not the cycle.
 
 ---
 
