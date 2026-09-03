@@ -1,9 +1,9 @@
 ---
 type: Runbook
 title: App Store review
-description: GoGoCash iOS is public on the App Store; retain 2.1/4.1 review history, and both Sign in with Apple and the APNs signing capability are enabled on the App ID for the 1.0.7 IPA.
+description: iOS 1.0.4 is live and 1.0.7 (31) is in TestFlight with Sign in with Apple; the developer-information update is in flight, so check ASC agreements before submitting.
 tags: [audience:internal, delivery, ios, app-store]
-timestamp: 2026-09-03T11:05:00+07:00
+timestamp: 2026-09-03T14:10:00+07:00
 ---
 
 # App Store review
@@ -12,15 +12,54 @@ Canonical paste kit: [apps/app/store/ios/DECLARATIONS.md](../../apps/app/store/i
 Recovery plan (historical): [docs/superpowers/plans/2026-08-22-ios-app-review-2-1-4-1.md](../../docs/superpowers/plans/2026-08-22-ios-app-review-2-1-4-1.md).
 Never put demo passwords in git, chat, or EAS JSON.
 
-## Current provider state (2026-08-24)
+## Current provider state (2026-09-03)
 
 - Bundle: `co.gogocash.app`
-- ASC version record: **1.0**
-- App Store Connect status: **Ready for Distribution** — iOS **1.0 is public**
-- Founder receipt: App Store Connect → Apps → GoGoCash shows green **iOS 1.0 Ready for Distribution** (2026-08-24)
+- App Store Connect status: **iOS 1.0.4 Ready for Distribution** — that is what is live
+- **1.0.7 (31)** uploaded to ASC 2026-09-03, in TestFlight, not yet submitted for review
 - Do **not** treat review as still open; further binary uploads are normal release work, not a resubmit of the 0.7.0 review thread
 
 Account Holder still must accept any new **Apple Developer Program License Agreement** banner before updating existing apps or submitting new ones.
+
+### Developer information update is in flight (2026-09-03)
+
+App Store Connect shows a banner on the Apps list:
+
+> **Developer Information Update In Process** — Your developer information update
+> is currently in process. Until it's complete, the updated Program License
+> Agreement may not go into effect.
+
+This is the individual → organization migration propagating into ASC. Two
+consequences:
+
+- **The App Store "Developer" name still reads `Kunanon Jarat`** on the product
+  page and in TestFlight, even though Apple Developer → Membership details
+  already shows entity name **GOGO HOLDING (THAILAND) LIMITED PARTNERSHIP**,
+  Team ID `N66J8AA6TA`, enrolled as **Organization**. The seller name trails the
+  in-flight update and resolves itself. Do **not** open a support ticket for it;
+  only escalate if the banner clears and the name has not followed.
+- **Check ASC → Business before submitting for review.** Apple wants active
+  agreements to accept a submission. The live 1.0.4 proves the existing
+  agreement holds, but pushing a new version while the entity change is mid-flight
+  risks a submission stalling for an agreement reason unrelated to the binary.
+  If the Paid/Free Apps agreement reads Active, submit; otherwise wait for the
+  banner to clear. TestFlight testing is unaffected either way.
+
+### Membership expiry — this lapsing invalidates everything
+
+From Apple Developer → Membership details, checked 2026-09-03:
+
+| Item | Date | Note |
+| --- | --- | --- |
+| Membership renewal | **2026-07-30 → July 30, 2027** | **Auto-renew is OFF** |
+| Distribution certificate `3940BB9D…` | Sep 3, 2027 | issued 2026-09-03 |
+| Provisioning profile `8492KD9224` | Sep 3, 2027 | issued 2026-09-03 |
+
+A lapsed membership removes the apps from the App Store and invalidates every
+certificate and profile — the same recovery documented below, except with the
+app delisted while it runs. The membership expires **before** the certificate,
+so July 2027 is the real deadline. Either enable auto-renew or hold a calendar
+reminder well ahead of it.
 
 ## What Apple rejected, and what we answered (shipped)
 
