@@ -79,6 +79,26 @@ describe("mobile Expo SDK target", () => {
     // build finishes.
     expect(packageJson.dependencies["react-native-reanimated"]).toBe("4.5.3");
     expect(packageJson.dependencies["react-native-worklets"]).toBe("0.11.4");
+    // 2026-09-03 (#2323): RNGMA resolves its Play Services Ads coordinate from
+    // its OWN package.json (android/build.gradle:38), so nothing in this repo
+    // can override it — the RNGMA version IS the lever. 16.4.0 moved that
+    // coordinate 25.0.0 -> 25.4.0, whose AARs carry Kotlin metadata 2.3.0.
+    // RN 0.86 pins Kotlin 2.1.20, and Kotlin reads metadata forward by exactly
+    // one minor, so every Android release build died at
+    // :react-native-google-mobile-ads:compileReleaseKotlin with "Module was
+    // compiled with an incompatible version of Kotlin". 16.3.4 is the NEWEST
+    // release still on 25.0.0 (16.3.2/16.3.3 share it; 16.4.0+ do not).
+    //
+    // This assertion is the load-bearing half of the freeze. 16.3.4 -> 16.5.0
+    // is a MINOR, so it lands in the npm-minor-patch group; the matching
+    // dependabot ignore is major+minor+patch because RNGMA PATCH releases have
+    // moved the ads coordinate before (16.0.2 -> 24.6.0 vs 16.0.3 -> 24.9.0).
+    // No PR check compiles Kotlin — .depot/workflows/native-android.yml is
+    // workflow_dispatch only — so without this line the revert PR goes green.
+    // Do not advance without an EAS Android build that FINISHED.
+    expect(packageJson.dependencies["react-native-google-mobile-ads"]).toBe(
+      "16.3.4",
+    );
 
     const rootPackageJson = JSON.parse(
       fs.readFileSync(path.join(appRoot, "../../package.json"), "utf8"),

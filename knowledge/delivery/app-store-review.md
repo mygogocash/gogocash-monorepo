@@ -62,6 +62,58 @@ client flag on. See [push-notifications-rollout](../../docs/push-notifications-r
 update an existing provisioning profile. A stale profile fails to SIGN and
 reports a missing entitlement rather than a missing console setting.
 
+## The org migration replaced the signing identity, not just the capabilities
+
+Budget for four artifacts, not one checkbox. Migrating the Apple account from
+the individual **Kunanon Jarat** team to **GOGO HOLDING (THAILAND) LIMITED
+PARTNERSHIP** kept the Team ID string `N66J8AA6TA` but replaced the signing
+identity underneath it. Everything derived from that identity stopped being
+valid, silently:
+
+| Artifact | Before | After |
+| --- | --- | --- |
+| Program License Agreement | issued 2026-08-18, unaccepted | accepted 2026-09-03 |
+| Sign In with Apple | unreachable | enabled |
+| Push Notifications | unreachable | enabled (signing prerequisite) |
+| Distribution certificate | `39176EA7…` | `3940BB9D…` |
+| Provisioning profile | `962DLPWUT7` | `8492KD9224` |
+
+**`0/1 Distribution Certificates are currently valid` is the diagnostic**, and it
+only appears under `eas credentials -p ios` → **Distribution Certificate: Use an
+existing one**. Nothing else surfaces it. The credentials summary still printed
+the dead certificate with a future `Fri, 30 Jul 2027` expiry, so expiry is not
+the signal and reusing it is not an option — a new one must be generated.
+
+The tell is a malformed team field on the stale record:
+
+```
+Distribution Certificate → Apple Team   N66J8AA6TAN66J8AA6TA    (doubled, pre-migration)
+Provisioning Profile     → Apple Team   N66J8AA6TA (GOGO HOLDING … (Company/Organization))
+```
+
+Recovery order, all inside `eas credentials -p ios` → **production** →
+**Build Credentials**:
+
+1. **Provisioning Profile: Delete one from your project** — removes the stale profile
+2. **Distribution Certificate: Add a new one to your account** → generate, then
+   answer yes to *"use the new Distribution Certificate"*
+3. Answer yes to *"Generate a new Apple Provisioning Profile"*
+
+Do **not** pick **All** first. It walks every credential offering to recreate
+each, so declining a new certificate is read as *"then supply your own"* and it
+prompts for a `.p12` path — a private signing key that does not exist locally
+and must never be placed in the repo. Do not pick **Add a new one** for a
+certificate that is genuinely valid either; Apple caps distribution
+certificates, and revoking one invalidates every profile signed against it.
+
+First green result: EAS build `33579f00-c93c-4aea-9a20-a71c51cf1a17` —
+**1.0.7 (31)**, profile `production`, commit `79c1250d`, FINISHED 2026-09-03.
+The first iOS binary carrying Sign in with Apple, and the first `1.0.5`-or-later
+iOS build to sign at all.
+
+Both new artifacts expire **`Fri, 03 Sep 2027`**. An expired distribution
+certificate blocks all builds exactly the way this invalid one did.
+
 Firebase prod `gogocash-7518f` already has Apple IdP **Enabled**. Staging
 `gogocash-staging` does not — enable it only if SIWA is wanted on
 `preview` / `closedtest`. The Services ID field stays blank; no Services ID,

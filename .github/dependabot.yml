@@ -145,6 +145,24 @@ updates:
         update-types:
           - "version-update:semver-major"
           - "version-update:semver-minor"
+      # RNGMA resolves its Play Services Ads coordinate from its own
+      # package.json, so the RNGMA version is the only lever. 16.4.0 moved it
+      # 25.0.0 -> 25.4.0, whose Kotlin metadata (2.3.0) is unreadable by the
+      # Kotlin 2.1.20 that RN 0.86 pins — every Android release build died at
+      # :react-native-google-mobile-ads:compileReleaseKotlin (#2321, fixed by
+      # #2323). 16.3.4 is the newest release still on 25.0.0.
+      #
+      # ALL update types, unlike the stripe/posthog-js "patch allowed" shape:
+      # RNGMA patch releases have moved the ads coordinate before (16.0.2 ->
+      # 24.6.0 vs 16.0.3 -> 24.9.0), so a future 16.3.5 could re-break it. No
+      # PR check compiles Kotlin (native-android.yml is workflow_dispatch
+      # only), so a revert PR would be green. Revisit only when Expo/RN advance
+      # past Kotlin 2.2 and an EAS Android build FINISHED.
+      - dependency-name: "react-native-google-mobile-ads"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
 
   # ── GitHub Actions (also addresses #50) ───────────────────────────────────
   - package-ecosystem: github-actions
