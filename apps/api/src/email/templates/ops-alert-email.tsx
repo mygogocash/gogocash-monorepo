@@ -5,6 +5,7 @@ import {
   BulletList,
   CtaButton,
   DetailRows,
+  DetailTable,
   FineText,
 } from './ui';
 
@@ -16,6 +17,10 @@ type Props = {
   tag: string;
   /** Labelled facts. Omitted by alerts that have not been restructured. */
   rows?: readonly { label: string; value: string; group?: number }[];
+  /** Column names for a digest table. Present only with `table`. */
+  tableHeader?: readonly string[];
+  /** One string per cell, per record. The renderer numbers the rows. */
+  table?: readonly (readonly string[])[];
   /** Closing provenance rows, rendered after the bullet list. */
   footerRows?: readonly { label: string; value: string; group?: number }[];
   /** Prose after the detail rows: what to do, once the facts are in. */
@@ -47,6 +52,8 @@ export function OpsAlertEmail({
   tag,
   rows,
   items,
+  tableHeader,
+  table,
   footerRows,
   closingLines,
   cta,
@@ -64,6 +71,9 @@ export function OpsAlertEmail({
         <BodyText key={`line-${i}`}>{line}</BodyText>
       ))}
       {rows && rows.length > 0 ? <DetailRows rows={[...rows]} /> : null}
+      {tableHeader && table && table.length > 0 ? (
+        <DetailTable header={tableHeader} rows={table} />
+      ) : null}
       {items && items.length > 0 ? <BulletList items={items} /> : null}
       {footerRows && footerRows.length > 0 ? (
         <DetailRows rows={[...footerRows]} />

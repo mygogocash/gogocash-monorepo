@@ -62,6 +62,32 @@ describe('BrandedEmailRenderer', () => {
       expect(html).toContain('Agoda');
     });
 
+    /**
+     * A digest lists many records with the same shape, so label:value rows
+     * would repeat every label once per record. A real table names each column
+     * once. The number column is the component's own — the caller supplies
+     * data, not presentation, so the numbering cannot drift from row order.
+     */
+    it('renders a numbered table for a digest', async () => {
+      const html = await makeRenderer().renderOpsAlert({
+        subject: '2 conversion(s) was "On hold" and frozen.',
+        tag: 'Conversions',
+        lines: ['The shop told us about it and will pay us.'],
+        tableHeader: ['Partner', 'Shop', 'Conversion ID'],
+        table: [
+          ['Involve Asia', 'Shopee TH', 'cv_8842119'],
+          ['Involve Asia', 'Lazada TH', 'cv_8842120'],
+        ],
+      });
+
+      expect(html).toContain('Partner');
+      expect(html).toContain('Conversion ID');
+      expect(html).toContain('cv_8842119');
+      expect(html).toContain('cv_8842120');
+      expect(html).toContain('>1<');
+      expect(html).toContain('>2<');
+    });
+
     it('renders an alert with no rows, items or CTA exactly as a plain body', async () => {
       const html = await makeRenderer().renderOpsAlert({
         subject: 'Scheduled-job owner is down',

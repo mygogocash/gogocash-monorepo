@@ -115,6 +115,68 @@ export function BulletList({ items }: { items: readonly string[] }) {
   );
 }
 
+/**
+ * A digest table: one row per record, each column named once in a header.
+ *
+ * `DetailRows` is the wrong shape for a list — it repeats every label on every
+ * record. The leading number column belongs to the component rather than the
+ * caller, so numbering cannot drift from row order.
+ *
+ * Column widths are left to the client: an email table that pins them breaks
+ * the moment a conversion id is longer than the sample it was designed against.
+ */
+export function DetailTable({
+  header,
+  rows,
+}: {
+  header: readonly string[];
+  rows: readonly (readonly string[])[];
+}) {
+  return (
+    <Section style={{ margin: '4px 0 20px', overflowX: 'auto' }}>
+      <table
+        cellPadding={0}
+        cellSpacing={0}
+        style={{
+          width: '100%',
+          borderCollapse: 'collapse',
+          border: `1px solid ${c.line}`,
+          fontSize: '13px',
+        }}
+      >
+        <thead>
+          <tr>
+            {['#', ...header].map((label, i) => (
+              <th
+                key={`h-${i}`}
+                align="left"
+                style={{ padding: '9px 10px', borderBottom: `1px solid ${c.line}`, color: c.muted, fontWeight: 600, whiteSpace: 'nowrap' }}
+              >
+                {label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, r) => (
+            <tr key={`r-${r}`}>
+              {[String(r + 1), ...row].map((cell, i) => (
+                <td
+                  key={`c-${r}-${i}`}
+                  align="left"
+                  style={{ padding: '9px 10px', borderTop: r === 0 ? undefined : `1px solid ${c.line}`, color: i === 0 ? c.muted : c.ink }}
+                >
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Section>
+  );
+}
+
 export function DetailRows({
   rows,
 }: {
