@@ -42,7 +42,8 @@ COPY apps/api ./apps/api
 # `dist` is untouched: swc still compiles all 735 files, specs included, exactly
 # as before.
 RUN npm run build -w gogocash-api \
- && find /app/apps/api/src -name '*.spec.ts' -delete
+ && find /app/apps/api/src -name '*.spec.ts' -delete \
+ && find /app/apps/api/dist -name '*.spec.*' -delete
 
 # ── Stage 2: production runtime ──────────────────────────────────────────────
 FROM node:26.5.1-alpine@sha256:233761595746769ebfdb6090f44fc7cdf818ae0ce62d2b37e0367723b9823e36
