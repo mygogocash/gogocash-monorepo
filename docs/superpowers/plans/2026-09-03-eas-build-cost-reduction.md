@@ -654,11 +654,39 @@ events (drops to 100K).
   concurrency groups stalling identically, while `GET /actions/runners` reports
   `total_count: 0`, means the group was never the mechanism.
 
-  **Escalate to Depot: macOS runners are not being assigned.** The evidence to
-  send is: five dispatches across two concurrency groups, all `queued` with
-  `jobs: 0`, zero registered runners, starting `33743985448` at 10:22 on
-  2026-09-03. This is not fixable from this repository — do not spend another
-  commit on it.
+  **Escalate to Depot: macOS runners are not being assigned.** Evidence, as of
+  2026-09-03T21:40Z, with every repo-side cause ruled out:
+
+  | Fact | Value |
+  | --- | --- |
+  | Last **successful** iOS run | `33743985448`, `2026-09-03T10:22:59Z` |
+  | First **stalled** run | `33746792707`, `10:54:16Z` |
+  | Still queued | 5 runs; oldest **>10h** |
+  | Jobs created by GitHub | `total_count: 0` — **no job object at all** |
+  | Registered runners | `total_count: 0` |
+  | `depot-managed-runners` app | installed, `repository_selection: all`, `suspended_at: null` |
+  | Job definition | no `if:`, plain `runs-on: depot-macos-26` |
+
+  **`jobs: total_count 0` is the diagnostic to lead with.** GitHub did not
+  create a job and leave it waiting for a runner — it created none. That is
+  upstream of runner assignment, and it happens while Depot's runner app is
+  installed and unsuspended with access to every repository.
+
+  **Ruled out, so Depot does not re-tread them:**
+
+  - *Concurrency.* Two different groups stall identically, and the stalls began
+    at 10:54 — **`cancel-in-progress: true` did not land until 16:33:51Z**, over
+    five hours later. That change was never implicated in either direction.
+  - *App access.* Installed, all repositories, not suspended.
+  - *Workflow definition.* No job-level condition that could suppress the job.
+
+  **One correlation worth handing over, not a proven cause:** #2356 merged at
+  `10:53:53Z` and the first stall began `10:54:16Z`, **23 seconds later**. It
+  adds only a `actions/cache` step for CocoaPods — it does not touch `runs-on`,
+  concurrency, or permissions — so there is no mechanism by which it should stop
+  job creation. Say so, but let Depot decide whether it matters.
+
+  This is not fixable from this repository — do not spend another commit on it.
   Local builds should be unaffected — but "should" is not a receipt, and the
   credential download path is the one thing that talks to Expo. Re-run
   `native-android.yml` and `native-ios-macos.yml` on `preview`/`beta` and
