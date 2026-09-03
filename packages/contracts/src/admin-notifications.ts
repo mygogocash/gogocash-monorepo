@@ -76,7 +76,11 @@ export interface AdminNotificationItem {
    * client, so a route change does not need a matching frontend edit.
    */
   readonly href: string;
-  /** Shared across all admins: one of them marking it read clears it for everyone. */
+  /**
+   * Per-admin, not global: one admin marking an item read leaves it unread
+   * for everyone else. Read state is keyed on (item + admin), so a shared
+   * queue cannot be silently cleared out from under a colleague.
+   */
   readonly read: boolean;
 }
 
