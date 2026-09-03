@@ -24,12 +24,22 @@ const sha256FingerprintPattern = /^[0-9A-F]{2}(?::[0-9A-F]{2}){31}$/i;
  * It hits production data so transactional sends can land on allowlisted
  * devices; its OTA channel is isolated so we never publish the flag onto the
  * store production channel. Store profiles stay `"0"`.
+ * `production-gototrack` is the same shape for a different flag: founder
+ * dogfood with `EXPO_PUBLIC_ENABLE_GOTOTRACK=1`, so the build carries the
+ * usage-stats detector that `withGototrackUsageAccess` strips from every store
+ * profile. It must hit production data because detection is only meaningful
+ * against the real merchant catalog, and it is `distribution: internal` — it
+ * never reaches Play, which is the point, since `PACKAGE_USAGE_STATS` is a
+ * RESTRICTED permission that tripped the FGS-declaration trigger once already
+ * (#1131, vc42). Its OTA channel is isolated so the detector flag can never
+ * publish onto the store production channel. Store profiles stay `"0"`.
  */
 const PRODUCTION_LANE_PROFILES = new Set([
   "production",
   "production-closed",
   "production-gogopass",
   "production-push-internal",
+  "production-gototrack",
 ]);
 
 /**
@@ -604,6 +614,7 @@ describe("store launch configuration contract", () => {
       "production",
       "production-closed",
       "production-gogopass",
+      "production-gototrack",
       "production-push-internal",
     ]);
   });

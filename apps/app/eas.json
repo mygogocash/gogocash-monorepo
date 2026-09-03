@@ -191,6 +191,14 @@
         "EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS": "1"
       }
     },
+    "production-gototrack": {
+      "extends": "production",
+      "distribution": "internal",
+      "channel": "production-gototrack",
+      "env": {
+        "EXPO_PUBLIC_ENABLE_GOTOTRACK": "1"
+      }
+    },
     "production-gogopass": {
       "extends": "production",
       "channel": "production-gogopass",
