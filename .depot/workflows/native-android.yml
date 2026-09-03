@@ -96,6 +96,7 @@ jobs:
           EAS_GRADLE_CACHE: "1"
           ORG_GRADLE_PROJECT_org.gradle.jvmargs: "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8"
           ORG_GRADLE_PROJECT_org.gradle.configuration-cache: "true"
+          EAS_LOCAL_BUILD_ARTIFACTS_DIR: ${{ github.workspace }}/artifacts
         run: |
           set -euo pipefail
           if [ -z "${EXPO_TOKEN:-}" ]; then
@@ -103,6 +104,16 @@ jobs:
             exit 1
           fi
           eas build --local --non-interactive --platform android --profile "${{ inputs.profile }}"
+
+      - name: Upload the AAB
+        # Without this the artifact dies with the sandbox and the lane cannot
+        # ship a release, however fast it is.
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: android-aab-${{ inputs.profile }}
+          path: artifacts/*.aab
+          if-no-files-found: error
+          retention-days: 7
 
       - name: sccache stats (build 2 must show hits to claim the layer)
         if: ${{ always() && inputs.enable_sccache }}

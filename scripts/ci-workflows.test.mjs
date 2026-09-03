@@ -625,6 +625,21 @@ test('native-android.yml runs eas build --local on 8-CPU Depot without leaking t
     /aec995a83ad3dff3d14b6314e08858b7b73d35ca85a5bcf3d3a9ec07dee35588/,
     'sccache archive must be verified against its official release checksum',
   );
+  assert.match(
+    body,
+    /EAS_LOCAL_BUILD_ARTIFACTS_DIR/,
+    'local build must write the AAB to a known directory',
+  );
+  assert.match(
+    body,
+    /uses:\s*actions\/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a/,
+    'the AAB must be uploaded or it dies with the sandbox',
+  );
+  assert.doesNotMatch(
+    body,
+    /secrets\.DEPOT_ORG_TOKEN/,
+    'DEPOT_ORG_TOKEN is environment-scoped and would resolve empty here',
+  );
 });
 
 test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () => {
