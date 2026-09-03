@@ -260,7 +260,27 @@ Two defects make today's lane unmeasurable and unshippable:
 - Consumes: Depot CI secrets `EXPO_TOKEN` (exists), `DEPOT_TOKEN` (Step 1).
 - Produces: artifact `android-aab-<profile>` containing the signed AAB.
 
-- [ ] **Step 1: Create `DEPOT_TOKEN` from a hidden prompt (founder mints the token)**
+- [ ] **Step 1: Create `DEPOT_TOKEN` from a hidden prompt (founder mints the token)** — optimization, blocks nothing
+
+  **This gates no other step and is not on the critical path.** `DEPOT_TOKEN`
+  buys a remote Gradle build cache; without it the cache degrades to local-only
+  and the build still succeeds, just slower. The gate is in
+  `apps/app/plugins/withDepotBuildCache.js`:
+
+  ```groovy
+  def gogocashDepotToken = System.getenv("DEPOT_TOKEN") ?: ""
+  enabled = !gogocashDepotToken.empty
+  push    = !gogocashDepotToken.empty
+  ```
+
+  `.depot/workflows/native-android.yml` documents it as optional in the same
+  terms, and the Android lane has already built green without it — Depot CI run
+  `skvmdc0qx6`, `BUILD SUCCESSFUL in 6m 8s`. The token-gating is pinned by
+  `apps/app/src/__tests__/eas-android-perf-contract.test.ts` ("withDepotBuildCache
+  is registered and token-gated", 8/8 passing).
+
+  So do this whenever convenient, or not at all. It is a wall-clock improvement,
+  not a prerequisite for the downgrade or for any lane.
   ```bash
   read -rs -p "Depot token (not echoed): " DEPOT_TOKEN_VALUE; echo
   printf '%s' "$DEPOT_TOKEN_VALUE" | depot ci secrets set DEPOT_TOKEN --from-stdin \
