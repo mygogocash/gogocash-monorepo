@@ -276,6 +276,23 @@ test('api runtime image ships no TypeScript compiler (its Go binary carries stdl
   );
 });
 
+test('the iOS lane lets a new dispatch supersede a stuck one', () => {
+  /*
+   * 2026-09-03: three dispatches sat `queued` with jobs:0 for hours because no
+   * depot-macos-26 runner was assigned. With cancel-in-progress:false each new
+   * dispatch queued BEHIND them in the same concurrency group, and neither
+   * escape hatch worked — `gh run cancel` said "already completed" while the
+   * run still listed as queued, and `gh run delete` returned 403. The lane was
+   * unrecoverable without this.
+   *
+   * It is a manual workflow_dispatch build lane, so a human dispatching again
+   * is the intent to supersede.
+   */
+  const w = read('.github/workflows/native-ios-macos.yml');
+  assert.match(w, /cancel-in-progress:\s*true/, 'iOS lane must let a new dispatch cancel a stuck predecessor');
+  assert.match(w, /group:\s*native-ios-/, 'iOS lane must keep a per-ref/profile concurrency group');
+});
+
 test('api runtime image ships no npm (its vendored deps are unreachable by our lockfile)', () => {
   /*
    * The base image's npm carries its OWN bundled tar/brace-expansion/
