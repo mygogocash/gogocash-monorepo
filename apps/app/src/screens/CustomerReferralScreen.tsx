@@ -105,7 +105,8 @@ export function CustomerReferralScreen() {
     fixtureData: webReferralPage,
     resourceId: "referral",
   });
-  const copyReferralLink = useCopyReferralLink(inviteLink.inviteUrl);
+  const copyWithToast = useCopyWithToast();
+  const copyReferralLink = useCopyReferralLink(inviteLink.inviteUrl, copyWithToast);
   // Live referral activity replaces the demo rows when the backend list
   // narrows; fixtures mode keeps the screen-local rows byte-identically.
   const liveInviteRows: ReferralInviteRow[] | null =
@@ -133,6 +134,9 @@ export function CustomerReferralScreen() {
         displayLink={inviteLink.displayLink}
         inviteUrl={inviteLink.inviteUrl}
         isDesktop={isDesktop}
+        onCopyCode={() => {
+          void copyWithToast(inviteLink.referralCode);
+        }}
         onCopyLink={copyReferralLink}
         referralCode={inviteLink.referralCode}
       />
@@ -146,28 +150,38 @@ export function CustomerReferralScreen() {
   );
 }
 
-// Copy the referral link, then confirm with a transient toast + success haptic.
-// Reuses the existing translated "Copied to clipboard" string (tc reverse-looks it
-// up to the walletTransactionsCopied catalog key → Thai "คัดลอกแล้ว"), so no new copy
-// is added. Returns a stable callback shared by the copy button and the Instagram
-// social action (which copies the link rather than opening a share sheet).
-function useCopyReferralLink(
-  inviteUrl: string,
-): (options?: { shareChannel?: string }) => void {
+// Shared toast + haptic after a successful clipboard write. Reuses the existing
+// translated "Copied to clipboard" string (tc reverse-looks it up to the
+// walletTransactionsCopied catalog key → Thai "คัดลอกแล้ว"), so no new copy is
+// added. Used by both the invite-link and referral-code boxes (#2347).
+function useCopyWithToast(): (text: string) => Promise<boolean> {
   const tc = useCopy();
   const toast = useToast();
+  return (text: string) =>
+    copyToClipboard(text).then((copied) => {
+      if (!copied) {
+        return false;
+      }
+      toast.show(tc("Copied to clipboard"));
+      void haptics.success();
+      return true;
+    });
+}
+
+// Copy the referral link, then confirm. Shared by the copy button and the
+// Instagram social action (which copies the link rather than opening a share
+// sheet). Analytics stays on this path only — copying the short code is not
+// a link share.
+function useCopyReferralLink(
+  inviteUrl: string,
+  copyWithToast: (text: string) => Promise<boolean>,
+): (options?: { shareChannel?: string }) => void {
   return (options?: { shareChannel?: string }) => {
     trackReferralLinkShared(null, {
       shareChannel: options?.shareChannel ?? "copy",
       sourceSection: "referral",
     });
-    void copyToClipboard(inviteUrl).then((copied) => {
-      if (!copied) {
-        return;
-      }
-      toast.show(tc("Copied to clipboard"));
-      void haptics.success();
-    });
+    void copyWithToast(inviteUrl);
   };
 }
 
@@ -203,12 +217,14 @@ function ReferralEarnCard({
   displayLink,
   inviteUrl,
   isDesktop,
+  onCopyCode,
   onCopyLink,
   referralCode,
 }: {
   displayLink: string;
   inviteUrl: string;
   isDesktop: boolean;
+  onCopyCode: () => void;
   onCopyLink: (options?: { shareChannel?: string }) => void;
   referralCode: string;
 }) {
@@ -220,11 +236,25 @@ function ReferralEarnCard({
     chrome.features.referral,
     isReferralRewardEnabled(),
   );
-  const [copied, setCopied] = useState(false);
-  const handleCopy = () => {
+  // #2347 — each box owns its own confirmation. A shared `copied` flag made
+  // tapping the code box flip the link row to "Copied!" while the pressed
+  // row stayed unchanged.
+  const [copiedTarget, setCopiedTarget] = useState<"link" | "code" | null>(
+    null,
+  );
+  const confirmCopied = (target: "link" | "code") => {
+    setCopiedTarget(target);
+    setTimeout(() => {
+      setCopiedTarget((current) => (current === target ? null : current));
+    }, 1600);
+  };
+  const handleCopyLink = () => {
     onCopyLink();
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
+    confirmCopied("link");
+  };
+  const handleCopyCode = () => {
+    onCopyCode();
+    confirmCopied("code");
   };
   return (
     <View style={styles.earnCard}>
@@ -265,16 +295,16 @@ function ReferralEarnCard({
               accessibilityLabel={tc("Copy referral link")}
               accessibilityRole="button"
               hitSlop={8}
-              onPress={handleCopy}
+              onPress={handleCopyLink}
               pressScale={0.99}
               style={styles.copyField}
             >
               <Text numberOfLines={1} style={styles.copyFieldValue}>
-                {copied
+                {copiedTarget === "link"
                   ? tc("Copied!")
                   : `${tc(webReferralPage.earn.inviteLinkLabel)} : ${displayLink}`}
               </Text>
-              {copied ? (
+              {copiedTarget === "link" ? (
                 <CheckIcon
                   color={colors.primaryDark}
                   size={18}
@@ -297,18 +327,26 @@ function ReferralEarnCard({
               accessibilityLabel={tc("Copy referral code")}
               accessibilityRole="button"
               hitSlop={8}
-              onPress={handleCopy}
+              onPress={handleCopyCode}
               pressScale={0.99}
               style={styles.copyField}
             >
               <Text numberOfLines={1} style={styles.copyFieldValue}>
-                {referralCode}
+                {copiedTarget === "code" ? tc("Copied!") : referralCode}
               </Text>
-              <ContentCopyIcon
-                color={colors.primaryDark}
-                size={18}
-                strokeWidth={typography.iconStrokeWidth}
-              />
+              {copiedTarget === "code" ? (
+                <CheckIcon
+                  color={colors.primaryDark}
+                  size={18}
+                  strokeWidth={typography.iconStrokeWidth}
+                />
+              ) : (
+                <ContentCopyIcon
+                  color={colors.primaryDark}
+                  size={18}
+                  strokeWidth={typography.iconStrokeWidth}
+                />
+              )}
             </MotionPressable>
           </View>
           </View>

@@ -225,7 +225,7 @@ describe("CustomerReferralScreen — Wave B foundations adopted (source signals)
     // Reward callout + referral code chip + copy "Copied!" micro-interaction.
     expect(referralSource).toContain("rewardPill");
     expect(referralSource).toContain("referralCode");
-    expect(referralSource).toContain("setCopied");
+    expect(referralSource).toContain("copiedTarget");
   });
 
   it("invitation tabs are interactive (state-driven) + filter the table, with the focus ring suppressed", () => {

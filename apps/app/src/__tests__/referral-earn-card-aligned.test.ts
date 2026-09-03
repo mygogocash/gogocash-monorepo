@@ -120,9 +120,11 @@ describe("the card still does everything it did", () => {
     expect(code).toContain('tc("Copy referral code")');
   });
 
-  it("keeps the transient copied confirmation", () => {
-    expect(code).toContain("setCopied(true)");
+  it("keeps the transient copied confirmation on the pressed box", () => {
+    expect(code).toContain("copiedTarget");
     expect(code).toContain('tc("Copied!")');
+    expect(code).toContain("handleCopyCode");
+    expect(code).toContain("handleCopyLink");
   });
 
   it("keeps the tap targets the icons needed", () => {
